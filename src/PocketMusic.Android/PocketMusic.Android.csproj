@@ -1,0 +1,75 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net10.0-android</TargetFramework>
+        <OutputType>Exe</OutputType>
+        <!-- Android 12+: the adaptive vector icon is enough, no PNG fallbacks for older launchers. -->
+        <SupportedOSPlatformVersion>31</SupportedOSPlatformVersion>
+        <ApplicationId>com.pocketmusic</ApplicationId>
+        <ApplicationVersion>1</ApplicationVersion>
+        <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+        <AndroidManifest>AndroidManifest.xml</AndroidManifest>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+        <!-- arm64 for the phone, x64 for the emulator. -->
+        <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+        <AndroidPackageFormats>apk</AndroidPackageFormats>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+        <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+        <AndroidPackageFormats>aab;apk</AndroidPackageFormats>
+        <!-- Keystores live outside the repository (~/.android); without them the build falls back to the debug key. -->
+        <PocketMusicKeyStore>$(HOME)/.android/pocketmusic-release.keystore</PocketMusicKeyStore>
+        <PocketMusicUploadKeyStore>$(HOME)/.android/pocketmusic-upload.keystore</PocketMusicUploadKeyStore>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(Configuration)' == 'Release' And Exists('$(PocketMusicKeyStore)')">
+        <AndroidKeyStore>true</AndroidKeyStore>
+        <AndroidSigningKeyStore>$(PocketMusicKeyStore)</AndroidSigningKeyStore>
+        <AndroidSigningKeyAlias>pocketmusic</AndroidSigningKeyAlias>
+        <AndroidSigningStorePass>file:$(HOME)/.android/pocketmusic-release.pass</AndroidSigningStorePass>
+        <AndroidSigningKeyPass>file:$(HOME)/.android/pocketmusic-release.keypass</AndroidSigningKeyPass>
+    </PropertyGroup>
+
+    <PropertyGroup>
+        <PocketMusicSignBundleWithUploadKey Condition="'$(AndroidKeyStore)' == 'true' And Exists('$(PocketMusicUploadKeyStore)')">true</PocketMusicSignBundleWithUploadKey>
+    </PropertyGroup>
+
+    <Target Name="WarnDebugSignedRelease" BeforeTargets="Build" Condition="'$(Configuration)' == 'Release' And '$(AndroidKeyStore)' != 'true'">
+        <Warning Text="Release keystore $(PocketMusicKeyStore) not found: the package is signed with the debug key and is not fit for publishing." />
+    </Target>
+
+    <Target Name="WarnBundleWithoutUploadKey" BeforeTargets="Build" Condition="'$(Configuration)' == 'Release' And '$(AndroidKeyStore)' == 'true' And '$(PocketMusicSignBundleWithUploadKey)' != 'true'">
+        <Warning Text="Upload keystore $(PocketMusicUploadKeyStore) not found: the bundle is signed with the app signing key and the stores will reject it." />
+    </Target>
+
+    <!-- The bundle goes to the store signed with the upload key; the universal APK keeps the app signing key. -->
+    <Target Name="UseUploadKeyForBundle" BeforeTargets="_Sign" DependsOnTargets="_ResolveAndroidSigningKey" Condition="'$(PocketMusicSignBundleWithUploadKey)' == 'true' And '$(AndroidPackageFormat)' == 'aab'">
+        <PropertyGroup>
+            <_ApkKeyStore>$(PocketMusicUploadKeyStore)</_ApkKeyStore>
+            <_ApkKeyAlias>upload</_ApkKeyAlias>
+            <_ApkStorePass>file:$(HOME)/.android/pocketmusic-upload.pass</_ApkStorePass>
+            <_ApkKeyPass>file:$(HOME)/.android/pocketmusic-upload.pass</_ApkKeyPass>
+        </PropertyGroup>
+    </Target>
+
+    <Target Name="UseAppSigningKeyForApk" BeforeTargets="_CreateUniversalApkFromBundle" Condition="'$(PocketMusicSignBundleWithUploadKey)' == 'true' And '$(AndroidPackageFormat)' == 'aab'">
+        <PropertyGroup>
+            <_ApkKeyStore>$(AndroidSigningKeyStore)</_ApkKeyStore>
+            <_ApkKeyAlias>$(AndroidSigningKeyAlias)</_ApkKeyAlias>
+            <_ApkStorePass>$(AndroidSigningStorePass)</_ApkStorePass>
+            <_ApkKeyPass>$(AndroidSigningKeyPass)</_ApkKeyPass>
+        </PropertyGroup>
+    </Target>
+
+    <ItemGroup>
+        <ProjectReference Include="..\PocketMusic\PocketMusic.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Avalonia.Android" />
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+        <PackageReference Include="Microsoft.Extensions.Logging" />
+    </ItemGroup>
+</Project>

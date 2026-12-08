@@ -1,0 +1,15 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="PocketMusic.App"
+             RequestedThemeVariant="Default">
+
+    <Application.Styles>
+        <FluentTheme>
+            <FluentTheme.Palettes>
+                <!-- Explicit accent so Android 12+ wallpaper colours never repaint the app; RegionColor matches the launch window. -->
+                <ColorPaletteResources x:Key="Light" Accent="#0F7A6C" RegionColor="#F3F5F4" />
+                <ColorPaletteResources x:Key="Dark" Accent="#4FD8C4" RegionColor="#0F1312" />
+            </FluentTheme.Palettes>
+        </FluentTheme>
+    </Application.Styles>
+</Application>
