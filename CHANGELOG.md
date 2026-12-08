@@ -3,6 +3,18 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Android 14+ (minSdk 34), explicit target API 36, Avalonia 12.2.1.
+
+### Added
+
+- `scripts/install-phone.sh`: Release build and install over the installed app, only with the owner's signature.
+- Version code is computed from the version number.
+- App data is excluded from cloud backup and device transfer.
+
 ## [0.1.0] — 2026-12-09
 
 ### Added

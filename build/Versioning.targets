@@ -1,0 +1,27 @@
+<Project>
+    <!--
+        versionCode (ApplicationVersion) = Major * 10000 + Minor * 100 + Build of ApplicationDisplayVersion (X.Y.Z),
+        so every next version installs over the previous one. Import after ApplicationDisplayVersion is set.
+    -->
+    <PropertyGroup>
+        <_PmVersionIsValid>$([System.Text.RegularExpressions.Regex]::IsMatch('$(ApplicationDisplayVersion)', '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'))</_PmVersionIsValid>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(_PmVersionIsValid)' == 'True'">
+        <_PmMajor>$(ApplicationDisplayVersion.Split('.')[0])</_PmMajor>
+        <_PmMinor>$(ApplicationDisplayVersion.Split('.')[1])</_PmMinor>
+        <_PmPatch>$(ApplicationDisplayVersion.Split('.')[2])</_PmPatch>
+        <_PmPartsInRange>$([System.Text.RegularExpressions.Regex]::IsMatch('$(_PmMinor).$(_PmPatch)', '^[0-9]{1,2}\.[0-9]{1,2}$'))</_PmPartsInRange>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(_PmVersionIsValid)' == 'True' And '$(_PmPartsInRange)' == 'True'">
+        <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Add($([MSBuild]::Multiply($(_PmMajor), 10000)), $([MSBuild]::Multiply($(_PmMinor), 100)))), $(_PmPatch)))</ApplicationVersion>
+    </PropertyGroup>
+
+    <Target Name="PmValidateVersion" BeforeTargets="Build;BeforeBuild">
+        <Error Condition="'$(_PmVersionIsValid)' != 'True'"
+               Text="ApplicationDisplayVersion '$(ApplicationDisplayVersion)' must have the form X.Y.Z (three numbers)." />
+        <Error Condition="'$(_PmVersionIsValid)' == 'True' And '$(_PmPartsInRange)' != 'True'"
+               Text="ApplicationDisplayVersion '$(ApplicationDisplayVersion)': the second and third numbers must be at most 99, otherwise versionCode (X*10000 + Y*100 + Z) stops growing monotonically." />
+    </Target>
+</Project>

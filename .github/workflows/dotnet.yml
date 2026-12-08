@@ -43,6 +43,14 @@ jobs:
       - name: Test
         run: dotnet test PocketMusic.Tests --no-build
 
+      - name: Lint scripts
+        working-directory: .
+        run: shellcheck scripts/*.sh scripts/tests/*.sh
+
+      - name: Test scripts
+        working-directory: .
+        run: bash scripts/tests/install-phone.test.sh
+
   tag:
     name: Tag release
     needs: build

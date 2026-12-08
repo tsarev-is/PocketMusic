@@ -2,10 +2,9 @@
     <PropertyGroup>
         <TargetFramework>net10.0-android</TargetFramework>
         <OutputType>Exe</OutputType>
-        <!-- Android 12+: the adaptive vector icon is enough, no PNG fallbacks for older launchers. -->
-        <SupportedOSPlatformVersion>31</SupportedOSPlatformVersion>
+        <!-- Android 14+: the adaptive vector icon is enough, no PNG fallbacks for older launchers. Must equal minSdkVersion in the manifest (XA1036). -->
+        <SupportedOSPlatformVersion>34</SupportedOSPlatformVersion>
         <ApplicationId>com.pocketmusic</ApplicationId>
-        <ApplicationVersion>1</ApplicationVersion>
         <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
         <AndroidManifest>AndroidManifest.xml</AndroidManifest>
     </PropertyGroup>
@@ -72,4 +71,7 @@
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
         <PackageReference Include="Microsoft.Extensions.Logging" />
     </ItemGroup>
+
+    <!-- Computes ApplicationVersion (versionCode) from ApplicationDisplayVersion; must stay the last import. -->
+    <Import Project="..\..\build\Versioning.targets" />
 </Project>

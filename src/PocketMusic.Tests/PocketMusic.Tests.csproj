@@ -13,6 +13,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\PocketMusic.Core\PocketMusic.Core.csproj" />
         <ProjectReference Include="..\PocketMusic\PocketMusic.csproj" />
     </ItemGroup>
 
