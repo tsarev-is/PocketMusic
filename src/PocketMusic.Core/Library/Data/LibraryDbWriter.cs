@@ -16,8 +16,8 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     private readonly LibraryDatabase _database;
     private readonly ILogger<LibraryDbWriter> _logger;
     private readonly Channel<WriteItem> _queue = Channel.CreateUnbounded<WriteItem>(new UnboundedChannelOptions { SingleReader = true });
-    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Lock _startLock = new();
+    private TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task? _consumer;
 
     public LibraryDbWriter(LibraryDatabase database, ILogger<LibraryDbWriter> logger)
@@ -29,7 +29,16 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     /// <summary>
     /// Completes once the schema has been brought to the current version by <see cref="MigrateAsync"/>.
     /// </summary>
-    public Task Ready => _ready.Task;
+    public Task Ready
+    {
+        get
+        {
+            lock (_startLock)
+            {
+                return _ready.Task;
+            }
+        }
+    }
 
     /// <summary>
     /// The database this writer writes to.
@@ -50,6 +59,17 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     /// </returns>
     public async Task MigrateAsync(IMigrationRunner migrations, CancellationToken cancellationToken = default)
     {
+        TaskCompletionSource readySource;
+        lock (_startLock)
+        {
+            if (_ready.Task.IsFaulted || _ready.Task.IsCanceled)
+            {
+                _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            readySource = _ready;
+        }
+
         try
         {
             await EnqueueAsync<bool>(async connection =>
@@ -57,11 +77,11 @@ public sealed class LibraryDbWriter : IAsyncDisposable
                 await migrations.ApplyAsync(connection, cancellationToken).ConfigureAwait(false);
                 return true;
             }, cancellationToken).ConfigureAwait(false);
-            _ready.TrySetResult();
+            readySource.TrySetResult();
         }
         catch (Exception exception)
         {
-            _ready.TrySetException(exception);
+            readySource.TrySetException(exception);
             throw;
         }
     }
@@ -158,6 +178,11 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
+        lock (_startLock)
+        {
+            _ready.TrySetException(new ObjectDisposedException(nameof(LibraryDbWriter)));
+        }
+
         _queue.Writer.TryComplete();
         if (_consumer is not null)
         {

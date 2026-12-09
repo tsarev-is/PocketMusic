@@ -9,6 +9,7 @@ public final class QueueForwardingPlayer extends ForwardingSimpleBasePlayer {
     public interface QueueCommands {
         void play();
         void pause();
+        void stop();
         void next();
         void previous();
         void seek(long positionMs);
@@ -50,7 +51,7 @@ public final class QueueForwardingPlayer extends ForwardingSimpleBasePlayer {
 
     @Override
     protected ListenableFuture<?> handleStop() {
-        commands.pause();
+        commands.stop();
         return Futures.immediateVoidFuture();
     }
 

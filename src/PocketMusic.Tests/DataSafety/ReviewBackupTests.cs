@@ -82,8 +82,18 @@ public sealed class ReviewBackupTests
         fixture.CreateService(new HookCrashPoint(CrashSteps.BackupSnapshotTaken, () =>
         {
             var result = fixture.Data.Publisher.PublishAsync(fixture.Data.Share(fixture.Data.Stage("Поздний трек", "Группа"))).GetAwaiter().GetResult();
-            fixture.Data.Library.Writer.ExecuteAsync(c => c.Execute(
-                "INSERT INTO play_event (track_id, started_at, listened_ms) VALUES (@t, 1, 1)", ("@t", result.TrackId!.Value))).GetAwaiter().GetResult();
+            fixture.Data.Library.Writer.ExecuteAsync(c =>
+            {
+                var recId = c.Scalar<long>("SELECT recording_id FROM track WHERE id = @t", ("@t", result.TrackId!.Value));
+                c.Execute(
+                    """
+                    INSERT INTO play_event (
+                        track_id, recording_id, session_id, started_at_utc, tz_offset_min, duration_ms, played_ms, max_pos_ms,
+                        surface_type, initiated_by, route, last_checkpoint_at_utc, counted)
+                    VALUES (@t, @r, 'late', 1, 0, 1000, 1, 1, 'tracks', 'user', 'speaker', 1, 0)
+                    """,
+                    ("@t", result.TrackId!.Value), ("@r", recId));
+            }).GetAwaiter().GetResult();
         }));
 
         var snapshot = await fixture.Service.RunNowAsync();
@@ -219,12 +229,30 @@ public sealed class ReviewBackupTests
         await using var fixture = await BackupFixture.CreateAsync(tracks: 3);
         await fixture.Data.Library.Writer.ExecuteAsync(c =>
         {
-            c.Execute("INSERT INTO track (id, recording_id, title_norm, added_at) SELECT 99, recording_id, 'pending', 1 FROM track WHERE id = 1");
+            c.Execute("INSERT INTO recording (id, title) VALUES (99, 'Pending Recording')");
+            c.Execute("INSERT INTO track (id, recording_id, title_norm, added_at) VALUES (99, 99, 'pending', 1)");
             c.Execute("INSERT INTO file (id, path, size, mtime, container, codec, publish_state, tags_read_at) VALUES (99, '/x/pending.mp3', 1, 1, 'mp3', 'mp3', 'publishing', 1)");
             c.Execute("INSERT INTO track_file (track_id, file_id, is_primary) VALUES (99, 99, 1)");
             c.Execute("INSERT INTO playlist_item (playlist_id, pos, track_id) VALUES (1, 5, 99)");
-            c.Execute("INSERT INTO play_event (track_id, started_at, listened_ms) VALUES (99, 1, 1)");
-            c.Execute("INSERT INTO feedback (track_id, kind) VALUES (99, 'favorite')");
+            c.Execute(
+                """
+                INSERT INTO play_event (
+                    track_id, recording_id, session_id, started_at_utc, tz_offset_min, duration_ms, played_ms, max_pos_ms,
+                    surface_type, initiated_by, route, last_checkpoint_at_utc, counted)
+                VALUES (99, 99, 'pending-s', 1, 0, 1000, 1, 1, 'tracks', 'user', 'speaker', 1, 0)
+                """);
+            c.Execute(
+                """
+                INSERT INTO play_event (
+                    track_id, recording_id, session_id, started_at_utc, tz_offset_min, duration_ms, played_ms, max_pos_ms,
+                    surface_type, initiated_by, route, prev_track_id, last_checkpoint_at_utc, counted)
+                SELECT 1, recording_id, 'pending-s', 2, 0, 1000, 1, 1, 'tracks', 'auto', 'speaker', 99, 2, 0 FROM track WHERE id = 1
+                """);
+            c.Execute(
+                """
+                INSERT INTO feedback (target_type, target_id, kind, created_at_utc, surface, context_track_id)
+                VALUES ('recording', 99, 'like', 1, 'tracks', 99)
+                """);
         });
         var openDb = Path.Combine(fixture.Data.Library.Root, "open.pending.db");
         var privateDb = Path.Combine(fixture.Data.Library.Root, "private.pending.db");
@@ -238,10 +266,12 @@ public sealed class ReviewBackupTests
             Assert.That(BackupFixture.Count(openDb, "SELECT COUNT(*) FROM file WHERE id = 99"), Is.Zero);
             Assert.That(BackupFixture.Count(openDb, "SELECT COUNT(*) FROM track_file WHERE track_id = 99"), Is.Zero);
             Assert.That(BackupFixture.Count(openDb, "SELECT COUNT(*) FROM playlist_item WHERE track_id = 99"), Is.Zero);
-            Assert.That(BackupFixture.Count(openDb, "SELECT COUNT(*) FROM feedback WHERE track_id = 99"), Is.Zero);
+            Assert.That(BackupFixture.Count(openDb, "SELECT COUNT(*) FROM feedback WHERE context_track_id = 99"), Is.Zero, "no reference to the track");
+            Assert.That(BackupFixture.Count(openDb, "SELECT COUNT(*) FROM feedback WHERE target_type = 'recording' AND target_id = 99"), Is.EqualTo(1), "the ♥ of the recording stays");
             Assert.That(BackupFixture.Count(openDb, "SELECT COUNT(*) FROM track"), Is.EqualTo(3), "the three published tracks stay");
             Assert.That(BackupFixture.Count(privateDb, "SELECT COUNT(*) FROM play_event WHERE track_id = 99"), Is.Zero);
-            Assert.That(BackupFixture.Count(privateDb, "SELECT COUNT(*) FROM play_event"), Is.EqualTo(2), "the history of the published tracks stays");
+            Assert.That(BackupFixture.Count(privateDb, "SELECT COUNT(*) FROM play_event"), Is.EqualTo(3), "the history of the published tracks stays");
+            Assert.That(BackupFixture.Count(privateDb, "SELECT COUNT(*) FROM play_event WHERE prev_track_id = 99"), Is.Zero, "no reference to the track");
         });
     }
 

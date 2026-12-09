@@ -5,4 +5,4 @@ namespace PocketMusic.Core.Playback;
 /// </summary>
 public sealed record PlaybackTrack(long TrackId, string Title, string? Path,
     long? ReleaseId = null, string? Artist = null, string? Album = null, string? ArtworkHash = null,
-    long? DurationMs = null, ReplayGainTags? Gain = null);
+    long? DurationMs = null, ReplayGainTags? Gain = null, long RecordingId = 0);

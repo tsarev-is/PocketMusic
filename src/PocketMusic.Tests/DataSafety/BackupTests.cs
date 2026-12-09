@@ -30,6 +30,7 @@ public sealed class TableClassTests
             Assert.That(TableClasses.Classify("play_event"), Is.EqualTo(TableClass.Private));
             Assert.That(TableClasses.Classify("search_history"), Is.EqualTo(TableClass.Private));
             Assert.That(TableClasses.Classify("resume_point"), Is.EqualTo(TableClass.Private));
+            Assert.That(TableClasses.Classify("listen_stats"), Is.EqualTo(TableClass.Private));
             Assert.That(TableClasses.Classify("publish_job"), Is.EqualTo(TableClass.Excluded));
             Assert.That(TableClasses.Classify("backup_status"), Is.EqualTo(TableClass.Excluded));
             Assert.That(TableClasses.Classify("track"), Is.EqualTo(TableClass.Open));
@@ -79,6 +80,7 @@ public sealed class PartBuilderTests
             Assert.That(BackupFixture.Count(database, "SELECT COUNT(*) FROM play_event"), Is.Zero);
             Assert.That(BackupFixture.Count(database, "SELECT COUNT(*) FROM search_history"), Is.Zero);
             Assert.That(BackupFixture.Count(database, "SELECT COUNT(*) FROM resume_point"), Is.Zero);
+            Assert.That(BackupFixture.Count(database, "SELECT COUNT(*) FROM listen_stats"), Is.Zero);
             Assert.That(BackupFixture.Count(database, "SELECT COUNT(*) FROM publish_job"), Is.Zero);
             Assert.That(BackupFixture.Count(database, "SELECT COUNT(*) FROM app_state"), Is.Zero);
             Assert.That(BackupFixture.Count(database, "PRAGMA user_version"), Is.EqualTo(fixture.Data.Library.Read(c => c.Scalar<long>("PRAGMA user_version"))));
@@ -169,8 +171,10 @@ public sealed class PartBuilderTests
             Assert.That(header.Part, Is.EqualTo(SnapshotPart.Private));
             Assert.That(BackupFixture.Count(restored, "SELECT COUNT(*) FROM play_event"), Is.EqualTo(2));
             Assert.That(BackupFixture.Count(restored, "SELECT COUNT(*) FROM resume_point"), Is.EqualTo(1));
+            Assert.That(BackupFixture.Count(restored, "SELECT COUNT(*) FROM listen_stats"), Is.EqualTo(1));
             Assert.That(BackupFixture.Count(restored, "SELECT COUNT(*) FROM search_history"), Is.EqualTo(1));
             Assert.That(BackupFixture.Count(restored, "SELECT COUNT(*) FROM track"), Is.Zero, "library tables are not in the private part");
+            Assert.That(BackupFixture.Count(restored, "SELECT COUNT(*) FROM feedback"), Is.Zero, "♥ is in the open part");
             Assert.That(BackupFixture.Count(restored, "SELECT COUNT(*) FROM playlist"), Is.Zero);
         });
     }

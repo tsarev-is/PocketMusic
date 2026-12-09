@@ -169,16 +169,14 @@ internal static class DataSafetyDebug
 
     private static async Task SeedAsync(IServiceProvider services)
     {
-        // The playlist, history and feedback tables belong to later changes: here they are made in the shape the registry
-        // expects so that the backup and restore checks have rows of every class.
+        // The playlist and search tables belong to later changes: here they are made in the shape the registry expects so that
+        // the backup and restore checks have rows of every class. History and ♥ come from the listening journal itself.
         var writer = services.GetRequiredService<LibraryDbWriter>();
         await writer.ExecuteAsync(connection =>
         {
             Exec(connection, "CREATE TABLE IF NOT EXISTS playlist (id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_norm TEXT, kind TEXT NOT NULL DEFAULT 'manual', created_at INTEGER)");
             Exec(connection, "CREATE TABLE IF NOT EXISTS playlist_item (playlist_id INTEGER NOT NULL, pos INTEGER NOT NULL, track_id INTEGER NOT NULL, added_at INTEGER, PRIMARY KEY (playlist_id, pos))");
-            Exec(connection, "CREATE TABLE IF NOT EXISTS play_event (id INTEGER PRIMARY KEY, track_id INTEGER NOT NULL, started_at INTEGER NOT NULL, listened_ms INTEGER)");
             Exec(connection, "CREATE TABLE IF NOT EXISTS search_history (id INTEGER PRIMARY KEY, query TEXT NOT NULL, at INTEGER)");
-            Exec(connection, "CREATE TABLE IF NOT EXISTS feedback (track_id INTEGER PRIMARY KEY, kind TEXT NOT NULL)");
             if (Count(connection, "SELECT COUNT(*) FROM playlist") > 0)
             {
                 return;
@@ -192,12 +190,6 @@ internal static class DataSafetyDebug
             {
                 Exec(connection, "INSERT INTO playlist_item (playlist_id, pos, track_id, added_at) VALUES (1, @p, @t, 1)", ("@p", position++), ("@t", id));
                 Exec(connection, "INSERT INTO playlist_item (playlist_id, pos, track_id, added_at) VALUES (2, @p, @t, 1)", ("@p", position++), ("@t", id));
-                Exec(connection, "INSERT INTO play_event (track_id, started_at, listened_ms) VALUES (@t, 1000, 60000)", ("@t", id));
-            }
-
-            if (tracks.Count > 0)
-            {
-                Exec(connection, "INSERT INTO feedback (track_id, kind) VALUES (@t, 'favorite')", ("@t", tracks[0]));
             }
 
             Exec(connection, "INSERT INTO search_history (query, at) VALUES ('секретный запрос', 1)");

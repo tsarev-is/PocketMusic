@@ -66,6 +66,12 @@ public static class TableClasses
         ["import_batch"] = TableClass.Excluded,
         ["import_item"] = TableClass.Excluded,
 
+        // ♥ and 'never' go to the open part (filtered below); listening history, stats and Continue positions are private.
+        ["feedback"] = TableClass.Open,
+        ["play_event"] = TableClass.Private,
+        ["resume_point"] = TableClass.Private,
+        ["listen_stats"] = TableClass.Private,
+
         // Tables of the features that come later.
         ["playlist"] = TableClass.Open,
         ["playlist_item"] = TableClass.Open,
@@ -74,10 +80,6 @@ public static class TableClasses
         ["app_setting"] = TableClass.Open,
         ["lyrics"] = TableClass.Open,
         ["lyrics_probe"] = TableClass.Excluded,
-        ["feedback"] = TableClass.Open,
-        ["play_event"] = TableClass.Private,
-        ["resume_point"] = TableClass.Private,
-        ["listen_stats"] = TableClass.Private,
         ["search_history"] = TableClass.Private,
         ["search_recent_object"] = TableClass.Private,
         ["playback_state"] = TableClass.Excluded,
@@ -95,6 +97,7 @@ public static class TableClasses
         new("provenance", "file_id IN (SELECT id FROM file)"),
         new("playlist", "kind <> 'generated'"),
         new("playlist_item", "playlist_id IN (SELECT id FROM playlist)"),
+        new("feedback", "kind IN ('like', 'never')"),
     ];
 
     /// <summary>

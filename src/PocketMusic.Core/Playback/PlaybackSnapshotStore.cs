@@ -18,31 +18,39 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
         return await writer.Database.ReadAsync(connection =>
         {
             var state = connection.Query(
-                "SELECT current_entry_id, position_ms, shuffle, shuffle_seed, repeat_mode, source_type, source_id, source_title, ended, stop_after_current FROM playback_state WHERE id = 1",
+                "SELECT current_entry_id, position_ms, shuffle, shuffle_seed, repeat_mode, source_type, source_id, source_title, ended, stop_after_current, user_selected_entry_id FROM playback_state WHERE id = 1",
                 r => (Current: r.GetInt64OrNull(0), Position: r.GetInt64(1), Shuffle: r.GetBoolean(2), Seed: r.GetInt32(3),
                     Repeat: (RepeatMode)r.GetInt32(4),
                     Source: r.IsDBNull(5) ? null : new QueueSource(r.GetString(5), r.GetStringOrNull(6), r.GetStringOrNull(7)),
-                    Ended: r.GetBoolean(8), Stop: r.GetBoolean(9)));
+                    Ended: r.GetBoolean(8), Stop: r.GetBoolean(9), UserSelected: r.GetInt64OrNull(10)));
 
             if (state.Count == 0)
                 return PlaybackSnapshot.Empty;
 
             var row = state[0];
-            var entries = connection.Query("SELECT entry_id, track_id, part, source_index FROM queue_entry ORDER BY seq",
-                r => new QueueEntry(r.GetInt64(0), r.GetInt64(1), r.GetString(2) == "manual" ? QueuePart.Manual : QueuePart.Source,
-                    r.GetInt32(3))).ToImmutableArray();
+            var entries = connection.Query(
+                "SELECT entry_id, track_id, part, source_index, origin_surface_type, origin_surface_id, origin_initiated_by FROM queue_entry ORDER BY seq",
+                r => new QueueEntry(
+                    r.GetInt64(0),
+                    r.GetInt64(1),
+                    r.GetString(2) == "manual" ? QueuePart.Manual : QueuePart.Source,
+                    r.GetInt32(3),
+                    new QueueOrigin(r.GetString(4), r.GetStringOrNull(5), PlaybackInitiatorCodes.Parse(r.GetString(6))))).ToImmutableArray();
 
             var index = row.Current is { } current ? entries.FindIndex(current) : -1;
+            var resolvedIndex = entries.IsEmpty ? -1 : Math.Max(0, index);
+            var userSelected = index >= 0 && row.UserSelected == entries[index].EntryId ? row.UserSelected : null;
             return new(new PlaybackQueue
             {
                 Entries = entries,
-                CurrentIndex = entries.IsEmpty ? -1 : Math.Max(0, index),
+                CurrentIndex = resolvedIndex,
                 LastEntryId = entries.Select(entry => entry.EntryId).DefaultIfEmpty().Max(),
                 Shuffle = row.Shuffle,
                 ShuffleSeed = row.Seed,
                 Repeat = row.Repeat,
                 Source = row.Source,
-                StopAfterCurrent = row.Stop
+                StopAfterCurrent = row.Stop,
+                UserSelectedEntryId = userSelected
             }, index >= 0 ? row.Position : 0, index >= 0 && row.Ended);
         }).ConfigureAwait(false);
     }
@@ -60,18 +68,24 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
             if (refreshQueue)
                 WriteQueue(connection, queue.Entries);
 
+            var rawCurrentId = queue.CurrentIndex >= 0 ? (long?)queue.Entries[queue.CurrentIndex].EntryId : null;
+            var userSelectedId = rawCurrentId.HasValue && queue.UserSelectedEntryId == rawCurrentId.Value
+                ? queue.UserSelectedEntryId
+                : null;
             connection.Execute("""
                 INSERT INTO playback_state(id, current_entry_id, position_ms, shuffle, shuffle_seed, repeat_mode,
-                    source_type, source_id, source_title, updated_at, ended, stop_after_current)
-                VALUES (1, @current, @position, @shuffle, @seed, @repeat, @type, @source, @title, @now, @ended, @stop)
+                    source_type, source_id, source_title, updated_at, ended, stop_after_current, user_selected_entry_id)
+                VALUES (1, @current, @position, @shuffle, @seed, @repeat, @type, @source, @title, @now, @ended, @stop, @userSelected)
                 ON CONFLICT(id) DO UPDATE SET current_entry_id = excluded.current_entry_id, position_ms = excluded.position_ms,
                     shuffle = excluded.shuffle, shuffle_seed = excluded.shuffle_seed, repeat_mode = excluded.repeat_mode,
                     source_type = excluded.source_type, source_id = excluded.source_id, source_title = excluded.source_title,
-                    updated_at = excluded.updated_at, ended = excluded.ended, stop_after_current = excluded.stop_after_current
-                """, ("@current", queue.Current?.EntryId), ("@position", Math.Max(0, snapshot.PositionMs)),
+                    updated_at = excluded.updated_at, ended = excluded.ended, stop_after_current = excluded.stop_after_current,
+                    user_selected_entry_id = excluded.user_selected_entry_id
+                """, ("@current", rawCurrentId), ("@position", Math.Max(0, snapshot.PositionMs)),
                 ("@shuffle", queue.Shuffle), ("@seed", queue.ShuffleSeed), ("@repeat", (int)queue.Repeat),
                 ("@type", queue.Source?.Type), ("@source", queue.Source?.Id), ("@title", queue.Source?.Title),
-                ("@now", now), ("@ended", snapshot.Ended), ("@stop", queue.StopAfterCurrent));
+                ("@now", now), ("@ended", snapshot.Ended), ("@stop", queue.StopAfterCurrent),
+                ("@userSelected", userSelectedId));
 
             if (refreshQueue)
                 logger.LogDebug("PM_PERF queue_write {Count} {Milliseconds:F1} ms", queue.Entries.Length, clock.GetElapsedTime(start).TotalMilliseconds);
@@ -82,22 +96,32 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
     {
         connection.Execute("DELETE FROM queue_entry");
         using var insert = connection.CreateCommand();
-        insert.CommandText = "INSERT INTO queue_entry(entry_id, seq, track_id, part, source_index) VALUES ($id, $seq, $track, $part, $source)";
+        insert.CommandText = """
+            INSERT INTO queue_entry(entry_id, seq, track_id, part, source_index, origin_surface_type, origin_surface_id, origin_initiated_by)
+            VALUES ($id, $seq, $track, $part, $source, $originType, $originId, $originInitiator)
+            """;
         var id = insert.Parameters.Add("$id", SqliteType.Integer);
         var sequence = insert.Parameters.Add("$seq", SqliteType.Integer);
         var track = insert.Parameters.Add("$track", SqliteType.Integer);
         var part = insert.Parameters.Add("$part", SqliteType.Text);
         var source = insert.Parameters.Add("$source", SqliteType.Integer);
+        var originType = insert.Parameters.Add("$originType", SqliteType.Text);
+        var originId = insert.Parameters.Add("$originId", SqliteType.Text);
+        var originInitiator = insert.Parameters.Add("$originInitiator", SqliteType.Text);
         insert.Prepare();
 
         for (var index = 0; index < entries.Length; index++)
         {
             var entry = entries[index];
+            var origin = entry.EffectiveOrigin;
             id.Value = entry.EntryId;
             sequence.Value = index;
             track.Value = entry.TrackId;
             part.Value = entry.Part == QueuePart.Manual ? "manual" : "source";
             source.Value = entry.SourceIndex;
+            originType.Value = origin.SurfaceType;
+            originId.Value = (object?)origin.SurfaceId ?? DBNull.Value;
+            originInitiator.Value = origin.InitiatedBy.ToCode();
             insert.ExecuteNonQuery();
         }
     }

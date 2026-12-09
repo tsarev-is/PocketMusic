@@ -41,11 +41,27 @@ public sealed record PlaybackQueue
     /// Indicates that clearing the upcoming entries should stop the current pass.
     /// </summary>
     public bool StopAfterCurrent { get; init; }
+    /// <summary>
+    /// Entry ID of a one-shot user selection override for the active occurrence, cleared when advancing or repeating.
+    /// </summary>
+    public long? UserSelectedEntryId { get; init; }
 
     /// <summary>
-    /// Gets the selected entry.
+    /// Gets the selected entry, applying any active one-shot user initiator override for the current occurrence.
     /// </summary>
-    public QueueEntry? Current => CurrentIndex < 0 ? null : Entries[CurrentIndex];
+    public QueueEntry? Current
+    {
+        get
+        {
+            if (CurrentIndex < 0)
+                return null;
+
+            var current = Entries[CurrentIndex];
+            return UserSelectedEntryId == current.EntryId
+                ? current with { Origin = current.EffectiveOrigin with { InitiatedBy = PlaybackInitiator.User } }
+                : current;
+        }
+    }
     /// <summary>
     /// Gets entries preceding the current track in queue order.
     /// </summary>
@@ -91,22 +107,36 @@ public sealed record PlaybackQueue
             excluded.Contains(context.TrackIds[context.StartIndex]))
             return this;
 
+        var surfaceType = string.IsNullOrWhiteSpace(context.OriginSurface)
+            ? (string.IsNullOrWhiteSpace(context.Source.Type) ? PlaybackSurfaces.Tracks : context.Source.Type)
+            : context.OriginSurface;
+        var autoOrigin = new QueueOrigin(surfaceType, context.Source.Id, PlaybackInitiator.Auto);
+        var sourceIndices = context.SourceIndices;
         var lastId = LastEntryId;
-        var entries = context.TrackIds.Select((track, index) => (track, index))
+        var entries = context.TrackIds
+            .Select((track, index) => (
+                track,
+                sourceIndex: sourceIndices is not null && index < sourceIndices.Count ? sourceIndices[index] : index))
             .Where(item => !excluded.Contains(item.track))
-            .Select(item => new QueueEntry(++lastId, item.track, QueuePart.Source, item.index))
+            .Select(item => new QueueEntry(++lastId, item.track, QueuePart.Source, item.sourceIndex, autoOrigin))
             .ToArray();
-        var current = Array.FindIndex(entries, e => e.SourceIndex == context.StartIndex);
+        var expectedSourceIndex = sourceIndices is not null && context.StartIndex < sourceIndices.Count
+            ? sourceIndices[context.StartIndex]
+            : context.StartIndex;
+        var current = Array.FindIndex(entries, e => e.SourceIndex == expectedSourceIndex);
         var manual = replace ? [] : Upcoming.Where(e => e.Part == QueuePart.Manual).ToArray();
+        long? userSelectedEntryId = null;
         if (context.Shuffle)
         {
             // A shuffle launch includes the entire context in its first pass.
             Permute(entries.AsSpan(), seed);
             current = 0;
         }
-        else if (Shuffle)
+        else
         {
-            Permute(entries.AsSpan(current + 1), seed);
+            userSelectedEntryId = entries[current].EntryId;
+            if (Shuffle)
+                Permute(entries.AsSpan(current + 1), seed);
         }
 
         return this with
@@ -117,7 +147,8 @@ public sealed record PlaybackQueue
             Source = context.Source,
             Shuffle = Shuffle || context.Shuffle,
             ShuffleSeed = seed,
-            StopAfterCurrent = false
+            StopAfterCurrent = false,
+            UserSelectedEntryId = userSelectedEntryId
         };
     }
 
@@ -127,7 +158,7 @@ public sealed record PlaybackQueue
     public PlaybackQueue Insert(IReadOnlyList<long> tracks, bool next, out ImmutableArray<long> added)
     {
         var lastId = LastEntryId;
-        var block = tracks.Select(track => new QueueEntry(++lastId, track, QueuePart.Manual)).ToImmutableArray();
+        var block = tracks.Select(track => new QueueEntry(++lastId, track, QueuePart.Manual, Origin: QueueOrigin.Manual)).ToImmutableArray();
         added = block.Select(entry => entry.EntryId).ToImmutableArray();
         if (block.IsEmpty)
             return this;
@@ -209,9 +240,9 @@ public sealed record PlaybackQueue
     }
 
     /// <summary>
-    /// Selects a queue index and partitions its upcoming entries.
+    /// Selects a queue index and partitions its upcoming entries, optionally marking the selected entry as user-initiated.
     /// </summary>
-    public PlaybackQueue Jump(int index)
+    public PlaybackQueue Jump(int index, bool userSelected = false)
     {
         if (index < 0 || index >= Entries.Length)
             return this;
@@ -220,7 +251,8 @@ public sealed record PlaybackQueue
         {
             CurrentIndex = index,
             Entries = index < CurrentIndex ? PartitionUpcoming(Entries, index) : Entries,
-            StopAfterCurrent = false
+            StopAfterCurrent = false,
+            UserSelectedEntryId = userSelected ? Entries[index].EntryId : null
         };
     }
 
@@ -247,12 +279,13 @@ public sealed record PlaybackQueue
         if (Current is null)
             return this with { Shuffle = false };
 
+        var rawCurrent = Entries[CurrentIndex];
         var sorted = Entries.Where(entry => entry.Part == QueuePart.Source).OrderBy(entry => entry.SourceIndex).ToArray();
-        var sourceIndex = Current.Part == QueuePart.Source
-            ? Current.SourceIndex
+        var sourceIndex = rawCurrent.Part == QueuePart.Source
+            ? rawCurrent.SourceIndex
             : History.LastOrDefault(entry => entry.Part == QueuePart.Source)?.SourceIndex ?? -1;
         var before = sorted.Where(entry => entry.SourceIndex < sourceIndex ||
-            (Current.Part == QueuePart.Manual && entry.SourceIndex == sourceIndex)).ToArray();
+            (rawCurrent.Part == QueuePart.Manual && entry.SourceIndex == sourceIndex)).ToArray();
         var after = sorted.Where(entry => entry.SourceIndex > sourceIndex);
         var history = new List<QueueEntry>();
         var nextSource = 0;
@@ -272,7 +305,7 @@ public sealed record PlaybackQueue
         history.AddRange(before.Skip(nextSource));
         return this with
         {
-            Entries = [.. history, Current, .. Upcoming.Where(entry => entry.Part == QueuePart.Manual), .. after],
+            Entries = [.. history, rawCurrent, .. Upcoming.Where(entry => entry.Part == QueuePart.Manual), .. after],
             CurrentIndex = history.Count,
             Shuffle = false
         };

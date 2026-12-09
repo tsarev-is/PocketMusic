@@ -32,6 +32,9 @@ using PocketMusic.Android.DesignSystem;
 using PocketMusic.DesignSystem;
 using Android.Views;
 using AndroidX.Core.View;
+using PocketMusic.Core.Library.Favorites;
+using PocketMusic.Core.Playback.Journal;
+using PocketMusic.Core.Recommendations.Signals;
 
 namespace PocketMusic.Android;
 
@@ -207,6 +210,28 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<FolderStepViewModel>();
         services.AddSingleton<ImportEntryViewModel>();
 
+        // Listening journal, Continue positions and Favorites.
+        services.AddSingleton(JournalTuning.Default);
+        services.AddSingleton<PlayEventRepository>();
+        services.AddSingleton<ListenStatsRepository>();
+        services.AddSingleton<ResumePointRepository>();
+        services.AddSingleton<FeedbackRepository>();
+        services.AddSingleton<ReactionSignalService>();
+        services.AddSingleton(sp => new ListeningJournal(
+            sp.GetRequiredService<PlayEventRepository>(),
+            AndroidElapsedClock.Instance,
+            sp.GetRequiredService<ILogger<ListeningJournal>>(),
+            sp.GetRequiredService<JournalTuning>()));
+        services.AddSingleton<ResumePointStore>();
+        services.AddSingleton<IContinuePlaylistSource, DatabaseContinuePlaylistSource>();
+        services.AddSingleton<ContinueService>();
+        services.AddSingleton<IContinueProvider>(sp => sp.GetRequiredService<ContinueService>());
+        services.AddSingleton<FavoritesService>();
+        services.AddSingleton<IFavoritesService>(sp => sp.GetRequiredService<FavoritesService>());
+        // After the playback participant: its reset closes the open event on the player thread before the journal is paused.
+        services.AddSingleton<IRestoreParticipant, JournalRestoreParticipant>();
+        services.AddTransient<FavoriteStateViewModel>();
+
         return services.BuildServiceProvider();
     }
 
@@ -231,6 +256,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             // another process left is told apart from the files this one is receiving, so files shared during the start are safe.
             // Not awaited: without a database (a failed migration) it never ends, and the start must go on to its own screens.
             _ = RecoverImportAsync(services, logger);
+
+            // The journal recovery and the ♥ sets wait for the migrations in the same way, not for the scan or the backups.
+            _ = RecoverJournalAsync(services, logger);
             await services.GetRequiredService<LibraryStartup>().StartAsync().ConfigureAwait(false);
             await StartBackupsAsync(services, logger).ConfigureAwait(false);
         }
@@ -250,6 +278,19 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         catch (Exception exception)
         {
             logger.LogError(exception, "The import could not be recovered.");
+        }
+    }
+
+    private static async Task RecoverJournalAsync(IServiceProvider services, ILogger logger)
+    {
+        try
+        {
+            await services.GetRequiredService<ListeningJournal>().RecoverAsync().ConfigureAwait(false);
+            await services.GetRequiredService<IFavoritesService>().EnsureLoadedAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "The listening journal could not be recovered.");
         }
     }
 

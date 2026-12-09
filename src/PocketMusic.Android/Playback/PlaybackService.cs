@@ -14,6 +14,7 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Texts;
 using static AndroidX.Media3.Common.BasePlayer.InterfaceConsts;
 using MediaLibrarySession = AndroidX.Media3.Session.MediaLibraryService.MediaLibrarySession;
@@ -29,6 +30,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     private const string PreampSetting = "playback.preamp";
 
     private readonly Handler _handler = new(Looper.MainLooper!);
+    private readonly Lock _snapshotLock = new();
     private PlaybackCoordinator _engine = null!;
     private Media3Player _adapter = null!;
     private IExoPlayer _player = null!;
@@ -45,10 +47,15 @@ public sealed class PlaybackService : PlaybackLibraryService
     private LibraryEvents _library = null!;
     private IStorageAccess _access = null!;
     private IAppSettings _settings = null!;
+    private IPlaybackSnapshotStore _store = null!;
     private ILogger _log = null!;
+    private ListeningJournal _journal = null!;
+    private ResumePointStore _resumePoints = null!;
     private Java.Lang.Runnable _tick = null!;
-    private Task<PlaybackSnapshot> _snapshot = null!;
+    private Java.Lang.Runnable _pauseTimeout = null!;
+    private Task<PlaybackSnapshot>? _snapshot;
     private int _scheduledTickDelay;
+    private bool _pauseTimeoutScheduled;
     private bool _restored;
     private volatile bool _destroyed;
     private bool _readable;
@@ -68,8 +75,10 @@ public sealed class PlaybackService : PlaybackLibraryService
         _access = services.GetRequiredService<IStorageAccess>();
         _readable = _access.HasAllFilesAccess && _access.IsMounted;
         _stream = services.GetRequiredService<PlaybackSessionState>();
-        var store = services.GetRequiredService<IPlaybackSnapshotStore>();
-        _snapshot = store.ReadAsync();
+        _journal = services.GetRequiredService<ListeningJournal>();
+        _resumePoints = services.GetRequiredService<ResumePointStore>();
+        _store = services.GetRequiredService<IPlaybackSnapshotStore>();
+        _ = EnsureSnapshotAsync();
 
         _gain = new ReplayGainAudioProcessor();
 #if DEBUG
@@ -91,7 +100,8 @@ public sealed class PlaybackService : PlaybackLibraryService
         var mode = Enum.TryParse<LoudnessMode>(_settings.Get(LoudnessSetting), out var savedMode) ? savedMode : LoudnessMode.Auto;
         var preamp = double.TryParse(_settings.Get(PreampSetting), NumberStyles.Float, CultureInfo.InvariantCulture, out var savedPreamp) ? savedPreamp : 0;
         _engine = new(_adapter, services.GetRequiredService<IPlaybackCatalogue>(), services.GetService<IPlaylistRepository>(),
-            store, new AndroidElapsedClock(), services.GetRequiredService<ILogger<PlaybackCoordinator>>(), mode, preamp);
+            _store, AndroidElapsedClock.Instance, services.GetRequiredService<ILogger<PlaybackCoordinator>>(), mode, preamp,
+            _journal, _resumePoints);
 
         _commands = new(this);
         _forwarding = new QueueForwardingPlayer(_player, _commands);
@@ -104,6 +114,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         ConfigureNotification();
 
         _tick = new Java.Lang.Runnable(Tick);
+        _pauseTimeout = new Java.Lang.Runnable(CheckPauseTimeout);
         _engine.StateChanged += Publish;
         _engine.Message += _stream.Publish;
 #if DEBUG
@@ -122,6 +133,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     {
         _destroyed = true;
         _handler.RemoveCallbacks(_tick);
+        _handler.RemoveCallbacks(_pauseTimeout);
         _library.Changed -= OnLibraryChange;
         _access.Changed -= OnAccessChange;
         _output.Close();
@@ -149,6 +161,7 @@ public sealed class PlaybackService : PlaybackLibraryService
 #endif
         _output.Dispose();
         _tick.Dispose();
+        _pauseTimeout.Dispose();
         _handler.Dispose();
         base.OnDestroy();
     }
@@ -167,7 +180,8 @@ public sealed class PlaybackService : PlaybackLibraryService
             case PlaybackSessionCommand.PlayContext:
             case PlaybackSessionCommand.ReplaceQueue:
                 var source = new QueueSource(args.GetString("sourceType") ?? "tracks", args.GetString("sourceId"), args.GetString("sourceTitle"));
-                _engine.PlayContext(new(source, tracks, args.GetInt("index"), args.GetBoolean("shuffle")),
+                _engine.PlayContext(
+                    new(source, tracks, args.GetInt("index"), args.GetBoolean("shuffle"), args.GetLong("positionMs"), args.GetString("originSurface"), args.GetIntArray("sourceIndices")),
                     command == PlaybackSessionCommand.ReplaceQueue);
                 break;
             case PlaybackSessionCommand.PlayNext:
@@ -191,6 +205,9 @@ public sealed class PlaybackService : PlaybackLibraryService
                 break;
             case PlaybackSessionCommand.Reset:
                 _engine.Reset();
+                await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
+                await _journal.FlushAsync().ConfigureAwait(false);
+                await _resumePoints.FlushAsync().ConfigureAwait(false);
                 break;
             case PlaybackSessionCommand.JumpTo:
                 _engine.JumpTo(entry);
@@ -241,6 +258,10 @@ public sealed class PlaybackService : PlaybackLibraryService
             case PlaybackSessionCommand.DebugTimer:
                 _engine.SetDebugTimer(TimeSpan.FromSeconds(Math.Max(1, args.GetInt("seconds"))));
                 break;
+            case PlaybackSessionCommand.DebugJournalCheckPause:
+                _journal.CheckPauseTimeout();
+                SchedulePauseTimeout(forceReschedule: true);
+                break;
 #endif
             default:
                 throw new ArgumentOutOfRangeException(nameof(command));
@@ -279,7 +300,7 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     private async Task<T> WithSnapshot<T>(Func<T> operation, bool installWindow = true)
     {
-        var snapshot = await _snapshot.ConfigureAwait(false);
+        var snapshot = await EnsureSnapshotAsync().ConfigureAwait(false);
         return await OnMain(() =>
         {
             if (!_restored)
@@ -352,6 +373,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _forwarding.UpdateModes(state.Queue.Shuffle, (int)state.Queue.Repeat);
         _stream.Publish(sender, state);
         ScheduleTick();
+        SchedulePauseTimeout();
 #if DEBUG
         if (_debugState is not { } previous || previous.IsPlaying != state.IsPlaying ||
             previous.Queue.Current != state.Queue.Current || previous.Queue.Repeat != state.Queue.Repeat ||
@@ -428,6 +450,77 @@ public sealed class PlaybackService : PlaybackLibraryService
         CheckAccess();
         _engine.Tick();
         ScheduleTick();
+        SchedulePauseTimeout();
+    }
+
+    private void SchedulePauseTimeout(bool forceReschedule = false)
+    {
+        if (_destroyed)
+            return;
+
+        if (!_journal.IsOpenEventPaused)
+        {
+            if (_pauseTimeoutScheduled)
+            {
+                _handler.RemoveCallbacks(_pauseTimeout);
+                _pauseTimeoutScheduled = false;
+            }
+            return;
+        }
+
+        if (_pauseTimeoutScheduled && !forceReschedule)
+            return;
+
+        if (_pauseTimeoutScheduled)
+            _handler.RemoveCallbacks(_pauseTimeout);
+
+        _pauseTimeoutScheduled = true;
+        var delayMs = (long)Math.Max(100, _journal.Tuning.LongPauseThreshold.TotalMilliseconds + 50);
+        _handler.PostDelayed(_pauseTimeout, delayMs);
+    }
+
+    private void CheckPauseTimeout()
+    {
+        _pauseTimeoutScheduled = false;
+        if (_destroyed)
+            return;
+
+        _journal.CheckPauseTimeout();
+        SchedulePauseTimeout();
+    }
+
+    private Task<PlaybackSnapshot> EnsureSnapshotAsync()
+    {
+        lock (_snapshotLock)
+        {
+            if (_snapshot is { IsFaulted: false, IsCanceled: false })
+            {
+                return _snapshot;
+            }
+
+            return _snapshot = RecoverAndReadSnapshotAsync();
+        }
+    }
+
+    private async Task<PlaybackSnapshot> RecoverAndReadSnapshotAsync()
+    {
+        try
+        {
+            await _journal.RecoverAsync().ConfigureAwait(false);
+            return await _store.ReadAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            lock (_snapshotLock)
+            {
+                if (_snapshot is { IsCompleted: true } && !_snapshot.IsCompletedSuccessfully)
+                {
+                    _snapshot = null;
+                }
+            }
+
+            throw;
+        }
     }
 
     private void Post(Action action)
@@ -461,16 +554,11 @@ public sealed class PlaybackService : PlaybackLibraryService
         return global::Android.Net.Uri.FromFile(new Java.IO.File(path))!;
     }
 
-    private sealed class AndroidElapsedClock : TimeProvider
-    {
-        public override long TimestampFrequency => 1_000;
-        public override long GetTimestamp() => SystemClock.ElapsedRealtime();
-    }
-
     private sealed class QueueCommands(PlaybackService service) : Java.Lang.Object, QueueForwardingPlayer.IQueueCommands
     {
         public void Play() => service.Transport(engine => engine.Play());
         public void Pause() => service.Transport(engine => engine.Pause());
+        public void Stop() => service.Transport(engine => engine.Stop());
         public void Next() => service.Transport(engine => engine.Next());
         public void Previous() => service.Transport(engine => engine.Previous());
         public void Seek(long positionMs) => service.Transport(engine => engine.SeekTo(Math.Max(0, positionMs)));
@@ -480,13 +568,64 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     private sealed class PlayerObserver(PlaybackService service) : Java.Lang.Object, PlaybackObserver.IHost
     {
-        public void MediaTransition(long repeatedEntryId) =>
-            service.Post(() => service._engine.OnMediaTransition(repeatedEntryId > 0 ? repeatedEntryId : null));
+        private PauseReason? _pendingPauseReason;
+        private long? _lastOutgoingPositionMs;
+
+        public void MediaTransition(long repeatedEntryId, int reason)
+        {
+            var outgoingPos = _lastOutgoingPositionMs;
+            _lastOutgoingPositionMs = null;
+            var mediaReason = Enum.IsDefined(typeof(MediaTransitionReason), reason)
+                ? (MediaTransitionReason)reason
+                : MediaTransitionReason.Auto;
+            service.Post(() =>
+            {
+                service._engine.OnMediaTransition(repeatedEntryId > 0 ? repeatedEntryId : null, mediaReason, outgoingPos);
+                service.SchedulePauseTimeout();
+            });
+        }
+
+        public void PositionDiscontinuity(long fromEntryId, long fromPositionMs, long toEntryId, long toPositionMs, int reason)
+        {
+            if (reason == DiscontinuityReasonAutoTransition)
+            {
+                _lastOutgoingPositionMs = fromPositionMs;
+                service.Post(() => service._engine.OnPositionDiscontinuity(
+                    fromEntryId > 0 ? fromEntryId : null,
+                    fromPositionMs,
+                    toEntryId > 0 ? toEntryId : null,
+                    toPositionMs,
+                    DiscontinuityKind.Transition));
+            }
+            else if (reason is DiscontinuityReasonSeek or DiscontinuityReasonSeekAdjustment && fromEntryId > 0 && fromEntryId == toEntryId)
+            {
+                service.Post(() => service._engine.OnPositionDiscontinuity(
+                    fromEntryId,
+                    fromPositionMs,
+                    toEntryId,
+                    toPositionMs,
+                    DiscontinuityKind.Seek));
+            }
+        }
+
+        public void PlayWhenReadyChanged(bool playWhenReady, int reason)
+        {
+            _pendingPauseReason = playWhenReady
+                ? null
+                : reason switch
+                {
+                    PlayWhenReadyChangeReasonAudioFocusLoss or PlayWhenReadyChangeReasonSuppressedTooLong => PauseReason.FocusLoss,
+                    PlayWhenReadyChangeReasonAudioBecomingNoisy => PauseReason.Noisy,
+                    PlayWhenReadyChangeReasonEndOfMediaItem => PauseReason.SleepTimer,
+                    _ => PauseReason.User,
+                };
+        }
 
         public void PlayerEnded() => service.Post(() =>
         {
             if (service._player.PlaybackState == StateEnded)
                 service._engine.OnEnded();
+            service.SchedulePauseTimeout();
         });
 
         public void PausedAtEnd()
@@ -499,21 +638,29 @@ public sealed class PlaybackService : PlaybackLibraryService
             });
         }
 
-        public void PlayerEvents(PlayerEvents? events) => service.Post(() =>
+        public void PlayerEvents(PlayerEvents? events)
         {
-            service._engine.ObservePlayer(service._player.PlaybackSuppressionReason == PlaybackSuppressionReasonTransientAudioFocusLoss);
-            service.ScheduleTick();
+            var reason = _pendingPauseReason;
+            _pendingPauseReason = null;
+            service.Post(() =>
+            {
+                service._engine.ObservePlayer(
+                    service._player.PlaybackSuppressionReason == PlaybackSuppressionReasonTransientAudioFocusLoss,
+                    reason);
+                service.ScheduleTick();
+                service.SchedulePauseTimeout();
 #if DEBUG
-            if (events?.Contains(EventPlaybackStateChanged) == true)
-                service._log.LogDebug("PM_NATIVE state={State} position={Position} count={Count} wants={Wants} suppression={Suppression}",
-                    service._player.PlaybackState, service._player.CurrentPosition, service._player.MediaItemCount,
-                    service._player.PlayWhenReady, service._player.PlaybackSuppressionReason);
-            if (events?.Contains(EventIsPlayingChanged) == true)
-                service._log.LogDebug("Playback IsPlaying {IsPlaying}", service._player.IsPlaying);
-            if (events?.Contains(EventVolumeChanged) == true)
-                service._log.LogDebug("Sleep timer volume {Volume:F4}", service._player.Volume);
+                if (events?.Contains(EventPlaybackStateChanged) == true)
+                    service._log.LogDebug("PM_NATIVE state={State} position={Position} count={Count} wants={Wants} suppression={Suppression}",
+                        service._player.PlaybackState, service._player.CurrentPosition, service._player.MediaItemCount,
+                        service._player.PlayWhenReady, service._player.PlaybackSuppressionReason);
+                if (events?.Contains(EventIsPlayingChanged) == true)
+                    service._log.LogDebug("Playback IsPlaying {IsPlaying}", service._player.IsPlaying);
+                if (events?.Contains(EventVolumeChanged) == true)
+                    service._log.LogDebug("Sleep timer volume {Volume:F4}", service._player.Volume);
 #endif
-        });
+            });
+        }
 
         public void PlayerFailed(PlaybackException? error)
         {

@@ -113,6 +113,16 @@ public static class PartBuilder
                     copy.Execute($"DELETE FROM \"{table}\" WHERE track_id IN (SELECT id FROM dropped_track)");
                 }
 
+                // Optional references (the track a ♥ was set on, the previous track of a play) lose only the reference: the ♥
+                // belongs to the recording and the play to its own track.
+                foreach (var (table, column) in new[] { ("feedback", "context_track_id"), ("play_event", "prev_track_id") })
+                {
+                    if (existing.Contains(table) && HasColumn(copy, table, column))
+                    {
+                        copy.Execute($"UPDATE \"{table}\" SET \"{column}\" = NULL WHERE \"{column}\" IN (SELECT id FROM dropped_track)");
+                    }
+                }
+
                 copy.Execute("DELETE FROM track WHERE id IN (SELECT id FROM dropped_track)");
                 copy.Execute("DROP TABLE dropped_track");
             }

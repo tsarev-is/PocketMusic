@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Playback.Journal;
 
 namespace PocketMusic.Core.Playback;
 
@@ -16,12 +17,15 @@ public sealed class PlaybackCoordinator
     private readonly IPlaybackSnapshotStore _store;
     private readonly TimeProvider _clock;
     private readonly ILogger _log;
+    private readonly ListeningJournal? _journal;
+    private readonly ResumePointStore? _resumePoints;
     private readonly FocusPolicy _focus;
     private readonly SleepTimer _timer;
     private readonly Dictionary<long, PlaybackTrack?> _tracks = [];
     private readonly Dictionary<long, bool> _fileAvailability = [];
     private IReadOnlySet<long>? _excludedTracks;
     private readonly HashSet<long> _reported = [];
+    private readonly Queue<(long EntryId, long TargetPositionMs)> _reportedSeeks = [];
 
     private PlaybackWindow _window = PlaybackWindow.Empty;
     private PlaybackQueue _queue = PlaybackQueue.Empty;
@@ -36,6 +40,9 @@ public sealed class PlaybackCoordinator
     private bool _pausedForAccess;
     private bool _wasPlaying;
     private bool _wantedPlayback;
+    private bool _transientFocusLoss;
+    private bool _queueHasSounded;
+    private long _lastJournalTick;
     private LoudnessMode _loudnessMode;
     private double _preamp;
     private SleepState _sleep = SleepState.Off;
@@ -48,7 +55,8 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public PlaybackCoordinator(IPlaybackPlayer player, IPlaybackCatalogue catalogue, IPlaylistRepository? playlists,
         IPlaybackSnapshotStore store, TimeProvider clock, ILogger<PlaybackCoordinator> logger,
-        LoudnessMode loudnessMode = LoudnessMode.Auto, double preampDb = 0)
+        LoudnessMode loudnessMode = LoudnessMode.Auto, double preampDb = 0,
+        ListeningJournal? journal = null, ResumePointStore? resumePoints = null)
     {
         _player = player;
         _catalogue = catalogue;
@@ -56,6 +64,8 @@ public sealed class PlaybackCoordinator
         _store = store;
         _clock = clock;
         _log = logger;
+        _journal = journal;
+        _resumePoints = resumePoints;
         _focus = new(clock);
         _timer = new(clock);
         _loudnessMode = loudnessMode;
@@ -111,6 +121,8 @@ public sealed class PlaybackCoordinator
         _position = snapshot.PositionMs;
         _ended = snapshot.Ended;
         _allMissing = false;
+        _queueHasSounded = false;
+        _reportedSeeks.Clear();
         PrimeWindow();
         var window = _catalogue.CanReadFiles ? PlaybackWindow.Create(_queue, Resolve) : PlaybackWindow.Empty;
         if (installWindow)
@@ -145,7 +157,7 @@ public sealed class PlaybackCoordinator
             {
                 if (Resolve(_queue.Entries[index]) is not null)
                 {
-                    _queue = _queue with { CurrentIndex = index };
+                    _queue = _queue with { CurrentIndex = index, UserSelectedEntryId = null };
                     _position = 0;
                     break;
                 }
@@ -175,11 +187,18 @@ public sealed class PlaybackCoordinator
         if (next == _queue)
             return;
 
-        _undo = replace ? UndoRecord.Replace(_queue, PositionMs, _player.WantsPlayback) : null;
+        var outgoingPos = PositionMs;
+        if (_queueHasSounded && !_ended)
+            _resumePoints?.OnSnapshotSaved(new PlaybackSnapshot(_queue, outgoingPos, _ended));
+        if (_journal?.HasOpenEvent == true)
+            _journal.Transition(next.Current, JournalTransitionIntent.SeekAway, finalPositionMs: outgoingPos);
+
+        _undo = replace ? UndoRecord.Replace(_queue, outgoingPos, _player.WantsPlayback) : null;
         _issues = _issues.Clear();
         _reported.Clear();
         _queue = next;
-        StartCurrent(0, play);
+        _queueHasSounded = false;
+        StartCurrent(Math.Max(0, context.StartPositionMs), play);
         Save(writeQueue: true);
         if (replace)
             Notify(PlaybackMessageKind.Replaced, token: _undo?.Token);
@@ -263,10 +282,18 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void Reset()
     {
+        OnMediaTransition();
+        if (_journal?.HasOpenEvent == true)
+            _journal.Stopped(StopReason.Stop, PositionMs);
         _undo = null;
         Restore(PlaybackSnapshot.Empty);
-        Save(writeQueue: true);
+        Save(writeQueue: true, skipResumePoint: true);
     }
+
+    /// <summary>
+    /// Waits for any in-flight queue snapshot write to complete.
+    /// </summary>
+    public Task WaitForPendingWritesAsync() => _queueWrite ?? Task.CompletedTask;
 
     /// <summary>
     /// Restores the edit identified by the current undo token.
@@ -278,11 +305,16 @@ public sealed class PlaybackCoordinator
             return;
 
         var old = _queue;
+        var oldPos = PositionMs;
         var (queue, position) = undo.Apply(old);
         _undo = null;
         _queue = queue.RemoveUpcoming(ExcludedTracks());
         if (position.HasValue || _queue.Current?.EntryId != old.Current?.EntryId)
+        {
+            if (_queue.Current?.EntryId != old.Current?.EntryId)
+                _journal?.Transition(_queue.Current, JournalTransitionIntent.SeekAway, finalPositionMs: oldPos);
             StartCurrent(position ?? 0, _queue.Current is not null && (undo.PreviousPlayIntent ?? _player.WantsPlayback));
+        }
         else
             RefreshWindow();
         Save(writeQueue: _queue.Entries != old.Entries);
@@ -314,11 +346,7 @@ public sealed class PlaybackCoordinator
         if (index < 0)
             return;
 
-        var oldEntries = _queue.Entries;
-        _queue = _queue.Jump(index);
-        StartCurrent(0, play);
-        Save(writeQueue: _queue.Entries != oldEntries);
-        Publish();
+        SelectQueueIndex(index, play, userSelected: true, JournalTransitionIntent.SeekAway);
     }
 
     /// <summary>
@@ -346,7 +374,7 @@ public sealed class PlaybackCoordinator
                 var entry = _queue.Entries[index];
                 if (Resolve(entry) is not null)
                 {
-                    JumpTo(entry.EntryId, _player.WantsPlayback);
+                    SelectQueueIndex(index, _player.WantsPlayback, userSelected: false, JournalTransitionIntent.SkipPrev);
                     return;
                 }
             }
@@ -363,10 +391,18 @@ public sealed class PlaybackCoordinator
         OnMediaTransition();
         if (_player.CurrentIndex >= 0 && !_window.Items.IsEmpty)
         {
+            var fromPos = PositionMs;
+            var entryId = CurrentPlayerItem()?.Entry.EntryId ?? _queue.Current?.EntryId;
             _ended = false;
             _advanceOnPlay = false;
             _position = Math.Clamp(positionMs, 0, _player.DurationMs ?? long.MaxValue);
             _player.Seek(_player.CurrentIndex, _position);
+            if (entryId is { } id)
+            {
+                _reportedSeeks.Enqueue((id, _position));
+                _journal?.Discontinuity(fromPos, _position, DiscontinuityKind.Seek, id);
+            }
+
             Save();
             Publish();
         }
@@ -393,7 +429,10 @@ public sealed class PlaybackCoordinator
         if (_ended || _window.Items.IsEmpty)
             StartCurrent(_ended ? 0 : _position, play: true);
         else
+        {
             _player.Play();
+            SyncJournalPlaybackState();
+        }
         Save();
         Publish();
     }
@@ -405,7 +444,10 @@ public sealed class PlaybackCoordinator
     {
         OnMediaTransition();
         _focus.Observe(false, false);
+        _transientFocusLoss = false;
+        var pausedAtPos = PositionMs;
         _player.Pause();
+        _journal?.Paused(PauseReason.User, pausedAtPos);
         Save();
         Publish();
     }
@@ -415,6 +457,8 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void Stop()
     {
+        OnMediaTransition();
+        _journal?.Stopped(StopReason.Stop, PositionMs);
         // Keep the prepared timeline and its last position for the next explicit Play.
         Pause();
     }
@@ -495,6 +539,7 @@ public sealed class PlaybackCoordinator
     public void SetOutput(OutputDevice device)
     {
         _output = device;
+        _journal?.RouteChanged(device);
         Publish();
     }
 
@@ -506,18 +551,26 @@ public sealed class PlaybackCoordinator
     /// <summary>
     /// Reconciles player flags, checkpoints pauses and updates the timer.
     /// </summary>
-    public void ObservePlayer(bool transientFocusLoss)
+    public void ObservePlayer(bool transientFocusLoss, PauseReason? pauseReason = null)
     {
         OnMediaTransition();
+        _transientFocusLoss = transientFocusLoss;
         // A gain event may have arrived just after the deadline, before the next timer tick.
         if (_focus.MustPause && _player.WantsPlayback)
             _player.Pause();
         _focus.Observe(_player.WantsPlayback, transientFocusLoss);
 
         var measured = PositionMs;
-        if ((_wasPlaying && !_player.IsPlaying) || (_wantedPlayback && !_player.WantsPlayback))
+        var stoppedPlaying = (_wasPlaying && !_player.IsPlaying) || (_wantedPlayback && !_player.WantsPlayback);
+        if (stoppedPlaying)
         {
             _position = measured;
+        }
+
+        SyncJournalPlaybackState(pauseReason, measured);
+
+        if (stoppedPlaying)
+        {
             Save();
         }
 
@@ -530,7 +583,7 @@ public sealed class PlaybackCoordinator
     /// <summary>
     /// Adopts native track advances and checkpoints a reported native repeat.
     /// </summary>
-    public void OnMediaTransition(long? repeatedEntryId = null)
+    public void OnMediaTransition(long? repeatedEntryId = null, MediaTransitionReason? mediaReason = null, long? outgoingPositionMs = null)
     {
         var item = CurrentPlayerItem();
         if (item is null)
@@ -544,19 +597,80 @@ public sealed class PlaybackCoordinator
         if (index == _queue.CurrentIndex)
         {
             if (repeatedEntryId == item.Entry.EntryId)
+            {
+                _journal?.Transition(item.Entry, JournalTransitionIntent.Completed, MediaTransitionReason.Repeat,
+                    finalPositionMs: outgoingPositionMs ?? item.Track.DurationMs);
+                _resumePoints?.OnEntryCompleted(_queue, item.Entry);
+                _queue = _queue with { UserSelectedEntryId = null };
+                _reportedSeeks.Clear();
+                SyncJournalPlaybackState();
                 Save();
+            }
             return;
         }
 
+        var oldEntry = _queue.Current;
+        var effectiveMediaReason = mediaReason ?? MediaTransitionReason.Auto;
+        var oldDuration = oldEntry is not null ? _tracks.GetValueOrDefault(oldEntry.TrackId)?.DurationMs : null;
+        _journal?.Transition(
+            item.Entry,
+            JournalTransitionIntent.None,
+            effectiveMediaReason,
+            finalPositionMs: outgoingPositionMs ?? (effectiveMediaReason == MediaTransitionReason.Auto ? oldDuration : null));
+
+        if (oldEntry is not null && effectiveMediaReason == MediaTransitionReason.Auto)
+            _resumePoints?.OnEntryCompleted(_queue, oldEntry);
+
         ReportSkippedUntil(index);
-        _queue = _queue with { CurrentIndex = index, StopAfterCurrent = false };
+        _queue = _queue with { CurrentIndex = index, StopAfterCurrent = false, UserSelectedEntryId = null };
+        _reportedSeeks.Clear();
         _position = 0;
         _ended = false;
         if (_catalogue.CanReadFiles)
             RefreshWindow();
+        SyncJournalPlaybackState();
         Save();
         UpdateTimer();
         Publish();
+    }
+
+    /// <summary>
+    /// Forwards a native player position discontinuity to the listening journal.
+    /// </summary>
+    public void OnPositionDiscontinuity(long? fromEntryId, long fromPositionMs, long? toEntryId, long toPositionMs, DiscontinuityKind kind)
+    {
+        if (kind == DiscontinuityKind.Seek)
+        {
+            if (fromEntryId is not { } seekEntryId || seekEntryId != toEntryId)
+                return;
+
+            while (_reportedSeeks.TryPeek(out var head) && head.EntryId != seekEntryId)
+            {
+                if (head.EntryId == _queue.Current?.EntryId)
+                    break;
+                _reportedSeeks.Dequeue();
+            }
+
+            if (_reportedSeeks.TryPeek(out var expected) && expected.EntryId == seekEntryId)
+            {
+                _reportedSeeks.Dequeue();
+                if (toPositionMs != expected.TargetPositionMs && _journal?.OpenQueueEntryId == seekEntryId)
+                {
+                    _journal.AlignSeekTarget(seekEntryId, expected.TargetPositionMs, toPositionMs);
+                }
+
+                return;
+            }
+
+            if (_journal?.OpenQueueEntryId == seekEntryId)
+            {
+                _journal.Discontinuity(fromPositionMs, toPositionMs, DiscontinuityKind.Seek, seekEntryId);
+            }
+        }
+        else if (kind == DiscontinuityKind.Transition && fromEntryId is { } outgoingId && outgoingId == _journal?.OpenQueueEntryId)
+        {
+            _journal.Discontinuity(fromPositionMs, toPositionMs, DiscontinuityKind.Transition, outgoingId);
+        }
     }
 
     /// <summary>
@@ -585,10 +699,12 @@ public sealed class PlaybackCoordinator
         OnMediaTransition();
         if (_timer.Choice != SleepChoice.EndOfTrack)
             return;
+        if (_queueHasSounded && _queue.Current is { } completed)
+            _resumePoints?.OnEntryCompleted(_queue, completed);
         _advanceOnPlay = _queue.NextIndices(automatic: false).Any();
         _ended = !_advanceOnPlay;
         UpdateTimer(trackEnded: true);
-        Save();
+        Save(skipResumePoint: true);
         Publish();
     }
 
@@ -713,10 +829,37 @@ public sealed class PlaybackCoordinator
         OnMediaTransition();
         if (_focus.MustPause && _player.WantsPlayback)
             Pause();
+
+        if (_player.IsPlaying)
+        {
+            if (_lastJournalTick == 0 || _clock.GetElapsedTime(_lastJournalTick) >= TimeSpan.FromMilliseconds(900))
+            {
+                _lastJournalTick = _clock.GetTimestamp();
+                _journal?.Tick(PositionMs, _player.DurationMs);
+            }
+        }
+        else
+        {
+            _journal?.CheckPauseTimeout();
+        }
+
         if ((_player.IsPlaying || RetryQueueWrite) && _clock.GetElapsedTime(_lastWrite) >= PlaybackTuning.PositionCheckpoint)
             Save();
 
         UpdateTimer();
+        Publish();
+    }
+
+    private void SelectQueueIndex(int index, bool play, bool userSelected, JournalTransitionIntent intent)
+    {
+        var oldEntries = _queue.Entries;
+        var oldCurrent = _queue.Current;
+        var oldPos = PositionMs;
+        _queue = _queue.Jump(index, userSelected);
+        if (oldCurrent?.EntryId != _queue.Current?.EntryId)
+            _journal?.Transition(_queue.Current, intent, finalPositionMs: oldPos);
+        StartCurrent(0, play);
+        Save(writeQueue: _queue.Entries != oldEntries);
         Publish();
     }
 
@@ -742,6 +885,8 @@ public sealed class PlaybackCoordinator
             return;
         }
 
+        var oldEntry = _queue.Current;
+        var oldPos = PositionMs;
         var go = play ?? _player.WantsPlayback;
         PrimeWindow();
         foreach (var index in _queue.NextIndices(automatic))
@@ -753,7 +898,20 @@ public sealed class PlaybackCoordinator
                 continue;
             }
 
-            _queue = _queue with { CurrentIndex = index, StopAfterCurrent = false };
+            if (automatic)
+            {
+                var oldDuration = oldEntry is not null ? _tracks.GetValueOrDefault(oldEntry.TrackId)?.DurationMs : null;
+                _journal?.Transition(entry, JournalTransitionIntent.Completed, MediaTransitionReason.Auto,
+                    finalPositionMs: oldDuration ?? oldPos);
+                if (oldEntry is not null)
+                    _resumePoints?.OnEntryCompleted(_queue, oldEntry);
+            }
+            else
+            {
+                _journal?.Transition(entry, JournalTransitionIntent.SkipNext, finalPositionMs: oldPos);
+            }
+
+            _queue = _queue with { CurrentIndex = index, StopAfterCurrent = false, UserSelectedEntryId = null };
             StartCurrent(0, go);
             Save();
             Publish();
@@ -767,10 +925,18 @@ public sealed class PlaybackCoordinator
         }
         else if (automatic || play == true)
         {
+            if (automatic && oldEntry is not null)
+            {
+                var oldDuration = _tracks.GetValueOrDefault(oldEntry.TrackId)?.DurationMs;
+                _journal?.Transition(null, JournalTransitionIntent.Completed, MediaTransitionReason.Auto,
+                    finalPositionMs: oldDuration ?? oldPos);
+                _resumePoints?.OnEntryCompleted(_queue, oldEntry);
+            }
+
             _ended = true;
             _player.Pause();
         }
-        Save();
+        Save(skipResumePoint: _ended);
         Publish();
     }
 
@@ -780,6 +946,7 @@ public sealed class PlaybackCoordinator
         _advanceOnPlay = false;
         _allMissing = false;
         _position = position;
+        _reportedSeeks.Clear();
         if (_queue.Current is null || !_catalogue.CanReadFiles)
         {
             _player.Pause();
@@ -801,7 +968,7 @@ public sealed class PlaybackCoordinator
                     continue;
                 if (Resolve(entry) is not null)
                 {
-                    _queue = _queue with { CurrentIndex = index, StopAfterCurrent = false };
+                    _queue = _queue with { CurrentIndex = index, StopAfterCurrent = false, UserSelectedEntryId = null };
                     _position = 0;
                     found = true;
                     break;
@@ -822,11 +989,41 @@ public sealed class PlaybackCoordinator
             _player.Play();
         else
             _player.Pause();
+        SyncJournalPlaybackState();
         UpdateTimer();
+    }
+
+    private void SyncJournalPlaybackState(PauseReason? pauseReason = null, long? measuredPositionMs = null)
+    {
+        if (_player.IsPlaying && CurrentPlayerItem() is { } live && _queue.Current is { } current && live.Entry.EntryId == current.EntryId)
+        {
+            var firstSoundOfQueue = !_queueHasSounded;
+            _queueHasSounded = true;
+            if (_journal is not null && (_journal.OpenQueueEntryId != current.EntryId || _journal.IsOpenEventPaused))
+            {
+                var duration = _player.DurationMs ?? live.Track.DurationMs ?? 0;
+                _journal.SoundStarted(current, live.Track.RecordingId, duration, PositionMs);
+                _lastJournalTick = _clock.GetTimestamp();
+            }
+
+            if (firstSoundOfQueue)
+            {
+                _resumePoints?.OnSnapshotSaved(new PlaybackSnapshot(_queue, PositionMs, _ended));
+            }
+        }
+        else if (!_player.IsPlaying && _journal is { HasOpenEvent: true, IsOpenEventPaused: false })
+        {
+            if (pauseReason is not null || _transientFocusLoss || !_player.WantsPlayback)
+            {
+                var reason = pauseReason ?? (_transientFocusLoss ? PauseReason.FocusLoss : PauseReason.User);
+                _journal.Paused(reason, measuredPositionMs ?? PositionMs);
+            }
+        }
     }
 
     private void StopMissing()
     {
+        _journal?.Stopped(StopReason.Stop, PositionMs);
         _player.Pause();
         Install(PlaybackWindow.Empty, 0, reset: true);
         if (!_allMissing)
@@ -977,6 +1174,7 @@ public sealed class PlaybackCoordinator
         _sleep = update.State;
         if (update.Expired)
         {
+            _journal?.Stopped(StopReason.SleepTimer, PositionMs);
             if (_player.WantsPlayback)
                 Pause();
             _player.SetPauseAtEnd(false);
@@ -988,10 +1186,12 @@ public sealed class PlaybackCoordinator
         }
     }
 
-    private void Save(bool writeQueue = false)
+    private void Save(bool writeQueue = false, bool skipResumePoint = false)
     {
         _lastWrite = _clock.GetTimestamp();
         var snapshot = new PlaybackSnapshot(_queue, PositionMs, _ended);
+        if (_queueHasSounded && !skipResumePoint && !_ended)
+            _resumePoints?.OnSnapshotSaved(snapshot);
         var updateQueue = writeQueue || RetryQueueWrite;
         var write = SaveCore(snapshot, updateQueue);
         if (updateQueue)

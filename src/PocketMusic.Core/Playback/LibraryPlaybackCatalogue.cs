@@ -30,7 +30,8 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
                     SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
                     WHERE ra.recording_id = t.recording_id ORDER BY ra.position)),
                 r.title, art.sha256, coalesce(f.duration_ms, rec.duration_ms),
-                f.rg_track_gain, f.rg_track_peak, f.rg_album_gain, f.rg_album_peak
+                f.rg_track_gain, f.rg_track_peak, f.rg_album_gain, f.rg_album_peak,
+                t.recording_id
             FROM track t
             JOIN recording rec ON rec.id = t.recording_id
             LEFT JOIN release r ON r.id = t.release_id
@@ -43,7 +44,8 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
                 reader.GetStringOrNull(2), reader.GetInt64OrNull(3), reader.GetStringOrNull(4),
                 reader.GetStringOrNull(5), reader.GetStringOrNull(6), reader.GetInt64OrNull(7),
                 new(reader.GetDoubleOrNull(8), reader.GetDoubleOrNull(9),
-                    reader.GetDoubleOrNull(10), reader.GetDoubleOrNull(11))), parameters)
+                    reader.GetDoubleOrNull(10), reader.GetDoubleOrNull(11)),
+                reader.GetInt64(12)), parameters)
             .ToDictionary(track => track.TrackId));
     }
 

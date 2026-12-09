@@ -204,6 +204,8 @@ public sealed class LibraryIndexer : ILibraryIndexer
         return new IndexOutcome(existing.Id, newTrackId, redirected ? IndexOutcomeKind.Redirected : newKind);
     }
 
+    internal static string LocalReleaseGroupKey(long artistId, string titleNorm) => $"{artistId}:{titleNorm}";
+
     internal static long? FindOrCreateRelease(SqliteConnection c, TrackDescriptor descriptor, TagSnapshot tags, long now)
     {
         if (descriptor.Album is null)
@@ -217,13 +219,24 @@ public sealed class LibraryIndexer : ILibraryIndexer
         var id = c.Scalar<long?>(
             "SELECT id FROM release WHERE album_artist_id = @a AND title_norm = @t AND coalesce(mbid, '') = @m ORDER BY id LIMIT 1",
             ("@a", artistId), ("@t", descriptor.AlbumNorm), ("@m", mbid));
-        long? groupId = null;
+        var localKey = LocalReleaseGroupKey(artistId, descriptor.AlbumNorm!);
+        long? groupId;
         if (tags.ReleaseGroupMbid is { } groupMbid)
         {
-            c.Execute(
-                "INSERT INTO release_group (mbid, title, first_release_date, artist_id) VALUES (@m, @t, @d, @a) ON CONFLICT (mbid) DO NOTHING",
-                ("@m", groupMbid), ("@t", descriptor.Album), ("@d", tags.Date), ("@a", artistId));
-            groupId = c.Scalar<long>("SELECT id FROM release_group WHERE mbid = @m", ("@m", groupMbid));
+            groupId = ReconcileOrCreateReleaseGroup(c, groupMbid, localKey, descriptor.Album, descriptor.AlbumNorm!, tags.Date, artistId, id);
+        }
+        else
+        {
+            groupId = c.Scalar<long?>(
+                """
+                SELECT release_group_id FROM release
+                WHERE album_artist_id = @a AND title_norm = @t AND release_group_id IS NOT NULL
+                ORDER BY id LIMIT 1
+                """,
+                ("@a", artistId), ("@t", descriptor.AlbumNorm))
+                ?? (HasLocalKeyColumn(c)
+                    ? c.Scalar<long?>("SELECT id FROM release_group WHERE local_key = @lk", ("@lk", localKey))
+                    : null);
         }
 
         if (id is { } existing)
@@ -231,10 +244,17 @@ public sealed class LibraryIndexer : ILibraryIndexer
             c.Execute(
                 """
                 UPDATE release SET disc_count = max(disc_count, @dc), date = coalesce(date, @date),
-                    release_group_id = coalesce(release_group_id, @g)
+                    release_group_id = CASE
+                        WHEN @hasRealGroup = 1 THEN @g
+                        ELSE coalesce(release_group_id, @g)
+                    END
                 WHERE id = @id
                 """,
-                ("@dc", discCount), ("@date", tags.Date), ("@g", groupId), ("@id", existing));
+                ("@dc", discCount),
+                ("@date", tags.Date),
+                ("@hasRealGroup", tags.ReleaseGroupMbid is not null ? 1 : 0),
+                ("@g", groupId),
+                ("@id", existing));
             return existing;
         }
 
@@ -245,6 +265,136 @@ public sealed class LibraryIndexer : ILibraryIndexer
             """,
             ("@m", tags.ReleaseMbid), ("@g", groupId), ("@t", descriptor.Album), ("@tn", descriptor.AlbumNorm),
             ("@a", artistId), ("@date", tags.Date), ("@dc", discCount), ("@now", now));
+    }
+
+    private static bool HasLocalKeyColumn(SqliteConnection c)
+    {
+        return c.Scalar<long>("SELECT count(*) FROM pragma_table_info('release_group') WHERE name = 'local_key'") > 0;
+    }
+
+    private static long ReconcileOrCreateReleaseGroup(
+        SqliteConnection c,
+        string groupMbid,
+        string localKey,
+        string albumTitle,
+        string albumTitleNorm,
+        string? date,
+        long artistId,
+        long? existingReleaseId)
+    {
+        if (!HasLocalKeyColumn(c))
+        {
+            c.Execute(
+                "INSERT INTO release_group (mbid, title, first_release_date, artist_id) VALUES (@m, @t, @d, @a) ON CONFLICT (mbid) DO NOTHING",
+                ("@m", groupMbid), ("@t", albumTitle), ("@d", date), ("@a", artistId));
+            return c.Scalar<long>("SELECT id FROM release_group WHERE mbid = @m", ("@m", groupMbid));
+        }
+
+        var realId = c.Scalar<long?>("SELECT id FROM release_group WHERE mbid = @m", ("@m", groupMbid));
+        var localIds = c.Query(
+            "SELECT id FROM release_group WHERE local_key = @lk",
+            r => r.GetInt64(0),
+            ("@lk", localKey)).ToHashSet();
+
+        if (existingReleaseId is { } relId)
+        {
+            var attachedLocal = c.Scalar<long?>(
+                """
+                SELECT g.id FROM release r
+                JOIN release_group g ON g.id = r.release_group_id
+                WHERE r.id = @r AND g.local_key IS NOT NULL
+                """,
+                ("@r", relId));
+            if (attachedLocal is { } locId)
+            {
+                localIds.Add(locId);
+            }
+        }
+
+        if (realId is null && localIds.Count == 1)
+        {
+            var promotedId = localIds.First();
+            c.Execute(
+                """
+                UPDATE release_group
+                SET mbid = @m,
+                    local_key = NULL,
+                    first_release_date = coalesce(first_release_date, @d)
+                WHERE id = @id
+                """,
+                ("@m", groupMbid), ("@d", date), ("@id", promotedId));
+            c.Execute(
+                """
+                UPDATE release SET release_group_id = @g
+                WHERE album_artist_id = @a AND title_norm = @tn AND release_group_id IS NULL
+                """,
+                ("@g", promotedId), ("@a", artistId), ("@tn", albumTitleNorm));
+            return promotedId;
+        }
+
+        if (realId is null)
+        {
+            c.Execute(
+                """
+                INSERT INTO release_group (mbid, local_key, title, first_release_date, artist_id)
+                VALUES (@m, NULL, @t, @d, @a)
+                ON CONFLICT (mbid) DO NOTHING
+                """,
+                ("@m", groupMbid), ("@t", albumTitle), ("@d", date), ("@a", artistId));
+            realId = c.Scalar<long>("SELECT id FROM release_group WHERE mbid = @m", ("@m", groupMbid));
+        }
+
+        var targetGroupId = realId.Value;
+        var hasFeedbackTable = c.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'feedback'") > 0;
+        foreach (var localId in localIds)
+        {
+            if (localId == targetGroupId)
+            {
+                continue;
+            }
+
+            c.Execute("UPDATE release SET release_group_id = @target WHERE release_group_id = @local",
+                ("@target", targetGroupId), ("@local", localId));
+
+            if (hasFeedbackTable)
+            {
+                var reactions = c.Query(
+                    "SELECT id, kind, created_at_utc FROM feedback WHERE target_type = 'release_group' AND target_id = @local",
+                    r => (Id: r.GetInt64(0), Kind: r.GetString(1), CreatedAtUtc: r.GetInt64(2)),
+                    ("@local", localId));
+
+                foreach (var reaction in reactions)
+                {
+                    var existingTargetReactionId = c.Scalar<long?>(
+                        "SELECT id FROM feedback WHERE target_type = 'release_group' AND target_id = @target AND kind = @kind",
+                        ("@target", targetGroupId), ("@kind", reaction.Kind));
+                    if (existingTargetReactionId is { } targetFbId)
+                    {
+                        c.Execute(
+                            "UPDATE feedback SET created_at_utc = min(created_at_utc, @created) WHERE id = @id",
+                            ("@created", reaction.CreatedAtUtc), ("@id", targetFbId));
+                        c.Execute("DELETE FROM feedback WHERE id = @id", ("@id", reaction.Id));
+                    }
+                    else
+                    {
+                        c.Execute(
+                            "UPDATE feedback SET target_id = @target WHERE id = @id",
+                            ("@target", targetGroupId), ("@id", reaction.Id));
+                    }
+                }
+            }
+
+            c.Execute("DELETE FROM release_group WHERE id = @local", ("@local", localId));
+        }
+
+        c.Execute(
+            """
+            UPDATE release SET release_group_id = @g
+            WHERE album_artist_id = @a AND title_norm = @tn AND release_group_id IS NULL
+            """,
+            ("@g", targetGroupId), ("@a", artistId), ("@tn", albumTitleNorm));
+
+        return targetGroupId;
     }
 
     internal static long FindOrCreateArtist(SqliteConnection c, ArtistRef artist)
@@ -361,6 +511,24 @@ public sealed class LibraryIndexer : ILibraryIndexer
         }
 
         c.Execute("DELETE FROM recording WHERE NOT EXISTS (SELECT 1 FROM track WHERE recording_id = recording.id)");
+        if (HasLocalKeyColumn(c))
+        {
+            var hasFeedback = c.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'feedback'") > 0;
+            c.Execute(
+                hasFeedback
+                    ? """
+                      DELETE FROM release_group
+                      WHERE local_key IS NOT NULL
+                        AND NOT EXISTS (SELECT 1 FROM release WHERE release_group_id = release_group.id)
+                        AND NOT EXISTS (SELECT 1 FROM feedback WHERE target_type = 'release_group' AND target_id = release_group.id)
+                      """
+                    : """
+                      DELETE FROM release_group
+                      WHERE local_key IS NOT NULL
+                        AND NOT EXISTS (SELECT 1 FROM release WHERE release_group_id = release_group.id)
+                      """);
+        }
+
         c.Execute(
             """
             DELETE FROM artist WHERE followed = 0

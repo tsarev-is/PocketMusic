@@ -81,4 +81,9 @@
     <data name="LibraryEmptyTitle" xml:space="preserve"><value>Библиотека пуста</value></data>
     <data name="LibraryEmptyText" xml:space="preserve"><value>Положите музыку в папку Music/PocketMusic/Library, и она появится здесь.</value></data>
     <data name="LibrarySummary" xml:space="preserve"><value>{0} · {1}</value></data>
+    <data name="FavoriteAddAction" xml:space="preserve"><value>Добавить в любимое</value></data>
+    <data name="FavoriteRemoveAction" xml:space="preserve"><value>Убрать из любимого</value></data>
+    <data name="FavoriteStateOn" xml:space="preserve"><value>В любимом</value></data>
+    <data name="FavoriteStateOff" xml:space="preserve"><value>Не в любимом</value></data>
+    <data name="FavoriteRemoved" xml:space="preserve"><value>Убрано из любимого</value></data>
 </root>

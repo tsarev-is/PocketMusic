@@ -1,11 +1,14 @@
 #if DEBUG
+using System.Globalization;
 using Android.Content;
 using Com.Pocketmusic.Playback;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Favorites;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Playback.Journal;
 
 namespace PocketMusic.Android.Playback;
 
@@ -83,6 +86,11 @@ internal static class PlaybackDebug
                     snapshot.Queue.Entries.Length, tracks, snapshot.Queue.Current?.TrackId, snapshot.PositionMs,
                     snapshot.Queue.Repeat, snapshot.Queue.Shuffle, transport.State.Sleep.Choice);
             }
+
+            if (intent.GetStringExtra("debug") is { Length: > 0 } debugCommand)
+            {
+                await HandleJournalDebugAsync(services, transport, debugCommand.Trim());
+            }
         }
         catch (Exception exception)
         {
@@ -105,6 +113,96 @@ internal static class PlaybackDebug
         }
 
         await transport.PlayContext(new(new("tracks"), [id]));
+    }
+
+    private static async Task HandleJournalDebugAsync(
+        IServiceProvider services,
+        MediaControllerPlaybackService transport,
+        string command)
+    {
+        const string JournalTag = "PM_JOURNAL";
+        var journal = services.GetRequiredService<ListeningJournal>();
+        var resumeStore = services.GetRequiredService<ResumePointStore>();
+
+        if (string.Equals(command, "dump-journal", StringComparison.OrdinalIgnoreCase))
+        {
+            await journal.RecoverAsync();
+            await transport.DebugJournalCheckPause();
+            await journal.FlushAsync();
+            await resumeStore.FlushAsync();
+
+            var events = await services.GetRequiredService<PlayEventRepository>().GetRecentAsync(20);
+            var points = await services.GetRequiredService<ResumePointRepository>().ListRecentAsync();
+            foreach (var line in JournalDumpFormatter.Format(events, points))
+            {
+                global::Android.Util.Log.Info(JournalTag, line);
+            }
+
+            return;
+        }
+
+        if (command.StartsWith("journal-thresholds", StringComparison.OrdinalIgnoreCase))
+        {
+            var arg = command["journal-thresholds".Length..].Trim();
+            var tuning = services.GetRequiredService<JournalTuning>();
+            if (arg.Length == 0 || string.Equals(arg, "default", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(arg, "reset", StringComparison.OrdinalIgnoreCase))
+            {
+                tuning.ResetDefaults();
+            }
+            else if (double.TryParse(arg, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && seconds > 0)
+            {
+                var threshold = TimeSpan.FromSeconds(seconds);
+                tuning.LongPauseThreshold = threshold;
+                tuning.SessionTimeout = threshold;
+            }
+
+            await transport.DebugJournalCheckPause();
+            global::Android.Util.Log.Info(
+                JournalTag,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"thresholds long_pause_s={tuning.LongPauseThreshold.TotalSeconds:0.#} session_s={tuning.SessionTimeout.TotalSeconds:0.#}"));
+            return;
+        }
+
+        if (command.StartsWith("favorite ", StringComparison.OrdinalIgnoreCase)
+            && long.TryParse(command["favorite ".Length..].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var likedTrack))
+        {
+            var result = await services.GetRequiredService<IFavoritesService>().AddAsync(likedTrack, PlaybackSurfaces.NowPlaying);
+            global::Android.Util.Log.Info(JournalTag, $"favorite track={likedTrack} favorite={result.IsFavorite} changed={result.Changed}");
+            return;
+        }
+
+        if (string.Equals(command, "dump-favorites", StringComparison.OrdinalIgnoreCase))
+        {
+            var favorites = services.GetRequiredService<IFavoritesService>();
+            await favorites.EnsureLoadedAsync();
+            var rows = await favorites.GetFavoriteTracksAsync();
+            global::Android.Util.Log.Info(JournalTag, $"favorites count={rows.Count}");
+            foreach (var row in rows)
+            {
+                global::Android.Util.Log.Info(
+                    JournalTag,
+                    $"favorite track={row.Track.Id} liked_at={row.LikedAtUtc} surface={row.Surface} in_memory={favorites.IsTrackFavorite(row.Track.Id)}");
+            }
+
+            return;
+        }
+
+        if (command.StartsWith("continue ", StringComparison.OrdinalIgnoreCase))
+        {
+            var parts = command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2)
+            {
+                var type = JournalCodes.ParseResumeObjectType(parts[1].ToLowerInvariant());
+                var id = parts.Length >= 3 && long.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+                    ? parsed
+                    : 0;
+                var ok = await services.GetRequiredService<IContinueProvider>().ResumeAsync(new ContinueObjectRef(type, id));
+                global::Android.Util.Log.Info(JournalTag, $"continue type={type.ToCode()} id={id} ok={ok}");
+            }
+        }
     }
 }
 #endif

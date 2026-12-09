@@ -3,55 +3,72 @@ using Android.Content;
 using Android.OS;
 using Android.Runtime;
 using AndroidX.Media3.Session;
-using MediaController = AndroidX.Media3.Session.MediaController;
 using Google.Common.Util.Concurrent;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Playback;
+using MediaController = AndroidX.Media3.Session.MediaController;
 
 namespace PocketMusic.Android.Playback;
 
-internal sealed class MediaControllerPlaybackService(Context context, PlaybackSessionState stream,
-    ILogger<MediaControllerPlaybackService> log) : IPlaybackService, PocketMusic.Core.DataSafety.Restore.IPlaybackReset
+internal sealed class MediaControllerPlaybackService : IPlaybackService, PocketMusic.Core.DataSafety.Restore.IPlaybackReset
 {
     internal const string CommandAction = "com.pocketmusic.playback.QUEUE_COMMAND";
+    private readonly Context _context;
+    private readonly PlaybackSessionState _stream;
+    private readonly ILogger<MediaControllerPlaybackService> _log;
+    private readonly Looper _looper;
+    private readonly Handler _handler;
+    private readonly PlaybackControllerHost<MediaController> _host;
     private IListenableFuture? _connection;
-    private Task<MediaController>? _ready;
 
-    public PlaybackState State => stream.State;
-    public long PositionMs => _ready is { IsCompletedSuccessfully: true } ready && ready.Result.MediaItemCount > 0
-        ? ready.Result.CurrentPosition : State.PositionMs;
+    public MediaControllerPlaybackService(
+        Context context,
+        PlaybackSessionState stream,
+        ILogger<MediaControllerPlaybackService> log)
+    {
+        _context = context;
+        _stream = stream;
+        _log = log;
+        _looper = Looper.MainLooper ?? throw new InvalidOperationException("Main looper is unavailable.");
+        _handler = new Handler(_looper);
+        _host = new PlaybackControllerHost<MediaController>(
+            isOnApplicationThread: () => Looper.MyLooper() == _looper,
+            postToApplicationThread: action => _handler.Post(action),
+            connectOnApplicationThread: StartConnectionOnLooper,
+            releaseOnApplicationThread: ReleaseConnectionOnLooper);
+    }
+
+    public PlaybackState State => _stream.State;
+
+    public long PositionMs => _host.TryGetOnApplicationThread() is { MediaItemCount: > 0 } controller
+        ? controller.CurrentPosition
+        : State.PositionMs;
 
     public event EventHandler<PlaybackState>? StateChanged
     {
-        add => stream.Changed += value;
-        remove => stream.Changed -= value;
+        add => _stream.Changed += value;
+        remove => _stream.Changed -= value;
     }
 
     public event EventHandler<PlaybackMessage>? Message
     {
-        add => stream.Message += value;
-        remove => stream.Message -= value;
+        add => _stream.Message += value;
+        remove => _stream.Message -= value;
     }
 
     public async Task ConnectAsync()
     {
         try
         {
-            await ControllerAsync();
+            await _host.GetControllerAsync().ConfigureAwait(false);
         }
         catch (Exception exception)
         {
-            log.LogError(exception, "Could not connect to the playback session");
+            _log.LogError(exception, "Could not connect to the playback session");
         }
     }
 
-    public void Disconnect()
-    {
-        if (_connection is { } connection)
-            MediaController.ReleaseFuture(connection);
-        _connection = null;
-        _ready = null;
-    }
+    public void Disconnect() => _host.Disconnect();
 
     public Task PlayContext(QueueContext state) => ContextCommand(PlaybackSessionCommand.PlayContext, state);
     public Task ReplaceQueue(QueueContext state) => ContextCommand(PlaybackSessionCommand.ReplaceQueue, state);
@@ -69,37 +86,19 @@ internal sealed class MediaControllerPlaybackService(Context context, PlaybackSe
     /// <summary>
     /// Stops the sound and empties the live and the saved queue before a restore replaces the database.
     /// </summary>
-    public Task StopAndClearQueueAsync()
-    {
-        // The controller may only be used on the application thread; a restore calls from a worker.
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var handler = new Handler(Looper.MainLooper!);
-        handler.Post(async () =>
-        {
-            try
-            {
-                await Send(PlaybackSessionCommand.Reset);
-                completion.TrySetResult();
-            }
-            catch (Exception exception)
-            {
-                completion.TrySetException(exception);
-            }
-        });
-        return completion.Task;
-    }
+    public Task StopAndClearQueueAsync() => Send(PlaybackSessionCommand.Reset);
     public Task JumpTo(long entryId) => Entry(PlaybackSessionCommand.JumpTo, entryId);
-    public async Task Next() => (await ControllerAsync()).SeekToNext();
-    public async Task Previous() => (await ControllerAsync()).SeekToPrevious();
-    public async Task SeekTo(long positionMs) => (await ControllerAsync()).SeekTo(positionMs);
-    public async Task Play()
+    public Task Next() => _host.InvokeAsync(controller => controller.SeekToNext());
+    public Task Previous() => _host.InvokeAsync(controller => controller.SeekToPrevious());
+    public Task SeekTo(long positionMs) => _host.InvokeAsync(controller => controller.SeekTo(positionMs));
+    public Task Play()
     {
-        log.LogInformation("PM_PERF tap {ElapsedMs} track={Track}", SystemClock.ElapsedRealtime(), State.Queue.Current?.TrackId);
-        (await ControllerAsync()).Play();
+        PlaybackDiagnostics.LogPlayTap(_log, SystemClock.ElapsedRealtime());
+        return _host.InvokeAsync(controller => controller.Play());
     }
-    public async Task Pause() => (await ControllerAsync()).Pause();
-    public async Task SetShuffle(bool enabled) => (await ControllerAsync()).ShuffleModeEnabled = enabled;
-    public async Task CycleRepeat() => (await ControllerAsync()).RepeatMode = (int)State.Queue.NextRepeat();
+    public Task Pause() => _host.InvokeAsync(controller => controller.Pause());
+    public Task SetShuffle(bool enabled) => _host.InvokeAsync(controller => controller.ShuffleModeEnabled = enabled);
+    public Task CycleRepeat() => _host.InvokeAsync(controller => controller.RepeatMode = (int)State.Queue.NextRepeat());
     public Task SetLoudness(LoudnessMode mode, double preampDb = 0) =>
         Send(PlaybackSessionCommand.Loudness, args => { args.PutInt("mode", (int)mode); args.PutDouble("preamp", preampDb); });
     public Task SetSleepTimer(SleepChoice choice) => Send(PlaybackSessionCommand.Sleep, args => args.PutInt("mode", (int)choice));
@@ -112,11 +111,12 @@ internal sealed class MediaControllerPlaybackService(Context context, PlaybackSe
     public Task DebugCapture(string name) => Send(PlaybackSessionCommand.DebugCapture, args => args.PutString("name", name));
     public Task DebugRepeat(RepeatMode mode) => Send(PlaybackSessionCommand.DebugRepeat, args => args.PutInt("mode", (int)mode));
     public Task DebugTimer(int seconds) => Send(PlaybackSessionCommand.DebugTimer, args => args.PutInt("seconds", seconds));
+    public Task DebugJournalCheckPause() => Send(PlaybackSessionCommand.DebugJournalCheckPause);
 #endif
 
     private Task ContextCommand(PlaybackSessionCommand type, QueueContext state)
     {
-        log.LogInformation("PM_PERF tap {ElapsedMs} tracks={Count}", SystemClock.ElapsedRealtime(), state.TrackIds.Count);
+        PlaybackDiagnostics.LogContextTap(_log, SystemClock.ElapsedRealtime(), state.TrackIds.Count);
         return Send(type, args =>
         {
             args.PutString("sourceType", state.Source.Type);
@@ -125,45 +125,68 @@ internal sealed class MediaControllerPlaybackService(Context context, PlaybackSe
             args.PutLongArray("tracks", state.TrackIds.ToArray());
             args.PutInt("index", state.StartIndex);
             args.PutBoolean("shuffle", state.Shuffle);
+            args.PutLong("positionMs", state.StartPositionMs);
+            args.PutString("originSurface", state.OriginSurface);
+            if (state.SourceIndices is { } sourceIndices)
+            {
+                args.PutIntArray("sourceIndices", sourceIndices.ToArray());
+            }
         });
     }
 
     private Task Entry(PlaybackSessionCommand type, long entry) => Send(type, args => args.PutLong("entry", entry));
 
-    private async Task Send(PlaybackSessionCommand type, Action<Bundle>? arguments = null)
-        => await SendCore(await ControllerAsync(), type, arguments);
+    private Task Send(PlaybackSessionCommand type, Action<Bundle>? arguments = null)
+        => _host.SubmitAsync(controller => SendOnLooperAsync(controller, type, arguments));
 
-    private async Task SendCore(MediaController controller, PlaybackSessionCommand type, Action<Bundle>? arguments = null)
+    private async Task<bool> SendOnLooperAsync(MediaController controller, PlaybackSessionCommand type, Action<Bundle>? arguments = null)
+    {
+        var future = SubmitCustomCommandOnLooper(controller, type, arguments);
+        if (await AwaitFuture<SessionResult>(future).ConfigureAwait(false) is not { ResultCode: SessionResult.ResultSuccess } result)
+            throw new InvalidOperationException($"Playback command {type} failed.");
+        result.Dispose();
+        return true;
+    }
+
+    private static IListenableFuture SubmitCustomCommandOnLooper(
+        MediaController controller,
+        PlaybackSessionCommand type,
+        Action<Bundle>? arguments = null)
     {
         using var args = new Bundle();
         args.PutInt("command", (int)type);
         arguments?.Invoke(args);
         using var command = new SessionCommand(CommandAction, Bundle.Empty);
-        var future = controller.SendCustomCommand(command, args)
+        return controller.SendCustomCommand(command, args)
             ?? throw new InvalidOperationException("The session did not return a command result.");
-        if (await AwaitFuture<SessionResult>(future) is not { ResultCode: SessionResult.ResultSuccess } result)
-            throw new InvalidOperationException($"Playback command {type} failed.");
-        result.Dispose();
     }
 
-    private Task<MediaController> ControllerAsync()
+    private Task<MediaController> StartConnectionOnLooper()
     {
-        if (_ready is { IsFaulted: false, IsCanceled: false })
-            return _ready;
-
-        Disconnect();
-        using var component = new ComponentName(context.PackageName!, PlaybackService.JavaName);
-        using var token = new SessionToken(context, component);
-        using var builder = new MediaController.Builder(context, token);
+        using var component = new ComponentName(_context.PackageName!, PlaybackService.JavaName);
+        using var token = new SessionToken(_context, component);
+        using var builder = new MediaController.Builder(_context, token);
+        builder.SetApplicationLooper(_looper);
         _connection = builder.BuildAsync() ?? throw new InvalidOperationException("MediaController did not return a future.");
-        return _ready = ConnectAndRestore(_connection);
+        return ConnectAndRestoreAsync(_connection);
     }
 
-    private async Task<MediaController> ConnectAndRestore(IListenableFuture connection)
+    private void ReleaseConnectionOnLooper()
     {
-        var controller = await AwaitFuture<MediaController>(connection)
+        if (_connection is { } connection)
+            MediaController.ReleaseFuture(connection);
+        _connection = null;
+    }
+
+    private async Task<MediaController> ConnectAndRestoreAsync(IListenableFuture connection)
+    {
+        var controller = await AwaitFuture<MediaController>(connection).ConfigureAwait(false)
             ?? throw new InvalidOperationException("MediaController returned no controller.");
-        await SendCore(controller, PlaybackSessionCommand.Restore);
+        var restoreFuture = await _host.InvokeOnApplicationThreadAsync(
+            () => SubmitCustomCommandOnLooper(controller, PlaybackSessionCommand.Restore)).ConfigureAwait(false);
+        if (await AwaitFuture<SessionResult>(restoreFuture).ConfigureAwait(false) is not { ResultCode: SessionResult.ResultSuccess } result)
+            throw new InvalidOperationException($"Playback command {PlaybackSessionCommand.Restore} failed.");
+        result.Dispose();
         return controller;
     }
 
@@ -181,8 +204,8 @@ internal sealed class MediaControllerPlaybackService(Context context, PlaybackSe
                 completion.TrySetException(exception);
             }
         });
-        future.AddListener(listener, context.MainExecutor);
-        var result = await completion.Task;
+        future.AddListener(listener, _context.MainExecutor);
+        var result = await completion.Task.ConfigureAwait(false);
         GC.KeepAlive(future);
         return result;
     }

@@ -8,7 +8,9 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener;
 
 public final class PlaybackObserver implements Player.Listener, AnalyticsListener {
     public interface Host {
-        void mediaTransition(long repeatedEntryId);
+        void mediaTransition(long repeatedEntryId, int reason);
+        void positionDiscontinuity(long fromEntryId, long fromPositionMs, long toEntryId, long toPositionMs, int reason);
+        void playWhenReadyChanged(boolean playWhenReady, int reason);
         void playerEnded();
         void pausedAtEnd();
         void playerEvents(Player.Events events);
@@ -34,10 +36,20 @@ public final class PlaybackObserver implements Player.Listener, AnalyticsListene
     @Override
     public void onMediaItemTransition(MediaItem item, int reason) {
         long repeatedEntryId = 0;
-        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT && item != null && item.mediaMetadata.extras != null) {
-            repeatedEntryId = item.mediaMetadata.extras.getLong(ReplayGainAudioProcessor.ENTRY);
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+            repeatedEntryId = entryIdOf(item);
         }
-        host.mediaTransition(repeatedEntryId);
+        host.mediaTransition(repeatedEntryId, reason);
+    }
+
+    @Override
+    public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, int reason) {
+        host.positionDiscontinuity(
+                entryIdOf(oldPosition.mediaItem),
+                oldPosition.positionMs,
+                entryIdOf(newPosition.mediaItem),
+                newPosition.positionMs,
+                reason);
     }
 
     @Override
@@ -49,6 +61,7 @@ public final class PlaybackObserver implements Player.Listener, AnalyticsListene
 
     @Override
     public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+        host.playWhenReadyChanged(playWhenReady, reason);
         if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
             host.pausedAtEnd();
         }
@@ -67,5 +80,12 @@ public final class PlaybackObserver implements Player.Listener, AnalyticsListene
     @Override
     public void onAudioPositionAdvancing(EventTime eventTime, long playoutStartSystemTimeMs) {
         host.audioStarted(playoutStartSystemTimeMs);
+    }
+
+    private static long entryIdOf(MediaItem item) {
+        if (item == null || item.mediaMetadata == null || item.mediaMetadata.extras == null) {
+            return 0;
+        }
+        return item.mediaMetadata.extras.getLong(ReplayGainAudioProcessor.ENTRY, 0L);
     }
 }
