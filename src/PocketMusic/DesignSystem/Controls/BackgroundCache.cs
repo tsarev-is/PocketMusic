@@ -80,6 +80,14 @@ public sealed class BackgroundCache : IDisposable
         }, token);
 
     /// <summary>
+    /// Evicts the cached bitmaps so future artwork requests render them again.
+    /// </summary>
+    public void Clear()
+    {
+        lock (gate) ReleaseEntries();
+    }
+
+    /// <summary>
     /// Releases decoded bitmaps owned by the cache.
     /// </summary>
     public void Dispose()
@@ -87,8 +95,14 @@ public sealed class BackgroundCache : IDisposable
         lock (gate)
         {
             disposed = true;
-            foreach (var entry in lru) entry.Bitmap.Dispose();
-            lru.Clear(); entries.Clear();
+            ReleaseEntries();
         }
+    }
+
+    private void ReleaseEntries()
+    {
+        foreach (var entry in lru) entry.Bitmap.Dispose();
+        lru.Clear();
+        entries.Clear();
     }
 }

@@ -104,6 +104,11 @@ public interface ILibraryCommands
     Task RestoreTracksAsync(IReadOnlyList<long> trackIds);
 
     /// <summary>
+    /// Undoes a restore using the track's original trash timestamp, while the track is still active.
+    /// </summary>
+    Task UndoRestoreTrackAsync(long trackId, DateTimeOffset? trashedAt);
+
+    /// <summary>
     /// «Удалить сейчас».
     /// </summary>
     /// <param name="trackIds">
@@ -185,6 +190,15 @@ public sealed class LibraryCommands : ILibraryCommands
     public Task RestoreTracksAsync(IReadOnlyList<long> trackIds)
     {
         return UpdateTracksAsync(trackIds, "state = 'active', trashed_at = NULL", "state = 'trashed'", LibraryChangeKind.Restored);
+    }
+
+    /// <inheritdoc />
+    public async Task UndoRestoreTrackAsync(long trackId, DateTimeOffset? trashedAt)
+    {
+        var changed = await _writer.ExecuteAsync(c => c.Execute(
+            "UPDATE track SET state = 'trashed', trashed_at = @time WHERE id = @id AND state = 'active'",
+            ("@id", trackId), ("@time", trashedAt?.ToUnixTimeMilliseconds()))).ConfigureAwait(false);
+        if (changed > 0) _events.Raise(new LibraryChange([trackId], LibraryChangeKind.Trashed));
     }
 
     /// <inheritdoc />

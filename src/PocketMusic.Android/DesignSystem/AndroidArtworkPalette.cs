@@ -9,7 +9,9 @@ namespace PocketMusic.Android.DesignSystem;
 
 internal sealed class AndroidArtworkPalette(ILogger<AndroidArtworkPalette> logger) : IArtworkPalette
 {
-    private readonly ConcurrentDictionary<string, ArtworkPalette> cache = new();
+    private ConcurrentDictionary<string, ArtworkPalette> cache = new();
+
+    internal void Clear() => Interlocked.Exchange(ref cache, new());
 
     public Task<ArtworkPalette> ReadAsync(string artworkId, Func<Stream> openImage, CancellationToken cancellationToken) =>
         Task.Run(() =>

@@ -10,7 +10,9 @@ public static class RuSize
     /// <summary>
     /// Formats a nonnegative byte count using powers of one thousand.
     /// </summary>
-    public static string Format(long bytes)
+    public static string Format(long bytes) => Format(bytes, preciseGigabytes: false);
+
+    public static string Format(long bytes, bool preciseGigabytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
         decimal value = bytes;
@@ -20,7 +22,7 @@ public static class RuSize
             value /= 1000;
             unit++;
         }
-        value = Math.Round(value, value < 10 ? 1 : 0, MidpointRounding.AwayFromZero);
+        value = Math.Round(value, value < 10 || (preciseGigabytes && unit == 3) ? 1 : 0, MidpointRounding.AwayFromZero);
         if (value == 1000 && unit < Units.Length - 1) { unit++; value = 1; }
         return $"{RuNumber.Format(value)} {Units[unit]}";
     }

@@ -1,3 +1,4 @@
+using PocketMusic.Settings;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -24,7 +25,7 @@ public sealed record SnapshotItem(SnapshotEntry Entry, string Label);
 /// The restore screen: the choice of a snapshot, the preview, the password sheet, the progress and the errors. Nothing is
 /// changed until «Восстановить» is pressed; a failure leaves the library as it was.
 /// </summary>
-public sealed partial class RestoreViewModel : ObservableObject
+public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestore
 {
     private readonly RestoreService _service;
     private readonly IRestoreOffers? _offers;
@@ -134,7 +135,17 @@ public sealed partial class RestoreViewModel : ObservableObject
     /// <returns>
     /// A task that completes when the list and the preview are shown.
     /// </returns>
-    public async Task OpenAsync(SnapshotEntry? preferred = null)
+    public Task OpenAsync(SnapshotEntry? preferred = null) => ShowAsync(preferred);
+
+    public async Task<bool> OpenLatestAsync()
+    {
+        var entries = await _service.FindSnapshotsAsync();
+        if (entries.Count == 0) return false;
+        await ShowAsync(SnapshotCatalog.Preferred(entries), entries);
+        return true;
+    }
+
+    private async Task ShowAsync(SnapshotEntry? preferred, IReadOnlyList<SnapshotEntry>? listed = null)
     {
         IsOpen = true;
         IsLoading = true;
@@ -142,7 +153,7 @@ public sealed partial class RestoreViewModel : ObservableObject
         Snapshots.Clear();
         try
         {
-            var entries = await _service.FindSnapshotsAsync();
+            var entries = listed ?? await _service.FindSnapshotsAsync();
             foreach (var entry in entries)
             {
                 Snapshots.Add(new SnapshotItem(entry, LabelOf(entry)));
@@ -395,19 +406,7 @@ public sealed partial class RestoreViewModel : ObservableObject
         };
     }
 
-    private static string LabelOf(SnapshotEntry entry)
-    {
-        var date = DataSafetyTexts.Date(entry.CreatedAt);
-        var tracks = entry.Open?.Header is { } header ? ", " + PocketMusic.Core.Text.RuPlural.Track.Count(header.Tracks) : string.Empty;
-        var note = entry.Open?.Status switch
-        {
-            PartStatus.Corrupt => " (" + DataSafetyTexts.Corrupt + ")",
-            PartStatus.NewerVersion => " (более новая версия)",
-            null => " (" + DataSafetyTexts.Corrupt + ")",
-            _ => string.Empty,
-        };
-        return date + tracks + note;
-    }
+    private static string LabelOf(SnapshotEntry entry) => SettingsText.SnapshotLabel(entry, TimeZoneInfo.Local);
 
     private sealed class SynchronousProgress(Action<RestoreProgress> handler) : IProgress<RestoreProgress>
     {

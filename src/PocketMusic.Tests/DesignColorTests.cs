@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Avalonia;
 using Avalonia.Controls;
@@ -9,7 +10,11 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation.Color;
+using PocketMusic.Core.Settings;
+using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Shell;
 using PocketMusic.DesignSystem;
+using PocketMusic.Player;
 
 namespace PocketMusic.Tests;
 
@@ -109,20 +114,56 @@ public sealed class DesignColorTests
     }
 
     [AvaloniaTest]
-    public void NewThemeServiceRestoresSavedChoice()
+    public async Task NewThemeServiceRestoresSavedChoice()
     {
-        var settings = new MemorySettings();
+        await using var library = await TempLibrary.CreateAsync();
+        var settings = new SettingsStore(library.Writer, library.Time, library.Log.For<SettingsStore>());
         var first = new ThemeService(new Application(), settings);
-        first.Apply(Appearance.Light);
+        await first.ApplyAsync(Appearance.Light);
+
+        var reloaded = new SettingsStore(library.Writer, library.Time, library.Log.For<SettingsStore>());
+        reloaded.Reload();
         var next = new Application();
-        var restored = new ThemeService(next, settings);
+        var restored = new ThemeService(next, reloaded);
         Assert.That((restored.Choice, next.RequestedThemeVariant), Is.EqualTo((Appearance.Light, ThemeVariant.Light)));
+        await restored.ApplyAsync(Appearance.Dark);
+        Assert.That(next.RequestedThemeVariant, Is.EqualTo(ThemeVariant.Dark));
+        await restored.ApplyAsync(Appearance.System);
+        Assert.That(next.RequestedThemeVariant, Is.EqualTo(ThemeVariant.Default));
+        Assert.That(library.Count("SELECT count(*) FROM app_setting"), Is.Zero);
     }
 
     private sealed class PaletteStub : IArtworkPalette
     {
         public Task<ArtworkPalette> ReadAsync(string id, Func<Stream> open, CancellationToken token) =>
             Task.FromResult(new ArtworkPalette(new Swatch(new(1, 0, 0), 1)));
+    }
+
+    [AvaloniaTest]
+    public async Task PlayingCoverAccentReturnsToThemeDefaultWithoutStoppingPlayback()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.Playback.Catalogue.WithArtwork = true;
+        var application = new Application();
+        var clock = new FakeTimeProvider();
+        var settings = new SettingsStore(shell.Library.Writer, clock, shell.Library.Log.For<SettingsStore>());
+        var theme = new ThemeService(application, settings, clock: clock);
+        await theme.ApplyAsync(Appearance.Dark);
+        PlaybackArtworkAccent.Observe(shell.Session, theme.Global, new PaletteStub(), _ => Stream.Null, NullLogger.Instance);
+        shell.StartAlbum();
+        ShellHarness.PumpUntil(() => shell.Session.Cover is not null);
+        Assert.That(shell.Session.Cover, Is.Not.Null);
+        clock.Advance(TimeSpan.FromMilliseconds(400));
+        Dispatcher.UIThread.RunJobs();
+
+        var brush = (ISolidColorBrush)application.Resources["Accent"]!;
+        var palette = new ArtworkPalette(new Swatch(new(1, 0, 0), 1));
+        Assert.That(brush.Color.ToUInt32(), Is.EqualTo(0xff000000 | AccentResolver.Resolve(palette, true).Packed));
+        await theme.ApplyAsync(Appearance.Light);
+        Assert.That(brush.Color.ToUInt32(), Is.EqualTo(0xff000000 | AccentResolver.Resolve(palette, false).Packed));
+        await theme.SetArtworkEnabledAsync(false);
+        Assert.That(brush.Color.ToUInt32(), Is.EqualTo(0xff000000 | AccentResolver.Default(false).Packed));
+        Assert.That(shell.Session.IsPlaying, Is.True);
     }
 
     [AvaloniaTest]
@@ -137,7 +178,7 @@ public sealed class DesignColorTests
         ISolidColorBrush Brush(Control c, string key) => (ISolidColorBrush)c.FindResource(c.ActualThemeVariant, key)!;
         try
         {
-            service.Apply(Appearance.Dark);
+            await service.ApplyAsync(Appearance.Dark);
             Assert.That(Brush(outside, "Bg.Base").Color, Is.EqualTo(Color.Parse("#0B0C0F")));
             using var local = service.ForScreen(screen);
             await local.LoadAsync("red", () => Stream.Null, new PaletteStub());
@@ -146,12 +187,12 @@ public sealed class DesignColorTests
             var target = AccentResolver.Resolve(new ArtworkPalette(new Swatch(new(1, 0, 0), 1)), true);
             Assert.That(Brush(inside, "Accent").Color.ToUInt32(), Is.EqualTo(0xff000000 | target.Packed));
             Assert.That(Brush(inside, "Accent").Color, Is.Not.EqualTo(Brush(outside, "Accent").Color));
-            service.SetArtworkEnabled(false);
+            await service.SetArtworkEnabledAsync(false);
             Assert.That(Brush(inside, "Accent").Color, Is.EqualTo(Brush(outside, "Accent.Default").Color));
-            service.Apply(Appearance.Light);
+            await service.ApplyAsync(Appearance.Light);
             Assert.That(Brush(outside, "Bg.Base").Color, Is.EqualTo(Colors.White));
             Assert.That(Brush(outside, "Accent").Color, Is.EqualTo(Brush(outside, "Accent.Default").Color));
         }
-        finally { service.SetArtworkEnabled(true); service.Apply(Appearance.System); window.Close(); }
+        finally { await service.SetArtworkEnabledAsync(true); await service.ApplyAsync(Appearance.System); window.Close(); }
     }
 }

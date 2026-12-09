@@ -22,6 +22,7 @@ public static class DesignTestApp
         App.Services = new ServiceCollection()
             .AddSingleton<TimeProvider>(new FakeTimeProvider())
             .AddSingleton<IAppSettings, MemorySettings>()
+            .AddSingleton<PocketMusic.Core.Settings.ISettingsStore, Settings.TestSettingsStore>()
             .AddSingleton(_ => LibraryForStartView.Value)
             .AddSingleton<ICollectionStatus, ReadyCollection>()
             .AddSingleton<IAccessibilityAnnouncer, SilentAnnouncer>()

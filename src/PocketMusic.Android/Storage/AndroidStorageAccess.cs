@@ -1,6 +1,6 @@
 using Android.Content;
 using Android.OS;
-using Android.Provider;
+using AndroidSettingsApi = global::Android.Provider.Settings;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
 
@@ -47,7 +47,7 @@ internal sealed class AndroidStorageAccess : IStorageAccess
     public void RequestAccess()
     {
         var uri = global::Android.Net.Uri.Parse("package:" + _context.PackageName);
-        var intent = new Intent(Settings.ActionManageAppAllFilesAccessPermission, uri).AddFlags(ActivityFlags.NewTask);
+        var intent = new Intent(AndroidSettingsApi.ActionManageAppAllFilesAccessPermission, uri).AddFlags(ActivityFlags.NewTask);
         try
         {
             _context.StartActivity(intent);
@@ -56,7 +56,7 @@ internal sealed class AndroidStorageAccess : IStorageAccess
         {
             // Some firmware has no per-app screen: the general list of apps with "All files access".
             _logger.LogWarning("The per-app All files access screen is missing; opening the general list.");
-            _context.StartActivity(new Intent(Settings.ActionManageAllFilesAccessPermission).AddFlags(ActivityFlags.NewTask));
+            _context.StartActivity(new Intent(AndroidSettingsApi.ActionManageAllFilesAccessPermission).AddFlags(ActivityFlags.NewTask));
         }
     }
 

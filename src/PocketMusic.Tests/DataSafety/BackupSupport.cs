@@ -9,7 +9,7 @@ using PocketMusic.Core.Platform;
 namespace PocketMusic.Tests.DataSafety;
 
 /// <summary>
-/// A test-only migration with the tables that sibling changes add (playlists, listening history, settings), shaped as their
+/// A test-only migration with future playlist and search history tables, shaped as their
 /// designs describe them. Its version is the next free one, so it never collides with real migrations.
 /// </summary>
 internal static class TestSchema
@@ -18,7 +18,6 @@ internal static class TestSchema
         CREATE TABLE playlist (id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_norm TEXT, kind TEXT NOT NULL DEFAULT 'manual', created_at INTEGER);
         CREATE TABLE playlist_item (playlist_id INTEGER NOT NULL, pos INTEGER NOT NULL, track_id INTEGER NOT NULL, added_at INTEGER, PRIMARY KEY (playlist_id, pos));
         CREATE TABLE search_history (id INTEGER PRIMARY KEY, query TEXT NOT NULL, at INTEGER);
-        CREATE TABLE app_setting (key TEXT PRIMARY KEY, value TEXT);
         """;
 
     public static IReadOnlyList<Migration> Migrations()
@@ -137,7 +136,7 @@ internal sealed class BackupFixture : IAsyncDisposable
                 VALUES ('queue', 0, 2, 1, 61000, 0, '[1,2,3]', @now)
                 """,
                 ("@now", now));
-            connection.Execute("INSERT INTO app_setting (key, value) VALUES ('theme', 'dark')");
+            connection.Execute("INSERT INTO app_setting (key, value, updated_at) VALUES ('theme', 'dark', @now)", ("@now", now));
             connection.Execute(
                 """
                 INSERT INTO feedback (target_type, target_id, kind, created_at_utc, surface, context_track_id)

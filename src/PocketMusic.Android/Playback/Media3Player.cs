@@ -13,6 +13,8 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
 {
     private readonly Dictionary<string, (Uri? Uri, long RetryAt)> _artworkUris = new(StringComparer.Ordinal);
 
+    private long _artworkGeneration = artwork.Generation;
+
     public void InvalidateArtwork() => _artworkUris.Clear();
 
     public int CurrentIndex => player.MediaItemCount == 0 ? -1 : player.CurrentMediaItemIndex;
@@ -86,6 +88,12 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
     {
         if (hash is null)
             return placeholder;
+        var generation = artwork.Generation;
+        if (_artworkGeneration != generation)
+        {
+            _artworkGeneration = generation;
+            InvalidateArtwork();
+        }
         var now = SystemClock.ElapsedRealtime();
         if (_artworkUris.TryGetValue(hash, out var cached) && (cached.Uri is not null || now < cached.RetryAt))
             return cached.Uri ?? placeholder;

@@ -23,7 +23,7 @@ public sealed class DesignSystemGalleryView : UserControl
     private readonly SnackbarQueue messages = Ui.Service<SnackbarQueue>() ?? new(TimeProvider.System, new DefaultTimeouts());
     private readonly QueueIncrement increment = new();
     private readonly TextBlock log = Ui.Text("", "Caption", 3);
-    private BackgroundCache backgrounds = new();
+    private readonly BackgroundCache backgrounds = Ui.Service<BackgroundCache>() ?? new();
     private readonly ArtworkBackground backdrop = new();
     private readonly App app = (App)Application.Current!;
     private readonly List<Guid> queue = [];
@@ -37,7 +37,7 @@ public sealed class DesignSystemGalleryView : UserControl
         this.Role(BackgroundProperty, "Bg.Base");
         sections.Children.Add(Ui.Text("Дизайн-система", "Display"));
         var themes = new[] { ("Системная", Appearance.System), ("Тёмная", Appearance.Dark), ("Светлая", Appearance.Light) };
-        sections.Children.Add(new ChipStrip(themes.Select(t => Ui.Button(t.Item1, () => app.Theme.Apply(t.Item2), "chip"))));
+        sections.Children.Add(new ChipStrip(themes.Select(t => Ui.Button(t.Item1, async () => await app.Theme.ApplyAsync(t.Item2), "chip"))));
         var large = new Chip("Крупный шрифт");
         large.SelectionChanged += enabled =>
         {
@@ -52,9 +52,18 @@ public sealed class DesignSystemGalleryView : UserControl
         var reduced = new Chip("Уменьшить движение", !app.Motion.AnimationsEnabled);
         reduced.SelectionChanged += app.Motion.Reduce;
         sections.Children.Add(new ChipStrip([large, reduced]));
-        var artwork = new Chip("Цвет из обложки", app.Theme.ArtworkEnabled);
-        artwork.SelectionChanged += app.Theme.SetArtworkEnabled;
-        sections.Children.Add(artwork);
+        SettingsRow? switchRow = null;
+        switchRow = new SettingsRow("Цвет из обложки", "переключатель", async () =>
+        {
+            await app.Theme.SetArtworkEnabledAsync(!app.Theme.ArtworkEnabled);
+            switchRow!.IsOn = app.Theme.ArtworkEnabled;
+        }, "включён", "выключен")
+        {
+            Description = "Акцент меняется вместе с обложкой",
+            IsOn = app.Theme.ArtworkEnabled,
+        };
+        sections.Children.Add(switchRow);
+        sections.Children.Add(new SettingsRow("Папка коллекции", "сведения") { Value = "Music/PocketMusic" });
         AddArtwork();
         AddButtons();
         AddTracks();
@@ -68,7 +77,7 @@ public sealed class DesignSystemGalleryView : UserControl
         var snack = new SnackbarHost(messages);
         sheets.Page = new Grid { Children = { new ScrollViewer { Content = sections, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden }, snack } };
         Content = sheets;
-        DetachedFromVisualTree += (_, _) => { app.Motion.Reduce(false); backgrounds.Dispose(); backgrounds = new(); };
+        DetachedFromVisualTree += (_, _) => { app.Motion.Reduce(false); backgrounds.Clear(); };
     }
 
     private void AddArtwork()

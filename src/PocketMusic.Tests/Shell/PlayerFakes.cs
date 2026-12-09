@@ -40,6 +40,8 @@ internal sealed class CoordinatorPlayback : IPlaybackService
 
     public List<string> Calls { get; } = [];
 
+    public List<(LoudnessMode Mode, double Preamp)> LoudnessCalls { get; } = [];
+
     public bool OutputSwitcherFails { get; set; }
 
     public PlaybackState State => Engine.State;
@@ -100,7 +102,11 @@ internal sealed class CoordinatorPlayback : IPlaybackService
 
     public Task CycleRepeat() => Do("CycleRepeat", () => Engine.SetRepeat(Engine.State.Queue.NextRepeat()));
 
-    public Task SetLoudness(LoudnessMode mode, double preampDb = 0) => Do("SetLoudness", () => Engine.SetLoudness(mode, preampDb));
+    public Task SetLoudness(LoudnessMode mode, double preampDb = 0) => Do("SetLoudness", () =>
+    {
+        LoudnessCalls.Add((mode, preampDb));
+        Engine.SetLoudness(mode, preampDb);
+    });
 
     public Task SetSleepTimer(SleepChoice choice) => Do($"SetSleepTimer({choice})", () => Engine.SetTimer(choice));
 

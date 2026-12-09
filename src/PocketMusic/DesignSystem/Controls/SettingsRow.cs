@@ -1,0 +1,265 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace PocketMusic.DesignSystem.Controls;
+
+/// <summary>
+/// A single accessible row with a label, optional description, and a trailing value or switch.
+/// </summary>
+public sealed class SettingsRow : Grid
+{
+    private static readonly StyledProperty<double> FontScaleProperty =
+        AvaloniaProperty.Register<SettingsRow, double>("FontScale", 1);
+
+    private readonly Grid _layout = new() { ColumnSpacing = 12, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel _labels = new() { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _label = MakeText("Body");
+    private readonly TextBlock _description = MakeText("Subhead");
+    private readonly TextBlock _value = MakeText("Body");
+    private readonly Grid _valueSlot = new();
+    private readonly SwitchMark _switch = new();
+    private readonly Control _content;
+    private readonly string? _kind;
+    private readonly string? _onLabel;
+    private readonly string? _offLabel;
+    private readonly Control _trailing;
+    private string? _current;
+    private string? _detail;
+    private Control? _action;
+    private Control? _placeholder;
+    private int _reservedLines;
+    private bool _placeValueBelowLabel;
+
+    /// <summary>
+    /// Creates an information, action, or switch row using the supplied labels.
+    /// </summary>
+    public SettingsRow(string label, string? kind = null, Action? activate = null,
+        string? onLabel = null, string? offLabel = null)
+    {
+        _kind = kind;
+        _onLabel = onLabel;
+        _offLabel = offLabel;
+        _label.Text = label;
+        _description.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        _description.IsVisible = false;
+        _value.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        _value.IsVisible = false;
+        _labels.Children.Add(_label);
+        _labels.Children.Add(_description);
+        _layout.Children.Add(_labels);
+        _valueSlot.Children.Add(_value);
+        _trailing = onLabel is null ? _valueSlot : _switch;
+        _layout.Children.Add(_trailing);
+        if (activate is null)
+        {
+            _content = new RowInfo { Child = _layout, Padding = new Thickness(0, 8), MinHeight = 56 };
+        }
+        else
+        {
+            var button = new RowButton
+            {
+                Content = _layout, Padding = new Thickness(0, 8), MinHeight = 56,
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            };
+            button.Classes.Add("text");
+            button.Classes.Add("flat");
+            button.Click += (_, _) => activate();
+            _content = button;
+        }
+        Children.Add(_content);
+        ArrangeValue(1);
+        UpdateName();
+        this.Role(FontScaleProperty, "Font.Scale");
+    }
+
+    /// <summary>
+    /// The row surface focused by accessibility or when a sheet closes.
+    /// </summary>
+    public Control FocusTarget => _content;
+
+    /// <summary>
+    /// The trailing value, also included in the accessible name.
+    /// </summary>
+    public string? Value
+    {
+        get => _current;
+        set
+        {
+            if (_current == value) return;
+            var hadValue = _value.IsVisible;
+            _current = value;
+            _value.Text = value;
+            _value.IsVisible = !string.IsNullOrEmpty(value);
+            if (hadValue != _value.IsVisible) ArrangeValue(GetValue(FontScaleProperty));
+            UpdateName();
+        }
+    }
+
+    /// <summary>
+    /// Places a long value below its label at every font scale.
+    /// </summary>
+    public bool PlaceValueBelowLabel
+    {
+        get => _placeValueBelowLabel;
+        set
+        {
+            if (_placeValueBelowLabel == value) return;
+            _placeValueBelowLabel = value;
+            _value.Classes.Set("TextBody", !value);
+            _value.Classes.Set("TextSubhead", value);
+            ArrangeValue(GetValue(FontScaleProperty));
+        }
+    }
+
+    /// <summary>
+    /// Optional secondary text displayed inside the row.
+    /// </summary>
+    public string? Description
+    {
+        get => _detail;
+        set
+        {
+            if (_detail == value) return;
+            _detail = value;
+            _description.Text = value;
+            _description.IsVisible = !string.IsNullOrEmpty(value);
+            UpdateName();
+        }
+    }
+
+    /// <summary>
+    /// The displayed state of a switch row.
+    /// </summary>
+    public bool IsOn
+    {
+        get => _switch.IsOn;
+        set
+        {
+            _switch.IsOn = value;
+            Value = value ? _onLabel : _offLabel;
+        }
+    }
+
+    /// <summary>
+    /// Adds an independent action after the row in focus order.
+    /// </summary>
+    public void SetAction(Control action)
+    {
+        _action = action;
+        action.HorizontalAlignment = HorizontalAlignment.Right;
+        action.VerticalAlignment = VerticalAlignment.Center;
+        Children.Add(action);
+        ArrangeValue(GetValue(FontScaleProperty));
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == FontScaleProperty) ArrangeValue(GetValue(FontScaleProperty));
+    }
+
+    /// <summary>
+    /// Reserves room for the value and adds a loading placeholder.
+    /// </summary>
+    public void AddValuePlaceholder(Control placeholder, int reservedLines)
+    {
+        _placeholder = placeholder;
+        _reservedLines = reservedLines;
+        _valueSlot.Children.Add(placeholder);
+        ArrangeValue(GetValue(FontScaleProperty));
+    }
+
+    private void ArrangeValue(double scale)
+    {
+        var stacked = (PlaceValueBelowLabel || scale >= 1.5) && _trailing == _valueSlot;
+        var hasTrailingValue = _trailing == _valueSlot && (_valueSlot.Children.Count > 1 || _value.IsVisible);
+        var columns = hasTrailingValue ? "3*,2*" : "*,Auto";
+        _layout.ColumnDefinitions = new(stacked ? "*" : columns);
+        _layout.RowDefinitions = new(stacked ? "Auto,Auto" : "Auto");
+        SetColumn(_trailing, stacked ? 0 : 1);
+        SetRow(_trailing, stacked ? 1 : 0);
+        _trailing.HorizontalAlignment = _trailing == _switch ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        _value.HorizontalAlignment = stacked ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        if (_placeholder is not null)
+        {
+            _placeholder.HorizontalAlignment = _value.HorizontalAlignment;
+            _valueSlot.MinHeight = 20 * scale * _reservedLines;
+        }
+        if (_action is null) return;
+        var stackAction = scale >= 1.5;
+        ColumnDefinitions = new(stackAction ? "*" : "*,Auto");
+        RowDefinitions = new(stackAction ? "Auto,Auto" : "Auto");
+        SetColumn(_action, stackAction ? 0 : 1);
+        SetRow(_action, stackAction ? 1 : 0);
+    }
+
+    private void UpdateName() => AutomationProperties.SetName(_content,
+        string.Join(", ", new[] { _label.Text, _kind, _current, _detail }.Where(part => !string.IsNullOrEmpty(part))));
+
+    private static TextBlock MakeText(string style)
+    {
+        var text = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        text.Classes.Add("Text" + style);
+        return text;
+    }
+
+    private sealed class RowButton : Button
+    {
+        protected override Type StyleKeyOverride => typeof(Button);
+        protected override AutomationPeer OnCreateAutomationPeer() => new RowButtonPeer(this);
+    }
+
+    private sealed class RowButtonPeer(Button owner) : ButtonAutomationPeer(owner)
+    {
+        protected override IReadOnlyList<AutomationPeer> GetChildrenCore() => [];
+    }
+
+    private sealed class RowInfo : Border
+    {
+        protected override AutomationPeer OnCreateAutomationPeer() => new RowInfoPeer(this);
+    }
+
+    private sealed class RowInfoPeer(Control owner) : ControlAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Text;
+        protected override IReadOnlyList<AutomationPeer> GetChildrenCore() => [];
+    }
+
+    private sealed class SwitchMark : Border
+    {
+        private readonly Border _thumb = new() { Width = 18, Height = 18, CornerRadius = new(9) };
+        private bool? _isOn;
+        private IDisposable? _trackColor;
+        private IDisposable? _thumbColor;
+
+        internal SwitchMark()
+        {
+            Width = 40;
+            Height = 24;
+            CornerRadius = new(12);
+            Padding = new Thickness(3);
+            VerticalAlignment = VerticalAlignment.Center;
+            Child = _thumb;
+            IsOn = false;
+        }
+
+        internal bool IsOn
+        {
+            get => _isOn == true;
+            set
+            {
+                if (_isOn == value) return;
+                _isOn = value;
+                _trackColor?.Dispose();
+                _thumbColor?.Dispose();
+                _trackColor = Bind(BackgroundProperty, this.GetResourceObservable(value ? "Accent" : "Surface3"));
+                _thumbColor = _thumb.Bind(BackgroundProperty, _thumb.GetResourceObservable(value ? "Accent.Label" : "Text.Secondary"));
+                _thumb.HorizontalAlignment = value ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            }
+        }
+    }
+}

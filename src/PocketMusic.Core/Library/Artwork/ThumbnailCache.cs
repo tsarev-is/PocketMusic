@@ -86,6 +86,7 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
     private readonly Queue<string> _queue = new();
     private Task _worker = Task.CompletedTask;
     private bool _draining;
+    private long _generation;
 
     public ThumbnailCache(string directory, LibraryDbWriter writer, IThumbnailRenderer renderer, TagReader tags, ILogger<ThumbnailCache> logger)
     {
@@ -101,6 +102,22 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
     /// Folder of the thumbnail files.
     /// </summary>
     public string Directory { get; }
+
+    public long Generation => Interlocked.Read(ref _generation);
+
+    internal async Task<long> ClearAsync(Func<string, long> remove)
+    {
+        await _renderLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            Interlocked.Increment(ref _generation);
+            return remove(Directory);
+        }
+        finally
+        {
+            _renderLock.Release();
+        }
+    }
 
     /// <summary>
     /// Completes when the queue is empty (for tests and shutdown).

@@ -7,7 +7,7 @@ using PocketMusic.DesignSystem.Controls;
 namespace PocketMusic.Shell;
 
 /// <summary>
-/// The header of a tab's root: a left-aligned <c>title1</c> 16 dp under the status bar, an optional action at the right edge
+/// The header of a tab page: a left-aligned <c>title1</c> 16 dp under the status bar, an optional action at the right edge
 /// («⋮» or the settings), and under it the slot where the shell shows the scan and import strips of the current screen.
 /// </summary>
 public sealed class RootHeader : StackPanel
@@ -24,7 +24,10 @@ public sealed class RootHeader : StackPanel
     /// <param name="action">
     /// The action at the right edge, if the root has one.
     /// </param>
-    public RootHeader(string title, string titleName, Button? action = null)
+    /// <param name="back">
+    /// Optional back button for a page pushed on the tab stack.
+    /// </param>
+    public RootHeader(string title, string titleName, Button? action = null, Button? back = null)
     {
         Name = "RootHeaderBar";
         Title = Ui.Text(title, "Title1");
@@ -33,12 +36,21 @@ public sealed class RootHeader : StackPanel
         AutomationProperties.SetHeadingLevel(Title, 1);
 
         // A 48 dp row with the title centred: the first line of the title starts 16 dp under the status bar.
-        var row = new Grid { ColumnDefinitions = new("*,Auto"), MinHeight = 48, Margin = new Thickness(16, 8, 4, 0) };
-        row.Place(Title, 0);
+        var row = new Grid
+        {
+            ColumnDefinitions = new("Auto,*,Auto"), MinHeight = 48,
+            Margin = new Thickness(back is null ? 16 : 4, 8, 4, 0),
+        };
+        if (back is not null)
+        {
+            back.VerticalAlignment = VerticalAlignment.Center;
+            row.Place(back, 0);
+        }
+        row.Place(Title, 1);
         if (action is not null)
         {
             action.VerticalAlignment = VerticalAlignment.Center;
-            row.Place(action, 1);
+            row.Place(action, 2);
         }
 
         Children.Add(row);

@@ -1,0 +1,488 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using PocketMusic.Player;
+using Avalonia.Headless.NUnit;
+using Avalonia.Interactivity;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.DataSafety.Backup;
+using PocketMusic.Core.DataSafety.Crypto;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Import;
+using PocketMusic.Core.Settings;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Settings;
+using PocketMusic.Shell;
+using PocketMusic.Tests.Import;
+using PocketMusic.Tests.Shell;
+using PocketMusic.ViewModels;
+using PocketMusic.Views;
+
+namespace PocketMusic.Tests.Settings;
+
+public sealed class SettingsViewTests
+{
+    [AvaloniaTest]
+    public async Task HomeGearOpensFiveGroupsAndBackFromTrashRestoresTheScroll()
+    {
+        await using var shell = ShellHarness.Create();
+        using var settings = new SettingsViewFixture(shell.Navigator, shell.Library.Storage);
+        var commands = new RecordingLibraryCommands();
+        using var services = Register(shell, settings, commands);
+        shell.StartAlbum();
+
+        shell.Click("SettingsButton");
+        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var list = Scroller(page);
+        var headings = VisibleText(page).Where(label => AutomationProperties.GetHeadingLevel(label) == 2).Select(label => label.Text);
+        Assert.That(headings, Is.EqualTo(new[] { "Воспроизведение", "Хранилище и место", "Резервные копии", "Оформление", "О приложении" }));
+        Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Home));
+        Assert.That(shell.Get<Control>("TabBar").IsEffectivelyVisible, Is.True);
+        Assert.That(shell.Shell.MiniPlayer!.IsVisible, Is.True);
+        Assert.That(Names(page).Any(name => name is not null &&
+            new[] { "Источники", "Рекомендации", "Приватность" }.Any(name.Contains)), Is.False);
+
+        list.Offset = new Vector(0, 420);
+        shell.Pump();
+        var offset = list.Offset.Y;
+        Assert.That(offset, Is.GreaterThan(0));
+        shell.Click((Button)Row(page, "Корзина").FocusTarget);
+        var trash = (StoredItemsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        Assert.That(VisibleText(trash).Select(label => label.Text), Does.Contain("Корзина пуста").And.Contain("Удалённые треки хранятся здесь 30 дней"));
+        Assert.That(shell.View.HandleBack(), Is.True);
+        shell.Pump();
+        var returned = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        Assert.That(Scroller(returned).Offset.Y, Is.EqualTo(offset).Within(1));
+        shell.Click((Button)Row(returned, "Скрытое").FocusTarget);
+        Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.TypeOf<SettingsHiddenRef>());
+        Assert.That(VisibleText(shell.Shell.SelectedTab.Stack.Top.View!).Select(text => text.Text), Does.Contain("Скрытого нет"));
+        Assert.That(shell.View.HandleBack(), Is.True);
+        shell.Click((Button)returned.GetVisualDescendants().Single(control => control is Button { Name: "SettingsBackButton" }));
+        Assert.That(shell.Shell.SelectedTab.Stack.CanPop, Is.False);
+    }
+
+    [AvaloniaTest]
+    public void PathsUseTheFullSecondaryLineAndRowsMatchTheirHeaders()
+    {
+        using var fixture = new SettingsViewFixture();
+        fixture.Usage.Cache = 5600;
+        var page = new SettingsView(fixture.Model);
+        var window = DesignTestApp.Show(page);
+        try
+        {
+            foreach (var (label, value, heading) in new[]
+            {
+                ("Папка коллекции", "Music/PocketMusic", "Хранилище и место"),
+                ("Папка копий", "Music/PocketMusic/.backup", "Резервные копии"),
+            })
+            {
+                var sectionTitle = VisibleText(page).Single(text => text.Text == heading);
+                var row = Row(page, label);
+                var primary = VisibleText(row).Single(text => text.Text == label);
+                var path = VisibleText(row).Single(text => text.Text == value);
+                var headingOrigin = sectionTitle.TranslatePoint(default, page)!.Value;
+                var labelOrigin = primary.TranslatePoint(default, page)!.Value;
+                var pathOrigin = path.TranslatePoint(default, page)!.Value;
+                Assert.That(pathOrigin.Y, Is.GreaterThan(labelOrigin.Y));
+                Assert.That(labelOrigin.X, Is.EqualTo(headingOrigin.X).Within(1));
+                Assert.That(pathOrigin.X, Is.EqualTo(labelOrigin.X).Within(1));
+                Assert.That(path.Bounds.Height, Is.LessThan(24), value);
+            }
+            var cache = Row(page, "Кэш");
+            var valueText = VisibleText(cache).Single(text => text.Text == "5,6 КБ");
+            var action = ButtonNamed(cache, "Очистить");
+            Assert.That(action.Classes, Does.Contain("text"));
+            Assert.That(valueText.TranslatePoint(new Point(0, valueText.Bounds.Height / 2), page)!.Value.Y,
+                Is.EqualTo(action.TranslatePoint(new Point(0, action.Bounds.Height / 2), page)!.Value.Y).Within(1));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void SettingsIndicatorShowsOnScrollAndHidesAtRest()
+    {
+        using var fixture = new SettingsViewFixture();
+        var page = new SettingsView(fixture.Model);
+        var window = DesignTestApp.Show(page);
+        try
+        {
+            var scroller = Scroller(page);
+            Assert.That(scroller.VerticalScrollBarVisibility, Is.EqualTo(ScrollBarVisibility.Hidden));
+            scroller.Offset = new Vector(0, 150);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(scroller.VerticalScrollBarVisibility, Is.EqualTo(ScrollBarVisibility.Auto));
+            ShellHarness.Wait(ScrollIndicator.Linger + TimeSpan.FromMilliseconds(150));
+            Assert.That(scroller.VerticalScrollBarVisibility, Is.EqualTo(ScrollBarVisibility.Hidden));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task ChoiceSheetsApplyInPlaceAndPreampCanBeAdjustedOnlyInAutoMode()
+    {
+        await using var shell = ShellHarness.Create(fontScale: 2);
+        var app = (App)Application.Current!;
+        using var settings = new SettingsViewFixture(shell.Navigator, store: App.Services!.GetRequiredService<ISettingsStore>());
+        using var services = Register(shell, settings, new RecordingLibraryCommands());
+        try
+        {
+            shell.Click("SettingsButton");
+            var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+            var list = Scroller(page);
+            var loudness = Row(page, "Выравнивание громкости");
+            var label = VisibleText(loudness).Single(text => text.Text == "Выравнивание громкости");
+            var value = VisibleText(loudness).Single(text => text.Text == "Авто");
+            Assert.That(value.TranslatePoint(default, loudness)!.Value.Y, Is.GreaterThan(label.TranslatePoint(default, loudness)!.Value.Y));
+            Assert.That(value.DesiredSize.Width, Is.LessThanOrEqualTo(loudness.Bounds.Width));
+            var peer = ControlAutomationPeer.CreatePeerForElement(loudness.FocusTarget);
+            Assert.That(peer.GetName(), Is.EqualTo("Выравнивание громкости, выбор, Авто, Авто: альбом подряд — по альбому, иначе — по трекам"));
+            Assert.That(peer.GetChildren(), Is.Empty);
+
+            shell.Click((Button)loudness.FocusTarget);
+            Assert.That(shell.View.Sheets.IsOpen, Is.True);
+            Assert.That(Visible<Button>(shell.View.Sheets).Select(AutomationProperties.GetName), Does.Not.Contain("Сохранить"));
+            Assert.That(shell.View.HandleBack(), Is.True);
+            Assert.That(shell.View.Sheets.IsOpen, Is.False);
+            Assert.That(shell.Shell.SelectedTab.Stack.Top.View, Is.SameAs(page));
+
+            shell.Click((Button)loudness.FocusTarget);
+            Click(Visible<RadioButton>(shell.View.Sheets).Single(button => AutomationProperties.GetName(button) == "Выкл"));
+            Assert.That(loudness.Value, Is.EqualTo("Выкл"));
+            Assert.That(Visible<SettingsRow>(page).Any(row => AutomationProperties.GetName(row.FocusTarget)?.StartsWith("Предусилитель,") == true), Is.False);
+            shell.Click((Button)loudness.FocusTarget);
+            Click(Visible<RadioButton>(shell.View.Sheets).Single(button => AutomationProperties.GetName(button) == "Авто"));
+
+            shell.Click((Button)Row(page, "Предусилитель").FocusTarget);
+            var slider = Visible<Slider>(shell.View.Sheets).Single();
+            slider.Value = -2;
+            Assert.That(Row(page, "Предусилитель").Value, Is.EqualTo("−2\u00A0дБ"));
+            slider.Value = 6;
+            Assert.That(ButtonNamed(shell.View.Sheets, "Увеличить предусилитель").IsEnabled, Is.False);
+            shell.View.HandleBack();
+
+            var themeButton = (Button)Row(page, "Тема").FocusTarget;
+            themeButton.BringIntoView();
+            shell.Pump();
+            var scroll = list.Offset.Y;
+            Assert.That(scroll, Is.GreaterThan(0));
+            shell.Click(themeButton);
+            Click(Visible<RadioButton>(shell.View.Sheets).Single(button => AutomationProperties.GetName(button) == "Светлая"));
+            Assert.That(app.RequestedThemeVariant, Is.EqualTo(ThemeVariant.Light));
+            Assert.That(Row(page, "Тема").Value, Is.EqualTo("Светлая"));
+            Assert.That(shell.View.Sheets.IsOpen, Is.False);
+            Assert.That(shell.Shell.SelectedTab.Stack.Top.View, Is.SameAs(page));
+            Assert.That(list.Offset.Y, Is.EqualTo(scroll).Within(1));
+
+            var accent = Row(page, "Цвет из обложки");
+            Assert.That(AutomationProperties.GetName(accent.FocusTarget), Is.EqualTo("Цвет из обложки, переключатель, включён"));
+            shell.Click((Button)accent.FocusTarget);
+            Assert.That(app.Theme.ArtworkEnabled, Is.False);
+        }
+        finally
+        {
+            await settings.Store.SetAsync(SettingsKeys.Theme, ThemeChoice.System);
+            await settings.Store.SetAsync(SettingsKeys.CoverAccent, true);
+            await settings.Store.SetAsync(SettingsKeys.Preamp, 0);
+        }
+    }
+
+    [AvaloniaTest]
+    public void StoragePlaceholdersResolveAndClearHasItsOwnFocus()
+    {
+        using var fixture = new SettingsViewFixture();
+        fixture.Usage.Loading = new();
+        fixture.Usage.CacheLoading = new();
+        var view = new SettingsView(fixture.Model);
+        var window = DesignTestApp.Show(view, font: new DesignControlTests.Font(2));
+        try
+        {
+            Assert.That(Visible<Skeleton>(view), Is.Empty);
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(150));
+            ShellHarness.PumpUntil(() => Visible<Skeleton>(view).Count() == 3);
+            Assert.That(Visible<Skeleton>(view).Count(), Is.EqualTo(3));
+
+            fixture.Usage.Cache = 312_000_000;
+            fixture.Usage.Loading.SetResult(new(true, 42_100_000_000, 5120, 18_300_000_000, 0, 0, 0));
+            fixture.Usage.CacheLoading.SetResult(fixture.Usage.Cache);
+            fixture.Usage.CacheLoading = null;
+            ShellHarness.PumpUntil(() => fixture.Model.CacheBytes is not null && fixture.Model.Usage is not null);
+            Assert.That(Row(view, "Коллекция").Value, Is.EqualTo("42,1 ГБ · 5\u00a0120 треков"));
+            Assert.That(Row(view, "Свободно").Value, Is.EqualTo("18,3 ГБ"));
+            Assert.That(Row(view, "Кэш").Value, Is.EqualTo("312 МБ"));
+            var clear = ButtonNamed(view, "Очистить");
+            Assert.That(clear.Focusable && clear.IsEnabled, Is.True);
+            Click(clear);
+            Assert.That(clear.IsEnabled, Is.False);
+            Assert.That(Row(view, "Кэш").Value, Is.EqualTo("0 Б"));
+            Assert.That(fixture.Messages.Current?.Text, Is.EqualTo("Кэш очищен · освобождено 312 МБ"));
+
+            fixture.Access.HasAllFilesAccess = false;
+            fixture.Access.RaiseChanged();
+            Assert.That(Row(view, "Коллекция").Value, Is.EqualTo("Нет доступа к файлам"));
+            Click(ButtonNamed(view, "Дать доступ"));
+            Assert.That(fixture.Access.RequestCount, Is.EqualTo(1));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task FindMusicUsesTheHomeStackAndResumesSearchAfterAccessIsGranted()
+    {
+        await using var import = await ImportFixture.CreateAsync();
+        await using var shell = ShellHarness.Create();
+        using var fixture = new SettingsViewFixture(shell.Navigator, shell.Library.Storage);
+        using var services = Register(shell, fixture, new RecordingLibraryCommands(), () =>
+        {
+            var folders = new FolderStepViewModel(shell.Status, shell.Library.AppState,
+                new FolderFinder(shell.Library.Storage, NullLogger<FolderFinder>.Instance), import.Service, shell.Library.Storage,
+                import.Data.Files, NullLogger<FolderStepViewModel>.Instance, watchFirstRun: false);
+            return new FolderSearchViewModel(folders, shell.Gate, shell.Library.Storage);
+        });
+
+        var license = LicenseViews.Entries().First();
+        NavRef[] routes = [new SettingsRef(), new SettingsTrashRef(), new SettingsHiddenRef(), new SettingsFolderSearchRef(),
+            new SettingsLicensesRef(), new SettingsLicenseRef(license)];
+        foreach (var route in routes)
+        {
+            Assert.That(shell.Navigator.CanOpen(route), Is.True, route.ToString());
+            var registered = shell.Navigator.Pages.Create(route);
+            Assert.That(registered, Is.Not.Null);
+            Assert.That(registered!.AvailableWithoutCollection, Is.True);
+            Assert.That(registered.GetOrCreateView(), Is.Not.Null);
+        }
+
+        shell.Click("SettingsButton");
+        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var list = Scroller(page);
+        list.Offset = new Vector(0, 300);
+        shell.Pump();
+        var offset = list.Offset.Y;
+        Click((Button)Row(page, "Найти музыку на телефоне").FocusTarget);
+        shell.Pump();
+        var search = shell.Shell.SelectedTab.Stack.Top;
+        Assert.That(search.Target, Is.TypeOf<SettingsFolderSearchRef>());
+        Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Home));
+        var folders = ((FolderSearchViewModel)search.ViewModel).Folders;
+        ShellHarness.PumpUntil(() => !folders.IsSearching);
+        Assert.That(folders.ShowNothingFound, Is.True);
+
+        shell.View.HandleBack();
+        shell.Pump();
+        Assert.That(Scroller((SettingsView)shell.Shell.SelectedTab.Stack.Top.View!).Offset.Y, Is.EqualTo(offset).Within(1));
+        page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        shell.Library.Storage.HasAllFilesAccess = false;
+        shell.Status.Set(CollectionStatus.WaitingForAccess);
+        shell.Library.Storage.RaiseChanged();
+        Click((Button)Row(page, "Найти музыку на телефоне").FocusTarget);
+        shell.Pump();
+        var view = shell.Shell.SelectedTab.Stack.Top.View!;
+        Assert.That(Visible<AccessGateView>(view).Count(), Is.EqualTo(1));
+        var root = Path.GetDirectoryName(Path.GetDirectoryName(shell.Library.CollectionRoot))!;
+        var folder = Path.Combine(root, "Download", "Music");
+        Directory.CreateDirectory(folder);
+        for (var index = 1; index <= 30; index++)
+            File.WriteAllBytes(Path.Combine(folder, $"track-{index:00}.mp3"), import.Mp3($"Track {index:00}", trackNo: index));
+
+        shell.Library.Storage.HasAllFilesAccess = true;
+        shell.Status.Set(CollectionStatus.Ready);
+        shell.Library.Storage.RaiseChanged();
+        folders = ((FolderSearchViewModel)shell.Shell.SelectedTab.Stack.Top.ViewModel).Folders;
+        ShellHarness.PumpUntil(() => !folders.IsSearching && folders.Folders.Count == 1);
+        var found = folders.Folders.Single();
+        Assert.That(found.Line, Does.Contain("Download/Music").And.Contain("30 файлов"));
+        Assert.That(Visible<AccessGateView>(view), Is.Empty);
+        found.IsCopy = true;
+        await folders.StartCommand.ExecuteAsync(null);
+        await import.Service.WaitIdleAsync();
+        Assert.That(import.Tracks(), Is.EqualTo(30));
+        Assert.That(Directory.EnumerateFiles(folder).Count(), Is.EqualTo(30));
+        Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.TypeOf<SettingsRef>());
+    }
+
+    [AvaloniaTest]
+    public void HiddenAndTrashMenusUseUndoAndRequireConfirmationForDeletion()
+    {
+        using var fixture = new SettingsViewFixture();
+        fixture.Usage.Items = new([new StoredTrack(17, "Test track", "Artist", fixture.Clock.GetUtcNow().AddDays(-16))],
+            [new HiddenAlbum(5, "Test album", "Artist")]);
+        var commands = new RecordingLibraryCommands();
+        var model = Stored(fixture, commands);
+        var trash = new StoredItemsView(model, trash: true);
+        var sheets = new SheetHost { Page = trash };
+        var window = DesignTestApp.Show(sheets);
+        try
+        {
+            Assert.That(Row(trash, "Test track").Value, Is.EqualTo("Осталось 14 дней"));
+            Click(ButtonNamed(trash, "Очистить корзину"));
+            Assert.That(commands.Calls, Is.Empty);
+            Assert.That(VisibleText(Visible<BottomSheet>(sheets).Last()).Select(label => label.Text), Does.Contain("Удалить 1 трек навсегда?"));
+            Click(ButtonNamed(sheets, "Отмена"));
+            Assert.That(commands.Calls, Is.Empty);
+
+            Click(ButtonNamed(trash, "Действия, Test track"));
+            Click(ButtonNamed(sheets, "Восстановить"));
+            Assert.That(commands.Calls, Is.EqualTo(new[] { ("restore", 17L) }));
+            fixture.Messages.Activate(fixture.Messages.Current!);
+            Assert.That(commands.Calls.Last(), Is.EqualTo(("trash", 17L)));
+            Assert.That(commands.UndoTrashTime, Is.EqualTo(fixture.Clock.GetUtcNow().AddDays(-16)));
+
+            Click(ButtonNamed(trash, "Действия, Test track"));
+            Click(ButtonNamed(sheets, "Удалить сейчас"));
+            Assert.That(commands.Calls, Has.Count.EqualTo(2));
+            Click(ButtonNamed(sheets, "Удалить"));
+            Assert.That(commands.Calls.Last(), Is.EqualTo(("purge", 17L)));
+        }
+        finally { window.Close(); }
+
+        var hidden = new StoredItemsView(Stored(fixture, commands), trash: false);
+        window = DesignTestApp.Show(hidden);
+        try
+        {
+            var headings = VisibleText(hidden).Where(text => AutomationProperties.GetHeadingLevel(text) == 2).Select(text => text.Text);
+            Assert.That(headings, Is.EqualTo(new[] { "Треки", "Альбомы" }));
+            Click(ButtonNamed(Row(hidden, "Test track"), "Вернуть"));
+            Assert.That(fixture.Messages.Current?.Text, Is.EqualTo("Возвращено"));
+            fixture.Messages.Activate(fixture.Messages.Current!);
+            Assert.That(commands.Calls.TakeLast(2), Is.EqualTo(new[] { ("unhide", 17L), ("hide", 17L) }));
+            Click(ButtonNamed(Row(hidden, "Test album"), "Вернуть"));
+            Assert.That(commands.Calls.Last(), Is.EqualTo(("unhide album", 5L)));
+
+            fixture.Usage.Items = new([], [new HiddenAlbum(5, "Test album", "Artist")]);
+            var albumsOnly = new StoredItemsView(Stored(fixture, commands), trash: false);
+            window.Content = albumsOnly;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.That(VisibleText(albumsOnly).Where(text => AutomationProperties.GetHeadingLevel(text) == 2).Select(text => text.Text),
+                Is.EqualTo(new[] { "Альбомы" }));
+
+            fixture.Usage.Items = new([], []);
+            var empty = new StoredItemsView(Stored(fixture, commands), trash: false);
+            window.Content = empty;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.That(VisibleText(empty).Select(text => text.Text), Does.Contain("Скрытого нет").And.Contain("Скрытые треки не показываются в списках и поиске"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void ConfirmedEmptyTrashPurgesTheExactTrackIds()
+    {
+        using var fixture = new SettingsViewFixture();
+        fixture.Usage.Items = new([new StoredTrack(17, "First", "Artist", null),
+            new StoredTrack(42, "Second", "Artist", null), new StoredTrack(51, "Third", "Artist", null)], []);
+        var commands = new RecordingLibraryCommands();
+        var trash = new StoredItemsView(Stored(fixture, commands), trash: true);
+        var sheets = new SheetHost { Page = trash };
+        var window = DesignTestApp.Show(sheets);
+        try
+        {
+            Click(ButtonNamed(trash, "Очистить корзину"));
+            Assert.That(commands.Calls, Is.Empty);
+            Assert.That(VisibleText(Visible<BottomSheet>(sheets).Last()).Select(label => label.Text), Does.Contain("Удалить 3 трека навсегда?"));
+
+            // A track trashed after the confirmation opens is outside its scope.
+            fixture.Usage.Items = fixture.Usage.Items with
+            { Tracks = [.. fixture.Usage.Items.Tracks, new StoredTrack(98, "New", "Artist", null)] };
+            Click(ButtonNamed(sheets, "Удалить"));
+            Assert.That(commands.Calls, Is.EqualTo(new[] { ("purge", 17L), ("purge", 42L), ("purge", 51L) }));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void LargeHiddenListRealizesOnlyTheViewportAndCoalescesChanges()
+    {
+        using var fixture = new SettingsViewFixture();
+        fixture.Usage.Items = new(Enumerable.Range(1, 2000).Select(id => new StoredTrack(id, $"Track {id}", "Artist", null)).ToArray(), []);
+        var view = new StoredItemsView(Stored(fixture, new RecordingLibraryCommands()), trash: false);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            var first = Row(view, "Track 1");
+            var list = view.GetVisualDescendants().OfType<ItemsControl>().Single();
+            Assert.That(list.ItemCount, Is.EqualTo(2001));
+            Assert.That(Visible<SettingsRow>(view).Count(), Is.LessThan(30));
+
+            for (var id = 1001; id <= 1020; id++)
+                fixture.Library.Raise(new LibraryChange([id], LibraryChangeKind.Unhidden));
+            fixture.Usage.Items = fixture.Usage.Items with { Tracks = fixture.Usage.Items.Tracks.Where(track => track.Id != 1010).ToArray() };
+            Assert.That(fixture.Usage.ItemReads, Is.EqualTo(1));
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(500));
+            ShellHarness.PumpUntil(() => fixture.Usage.ItemReads == 2);
+            window.UpdateLayout();
+            Assert.That(list.ItemCount, Is.EqualTo(2000));
+            Assert.That(Row(view, "Track 1"), Is.SameAs(first));
+            Assert.That(Visible<SettingsRow>(view).Count(), Is.LessThan(30));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void StorageUsageWaitsForTheImportBurstAndCancelsPendingRefreshOnDetach()
+    {
+        using var fixture = new SettingsViewFixture();
+        var view = new SettingsView(fixture.Model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            for (var id = 1; id <= 30; id++)
+                fixture.Library.Raise(new LibraryChange([id], LibraryChangeKind.Added));
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(499));
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(fixture.Usage.UsageReads, Is.EqualTo(1));
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(1));
+            ShellHarness.PumpUntil(() => fixture.Usage.UsageReads == 2);
+            Assert.That(fixture.Usage.UsageReads, Is.EqualTo(2));
+
+            fixture.Library.Raise(new LibraryChange([31], LibraryChangeKind.Added));
+            window.Close();
+            fixture.Clock.Advance(TimeSpan.FromSeconds(1));
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(fixture.Usage.UsageReads, Is.EqualTo(2));
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    }
+
+    private static StoredItemsViewModel Stored(SettingsViewFixture fixture, RecordingLibraryCommands commands) =>
+        new(fixture.Usage, commands, fixture.Library, fixture.Messages, fixture.Clock, NullLogger<StoredItemsViewModel>.Instance);
+
+    internal static ServiceProvider Register(ShellHarness shell, SettingsViewFixture settings, RecordingLibraryCommands commands,
+        Func<FolderSearchViewModel>? createFolderSearch = null)
+    {
+        var registrations = new ServiceCollection()
+            .AddSingleton(settings.Model)
+            .AddSingleton<INavigator>(shell.Navigator)
+            .AddTransient(_ => Stored(settings, commands));
+        if (createFolderSearch is not null) registrations.AddTransient(_ => createFolderSearch());
+        var services = registrations.BuildServiceProvider();
+        SettingsPages.Register(shell.Navigator.Pages, services);
+        return services;
+    }
+
+    private static ScrollViewer Scroller(SettingsView page) => page.GetVisualDescendants().OfType<ScrollViewer>().First();
+
+    internal static SettingsRow Row(Visual root, string label) =>
+        Visible<SettingsRow>(root).First(row => AutomationProperties.GetName(row.FocusTarget) is { } name &&
+            (name == label || name.StartsWith(label + ",", StringComparison.Ordinal)));
+
+    internal static IEnumerable<string?> Names(Visual root) => Visible<SettingsRow>(root).Select(row => AutomationProperties.GetName(row.FocusTarget));
+    internal static IEnumerable<TextBlock> VisibleText(Visual root) => Visible<TextBlock>(root);
+    internal static IEnumerable<T> Visible<T>(Visual root) where T : Control =>
+        root.GetVisualDescendants().OfType<T>().Where(control => control.IsEffectivelyVisible && control.IsEffectivelyEnabled ||
+            control.IsEffectivelyVisible && control.FindAncestorOfType<BottomSheet>() is null);
+    internal static Button ButtonNamed(Visual root, string name) =>
+        root.GetVisualDescendants().OfType<Button>().Last(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == name);
+    internal static void Click(Button button)
+    {
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+    }
+}

@@ -1,0 +1,348 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.DataSafety.Backup;
+using PocketMusic.Core.DataSafety.Crypto;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Playback;
+using PocketMusic.Core.Settings;
+using PocketMusic.DesignSystem;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
+using PocketMusic.Shell;
+using PocketMusic.ViewModels;
+
+namespace PocketMusic.Settings;
+
+/// <summary>
+/// Coordinates the preferences, storage, backup and diagnostics sections of Settings.
+/// </summary>
+public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings storage, IStorageAccess access,
+    IBackupService backups, ISettingsRestore restore, INavigator navigator, ISettingsDiagnostics diagnostics,
+    InstalledVersion version, SnackbarQueue messages, LibraryEvents library, TimeProvider clock,
+    ILogger<SettingsViewModel> logger) : ObservableObject
+{
+    private bool _clearing;
+    private bool _makingBackup;
+    private bool _openingRestore;
+    private int _usageRequest;
+    private int _cacheRequest;
+    private int _statusRequest;
+    private readonly SettingsRefreshDelay _libraryRefresh = new(clock);
+    private bool _observing;
+
+    /// <summary>
+    /// The current ReplayGain mode.
+    /// </summary>
+    public LoudnessMode Loudness => settings.Get(SettingsKeys.LoudnessMode);
+    /// <summary>
+    /// The current preamp adjustment in decibels.
+    /// </summary>
+    public decimal Preamp => settings.Get(SettingsKeys.Preamp);
+    /// <summary>
+    /// The current appearance preference.
+    /// </summary>
+    public ThemeChoice Theme => settings.Get(SettingsKeys.Theme);
+    /// <summary>
+    /// Whether artwork supplies the accent.
+    /// </summary>
+    public bool CoverAccent => settings.Get(SettingsKeys.CoverAccent);
+    /// <summary>
+    /// Whether exports remove paths and names.
+    /// </summary>
+    public bool Scrub => settings.Get(SettingsKeys.ScrubExport);
+    /// <summary>
+    /// Whether the shared collection is readable.
+    /// </summary>
+    public bool HasAccess => access.HasAllFilesAccess && access.IsMounted;
+    /// <summary>
+    /// The installed app version for display.
+    /// </summary>
+    public string Version => version.Display;
+    /// <summary>
+    /// The most recently loaded collection and volume usage.
+    /// </summary>
+    public StorageUsage? Usage { get; private set; }
+    /// <summary>
+    /// The last measured cache size, when available.
+    /// </summary>
+    public long? CacheBytes { get; private set; }
+    /// <summary>
+    /// Whether a collection usage placeholder is visible.
+    /// </summary>
+    public bool IsUsageLoading { get; private set; }
+    /// <summary>
+    /// Whether a cache usage placeholder is visible.
+    /// </summary>
+    public bool IsCacheLoading { get; private set; }
+    /// <summary>
+    /// Whether there are cache files to clear.
+    /// </summary>
+    public bool CanClearCache => CacheBytes > 0 && !_clearing;
+    /// <summary>
+    /// Whether a snapshot is running.
+    /// </summary>
+    public bool IsMakingBackup => _makingBackup || backups.IsRunning;
+    /// <summary>
+    /// The current snapshot progress, when known.
+    /// </summary>
+    public double? BackupProgress { get; private set; }
+    /// <summary>
+    /// Whether the private-copy password has been set.
+    /// </summary>
+    public bool HasPassword { get; private set; }
+    /// <summary>
+    /// Whether the next snapshot should include a private part.
+    /// </summary>
+    public bool PrivateEnabled { get; private set; }
+    /// <summary>
+    /// The most recently loaded status of the backup parts.
+    /// </summary>
+    public IReadOnlyList<BackupPartStatus> Status { get; private set; } = [];
+
+    /// <summary>
+    /// Starts updating the page while it is attached.
+    /// </summary>
+    public void StartObserving()
+    {
+        _observing = true;
+        settings.Changed += OnSettingChanged;
+        backups.StatusChanged += OnBackupChanged;
+        restore.Restored += OnRestored;
+        access.Changed += OnAccessChanged;
+        library.Changed += OnLibraryChanged;
+        _ = RefreshUsageAsync();
+        _ = RefreshCacheAsync();
+        _ = RefreshBackupAsync();
+    }
+
+    /// <summary>
+    /// Stops page updates and cancels pending library refreshes.
+    /// </summary>
+    public void StopObserving()
+    {
+        _observing = false;
+        _libraryRefresh.Cancel();
+        settings.Changed -= OnSettingChanged;
+        backups.StatusChanged -= OnBackupChanged;
+        restore.Restored -= OnRestored;
+        access.Changed -= OnAccessChanged;
+        library.Changed -= OnLibraryChanged;
+    }
+
+    /// <summary>
+    /// Applies and saves a preference.
+    /// </summary>
+    public Task SetAsync<T>(SettingKey<T> key, T value) => GuardAsync(() => settings.SetAsync(key, value));
+    /// <summary>
+    /// Opens a settings subpage in the current stack.
+    /// </summary>
+    public void Navigate(NavRef target) => navigator.Open(target);
+    /// <summary>
+    /// Opens the folder search in the current stack.
+    /// </summary>
+    public void FindMusic() => Navigate(new SettingsFolderSearchRef());
+    /// <summary>
+    /// Offers the system control for granting collection access.
+    /// </summary>
+    public void RequestAccess() => access.RequestAccess();
+
+    /// <summary>
+    /// Refreshes collection and volume usage.
+    /// </summary>
+    public async Task RefreshUsageAsync()
+    {
+        _libraryRefresh.Cancel();
+        var request = ++_usageRequest;
+        await GuardAsync(async () =>
+        {
+            var result = await new DelayedLoading(clock).RunAsync(storage.ReadUsageAsync(), showing =>
+            {
+                if (request != _usageRequest) return;
+                IsUsageLoading = showing && Usage is null;
+                OnPropertyChanged(nameof(IsUsageLoading));
+            });
+            if (request != _usageRequest) return;
+            Usage = result;
+            OnPropertyChanged(nameof(Usage));
+        });
+    }
+
+    /// <summary>
+    /// Refreshes the size of the regenerable cache.
+    /// </summary>
+    public async Task RefreshCacheAsync()
+    {
+        var request = ++_cacheRequest;
+        await GuardAsync(async () =>
+        {
+            var result = await new DelayedLoading(clock).RunAsync(storage.ReadCacheAsync(), showing =>
+            {
+                if (request != _cacheRequest) return;
+                IsCacheLoading = showing && CacheBytes is null;
+                OnPropertyChanged(nameof(IsCacheLoading));
+            });
+            if (request != _cacheRequest) return;
+            CacheBytes = result;
+            OnPropertyChanged(nameof(CacheBytes));
+        });
+    }
+
+    /// <summary>
+    /// Clears regenerable files and reports the bytes freed.
+    /// </summary>
+    public async Task ClearCacheAsync()
+    {
+        if (!CanClearCache) return;
+        _clearing = true;
+        OnPropertyChanged(nameof(CacheBytes));
+        await GuardAsync(async () =>
+        {
+            var removed = await storage.ClearCacheAsync();
+            messages.Show(new(string.Format(Strings.SettingsCacheCleared, SettingsText.Size(removed))));
+        });
+        _clearing = false;
+        await RefreshCacheAsync();
+        await RefreshUsageAsync();
+    }
+
+    /// <summary>
+    /// Starts a snapshot and refreshes the status when it finishes.
+    /// </summary>
+    public async Task MakeBackupAsync()
+    {
+        if (IsMakingBackup) return;
+        _makingBackup = true;
+        OnPropertyChanged(nameof(IsMakingBackup));
+        await GuardAsync(async () =>
+        {
+            var progress = new Progress<BackupProgress>(value =>
+            {
+                if (!_makingBackup) return;
+                BackupProgress = value.Fraction;
+                OnPropertyChanged(nameof(BackupProgress));
+            });
+            await backups.RunNowAsync(progress);
+        });
+        _makingBackup = false;
+        BackupProgress = null;
+        OnPropertyChanged(nameof(IsMakingBackup));
+        await RefreshBackupAsync();
+    }
+
+    /// <summary>
+    /// Refreshes the backup parts, password and switch state.
+    /// </summary>
+    public async Task RefreshBackupAsync()
+    {
+        OnPropertyChanged(nameof(IsMakingBackup));
+        var request = ++_statusRequest;
+        await GuardAsync(async () =>
+        {
+            var state = await backups.GetSettingsStateAsync();
+            if (request != _statusRequest) return;
+            Status = state.Parts;
+            HasPassword = state.KeyState != BackupKeyState.NotSet;
+            PrivateEnabled = state.PrivateEnabled;
+            OnPropertyChanged(nameof(Status));
+        });
+    }
+
+    /// <summary>
+    /// Toggles the private backup and refreshes its status.
+    /// </summary>
+    public Task SetPrivateAsync() => GuardAsync(async () =>
+    {
+        var enabled = !PrivateEnabled;
+        if (backups.SetPrivateEnabled(enabled))
+        {
+            PrivateEnabled = enabled;
+            OnPropertyChanged(nameof(Status));
+        }
+        await RefreshBackupAsync();
+    });
+
+    /// <summary>
+    /// Opens restore or displays the appropriate access or empty state.
+    /// </summary>
+    public async Task OpenRestoreAsync()
+    {
+        if (_openingRestore) return;
+        if (!HasAccess)
+        {
+            RequestAccess();
+            return;
+        }
+        _openingRestore = true;
+        await GuardAsync(async () =>
+        {
+            if (!await restore.OpenLatestAsync()) messages.Show(new(Strings.SettingsNoSnapshots));
+        });
+        _openingRestore = false;
+    }
+
+    /// <summary>
+    /// Offers a diagnostics archive using the saved privacy preference.
+    /// </summary>
+    public Task ExportAsync() => GuardAsync(() => diagnostics.ExportAsync(Scrub));
+
+    internal PasswordSheetViewModel PasswordSheet(bool unlock) => new(backups, unlock, logger);
+
+    internal (string Value, string? Reason, string? Action) StatusLine(SnapshotPart part)
+    {
+        var status = Status.FirstOrDefault(entry => entry.Part == part);
+        var code = status?.ErrorCode;
+        var emptyValue = code == BackupCodes.Disabled && HasPassword ? Strings.SettingsDisabledBackup : Strings.SettingsNotYet;
+        var value = status?.LastSuccessAt is { } date
+            ? string.Format(Strings.SettingsBackupLast, SettingsText.BackupDate(date, clock)) : emptyValue;
+        var (reason, action) = code switch
+        {
+            BackupCodes.NoAccess => (Strings.SettingsNoAccess, Strings.SettingsGiveAccess),
+            BackupCodes.NoSpace => (Strings.SettingsNoSpace, null),
+            BackupCodes.NeedPassword => (Strings.SettingsNeedPassword, Strings.SettingsEnterPassword),
+            BackupCodes.IoError => (Strings.SettingsIoError, Strings.SettingsRetry),
+            BackupCodes.Disabled when HasPassword => (Strings.SettingsDisabledBackup, null),
+            _ => (null, null),
+        };
+        return (value, reason == value ? null : reason, action);
+    }
+
+    private void OnSettingChanged(string key)
+    {
+        var property = key switch
+        {
+            var name when name == SettingsKeys.LoudnessMode.Name => nameof(Loudness),
+            var name when name == SettingsKeys.Preamp.Name => nameof(Preamp),
+            var name when name == SettingsKeys.Theme.Name => nameof(Theme),
+            var name when name == SettingsKeys.CoverAccent.Name => nameof(CoverAccent),
+            var name when name == SettingsKeys.ScrubExport.Name => nameof(Scrub),
+            _ => null,
+        };
+        if (property is not null) UiThread.Run(() => OnPropertyChanged(property));
+    }
+    private void OnAccessChanged(object? sender, EventArgs e) => UiThread.Run(() =>
+    {
+        OnPropertyChanged(nameof(HasAccess));
+        _ = RefreshUsageAsync();
+    });
+    private void OnLibraryChanged(object? sender, LibraryChange e) => UiThread.Run(() =>
+    {
+        if (_observing) _libraryRefresh.Schedule(() => _ = RefreshUsageAsync());
+    });
+    private void OnBackupChanged() => UiThread.Run(() => _ = RefreshBackupAsync());
+    private void OnRestored(object? sender, EventArgs e) => UiThread.Run(() =>
+    {
+        _ = RefreshUsageAsync();
+        _ = RefreshBackupAsync();
+    });
+
+    private async Task GuardAsync(Func<Task> work)
+    {
+        try { await work(); }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning(exception, "A settings operation failed.");
+            messages.Show(new(Strings.SettingsFailed));
+        }
+    }
+}

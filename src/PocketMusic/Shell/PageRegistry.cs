@@ -21,10 +21,13 @@ public sealed class PageRegistry
     /// <param name="view">
     /// Creates the view of the screen for its view model.
     /// </param>
-    public void Register<T>(Func<T, object> viewModel, Func<object, Control> view)
+    /// <param name="availableWithoutCollection">
+    /// Keeps the page available while the collection permission gate is active.
+    /// </param>
+    public void Register<T>(Func<T, object> viewModel, Func<object, Control> view, bool availableWithoutCollection = false)
         where T : NavRef
     {
-        _factories[typeof(T)] = target => new ShellPage(viewModel((T)target), view, target);
+        _factories[typeof(T)] = target => new ShellPage(viewModel((T)target), view, target, availableWithoutCollection);
     }
 
     /// <summary>

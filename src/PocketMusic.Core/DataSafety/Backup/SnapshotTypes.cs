@@ -155,6 +155,8 @@ public sealed record PartHeader(
 /// </param>
 public sealed record PartInfo(string Path, SnapshotPart Part, PartStatus Status, PartHeader? Header, DateTimeOffset CreatedAt)
 {
+    public long? SizeBytes { get; init; }
+
     /// <summary>
     /// Whether the part can be restored.
     /// </summary>

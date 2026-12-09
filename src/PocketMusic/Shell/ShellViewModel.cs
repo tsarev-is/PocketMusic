@@ -261,7 +261,8 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     /// <summary>
     /// Gets whether the access screen «Дайте доступ» replaces the content of every tab (stacks are kept under it).
     /// </summary>
-    public bool IsTabContentGated => AccessGate.Mode is AccessGateMode.Gate or AccessGateMode.FolderError;
+    public bool IsTabContentGated => !SelectedTab.Stack.Top.AvailableWithoutCollection
+        && AccessGate.Mode is AccessGateMode.Gate or AccessGateMode.FolderError;
 
     /// <summary>
     /// Gets whether a step of the first run is shown.

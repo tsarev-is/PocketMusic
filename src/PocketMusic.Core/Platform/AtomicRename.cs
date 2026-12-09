@@ -1,10 +1,10 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace PocketMusic.Core.Platform;
 
 /// <summary>
-/// Renames a file so that an existing file at the destination is never replaced, even by a file that appears at the very moment
-/// of the rename: <c>renameat2(RENAME_NOREPLACE)</c>, then <c>link</c> + <c>unlink</c> where the file system lacks it.
+/// Publishes a temporary file with a no-replace rename where the file system supports it.
 /// </summary>
 public static class AtomicRename
 {
@@ -13,28 +13,27 @@ public static class AtomicRename
     private const int NoEntry = 2;
     private const int AccessDenied = 13;
     private const int Exists = 17;
+    private const int CrossDevice = 18;
     private const int InvalidArgument = 22;
+    private const int TooManyLinks = 31;
     private const int NotImplemented = 38;
     private const int NotSupported = 95;
     private const int NotPermitted = 1;
+    private static readonly Lock CheckedRenameGate = new();
 
     /// <summary>
-    /// Moves a file without ever replacing the destination.
-    /// </summary>
-    /// <param name="from">
-    /// Existing file.
-    /// </param>
-    /// <param name="to">
-    /// Destination that must not exist.
-    /// </param>
-    /// <exception cref="IOException">
-    /// The destination exists, or the file system cannot rename without replacing; the source is left as it was.
-    /// </exception>
-    /// <summary>
-    /// Told which way a rename went (<c>renameat2</c>, <c>link</c>, <c>file-move</c>) and why a way was left; for the device check of the file system.
+    /// Reports the attempted rename paths for the device probe.
     /// </summary>
     public static Action<string>? Observer { get; set; }
 
+    /// <summary>
+    /// Moves a file to a destination that must not already exist.
+    /// </summary>
+    /// <remarks>
+    /// Android shared storage may reject both no-replace rename and hard links. In that case the destination is checked
+    /// immediately before a plain atomic rename. The app serializes this fallback, and publication reserves the target path
+    /// in its journal. An external writer can still create the destination in the small check-to-rename window.
+    /// </remarks>
     public static void Move(string from, string to)
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid())
@@ -44,49 +43,74 @@ public static class AtomicRename
             return;
         }
 
-        int error;
-        try
-        {
-            if (RenameAt2(AtFdCwd, from, AtFdCwd, to, NoReplace) == 0)
-            {
-                Observer?.Invoke("renameat2");
-                return;
-            }
+        MoveUnix(from, to, TryRenameNoReplace,
+            (source, target) => Link(source, target) == 0 ? 0 : Marshal.GetLastPInvokeError(),
+            (source, target) => Rename(source, target) == 0 ? 0 : Marshal.GetLastPInvokeError());
+    }
 
-            error = Marshal.GetLastPInvokeError();
-        }
-        catch (EntryPointNotFoundException)
+    internal static void MoveUnix(string from, string to, Func<string, string, int> renameNoReplace,
+        Func<string, string, int> link, Func<string, string, int> rename)
+    {
+        var error = renameNoReplace(from, to);
+        if (error == 0)
         {
-            // The C library of this system has no renameat2.
-            error = NotImplemented;
-        }
-
-        if (error is InvalidArgument or NotImplemented or NotSupported or NotPermitted)
-        {
-            Observer?.Invoke("renameat2 refused (errno " + error.ToString(System.Globalization.CultureInfo.InvariantCulture) + "), link");
-            MoveByLink(from, to);
+            Observer?.Invoke("renameat2");
             return;
         }
 
-        Observer?.Invoke("renameat2 failed (errno " + error.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
-        Throw(error, from, to);
-    }
-
-    private static void MoveByLink(string from, string to)
-    {
-        if (Link(from, to) != 0)
+        if (error is not (InvalidArgument or NotImplemented or NotSupported or NotPermitted or AccessDenied))
         {
-            var error = Marshal.GetLastPInvokeError();
-            if (error is InvalidArgument or NotImplemented or NotSupported or NotPermitted)
-            {
-                throw new IOException("This file system cannot rename a file without replacing an existing one: " + to);
-            }
-
+            Observer?.Invoke(FormattableString.Invariant($"renameat2 failed (errno {error})"));
             Throw(error, from, to);
         }
 
-        // Both names point to the same bytes now; dropping the old name is the only step left.
-        File.Delete(from);
+        Observer?.Invoke(FormattableString.Invariant($"renameat2 refused (errno {error}), link"));
+        error = link(from, to);
+        if (error == 0)
+        {
+            // Both names point at the same bytes. Publication reconciliation handles a crash before unlink.
+            File.Delete(from);
+            Observer?.Invoke("link");
+            return;
+        }
+
+        if (error is not (InvalidArgument or NotImplemented or NotSupported or NotPermitted or AccessDenied or CrossDevice or TooManyLinks))
+            Throw(error, from, to);
+
+        Observer?.Invoke(FormattableString.Invariant($"link refused (errno {error}), checked rename"));
+        lock (CheckedRenameGate)
+        {
+            if (DestinationExists(to)) Throw(Exists, from, to);
+            error = rename(from, to);
+            if (error != 0) Throw(error, from, to);
+        }
+        Observer?.Invoke("checked rename");
+    }
+
+    private static bool DestinationExists(string path)
+    {
+        try
+        {
+            // Unlike a file existence check, this also rejects directories and dangling symlinks.
+            _ = File.GetAttributes(path);
+            return true;
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private static int TryRenameNoReplace(string from, string to)
+    {
+        try
+        {
+            return RenameAt2(AtFdCwd, from, AtFdCwd, to, NoReplace) == 0 ? 0 : Marshal.GetLastPInvokeError();
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return NotImplemented;
+        }
     }
 
     private static void Throw(int error, string from, string to)
@@ -95,8 +119,8 @@ public static class AtomicRename
         {
             Exists => new IOException("The file already exists: " + to),
             NoEntry => new FileNotFoundException("The file to move is gone.", from),
-            AccessDenied => new UnauthorizedAccessException("Access denied: " + to),
-            _ => new IOException("Renaming failed (errno " + error.ToString(System.Globalization.CultureInfo.InvariantCulture) + "): " + to),
+            AccessDenied or NotPermitted => new UnauthorizedAccessException("Access denied: " + to),
+            _ => new IOException("Renaming failed (errno " + error.ToString(CultureInfo.InvariantCulture) + "): " + to),
         };
     }
 
@@ -105,4 +129,7 @@ public static class AtomicRename
 
     [DllImport("libc", EntryPoint = "link", SetLastError = true, CharSet = CharSet.Ansi)]
     private static extern int Link(string oldPath, string newPath);
+
+    [DllImport("libc", EntryPoint = "rename", SetLastError = true, CharSet = CharSet.Ansi)]
+    private static extern int Rename(string oldPath, string newPath);
 }

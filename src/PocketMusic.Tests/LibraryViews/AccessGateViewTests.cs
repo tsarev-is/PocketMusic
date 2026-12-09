@@ -237,7 +237,7 @@ public sealed class AccessGateViewTests
         var themes = ((App)Application.Current!).Theme;
         foreach (var (choice, theme) in new[] { (Appearance.Dark, ThemeVariant.Dark), (Appearance.Light, ThemeVariant.Light) })
         {
-            themes.Apply(choice);
+            WaitFor(themes.ApplyAsync(choice));
             var view = new AccessGateView { DataContext = viewModel };
             var window = DesignTestApp.Show(view, theme);
             try
@@ -259,7 +259,7 @@ public sealed class AccessGateViewTests
             finally
             {
                 window.Close();
-                themes.Apply(Appearance.System);
+                WaitFor(themes.ApplyAsync(Appearance.System));
             }
         }
     }

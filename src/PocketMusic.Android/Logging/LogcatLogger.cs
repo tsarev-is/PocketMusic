@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Diagnostics;
 
 namespace PocketMusic.Android.Logging;
 
@@ -38,11 +39,13 @@ internal sealed class LogcatLogger : ILogger
             return;
         }
 
-        var message = $"[{_category}] {formatter(state, exception)}";
-        if (exception is not null)
-        {
-            message += $"{System.Environment.NewLine}{exception}";
-        }
+#if DEBUG
+        var message = formatter(state, exception);
+        if (exception is not null) message += $"{System.Environment.NewLine}{exception}";
+#else
+        var message = LogRedactor.ForLogcat(state, formatter(state, exception), exception);
+#endif
+        message = $"[{_category}] {message}";
 
         global::Android.Util.Log.WriteLine(ToPriority(logLevel), Tag, message);
     }

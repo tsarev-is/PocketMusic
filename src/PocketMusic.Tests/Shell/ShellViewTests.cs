@@ -248,6 +248,27 @@ public sealed class ShellViewTests
     }
 
     [AvaloniaTest]
+    public async Task TabContentCannotPaintIntoTheStatusBar()
+    {
+        await using var shell = ShellHarness.Create(theme: Avalonia.Styling.ThemeVariant.Light);
+        shell.View.Insets.Override(new Thickness(0, 36, 0, 24));
+        var overflow = new Border
+        {
+            Background = Avalonia.Media.Brushes.Magenta,
+            RenderTransform = new Avalonia.Media.TranslateTransform(0, -30),
+        };
+        shell.Navigator.Pages.Register<SettingsRef>(_ => new object(), _ => new Grid { Children = { overflow } });
+        shell.Navigator.Open(new SettingsRef());
+        shell.View.FinishTransitions();
+        shell.Pump();
+
+        using var frame = SkiaSharp.SKBitmap.Decode(DesignTestApp.Frame(shell.Window));
+        Assert.That(shell.BoundsInWindow(shell.Get<Control>("ContentArea")).Top, Is.EqualTo(36).Within(1));
+        Assert.That(frame.GetPixel(180, 20), Is.Not.EqualTo(SkiaSharp.SKColors.Magenta));
+        Assert.That(frame.GetPixel(180, 90), Is.EqualTo(SkiaSharp.SKColors.Magenta));
+    }
+
+    [AvaloniaTest]
     public async Task Insets_KeepTheRootAndNowPlayingControlsOutsideTheSystemBars()
     {
         await using var shell = ShellHarness.Create();

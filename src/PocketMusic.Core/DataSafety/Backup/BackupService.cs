@@ -17,6 +17,11 @@ public interface IBackupService
     bool IsRunning { get; }
 
     /// <summary>
+    /// Raised when a snapshot starts or finishes, or private backup settings change.
+    /// </summary>
+    event Action? StatusChanged;
+
+    /// <summary>
     /// The state of the key of the private part on this phone.
     /// </summary>
     BackupKeyState KeyState { get; }
@@ -47,6 +52,11 @@ public interface IBackupService
     /// Open part first, then the private part.
     /// </returns>
     Task<IReadOnlyList<BackupPartStatus>> GetStatusAsync();
+
+    /// <summary>
+    /// Reads the backup statuses and the current private-key and switch state together.
+    /// </summary>
+    Task<BackupSettingsState> GetSettingsStateAsync();
 
     /// <summary>
     /// Sets or changes the password of the private part and switches the part on.
@@ -84,6 +94,11 @@ public interface IBackupService
     /// </returns>
     bool UnlockWithPassword(string password);
 }
+
+/// <summary>
+/// The backup status and private-copy settings displayed together.
+/// </summary>
+public sealed record BackupSettingsState(IReadOnlyList<BackupPartStatus> Parts, BackupKeyState KeyState, bool PrivateEnabled);
 
 /// <summary>
 /// Writes the two-part snapshot, keeps the last 7 good pairs and the M3U8 files, and records the status of each part.
@@ -193,6 +208,9 @@ public sealed class BackupService : IBackupService
     }
 
     /// <inheritdoc />
+    public event Action? StatusChanged;
+
+    /// <inheritdoc />
     public BackupKeyState KeyState => _keys.State;
 
     /// <inheritdoc />
@@ -201,6 +219,7 @@ public sealed class BackupService : IBackupService
     /// <inheritdoc />
     public Task<SnapshotResult> RunNowAsync(IProgress<BackupProgress>? progress = null, CancellationToken cancellationToken = default)
     {
+        Task<SnapshotResult> running;
         lock (_lock)
         {
             if (_running is { IsCompleted: false })
@@ -208,9 +227,12 @@ public sealed class BackupService : IBackupService
                 return _running;
             }
 
-            _running = Task.Run(() => RunAsync(progress, cancellationToken), CancellationToken.None);
-            return _running;
+            running = _running = Task.Run(() => RunAsync(progress, cancellationToken), CancellationToken.None);
+            _ = _running.ContinueWith(_ => NotifyStatusChanged(), CancellationToken.None,
+                TaskContinuationOptions.None, TaskScheduler.Default);
         }
+        NotifyStatusChanged();
+        return running;
     }
 
     /// <summary>
@@ -231,22 +253,28 @@ public sealed class BackupService : IBackupService
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<BackupPartStatus>> GetStatusAsync()
+    public async Task<IReadOnlyList<BackupPartStatus>> GetStatusAsync() =>
+        (await GetSettingsStateAsync().ConfigureAwait(false)).Parts;
+
+    /// <inheritdoc />
+    public async Task<BackupSettingsState> GetSettingsStateAsync()
     {
         var stored = await _statuses.GetAsync().ConfigureAwait(false);
+        var keyState = _keys.State;
+        var enabled = _keys.PrivateEnabled;
         if (stored.Count < 2)
         {
-            return stored;
+            return new(stored, keyState, enabled);
         }
 
         // The private part's line follows what the owner has set now; the history (last success, last attempt) stays.
         var current = stored[1];
         string? code;
-        if (!_keys.PrivateEnabled)
+        if (!enabled)
         {
             code = BackupCodes.Disabled;
         }
-        else if (_keys.State == BackupKeyState.NeedPassword)
+        else if (keyState == BackupKeyState.NeedPassword)
         {
             code = BackupCodes.NeedPassword;
         }
@@ -255,19 +283,23 @@ public sealed class BackupService : IBackupService
             code = current.ErrorCode is BackupCodes.Disabled or BackupCodes.NeedPassword ? null : current.ErrorCode;
         }
 
-        return [stored[0], current with { ErrorCode = code }];
+        return new([stored[0], current with { ErrorCode = code }], keyState, enabled);
     }
 
     /// <inheritdoc />
     public PasswordResult SetPassword(string password, string confirmation)
     {
-        return _passwords.TrySet(password, confirmation);
+        var result = _passwords.TrySet(password, confirmation);
+        if (result == PasswordResult.Accepted) NotifyStatusChanged();
+        return result;
     }
 
     /// <inheritdoc />
     public bool SetPrivateEnabled(bool enabled)
     {
-        return _keys.SetPrivateEnabled(enabled);
+        var changed = _keys.SetPrivateEnabled(enabled);
+        if (changed) NotifyStatusChanged();
+        return changed;
     }
 
     /// <inheritdoc />
@@ -276,11 +308,25 @@ public sealed class BackupService : IBackupService
         try
         {
             _keys.UnlockWithPassword(password);
+            NotifyStatusChanged();
             return true;
         }
         catch (WrongPasswordException)
         {
             return false;
+        }
+    }
+
+    private void NotifyStatusChanged()
+    {
+        if (StatusChanged is not { } changed) return;
+        foreach (Action listener in changed.GetInvocationList())
+        {
+            try { listener(); }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                _logger.LogWarning(exception, "A backup status subscriber failed.");
+            }
         }
     }
 

@@ -25,6 +25,7 @@
     <ItemGroup>
         <EmbeddedResource Update="Resources/Strings.resx" StronglyTypedLanguage="CSharp" StronglyTypedNamespace="PocketMusic.Resources" StronglyTypedClassName="Strings" CompileDesignTime="true" />
         <AvaloniaResource Include="Assets/Icons/*.ttf" />
+        <AvaloniaResource Include="Assets/licenses.json;Assets/Licenses/*.txt" />
         <InternalsVisibleTo Include="PocketMusic.Tests" />
     </ItemGroup>
 </Project>

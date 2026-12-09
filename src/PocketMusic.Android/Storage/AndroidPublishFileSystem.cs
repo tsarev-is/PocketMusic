@@ -4,8 +4,8 @@ using PocketMusic.Core.Platform;
 namespace PocketMusic.Android.Storage;
 
 /// <summary>
-/// The publication file system on Android: the copy flushes to the disk (<c>FileStream.Flush(true)</c>), a rename never
-/// replaces a file (<c>File.Move(…, overwrite: false)</c>), free space comes from <c>StatFs</c>.
+/// The publication file system on Android: the copy flushes to the disk (<c>FileStream.Flush(true)</c>), renames use the
+/// shared no-replace protocol, and free space comes from <c>StatFs</c>.
 /// </summary>
 internal sealed class AndroidPublishFileSystem : LocalFileSystem
 {

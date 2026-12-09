@@ -85,7 +85,7 @@ public sealed class SnapshotCatalog
             }
 
             var created = header?.CreatedAt ?? PartFile.TimeOfName(name) ?? DateTimeOffset.UnixEpoch;
-            parts.Add(new PartInfo(path, header?.Part ?? part.Value, status, header, created));
+            parts.Add(new PartInfo(path, header?.Part ?? part.Value, status, header, created) { SizeBytes = SizeOf(path) });
         }
 
         var entries = new List<SnapshotEntry>();
@@ -107,6 +107,12 @@ public sealed class SnapshotCatalog
         }
 
         return entries.OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id, StringComparer.Ordinal).ToList();
+    }
+
+    private long? SizeOf(string path)
+    {
+        try { return _files.GetStamp(path)?.Size; }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>

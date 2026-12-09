@@ -1,4 +1,4 @@
-using System.Globalization;
+using PocketMusic.Core.Settings;
 using Android.App;
 using Android.Content;
 using Android.Graphics;
@@ -26,8 +26,6 @@ public sealed class PlaybackService : PlaybackLibraryService
 {
     internal const string JavaName = "com.pocketmusic.playback.PlaybackService";
     private const string Channel = "playback";
-    private const string LoudnessSetting = "playback.loudness";
-    private const string PreampSetting = "playback.preamp";
 
     private readonly Handler _handler = new(Looper.MainLooper!);
     private readonly Lock _snapshotLock = new();
@@ -46,7 +44,6 @@ public sealed class PlaybackService : PlaybackLibraryService
     private PlaybackSessionState _stream = null!;
     private LibraryEvents _library = null!;
     private IStorageAccess _access = null!;
-    private IAppSettings _settings = null!;
     private IPlaybackSnapshotStore _store = null!;
     private ILogger _log = null!;
     private ListeningJournal _journal = null!;
@@ -70,7 +67,6 @@ public sealed class PlaybackService : PlaybackLibraryService
         base.OnCreate();
         var services = MainApplication.Services;
         _log = services.GetRequiredService<ILogger<PlaybackService>>();
-        _settings = services.GetRequiredService<IAppSettings>();
         _library = services.GetRequiredService<LibraryEvents>();
         _access = services.GetRequiredService<IStorageAccess>();
         _readable = _access.HasAllFilesAccess && _access.IsMounted;
@@ -97,8 +93,9 @@ public sealed class PlaybackService : PlaybackLibraryService
         _player.ShuffleModeEnabled = false;
 
         _adapter = new(_player, _gain, services.GetRequiredService<ThumbnailCache>(), MakePlaceholder());
-        var mode = Enum.TryParse<LoudnessMode>(_settings.Get(LoudnessSetting), out var savedMode) ? savedMode : LoudnessMode.Auto;
-        var preamp = double.TryParse(_settings.Get(PreampSetting), NumberStyles.Float, CultureInfo.InvariantCulture, out var savedPreamp) ? savedPreamp : 0;
+        var settings = services.GetRequiredService<ISettingsStore>();
+        var mode = settings.Get(SettingsKeys.LoudnessMode);
+        var preamp = (double)settings.Get(SettingsKeys.Preamp);
         _engine = new(_adapter, services.GetRequiredService<IPlaybackCatalogue>(), services.GetService<IPlaylistRepository>(),
             _store, AndroidElapsedClock.Instance, services.GetRequiredService<ILogger<PlaybackCoordinator>>(), mode, preamp,
             _journal, _resumePoints);
@@ -216,8 +213,6 @@ public sealed class PlaybackService : PlaybackLibraryService
                 var mode = (LoudnessMode)args.GetInt("mode");
                 var preamp = args.GetDouble("preamp");
                 _engine.SetLoudness(mode, preamp);
-                _settings.Set(LoudnessSetting, mode.ToString());
-                _settings.Set(PreampSetting, preamp.ToString(CultureInfo.InvariantCulture));
                 break;
             case PlaybackSessionCommand.Sleep:
                 _engine.SetTimer((SleepChoice)args.GetInt("mode"));

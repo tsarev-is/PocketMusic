@@ -22,11 +22,15 @@ public sealed class ShellPage
     /// <param name="target">
     /// What the page shows, or <see langword="null"/> for a tab root.
     /// </param>
-    public ShellPage(object viewModel, Func<object, Control> createView, NavRef? target = null)
+    /// <param name="availableWithoutCollection">
+    /// Whether this page handles an unavailable collection itself.
+    /// </param>
+    public ShellPage(object viewModel, Func<object, Control> createView, NavRef? target = null, bool availableWithoutCollection = false)
     {
         ViewModel = viewModel;
         _createView = createView;
         Target = target;
+        AvailableWithoutCollection = availableWithoutCollection;
     }
 
     /// <summary>
@@ -38,6 +42,8 @@ public sealed class ShellPage
     /// Gets what the page shows, or <see langword="null"/> for a tab root.
     /// </summary>
     public NavRef? Target { get; }
+
+    public bool AvailableWithoutCollection { get; }
 
     /// <summary>
     /// Gets the live view while the page is the top of its stack.

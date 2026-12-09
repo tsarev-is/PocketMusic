@@ -120,8 +120,9 @@ public sealed class DesignHostTests
         Assert.That(reads, Is.EqualTo(33));
         await cache.LoadAsync("1", Open);
         Assert.That(reads, Is.EqualTo(34));
-        using var fresh = new BackgroundCache();
-        Assert.That((await fresh.LoadAsync("first", Open)).Png, Is.EqualTo(original.Png));
+        cache.Clear();
+        Assert.That((await cache.LoadAsync("first", Open)).Png, Is.EqualTo(original.Png));
+        Assert.That(reads, Is.EqualTo(35));
     }
 
     [AvaloniaTest]

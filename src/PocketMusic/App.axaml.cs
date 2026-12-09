@@ -2,10 +2,14 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using PocketMusic.ViewModels;
 using Avalonia.Controls;
+using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Settings;
 using PocketMusic.DesignSystem;
+using PocketMusic.Player;
 using PocketMusic.Views;
 
 namespace PocketMusic;
@@ -41,7 +45,7 @@ public partial class App : Application
         var services = HostServices;
         AvaloniaXamlLoader.Load(this);
         Motion = new(services.GetService<IMotionPreferences>());
-        Theme = new ThemeService(this, services.GetRequiredService<IAppSettings>(),
+        Theme = new ThemeService(this, services.GetRequiredService<ISettingsStore>(),
             services.GetService<HostAppearance>()?.ApplyTheme, services.GetRequiredService<TimeProvider>());
         if (services.GetService<IFontScale>() is { } font) Typography.Apply(Resources, font);
     }
@@ -53,6 +57,13 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IActivityApplicationLifetime activityLifetime)
         {
+            var services = HostServices;
+            var thumbnails = services.GetRequiredService<ThumbnailCache>();
+            PlaybackArtworkAccent.Observe(services.GetRequiredService<PlaybackSession>(), Theme.Global,
+                services.GetRequiredService<IArtworkPalette>(),
+                artwork => File.OpenRead(thumbnails.GetPath(artwork, ThumbnailSizes.Large)),
+                services.GetRequiredService<ILogger<PlaybackSession>>());
+
             // The view models are singletons: a recreated activity gets the same state.
             activityLifetime.MainViewFactory = () =>
             {

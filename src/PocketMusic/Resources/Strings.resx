@@ -87,4 +87,295 @@
     <data name="FavoriteStateOn" xml:space="preserve"><value>В любимом</value></data>
     <data name="FavoriteStateOff" xml:space="preserve"><value>Не в любимом</value></data>
     <data name="FavoriteRemoved" xml:space="preserve"><value>Убрано из любимого</value></data>
+  <data name="SettingsTitle" xml:space="preserve">
+    <value>Настройки</value>
+  </data>
+  <data name="SettingsPlayback" xml:space="preserve">
+    <value>Воспроизведение</value>
+  </data>
+  <data name="SettingsStorage" xml:space="preserve">
+    <value>Хранилище и место</value>
+  </data>
+  <data name="SettingsBackups" xml:space="preserve">
+    <value>Резервные копии</value>
+  </data>
+  <data name="SettingsAppearance" xml:space="preserve">
+    <value>Оформление</value>
+  </data>
+  <data name="SettingsAbout" xml:space="preserve">
+    <value>О приложении</value>
+  </data>
+  <data name="SettingsChoice" xml:space="preserve">
+    <value>выбор</value>
+  </data>
+  <data name="SettingsSwitch" xml:space="preserve">
+    <value>переключатель</value>
+  </data>
+  <data name="SettingsAction" xml:space="preserve">
+    <value>действие</value>
+  </data>
+  <data name="SettingsInfo" xml:space="preserve">
+    <value>сведения</value>
+  </data>
+  <data name="SettingsOpen" xml:space="preserve">
+    <value>переход</value>
+  </data>
+  <data name="SettingsOn" xml:space="preserve">
+    <value>включён</value>
+  </data>
+  <data name="SettingsOff" xml:space="preserve">
+    <value>выключен</value>
+  </data>
+  <data name="SettingsLoudness" xml:space="preserve">
+    <value>Выравнивание громкости</value>
+  </data>
+  <data name="SettingsLoudnessHint" xml:space="preserve">
+    <value>Авто: альбом подряд — по альбому, иначе — по трекам</value>
+  </data>
+  <data name="SettingsLoudnessOff" xml:space="preserve">
+    <value>Выкл</value>
+  </data>
+  <data name="SettingsLoudnessAuto" xml:space="preserve">
+    <value>Авто</value>
+  </data>
+  <data name="SettingsPreamp" xml:space="preserve">
+    <value>Предусилитель</value>
+  </data>
+  <data name="SettingsDecrease" xml:space="preserve">
+    <value>Уменьшить предусилитель</value>
+  </data>
+  <data name="SettingsIncrease" xml:space="preserve">
+    <value>Увеличить предусилитель</value>
+  </data>
+  <data name="SettingsCollectionFolder" xml:space="preserve">
+    <value>Папка коллекции</value>
+  </data>
+  <data name="SettingsCollection" xml:space="preserve">
+    <value>Коллекция</value>
+  </data>
+  <data name="SettingsFree" xml:space="preserve">
+    <value>Свободно</value>
+  </data>
+  <data name="SettingsCache" xml:space="preserve">
+    <value>Кэш</value>
+  </data>
+  <data name="SettingsClear" xml:space="preserve">
+    <value>Очистить</value>
+  </data>
+  <data name="SettingsCacheCleared" xml:space="preserve">
+    <value>Кэш очищен · освобождено {0}</value>
+  </data>
+  <data name="SettingsNoAccess" xml:space="preserve">
+    <value>Нет доступа к файлам</value>
+  </data>
+  <data name="SettingsGiveAccess" xml:space="preserve">
+    <value>Дать доступ</value>
+  </data>
+  <data name="SettingsFindMusic" xml:space="preserve">
+    <value>Найти музыку на телефоне</value>
+  </data>
+  <data name="SettingsTrash" xml:space="preserve">
+    <value>Корзина</value>
+  </data>
+  <data name="SettingsHidden" xml:space="preserve">
+    <value>Скрытое</value>
+  </data>
+  <data name="SettingsEmpty" xml:space="preserve">
+    <value>Пусто</value>
+  </data>
+  <data name="SettingsNone" xml:space="preserve">
+    <value>Нет</value>
+  </data>
+  <data name="SettingsTrashEmpty" xml:space="preserve">
+    <value>Корзина пуста</value>
+  </data>
+  <data name="SettingsTrashHint" xml:space="preserve">
+    <value>Удалённые треки хранятся здесь 30 дней</value>
+  </data>
+  <data name="SettingsHiddenEmpty" xml:space="preserve">
+    <value>Скрытого нет</value>
+  </data>
+  <data name="SettingsHiddenHint" xml:space="preserve">
+    <value>Скрытые треки не показываются в списках и поиске</value>
+  </data>
+  <data name="SettingsTracks" xml:space="preserve">
+    <value>Треки</value>
+  </data>
+  <data name="SettingsAlbums" xml:space="preserve">
+    <value>Альбомы</value>
+  </data>
+  <data name="SettingsRemaining" xml:space="preserve">
+    <value>Осталось {0}</value>
+  </data>
+  <data name="SettingsRestore" xml:space="preserve">
+    <value>Восстановить</value>
+  </data>
+  <data name="SettingsRestored" xml:space="preserve">
+    <value>Восстановлено</value>
+  </data>
+  <data name="SettingsReturn" xml:space="preserve">
+    <value>Вернуть</value>
+  </data>
+  <data name="SettingsReturned" xml:space="preserve">
+    <value>Возвращено</value>
+  </data>
+  <data name="SettingsDeleteNow" xml:space="preserve">
+    <value>Удалить сейчас</value>
+  </data>
+  <data name="SettingsEmptyTrash" xml:space="preserve">
+    <value>Очистить корзину</value>
+  </data>
+  <data name="SettingsDeleteQuestion" xml:space="preserve">
+    <value>Удалить {0} навсегда?</value>
+  </data>
+  <data name="SettingsDeleteWarning" xml:space="preserve">
+    <value>Файлы будут удалены с телефона</value>
+  </data>
+  <data name="SettingsDelete" xml:space="preserve">
+    <value>Удалить</value>
+  </data>
+  <data name="SettingsDeleteFailed" xml:space="preserve">
+    <value>Не удалось удалить файлы</value>
+  </data>
+  <data name="SettingsCancel" xml:space="preserve">
+    <value>Отмена</value>
+  </data>
+  <data name="SettingsMore" xml:space="preserve">
+    <value>Действия</value>
+  </data>
+  <data name="SettingsBackupFolder" xml:space="preserve">
+    <value>Папка копий</value>
+  </data>
+  <data name="SettingsOpenBackup" xml:space="preserve">
+    <value>Библиотека и плейлисты</value>
+  </data>
+  <data name="SettingsPrivateStatus" xml:space="preserve">
+    <value>История и профиль</value>
+  </data>
+  <data name="SettingsNotYet" xml:space="preserve">
+    <value>Ещё не было</value>
+  </data>
+  <data name="SettingsRunBackup" xml:space="preserve">
+    <value>Сделать сейчас</value>
+  </data>
+  <data name="SettingsRunningBackup" xml:space="preserve">
+    <value>Создаётся копия…</value>
+  </data>
+  <data name="SettingsBackupToggle" xml:space="preserve">
+    <value>Закрытая копия</value>
+  </data>
+  <data name="SettingsDisabledBackup" xml:space="preserve">
+    <value>Выключена</value>
+  </data>
+  <data name="SettingsSetPassword" xml:space="preserve">
+    <value>Задать пароль</value>
+  </data>
+  <data name="SettingsChangePassword" xml:space="preserve">
+    <value>Сменить пароль</value>
+  </data>
+  <data name="SettingsEnterPassword" xml:space="preserve">
+    <value>Ввести пароль</value>
+  </data>
+  <data name="SettingsNeedPassword" xml:space="preserve">
+    <value>Нужен пароль закрытой копии</value>
+  </data>
+  <data name="SettingsNoSpace" xml:space="preserve">
+    <value>Не хватает места</value>
+  </data>
+  <data name="SettingsIoError" xml:space="preserve">
+    <value>Ошибка записи</value>
+  </data>
+  <data name="SettingsRetry" xml:space="preserve">
+    <value>Повторить</value>
+  </data>
+  <data name="SettingsNoSnapshots" xml:space="preserve">
+    <value>Копий не найдено в Music/PocketMusic/.backup</value>
+  </data>
+  <data name="SettingsSnapshotUnknownSize" xml:space="preserve">
+    <value>Размер неизвестен</value>
+  </data>
+  <data name="SettingsSnapshotUnknownTracks" xml:space="preserve">
+    <value>Число треков неизвестно</value>
+  </data>
+  <data name="SettingsNewerSnapshot" xml:space="preserve">
+    <value>более новая версия</value>
+  </data>
+  <data name="SettingsPasswordTitle" xml:space="preserve">
+    <value>Пароль закрытой копии</value>
+  </data>
+  <data name="SettingsPassword" xml:space="preserve">
+    <value>Пароль</value>
+  </data>
+  <data name="SettingsConfirmation" xml:space="preserve">
+    <value>Повторите пароль</value>
+  </data>
+  <data name="SettingsShowPassword" xml:space="preserve">
+    <value>Показать пароль</value>
+  </data>
+  <data name="SettingsPasswordLength" xml:space="preserve">
+    <value>Не меньше 8 символов</value>
+  </data>
+  <data name="SettingsPasswordWarning" xml:space="preserve">
+    <value>Забытый пароль не восстановить: без него закрытые копии восстановить нельзя</value>
+  </data>
+  <data name="SettingsPasswordMismatch" xml:space="preserve">
+    <value>Пароли не совпадают</value>
+  </data>
+  <data name="SettingsCheckingPassword" xml:space="preserve">
+    <value>Проверяем пароль…</value>
+  </data>
+  <data name="SettingsWrongPassword" xml:space="preserve">
+    <value>Неверный пароль</value>
+  </data>
+  <data name="SettingsSave" xml:space="preserve">
+    <value>Сохранить</value>
+  </data>
+  <data name="SettingsTheme" xml:space="preserve">
+    <value>Тема</value>
+  </data>
+  <data name="SettingsSystem" xml:space="preserve">
+    <value>Системная</value>
+  </data>
+  <data name="SettingsDark" xml:space="preserve">
+    <value>Тёмная</value>
+  </data>
+  <data name="SettingsLight" xml:space="preserve">
+    <value>Светлая</value>
+  </data>
+  <data name="SettingsCoverAccent" xml:space="preserve">
+    <value>Цвет из обложки</value>
+  </data>
+  <data name="SettingsVersion" xml:space="preserve">
+    <value>Версия</value>
+  </data>
+  <data name="SettingsLicenses" xml:space="preserve">
+    <value>Лицензии</value>
+  </data>
+  <data name="SettingsDiagnosticExport" xml:space="preserve">
+    <value>Экспорт диагностики</value>
+  </data>
+  <data name="SettingsScrub" xml:space="preserve">
+    <value>Скрыть пути и названия</value>
+  </data>
+  <data name="SettingsShare" xml:space="preserve">
+    <value>Поделиться</value>
+  </data>
+  <data name="SettingsLoading" xml:space="preserve">
+    <value>Считаем…</value>
+  </data>
+  <data name="SettingsFailed" xml:space="preserve">
+    <value>Не удалось выполнить действие</value>
+  </data>
+  <data name="SettingsToday" xml:space="preserve">
+    <value>Сегодня</value>
+  </data>
+  <data name="SettingsYesterday" xml:space="preserve">
+    <value>Вчера</value>
+  </data>
+  <data name="SettingsBack" xml:space="preserve">
+    <value>Назад</value>
+  </data>
+  <data name="SettingsBackupLast" xml:space="preserve">
+    <value>Последняя: {0}</value>
+  </data>
 </root>

@@ -17,6 +17,7 @@ using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.DesignSystem.Motion;
 using PocketMusic.Onboarding;
+using PocketMusic.Home;
 using PocketMusic.Player;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
@@ -44,7 +45,7 @@ public sealed class ShellView : UserControl, IShellSurface
     // Snackbars sit above the modal sheet: «Отменить» stays in reach of touch and of the screen reader while a sheet is open.
     private readonly Panel _aboveSheets = new() { Name = "AboveSheets" };
     private readonly Grid _page = new() { Name = "Page", RowDefinitions = new("*,Auto,Auto") };
-    private readonly DockPanel _content = new() { Name = "ContentArea" };
+    private readonly DockPanel _content = new() { Name = "ContentArea", ClipToBounds = true };
     private readonly StackPanel _statusSlot = new() { Name = "StatusSlot" };
     private readonly Panel _statusDock = new() { Name = "StatusDock" };
     private readonly Grid _tabHost = new() { Name = "Below" };
@@ -62,6 +63,7 @@ public sealed class ShellView : UserControl, IShellSurface
     private ScanStatusStripView? _scanStatus;
     private ImportStatusStripView? _importStatus;
     private AccessGateView? _gate;
+    private Button? _gateSettings;
     private Grid? _safety;
     private FolderStepView? _folders;
     private MiniPlayerView? _mini;
@@ -334,6 +336,15 @@ public sealed class ShellView : UserControl, IShellSurface
         // The first-run step «Ваша музыка» covers everything; «Дайте доступ» replaces only the content of the tabs.
         _gate = new AccessGateView { Name = "AccessGate", DataContext = model.AccessGate };
         _page.Place(_gate, 0);
+        if (model.Tabs.First(tab => tab.Id == TabId.Home).Stack.Root.ViewModel is HomeViewModel home && home.CanOpenSettings)
+        {
+            _gateSettings = Ui.IconButton(Icons.Settings, ShellTexts.Settings, home.OpenSettings);
+            _gateSettings.Name = "AccessGateSettingsButton";
+            _gateSettings.HorizontalAlignment = HorizontalAlignment.Right;
+            _gateSettings.VerticalAlignment = VerticalAlignment.Top;
+            _gateSettings.Margin = new Thickness(16);
+            _page.Place(_gateSettings, 0);
+        }
 
         // Screens of the data safety change and the step «Где музыка».
         _safety = new Grid { Name = "SafetyOverlays", DataContext = model.Safety, IsVisible = model.Safety is not null };
@@ -622,6 +633,7 @@ public sealed class ShellView : UserControl, IShellSurface
         {
             case nameof(ShellViewModel.SelectedTab):
                 SwitchTab();
+                UpdateCovered();
                 break;
             case nameof(ShellViewModel.IsNowPlayingOpen):
                 ToggleNowPlaying();
@@ -681,6 +693,7 @@ public sealed class ShellView : UserControl, IShellSurface
         }
 
         var tab = model.Tabs.First(t => t.Stack.Top == change.To);
+        UpdateCovered();
         var panel = _tabPanels[tab];
         if (change.Kind == StackChangeKind.Push)
         {
@@ -887,6 +900,12 @@ public sealed class ShellView : UserControl, IShellSurface
             _folders.IsVisible = model.FolderStep is { IsVisible: true } folders && (folders.IsRescan || model.ShowsStep(OnboardingStep.Folders));
         }
 
+        _gate.IsVisible = gated || model.AccessGate.Mode == AccessGateMode.FirstRun;
+        if (_gateSettings is not null)
+        {
+            _gateSettings.IsVisible = !covered && gated && model.SelectedTab.Id == TabId.Home
+                && model.AccessGate.Mode == AccessGateMode.Gate;
+        }
         Grid.SetRowSpan(_gate, model.AccessGate.Mode == AccessGateMode.FirstRun ? 3 : 1);
         if (!model.IsNowPlayingOpen && _coverTimer?.IsEnabled != true)
         {

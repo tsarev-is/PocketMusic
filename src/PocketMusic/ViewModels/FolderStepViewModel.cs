@@ -58,7 +58,8 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
         ImportService import,
         IStorageAccess storage,
         IPublishFileSystem files,
-        ILogger<FolderStepViewModel> logger)
+        ILogger<FolderStepViewModel> logger,
+        bool watchFirstRun = true)
     {
         _status = status;
         _appState = appState;
@@ -67,8 +68,11 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
         _storage = storage;
         _files = files;
         _logger = logger;
-        _status.StatusChanged += OnStatusChanged;
-        OnStatusChanged(this, EventArgs.Empty);
+        if (watchFirstRun)
+        {
+            _status.StatusChanged += OnStatusChanged;
+            OnStatusChanged(this, EventArgs.Empty);
+        }
     }
 
     /// <summary>

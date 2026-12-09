@@ -2,7 +2,7 @@ using Android.Animation;
 using Android.Content;
 using Android.Database;
 using Android.OS;
-using Android.Provider;
+using AndroidSettingsApi = global::Android.Provider.Settings;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Android.DesignSystem;
@@ -11,7 +11,7 @@ internal sealed class AndroidMotionPreferences : ContentObserver, IMotionPrefere
 {
     public AndroidMotionPreferences(Context context) : base(new Handler(Looper.MainLooper!))
     {
-        var uri = Settings.Global.GetUriFor(Settings.Global.AnimatorDurationScale)!;
+        var uri = AndroidSettingsApi.Global.GetUriFor(AndroidSettingsApi.Global.AnimatorDurationScale)!;
         context.ContentResolver!.RegisterContentObserver(uri, false, this);
     }
 

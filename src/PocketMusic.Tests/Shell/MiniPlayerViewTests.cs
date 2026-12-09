@@ -245,6 +245,14 @@ public sealed class MiniPlayerViewTests
         var open = shell.BoundsInWindow(mini.OpenButton);
         var start = open.Center;
         var end = start + new Vector(-open.Width * .4, 0);
+        var transform = mini.OpenButton.GetVisualDescendants()
+            .Select(visual => visual.RenderTransform).OfType<TranslateTransform>().Single();
+        bool enteredFromRight = false;
+        transform.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == TranslateTransform.XProperty && transform.X > 0)
+                enteredFromRight = true;
+        };
 
         shell.Window.MouseDown(start, MouseButton.Left);
         shell.Window.MouseMove(start + (end - start) / 2);
@@ -253,7 +261,7 @@ public sealed class MiniPlayerViewTests
         ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == 3);
         shell.Pump();
 
-        Assert.That(mini.Swipe.Offset, Is.GreaterThan(0), "the new title arrives from the right");
+        Assert.That(enteredFromRight, Is.True, "the new title arrives from the right");
         ShellHarness.Wait(TimeSpan.FromMilliseconds(300));
         Assert.That(mini.Swipe.Offset, Is.Zero.Within(.5));
         Assert.That(shell.Get<TextBlock>("MiniTitle").Text, Is.EqualTo("Трек 3"));

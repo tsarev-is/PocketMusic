@@ -30,6 +30,7 @@ using PocketMusic.ViewModels;
 using PocketMusic.Views;
 using PocketMusic.Android.DesignSystem;
 using PocketMusic.DesignSystem;
+using PocketMusic.DesignSystem.Controls;
 using Android.Views;
 using AndroidX.Core.View;
 using PocketMusic.Core.Library.Favorites;
@@ -40,6 +41,10 @@ using PocketMusic.Core.Lyrics;
 using PocketMusic.Home;
 using PocketMusic.Player;
 using PocketMusic.Shell;
+using PocketMusic.Android.Diagnostics;
+using PocketMusic.Core.Diagnostics;
+using PocketMusic.Core.Settings;
+using PocketMusic.Settings;
 
 namespace PocketMusic.Android;
 
@@ -60,6 +65,19 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     public override void OnCreate()
     {
         App.Services ??= BuildServices(this);
+        var settings = Services.GetRequiredService<ISettingsStore>();
+        try
+        {
+            Services.GetRequiredService<RestoreSwitcher>().RecoverAtStartup();
+            settings.Reload();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Services.GetRequiredService<ILogger<MainApplication>>().LogWarning(exception, "Settings could not be loaded at startup.");
+        }
+        Services.GetRequiredService<PlaybackSettingsBridge>();
+        SettingsPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
+        Services.GetRequiredService<AndroidSettingsDiagnostics>().CleanAtStartup();
         HeadingMarker.Install();
         base.OnCreate();
         // On a worker thread: the first start may recover and migrate the database, which must not hold up the main looper.
@@ -75,9 +93,16 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     private static ServiceProvider BuildServices(Context context)
     {
         var services = new ServiceCollection();
+        services.AddSingleton(sp => new FileLoggerProvider(Path.Combine(context.FilesDir!.AbsolutePath, "logs"),
+            sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<ILoggerProvider>(sp => sp.GetRequiredService<FileLoggerProvider>());
         services.AddLogging(logging => logging
             .AddProvider(new LogcatLoggerProvider())
+#if DEBUG
             .SetMinimumLevel(LogLevel.Debug));
+#else
+            .SetMinimumLevel(LogLevel.Information));
+#endif
 
         services.AddSingleton(context);
         services.AddSingleton(TimeProvider.System);
@@ -262,6 +287,30 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton(sp => new LibraryRootViewModel(sp.GetRequiredService<LibraryOverviewViewModel>(), sp.GetService<ImportEntryViewModel>()));
         services.AddSingleton(sp => ShellRoots.Register(new TabRootRegistry(), sp.GetRequiredService<HomeViewModel>(), sp.GetRequiredService<LibraryRootViewModel>()));
         services.AddSingleton<ShellViewModel>();
+
+        // Settings and local diagnostics.
+        services.AddSingleton<ISettingsStore, SettingsStore>();
+        services.AddSingleton<IRestoreParticipant>(sp => (SettingsStore)sp.GetRequiredService<ISettingsStore>());
+        services.AddSingleton<PlaybackSettingsBridge>();
+        services.AddSingleton<BackgroundCache>();
+        services.AddSingleton(sp => new SettingsCache(context.CacheDir!.AbsolutePath, sp.GetRequiredService<ThumbnailCache>(),
+            () =>
+            {
+                ((AndroidArtworkPalette)sp.GetRequiredService<IArtworkPalette>()).Clear();
+                sp.GetRequiredService<BackgroundCache>().Clear();
+            }, sp.GetRequiredService<ILogger<SettingsCache>>()));
+        services.AddSingleton<IStorageSettings, StorageSettings>();
+        services.AddSingleton(_ => AndroidSettingsDiagnostics.ReadVersion(context));
+        services.AddSingleton(sp => new DiagnosticsArchive(sp.GetRequiredService<FileLoggerProvider>(),
+            Path.Combine(context.CacheDir!.AbsolutePath, "export")));
+        services.AddSingleton<AndroidSettingsDiagnostics>();
+        services.AddSingleton<ISettingsDiagnostics>(sp => sp.GetRequiredService<AndroidSettingsDiagnostics>());
+        services.AddSingleton<ISettingsRestore>(sp => sp.GetRequiredService<RestoreViewModel>());
+        services.AddTransient<SettingsViewModel>();
+        services.AddTransient<StoredItemsViewModel>();
+        services.AddTransient(sp => new FolderSearchViewModel(
+            ActivatorUtilities.CreateInstance<FolderStepViewModel>(sp, ActivatorUtilities.CreateInstance<FolderFinder>(sp), false),
+            sp.GetRequiredService<AccessGateViewModel>(), sp.GetRequiredService<IStorageAccess>()));
 
         return services.BuildServiceProvider();
     }

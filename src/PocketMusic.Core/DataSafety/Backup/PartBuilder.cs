@@ -133,6 +133,11 @@ public static class PartBuilder
                 {
                     copy.Execute($"DELETE FROM \"{filter.Table}\" WHERE NOT ({filter.KeepWhere})");
                 }
+                if (existing.Contains("app_setting"))
+                {
+                    copy.CreateFunction<string, bool>("is_secret_setting", Diagnostics.LogRedactor.IsSecret, isDeterministic: true);
+                    copy.Execute("DELETE FROM app_setting WHERE is_secret_setting(key)");
+                }
             }
 
             foreach (var table in outside)

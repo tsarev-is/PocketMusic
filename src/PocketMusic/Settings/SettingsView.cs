@@ -1,0 +1,373 @@
+using System.ComponentModel;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using PocketMusic.Core.DataSafety.Backup;
+using PocketMusic.Core.Playback;
+using PocketMusic.Core.Settings;
+using PocketMusic.Core.Text;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
+using PocketMusic.Player;
+using PocketMusic.Shell;
+
+namespace PocketMusic.Settings;
+
+/// <summary>
+/// Presents the five M1 settings sections and their sheets.
+/// </summary>
+public sealed class SettingsView : UserControl
+{
+    private readonly SettingsViewModel _model;
+    private readonly SettingsRow _loudness;
+    private readonly SettingsRow _preamp;
+    private readonly SettingsRow _collection;
+    private readonly SettingsRow _free;
+    private readonly SettingsRow _cache;
+    private readonly SettingsRow _trash;
+    private readonly SettingsRow _hidden;
+    private readonly SettingsRow _runBackup;
+    private readonly SettingsRow _setPassword;
+    private readonly SettingsRow _privateSwitch;
+    private readonly SettingsRow _changePassword;
+    private readonly SettingsRow _theme;
+    private readonly SettingsRow _accent;
+    private readonly Button _clearCache;
+    private readonly Button _access;
+    private readonly ProgressBar _backupProgress = new() { Maximum = 1 };
+    private readonly StackPanel _openStatus = new();
+    private readonly StackPanel _privateStatus = new();
+    private readonly Skeleton _usageSkeleton = new() { Height = 14, MinHeight = 14 };
+    private readonly Skeleton _freeSkeleton = new() { Height = 14, MinHeight = 14 };
+    private readonly Skeleton _cacheSkeleton = new() { Height = 14, MinHeight = 14 };
+
+    /// <summary>
+    /// Creates the settings hub for the supplied view model.
+    /// </summary>
+    public SettingsView(SettingsViewModel model)
+    {
+        _model = model;
+        _loudness = Row(Strings.SettingsLoudness, Strings.SettingsChoice, OpenLoudness);
+        _loudness.Description = Strings.SettingsLoudnessHint;
+        _preamp = Row(Strings.SettingsPreamp, Strings.SettingsChoice, OpenPreamp);
+        var playback = Group(Strings.SettingsPlayback, _loudness, _preamp);
+
+        _collection = Row(Strings.SettingsCollection, Strings.SettingsInfo);
+        _access = SettingsLayout.Button(Strings.SettingsGiveAccess, _model.RequestAccess);
+        _collection.SetAction(_access);
+        _free = Row(Strings.SettingsFree, Strings.SettingsInfo);
+        _cache = Row(Strings.SettingsCache, Strings.SettingsInfo);
+        _clearCache = SettingsLayout.TextAction(Strings.SettingsClear, async () => await _model.ClearCacheAsync());
+        _cache.SetAction(_clearCache);
+        _trash = Link(Strings.SettingsTrash, new SettingsTrashRef());
+        _hidden = Link(Strings.SettingsHidden, new SettingsHiddenRef());
+        var storage = Group(Strings.SettingsStorage,
+            LongValue(Strings.SettingsCollectionFolder, SettingsText.CollectionFolder),
+            WithPlaceholder(_collection, _usageSkeleton, reservedLines: 2), WithPlaceholder(_free, _freeSkeleton),
+            WithPlaceholder(_cache, _cacheSkeleton), Row(Strings.SettingsFindMusic, Strings.SettingsOpen, _model.FindMusic), _trash, _hidden);
+
+        _runBackup = Row(Strings.SettingsRunBackup, Strings.SettingsAction, async () => await _model.MakeBackupAsync());
+        _setPassword = Row(Strings.SettingsBackupToggle, Strings.SettingsAction, () => OpenPassword(false),
+            $"{Strings.SettingsDisabledBackup} · {Strings.SettingsSetPassword}");
+        _setPassword.PlaceValueBelowLabel = true;
+        _privateSwitch = Toggle(Strings.SettingsBackupToggle, async () => await _model.SetPrivateAsync());
+        _changePassword = Row(Strings.SettingsChangePassword, Strings.SettingsAction, () => OpenPassword(false));
+        var backups = Group(Strings.SettingsBackups,
+            LongValue(Strings.SettingsBackupFolder, SettingsText.BackupFolder),
+            _openStatus, _privateStatus, _runBackup, _backupProgress, _setPassword, _privateSwitch, _changePassword,
+            Row(Strings.SettingsRestore, Strings.SettingsAction, async () => await _model.OpenRestoreAsync()));
+
+        _theme = Row(Strings.SettingsTheme, Strings.SettingsChoice, OpenTheme);
+        _accent = Toggle(Strings.SettingsCoverAccent, async () => await _model.SetAsync(SettingsKeys.CoverAccent, !_model.CoverAccent));
+        var appearance = Group(Strings.SettingsAppearance, _theme, _accent);
+
+        var about = Group(Strings.SettingsAbout,
+            Row(Strings.SettingsVersion, Strings.SettingsInfo, value: _model.Version),
+            Link(Strings.SettingsLicenses, new SettingsLicensesRef()),
+            Row(Strings.SettingsDiagnosticExport, Strings.SettingsAction, OpenExport));
+
+        Content = SettingsLayout.Page(Strings.SettingsTitle, playback, storage, backups, appearance, about);
+        UpdatePreferences();
+        UpdateStorage();
+        UpdateBackup();
+        AttachedToVisualTree += (_, _) =>
+        {
+            _model.PropertyChanged += ModelChanged;
+            _model.StartObserving();
+            UpdatePreferences();
+            UpdateStorage();
+            UpdateBackup();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _model.PropertyChanged -= ModelChanged;
+            _model.StopObserving();
+        };
+    }
+
+    private void ModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(SettingsViewModel.Status):
+            case nameof(SettingsViewModel.IsMakingBackup):
+            case nameof(SettingsViewModel.BackupProgress):
+                UpdateBackup();
+                break;
+            case nameof(SettingsViewModel.Usage):
+            case nameof(SettingsViewModel.HasAccess):
+            case nameof(SettingsViewModel.CacheBytes):
+            case nameof(SettingsViewModel.IsUsageLoading):
+            case nameof(SettingsViewModel.IsCacheLoading):
+                UpdateStorage();
+                break;
+            case nameof(SettingsViewModel.Loudness):
+                UpdateLoudness();
+                break;
+            case nameof(SettingsViewModel.Preamp):
+                _preamp.Value = SettingsText.Preamp(_model.Preamp);
+                break;
+            case nameof(SettingsViewModel.Theme):
+                _theme.Value = ThemeLabel(_model.Theme);
+                break;
+            case nameof(SettingsViewModel.CoverAccent):
+                _accent.IsOn = _model.CoverAccent;
+                break;
+        }
+    }
+
+    private void UpdatePreferences()
+    {
+        UpdateLoudness();
+        _preamp.Value = SettingsText.Preamp(_model.Preamp);
+        _theme.Value = ThemeLabel(_model.Theme);
+        _accent.IsOn = _model.CoverAccent;
+    }
+
+    private void UpdateLoudness()
+    {
+        _loudness.Value = LoudnessLabel(_model.Loudness);
+        _preamp.IsVisible = _model.Loudness == LoudnessMode.Auto;
+    }
+
+    private void UpdateStorage()
+    {
+        var access = _model.HasAccess;
+        var usage = _model.Usage;
+        _collection.Value = !access ? Strings.SettingsNoAccess : usage is { HasAccess: true }
+            ? SettingsText.Usage(usage.CollectionBytes, usage.TrackCount) : null;
+        _access.IsVisible = !access;
+        _free.Value = access && usage is { HasAccess: true } ? SettingsText.Size(usage.FreeBytes) : access ? null : "—";
+        _trash.Value = usage is null ? null : usage.TrashCount == 0 ? Strings.SettingsEmpty :
+            $"{RuPlural.Track.Count(usage.TrashCount)} · {SettingsText.Size(usage.TrashBytes)}";
+        _hidden.Value = usage is null ? null : usage.HiddenCount == 0 ? Strings.SettingsNone : RuNumber.Format(usage.HiddenCount);
+        _cache.Value = _model.CacheBytes is { } bytes ? SettingsText.Size(bytes) : null;
+        _clearCache.IsEnabled = _model.CanClearCache;
+        _usageSkeleton.IsVisible = _freeSkeleton.IsVisible = access && _model.IsUsageLoading;
+        _cacheSkeleton.IsVisible = _model.IsCacheLoading;
+    }
+
+    private void UpdateBackup()
+    {
+        _setPassword.IsVisible = !_model.HasPassword;
+        _privateSwitch.IsVisible = _changePassword.IsVisible = _model.HasPassword;
+        _privateSwitch.IsOn = _model.PrivateEnabled;
+
+        var running = _model.IsMakingBackup;
+        _runBackup.IsEnabled = !running;
+        _runBackup.Value = running ? Strings.SettingsRunningBackup : null;
+        _backupProgress.IsVisible = running;
+        _backupProgress.IsIndeterminate = _model.BackupProgress is null;
+        _backupProgress.Value = _model.BackupProgress ?? 0;
+        UpdateStatus(_openStatus, Strings.SettingsOpenBackup, SnapshotPart.Open);
+        UpdateStatus(_privateStatus, Strings.SettingsPrivateStatus, SnapshotPart.Private);
+    }
+
+    private void UpdateStatus(Panel panel, string title, SnapshotPart part)
+    {
+        var (value, reason, action) = _model.StatusLine(part);
+        var current = (value, reason, action);
+        if (Equals(panel.Tag, current)) return;
+        panel.Tag = current;
+        var row = Row(title, Strings.SettingsInfo);
+        row.Description = reason is null ? value : $"{value} · {reason}";
+        if (action is not null)
+        {
+            row.SetAction(SettingsLayout.TextAction(action, async () =>
+            {
+                if (action == Strings.SettingsGiveAccess) _model.RequestAccess();
+                else if (action == Strings.SettingsRetry) await _model.MakeBackupAsync();
+                else OpenPassword(action == Strings.SettingsEnterPassword);
+            }));
+        }
+        panel.Children.Clear();
+        panel.Children.Add(row);
+    }
+
+    private void OpenLoudness() => OpenChoice(_loudness, Strings.SettingsLoudness, _model.Loudness, LoudnessLabel,
+        [LoudnessMode.Off, LoudnessMode.Auto], mode => _model.SetAsync(SettingsKeys.LoudnessMode, mode));
+
+    private void OpenTheme() => OpenChoice(_theme, Strings.SettingsTheme, _model.Theme, ThemeLabel,
+        [ThemeChoice.System, ThemeChoice.Dark, ThemeChoice.Light], theme => _model.SetAsync(SettingsKeys.Theme, theme));
+
+    private void OpenChoice<T>(SettingsRow row, string heading, T selected, Func<T, string> label, T[] values,
+        Func<T, Task> choose)
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host) return;
+        var body = new StackPanel();
+        foreach (var value in values)
+        {
+            var option = new RadioButton
+            {
+                Content = SettingsLayout.Text(label(value)),
+                IsChecked = Equals(selected, value),
+                GroupName = "SettingOptions",
+                MinHeight = 48,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            option.Classes.Add("choice");
+            AutomationProperties.SetName(option, label(value));
+            option.Click += async (_, _) =>
+            {
+                var update = choose(value);
+                host.TryCloseTop();
+                await update;
+            };
+            body.Children.Add(option);
+        }
+        host.Show(new BottomSheet(SettingsLayout.Heading(heading), body), row.FocusTarget);
+    }
+
+    private void OpenPreamp()
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host) return;
+        host.Show(SettingsSheets.Preamp(_model), _preamp.FocusTarget);
+    }
+
+    private void OpenPassword(bool unlock)
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host) return;
+        SettingsSheets.OpenPassword(host, _model.PasswordSheet(unlock));
+    }
+
+    private void OpenExport()
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host) return;
+        var toggle = Toggle(Strings.SettingsScrub, async () => await _model.SetAsync(SettingsKeys.ScrubExport, !_model.Scrub));
+        toggle.IsOn = _model.Scrub;
+        PropertyChangedEventHandler update = (_, change) =>
+        {
+            if (change.PropertyName == nameof(SettingsViewModel.Scrub)) toggle.IsOn = _model.Scrub;
+        };
+        _model.PropertyChanged += update;
+        var share = SettingsLayout.Button(Strings.SettingsShare, async () =>
+        {
+            host.TryCloseTop();
+            await _model.ExportAsync();
+        }, "primary");
+        var sheet = new BottomSheet(SettingsLayout.Heading(Strings.SettingsDiagnosticExport), toggle, share);
+        host.Closed += Closed;
+        host.Show(sheet);
+
+        void Closed(BottomSheet closed)
+        {
+            if (closed != sheet) return;
+            _model.PropertyChanged -= update;
+            host.Closed -= Closed;
+        }
+    }
+
+    private SettingsRow Link(string label, NavRef target) => Row(label, Strings.SettingsOpen, () => _model.Navigate(target));
+
+    private static SettingsRow LongValue(string label, string value) =>
+        new(label, Strings.SettingsInfo) { Value = value, PlaceValueBelowLabel = true };
+
+    private static SettingsRow Row(string label, string kind, Action? execute = null, string? value = null) =>
+        new(label, kind, execute) { Value = value };
+
+    internal static SettingsRow Toggle(string label, Action execute) =>
+        new(label, Strings.SettingsSwitch, execute, Strings.SettingsOn, Strings.SettingsOff);
+
+    private static StackPanel Group(string title, params Control[] children)
+    {
+        var panel = new StackPanel { Children = { SettingsLayout.Heading(title, "Title2", 2) } };
+        panel.Children.AddRange(children);
+        return panel;
+    }
+
+    private static SettingsRow WithPlaceholder(SettingsRow row, Skeleton placeholder, int reservedLines = 1)
+    {
+        placeholder.Width = 72;
+        placeholder.VerticalAlignment = VerticalAlignment.Center;
+        placeholder.IsHitTestVisible = false;
+        AutomationProperties.SetName(placeholder, Strings.SettingsLoading);
+        row.AddValuePlaceholder(placeholder, reservedLines);
+        return row;
+    }
+
+    private static string LoudnessLabel(LoudnessMode mode) => mode == LoudnessMode.Auto ? Strings.SettingsLoudnessAuto : Strings.SettingsLoudnessOff;
+
+    private static string ThemeLabel(ThemeChoice value) => value switch
+    {
+        ThemeChoice.Dark => Strings.SettingsDark,
+        ThemeChoice.Light => Strings.SettingsLight,
+        _ => Strings.SettingsSystem,
+    };
+}
+
+internal static class SettingsLayout
+{
+    internal static TextBlock Text(string text, string style = "Body")
+    {
+        var label = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        label.Classes.Add("Text" + style);
+        return label;
+    }
+
+    internal static TextBlock Heading(string text, string style = "Title1", int level = 1)
+    {
+        var label = Text(text, style);
+        AutomationProperties.SetHeadingLevel(label, level);
+        return label;
+    }
+
+    internal static Button Button(string label, Action action, string style = "text")
+    {
+        var button = Ui.Button(label, action, style);
+        AutomationProperties.SetName(button, label);
+        button.Content = Text(label);
+        return button;
+    }
+
+    internal static Button TextAction(string label, Action action)
+    {
+        var button = Ui.Button(label, action);
+        button.Role(Avalonia.Controls.Button.ForegroundProperty, "Accent");
+        AutomationProperties.SetName(button, label);
+        return button;
+    }
+
+    internal static Control Page(string title, params Control[] children)
+    {
+        var list = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = 16 };
+        list.Children.AddRange(children);
+        return PageWithList(title, new ScrollViewer { Content = list });
+    }
+
+    internal static Control PageWithList(string title, ScrollViewer scroller)
+    {
+        var back = new Button();
+        back.Classes.Add("icon");
+        back.Name = "SettingsBackButton";
+        back.Content = new PmIcon { Text = Icons.ArrowBack };
+        AutomationProperties.SetName(back, Strings.SettingsBack);
+        back.Click += (_, _) => back.FindAncestorOfType<ShellView>()?.HandleBack();
+        var header = new RootHeader(title, "SettingsPageTitle", back: back);
+        DockPanel.SetDock(header, Dock.Top);
+        ScrollIndicator.ShowWhileScrolling(scroller);
+        return new DockPanel { Children = { header, scroller } };
+    }
+}

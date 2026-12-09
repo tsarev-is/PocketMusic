@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- M1 settings for playback, storage and finding music on the phone, backups with a private-copy switch and snapshot details, appearance, licenses, and local diagnostics export.
 - App shell: tabs, mini player, Now Playing with lyrics, queue sheet and the first-run steps.
 - Listening journal, Continue positions per album, playlist and queue, Favorites (♥).
 - Background playback with notification, headset and Bluetooth controls, queue, ReplayGain, sleep timer.
