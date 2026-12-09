@@ -69,9 +69,17 @@ public sealed class SheetHost : Grid
     private void Fit()
     {
         if (sheet == null) return;
-        var bottom = Math.Max(systemInset, Math.Max(top?.InsetsManager?.SafeAreaPadding.Bottom ?? 0, top?.InputPane?.OccludedRect.Height ?? 0));
-        sheet.Margin = new Thickness(0, 0, 0, bottom);
-        sheet.MaxHeight = Math.Max(0, (Bounds.Height - bottom) * .9);
+
+        // The keyboard lifts the sheet. The navigation bar does not: the surface of the sheet reaches the bottom edge of the
+        // window and the inset is padding inside it, so no band of the shade shows under the sheet. Unless the app asked to draw
+        // behind the bars, Avalonia already keeps its content above them while the safe area still reports the bar: counting it
+        // again leaves an empty band in the sheet (Android 15+ reports the window as edge to edge either way).
+        var keyboard = top?.InputPane?.OccludedRect.Height ?? 0;
+        var behindBar = top?.InsetsManager?.DisplayEdgeToEdgePreference == true;
+        var inset = keyboard > 0 ? 0 : Math.Max(systemInset, behindBar ? top!.InsetsManager!.SafeAreaPadding.Bottom : 0);
+        sheet.Margin = new Thickness(0, 0, 0, keyboard);
+        sheet.Padding = new Thickness(16, 8, 16, 8 + inset);
+        sheet.MaxHeight = Math.Max(0, (Bounds.Height - keyboard) * .9);
     }
 
     /// <summary>
@@ -108,12 +116,19 @@ public sealed class SheetHost : Grid
     private void Close() => TryCloseTop();
 
     /// <summary>
+    /// Raised after a sheet was closed by any means: its own gesture, a touch on the shade, <see cref="TryCloseTop"/>. Whoever keeps
+    /// the state of a sheet in a view model uses it to keep that state true.
+    /// </summary>
+    public event Action<BottomSheet>? Closed;
+
+    /// <summary>
     /// Dismisses the current sheet and reports whether it handled the request.
     /// </summary>
     public bool TryCloseTop()
     {
         if (sheet == null || overlay == null) return false;
         var closing = overlay;
+        var closedSheet = sheet;
         var duration = Ui.Animations ? Motion.Motion.Exit : Motion.Motion.Reduced;
         if (Ui.Animations) Slide(sheet, duration, false);
         Motion.Motion.Animate(closing, "Opacity", duration, 1, 0);
@@ -127,6 +142,7 @@ public sealed class SheetHost : Grid
         UpdateAccessibleChildren();
         invoker?.Focus(); invoker = null;
         Avalonia.Threading.DispatcherTimer.RunOnce(() => Children.Remove(closing), duration);
+        Closed?.Invoke(closedSheet);
         return true;
     }
 }

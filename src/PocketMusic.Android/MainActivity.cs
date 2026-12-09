@@ -7,6 +7,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Avalonia.Android;
 using PocketMusic.Android.Storage;
 using PocketMusic.Android.Playback;
+using PocketMusic.Android.Import;
+using PocketMusic.Core.Library.Import;
+using Microsoft.Extensions.Logging;
 
 namespace PocketMusic.Android;
 
@@ -14,7 +17,8 @@ namespace PocketMusic.Android;
     Label = "PocketMusic",
     Theme = "@style/AppTheme",
     MainLauncher = true,
-    LaunchMode = LaunchMode.SingleTop,
+    Exported = true,
+    LaunchMode = LaunchMode.SingleTask,
     ConfigurationChanges = ConfigChanges.Orientation
         | ConfigChanges.ScreenSize
         | ConfigChanges.UiMode
@@ -23,6 +27,14 @@ namespace PocketMusic.Android;
         | ConfigChanges.FontScale
         | ConfigChanges.Density
         | ConfigChanges.KeyboardHidden)]
+[IntentFilter(
+    [global::Android.Content.Intent.ActionSend, global::Android.Content.Intent.ActionSendMultiple],
+    Categories = [global::Android.Content.Intent.CategoryDefault],
+    DataMimeTypes = ["audio/*", "application/ogg", "video/webm", "application/zip", "application/x-zip-compressed", "application/octet-stream"])]
+[IntentFilter(
+    [global::Android.Content.Intent.ActionView],
+    Categories = [global::Android.Content.Intent.CategoryDefault],
+    DataMimeTypes = ["audio/*", "application/zip"])]
 public class MainActivity : AvaloniaMainActivity
 {
     protected override void OnResume()
@@ -33,6 +45,8 @@ public class MainActivity : AvaloniaMainActivity
         MainApplication.Services.GetRequiredService<AndroidStorageAccess>().Refresh();
     }
 
+    private const string ReceivedExtra = "pm.import.received";
+
     internal static MainActivity? Current { get; private set; }
 
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -40,24 +54,65 @@ public class MainActivity : AvaloniaMainActivity
         Current = this;
         base.OnCreate(savedInstanceState);
         _ = MainApplication.Services.GetRequiredService<MediaControllerPlaybackService>().ConnectAsync();
+        ReceiveFiles(Intent);
 #if DEBUG
         PlaybackDebug.Handle(Intent);
         DataSafetyDebug.Handle(Intent);
 #endif
     }
 
-#if DEBUG
+    /// <summary>
+    /// A file sent by «Поделиться» or «Открыть с помощью»: it is copied into staging at once, while the sender's access to it lives.
+    /// </summary>
+    /// <param name="intent">
+    /// The intent that started or came to the activity.
+    /// </param>
+    private void ReceiveFiles(global::Android.Content.Intent? intent)
+    {
+        // Only the addresses are taken here, on the main thread; asking a provider for a name can be slow.
+        var uris = ImportIntentReader.Read(intent);
+        if (uris.Count == 0)
+        {
+            return;
+        }
+
+        // A recreated activity (rotation) gets the same intent again: a file is taken once.
+        if (intent?.GetBooleanExtra(ReceivedExtra, false) == true)
+        {
+            return;
+        }
+
+        intent?.PutExtra(ReceivedExtra, true);
+        var import = MainApplication.Services.GetRequiredService<ImportService>();
+        var logger = MainApplication.Services.GetRequiredService<ILogger<MainActivity>>();
+        var context = ApplicationContext ?? this;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var sources = uris.Select(uri => ImportIntentReader.Describe(context, uri)).ToList();
+                await import.ReceiveAsync(ImportOrigin.Share, sources).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "Receiving the shared files failed.");
+            }
+        });
+    }
+
     protected override void OnNewIntent(global::Android.Content.Intent? intent)
     {
         base.OnNewIntent(intent);
+        ReceiveFiles(intent);
+#if DEBUG
         PlaybackDebug.Handle(intent);
         DataSafetyDebug.Handle(intent);
         if (intent?.GetStringExtra("pm.screen") != "gallery") return;
         Intent = intent;
         if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IActivityApplicationLifetime lifetime)
             Content = lifetime.MainViewFactory?.Invoke();
-    }
 #endif
+    }
 
     protected override void OnDestroy()
     {

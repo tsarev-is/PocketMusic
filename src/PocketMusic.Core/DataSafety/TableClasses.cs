@@ -62,6 +62,10 @@ public static class TableClasses
         ["publish_job"] = TableClass.Excluded,
         ["backup_status"] = TableClass.Excluded,
 
+        // The state of imports in progress on this phone.
+        ["import_batch"] = TableClass.Excluded,
+        ["import_item"] = TableClass.Excluded,
+
         // Tables of the features that come later.
         ["playlist"] = TableClass.Open,
         ["playlist_item"] = TableClass.Open,

@@ -1,0 +1,22 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PocketMusic.ViewModels"
+             x:Class="PocketMusic.Views.ImportStatusStripView"
+             x:DataType="vm:ImportStatusStripViewModel"
+             IsVisible="{Binding IsVisible}">
+    <!-- Under the scan strip. A tap opens the «Импорт» sheet. Only the start and the end of a batch are announced (by the view model); the count is read when the strip gets focus. -->
+    <Button x:Name="StripButton"
+            Classes="text"
+            Command="{Binding OpenCommand}"
+            HorizontalAlignment="Stretch"
+            HorizontalContentAlignment="Left"
+            MinHeight="{StaticResource Space.32}"
+            Padding="{StaticResource Screen.Padding}"
+            AutomationProperties.Name="{Binding Text}">
+        <TextBlock x:Name="StripText"
+                   Classes="TextCaption"
+                   Foreground="{DynamicResource Text.Secondary}"
+                   Text="{Binding Text}"
+                   TextTrimming="CharacterEllipsis" />
+    </Button>
+</UserControl>

@@ -277,6 +277,54 @@ public sealed class LibraryIndexer : ILibraryIndexer
             ("@k", artist.KindName));
     }
 
+    /// <summary>
+    /// Gives the files already indexed in <paramref name="folder"/> the cover image that was put into the folder, and refreshes
+    /// the cover of their editions (an import adds the cover of an archive after its tracks).
+    /// </summary>
+    /// <param name="c">
+    /// The writer's connection, inside a transaction.
+    /// </param>
+    /// <param name="folder">
+    /// Absolute path of the folder inside <c>Library/</c>.
+    /// </param>
+    /// <param name="cover">
+    /// The image that lies in the folder.
+    /// </param>
+    /// <returns>
+    /// The tracks of the files whose cover changed.
+    /// </returns>
+    internal static IReadOnlyList<long> AttachFolderArtwork(SqliteConnection c, string folder, FolderArtwork cover)
+    {
+        var artworkId = EnsureArtwork(c, cover.Artwork, "folder", cover.Path);
+        var prefix = folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var files = c.Query(
+            "SELECT id FROM file WHERE publish_state = 'published' AND substr(path, 1, length(@p)) = @p AND instr(substr(path, length(@p) + 1), @sep) = 0 AND folder_artwork_id IS NOT @a",
+            r => r.GetInt64(0), ("@p", prefix), ("@sep", Path.DirectorySeparatorChar.ToString()), ("@a", artworkId));
+        var tracks = new List<long>();
+        var releases = new HashSet<long>();
+        foreach (var fileId in files)
+        {
+            c.Execute("UPDATE file SET folder_artwork_id = @a WHERE id = @f", ("@a", artworkId), ("@f", fileId));
+            foreach (var row in c.Query(
+                "SELECT t.id, t.release_id FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = @f",
+                r => (Track: r.GetInt64(0), Release: r.GetInt64OrNull(1)), ("@f", fileId)))
+            {
+                tracks.Add(row.Track);
+                if (row.Release is { } release)
+                {
+                    releases.Add(release);
+                }
+            }
+        }
+
+        foreach (var release in releases)
+        {
+            RecomputeReleaseArtwork(c, release);
+        }
+
+        return tracks.Distinct().ToList();
+    }
+
     internal static void RecomputeReleaseArtwork(SqliteConnection c, long? releaseId)
     {
         if (releaseId is not { } id)

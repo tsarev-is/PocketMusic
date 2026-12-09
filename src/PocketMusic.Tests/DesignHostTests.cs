@@ -47,6 +47,9 @@ public sealed class DesignHostTests
             Assert.That(ControlAutomationPeer.CreatePeerForElement(host).GetChildren(), Is.EqualTo(new[] { ControlAutomationPeer.CreatePeerForElement(sheet) }));
             host.BottomInset = 140; window.UpdateLayout();
             Assert.That(Center(footer, window).Y, Is.LessThan(660));
+            // The surface of the sheet reaches the bottom edge (no band of the shade under it); the inset is its padding.
+            Assert.That(sheet.Margin.Bottom, Is.Zero);
+            Assert.That(sheet.TranslatePoint(new Point(0, sheet.Bounds.Height), window)!.Value.Y, Is.EqualTo(window.Bounds.Height).Within(0.5));
             sheet.Body.Offset = new Vector(0, 200); window.UpdateLayout();
             var point = Center(sheet.Body, window);
             window.MouseDown(point, MouseButton.Left); window.MouseMove(point + new Vector(0, 80));

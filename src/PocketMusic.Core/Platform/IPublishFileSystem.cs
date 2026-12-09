@@ -199,7 +199,14 @@ public class LocalFileSystem : IPublishFileSystem
     /// <inheritdoc />
     public void Delete(string path)
     {
-        File.Delete(path);
+        try
+        {
+            File.Delete(path);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // No folder, no file: the same as a missing file.
+        }
     }
 
     /// <inheritdoc />

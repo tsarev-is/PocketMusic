@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - App data is excluded from cloud backup and device transfer.
 - Collection folder `Music/PocketMusic` with `Library` and `Inbox`, all-files access screen, library scanning with progress, hidden tracks and trash for 30 days.
 - Publication journal and recovery after a crash, safe database updates, two-part backup (the private part can be switched off), playlists as M3U8 in `Music/PocketMusic/Playlists/` and restore.
+- Import of music through "Share" and "Add files", ZIP archives, and moving or copying found folders on the first launch.
 
 ## [0.1.0] — 2026-12-09
 

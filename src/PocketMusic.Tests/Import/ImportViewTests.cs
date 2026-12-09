@@ -1,0 +1,651 @@
+using Avalonia.Automation;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless.NUnit;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Import;
+using PocketMusic.Core.Platform;
+using PocketMusic.DesignSystem;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Tests.DataSafety;
+using PocketMusic.ViewModels;
+using PocketMusic.Views;
+
+namespace PocketMusic.Tests.Import;
+
+internal sealed class RecordingAnnouncer : IAccessibilityAnnouncer
+{
+    public List<string> Messages { get; } = [];
+
+    public void Announce(string message)
+    {
+        Messages.Add(message);
+    }
+}
+
+internal sealed class RecordingNavigator : IImportNavigator
+{
+    public List<(IReadOnlyList<long> Tracks, IReadOnlyList<long> Releases)> Opened { get; } = [];
+
+    public bool CanOpen { get; set; } = true;
+
+    public void OpenTracks(IReadOnlyList<long> trackIds, IReadOnlyList<long> releaseIds)
+    {
+        Opened.Add((trackIds, releaseIds));
+    }
+}
+
+internal sealed class FakePicker : IImportPicker
+{
+    public List<PickedFile> Files { get; } = [];
+
+    public int Asked { get; private set; }
+
+    public Task<IReadOnlyList<PickedFile>> PickAsync()
+    {
+        Asked++;
+        return Task.FromResult<IReadOnlyList<PickedFile>>(Files.ToList());
+    }
+}
+
+internal sealed record UndoMark(Action Action) : IUndoableOperation
+{
+    public void Undo()
+    {
+        Action();
+    }
+}
+
+/// <summary>
+/// The import on the main screen: the strip, the sheet, the summary, the entry points and the pending counter.
+/// </summary>
+public sealed class ImportViewTests
+{
+    private ImportFixture _fx = null!;
+    private FakeCollectionStatus _status = null!;
+    private RecordingAnnouncer _announcer = null!;
+    private RecordingNavigator _navigator = null!;
+    private FakePicker _picker = null!;
+    private SnackbarQueue _snackbars = null!;
+
+    [SetUp]
+    public void Create()
+    {
+        _fx = Task.Run(() => ImportFixture.CreateAsync()).GetAwaiter().GetResult();
+        _status = new FakeCollectionStatus { Status = CollectionStatus.Ready };
+        _announcer = new RecordingAnnouncer();
+        _navigator = new RecordingNavigator();
+        _picker = new FakePicker();
+        _snackbars = new SnackbarQueue(_fx.Library.Time, new DesignBehaviorTests.Timeout());
+    }
+
+    [TearDown]
+    public async Task Dispose()
+    {
+        _snackbars.Dispose();
+        await _fx.DisposeAsync();
+    }
+
+    [AvaloniaTest]
+    public void Strip_ShowsTheCountWhileFilesAreOnTheirWay_AndHidesAtTheEnd()
+    {
+        var (strip, _) = Strips();
+        var items = Batch(12);
+        for (var i = 0; i < 3; i++)
+        {
+            Run(_fx.Store.SetStateAsync(items[i], ImportItemState.Done));
+        }
+
+        Run(_fx.Progress.RefreshAsync());
+        var running = (strip.IsVisible, strip.Text);
+        foreach (var item in items.Skip(3))
+        {
+            Run(_fx.Store.SetStateAsync(item, ImportItemState.Done));
+        }
+
+        Run(_fx.Progress.RefreshAsync());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(running, Is.EqualTo((true, "Импорт: 3 из 12")));
+            Assert.That(strip.IsVisible, Is.False);
+        });
+    }
+
+    [AvaloniaTest]
+    public void Strip_SaysTheErrorsUntilTheSheetIsOpened_AndTheSheetListsThem()
+    {
+        var (strip, sheet) = Strips();
+        var items = Batch(3);
+        Run(_fx.Store.SetStateAsync(items[0], ImportItemState.Done));
+        Run(_fx.Store.SetStateAsync(items[1], ImportItemState.Failed, ImportReasons.Unreadable));
+        Run(_fx.Store.SetStagingPathAsync(items[2], Path.Combine(Path.GetTempPath(), "staged.mp3")));
+        Run(_fx.Store.SetStateAsync(items[2], ImportItemState.Failed, ImportReasons.NoSpace));
+        Run(_fx.Progress.RefreshAsync());
+        var withErrors = (strip.IsVisible, strip.Text);
+
+        strip.OpenCommand.Execute(null);
+        PumpUntil(() => !strip.IsVisible);
+        var rows = sheet.Rows.Select(r => (r.Name, r.StatusText, r.CanRetry)).ToList();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(withErrors, Is.EqualTo((true, "Ошибки импорта: 2 · Подробнее")));
+            Assert.That(sheet.IsOpen, Is.True);
+            Assert.That(strip.IsVisible, Is.False, "the owner has seen the failures");
+            Assert.That(rows, Is.EqualTo(new[]
+            {
+                ("3.mp3", "Не хватает места", true),
+                ("2.mp3", "Файл повреждён или не читается", false),
+                ("1.mp3", "Готово", false),
+            }), "the newest failures come first, the finished files last");
+        });
+    }
+
+    [AvaloniaTest]
+    public void Sheet_ClearEmptiesItAndTheStripStaysHidden()
+    {
+        var (strip, sheet) = Strips();
+        var items = Batch(2);
+        Run(_fx.Store.SetStateAsync(items[0], ImportItemState.Done));
+        Run(_fx.Store.SetStateAsync(items[1], ImportItemState.Failed, ImportReasons.Unreadable));
+        Run(_fx.Progress.RefreshAsync());
+        strip.OpenCommand.Execute(null);
+        PumpUntil(() => !strip.IsVisible);
+
+        sheet.ClearCommand.Execute(null);
+        PumpUntil(() => sheet.Rows.Count == 0 || Refresh());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(sheet.Rows, Is.Empty);
+            Assert.That(sheet.IsEmpty, Is.True);
+            Assert.That(strip.IsVisible, Is.False);
+            Assert.That(sheet.ClearCommand.CanExecute(null), Is.False);
+        });
+    }
+
+    [AvaloniaTest]
+    public void Sheet_ShowsAtMostTwoHundredRows_FailuresFirst_AndEmptiesWhenClosed()
+    {
+        var (strip, sheet) = Strips();
+        var items = Batch(250);
+        Run(_fx.Store.SetStateAsync(items[249], ImportItemState.Failed, ImportReasons.Unreadable));
+        Run(_fx.Progress.RefreshAsync());
+        var closedRows = sheet.Rows.Count;
+
+        strip.OpenCommand.Execute(null);
+        Pump();
+        var opened = sheet.Rows.ToList();
+        var more = sheet.MoreText;
+        sheet.Close();
+        Pump();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(closedRows, Is.Zero, "a closed sheet builds nothing");
+            Assert.That(opened, Has.Count.EqualTo(ImportSheetViewModel.MaxRows));
+            Assert.That(opened.Any(r => r.Name == "250.mp3"), Is.True, "the failed file is among the shown ones");
+            Assert.That(more, Is.EqualTo(PocketMusic.Texts.ImportTexts.MoreRows(50)));
+            Assert.That(sheet.Rows, Is.Empty);
+        });
+    }
+
+    [AvaloniaTest]
+    public void Strip_AnAbandonedNoSpaceFileWithoutItsCopy_CannotBeRetriedAndSaysWhatToDo()
+    {
+        var (strip, sheet) = Strips();
+        var items = Batch(1);
+        Run(_fx.Store.SetStateAsync(items[0], ImportItemState.Failed, ImportReasons.NoSpace));
+        Run(_fx.Progress.RefreshAsync());
+
+        strip.OpenCommand.Execute(null);
+        Pump();
+
+        var row = sheet.Rows.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(row.CanRetry, Is.False);
+            Assert.That(row.StatusText, Is.EqualTo("Не хватает места. Освободите место и отправьте файл ещё раз"));
+        });
+    }
+
+    [AvaloniaTest]
+    public void Summary_WithoutALibraryScreen_HasNoOpenAction_AndTheRowsHaveNoOpenButton()
+    {
+        var (strip, sheet) = Strips();
+        _navigator.CanOpen = false;
+        var presenter = new ImportSummaryPresenter(_fx.Service, _snackbars, sheet, _navigator);
+        var items = Batch(1);
+        Run(_fx.Store.SetStateAsync(items[0], ImportItemState.Done, trackId: 7));
+        Run(_fx.Progress.RefreshAsync());
+        strip.OpenCommand.Execute(null);
+        Pump();
+        var message = presenter.Message(new ImportSummary(1, ImportOrigin.Share, 3, 0, 0, 0, [1, 2, 3], [7]))!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(message.Text, Is.EqualTo("Добавлено 3 трека"));
+            Assert.That(message.ActionLabel, Is.Null, "a dead action is not shown");
+            Assert.That(sheet.Rows.Single().CanOpen, Is.False);
+        });
+    }
+
+    [AvaloniaTest]
+    public void Summary_WithALibraryScreen_HasOpenOnTheSnackbarAndOnTheRows()
+    {
+        var (strip, sheet) = Strips();
+        _navigator.CanOpen = true;
+        var presenter = new ImportSummaryPresenter(_fx.Service, _snackbars, sheet, _navigator);
+        var items = Batch(1);
+        Run(_fx.Store.SetStateAsync(items[0], ImportItemState.Done, trackId: 7));
+        Run(_fx.Progress.RefreshAsync());
+        strip.OpenCommand.Execute(null);
+        Pump();
+
+        var message = presenter.Message(new ImportSummary(1, ImportOrigin.Share, 3, 0, 0, 0, [1, 2, 3], [7]))!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(message.ActionLabel, Is.EqualTo("Открыть"));
+            Assert.That(sheet.Rows.Single().CanOpen, Is.True);
+        });
+    }
+
+    [AvaloniaTest]
+    public void Strip_AndSnackbar_CountTheSameWay_SkippedFilesAreNotErrors()
+    {
+        var (strip, sheet) = Strips();
+        var presenter = new ImportSummaryPresenter(_fx.Service, _snackbars, sheet, _navigator);
+        var items = Batch(3);
+        Run(_fx.Store.SetStateAsync(items[0], ImportItemState.Done));
+        Run(_fx.Store.SetStateAsync(items[1], ImportItemState.Skipped, ImportReasons.UnsupportedFormat));
+        Run(_fx.Store.SetStateAsync(items[2], ImportItemState.Skipped, ImportReasons.UnsupportedFormat));
+        Run(_fx.Progress.RefreshAsync());
+
+        var message = presenter.Message(new ImportSummary(1, ImportOrigin.Share, 1, 0, 0, 2, [1], []))!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(strip.IsVisible, Is.False, "no error: the strip has nothing to report");
+            Assert.That(_fx.Progress.Current.UnseenErrors, Is.Zero);
+            Assert.That(message.Text, Is.EqualTo("Добавлен 1 трек, 2 пропущено"));
+            Assert.That(message.ActionLabel, Is.EqualTo("Подробнее"), "a batch of only unsupported files stays visible");
+            Assert.That(presenter.Message(new ImportSummary(2, ImportOrigin.Share, 0, 0, 0, 1, [], []))!.ActionLabel, Is.EqualTo("Подробнее"));
+        });
+    }
+
+    [AvaloniaTest]
+    public void Sheet_ANamelessFile_ShowsAReadableName()
+    {
+        var (strip, sheet) = Strips();
+        var ids = Run(_fx.Store.CreateBatchAsync(ImportOrigin.Share, [new NewImportItem(string.Empty, "content://media/3625", null, ImportItemState.Failed, Reason: ImportReasons.ReceiveFailed)])).ItemIds;
+        Run(_fx.Progress.RefreshAsync());
+
+        strip.OpenCommand.Execute(null);
+        Pump();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ids, Has.Count.EqualTo(1));
+            Assert.That(sheet.Rows.Single().Name, Is.EqualTo("Файл из другого приложения"));
+            Assert.That(sheet.Rows.Single().AccessibleName, Does.StartWith("Файл из другого приложения, "));
+        });
+    }
+
+    [AvaloniaTest]
+    public void Sheet_RetryPutsANoSpaceFileBackIntoTheQueue()
+    {
+        var (strip, sheet) = Strips();
+        _fx.Library.Storage.HasAllFilesAccess = false;
+        var items = Batch(1);
+        Run(_fx.Store.SetStagingPathAsync(items[0], Path.Combine(Path.GetTempPath(), "staged.mp3")));
+        Run(_fx.Store.SetStateAsync(items[0], ImportItemState.Failed, ImportReasons.NoSpace));
+        Run(_fx.Progress.RefreshAsync());
+        strip.OpenCommand.Execute(null);
+        Pump();
+
+        sheet.Rows.Single().RetryCommand.Execute(null);
+        PumpUntil(() => Run(_fx.Store.GetItemAsync(items[0]))?.State != ImportItemState.Failed);
+
+        Assert.That(Run(_fx.Store.GetItemAsync(items[0]))!.State, Is.Not.EqualTo(ImportItemState.Failed));
+    }
+
+    [AvaloniaTest]
+    public void Strip_AnnouncesOnlyTheStartAndTheEndOfABatch()
+    {
+        Strips();
+        var items = Batch(20);
+        Run(_fx.Progress.RefreshAsync());
+        foreach (var item in items)
+        {
+            Run(_fx.Store.SetStateAsync(item, ImportItemState.Done));
+            Run(_fx.Progress.RefreshAsync());
+        }
+
+        Assert.That(_announcer.Messages, Is.EqualTo(new[] { "Импорт начался", "Импорт завершён" }));
+    }
+
+    [AvaloniaTest]
+    public void MainScreen_StripOpensTheSheet_TheRowAndItsActionAreSeparateFocusStops()
+    {
+        var (model, view, window) = ShowMain();
+        var items = Batch(2);
+        Run(_fx.Store.SetStagingPathAsync(items[0], Path.Combine(Path.GetTempPath(), "staged.mp3")));
+        Run(_fx.Store.SetStateAsync(items[0], ImportItemState.Failed, ImportReasons.NoSpace));
+        Run(_fx.Progress.RefreshAsync());
+        Pump();
+        var strip = view.FindControl<ImportStatusStripView>("ImportStatus")!;
+        var button = strip.FindControl<Button>("StripButton")!;
+
+        button.Command!.Execute(null);
+        Pump();
+        var sheet = window.GetVisualDescendants().OfType<ImportSheetView>().Single();
+        var retry = sheet.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RetryButton" && b.IsEffectivelyVisible);
+        var rowText = sheet.GetVisualDescendants().OfType<StackPanel>().First(p => p.Name == "RowText");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(strip.IsEffectivelyVisible || model.ImportStatus!.Sheet.IsOpen, Is.True);
+            Assert.That(model.ImportStatus!.Sheet.IsOpen, Is.True);
+            Assert.That(rowText.Focusable, Is.True);
+            Assert.That(AutomationProperties.GetName(rowText), Does.StartWith("1.mp3, "));
+            Assert.That(retry.Content, Is.EqualTo("Повторить"));
+            Assert.That(retry.Focusable, Is.True);
+        });
+    }
+
+    [AvaloniaTest]
+    public void MainScreen_StripNamesItsCountForTheScreenReader()
+    {
+        var (_, view, _) = ShowMain();
+        Batch(2);
+        Run(_fx.Progress.RefreshAsync());
+        Pump();
+
+        var strip = view.FindControl<ImportStatusStripView>("ImportStatus")!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(strip.IsEffectivelyVisible, Is.True);
+            Assert.That(AutomationProperties.GetName(strip.FindControl<Button>("StripButton")!), Is.EqualTo("Импорт: 0 из 2"));
+        });
+    }
+
+    [AvaloniaTest]
+    public void MainScreen_BackClosesTheSheetAndNothingElse()
+    {
+        var (model, view, _) = ShowMain();
+        var items = Batch(1);
+        Run(_fx.Store.SetStateAsync(items[0], ImportItemState.Failed, ImportReasons.Unreadable));
+        Run(_fx.Progress.RefreshAsync());
+        model.ImportStatus!.OpenCommand.Execute(null);
+        PumpUntil(() => model.ImportStatus.Sheet.IsOpen);
+
+        var first = view.HandleBack();
+        Pump();
+        var second = view.HandleBack();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(first, Is.True);
+            Assert.That(model.ImportStatus.Sheet.IsOpen, Is.False);
+            Assert.That(second, Is.False, "one layer per gesture");
+        });
+    }
+
+    [AvaloniaTest]
+    public void Summary_TextsAndTargets()
+    {
+        var (_, sheet) = Strips();
+        var presenter = Presenter(sheet);
+        var open = new ImportSummary(1, ImportOrigin.Share, 12, 0, 0, 0, [1, 2, 3], [7]);
+        var errors = new ImportSummary(2, ImportOrigin.Share, 5, 0, 2, 0, [1], [7, 8]);
+        var same = new ImportSummary(3, ImportOrigin.Share, 0, 4, 0, 0, [], []);
+        var nothing = new ImportSummary(4, ImportOrigin.Share, 0, 0, 0, 0, [], []);
+        var skipped = new ImportSummary(5, ImportOrigin.Share, 0, 0, 0, 1, [], []);
+
+        var openMessage = presenter.Message(open)!;
+        var errorMessage = presenter.Message(errors)!;
+        openMessage.Action!();
+        var sheetOpenedBefore = sheet.IsOpen;
+        errorMessage.Action!();
+        Pump();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(openMessage.Text, Is.EqualTo("Добавлено 12 треков"));
+            Assert.That(openMessage.ActionLabel, Is.EqualTo("Открыть"));
+            Assert.That(_navigator.Opened.Single().Tracks, Is.EqualTo(new long[] { 1, 2, 3 }));
+            Assert.That(_navigator.Opened.Single().Releases, Is.EqualTo(new long[] { 7 }));
+            Assert.That(errorMessage.Text, Is.EqualTo("Добавлено 5 треков, 2 с ошибками"));
+            Assert.That(errorMessage.ActionLabel, Is.EqualTo("Подробнее"));
+            Assert.That(sheetOpenedBefore, Is.False);
+            Assert.That(sheet.IsOpen, Is.True, "«Подробнее» opens the sheet");
+            Assert.That(presenter.Message(same)!.Text, Is.EqualTo("Все файлы уже в коллекции"));
+            Assert.That(presenter.Message(nothing), Is.Null);
+            Assert.That(presenter.Message(skipped)!.Text, Is.EqualTo("Добавлено 0 треков, 1 пропущен"), "a skipped file is told, not hidden");
+            Assert.That(presenter.Message(skipped)!.ActionLabel, Is.EqualTo("Подробнее"));
+        });
+    }
+
+    [AvaloniaTest]
+    public void Summary_WaitsForASnackbarWithUndo()
+    {
+        var (_, sheet) = Strips();
+        var presenter = Presenter(sheet);
+        var undone = false;
+        _snackbars.Show(new SnackbarMessage("Удалено", new UndoMark(() => undone = true)));
+
+        _snackbars.Show(presenter.Message(new ImportSummary(1, ImportOrigin.Share, 2, 0, 0, 0, [1, 2], [1]))!);
+
+        Assert.That(_snackbars.Current!.Text, Is.EqualTo("Удалено"), "information does not push the undo away");
+        _snackbars.Activate(_snackbars.Current);
+        Assert.Multiple(() =>
+        {
+            Assert.That(undone, Is.True);
+            Assert.That(_snackbars.Current!.Text, Is.EqualTo("Добавлено 2 трека"));
+        });
+    }
+
+    [AvaloniaTest]
+    public void Summary_IsShownWhenABatchEnds()
+    {
+        var (_, sheet) = Strips();
+        using var presenter = Presenter(sheet);
+
+        Run(_fx.ShareAsync(_fx.Source("a.mp3", _fx.Mp3("Песня"))));
+
+        Assert.That(_snackbars.Current?.Text, Is.EqualTo("Добавлен 1 трек"));
+    }
+
+    [AvaloniaTest]
+    public void AccessGate_CountsTheFilesThatWaitForAccess()
+    {
+        _fx.Library.Storage.HasAllFilesAccess = false;
+        _status.Status = CollectionStatus.WaitingForAccess;
+        var gate = new AccessGateViewModel(_fx.Library.Storage, _status, _fx.Library.AppState, NullLogger<AccessGateViewModel>.Instance, _fx.Progress);
+        Run(gate.Initialization);
+        var view = new AccessGateView { DataContext = gate };
+        var window = new Window { Content = view, Width = 400, Height = 800 };
+        window.Show();
+        Pump();
+        var line = view.FindControl<TextBlock>("PendingFilesText")!;
+        var none = line.IsEffectivelyVisible;
+
+        Run(_fx.ShareAsync(_fx.Source("1.mp3", _fx.Mp3("A")), _fx.Source("2.mp3", _fx.Mp3("B")), _fx.Source("3.mp3", _fx.Mp3("C"))));
+        Run(_fx.Progress.RefreshAsync());
+        Pump();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(none, Is.False, "no waiting files, no line");
+            Assert.That(line.IsEffectivelyVisible, Is.True);
+            Assert.That(line.Text, Is.EqualTo("3 файла ждут импорта"));
+        });
+    }
+
+    [AvaloniaTest]
+    public void MainScreen_TheMenuButtonIsCenteredOnTheTitle()
+    {
+        var (_, view, window) = ShowMain();
+        window.UpdateLayout();
+        var title = view.FindControl<TextBlock>("HeaderText")!;
+        var button = view.FindControl<Button>("MenuButton")!;
+
+        var titleCenter = ((Visual)title).TranslatePoint(new Point(0, title.Bounds.Height / 2), window)!.Value.Y;
+        var buttonCenter = ((Visual)button).TranslatePoint(new Point(0, button.Bounds.Height / 2), window)!.Value.Y;
+
+        Assert.That(buttonCenter, Is.EqualTo(titleCenter).Within(1));
+    }
+
+    [AvaloniaTest]
+    public void EntryPoints_AddFilesAndFindMusicAreInTheMenu_AddFilesIsInTheEmptyState()
+    {
+        var (_, view, window) = ShowMain();
+        var menuButton = view.FindControl<Button>("MenuButton")!;
+
+        menuButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        var rows = window.GetVisualDescendants().OfType<Button>().Where(b => b.Name is "AddFilesRow" or "FindMusicRow").Select(b => b.Content).ToList();
+        var empty = (EmptyState)view.FindControl<LibraryOverviewView>("Overview")!.FindControl<ContentControl>("EmptyHost")!.Content!;
+        var emptyAction = empty.Children.OfType<Button>().First();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(menuButton.IsEffectivelyVisible, Is.True);
+            Assert.That(AutomationProperties.GetName(menuButton), Is.EqualTo("Ещё"));
+            Assert.That(rows, Is.EqualTo(new object[] { "Добавить файлы", "Найти музыку на телефоне" }));
+            Assert.That(emptyAction.Content, Is.EqualTo("Добавить файлы"));
+        });
+    }
+
+    [AvaloniaTest]
+    public void AddFiles_ACancelledChoiceCreatesNoBatchAndSaysNothing()
+    {
+        var (model, _, _) = ShowMain();
+
+        model.ImportEntry!.AddFilesCommand.Execute(null);
+        PumpUntil(() => _picker.Asked > 0);
+        Pump();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_picker.Asked, Is.EqualTo(1));
+            Assert.That(Run(_fx.Store.GetBatchesAsync()), Is.Empty);
+            Assert.That(_snackbars.Current, Is.Null);
+        });
+    }
+
+    [AvaloniaTest]
+    public void AddFiles_FiveChosenFilesMakeOneBatch()
+    {
+        var (model, _, _) = ShowMain();
+        for (var i = 1; i <= 5; i++)
+        {
+            var source = _fx.Source($"{i}.mp3", _fx.Mp3("Песня " + i, "Кино", "Альбом", i));
+            _picker.Files.Add(new PickedFile(source.Reference, source.DisplayName, source.Size));
+        }
+
+        model.ImportEntry!.AddFilesCommand.Execute(null);
+        PumpUntil(() => _fx.Tracks() == 5);
+
+        var batches = Run(_fx.Store.GetBatchesAsync());
+        Assert.Multiple(() =>
+        {
+            Assert.That(batches, Has.Count.EqualTo(1));
+            Assert.That(batches[0].Total, Is.EqualTo(5));
+            Assert.That(batches[0].Origin, Is.EqualTo(ImportOrigin.Picker));
+            Assert.That(_fx.Tracks(), Is.EqualTo(5));
+        });
+    }
+
+    private (ImportStatusStripViewModel Strip, ImportSheetViewModel Sheet) Strips()
+    {
+        var sheet = new ImportSheetViewModel(_fx.Progress, _fx.Service, _navigator, NullLogger<ImportSheetViewModel>.Instance);
+        return (new ImportStatusStripViewModel(_fx.Progress, _announcer, sheet), sheet);
+    }
+
+    private ImportSummaryPresenter Presenter(ImportSheetViewModel sheet)
+    {
+        return new ImportSummaryPresenter(_fx.Service, _snackbars, sheet, _navigator);
+    }
+
+    private (MainViewModel Model, MainView View, Window Window) ShowMain()
+    {
+        var gate = new AccessGateViewModel(_fx.Library.Storage, _status, _fx.Library.AppState, NullLogger<AccessGateViewModel>.Instance, _fx.Progress);
+        Run(gate.Initialization);
+        var overview = new LibraryOverviewViewModel(
+            _fx.Library.Queries, _fx.Library.Events, _fx.Library.Progress, _fx.Library.Thumbnails, NullLogger<LibraryOverviewViewModel>.Instance);
+        var (strip, sheet) = Strips();
+        var folders = Folders();
+        var entry = new ImportEntryViewModel(_fx.Service, _picker, folders, NullLogger<ImportEntryViewModel>.Instance);
+        var presenter = Presenter(sheet);
+        var model = new MainViewModel(
+            new ScanStatusStripViewModel(_fx.Library.Progress, _announcer), gate, overview, null, strip, folders, entry, presenter, _snackbars);
+        var view = new MainView { DataContext = model };
+        var window = new Window { Content = view, Width = 400, Height = 800 };
+        window.Show();
+        Pump();
+        return (model, view, window);
+    }
+
+    private FolderStepViewModel Folders()
+    {
+        // A step that has been answered: these tests are about the strip and the entry points.
+        Run(_fx.Library.AppState.SetAsync(PocketMusic.Core.Library.Data.AppStateStore.FoldersStepDone, "1"));
+        return new FolderStepViewModel(
+            _status,
+            _fx.Library.AppState,
+            new FolderFinder(_fx.Library.Storage, NullLogger<FolderFinder>.Instance),
+            _fx.Service,
+            _fx.Library.Storage,
+            _fx.Data.Files,
+            NullLogger<FolderStepViewModel>.Instance);
+    }
+
+    private IReadOnlyList<long> Batch(int count)
+    {
+        var items = Enumerable.Range(1, count).Select(n => new NewImportItem($"{n}.mp3", "content://x/" + n, 10, ImportItemState.Staged, Kind: ImportKind.Audio)).ToList();
+        return Run(_fx.Store.CreateBatchAsync(ImportOrigin.Share, items)).ItemIds;
+    }
+
+    private bool Refresh()
+    {
+        Run(_fx.Progress.RefreshAsync());
+        return false;
+    }
+
+    private static T Run<T>(Task<T> task)
+    {
+        PumpUntil(() => task.IsCompleted);
+        return task.GetAwaiter().GetResult();
+    }
+
+    private static void Run(Task task)
+    {
+        PumpUntil(() => task.IsCompleted);
+        task.GetAwaiter().GetResult();
+    }
+
+    private static void Pump()
+    {
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static void PumpUntil(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (!condition() && DateTime.UtcNow < until)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(1);
+        }
+
+        Dispatcher.UIThread.RunJobs();
+    }
+}

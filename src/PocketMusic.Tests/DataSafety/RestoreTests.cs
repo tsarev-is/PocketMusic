@@ -286,6 +286,29 @@ public sealed class RestoreBuildTests
     }
 
     [Test]
+    public async Task Build_KeepsTheImportQueue_WithoutTheSessionAndTheTrackLinks()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        await fixture.Service.RunNowAsync();
+        await fixture.Data.Library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("INSERT INTO import_batch (id, origin, created_at, total, session) VALUES (1, 'share', 1, 1, 'old-process')");
+            c.Execute("INSERT INTO import_item (batch_id, display_name, source_ref, staging_path, kind, state, track_id, created_at) VALUES (1, 'a.mp3', 'content://a', '/s/a.mp3', 'audio', 'staged', 5, 1)");
+        });
+        var rig = RestoreRig.For(fixture);
+
+        await rig.Builder.BuildAsync(rig.Latest(), Password, includeHistory: true);
+        RestoreBuilder.CarryOverPhoneState(rig.RestoreDb, rig.LibraryDb);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(BackupFixture.Count(rig.RestoreDb, "SELECT COUNT(*) FROM import_item WHERE state = 'staged' AND staging_path = '/s/a.mp3'"), Is.EqualTo(1));
+            Assert.That(BackupFixture.Count(rig.RestoreDb, "SELECT COUNT(*) FROM import_item WHERE track_id IS NOT NULL"), Is.Zero, "the tracks of the old database are not the new ones");
+            Assert.That(BackupFixture.Count(rig.RestoreDb, "SELECT COUNT(*) FROM import_batch WHERE session IS NULL"), Is.EqualTo(1), "the batch counts as left by another process");
+        });
+    }
+
+    [Test]
     public async Task Binding_AMovedFileKeepsItsTrackAMissingOneIsMarkedAndAnExtraFileIsLeftToTheScanner()
     {
         await using var fixture = await BackupFixture.CreateAsync();

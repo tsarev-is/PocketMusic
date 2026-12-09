@@ -194,6 +194,17 @@ public sealed class LibraryQueries
     }
 
     /// <summary>
+    /// Whether the library holds any track at all, trashed ones included.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> when at least one track exists.
+    /// </returns>
+    public Task<bool> HasAnyTrackAsync()
+    {
+        return _database.ReadAsync(connection => connection.Scalar<long>("SELECT EXISTS (SELECT 1 FROM track)") != 0);
+    }
+
+    /// <summary>
     /// One track.
     /// </summary>
     /// <param name="trackId">

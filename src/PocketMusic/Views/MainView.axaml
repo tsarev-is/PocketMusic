@@ -2,38 +2,54 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:PocketMusic.ViewModels"
              xmlns:views="using:PocketMusic.Views"
+             xmlns:ds="using:PocketMusic.DesignSystem.Controls"
              x:Class="PocketMusic.Views.MainView"
              x:DataType="vm:MainViewModel"
              Background="{DynamicResource Bg.Base}">
     <!-- Until the app shell brings the status slot, the scan strip sits above the screen. -->
     <!-- Until the library screens arrive, the committed finds are listed under the header. -->
-    <Grid RowDefinitions="Auto,*">
+    <Grid x:Name="Page" RowDefinitions="Auto,Auto,*">
         <views:ScanStatusStripView x:Name="ScanStatus" Grid.Row="0" DataContext="{Binding ScanStatus}" />
-        <DockPanel x:Name="Below" Grid.Row="1">
-            <TextBlock x:Name="HeaderText"
-                       DockPanel.Dock="Top"
-                       Classes="TextTitle1"
-                       Margin="{StaticResource Space.M}"
-                       Text="{Binding Title}"
-                       HorizontalAlignment="Center"
-                       AutomationProperties.HeadingLevel="1" />
+        <!-- The import strip sits under the scan strip; it takes no height while hidden. -->
+        <views:ImportStatusStripView x:Name="ImportStatus" Grid.Row="1" DataContext="{Binding ImportStatus}"
+                                     IsVisible="{Binding IsVisible, FallbackValue=False}" />
+        <DockPanel x:Name="Below" Grid.Row="2">
+            <Grid DockPanel.Dock="Top" ColumnDefinitions="48,*,48" Margin="{StaticResource Space.M}">
+                <TextBlock x:Name="HeaderText"
+                           Grid.Column="1"
+                           Classes="TextTitle1"
+                           Text="{Binding Title}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           AutomationProperties.HeadingLevel="1" />
+                <!-- The entry point of the import: «Добавить файлы» and «Найти музыку на телефоне». -->
+                <Button x:Name="MenuButton" Grid.Column="2" Classes="icon" VerticalAlignment="Center" IsVisible="False">
+                    <ds:PmIcon Text="{x:Static ds:Icons.MoreVert}" />
+                </Button>
+            </Grid>
             <ScrollViewer>
                 <views:LibraryOverviewView x:Name="Overview" DataContext="{Binding Overview}" />
             </ScrollViewer>
         </DockPanel>
         <views:AccessGateView x:Name="AccessGate"
                               Grid.Row="0"
-                              Grid.RowSpan="2"
+                              Grid.RowSpan="3"
                               DataContext="{Binding AccessGate}" />
         <!-- Screens of the data safety change: the database problem, the restore offer of the first start, the restore. -->
         <Grid x:Name="SafetyOverlays"
               Grid.Row="0"
-              Grid.RowSpan="2"
+              Grid.RowSpan="3"
               DataContext="{Binding Safety}"
               IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}">
             <views:RestoreOfferView x:Name="RestoreOffer" DataContext="{Binding RestoreOffer}" />
             <views:RestoreView x:Name="Restore" DataContext="{Binding Restore}" />
             <views:DatabaseProblemView x:Name="DatabaseProblem" DataContext="{Binding DatabaseProblem}" />
         </Grid>
+        <!-- The last step of the first run and the rescan: where the music is. -->
+        <views:FolderStepView x:Name="FolderStep"
+                              Grid.Row="0"
+                              Grid.RowSpan="3"
+                              DataContext="{Binding FolderStep}"
+                              IsVisible="{Binding IsVisible, FallbackValue=False}" />
     </Grid>
 </UserControl>

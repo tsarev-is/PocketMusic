@@ -1,0 +1,90 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PocketMusic.ViewModels"
+             x:Class="PocketMusic.Views.FolderStepView"
+             x:DataType="vm:FolderStepViewModel"
+             IsVisible="{Binding IsVisible}"
+             Background="{DynamicResource Bg.Base}">
+    <!-- Reading order equals the visual order: heading, the search or the result, the folders, the warning, the actions. -->
+    <ScrollViewer>
+        <StackPanel Margin="{StaticResource Space.M}" Spacing="{StaticResource Space.12}">
+            <TextBlock x:Name="TitleText"
+                       Classes="TextTitle1"
+                       Text="{Binding Title}"
+                       TextWrapping="Wrap"
+                       AutomationProperties.HeadingLevel="1"
+                       Focusable="True" />
+            <StackPanel x:Name="SearchPanel" IsVisible="{Binding IsSearching}" Spacing="{StaticResource Space.8}">
+                <TextBlock x:Name="SearchingText" Classes="TextBody" Text="{Binding SearchingText}" TextWrapping="Wrap" />
+                <ProgressBar IsIndeterminate="True" />
+            </StackPanel>
+            <TextBlock x:Name="NothingFoundText"
+                       Classes="TextBody"
+                       Text="{Binding NothingFoundText}"
+                       IsVisible="{Binding ShowNothingFound}"
+                       TextWrapping="Wrap" />
+            <TextBlock x:Name="HintText"
+                       Classes="TextBody"
+                       Text="{Binding HintText}"
+                       IsVisible="{Binding ShowHint}"
+                       TextWrapping="Wrap" />
+            <ItemsControl x:Name="FolderList" ItemsSource="{Binding Folders}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <!-- More air between the folders than inside one, so a heading reads with the choices under it. -->
+                        <StackPanel Spacing="{StaticResource Space.24}" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:FolderRowViewModel">
+                        <StackPanel Spacing="{StaticResource Space.8}">
+                            <TextBlock Classes="TextHeadline" Text="{Binding Line}" TextWrapping="Wrap" Focusable="True" />
+                            <RadioButton x:Name="MoveButton"
+                                         Classes="choice"
+                                         Content="{Binding MoveText}"
+                                         IsChecked="{Binding IsMove, Mode=TwoWay}"
+                                         AutomationProperties.Name="{Binding MoveAccessibleName}" />
+                            <RadioButton x:Name="CopyButton"
+                                         Classes="choice"
+                                         Content="{Binding CopyText}"
+                                         IsChecked="{Binding IsCopy, Mode=TwoWay}"
+                                         AutomationProperties.Name="{Binding CopyAccessibleName}" />
+                            <RadioButton x:Name="LeaveButton"
+                                         Classes="choice"
+                                         Content="{Binding LeaveText}"
+                                         IsChecked="{Binding IsLeave, Mode=TwoWay}"
+                                         AutomationProperties.Name="{Binding LeaveAccessibleName}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock x:Name="SpaceWarningText"
+                       Classes="TextBody"
+                       Text="{Binding SpaceWarning}"
+                       IsVisible="{Binding HasSpaceWarning}"
+                       TextWrapping="Wrap" />
+            <Button x:Name="StartButton"
+                    Classes="primary"
+                    Content="{Binding StartText}"
+                    Command="{Binding StartCommand}"
+                    IsEnabled="{Binding CanStart}"
+                    IsVisible="{Binding ShowStart}"
+                    HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="{Binding StartText}" />
+            <Button x:Name="DoneButton"
+                    Classes="primary"
+                    Content="{Binding DoneText}"
+                    Command="{Binding SkipCommand}"
+                    IsVisible="{Binding ShowDone}"
+                    HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="{Binding DoneText}" />
+            <Button x:Name="SkipButton"
+                    Classes="secondary"
+                    Content="{Binding SkipText}"
+                    Command="{Binding SkipCommand}"
+                    IsVisible="{Binding !ShowDone}"
+                    HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="{Binding SkipText}" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

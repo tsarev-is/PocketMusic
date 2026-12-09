@@ -8,4 +8,5 @@
     </Styles.Resources>
     <StyleInclude Source="Styles/Typography.axaml" />
     <StyleInclude Source="Styles/Buttons.axaml" />
+    <StyleInclude Source="Styles/Choices.axaml" />
 </Styles>

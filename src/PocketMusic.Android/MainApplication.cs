@@ -6,6 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Android.Logging;
 using PocketMusic.Android.Playback;
+using PocketMusic.Android.Import;
+using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Playback;
 using PocketMusic.Android.Storage;
 using PocketMusic.Android.Work;
@@ -25,6 +27,7 @@ using PocketMusic.Core.Library.State;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Platform;
 using PocketMusic.ViewModels;
+using PocketMusic.Views;
 using PocketMusic.Android.DesignSystem;
 using PocketMusic.DesignSystem;
 using Android.Views;
@@ -171,6 +174,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<RestoreBuilder>();
         // Playback stops first (the playback service is the IPlaybackReset registered above).
         services.AddSingleton<IRestoreParticipant, PlaybackRestoreParticipant>();
+        // The import goes first: it waits for its publications, which the paused queue would never finish.
+        services.AddSingleton<IRestoreParticipant, ImportRestoreParticipant>();
         services.AddSingleton<IRestoreParticipant, PublishQueueRestoreParticipant>();
         services.AddSingleton<IRestoreParticipant, ScannerRestoreParticipant>();
         services.AddSingleton<RestoreSwitcher>();
@@ -181,6 +186,26 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<RestoreViewModel>();
         services.AddSingleton<RestoreOfferViewModel>();
         services.AddSingleton<SafetyOverlaysViewModel>();
+
+        // File import.
+        services.AddSingleton<IImportStreams, AndroidImportStreams>();
+        services.AddSingleton<IStagingWriter, LocalStagingWriter>();
+        services.AddSingleton<ImportStore>();
+        services.AddSingleton<ImportTypeDetector>();
+        services.AddSingleton<ImportIntake>();
+        services.AddSingleton<ZipExtractor>();
+        services.AddSingleton<AlbumCoverPublisher>();
+        services.AddSingleton<IImportPublishing, QueueImportPublishing>();
+        services.AddSingleton<ImportService>();
+        services.AddSingleton<ImportProgressService>();
+        services.AddSingleton<FolderFinder>();
+        services.AddSingleton<IImportPicker, AvaloniaImportPicker>();
+        services.AddSingleton<IImportNavigator, NoImportNavigator>();
+        services.AddSingleton<ImportSheetViewModel>();
+        services.AddSingleton<ImportStatusStripViewModel>();
+        services.AddSingleton<ImportSummaryPresenter>();
+        services.AddSingleton<FolderStepViewModel>();
+        services.AddSingleton<ImportEntryViewModel>();
 
         return services.BuildServiceProvider();
     }
@@ -201,12 +226,30 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         {
             // The watcher follows the collection status: it starts once the folders exist, after any grant or retry.
             services.GetRequiredService<CollectionWatcher>();
+
+            // The recovery of the import does not wait for the scan (which can take minutes): it waits only for the database. What
+            // another process left is told apart from the files this one is receiving, so files shared during the start are safe.
+            // Not awaited: without a database (a failed migration) it never ends, and the start must go on to its own screens.
+            _ = RecoverImportAsync(services, logger);
             await services.GetRequiredService<LibraryStartup>().StartAsync().ConfigureAwait(false);
             await StartBackupsAsync(services, logger).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
             logger.LogError(exception, "Library start failed.");
+        }
+    }
+
+    private static async Task RecoverImportAsync(IServiceProvider services, ILogger logger)
+    {
+        try
+        {
+            await services.GetRequiredService<ImportService>().ResumeAsync().ConfigureAwait(false);
+            await services.GetRequiredService<ImportProgressService>().RefreshAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "The import could not be recovered.");
         }
     }
 

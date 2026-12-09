@@ -3,8 +3,10 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Platform;
 using PocketMusic.Resources;
+using PocketMusic.Texts;
 
 namespace PocketMusic.ViewModels;
 
@@ -43,6 +45,7 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
     private readonly ICollectionStatus _status;
     private readonly AppStateStore _appState;
     private readonly ILogger<AccessGateViewModel> _logger;
+    private readonly ImportProgressService? _import;
     private bool _initialized;
     private bool _firstRun;
     private bool _requested;
@@ -59,7 +62,12 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(HasPendingFiles))]
     private string? _pendingFilesText;
 
-    public AccessGateViewModel(IStorageAccess storage, ICollectionStatus status, AppStateStore appState, ILogger<AccessGateViewModel> logger)
+    public AccessGateViewModel(
+        IStorageAccess storage,
+        ICollectionStatus status,
+        AppStateStore appState,
+        ILogger<AccessGateViewModel> logger,
+        ImportProgressService? import = null)
     {
         _storage = storage;
         _status = status;
@@ -67,6 +75,13 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
         _logger = logger;
         _status.StatusChanged += OnStatusChanged;
         _storage.Changed += OnStorageChanged;
+        _import = import;
+        if (_import is not null)
+        {
+            _import.Changed += OnImportChanged;
+            PendingFilesText = ImportTexts.PendingFiles(_import.WaitingCount);
+        }
+
         Initialization = InitializeAsync();
     }
 
@@ -130,6 +145,10 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
     {
         _status.StatusChanged -= OnStatusChanged;
         _storage.Changed -= OnStorageChanged;
+        if (_import is not null)
+        {
+            _import.Changed -= OnImportChanged;
+        }
     }
 
     [RelayCommand]
@@ -168,6 +187,11 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
     private void OnStatusChanged(object? sender, EventArgs e)
     {
         UiThread.Run(Update);
+    }
+
+    private void OnImportChanged(object? sender, ImportSnapshot snapshot)
+    {
+        UiThread.Run(() => PendingFilesText = ImportTexts.PendingFiles(snapshot.Waiting));
     }
 
     private void OnStorageChanged(object? sender, EventArgs e)

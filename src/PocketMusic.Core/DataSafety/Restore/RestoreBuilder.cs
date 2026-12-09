@@ -318,6 +318,19 @@ public sealed class RestoreBuilder
                 restore.Execute("UPDATE main.publish_job SET file_id = NULL");
             }
 
+            // Files that were received but not yet published: the snapshot knows nothing of them, and without their rows the
+            // cleaning of staging would delete the only copy. The track IDs of the old database mean nothing in the new one; the
+            // rows have no session, so the next recovery treats them as left by an earlier process.
+            if (inCurrent.Contains("import_batch") && inCurrent.Contains("import_item"))
+            {
+                restore.Execute("DELETE FROM main.import_item");
+                restore.Execute("DELETE FROM main.import_batch");
+                CopyRows(restore, "cur", "import_batch", "INSERT OR IGNORE");
+                CopyRows(restore, "cur", "import_item", "INSERT OR IGNORE");
+                restore.Execute("UPDATE main.import_batch SET session = NULL");
+                restore.Execute("UPDATE main.import_item SET track_id = NULL");
+            }
+
             SetRestoreDone(restore);
             transaction.Commit();
         }

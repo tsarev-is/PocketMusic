@@ -20,6 +20,11 @@ public sealed class AppStateStore
     /// </summary>
     public const string RestoreStepDone = "first_run.restore_done";
 
+    /// <summary>
+    /// Key set when the first-run step «Где музыка» was answered.
+    /// </summary>
+    public const string FoldersStepDone = "first_run.folders_done";
+
     private readonly LibraryDbWriter _writer;
 
     public AppStateStore(LibraryDbWriter writer)
