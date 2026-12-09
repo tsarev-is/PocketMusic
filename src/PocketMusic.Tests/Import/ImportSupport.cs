@@ -160,10 +160,10 @@ internal sealed class ImportFixture : IAsyncDisposable
     /// <summary>
     /// A tagged MP3 as bytes.
     /// </summary>
-    public byte[] Mp3(string title, string artist = "Кино", string? album = null, int? trackNo = null, byte[]? picture = null)
+    public byte[] Mp3(string title, string artist = "Кино", string? album = null, int? trackNo = null, byte[]? picture = null, int? year = null, string? comment = null)
     {
         var path = AudioFiles.Tagged(
-            Path.Combine(Library.Root, "make", Guid.NewGuid().ToString("N") + ".mp3"), title, artist, album, trackNo: trackNo, picture: picture);
+            Path.Combine(Library.Root, "make", Guid.NewGuid().ToString("N") + ".mp3"), title, artist, album, trackNo: trackNo, picture: picture, year: year, comment: comment);
         return File.ReadAllBytes(path);
     }
 

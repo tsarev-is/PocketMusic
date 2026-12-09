@@ -241,6 +241,10 @@ public sealed record PublishJob(
 /// <param name="ExpectedStamp">
 /// The size and time the file had when it was last seen quiet; a file that differs when the worker takes it has changed again.
 /// </param>
+/// <param name="BatchPeers">
+/// Tag facts of the other files that come with this one (an import batch) and are not published yet: the rule «Сборник без
+/// признака» decides the folder over all of them together with the library.
+/// </param>
 public sealed record PublishRequest(
     PublishKind Kind,
     string SourcePath,
@@ -249,7 +253,8 @@ public sealed record PublishRequest(
     long? LinkToTrackId = null,
     string? ProvenanceSourceId = null,
     string? ProvenanceUrl = null,
-    FileStamp? ExpectedStamp = null);
+    FileStamp? ExpectedStamp = null,
+    IReadOnlyList<TagFacts>? BatchPeers = null);
 
 /// <summary>
 /// How a publication ended.

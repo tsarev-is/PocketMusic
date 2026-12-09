@@ -25,6 +25,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Publication journal and recovery after a crash, safe database updates, two-part backup (the private part can be switched off), playlists as M3U8 in `Music/PocketMusic/Playlists/` and restore.
 - Import of music through "Share" and "Add files", ZIP archives, and moving or copying found folders on the first launch.
 
+### Fixed
+
+- A compilation without album artist and compilation flag (many artists, one album and year) is one "Various Artists" album, at scan and at import; files already in the library stay where they are, new ones of such a compilation go to `Various Artists/`.
+
 ## [0.1.0] — 2026-12-09
 
 ### Added

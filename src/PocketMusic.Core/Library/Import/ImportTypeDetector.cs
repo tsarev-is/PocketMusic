@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Tags;
 
 namespace PocketMusic.Core.Library.Import;
@@ -104,6 +105,43 @@ public sealed class ImportTypeDetector
                 _logger.LogInformation("{Code} The file does not read: {Reason}", LibraryCodes.Unreadable, sniff.Reason);
                 return new ImportType(ImportKind.Other, ImportReasons.Unreadable);
         }
+    }
+
+    /// <summary>
+    /// Whether a file is a ZIP archive, by its first bytes only.
+    /// </summary>
+    /// <param name="path">
+    /// The file.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> for a ZIP archive; <see langword="false"/> otherwise or when the file cannot be read.
+    /// </returns>
+    public static bool IsArchive(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 16);
+            var head = new byte[4];
+            return stream.Read(head, 0, head.Length) == head.Length && IsZip(head);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The tag facts of an audio file of an import, for the rule «Сборник без признака» over the whole batch.
+    /// </summary>
+    /// <param name="path">
+    /// The file (the staging copy or the original of a folder step).
+    /// </param>
+    /// <returns>
+    /// The facts (without the cover); <see langword="null"/> when the file cannot be read now.
+    /// </returns>
+    public TagFacts? ReadFacts(string path)
+    {
+        return TagFacts.TryRead(_tags, path);
     }
 
     /// <summary>

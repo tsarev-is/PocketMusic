@@ -182,6 +182,12 @@ public sealed record TagSnapshot
     public string? ProblemCode { get; init; }
 
     /// <summary>
+    /// Whether the tags did not read because reading the file failed (an I/O error), not because the tags are damaged: a later read
+    /// may succeed.
+    /// </summary>
+    public bool ReadInterrupted { get; init; }
+
+    /// <summary>
     /// SHA-256 of the tag fields (technical data excluded): equal digests mean the same tags.
     /// </summary>
     /// <returns>

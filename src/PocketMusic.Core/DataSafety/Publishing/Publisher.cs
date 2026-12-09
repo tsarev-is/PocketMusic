@@ -161,7 +161,12 @@ public sealed class Publisher
             return await PublishDuplicateAsync(request, sha256, stamp.Value, existing).ConfigureAwait(false);
         }
 
-        var target = LibraryLayout.GetTargetPath(LibraryRoot, LayoutFor(request.SourcePath, tags, sniff));
+        // A file of a compilation without tags goes to «Various Artists»: the rule looks at the library, the batch and the file.
+        var facts = TagFacts.From(request.SourcePath, tags);
+        await ReadPendingFactsAsync(facts, cancellationToken).ConfigureAwait(false);
+        var choice = await _writer.Database.ReadAsync(
+            c => CompilationAssembly.ChooseForNewFile(c, LibraryRoot, facts, request.BatchPeers), cancellationToken).ConfigureAwait(false);
+        var target = LibraryLayout.GetTargetPath(LibraryRoot, LayoutFor(request.SourcePath, tags, sniff, choice));
         var job = await _journal.CreateAsync(request, sha256, stamp.Value.Size, stamp.Value.MtimeMs, target).ConfigureAwait(false);
         return await CopyStepAsync(job, cancellationToken).ConfigureAwait(false);
     }
@@ -585,16 +590,18 @@ public sealed class Publisher
             tags,
             job.PartSha256 ?? job.SourceSha256,
             new Provenance(job.ProvenanceSource, job.ProvenanceSourceId, job.ProvenanceUrl));
-        var outcome = await _writer.ExecuteAsync(c =>
+        var (outcome, assembled) = await _writer.ExecuteAsync(c =>
         {
+            var albums = CompilationAssembly.AlbumsOf(c, [request]);
             var indexed = LibraryIndexer.Index(c, request, now);
             c.Execute(
                 "UPDATE publish_job SET state = 'published', file_id = @f, error_code = NULL, updated_at = @now WHERE id = @id",
                 ("@f", indexed.FileId), ("@now", now), ("@id", job.Id));
-            return indexed;
+            return (indexed, CompilationAssembly.Assemble(c, albums, now));
         }).ConfigureAwait(false);
         _journal.Release(job.TargetPath);
         LibraryIndexer.RaiseEvents(_events, [outcome]);
+        LibraryIndexer.RaiseAssembled(_events, assembled);
         if (tags.Artwork is { } artwork)
         {
             _thumbnails.Enqueue([artwork.Sha256]);
@@ -642,7 +649,41 @@ public sealed class Publisher
         }
     }
 
-    private static LayoutRequest LayoutFor(string sourcePath, TagSnapshot tags, SniffResult sniff)
+    /// <summary>
+    /// Reads the tag facts the background pass has not read yet of the files of the new file's album, so that the folder of the new
+    /// file is chosen over the whole album. A file that cannot be read now is left to that pass.
+    /// </summary>
+    private async Task ReadPendingFactsAsync(TagFacts facts, CancellationToken cancellationToken)
+    {
+        if (!facts.IsCandidate)
+        {
+            return;
+        }
+
+        var pending = await _writer.Database.ReadAsync(c => CompilationAssembly.PendingFilesOf(c, facts.AlbumNorm), cancellationToken).ConfigureAwait(false);
+        if (pending.Count == 0)
+        {
+            return;
+        }
+
+        var read = pending.Select(f => (File: f, Facts: TagFacts.TryRead(_tags, f.Path))).Where(r => r.Facts is not null).ToList();
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        var moved = await _writer.ExecuteAsync(
+            c =>
+            {
+                var albums = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var (file, known) in read)
+                {
+                    albums.UnionWith(CompilationAssembly.WriteFacts(c, file.Id, file.Size, file.Mtime, known!, now));
+                }
+
+                return CompilationAssembly.Assemble(c, albums, now);
+            },
+            cancellationToken).ConfigureAwait(false);
+        LibraryIndexer.RaiseAssembled(_events, moved);
+    }
+
+    private static LayoutRequest LayoutFor(string sourcePath, TagSnapshot tags, SniffResult sniff, NewFileChoice? choice)
     {
         var descriptor = TrackDescriptor.From(sourcePath, tags);
         var extension = Path.GetExtension(sourcePath);
@@ -650,8 +691,8 @@ public sealed class Publisher
             descriptor.Artists[0].Name,
             descriptor.Title,
             string.IsNullOrEmpty(extension) ? sniff.ContainerName : extension,
-            descriptor.AlbumArtist.Name,
-            tags.Album,
+            choice?.Choice.Name ?? descriptor.AlbumArtist.Name,
+            choice?.Album ?? tags.Album,
             tags.Year,
             tags.TrackNumber,
             tags.DiscNumber,

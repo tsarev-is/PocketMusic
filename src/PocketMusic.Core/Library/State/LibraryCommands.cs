@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Scanning;
 
 namespace PocketMusic.Core.Library.State;
@@ -214,10 +215,14 @@ public sealed class LibraryCommands : ILibraryCommands
         _events.Raise(new(result.ids, trash ? LibraryChangeKind.Trashed : LibraryChangeKind.Hidden));
         return new LibraryUndo(async () =>
         {
+            IReadOnlyList<long> assembled = [];
             await _writer.ExecuteAsync(c =>
             {
                 if (albumToHide is long album && !trash)
-                    c.Execute("UPDATE release SET hidden_at=NULL WHERE id=@id AND hidden_at=@now", ("@id",album), ("@now",now));
+                {
+                    if (c.Execute("UPDATE release SET hidden_at=NULL WHERE id=@id AND hidden_at=@now", ("@id",album), ("@now",now)) > 0)
+                        assembled = AssembleShownAlbum(c, album, _time.GetUtcNow().ToUnixTimeMilliseconds());
+                }
                 else foreach (var chunk in result.ids.Chunk(500))
                 {
                     var (list, parameters) = Sql.InList(chunk);
@@ -228,6 +233,7 @@ public sealed class LibraryCommands : ILibraryCommands
                 foreach (var pin in result.pins) PinService.Restore(c, pin);
             }).ConfigureAwait(false);
             _events.Raise(new(result.ids, trash ? LibraryChangeKind.Restored : LibraryChangeKind.Unhidden));
+            LibraryIndexer.RaiseAssembled(_events, assembled);
         });
     }
 
@@ -272,7 +278,7 @@ public sealed class LibraryCommands : ILibraryCommands
     /// <inheritdoc />
     public Task UnhideReleaseAsync(long releaseId)
     {
-        return UpdateReleaseAsync(releaseId, "hidden_at = NULL", LibraryChangeKind.Unhidden);
+        return UpdateReleaseAsync(releaseId, "hidden_at = NULL", LibraryChangeKind.Unhidden, assemble: true);
     }
 
     /// <inheritdoc />
@@ -356,16 +362,28 @@ public sealed class LibraryCommands : ILibraryCommands
         _events.Raise(new LibraryChange(changed, kind));
     }
 
-    private async Task UpdateReleaseAsync(long releaseId, string set, LibraryChangeKind kind)
+    private async Task UpdateReleaseAsync(long releaseId, string set, LibraryChangeKind kind, bool assemble = false)
     {
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
-        var tracks = await _writer.ExecuteAsync(c =>
+        var (tracks, assembled) = await _writer.ExecuteAsync(c =>
         {
             c.Execute($"UPDATE release SET {set} WHERE id = @r", ("@r", releaseId), ("@now", now));
             if (kind == LibraryChangeKind.Hidden) PinService.RemoveUnavailable(c);
-            return TracksOf(c, releaseId);
+            var tracks = TracksOf(c, releaseId);
+            IReadOnlyList<long> assembled = assemble ? AssembleShownAlbum(c, releaseId, now) : [];
+            return (tracks, assembled);
         }).ConfigureAwait(false);
         _events.Raise(new LibraryChange(tracks, kind));
+        LibraryIndexer.RaiseAssembled(_events, assembled);
+    }
+
+    /// <summary>
+    /// The rule «Сборник без признака» over an album that is shown again: a track of a compilation without tags that stayed in its
+    /// hidden album joins the compilation.
+    /// </summary>
+    private static IReadOnlyList<long> AssembleShownAlbum(SqliteConnection c, long releaseId, long now)
+    {
+        return CompilationAssembly.Assemble(c, c.Query("SELECT title_norm FROM release WHERE id = @r", r => r.GetString(0), ("@r", releaseId)), now);
     }
 
     private static List<long> TracksOf(SqliteConnection c, long releaseId)

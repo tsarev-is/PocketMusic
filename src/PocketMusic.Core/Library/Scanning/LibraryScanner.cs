@@ -678,11 +678,15 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                 _events.Raise(new LibraryChange(missingTracks, LibraryChangeKind.Missing));
             }
 
+            // The rule «Сборник без признака» over the whole library: a query of the facts kept in the database, no file is opened.
+            await AssembleAsync(null, cancellationToken).ConfigureAwait(false);
+
             var result = new ScanResult(ScanSkipReason.None, added, updated, lost.Count, rejected, toRead.Count > 0);
             _logger.LogInformation(
                 "Library scan done: {Added} new tracks, {Updated} changed files, {Missing} missing, {Rejected} rejected.",
                 added, updated, lost.Count, rejected);
             await HashPassAsync(roots, isFirstScan, cancellationToken).ConfigureAwait(false);
+            await FactsPassAsync(cancellationToken).ConfigureAwait(false);
             _progress.Complete(result);
             return result;
         }
@@ -705,10 +709,12 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     {
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
         List<long> missingTracks = [];
+        IReadOnlyList<long> assembled = [];
         var outcomes = await _writer.ExecuteAsync(c =>
         {
             EnsureAvailable(libraryRoot);
             missingTracks = [];
+            var albums = CompilationAssembly.AlbumsOf(c, requests);
             var result = new List<IndexOutcome>(requests.Count);
             foreach (var request in requests)
             {
@@ -734,9 +740,11 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                 missingTracks = MarkMissing(c, retired, [], now);
             }
 
+            assembled = CompilationAssembly.Assemble(c, albums, now);
             return result;
         }, cancellationToken).ConfigureAwait(false);
         LibraryIndexer.RaiseEvents(_events, outcomes);
+        LibraryIndexer.RaiseAssembled(_events, assembled);
         if (missingTracks.Count > 0)
         {
             _events.Raise(new LibraryChange(missingTracks, LibraryChangeKind.Missing));
@@ -780,6 +788,87 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             }
 
             _progress.Report(new ScanProgressState(ScanPhase.Hashing, ++done, pending.Count, isFirstScan));
+        }
+    }
+
+    private async Task AssembleAsync(IReadOnlyCollection<string>? albums, CancellationToken cancellationToken)
+    {
+        var moved = await _writer.ExecuteAsync(
+            c => CompilationAssembly.Assemble(c, albums, _time.GetUtcNow().ToUnixTimeMilliseconds()),
+            cancellationToken).ConfigureAwait(false);
+        if (moved.Count > 0)
+        {
+            _logger.LogInformation("Compilations without a flag: {Tracks} tracks changed their album.", moved.Count);
+        }
+
+        LibraryIndexer.RaiseAssembled(_events, moved);
+    }
+
+    /// <summary>
+    /// Reads, once, the tag facts of the files indexed before the library kept them. What is read
+    /// is saved batch by batch, so a pass cut off by a kill goes on where it stopped; a file that cannot be read now is tried again by
+    /// the next pass, and the album it is in waits for it.
+    /// </summary>
+    private async Task FactsPassAsync(CancellationToken cancellationToken)
+    {
+        var tried = new HashSet<long>();
+        while (true)
+        {
+            var pending = await _writer.Database.ReadAsync(
+                c => c.Query(
+                    "SELECT id, path, size, mtime FROM file WHERE facts_read_at IS NULL AND publish_state = 'published' ORDER BY id LIMIT @n",
+                    r => new FileSnapshot(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetInt64(3), null, null, "published"),
+                    ("@n", _options.BatchSize + tried.Count)),
+                cancellationToken).ConfigureAwait(false);
+            var batch = pending.Where(f => !tried.Contains(f.Id)).Take(_options.BatchSize).ToList();
+            if (batch.Count == 0)
+            {
+                return;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            await WaitIfPausedAsync(cancellationToken).ConfigureAwait(false);
+            lock (_lock)
+            {
+                if (_pending is not null)
+                {
+                    // Another scan is waiting: the facts pass goes on after it.
+                    return;
+                }
+            }
+
+            var read = new TagFacts?[batch.Count];
+            await Parallel.ForEachAsync(
+                Enumerable.Range(0, batch.Count),
+                new ParallelOptions { MaxDegreeOfParallelism = _options.TagReadParallelism, CancellationToken = cancellationToken },
+                (i, _) =>
+                {
+                    read[i] = TagFacts.TryRead(_tags, batch[i].Path);
+                    return ValueTask.CompletedTask;
+                }).ConfigureAwait(false);
+            tried.UnionWith(batch.Select(f => f.Id));
+
+            var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+            var moved = await _writer.ExecuteAsync(
+                c =>
+                {
+                    var albums = new HashSet<string>(StringComparer.Ordinal);
+                    for (var i = 0; i < batch.Count; i++)
+                    {
+                        if (read[i] is not { } facts)
+                        {
+                            continue;
+                        }
+
+                        // A file that changed since it was listed is read again by the scan that indexes it.
+                        albums.UnionWith(CompilationAssembly.WriteFacts(c, batch[i].Id, batch[i].Size, batch[i].Mtime, facts, now));
+                    }
+
+                    albums.Remove("");
+                    return CompilationAssembly.Assemble(c, albums, now);
+                },
+                cancellationToken).ConfigureAwait(false);
+            LibraryIndexer.RaiseAssembled(_events, moved);
         }
     }
 

@@ -19,12 +19,18 @@ public sealed class TagReader
     private static bool _configured;
 
     private readonly ILogger<TagReader> _logger;
+    private long _reads;
 
     public TagReader(ILogger<TagReader> logger)
     {
         _logger = logger;
         Configure();
     }
+
+    /// <summary>
+    /// How many times this reader has opened a file for its tags.
+    /// </summary>
+    public long ReadCount => Interlocked.Read(ref _reads);
 
     /// <summary>
     /// Reads the tags of a file.
@@ -41,9 +47,39 @@ public sealed class TagReader
     /// </returns>
     public TagSnapshot Read(string path, SniffResult sniff)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024);
-        return Read(stream, sniff, path);
+        return Read(path, sniff, withArtwork: true);
     }
+
+    /// <summary>
+    /// Reads the tags of a file, with or without its embedded cover.
+    /// </summary>
+    /// <param name="path">
+    /// Absolute path of the file.
+    /// </param>
+    /// <param name="sniff">
+    /// The supported container the file has.
+    /// </param>
+    /// <param name="withArtwork">
+    /// Whether the embedded cover is decoded and hashed; the tag facts of untagged compilations do not need it.
+    /// </param>
+    /// <returns>
+    /// The snapshot, as <see cref="Read(string, SniffResult)"/>; <see cref="TagSnapshot.Artwork"/> is empty without the cover.
+    /// </returns>
+    public TagSnapshot Read(string path, SniffResult sniff, bool withArtwork)
+    {
+        Interlocked.Increment(ref _reads);
+        using var stream = new WatchedStream(OpenFile(path));
+        var tags = Read(stream, sniff, path, withArtwork);
+
+        // The parser may swallow a failed read and give partial or no tags: what the file said is not known then.
+        return stream.Failed ? tags with { ReadInterrupted = true } : tags;
+    }
+
+    /// <summary>
+    /// Opens a file for its tags; tests replace it to make a read fail.
+    /// </summary>
+    internal Func<string, Stream> OpenFile { get; set; } =
+        path => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024);
 
     /// <summary>
     /// Reads the embedded picture with the given SHA-256 from a file.
@@ -80,7 +116,7 @@ public sealed class TagReader
         }
     }
 
-    private TagSnapshot Read(Stream stream, SniffResult sniff, string path)
+    private TagSnapshot Read(Stream stream, SniffResult sniff, string path, bool withArtwork)
     {
         Id3Info? id3 = null;
         if (sniff.Container == ContainerKind.Mp3)
@@ -119,7 +155,7 @@ public sealed class TagReader
 
         try
         {
-            return ReadTags(track, technical, id3, sniff, path);
+            return ReadTags(track, technical, id3, sniff, path, withArtwork);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -142,7 +178,7 @@ public sealed class TagReader
         };
     }
 
-    private TagSnapshot ReadTags(Track track, TagSnapshot technical, Id3Info? id3, SniffResult sniff, string path)
+    private TagSnapshot ReadTags(Track track, TagSnapshot technical, Id3Info? id3, SniffResult sniff, string path, bool withArtwork)
     {
         var fields = new Dictionary<string, string?>
         {
@@ -234,7 +270,7 @@ public sealed class TagReader
             RgTrackPeak = ParseNumber(Extra("replaygaintrackpeak")),
             RgAlbumGain = albumGain,
             RgAlbumPeak = ParseNumber(Extra("replaygainalbumpeak")),
-            Artwork = PickArtwork(track, path),
+            Artwork = withArtwork ? PickArtwork(track, path) : null,
         };
     }
 
@@ -355,5 +391,87 @@ public sealed class TagReader
     private static double? R128ToReplayGain(string? value)
     {
         return short.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var q78) ? q78 / 256.0 + 5.0 : null;
+    }
+
+    /// <summary>
+    /// A file stream that remembers whether reading or seeking it failed (an I/O error, not damaged content).
+    /// </summary>
+    private sealed class WatchedStream(Stream inner) : Stream
+    {
+        public bool Failed { get; private set; }
+
+        public override bool CanRead => inner.CanRead;
+
+        public override bool CanSeek => inner.CanSeek;
+
+        public override bool CanWrite => false;
+
+        public override long Length => Watch(() => inner.Length);
+
+        public override long Position
+        {
+            get => Watch(() => inner.Position);
+            set => Watch(() => inner.Position = value);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            return Watch(() => inner.Read(buffer, offset, count));
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            try
+            {
+                return inner.Read(buffer);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                Failed = true;
+                throw;
+            }
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            return Watch(() => inner.Seek(offset, origin));
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        private T Watch<T>(Func<T> action)
+        {
+            try
+            {
+                return action();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                Failed = true;
+                throw;
+            }
+        }
     }
 }

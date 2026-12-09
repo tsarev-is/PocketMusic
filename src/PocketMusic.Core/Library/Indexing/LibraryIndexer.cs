@@ -83,9 +83,34 @@ public sealed class LibraryIndexer : ILibraryIndexer
         }
 
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
-        var outcomes = await _writer.ExecuteAsync(c => requests.Select(r => Index(c, r, now)).ToList(), cancellationToken).ConfigureAwait(false);
+        var (outcomes, assembled) = await _writer.ExecuteAsync(
+            c =>
+            {
+                var albums = CompilationAssembly.AlbumsOf(c, requests);
+                var indexed = requests.Select(r => Index(c, r, now)).ToList();
+                return (indexed, CompilationAssembly.Assemble(c, albums, now));
+            },
+            cancellationToken).ConfigureAwait(false);
         RaiseEvents(_events, outcomes);
+        RaiseAssembled(_events, assembled);
         return outcomes;
+    }
+
+    /// <summary>
+    /// Tells the library that tracks changed their album by <see cref="CompilationAssembly"/>.
+    /// </summary>
+    /// <param name="events">
+    /// The events of the library.
+    /// </param>
+    /// <param name="tracks">
+    /// The tracks that moved.
+    /// </param>
+    internal static void RaiseAssembled(LibraryEvents events, IReadOnlyList<long> tracks)
+    {
+        if (tracks.Count > 0)
+        {
+            events.Raise(new LibraryChange(tracks, LibraryChangeKind.Updated));
+        }
     }
 
     internal static void RaiseEvents(LibraryEvents events, IEnumerable<IndexOutcome> outcomes)
@@ -107,6 +132,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
         var facts = request.Facts;
         var tags = request.Tags;
         var descriptor = TrackDescriptor.From(facts.Path, tags);
+        var tagFacts = TagFacts.From(facts.Path, tags);
         var digest = tags.Digest();
         var artworkId = tags.Artwork is { } artwork ? EnsureArtwork(c, artwork, "embedded", facts.Path) : (long?)null;
         var folderArtworkId = facts.FolderArtwork is { } folder ? EnsureArtwork(c, folder.Artwork, "folder", folder.Path) : (long?)null;
@@ -142,31 +168,32 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 """
                 INSERT INTO file (path, size, mtime, sha256, container, codec, bitrate, sample_rate, bit_depth, channels,
                     duration_ms, publish_state, rg_track_gain, rg_track_peak, rg_album_gain, rg_album_peak, artwork_id,
-                    folder_artwork_id, tag_digest, tags_read_at)
+                    folder_artwork_id, tag_digest, tags_read_at, fact_album, fact_album_norm, fact_year, fact_disc, fact_track, fact_artist,
+                    fact_album_artist, fact_compilation, fact_release_mbid, facts_read_at)
                 VALUES (@path, @size, @mtime, @sha, @container, @codec, @bitrate, @rate, @depth, @channels, @duration,
-                    'published', @tg, @tp, @ag, @ap, @art, @fart, @digest, @now)
+                    'published', @tg, @tp, @ag, @ap, @art, @fart, @digest, @now, @fa, @fan, @fy, @fd, @ft, @far, @faa, @fc, @fm, @fat)
                 """,
-                FileParameters(facts, tags, request.Sha256, artworkId, folderArtworkId, digest, now));
+                [.. FileParameters(facts, tags, request.Sha256, artworkId, folderArtworkId, digest, now), .. tagFacts.Parameters(now)]);
             c.Execute(
                 "INSERT INTO provenance (file_id, source, source_id, url, fetched_at) VALUES (@f, @s, @sid, @url, @now)",
                 ("@f", fileId), ("@s", request.Provenance.SourceName), ("@sid", request.Provenance.SourceId),
                 ("@url", request.Provenance.Url), ("@now", now));
-            var (trackId, kind) = Attach(c, fileId, descriptor, tags, now, request.VanishedFileIds);
+            var (trackId, kind) = Attach(c, fileId, descriptor, tags, tagFacts, now, request.VanishedFileIds);
             return new IndexOutcome(fileId, trackId, kind);
         }
 
         var sameContent = existing.Size == facts.Size && existing.Mtime == facts.MtimeMs;
         var newSha = request.Sha256 ?? (sameContent ? existing.Sha256 : null);
         c.Execute(
-            """
+            $"""
             UPDATE file SET path = @path, size = @size, mtime = @mtime, sha256 = @sha, container = @container, codec = @codec,
                 bitrate = @bitrate, sample_rate = @rate, bit_depth = @depth, channels = @channels, duration_ms = @duration,
                 publish_state = 'published', missing_since = NULL, rg_track_gain = @tg, rg_track_peak = @tp,
                 rg_album_gain = @ag, rg_album_peak = @ap, artwork_id = @art, folder_artwork_id = @fart,
-                tag_digest = @digest, tags_read_at = @now
+                tag_digest = @digest, tags_read_at = @now, {TagFacts.SetColumns}
             WHERE id = @id
             """,
-            [.. FileParameters(facts, tags, newSha, artworkId, folderArtworkId, digest, now), ("@id", existing.Id)]);
+            [.. FileParameters(facts, tags, newSha, artworkId, folderArtworkId, digest, now), .. tagFacts.Parameters(now), ("@id", existing.Id)]);
 
         var links = c.Query(
             "SELECT tf.track_id, t.release_id FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = @f ORDER BY tf.is_primary DESC, tf.track_id",
@@ -175,7 +202,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
         var unchangedKind = redirected ? IndexOutcomeKind.Redirected : IndexOutcomeKind.Updated;
         if (links.Count == 0)
         {
-            var (trackId, kind) = Attach(c, existing.Id, descriptor, tags, now, request.VanishedFileIds);
+            var (trackId, kind) = Attach(c, existing.Id, descriptor, tags, tagFacts, now, request.VanishedFileIds);
             return new IndexOutcome(existing.Id, trackId, redirected ? IndexOutcomeKind.Redirected : kind);
         }
 
@@ -194,12 +221,12 @@ public sealed class LibraryIndexer : ILibraryIndexer
         var copies = c.Scalar<long>("SELECT count(*) FROM track_file WHERE track_id = @t", ("@t", link.TrackId));
         if (copies == 1)
         {
-            UpdateTrackInPlace(c, link.TrackId, descriptor, tags, now);
+            UpdateTrackInPlace(c, link.TrackId, descriptor, tags, tagFacts, now);
             return new IndexOutcome(existing.Id, link.TrackId, unchangedKind);
         }
 
         Unlink(c, link.TrackId, existing.Id);
-        var (newTrackId, newKind) = Attach(c, existing.Id, descriptor, tags, now, request.VanishedFileIds);
+        var (newTrackId, newKind) = Attach(c, existing.Id, descriptor, tags, tagFacts, now, request.VanishedFileIds);
         RecomputeReleaseArtwork(c, link.ReleaseId);
         return new IndexOutcome(existing.Id, newTrackId, redirected ? IndexOutcomeKind.Redirected : newKind);
     }
@@ -367,35 +394,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
 
             c.Execute("UPDATE release SET release_group_id = @target WHERE release_group_id = @local",
                 ("@target", targetGroupId), ("@local", localId));
-
-            if (hasFeedbackTable)
-            {
-                var reactions = c.Query(
-                    "SELECT id, kind, created_at_utc FROM feedback WHERE target_type = 'release_group' AND target_id = @local",
-                    r => (Id: r.GetInt64(0), Kind: r.GetString(1), CreatedAtUtc: r.GetInt64(2)),
-                    ("@local", localId));
-
-                foreach (var reaction in reactions)
-                {
-                    var existingTargetReactionId = c.Scalar<long?>(
-                        "SELECT id FROM feedback WHERE target_type = 'release_group' AND target_id = @target AND kind = @kind",
-                        ("@target", targetGroupId), ("@kind", reaction.Kind));
-                    if (existingTargetReactionId is { } targetFbId)
-                    {
-                        c.Execute(
-                            "UPDATE feedback SET created_at_utc = min(created_at_utc, @created) WHERE id = @id",
-                            ("@created", reaction.CreatedAtUtc), ("@id", targetFbId));
-                        c.Execute("DELETE FROM feedback WHERE id = @id", ("@id", reaction.Id));
-                    }
-                    else
-                    {
-                        c.Execute(
-                            "UPDATE feedback SET target_id = @target WHERE id = @id",
-                            ("@target", targetGroupId), ("@id", reaction.Id));
-                    }
-                }
-            }
-
+            MoveReactions(c, localId, targetGroupId, hasFeedbackTable);
             c.Execute("DELETE FROM release_group WHERE id = @local", ("@local", localId));
         }
 
@@ -407,6 +406,40 @@ public sealed class LibraryIndexer : ILibraryIndexer
             ("@g", targetGroupId), ("@a", artistId), ("@tn", albumTitleNorm));
 
         return targetGroupId;
+    }
+
+    /// <summary>
+    /// Moves the reactions (♥ and the others) of one release group to another; a reaction of a kind the target already has keeps
+    /// the earlier time.
+    /// </summary>
+    internal static void MoveReactions(SqliteConnection c, long fromGroupId, long toGroupId, bool? hasFeedbackTable = null)
+    {
+        if (!(hasFeedbackTable ?? c.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'feedback'") > 0))
+        {
+            return;
+        }
+
+        var reactions = c.Query(
+            "SELECT id, kind, created_at_utc FROM feedback WHERE target_type = 'release_group' AND target_id = @from",
+            r => (Id: r.GetInt64(0), Kind: r.GetString(1), CreatedAtUtc: r.GetInt64(2)),
+            ("@from", fromGroupId));
+        foreach (var reaction in reactions)
+        {
+            var existingTargetReactionId = c.Scalar<long?>(
+                "SELECT id FROM feedback WHERE target_type = 'release_group' AND target_id = @target AND kind = @kind",
+                ("@target", toGroupId), ("@kind", reaction.Kind));
+            if (existingTargetReactionId is { } targetFbId)
+            {
+                c.Execute(
+                    "UPDATE feedback SET created_at_utc = min(created_at_utc, @created) WHERE id = @id",
+                    ("@created", reaction.CreatedAtUtc), ("@id", targetFbId));
+                c.Execute("DELETE FROM feedback WHERE id = @id", ("@id", reaction.Id));
+            }
+            else
+            {
+                c.Execute("UPDATE feedback SET target_id = @target WHERE id = @id", ("@target", toGroupId), ("@id", reaction.Id));
+            }
+        }
     }
 
     internal static long FindOrCreateArtist(SqliteConnection c, ArtistRef artist)
@@ -551,8 +584,17 @@ public sealed class LibraryIndexer : ILibraryIndexer
     }
 
     private static (long TrackId, IndexOutcomeKind Kind) Attach(
-        SqliteConnection c, long fileId, TrackDescriptor descriptor, TagSnapshot tags, long now, IReadOnlyCollection<long>? vanished)
+        SqliteConnection c, long fileId, TrackDescriptor descriptor, TagSnapshot tags, TagFacts facts, long now, IReadOnlyCollection<long>? vanished)
     {
+        if (facts.IsCandidate && FindTrackByFacts(c, descriptor, facts, fileId, vanished) is { } copyOf)
+        {
+            // Another copy of a track of the rule, wherever the rule has put it: the album is not looked up by the file's own tags.
+            c.Execute("INSERT INTO track_file (track_id, file_id, is_primary) VALUES (@t, @f, 0)", ("@t", copyOf), ("@f", fileId));
+            LinkPrimaryIfNone(c, copyOf, fileId);
+            RecomputeReleaseArtwork(c, c.Scalar<long?>("SELECT release_id FROM track WHERE id = @t", ("@t", copyOf)));
+            return (copyOf, IndexOutcomeKind.Copy);
+        }
+
         var releaseId = FindOrCreateRelease(c, descriptor, tags, now);
         var trackId = FindTrack(c, releaseId, descriptor, fileId, vanished);
         IndexOutcomeKind kind;
@@ -616,6 +658,34 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 ("@a", descriptor.Artists[0].NameNorm), ("@t", descriptor.TitleNorm));
         }
 
+        return FirstAvailable(c, candidates, fileId, vanished);
+    }
+
+    /// <summary>
+    /// The track a new file of the rule is another copy of, by the facts of its tags: same album, disc, number, title and artist,
+    /// whatever album the track is in now.
+    /// </summary>
+    private static long? FindTrackByFacts(SqliteConnection c, TrackDescriptor descriptor, TagFacts facts, long fileId, IReadOnlyCollection<long>? vanished)
+    {
+        var candidates = c.Query(
+            $"""
+            SELECT t.id FROM track t
+            JOIN recording_artist ra ON ra.recording_id = t.recording_id AND ra.role = 'primary' AND ra.position = 0
+            JOIN artist a ON a.id = ra.artist_id
+            WHERE t.state = 'active' AND coalesce(t.disc_no, 1) = @d AND t.track_no IS @n AND t.title_norm = @t AND a.name_norm = @a
+                AND EXISTS (
+                    SELECT 1 FROM track_file tf JOIN file f ON f.id = tf.file_id
+                    WHERE tf.track_id = t.id AND f.id <> @f AND f.fact_album_norm = @al AND {CompilationAssembly.CandidateFile})
+            ORDER BY t.id
+            """,
+            r => r.GetInt64(0),
+            ("@d", descriptor.DiscNo ?? 1), ("@n", descriptor.TrackNo), ("@t", descriptor.TitleNorm), ("@a", descriptor.Artists[0].NameNorm),
+            ("@f", fileId), ("@al", facts.AlbumNorm));
+        return FirstAvailable(c, candidates, fileId, vanished);
+    }
+
+    private static long? FirstAvailable(SqliteConnection c, IEnumerable<long> candidates, long fileId, IReadOnlyCollection<long>? vanished)
+    {
         foreach (var candidate in candidates)
         {
             var available = c.Query(
@@ -629,6 +699,16 @@ public sealed class LibraryIndexer : ILibraryIndexer
         }
 
         return null;
+    }
+
+    private static void LinkPrimaryIfNone(SqliteConnection c, long trackId, long fileId)
+    {
+        c.Execute(
+            """
+            UPDATE track_file SET is_primary = 1
+            WHERE track_id = @t AND file_id = @f AND NOT EXISTS (SELECT 1 FROM track_file WHERE track_id = @t AND is_primary = 1)
+            """,
+            ("@t", trackId), ("@f", fileId));
     }
 
     private static long FindOrCreateRecording(SqliteConnection c, TrackDescriptor descriptor, TagSnapshot tags)
@@ -666,13 +746,13 @@ public sealed class LibraryIndexer : ILibraryIndexer
         }
     }
 
-    private static void UpdateTrackInPlace(SqliteConnection c, long trackId, TrackDescriptor descriptor, TagSnapshot tags, long now)
+    private static void UpdateTrackInPlace(SqliteConnection c, long trackId, TrackDescriptor descriptor, TagSnapshot tags, TagFacts facts, long now)
     {
         var (oldRecordingId, oldReleaseId) = c.Query(
             "SELECT recording_id, release_id FROM track WHERE id = @t",
             r => (r.GetInt64(0), r.GetInt64OrNull(1)),
             ("@t", trackId)).Single();
-        var releaseId = FindOrCreateRelease(c, descriptor, tags, now);
+        var releaseId = CompilationAssembly.FitsRuleRelease(c, oldReleaseId, facts) ? oldReleaseId : FindOrCreateRelease(c, descriptor, tags, now);
         var recordingMbid = c.Scalar<string>("SELECT mbid FROM recording WHERE id = @r", ("@r", oldRecordingId));
         var shared = c.Scalar<long>("SELECT count(*) FROM track WHERE recording_id = @r", ("@r", oldRecordingId)) > 1;
         var recordingId = oldRecordingId;

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Platform;
 
@@ -134,6 +135,12 @@ public sealed class ImportService : IDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Lock _gate = new();
     private readonly Dictionary<long, int> _attempts = [];
+
+    // Tag facts of the audio of each batch that is not published yet, read once per pass of the queue (only the queue loop uses it).
+    private readonly Dictionary<long, BatchPeers> _peers = [];
+
+    // Items of unknown kind whose first bytes were looked at in this pass of the queue.
+    private readonly HashSet<long> _archiveChecked = [];
     private Task? _loop;
     private bool _running;
     private bool _kicked;
@@ -603,6 +610,8 @@ public sealed class ImportService : IDisposable
             await ProcessAsync(next, token).ConfigureAwait(false);
         }
 
+        _peers.Clear();
+        _archiveChecked.Clear();
         await FinishBatchesAsync().ConfigureAwait(false);
     }
 
@@ -623,8 +632,20 @@ public sealed class ImportService : IDisposable
 
     private async Task<ImportItem?> NextItemAsync()
     {
-        var queued = await _store.GetQueuedAsync().ConfigureAwait(false);
-        foreach (var item in queued)
+        var queued = (await _store.GetQueuedAsync().ConfigureAwait(false)).ToList();
+        for (var i = 0; i < queued.Count; i++)
+        {
+            var item = queued[i];
+            if (item.Kind == ImportKind.Other && _archiveChecked.Add(item.Id) && ImportTypeDetector.IsArchive(item.SourcePath))
+            {
+                await _store.SetKindAsync(item.Id, ImportKind.Zip).ConfigureAwait(false);
+                queued[i] = item with { Kind = ImportKind.Zip };
+            }
+        }
+
+        // Archives are opened first: their tracks are part of the batch the rule «Сборник без признака» judges before any file of it
+        // gets its folder.
+        foreach (var item in queued.Where(i => i.Kind == ImportKind.Zip).Concat(queued.Where(i => i.Kind != ImportKind.Zip)))
         {
             if (item.Kind != ImportKind.Image)
             {
@@ -648,6 +669,13 @@ public sealed class ImportService : IDisposable
         if (batch is null)
         {
             return;
+        }
+
+        if (_peers.TryGetValue(item.BatchId, out var peers))
+        {
+            // Whatever becomes of it, the item is no longer one of the files still to come.
+            peers.Done.Add(item.Id);
+            peers.Facts.Remove(item.Id);
         }
 
         try
@@ -761,11 +789,47 @@ public sealed class ImportService : IDisposable
                     KindOf(batch.Origin),
                     item.SourcePath,
                     Staging: item.StagingPath is not null,
-                    RemoveSourceAfterPublish: batch.Origin == ImportOrigin.FirstRunMove),
+                    RemoveSourceAfterPublish: batch.Origin == ImportOrigin.FirstRunMove,
+                    BatchPeers: await PeersAsync(item, batch, cancellationToken).ConfigureAwait(false)),
                 cancellationToken).ConfigureAwait(false);
         }
 
         await ApplyResultAsync(item, batch, result).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The tag facts of the other audio of the batch that is still to be published: the rule «Сборник без признака» chooses the
+    /// folder of a file over the whole batch. Each file is read once per pass of the queue; the
+    /// list is read again when the batch grows (the tracks of an archive).
+    /// </summary>
+    private async Task<IReadOnlyList<TagFacts>> PeersAsync(ImportItem item, ImportBatch batch, CancellationToken cancellationToken)
+    {
+        if (!_peers.TryGetValue(batch.Id, out var peers))
+        {
+            peers = new BatchPeers();
+            _peers[batch.Id] = peers;
+        }
+
+        peers.Done.Add(item.Id);
+        peers.Facts.Remove(item.Id);
+        if (peers.Total != batch.Total)
+        {
+            foreach (var sibling in await _store.GetItemsAsync(batch.Id).ConfigureAwait(false))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (sibling.IsTerminal || sibling.Kind is ImportKind.Zip or ImportKind.Image || peers.Done.Contains(sibling.Id) || peers.Facts.ContainsKey(sibling.Id))
+                {
+                    continue;
+                }
+
+                peers.Facts[sibling.Id] = _files.GetStamp(sibling.SourcePath) is null ? null : _detector.ReadFacts(sibling.SourcePath);
+            }
+
+            // Read in full only when the list is complete: a pass cut off here lists the batch again.
+            peers.Total = batch.Total;
+        }
+
+        return peers.Facts.Values.OfType<TagFacts>().ToList();
     }
 
     private async Task ApplyResultAsync(ImportItem item, ImportBatch batch, PublishResult result)
@@ -1213,4 +1277,25 @@ public sealed class ImportService : IDisposable
         ImportOrigin.FirstRunMove => PublishKind.Move,
         _ => PublishKind.Copy,
     };
+
+    /// <summary>
+    /// What the queue knows of the files of one batch still to come.
+    /// </summary>
+    private sealed class BatchPeers
+    {
+        /// <summary>
+        /// <see cref="ImportBatch.Total"/> when the items were listed; -1 before.
+        /// </summary>
+        public int Total { get; set; } = -1;
+
+        /// <summary>
+        /// Facts by item; <see langword="null"/> for an item that is not audio the library reads.
+        /// </summary>
+        public Dictionary<long, TagFacts?> Facts { get; } = [];
+
+        /// <summary>
+        /// Items the queue has taken.
+        /// </summary>
+        public HashSet<long> Done { get; } = [];
+    }
 }
