@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.DataSafety;
 using PocketMusic.Core.DataSafety.Migrations;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Tests.Library;
@@ -303,7 +304,7 @@ public sealed class SafeMigratorTests
     private static Dictionary<string, long> Counts(string path)
     {
         using var connection = Open(path);
-        return connection.Query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'", r => r.GetString(0))
+        return TableClasses.ListTables(connection)
             .ToDictionary(t => t, t => connection.Scalar<long>($"SELECT COUNT(*) FROM \"{t}\""));
     }
 
@@ -314,7 +315,7 @@ public sealed class SafeMigratorTests
     {
         using var connection = Open(path);
         var result = new Dictionary<string, string>();
-        foreach (var table in connection.Query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name", r => r.GetString(0)))
+        foreach (var table in TableClasses.ListTables(connection))
         {
             using var command = connection.CreateCommand();
             var fields = string.Join(",", connection.Query($"PRAGMA table_info(\"{table}\")", r => r.GetString(1)));

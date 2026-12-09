@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- Collection search: artists, albums, tracks, playlists, folders; transliteration, keyboard layout fix, word forms; recent searches; on-device voice input.
 - Library browsing with artist and album pages, editable playlists, pinned items, searchable lists and batch selection.
 - M1 settings for playback, storage and finding music on the phone, backups with a private-copy switch and snapshot details, appearance, licenses, and local diagnostics export.
 - App shell: tabs, mini player, Now Playing with lyrics, queue sheet and the first-run steps.

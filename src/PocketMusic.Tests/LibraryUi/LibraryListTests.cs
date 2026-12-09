@@ -230,7 +230,6 @@ public sealed class LibraryListTests
     public async Task SearchMatchesDifferentFieldsForEachWord()
     {
         await UiCollection.Seed(lib);
-        await lib.Writer.ExecuteAsync(c => c.Execute("CREATE TABLE track_fts(unrelated TEXT)"));
         var result = await catalog.List(new(Section.Tracks, new(ListSort.Name), "pearl 000005")).IdsAsync();
         Assert.That(result, Is.EqualTo(new[] { 5 }));
         Assert.That(await catalog.List(new(Section.Tracks, new(ListSort.Name), "000005 absent")).CountAsync(), Is.Zero);

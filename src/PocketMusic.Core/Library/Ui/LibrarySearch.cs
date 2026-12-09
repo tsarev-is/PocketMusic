@@ -1,48 +1,69 @@
-using System.Text;
-using PocketMusic.Core.Text;
+using PocketMusic.Core.Search;
+using PocketMusic.Core.Search.Index;
+using PocketMusic.Core.Search.Text;
 
 namespace PocketMusic.Core.Library.Ui;
 
+/// <summary>
+/// The text filter of library lists. It asks the same matcher and the same FTS5 index as the Search tab, so a list filter and
+/// a search for the same words find the same tracks, albums, artists, playlists and folders.
+/// </summary>
 internal static class LibrarySearch
 {
-    private const string RussianKeys = "ёйцукенгшщзхъфывапролджэячсмитьбю";
-    private const string EnglishKeys = "`qwertyuiop[]asdfghjkl;'zxcvbnm,.";
-    private static readonly string[] Latin = ["shch", "sch", "zh", "kh", "ts", "ch", "sh", "yu", "ya", "yo", "ye", "a", "b", "v", "g", "d", "e", "z", "i", "j", "k", "l", "m", "n", "o", "p", "r", "s", "t", "u", "f", "h", "y"];
-    private static readonly string[] Cyrillic = ["щ", "щ", "ж", "х", "ц", "ч", "ш", "ю", "я", "е", "е", "а", "б", "в", "г", "д", "е", "з", "и", "й", "к", "л", "м", "н", "о", "п", "р", "с", "т", "у", "ф", "х", "ы"];
-
-    public static IReadOnlyCollection<string> Terms(string input, bool followingWord)
+    /// <summary>
+    /// Builds the condition that keeps the rows of a list that match a query.
+    /// </summary>
+    /// <param name="section">
+    /// The list.
+    /// </param>
+    /// <param name="plan">
+    /// The planned query.
+    /// </param>
+    /// <param name="parameter">
+    /// Registers a value as a parameter and returns its name.
+    /// </param>
+    /// <param name="idExpression">
+    /// SQL expression of the ID of a row (the folder path expression for folders, the shown name for the history).
+    /// </param>
+    /// <returns>
+    /// A SQL condition.
+    /// </returns>
+    public static string Condition(Section section, QueryPlan plan, Func<object?, string> parameter, string idExpression)
     {
-        var normalized = NameNormalizer.Normalize(input);
-        if (normalized.Length == 0) return [];
-        var result = new HashSet<string> { normalized };
-        bool russian = normalized.Any(c => c is >= 'а' and <= 'я');
-        var from = russian ? RussianKeys : EnglishKeys;
-        var to = russian ? EnglishKeys : RussianKeys;
-        var layout = new string(normalized.Select(c => from.IndexOf(c) is var i && i >= 0 ? to[i] : c).ToArray());
-        result.Add(layout);
-        // Keep the first word exact. A mistyped vowel in the following word of a layout-corrected
-        // artist name (for example "Pearl Jum") should still find the artist.
-        if (russian && followingWord && layout.Length is >= 3 and <= 11)
+        switch (section)
         {
-            const string vowels = "aeiou";
-            for (var index = 0; index < layout.Length; index++)
-                if (vowels.Contains(layout[index]))
-                    foreach (var vowel in vowels) result.Add(layout[..index] + vowel + layout[(index + 1)..]);
+            case Section.Tracks:
+                return $"{idExpression} IN ({SearchMatcher.Candidates(SearchKind.Track, plan, false, parameter)})";
+            case Section.Albums:
+                return $"{idExpression} IN ({SearchMatcher.Candidates(SearchKind.Album, plan, false, parameter)})";
+            case Section.Artists:
+                return $"{idExpression} IN ({SearchMatcher.Candidates(SearchKind.Artist, plan, false, parameter)})";
+            case Section.Playlists:
+                return $"{idExpression} IN ({SearchMatcher.Candidates(SearchKind.Playlist, plan, false, parameter)})";
+            case Section.Folders:
+                return $"{idExpression} IN (SELECT path FROM search_folder WHERE id IN ({SearchMatcher.Candidates(SearchKind.Folder, plan, false, parameter)}))";
+            default:
+                return History(plan, parameter, idExpression);
         }
-        var source = russian ? Cyrillic : Latin;
-        var dest = russian ? Latin : Cyrillic;
-        var output = new StringBuilder();
-        for (int i = 0; i < normalized.Length;)
-        {
-            var match = Array.FindIndex(source, token => normalized.AsSpan(i).StartsWith(token, StringComparison.Ordinal));
-            if (match < 0) output.Append(normalized[i++]);
-            else
-            {
-                output.Append(dest[match]);
-                i += source[match].Length;
-            }
-        }
-        result.Add(output.ToString());
-        return result;
     }
+
+    // The history of plays lists albums, playlists and artists by name; its names are not indexed, so every word is looked up as a
+    // substring of the name, of its transliteration key and in the other keyboard layout.
+    private static string History(QueryPlan plan, Func<object?, string> parameter, string name)
+    {
+        var words = TextNormalizer.Words(plan.Normalized).Select(word =>
+        {
+            var terms = new List<string> { $"{name} LIKE {parameter(Like(word))} ESCAPE '!'" };
+            terms.Add($"pm_translit({name}) LIKE {parameter(Like(TranslitKey.Compute(word)))} ESCAPE '!'");
+            if (KeyboardLayout.TryConvert(word, out var converted))
+            {
+                terms.Add($"{name} LIKE {parameter(Like(TextNormalizer.Normalize(converted)))} ESCAPE '!'");
+            }
+
+            return "(" + string.Join(" OR ", terms) + ")";
+        });
+        return "(" + string.Join(" AND ", words) + ")";
+    }
+
+    private static string Like(string text) => "%" + SearchMatcher.EscapeLike(text) + "%";
 }

@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using PocketMusic.Core.Search;
 
 namespace PocketMusic.Core.Library.Data;
 
@@ -52,6 +53,7 @@ public sealed class LibraryDatabase
         using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
         command.ExecuteNonQuery();
+        SearchSql.Register(connection);
         return connection;
     }
 

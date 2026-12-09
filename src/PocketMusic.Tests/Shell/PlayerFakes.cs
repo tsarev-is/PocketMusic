@@ -434,6 +434,7 @@ internal static class ShellPages
         pages.Register<FavoritesRef>(target => new TargetPage(target), View);
         pages.Register<SettingsRef>(target => new TargetPage(target), View);
         pages.Register<RecentlyAddedRef>(target => new TargetPage(target), View);
+        pages.Register<PocketMusic.Library.GenreRef>(target => new TargetPage(target), View);
         return pages;
     }
 

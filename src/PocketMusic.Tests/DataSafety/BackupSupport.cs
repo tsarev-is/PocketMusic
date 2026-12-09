@@ -9,13 +9,13 @@ using PocketMusic.Core.Platform;
 namespace PocketMusic.Tests.DataSafety;
 
 /// <summary>
-/// A test-only migration with future playlist and search history tables, shaped as their
-/// designs describe them. Its version is the next free one, so it never collides with real migrations.
+/// A test-only migration that adds nothing: the tables that sibling changes announced (playlists, settings, search history) are
+/// real migrations now. Its version is the next free one, so it never collides with real migrations.
 /// </summary>
 internal static class TestSchema
 {
     public const string Sql = """
-        CREATE TABLE search_history (id INTEGER PRIMARY KEY, query TEXT NOT NULL, at INTEGER);
+        SELECT 1;
         """;
 
     public static IReadOnlyList<Migration> Migrations()

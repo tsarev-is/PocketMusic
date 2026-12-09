@@ -151,6 +151,11 @@ public static class Icons
     public const string Lyrics = "\uec0b";
 
     /// <summary>
+    /// Material symbol mic (U+E029).
+    /// </summary>
+    public const string Mic = "\ue029";
+
+    /// <summary>
     /// Material symbol more_vert (U+E5D4).
     /// </summary>
     public const string MoreVert = "\ue5d4";

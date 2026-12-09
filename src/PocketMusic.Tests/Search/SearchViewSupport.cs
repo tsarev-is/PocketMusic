@@ -1,0 +1,174 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Avalonia.Media.Imaging;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Search;
+using PocketMusic.Core.Search.Index;
+using PocketMusic.Search;
+using PocketMusic.Shell;
+using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Shell;
+
+namespace PocketMusic.Tests.Search;
+
+/// <summary>
+/// The host of the search screen over the test shell: pages open in the real stack, everything else is recorded.
+/// </summary>
+internal sealed class TestSearchHost(ShellHarness harness) : ISearchHost
+{
+    public List<NavRef> Opened { get; } = [];
+
+    public List<(NavRef Target, string Title)> Played { get; } = [];
+
+    public List<string> Messages { get; } = [];
+
+    public bool Confirm { get; set; }
+
+    public int KeyboardHidden { get; private set; }
+
+    public int FilesAdded { get; private set; }
+
+    public event Action? LibraryChanged;
+
+    public void RaiseLibraryChanged() => LibraryChanged?.Invoke();
+
+    public void Open(NavRef target)
+    {
+        Opened.Add(target);
+        harness.Navigator.Open(target);
+    }
+
+    public Task PlayAsync(NavRef target, string title)
+    {
+        Played.Add((target, title));
+        return Task.CompletedTask;
+    }
+
+    public void ShowTrackMenu(long trackId) => harness.Menu.Show(trackId, PocketMusic.Player.TrackMenuContext.Search);
+
+    public Task AddToEndAsync(long trackId) => harness.Playback.AddToEnd([trackId]);
+
+    public Task<Bitmap?> LoadCoverAsync(string? cover, int size) => Task.FromResult<Bitmap?>(null);
+
+    public void ShowMessage(string text) => Messages.Add(text);
+
+    public Task<bool> ConfirmClearHistoryAsync() => Task.FromResult(Confirm);
+
+    public void HideKeyboard()
+    {
+        KeyboardHidden++;
+        harness.Shell.Surface?.HideKeyboard();
+    }
+
+    public bool AddFiles()
+    {
+        FilesAdded++;
+        return true;
+    }
+}
+
+internal sealed class FakeSpeech : ISpeechInput
+{
+    public SpeechOutcome Outcome { get; set; } = new(SpeechResult.NothingHeard);
+
+    public bool Listening { get; set; } = true;
+
+    public CancellationToken LastToken { get; private set; }
+
+    public TaskCompletionSource<bool>? Hold { get; set; }
+
+    public int Calls { get; private set; }
+
+    public async Task<SpeechOutcome> ListenAsync(string language, Action listening, CancellationToken cancellationToken = default)
+    {
+        Calls++;
+        LastToken = cancellationToken;
+        if (Listening)
+        {
+            listening();
+        }
+
+        if (Hold is { } hold)
+        {
+            await hold.Task.WaitAsync(cancellationToken);
+        }
+
+        return Outcome;
+    }
+}
+
+internal sealed class FakeIndexStatus : ISearchIndexStatus
+{
+    public SearchIndexState Current { get; set; } = SearchIndexState.Ready;
+
+    public int Recoveries { get; private set; }
+
+    public int Resumes { get; private set; }
+
+    public void RequestResume() => Resumes++;
+
+    public event EventHandler? Changed;
+
+    public void Raise() => Changed?.Invoke(this, EventArgs.Empty);
+
+    public void RequestRecovery() => Recoveries++;
+}
+
+/// <summary>
+/// A search service whose answers the test controls.
+/// </summary>
+internal sealed class ControlledSearch(LibraryDatabase database, ISearchIndexStatus index) : SearchService(database, index, NullLogger<SearchService>.Instance)
+{
+    public TaskCompletionSource<bool>? Gate { get; set; }
+
+    public bool Fail { get; set; }
+
+    public override async Task<SearchResults> QueryAsync(string text, SearchChip chip, CancellationToken cancellationToken = default, int offset = 0)
+    {
+        var results = base.QueryAsync(text, chip, cancellationToken, offset);
+        if (Gate is { } gate)
+        {
+            await gate.Task;
+        }
+
+        if (Fail)
+        {
+            throw new SearchFailedException(new InvalidOperationException("test"));
+        }
+
+        return await results;
+    }
+}
+
+internal sealed record SearchRig(ShellHarness Harness, SearchViewModel Model, TestSearchHost Host, SearchHistory History, ControlledSearch Search, FakeIndexStatus Index, FakeSpeech Speech)
+{
+    public SearchView View => (SearchView)Harness.Shell.SelectedTab.Stack.Top.GetOrCreateView();
+
+    public static SearchRig Start(bool golden = true, double scale = 1, bool speech = true, Action<TempLibrary>? arrange = null)
+    {
+        SearchViewModel? model = null;
+        TestSearchHost? host = null;
+        SearchHistory? history = null;
+        ControlledSearch? search = null;
+        var index = new FakeIndexStatus();
+        var voice = new FakeSpeech();
+        var harness = ShellHarness.Create(tracks: 400, fontScale: scale, configureRoots: (h, roots) =>
+        {
+            if (golden)
+            {
+                Task.Run(() => GoldenCollection.LoadAsync(h.Library)).GetAwaiter().GetResult();
+            }
+
+            arrange?.Invoke(h.Library);
+            host = new TestSearchHost(h);
+            history = new SearchHistory(h.Library.Writer, h.Library.Database, h.Library.Time);
+            search = new ControlledSearch(h.Library.Database, index);
+            model = new SearchViewModel(search, history, host, h.Playback, index, h.Playback.Clock, speech ? voice : null);
+            SearchPages.Root(roots, model);
+        });
+        harness.Shell.SelectTab(TabId.Search);
+        harness.View.FinishTransitions();
+        harness.Pump();
+        return new SearchRig(harness, model!, host!, history!, search!, index, voice);
+    }
+}

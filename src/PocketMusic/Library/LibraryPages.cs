@@ -22,6 +22,7 @@ public static class LibraryPages
         Page<RecentlyAddedRef>();
         Page<RecentlyPlayedRef>();
         Page<AddTracksRef>();
+        Page<GenreRef>();
         pages.Register<TrackLyricsRef>(r => r, m =>
         {
             var host = new ContentControl();

@@ -8,6 +8,7 @@ namespace PocketMusic.Library;
 public sealed record RecentlyPlayedRef : NavRef;
 public sealed record AddTracksRef(long PlaylistId, string Name) : NavRef;
 public sealed record TrackLyricsRef(long TrackId) : NavRef;
+public sealed record GenreRef(string Genre) : NavRef;
 
 public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = null) : ObservableObject, ITabRoot
 {
@@ -32,7 +33,7 @@ public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = 
     {
         var section = Target switch
         {
-            AlbumRef or PlaylistRef or AddTracksRef or FolderRef => Section.Tracks,
+            AlbumRef or PlaylistRef or AddTracksRef or FolderRef or GenreRef => Section.Tracks,
             ArtistRef or RecentlyAddedRef => Section.Albums,
             RecentlyPlayedRef => Section.History,
             FavoritesRef => FavoriteAlbums ? Section.Albums : Section.Tracks,
@@ -42,7 +43,7 @@ public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = 
         return new(section, state, Query, (Target as AlbumRef)?.ReleaseId, (Target as ArtistRef)?.ArtistId,
             (Target as PlaylistRef)?.PlaylistId, Target is FavoritesRef,
             Target is FolderRef folder ? folder.Path : section == Section.Folders ? actions.LibraryPath : null,
-            ReleaseType: Target is ArtistRef ? ArtistType : null);
+            ReleaseType: Target is ArtistRef ? ArtistType : null, Genre: (Target as GenreRef)?.Genre);
     }
 
     internal string Key => Target switch

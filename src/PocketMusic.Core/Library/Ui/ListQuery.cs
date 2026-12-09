@@ -41,26 +41,14 @@ internal sealed class ListQuery
         return key;
     }
 
-    private void Search(ListSpec spec, params string[] fields)
+    // The filter of a list asks the same index as the Search tab (see LibrarySearch).
+    private void Search(ListSpec spec, string idExpression)
     {
-        var words = PocketMusic.Core.Text.NameNormalizer.Normalize(spec.Query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        for (var index = 0; index < words.Length; index++)
-            MatchWord(spec.Section, LibrarySearch.Terms(words[index], index > 0), fields);
-    }
-
-    private void MatchWord(Section section, IReadOnlyCollection<string> terms, string[] fields)
-    {
-        var patterns = terms.Select(s => Param("%" + s.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_") + "%")).ToArray();
-        string Matches(string field) => string.Join(" OR ", patterns.Select(p => $"{field} LIKE {p} ESCAPE '!'"));
-        if (section == Section.Tracks)
+        var plan = PocketMusic.Core.Search.QueryPlanner.Plan(spec.Query);
+        if (!plan.IsEmpty)
         {
-            conditions.Add($"t.id IN (SELECT id FROM track WHERE {Matches("title_norm")} " +
-                $"UNION ALL SELECT t.id FROM track t WHERE t.release_id IN (SELECT id FROM release WHERE {Matches("title_norm")} " +
-                $"OR album_artist_id IN (SELECT id FROM artist WHERE {Matches("name_norm")})) " +
-                $"UNION ALL SELECT t.id FROM track t WHERE t.recording_id IN (SELECT recording_id FROM recording_artist " +
-                $"WHERE artist_id IN (SELECT id FROM artist WHERE {Matches("name_norm")})))");
+            conditions.Add(LibrarySearch.Condition(spec.Section, plan, value => Param(value), idExpression));
         }
-        else conditions.Add("(" + string.Join(" OR ", fields.Select(Matches)) + ")");
     }
 
     private string Formats(FilterSet filters) => string.Join(",", filters.Formats!.Select(f => Param(f.ToLowerInvariant())));
@@ -112,6 +100,8 @@ internal sealed class ListQuery
             conditions.Add("t.id=" + Param(s.Track));
         }
         if (s.Album != null) conditions.Add("t.release_id=" + Param(s.Album));
+        // The same key as the genre tiles (pm_norm: Unicode-aware, SQLite lower() changes only ASCII).
+        if (s.Genre != null) conditions.Add("EXISTS(SELECT 1 FROM track_genre g WHERE g.track_id=t.id AND pm_norm(g.genre)=" + Param(PocketMusic.Core.Search.Text.TextNormalizer.Normalize(s.Genre)) + ")");
         if (s.Artist != null) conditions.Add("t.recording_id IN (SELECT recording_id FROM recording_artist WHERE artist_id=" + Param(s.Artist) + ")");
         if (s.Folder != null)
         {
@@ -128,7 +118,7 @@ internal sealed class ListQuery
         }
         if (s.State.Active.Formats?.Length > 0) conditions.Add($"lower(f.codec) IN ({Formats(s.State.Active)})");
         if (s.State.Active.WithLyrics) conditions.Add("EXISTS(SELECT 1 FROM lyrics WHERE recording_id=t.recording_id)");
-        Search(s);
+        Search(s, "t.id");
         var stamp = s.Favorites ? "fb.created_at_utc" : "t.added_at";
         var position = s.Playlist != null ? "pi.pos" : "t.track_no";
         body = $"""
@@ -170,7 +160,7 @@ internal sealed class ListQuery
             EXISTS(SELECT 1 FROM v_track_visible t JOIN v_track_playable_file pf ON pf.track_id=t.id
             JOIN file f ON f.id=pf.file_id WHERE t.release_id=r.id AND lower(f.codec) IN ({Formats(s.State.Active)}))
             """);
-        Search(s, "r.title_norm", "aa.name_norm");
+        Search(s, "r.id");
         var stamp = s.Favorites ? "fb.created_at_utc" : "(SELECT max(added_at) FROM v_track_visible WHERE release_id=r.id)";
         body = $"""
             SELECT r.id,r.title,aa.name subtitle,'Albums' kind,0 duration,'visible' status,r.id release_id,
@@ -187,7 +177,7 @@ internal sealed class ListQuery
     private void Artists(ListSpec s)
     {
         if (s.Artist != null) conditions.Add("a.id=" + Param(s.Artist));
-        Search(s, "a.name_norm");
+        Search(s, "a.id");
         body = $"""
             SELECT a.id,a.name title,'' subtitle,'Artists' kind,0 duration,'visible' status,NULL release_id,NULL album,
                 NULL album_artist,0 disc,0 number,NULL cover,count(distinct t.id) tracks,count(distinct t.release_id) albums,
@@ -203,7 +193,7 @@ internal sealed class ListQuery
     {
         conditions.Add("p.kind='manual'");
         if (s.Playlist != null) conditions.Add("p.id=" + Param(s.Playlist));
-        Search(s, "p.name_norm");
+        Search(s, "p.id");
         body = $"""
             SELECT p.id,p.name title,coalesce(p.description,'') subtitle,'Playlists' kind,0 duration,'visible' status,
                 NULL release_id,NULL album,NULL album_artist,0 disc,0 number,p.cover_path cover,
@@ -218,7 +208,7 @@ internal sealed class ListQuery
     private void Folders(ListSpec s)
     {
         var prefix = Param((s.Folder ?? "").TrimEnd('/') + "/");
-        Search(s, "pm_normal_name(title)");
+        Search(s, prefix + "||title");
         body = $"""
             SELECT min(file_id) id, title,'' subtitle,'Folders' kind,0 duration,'visible' status,NULL release_id,NULL album,
                 NULL album_artist,0 disc,0 number,NULL cover,count(distinct track_id) tracks,0 albums,{prefix}||title path,

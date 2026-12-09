@@ -18,7 +18,7 @@ public sealed record ListState(ListSort Sort, bool Descending = false, bool Grid
 }
 public sealed record ListSpec(Section Section, ListState State, string Query = "", long? Album = null,
     long? Artist = null, long? Playlist = null, bool Favorites = false, string? Folder = null,
-    bool Recursive = false, string? ReleaseType = null, long? Track = null, int? Limit = null);
+    bool Recursive = false, string? ReleaseType = null, long? Track = null, int? Limit = null, string? Genre = null);
 
 public static class SortCatalog
 {

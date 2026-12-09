@@ -7,6 +7,8 @@ using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Scanning;
 using PocketMusic.Core.Library.State;
 using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Search;
+using PocketMusic.Core.Search.Index;
 
 namespace PocketMusic.Tests.Library;
 
@@ -46,6 +48,8 @@ internal sealed class TempLibrary : IAsyncDisposable
         Purger = new TrashPurger(Writer, Storage, MediaIndex, Events, Time, Log.For<TrashPurger>());
         Commands = new LibraryCommands(Writer, Purger, Scanner, Events, Time);
         Queries = new LibraryQueries(Database);
+        SearchIndex = new SearchIndexMaintainer(Writer, Database, Storage, Progress, Log.For<SearchIndexMaintainer>());
+        Search = new SearchService(Database, SearchIndex, Log.For<SearchService>());
     }
 
     public string Root { get; }
@@ -96,11 +100,16 @@ internal sealed class TempLibrary : IAsyncDisposable
 
     public LibraryQueries Queries { get; }
 
+    public SearchIndexMaintainer SearchIndex { get; }
+
+    public SearchService Search { get; }
+
     public static async Task<TempLibrary> CreateAsync(bool firstRunDone = true, ScannerOptions? options = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "pocketmusic-lib-" + Guid.NewGuid().ToString("N"));
         var library = new TempLibrary(root, options);
         await library.Writer.MigrateAsync(new MigrationRunner());
+        await library.SearchIndex.EnsureAsync();
         if (firstRunDone)
         {
             await library.AppState.SetAsync(AppStateStore.AccessStepDone, "1");
@@ -152,6 +161,7 @@ internal sealed class TempLibrary : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Scanner.Dispose();
+        SearchIndex.Dispose();
         await Writer.DisposeAsync();
         SqliteConnection.ClearAllPools();
         try

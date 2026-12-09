@@ -1009,6 +1009,13 @@ public sealed class ShellView : UserControl, IShellSurface
             return;
         }
 
+        // With the keyboard up it covers the tab bar and the mini player: the message stands above the keyboard, not under it.
+        if (_insets.Keyboard > 0)
+        {
+            _snackbarHost.SetSlot(_insets.Keyboard);
+            return;
+        }
+
         var bar = _tabBar.IsVisible ? TabBarHeight : 0;
         var mini = _miniSlot.IsVisible ? Math.Max(_miniSlot.Bounds.Height, MiniPlayerView.BaseHeight) : 0;
         _snackbarHost.SetSlot(bar, mini, _insets.SafeArea.Bottom);

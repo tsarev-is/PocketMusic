@@ -254,6 +254,7 @@ public sealed partial class LibraryScreen : Grid
                 RecentlyPlayedRef => Strings.LibSectionHistory,
                 AddTracksRef => Strings.LibAddTracks,
                 FavoritesRef => Strings.LibFavorites,
+                GenreRef genre => genre.Genre,
                 _ => owner?.Title ?? "",
             };
             header.Place(title, 1);

@@ -42,7 +42,8 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec) :
     private readonly ListQuery query = new(spec);
     private readonly bool plainNames = spec.Section == Section.Tracks && spec.State.Sort == ListSort.Name
         && spec.State.Active.Count == 0 && string.IsNullOrWhiteSpace(spec.Query) && !spec.Favorites
-        && spec.Limit == null && spec.Artist == null && spec.Album == null && spec.Playlist == null && spec.Track == null && spec.Folder == null;
+        && spec.Limit == null && spec.Artist == null && spec.Album == null && spec.Playlist == null && spec.Track == null && spec.Folder == null
+        && spec.Genre == null;
     private const string VisibleNames = " FROM track t INDEXED BY ix_track_visible_name LEFT JOIN release r ON r.id=t.release_id " +
         "WHERE t.state='active' AND t.hidden_at IS NULL AND r.hidden_at IS NULL";
 

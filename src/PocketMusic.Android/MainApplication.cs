@@ -294,7 +294,17 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PlaybackMessagePresenter>();
         services.AddSingleton<IHomeSource, LibraryHomeSource>();
         services.AddSingleton<HomeViewModel>();
-        services.AddSingleton(sp => PocketMusic.Library.LibraryPages.Root(ShellRoots.Register(new TabRootRegistry(), sp.GetRequiredService<HomeViewModel>(), null), sp.GetRequiredService<PocketMusic.Library.LibraryActions>()));
+        // Local search: the FTS5 index, the search service, the history, on-device voice input and the tab root.
+        services.AddSingleton<PocketMusic.Core.Search.Index.SearchIndexMaintainer>();
+        services.AddSingleton<PocketMusic.Core.Search.Index.ISearchIndexStatus>(sp => sp.GetRequiredService<PocketMusic.Core.Search.Index.SearchIndexMaintainer>());
+        services.AddSingleton<IRestoreParticipant, PocketMusic.Core.Search.Index.SearchRestoreParticipant>();
+        services.AddSingleton<PocketMusic.Core.Search.SearchService>();
+        services.AddSingleton<PocketMusic.Core.Search.SearchHistory>();
+        services.AddSingleton<PocketMusic.Android.Search.AndroidSpeechInput>();
+        services.AddSingleton<ISpeechInput>(sp => sp.GetRequiredService<PocketMusic.Android.Search.AndroidSpeechInput>());
+        services.AddSingleton<PocketMusic.Search.ISearchHost, PocketMusic.Search.SearchHost>();
+        services.AddSingleton<PocketMusic.Search.SearchViewModel>();
+        services.AddSingleton(sp => PocketMusic.Search.SearchPages.Root(PocketMusic.Library.LibraryPages.Root(ShellRoots.Register(new TabRootRegistry(), sp.GetRequiredService<HomeViewModel>(), null), sp.GetRequiredService<PocketMusic.Library.LibraryActions>()), sp));
         services.AddSingleton<ShellViewModel>();
 
         // Settings and local diagnostics.
@@ -348,6 +358,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
 
             // The journal recovery and the ♥ sets wait for the migrations in the same way, not for the scan or the backups.
             _ = RecoverJournalAsync(services, logger);
+
+            // The search index is built in the background once the database is migrated.
+            _ = EnsureSearchIndexAsync(services, logger);
             await services.GetRequiredService<LibraryStartup>().StartAsync().ConfigureAwait(false);
 
             // Lyrics are read from the tags in the background, at a low priority, and again on every library change.
@@ -357,6 +370,30 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         catch (Exception exception)
         {
             logger.LogError(exception, "Library start failed.");
+        }
+    }
+
+    private static async Task EnsureSearchIndexAsync(IServiceProvider services, ILogger logger)
+    {
+        try
+        {
+            await services.GetRequiredService<LibraryDbWriter>().Ready.ConfigureAwait(false);
+            var index = services.GetRequiredService<PocketMusic.Core.Search.Index.SearchIndexMaintainer>();
+            await index.EnsureAsync().ConfigureAwait(false);
+
+            // After a restore the database is another file: its index is built again once the collection is ready.
+            var status = services.GetRequiredService<ICollectionStatus>();
+            status.StatusChanged += (_, _) =>
+            {
+                if (status.Status == CollectionStatus.Ready)
+                {
+                    _ = index.EnsureAsync();
+                }
+            };
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "The search index could not be built.");
         }
     }
 

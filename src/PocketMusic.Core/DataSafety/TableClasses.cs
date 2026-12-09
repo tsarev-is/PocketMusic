@@ -82,6 +82,12 @@ public static class TableClasses
         ["lyrics_probe"] = TableClass.Excluded,
         ["search_history"] = TableClass.Private,
         ["search_recent_object"] = TableClass.Private,
+
+        // The index is rebuilt from the library, so its bookkeeping never goes into a backup.
+        ["search_meta"] = TableClass.Excluded,
+        ["search_folder"] = TableClass.Excluded,
+        ["search_name"] = TableClass.Excluded,
+        ["search_dirty"] = TableClass.Excluded,
         ["playback_state"] = TableClass.Excluded,
         ["queue_entry"] = TableClass.Excluded,
     };

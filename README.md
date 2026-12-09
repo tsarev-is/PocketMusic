@@ -112,6 +112,16 @@ encrypted and damaged archives are refused. Without «Доступ ко всем
 («N файлов ждут импорта» on the access screen) and are imported after the grant. A file with the same bytes as one
 already published is not imported twice.
 
+## Search
+
+The «Поиск» tab searches the collection on the phone only: artists, albums, tracks, playlists and folders. Nothing is sent over the network, in airplane mode too.
+
+- The index is an SQLite FTS5 index (`track_fts`, `artist_fts`, `album_fts`, `playlist_fts`, `folder_fts`, trigram `name_tri`) created by the `local_search` migration. It is kept current inside every library write transaction and rebuilt in the background (500 tracks per step) after an update that changes the matching rules, after a restore and when it is found damaged; while that runs the screen says «Коллекция ещё индексируется».
+- A query is matched as typed, as a transliteration key (`Ляпис Трубецкой` = `Lyapis Trubetskoy`), by word stems (Snowball Russian and Porter), in the other keyboard layout (ЙЦУКЕН ↔ QWERTY), as a substring (from 3 characters) and with typos in artist and album names (from 4). One or two characters match only the start of words. The filter of library lists asks the same index.
+- Every search writes its time to logcat: `adb logcat -s PocketMusic | grep PM_PERF` shows `PM_PERF search <ms> ms chars=<n>`.
+- Recent queries (20) and recently opened objects (10) stay on the phone, only in the private part of a backup. «Очистить историю» removes both.
+- Voice input uses the recogniser that works on the device (Russian, `createOnDeviceSpeechRecognizer`); the microphone permission is asked at the first touch of the microphone. Without it, or without an installed offline language, the keyboard opens.
+
 ## Backups, playlists and restore
 
 Once a day (and at the start of the app when the last one is older than 36 hours; «Сделать сейчас» does it on demand) the

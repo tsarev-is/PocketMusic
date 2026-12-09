@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Search.Index;
 
 namespace PocketMusic.Core.Library.Data;
 
@@ -108,6 +109,13 @@ public sealed class LibraryDbWriter : IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             using var transaction = connection.BeginTransaction(deferred: false);
             var result = work(connection);
+
+            // The search entries of what this transaction changed are written with it, so they never lag behind the library.
+            if (!SearchIndexWriter.Flush(connection))
+            {
+                _logger.LogWarning("The search index could not be updated and is marked for a rebuild.");
+            }
+
             transaction.Commit();
             return Task.FromResult(result);
         }, cancellationToken);

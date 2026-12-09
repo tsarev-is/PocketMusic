@@ -47,6 +47,30 @@ public sealed class ManifestTests
     }
 
     [Test]
+    public void Manifest_DeclaresTheMicrophoneForVoiceSearch()
+    {
+        var permissions = Manifest().Root!.Elements().Where(e => e.Name.LocalName == "uses-permission")
+            .Select(e => e.Attribute(Android + "name")?.Value);
+
+        Assert.That(permissions, Does.Contain("android.permission.RECORD_AUDIO"));
+    }
+
+    [Test]
+    public void VoiceSearch_AsksForTheMicrophoneOnlyWhenTheButtonIsTouched()
+    {
+        // RequestPermissions is called in one place, the speech port, which only a touch of the microphone reaches.
+        var android = Directory.EnumerateFiles(RepositoryPaths.File("src", "PocketMusic.Android"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains("/obj/", StringComparison.Ordinal) && !f.Contains("/bin/", StringComparison.Ordinal))
+            .Where(f => File.ReadAllText(f).Contains(".RequestPermissions(", StringComparison.Ordinal)).Select(Path.GetFileName).ToList();
+        Assert.That(android, Is.EqualTo(new[] { "AndroidSpeechInput.cs" }));
+        var speech = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "Search", "AndroidSpeechInput.cs"));
+        Assert.That(speech, Does.Contain("CreateOnDeviceSpeechRecognizer"));
+        Assert.That(speech, Does.Not.Contain("CreateSpeechRecognizer("), "the cloud recogniser is never used");
+        Assert.That(speech, Does.Contain("settings.Get(AskedKey)"), "the dialog is not shown again after the first answer");
+        Assert.That(speech, Does.Contain("WaitAsync(cancellationToken)"), "waiting for the permission and for the language check can be cancelled");
+    }
+
+    [Test]
     public void Manifest_KeepsTheNightlyBackupJobAcrossReboots()
     {
         var permissions = Manifest().Root!.Elements().Where(e => e.Name.LocalName == "uses-permission")

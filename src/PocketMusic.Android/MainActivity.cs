@@ -141,6 +141,21 @@ public class MainActivity : AvaloniaMainActivity
                 .Complete(resultCode == Result.Ok ? data?.Data : null);
     }
 
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, [global::Android.Runtime.GeneratedEnum] Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == PocketMusic.Android.Search.AndroidSpeechInput.PermissionRequest)
+            MainApplication.Services.GetRequiredService<PocketMusic.Android.Search.AndroidSpeechInput>()
+                .CompletePermission(grantResults.Length > 0 && grantResults[0] == Permission.Granted);
+    }
+
+    protected override void OnStop()
+    {
+        // Listening does not go on in the background.
+        MainApplication.Services.GetService<PocketMusic.Android.Search.AndroidSpeechInput>()?.CancelAttempt();
+        base.OnStop();
+    }
+
     protected override void OnDestroy()
     {
         if (Current == this)

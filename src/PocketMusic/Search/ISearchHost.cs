@@ -1,0 +1,100 @@
+using Avalonia.Media.Imaging;
+using PocketMusic.Shell;
+
+namespace PocketMusic.Search;
+
+/// <summary>
+/// What the search screen needs from the rest of the app: navigation, playing an object like its own page does, the track menu,
+/// covers, messages and the confirmation sheet.
+/// </summary>
+public interface ISearchHost
+{
+    /// <summary>
+    /// Raised (on any thread) when the library changed: tracks were added, hidden, trashed or removed, or a playlist changed.
+    /// </summary>
+    event Action? LibraryChanged;
+
+    /// <summary>
+    /// Opens a screen in the stack of the «Поиск» tab.
+    /// </summary>
+    /// <param name="target">
+    /// The screen.
+    /// </param>
+    void Open(NavRef target);
+
+    /// <summary>
+    /// Plays an artist, album, playlist or folder as «Играть» on its page does.
+    /// </summary>
+    /// <param name="target">
+    /// The object.
+    /// </param>
+    /// <param name="title">
+    /// Name of the object for «Играет из …».
+    /// </param>
+    /// <returns>
+    /// A task that completes when playback was asked to start.
+    /// </returns>
+    Task PlayAsync(NavRef target, string title);
+
+    /// <summary>
+    /// Opens the same menu as the library for a track.
+    /// </summary>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    void ShowTrackMenu(long trackId);
+
+    /// <summary>
+    /// Adds a track to the end of the queue (swipe of a row).
+    /// </summary>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <returns>
+    /// A task that completes after the track was added.
+    /// </returns>
+    Task AddToEndAsync(long trackId);
+
+    /// <summary>
+    /// Loads a cover.
+    /// </summary>
+    /// <param name="cover">
+    /// Hash of the cover.
+    /// </param>
+    /// <param name="size">
+    /// Size in pixels.
+    /// </param>
+    /// <returns>
+    /// The image, or <see langword="null"/>.
+    /// </returns>
+    Task<Bitmap?> LoadCoverAsync(string? cover, int size);
+
+    /// <summary>
+    /// Shows a message in the snackbar.
+    /// </summary>
+    /// <param name="text">
+    /// The message.
+    /// </param>
+    void ShowMessage(string text);
+
+    /// <summary>
+    /// Asks the owner to confirm that the search history is cleared.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> when the owner confirmed; <see langword="false"/> when the sheet was closed without it.
+    /// </returns>
+    Task<bool> ConfirmClearHistoryAsync();
+
+    /// <summary>
+    /// Hides the on-screen keyboard.
+    /// </summary>
+    void HideKeyboard();
+
+    /// <summary>
+    /// Starts «Добавить файлы» of the import.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> when the import can be started from here.
+    /// </returns>
+    bool AddFiles();
+}

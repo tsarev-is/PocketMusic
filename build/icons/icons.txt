@@ -27,6 +27,7 @@ keyboard_arrow_down e313
 keyboard_arrow_up e316
 library_music e030
 lyrics ec0b
+mic e029
 more_vert e5d4
 music_note e405
 pause e034
