@@ -1,0 +1,253 @@
+using PocketMusic.Core.Library.Favorites;
+
+namespace PocketMusic.Core.Library.Ui;
+
+/// <summary>
+/// Builds a parameterized SQLite projection and display order for a list specification.
+/// </summary>
+/// <remarks>
+/// Only catalogue-defined identifiers and expressions are interpolated. User input is bound as parameters.
+/// </remarks>
+internal sealed class ListQuery
+{
+    private readonly List<(string, object?)> parameters = [];
+    private readonly List<string> conditions = [];
+    private string order = "";
+    private string body = "";
+    internal (string, object?)[] Parameters => parameters.ToArray();
+    internal string From => $" FROM ({body}) rows";
+    internal string Order => " ORDER BY " + order;
+
+    internal ListQuery(ListSpec spec)
+    {
+        switch (spec.Section)
+        {
+            case Section.Tracks: Tracks(spec); break;
+            case Section.Albums: Albums(spec); break;
+            case Section.Artists: Artists(spec); break;
+            case Section.Playlists: Playlists(spec); break;
+            case Section.Folders: Folders(spec); break;
+            case Section.History: History(spec); break;
+        }
+        if (spec.Limit is int limit)
+            body = "SELECT * FROM (" + body + ")" + Order + " LIMIT " + Param(limit);
+    }
+
+    private string Where => conditions.Count == 0 ? "" : " WHERE " + string.Join(" AND ", conditions);
+    private string Param(object? value)
+    {
+        var key = "@p" + parameters.Count;
+        parameters.Add((key, value));
+        return key;
+    }
+
+    private void Search(ListSpec spec, params string[] fields)
+    {
+        var words = PocketMusic.Core.Text.NameNormalizer.Normalize(spec.Query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (var index = 0; index < words.Length; index++)
+            MatchWord(spec.Section, LibrarySearch.Terms(words[index], index > 0), fields);
+    }
+
+    private void MatchWord(Section section, IReadOnlyCollection<string> terms, string[] fields)
+    {
+        var patterns = terms.Select(s => Param("%" + s.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_") + "%")).ToArray();
+        string Matches(string field) => string.Join(" OR ", patterns.Select(p => $"{field} LIKE {p} ESCAPE '!'"));
+        if (section == Section.Tracks)
+        {
+            conditions.Add($"t.id IN (SELECT id FROM track WHERE {Matches("title_norm")} " +
+                $"UNION ALL SELECT t.id FROM track t WHERE t.release_id IN (SELECT id FROM release WHERE {Matches("title_norm")} " +
+                $"OR album_artist_id IN (SELECT id FROM artist WHERE {Matches("name_norm")})) " +
+                $"UNION ALL SELECT t.id FROM track t WHERE t.recording_id IN (SELECT recording_id FROM recording_artist " +
+                $"WHERE artist_id IN (SELECT id FROM artist WHERE {Matches("name_norm")})))");
+        }
+        else conditions.Add("(" + string.Join(" OR ", fields.Select(Matches)) + ")");
+    }
+
+    private string Formats(FilterSet filters) => string.Join(",", filters.Formats!.Select(f => Param(f.ToLowerInvariant())));
+    private void Sort(ListSpec spec, string? custom = null)
+    {
+        var field = spec.State.Sort switch
+        {
+            ListSort.Artist => "artist_key",
+            ListSort.Album => "album_key",
+            ListSort.Year => "date",
+            ListSort.LastPlayed => "last_played",
+            ListSort.PlayCount => "plays",
+            ListSort.Duration => "duration",
+            ListSort.Quality => "quality",
+            ListSort.Modified or ListSort.Added or ListSort.Liked => "stamp",
+            _ => "sort_key",
+        };
+        var dir = spec.State.Descending ? " DESC" : "";
+        order = custom ?? $"{field}{dir} NULLS LAST, " + (field == "sort_key" ? "" : "sort_key, ") + "id";
+    }
+
+    // Projection shared by the paged readers. Unused metadata is pruned by SQLite for counts, IDs and buckets.
+    private const string FileJoin = """
+        LEFT JOIN file f ON f.id=(SELECT tf.file_id FROM track_file tf JOIN file ff ON ff.id=tf.file_id
+            WHERE tf.track_id=t.id ORDER BY (ff.publish_state='published') DESC, tf.is_primary DESC, tf.file_id LIMIT 1)
+        """;
+    private const string TrackArtists = """
+        (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM recording_artist ra JOIN artist a ON a.id=ra.artist_id
+          WHERE ra.recording_id=t.recording_id ORDER BY ra.position))
+        """;
+    private const string TrackLike = "fb.kind='like' AND fb.target_type='recording' AND fb.target_id=t.recording_id";
+    private const string AlbumLike = "fb.kind='like' AND fb.target_type='release_group' AND fb.target_id=r.release_group_id";
+    private void Tracks(ListSpec s)
+    {
+        var status = "CASE WHEN f.publish_state='published' THEN 'visible' ELSE 'missing' END";
+        var joins = "";
+        if (s.Playlist is long playlist)
+        {
+            joins += " JOIN playlist_item pi ON pi.track_id=t.id AND pi.playlist_id=" + Param(playlist);
+            joins += " JOIN v_track_status st ON st.track_id=t.id";
+            conditions.Add(s.State.Active.ShowHidden ? "st.status<>'deleted'" : "st.status NOT IN ('deleted','hidden')");
+            status = "st.status";
+        }
+        else if (s.Track == null) conditions.Add("t.state='active' AND t.hidden_at IS NULL AND r.hidden_at IS NULL");
+        else
+        {
+            joins += " JOIN v_track_status st ON st.track_id=t.id";
+            status = "st.status";
+            conditions.Add("t.id=" + Param(s.Track));
+        }
+        if (s.Album != null) conditions.Add("t.release_id=" + Param(s.Album));
+        if (s.Artist != null) conditions.Add("t.recording_id IN (SELECT recording_id FROM recording_artist WHERE artist_id=" + Param(s.Artist) + ")");
+        if (s.Folder != null)
+        {
+            var prefix = Param(s.Folder.TrimEnd('/') + "/");
+            conditions.Add($"substr(f.path,1,length({prefix}))={prefix}");
+            if (!s.Recursive) conditions.Add($"instr(substr(f.path,length({prefix})+1),'/')=0");
+        }
+        var like = s.Favorites || s.State.Active.OnlyFavorite;
+        if (like) joins += " JOIN feedback fb ON " + TrackLike;
+        if (s.Favorites)
+        {
+            conditions.Add("f.publish_state='published'");
+            conditions.Add("t.id=" + FavoritesService.PreferredTrack);
+        }
+        if (s.State.Active.Formats?.Length > 0) conditions.Add($"lower(f.codec) IN ({Formats(s.State.Active)})");
+        if (s.State.Active.WithLyrics) conditions.Add("EXISTS(SELECT 1 FROM lyrics WHERE recording_id=t.recording_id)");
+        Search(s);
+        var stamp = s.Favorites ? "fb.created_at_utc" : "t.added_at";
+        var position = s.Playlist != null ? "pi.pos" : "t.track_no";
+        body = $"""
+            SELECT t.id, coalesce(t.title_override,rec.title) title, coalesce({TrackArtists},aa.name,'') subtitle,
+                'Tracks' kind, coalesce(rec.duration_ms,f.duration_ms,0) duration, {status} status,
+                r.id release_id, r.title album, aa.name album_artist, t.disc_no disc, t.track_no number, art.sha256 cover,
+                0 tracks, 0 albums, f.path path, r.date date, {stamp} stamp, NULL release_type,
+                t.sort_key, t.alpha_bucket, coalesce((SELECT a.sort_name FROM recording_artist ra JOIN artist a ON a.id=ra.artist_id
+                    WHERE ra.recording_id=t.recording_id ORDER BY ra.position,a.id LIMIT 1),aa.sort_name) artist_key, r.sort_key album_key,
+                ls.last_played_at_utc last_played, ls.play_count plays,
+                (CASE WHEN f.id IS NULL THEN NULL WHEN lower(f.codec) IN ('flac','alac','wav','pcm','ape','wavpack') THEN 10000000 ELSE 0 END + coalesce(f.bitrate,0)) quality, {position} pos, {(like ? "fb.id" : "NULL")} like_id
+            FROM track t JOIN recording rec ON rec.id=t.recording_id LEFT JOIN release r ON r.id=t.release_id
+            LEFT JOIN artist aa ON aa.id=r.album_artist_id
+            LEFT JOIN listen_stats ls ON ls.track_id=t.id {FileJoin}
+            LEFT JOIN artwork art ON art.id=coalesce(f.artwork_id,r.artwork_id,f.folder_artwork_id) {joins} {Where}
+            """;
+        Sort(s, s.State.Sort switch
+        {
+            ListSort.Liked when s.Favorites => "stamp DESC,like_id DESC",
+            ListSort.Position when s.Playlist != null => "pos,id",
+            ListSort.Position => "date IS NULL, date, release_id,disc,number,id",
+            ListSort.Path => "pm_tree_order(path),id",
+            _ => null,
+        });
+    }
+
+    private const string VisibleAlbum = "EXISTS (SELECT 1 FROM v_track_visible v WHERE v.release_id=r.id)";
+    private const string Type = "CASE WHEN aa.kind='various' THEN 'compilation' WHEN lower(rg.primary_type) IN ('ep','single','compilation') THEN lower(rg.primary_type) ELSE 'album' END";
+    private void Albums(ListSpec s)
+    {
+        conditions.Add(VisibleAlbum);
+        if (s.Album != null) conditions.Add("r.id=" + Param(s.Album));
+        if (s.Artist != null) conditions.Add("aa.id=" + Param(s.Artist));
+        if (s.ReleaseType != null) conditions.Add(Type + "=" + Param(s.ReleaseType));
+        var joins = "";
+        if (s.Favorites || s.State.Active.OnlyFavorite) joins = " JOIN feedback fb ON " + AlbumLike;
+        if (s.Favorites) conditions.Add("r.id=" + FavoritesService.PreferredAlbum);
+        if (s.State.Active.Formats?.Length > 0) conditions.Add($"""
+            EXISTS(SELECT 1 FROM v_track_visible t JOIN v_track_playable_file pf ON pf.track_id=t.id
+            JOIN file f ON f.id=pf.file_id WHERE t.release_id=r.id AND lower(f.codec) IN ({Formats(s.State.Active)}))
+            """);
+        Search(s, "r.title_norm", "aa.name_norm");
+        var stamp = s.Favorites ? "fb.created_at_utc" : "(SELECT max(added_at) FROM v_track_visible WHERE release_id=r.id)";
+        body = $"""
+            SELECT r.id,r.title,aa.name subtitle,'Albums' kind,0 duration,'visible' status,r.id release_id,
+                r.title album,aa.name album_artist,0 disc,0 number,art.sha256 cover,
+                (SELECT count(*) FROM v_track_visible WHERE release_id=r.id) tracks,0 albums,NULL path,r.date,
+                {stamp} stamp,{(s.Favorites ? "fb.id" : "NULL")} like_id,{Type} release_type,r.sort_key,r.alpha_bucket, aa.sort_name artist_key,
+                (SELECT max(last_played_at_utc) FROM listen_stats ls JOIN v_track_visible t ON t.id=ls.track_id WHERE t.release_id=r.id) last_played
+            FROM release r JOIN artist aa ON aa.id=r.album_artist_id LEFT JOIN artwork art ON art.id=r.artwork_id
+            LEFT JOIN release_group rg ON rg.id=r.release_group_id {joins} {Where}
+            """;
+        Sort(s, s.Favorites ? "stamp DESC,like_id DESC" : null);
+    }
+
+    private void Artists(ListSpec s)
+    {
+        if (s.Artist != null) conditions.Add("a.id=" + Param(s.Artist));
+        Search(s, "a.name_norm");
+        body = $"""
+            SELECT a.id,a.name title,'' subtitle,'Artists' kind,0 duration,'visible' status,NULL release_id,NULL album,
+                NULL album_artist,0 disc,0 number,NULL cover,count(distinct t.id) tracks,count(distinct t.release_id) albums,
+                NULL path,NULL date,max(t.added_at) stamp,NULL release_type,a.sort_name sort_key,substr(a.sort_name,2,1) alpha_bucket,
+                max(ls.last_played_at_utc) last_played
+            FROM artist a JOIN recording_artist ra ON ra.artist_id=a.id JOIN v_track_visible t ON t.recording_id=ra.recording_id
+            LEFT JOIN listen_stats ls ON ls.track_id=t.id {Where} GROUP BY a.id
+            """;
+        Sort(s);
+    }
+
+    private void Playlists(ListSpec s)
+    {
+        conditions.Add("p.kind='manual'");
+        if (s.Playlist != null) conditions.Add("p.id=" + Param(s.Playlist));
+        Search(s, "p.name_norm");
+        body = $"""
+            SELECT p.id,p.name title,coalesce(p.description,'') subtitle,'Playlists' kind,0 duration,'visible' status,
+                NULL release_id,NULL album,NULL album_artist,0 disc,0 number,p.cover_path cover,
+                (SELECT count(*) FROM playlist_item pi JOIN v_track_status st ON pi.track_id=st.track_id
+                    WHERE pi.playlist_id=p.id AND st.status IN ('visible','missing')) tracks,
+                0 albums,NULL path,NULL date,p.modified_at stamp,NULL release_type,p.sort_key,p.alpha_bucket
+            FROM playlist p {Where}
+            """;
+        Sort(s);
+    }
+
+    private void Folders(ListSpec s)
+    {
+        var prefix = Param((s.Folder ?? "").TrimEnd('/') + "/");
+        Search(s, "pm_normal_name(title)");
+        body = $"""
+            SELECT min(file_id) id, title,'' subtitle,'Folders' kind,0 duration,'visible' status,NULL release_id,NULL album,
+                NULL album_artist,0 disc,0 number,NULL cover,count(distinct track_id) tracks,0 albums,{prefix}||title path,
+                NULL date,0 stamp,NULL release_type,pm_sort_name(title) sort_key,substr(pm_sort_name(title),2,1) alpha_bucket
+            FROM (SELECT file_id,track_id,substr(tail,1,instr(tail,'/')-1) title FROM (
+                  SELECT f.id file_id,t.id track_id,substr(f.path,length({prefix})+1) tail FROM v_track_visible t
+                  {FileJoin}
+                  WHERE substr(f.path,1,length({prefix}))={prefix}) WHERE instr(tail,'/')>0) {Where} GROUP BY title
+            """;
+        Sort(s);
+    }
+
+    private void History(ListSpec spec)
+    {
+        conditions.Add("e.counted=1 AND coalesce(r.title,p.name,a.name) IS NOT NULL");
+        Search(spec, "coalesce(r.title_norm,p.name_norm,a.name_norm)");
+        body = $"""
+            SELECT cast(e.surface_id AS INTEGER) id,coalesce(r.title,p.name,a.name) title,'' subtitle,
+                CASE e.surface_type WHEN 'album' THEN 'Albums' WHEN 'playlist' THEN 'Playlists' ELSE 'Artists' END kind,
+                0 duration,'visible' status,NULL release_id,NULL album,NULL album_artist,0 disc,0 number,art.sha256 cover,
+                0 tracks,0 albums,NULL path,NULL date,max(e.ended_at_utc) stamp,NULL release_type,'' sort_key,'' alpha_bucket
+            FROM play_event e LEFT JOIN release r ON e.surface_type='album' AND r.id=cast(e.surface_id AS INTEGER)
+              AND EXISTS(SELECT 1 FROM v_track_visible t WHERE t.release_id=r.id)
+            LEFT JOIN playlist p ON e.surface_type='playlist' AND p.id=cast(e.surface_id AS INTEGER)
+            LEFT JOIN artist a ON e.surface_type='artist' AND a.id=cast(e.surface_id AS INTEGER)
+              AND EXISTS(SELECT 1 FROM recording_artist ra JOIN v_track_visible t ON t.recording_id=ra.recording_id WHERE ra.artist_id=a.id)
+            LEFT JOIN artwork art ON art.id=r.artwork_id
+            {Where} GROUP BY e.surface_type,e.surface_id
+            """;
+        order = "stamp DESC,kind,id";
+    }
+}

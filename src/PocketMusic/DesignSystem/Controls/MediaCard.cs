@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
 using PocketMusic.Core.Platform;
@@ -38,6 +39,24 @@ public class MediaCard : Button
             MenuRequested?.Invoke();
         };
         AddHandler(PointerPressedEvent, (_, _) => held = false, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ContentProperty && Content is Control face)
+        {
+            face.IsHitTestVisible = false;
+            AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
+        }
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new CardPeer(this);
+
+    // A card has a single action. Exploring its image or labels should focus the named button.
+    private sealed class CardPeer(MediaCard owner) : ButtonAutomationPeer(owner)
+    {
+        protected override IReadOnlyList<AutomationPeer> GetChildrenCore() => [];
     }
 
     protected override void OnClick() { if (!held) base.OnClick(); }

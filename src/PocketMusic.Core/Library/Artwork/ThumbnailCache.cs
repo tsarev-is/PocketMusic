@@ -157,6 +157,17 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
         return artwork is null ? null : await RenderAsync(artwork, size, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Loads a requested cover independently of the background scan queue.
+    /// </summary>
+    public async Task<string?> GetThumbnailAsync(string sha256, int size, CancellationToken cancellationToken = default)
+    {
+        var path = GetPath(sha256, size);
+        if (File.Exists(path)) return path;
+        var artwork = await _database.ReadAsync(c => LoadArtwork(c, "sha256 = @v", sha256), cancellationToken).ConfigureAwait(false);
+        return artwork == null ? null : await RenderAsync(artwork, size, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <inheritdoc />
     public void Enqueue(IEnumerable<string> artworkSha256)
     {

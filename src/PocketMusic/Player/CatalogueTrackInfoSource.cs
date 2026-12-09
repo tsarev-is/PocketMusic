@@ -25,26 +25,16 @@ public sealed class CatalogueTrackInfoSource(IPlaybackCatalogue catalogue, Thumb
             return null;
         }
 
-        var path = thumbnails.GetPath(artworkHash, size);
-        if (!File.Exists(path))
-        {
-            // A cover not rendered yet: render it now and show it once it is ready.
-            thumbnails.Enqueue([artworkHash]);
-            await thumbnails.Idle.ConfigureAwait(false);
-            if (!File.Exists(path))
-            {
-                return null;
-            }
-        }
-
         try
         {
+            var path = await thumbnails.GetThumbnailAsync(artworkHash, size).ConfigureAwait(false);
+            if (path == null) return null;
             var bytes = await File.ReadAllBytesAsync(path).ConfigureAwait(false);
             return new Bitmap(new MemoryStream(bytes));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            logger.LogDebug(exception, "Cover {Path} could not be shown.", path);
+            logger.LogDebug(exception, "Cover {Hash} could not be shown.", artworkHash);
             return null;
         }
     }

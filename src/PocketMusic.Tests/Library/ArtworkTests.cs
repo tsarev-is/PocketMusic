@@ -131,6 +131,42 @@ public sealed class ArtworkTests
     }
 
     [Test]
+    public async Task CachedCoverIsAvailableWhileAnotherThumbnailIsRendering()
+    {
+        var red = Fixture("cover-red.jpg");
+        var blue = Fixture("cover-blue.png");
+        AudioFiles.Tagged(_library.Lib("First", "1.mp3"), title: "First", artist: "A", album: "First", picture: red);
+        AudioFiles.Tagged(_library.Lib("Second", "2.mp3"), title: "Second", artist: "B", album: "Second", picture: blue);
+        await _library.ScanAsync();
+        var cache = _library.Thumbnails;
+        await cache.Idle;
+        var redHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(red));
+        var blueHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(blue));
+        File.Delete(cache.GetPath(blueHash, ThumbnailSizes.Small));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        _library.Renderer.Reject = _ =>
+        {
+            started.TrySetResult();
+            release.Wait();
+            return false;
+        };
+        try
+        {
+            cache.Enqueue([blueHash]);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var cover = await cache.GetThumbnailAsync(redHash, ThumbnailSizes.Small).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(cover, Is.EqualTo(cache.GetPath(redHash, ThumbnailSizes.Small)));
+            Assert.That(cache.Idle.IsCompleted, Is.False);
+        }
+        finally
+        {
+            release.Set();
+            await cache.Idle;
+        }
+    }
+
+    [Test]
     public async Task ReplacedEmbeddedCover_ReleaseShowsTheNewOneAfterScan()
     {
         var paths = new[] { 1, 2 }

@@ -353,7 +353,7 @@ public sealed class ContinueTests
     }
 
     [Test]
-    public async Task DatabaseContinuePlaylistSource_ReturnsNullWithoutTables_AndResolvesTracksWhenTablesExist()
+    public async Task DatabaseContinuePlaylistSource_ReturnsNullForAbsentPlaylist_AndResolvesSavedTracks()
     {
         var sqlPlaylists = new DatabaseContinuePlaylistSource(_library.Database);
         Assert.That(await sqlPlaylists.GetPlaylistAsync(1), Is.Null);
@@ -361,8 +361,6 @@ public sealed class ContinueTests
         var album = await CreateAlbumAsync("Для SQL плейлиста", trackCount: 3);
         await _library.Writer.ExecuteAsync(c =>
         {
-            c.Execute("CREATE TABLE playlist (id INTEGER PRIMARY KEY, name TEXT NOT NULL);");
-            c.Execute("CREATE TABLE playlist_item (playlist_id INTEGER NOT NULL, pos INTEGER NOT NULL, track_id INTEGER NOT NULL, PRIMARY KEY(playlist_id, pos));");
             c.Execute("INSERT INTO playlist (id, name) VALUES (7, 'Утренний')");
             c.Execute("INSERT INTO playlist_item (playlist_id, pos, track_id) VALUES (7, 0, @t0), (7, 1, @t1)",
                 ("@t0", album.TrackIds[0]), ("@t1", album.TrackIds[2]));

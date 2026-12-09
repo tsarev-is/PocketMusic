@@ -75,6 +75,17 @@ public sealed record FavoriteAlbumRow(
 public interface IFavoritesService
 {
     /// <summary>
+    /// Adds likes for the supplied tracks in one transaction on the originating surface.
+    /// </summary>
+    /// <param name="tracks">
+    /// Track IDs whose recordings should be marked as favorites.
+    /// </param>
+    /// <param name="surface">
+    /// Playback surface where the user requested the change.
+    /// </param>
+    Task AddManyAsync(IReadOnlyList<long> tracks, string surface);
+
+    /// <summary>
     /// Raised whenever the set of favorite recordings or albums (or their library visibility) changes.
     /// </summary>
     event EventHandler? Changed;
@@ -258,6 +269,36 @@ public interface IFavoritesService
 /// <inheritdoc cref="IFavoritesService" />
 public sealed class FavoritesService : IFavoritesService, IDisposable
 {
+    internal const string PreferredTrack = """
+        coalesce(
+                        (SELECT t.id FROM track t JOIN v_track_status s ON s.track_id = t.id
+                         WHERE t.id = fb.context_track_id AND t.recording_id = fb.target_id AND s.status = 'visible'),
+                        (SELECT t.id FROM track t JOIN v_track_status s ON s.track_id = t.id
+                         WHERE t.recording_id = fb.target_id AND s.status = 'visible'
+                         ORDER BY t.added_at ASC, t.id ASC
+                         LIMIT 1)
+                    )
+        """;
+
+    internal const string PreferredAlbum = """
+        (
+                SELECT r2.id
+                FROM release r2
+                WHERE r2.release_group_id = fb.target_id
+                  AND r2.hidden_at IS NULL
+                  AND EXISTS (
+                      SELECT 1 FROM track t JOIN v_track_status s ON s.track_id = t.id
+                      WHERE t.release_id = r2.id AND s.status IN ('visible', 'missing'))
+                ORDER BY
+                    EXISTS (
+                        SELECT 1 FROM track t2 JOIN v_track_status s2 ON s2.track_id = t2.id
+                        WHERE t2.release_id = r2.id AND s2.status = 'visible') DESC,
+                    r2.created_at ASC,
+                    r2.id ASC
+                LIMIT 1
+            )
+        """;
+
     private const int MaxUndoEntries = 64;
 
     private readonly LibraryDbWriter _writer;
@@ -410,38 +451,52 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         var normalizedSurface = ReactionSignalService.NormalizeSurface(surface);
-        var outcome = await _writer.ExecuteAsync(connection =>
-        {
-            var recordingId = connection.Scalar<long?>("SELECT recording_id FROM track WHERE id = @t", ("@t", trackId));
-            if (recordingId is not { } recId)
-            {
-                return default(MutationCommit);
-            }
-
-            var siblingTracks = QueryTracksForRecording(connection, recId);
-            var now = _signals.NowUtcMs();
-            var (_, added) = FeedbackRepository.AddIfMissingCore(
-                connection,
-                FeedbackTargetType.Recording,
-                recId,
-                FeedbackKind.Like,
-                now,
-                normalizedSurface,
-                trackId);
-            var seq = Interlocked.Increment(ref _writerSequence);
-            return new MutationCommit(
-                HasTarget: true,
-                Seq: seq,
-                TargetType: FeedbackTargetType.Recording,
-                TargetId: recId,
-                IsFavorite: true,
-                Changed: added,
-                Removed: null,
-                SiblingIds: siblingTracks,
-                UndoReleaseId: null);
-        }, cancellationToken).ConfigureAwait(false);
-
+        var outcome = await _writer.ExecuteAsync(connection => AddTrack(connection, trackId, normalizedSurface), cancellationToken)
+            .ConfigureAwait(false);
         return PublishCommitOutcome(outcome);
+    }
+
+    /// <inheritdoc />
+    public async Task AddManyAsync(IReadOnlyList<long> tracks, string surface)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        var normalized = ReactionSignalService.NormalizeSurface(surface);
+        var commits = await _writer.ExecuteAsync(c => tracks.Distinct().Select(id => AddTrack(c, id, normalized)).ToList())
+            .ConfigureAwait(false);
+        foreach (var commit in commits.Where(commit => commit.HasTarget))
+            PublishMutation(commit.Seq, commit.TargetType, commit.TargetId, commit.IsFavorite, commit.SiblingIds);
+        if (commits.Any(commit => commit.Changed)) Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private MutationCommit AddTrack(SqliteConnection connection, long trackId, string normalizedSurface)
+    {
+        var recordingId = connection.Scalar<long?>("SELECT recording_id FROM track WHERE id = @t", ("@t", trackId));
+        if (recordingId is not { } recId)
+        {
+            return default(MutationCommit);
+        }
+
+        var siblingTracks = QueryTracksForRecording(connection, recId);
+        var now = _signals.NowUtcMs();
+        var (_, added) = FeedbackRepository.AddIfMissingCore(
+            connection,
+            FeedbackTargetType.Recording,
+            recId,
+            FeedbackKind.Like,
+            now,
+            normalizedSurface,
+            trackId);
+        var seq = Interlocked.Increment(ref _writerSequence);
+        return new MutationCommit(
+            HasTarget: true,
+            Seq: seq,
+            TargetType: FeedbackTargetType.Recording,
+            TargetId: recId,
+            IsFavorite: true,
+            Changed: added,
+            Removed: null,
+            SiblingIds: siblingTracks,
+            UndoReleaseId: null);
     }
 
     /// <inheritdoc />
@@ -575,16 +630,9 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
         return await _writer.Database.ReadAsync<IReadOnlyList<FavoriteTrackRow>>(connection =>
         {
             var chosen = connection.Query(
-                """
+                $"""
                 SELECT
-                    coalesce(
-                        (SELECT t.id FROM track t JOIN v_track_status s ON s.track_id = t.id
-                         WHERE t.id = fb.context_track_id AND t.recording_id = fb.target_id AND s.status = 'visible'),
-                        (SELECT t.id FROM track t JOIN v_track_status s ON s.track_id = t.id
-                         WHERE t.recording_id = fb.target_id AND s.status = 'visible'
-                         ORDER BY t.added_at ASC, t.id ASC
-                         LIMIT 1)
-                    ) AS chosen_track_id,
+                    {PreferredTrack} AS chosen_track_id,
                     fb.created_at_utc,
                     fb.surface
                 FROM feedback fb
@@ -646,25 +694,10 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         return await _writer.Database.ReadAsync<IReadOnlyList<FavoriteAlbumRow>>(connection => connection.Query(
-            """
+            $"""
             SELECT fb.target_id, r.id, r.title, a.name, r.date, r.artwork_id, fb.created_at_utc
             FROM feedback fb
-            JOIN release r ON r.id = (
-                SELECT r2.id
-                FROM release r2
-                WHERE r2.release_group_id = fb.target_id
-                  AND r2.hidden_at IS NULL
-                  AND EXISTS (
-                      SELECT 1 FROM track t JOIN v_track_status s ON s.track_id = t.id
-                      WHERE t.release_id = r2.id AND s.status IN ('visible', 'missing'))
-                ORDER BY
-                    EXISTS (
-                        SELECT 1 FROM track t2 JOIN v_track_status s2 ON s2.track_id = t2.id
-                        WHERE t2.release_id = r2.id AND s2.status = 'visible') DESC,
-                    r2.created_at ASC,
-                    r2.id ASC
-                LIMIT 1
-            )
+            JOIN release r ON r.id = {PreferredAlbum}
             JOIN artist a ON a.id = r.album_artist_id
             WHERE fb.target_type = 'release_group' AND fb.kind = 'like'
             ORDER BY fb.created_at_utc DESC, fb.id DESC

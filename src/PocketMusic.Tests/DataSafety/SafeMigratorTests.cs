@@ -317,7 +317,8 @@ public sealed class SafeMigratorTests
         foreach (var table in connection.Query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name", r => r.GetString(0)))
         {
             using var command = connection.CreateCommand();
-            command.CommandText = $"SELECT * FROM \"{table}\" ORDER BY rowid";
+            var fields = string.Join(",", connection.Query($"PRAGMA table_info(\"{table}\")", r => r.GetString(1)));
+            command.CommandText = $"SELECT {fields} FROM \"{table}\" ORDER BY rowid";
             using var reader = command.ExecuteReader();
             var rows = new List<string>();
             while (reader.Read())

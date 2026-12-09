@@ -47,6 +47,11 @@ public sealed record TagSnapshot
     public string? Album { get; init; }
 
     /// <summary>
+    /// Record label named in the file.
+    /// </summary>
+    public string? Label { get; init; }
+
+    /// <summary>
     /// Album artist.
     /// </summary>
     public string? AlbumArtist { get; init; }
@@ -100,6 +105,11 @@ public sealed record TagSnapshot
     /// MusicBrainz release group MBID.
     /// </summary>
     public string? ReleaseGroupMbid { get; init; }
+
+    /// <summary>
+    /// Primary release type supplied by the MusicBrainz album type tag.
+    /// </summary>
+    public string? ReleaseType { get; init; }
 
     /// <summary>
     /// MusicBrainz MBID of the track artist.
@@ -206,6 +216,8 @@ public sealed record TagSnapshot
         Add(RgAlbumGain);
         Add(RgAlbumPeak);
         Add(Artwork?.Sha256);
+        if (Label != null) { Add(nameof(Label)); Add(Label); }
+        if (ReleaseType != null) { Add(nameof(ReleaseType)); Add(ReleaseType); }
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
     }
 }

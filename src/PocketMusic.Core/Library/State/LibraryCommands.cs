@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Scanning;
 
@@ -26,6 +27,23 @@ public enum FindFileResult
 /// </summary>
 public interface ILibraryCommands
 {
+    /// <summary>
+    /// Hides or trashes the selection and captures affected visibility and pins for one undo.
+    /// </summary>
+    /// <param name="trackIds">
+    /// Tracks affected by this operation.
+    /// </param>
+    /// <param name="trash">
+    /// Whether to move the tracks to the trash.
+    /// </param>
+    /// <param name="albumToHide">
+    /// Edition to hide together with its tracks, when invoked from an album.
+    /// </param>
+    /// <returns>
+    /// One undo operation for the selection.
+    /// </returns>
+    Task<LibraryUndo> ChangeVisibilityAsync(IReadOnlyList<long> trackIds, bool trash, long? albumToHide = null);
+
     /// <summary>
     /// «Скрыть» tracks: they leave lists, search and mixes; files stay.
     /// </summary>
@@ -169,6 +187,50 @@ public sealed class LibraryCommands : ILibraryCommands
     }
 
     /// <inheritdoc />
+    public async Task<LibraryUndo> ChangeVisibilityAsync(IReadOnlyList<long> trackIds, bool trash, long? albumToHide = null)
+    {
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        var result = await _writer.ExecuteAsync(c =>
+        {
+            var ids = new List<long>();
+            if (albumToHide is long album && !trash)
+            {
+                if (c.Execute("UPDATE release SET hidden_at=@now WHERE id=@id AND hidden_at IS NULL", ("@now",now), ("@id",album)) > 0)
+                    ids.AddRange(TracksOf(c, album));
+            }
+            else
+            {
+                foreach (var chunk in trackIds.Distinct().Chunk(500))
+                {
+                    var (list, parameters) = Sql.InList(chunk);
+                    var condition = trash ? "state='active'" : "state='active' AND hidden_at IS NULL";
+                    var set = trash ? "state='trashed',trashed_at=@now" : "hidden_at=@now";
+                    ids.AddRange(c.Query($"UPDATE track SET {set} WHERE id IN {list} AND {condition} RETURNING id",
+                        r => r.GetInt64(0), [.. parameters, ("@now",now)]));
+                }
+            }
+            return (ids, pins: PinService.RemoveUnavailable(c));
+        }).ConfigureAwait(false);
+        _events.Raise(new(result.ids, trash ? LibraryChangeKind.Trashed : LibraryChangeKind.Hidden));
+        return new LibraryUndo(async () =>
+        {
+            await _writer.ExecuteAsync(c =>
+            {
+                if (albumToHide is long album && !trash)
+                    c.Execute("UPDATE release SET hidden_at=NULL WHERE id=@id AND hidden_at=@now", ("@id",album), ("@now",now));
+                else foreach (var chunk in result.ids.Chunk(500))
+                {
+                    var (list, parameters) = Sql.InList(chunk);
+                    var update = trash ? "state='active',trashed_at=NULL" : "hidden_at=NULL";
+                    var condition = trash ? "state='trashed' AND trashed_at=@now" : "hidden_at=@now";
+                    c.Execute($"UPDATE track SET {update} WHERE id IN {list} AND {condition}", [.. parameters, ("@now",now)]);
+                }
+                foreach (var pin in result.pins) PinService.Restore(c, pin);
+            }).ConfigureAwait(false);
+            _events.Raise(new(result.ids, trash ? LibraryChangeKind.Restored : LibraryChangeKind.Unhidden));
+        });
+    }
+
     public Task HideTracksAsync(IReadOnlyList<long> trackIds)
     {
         return UpdateTracksAsync(trackIds, "hidden_at = @now", "hidden_at IS NULL AND state <> 'deleted'", LibraryChangeKind.Hidden);
@@ -287,6 +349,8 @@ public sealed class LibraryCommands : ILibraryCommands
                 c.Execute($"UPDATE track SET {set} WHERE id IN {changedList}", [.. changedParameters, ("@now", now)]);
             }
 
+            if (kind is LibraryChangeKind.Hidden or LibraryChangeKind.Trashed)
+                PinService.RemoveUnavailable(c);
             return ids;
         }).ConfigureAwait(false);
         _events.Raise(new LibraryChange(changed, kind));
@@ -298,6 +362,7 @@ public sealed class LibraryCommands : ILibraryCommands
         var tracks = await _writer.ExecuteAsync(c =>
         {
             c.Execute($"UPDATE release SET {set} WHERE id = @r", ("@r", releaseId), ("@now", now));
+            if (kind == LibraryChangeKind.Hidden) PinService.RemoveUnavailable(c);
             return TracksOf(c, releaseId);
         }).ConfigureAwait(false);
         _events.Raise(new LibraryChange(tracks, kind));

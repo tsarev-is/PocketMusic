@@ -314,6 +314,11 @@ internal sealed class MemoryTrackFacts : ITrackFacts
 /// </summary>
 internal sealed class MemoryFavorites : IFavoritesService
 {
+    public async Task AddManyAsync(IReadOnlyList<long> tracks, string surface)
+    {
+        foreach (var id in tracks) await AddAsync(id,surface);
+    }
+
     public HashSet<long> Tracks { get; } = [];
 
     public event EventHandler? Changed;

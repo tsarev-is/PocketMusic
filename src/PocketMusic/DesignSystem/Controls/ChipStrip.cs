@@ -9,6 +9,8 @@ namespace PocketMusic.DesignSystem.Controls;
 /// </summary>
 public sealed class ChipStrip : ScrollViewer
 {
+    protected override Type StyleKeyOverride => typeof(ScrollViewer);
+
     /// <summary>
     /// Creates a scrollable strip containing the supplied chips in order.
     /// </summary>

@@ -36,6 +36,7 @@ public sealed class SnackbarQueue(TimeProvider clock, IAccessibilityTimeouts tim
                 return;
             }
             if (current is { Operation: null }) waiting.AddFirst(current);
+            (current?.Operation as IDisposable)?.Dispose();
             Display(message);
         }
         Changed?.Invoke();
@@ -55,6 +56,7 @@ public sealed class SnackbarQueue(TimeProvider clock, IAccessibilityTimeouts tim
             lock (gate)
             {
                 if (generation != version) return;
+                (current?.Operation as IDisposable)?.Dispose();
                 DisplayNext();
             }
             Changed?.Invoke();
@@ -83,6 +85,7 @@ public sealed class SnackbarQueue(TimeProvider clock, IAccessibilityTimeouts tim
         lock (gate)
         {
             if (!ReferenceEquals(current, message)) return;
+            if (!activate) (message.Operation as IDisposable)?.Dispose();
             DisplayNext();
         }
         Changed?.Invoke();
@@ -96,6 +99,6 @@ public sealed class SnackbarQueue(TimeProvider clock, IAccessibilityTimeouts tim
     /// </summary>
     public void Dispose()
     {
-        lock (gate) { waiting.Clear(); Display(null); }
+        lock (gate) { (current?.Operation as IDisposable)?.Dispose(); waiting.Clear(); Display(null); }
     }
 }

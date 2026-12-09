@@ -292,6 +292,7 @@ public sealed class ShellView : UserControl, IShellSurface
 
         // Status strips sit in the slot above the content of the tab.
         _scanStatus = new ScanStatusStripView { Name = "ScanStatus", DataContext = model.ScanStatus };
+        UpdateScanLocation();
         _statusSlot.Children.Add(_scanStatus);
         _importStatus = new ImportStatusStripView { Name = "ImportStatus", DataContext = model.ImportStatus, IsVisible = false };
         _statusSlot.Children.Add(_importStatus);
@@ -662,6 +663,7 @@ public sealed class ShellView : UserControl, IShellSurface
             return;
         }
 
+        UpdateScanLocation();
         var kind = Ui.Animations ? TransitionKind.CrossFade : TransitionKind.ReducedFade;
         LastTabTransition = kind;
         var to = _tabPanels[model.SelectedTab];
@@ -685,6 +687,12 @@ public sealed class ShellView : UserControl, IShellSurface
         _ = transition.Start(from, to, true, run.Token);
     }
 
+    private void UpdateScanLocation()
+    {
+        if (_scanStatus != null)
+            _scanStatus.IsVisible = _model?.SelectedTab.Stack.Top.ViewModel is not PocketMusic.Library.LibraryScreenModel { Target: null };
+    }
+
     private void OnStackChanged(StackChange change)
     {
         if (_model is not { } model)
@@ -692,6 +700,7 @@ public sealed class ShellView : UserControl, IShellSurface
             return;
         }
 
+        UpdateScanLocation();
         var tab = model.Tabs.First(t => t.Stack.Top == change.To);
         UpdateCovered();
         var panel = _tabPanels[tab];

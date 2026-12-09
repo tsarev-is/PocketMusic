@@ -224,6 +224,9 @@ public sealed class LibraryIndexer : ILibraryIndexer
         if (tags.ReleaseGroupMbid is { } groupMbid)
         {
             groupId = ReconcileOrCreateReleaseGroup(c, groupMbid, localKey, descriptor.Album, descriptor.AlbumNorm!, tags.Date, artistId, id);
+            if (tags.ReleaseType != null)
+                c.Execute("UPDATE release_group SET primary_type=@type WHERE id=@id",
+                    ("@type", tags.ReleaseType), ("@id", groupId));
         }
         else
         {
@@ -255,16 +258,25 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 ("@hasRealGroup", tags.ReleaseGroupMbid is not null ? 1 : 0),
                 ("@g", groupId),
                 ("@id", existing));
+            SaveLabel(existing);
             return existing;
         }
 
-        return c.Insert(
+        var release = c.Insert(
             """
             INSERT INTO release (mbid, release_group_id, title, title_norm, album_artist_id, date, disc_count, created_at)
             VALUES (@m, @g, @t, @tn, @a, @date, @dc, @now)
             """,
             ("@m", tags.ReleaseMbid), ("@g", groupId), ("@t", descriptor.Album), ("@tn", descriptor.AlbumNorm),
             ("@a", artistId), ("@date", tags.Date), ("@dc", discCount), ("@now", now));
+        SaveLabel(release);
+        return release;
+
+        void SaveLabel(long releaseId)
+        {
+            if (tags.Label != null)
+                c.Execute("UPDATE release SET label=@label WHERE id=@id", ("@id",releaseId), ("@label",tags.Label));
+        }
     }
 
     private static bool HasLocalKeyColumn(SqliteConnection c)

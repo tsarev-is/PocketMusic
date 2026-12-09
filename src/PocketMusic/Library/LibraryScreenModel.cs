@@ -1,0 +1,93 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using PocketMusic.Core.Library.Ui;
+using PocketMusic.Core.Playback;
+using PocketMusic.Shell;
+
+namespace PocketMusic.Library;
+
+public sealed record RecentlyPlayedRef : NavRef;
+public sealed record AddTracksRef(long PlaylistId, string Name) : NavRef;
+public sealed record TrackLyricsRef(long TrackId) : NavRef;
+
+public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = null) : ObservableObject, ITabRoot
+{
+    internal LibraryActions Actions => actions;
+    public NavRef? Target => target;
+    public Section? RootSection { get; internal set; }
+    public bool FavoriteAlbums { get; internal set; }
+    public bool Editing { get; internal set; }
+    public bool Searching { get; internal set; }
+    public bool Selecting { get; internal set; } = target is AddTracksRef;
+    public LibrarySelection Selection { get; } = new();
+    public string Query { get; internal set; } = "";
+    public string? ArtistType { get; internal set; }
+    public ListState? State { get; internal set; }
+    internal ListSpec? AnchorSpec { get; set; }
+    public long? AnchorId { get; internal set; }
+    internal event Action? ScrollRequested;
+    public void ScrollToTop() => ScrollRequested?.Invoke();
+    public bool Overview => Target == null && RootSection == null;
+
+    internal ListSpec MakeSpec()
+    {
+        var section = Target switch
+        {
+            AlbumRef or PlaylistRef or AddTracksRef or FolderRef => Section.Tracks,
+            ArtistRef or RecentlyAddedRef => Section.Albums,
+            RecentlyPlayedRef => Section.History,
+            FavoritesRef => FavoriteAlbums ? Section.Albums : Section.Tracks,
+            _ => RootSection ?? Section.Playlists,
+        };
+        var state = State ?? Default(section);
+        return new(section, state, Query, (Target as AlbumRef)?.ReleaseId, (Target as ArtistRef)?.ArtistId,
+            (Target as PlaylistRef)?.PlaylistId, Target is FavoritesRef,
+            Target is FolderRef folder ? folder.Path : section == Section.Folders ? actions.LibraryPath : null,
+            ReleaseType: Target is ArtistRef ? ArtistType : null);
+    }
+
+    internal string Key => Target switch
+    {
+        PlaylistRef p => "playlist." + p.PlaylistId,
+        ArtistRef => "artist.albums",
+        FavoritesRef => FavoriteAlbums ? "favorites.albums" : "favorites.tracks",
+        null => "library." + (RootSection ?? Section.Playlists).ToString().ToLowerInvariant(),
+        _ => Target.GetType().Name,
+    };
+
+    internal ListState Default(Section section) => Target switch
+    {
+        RecentlyPlayedRef => new(ListSort.LastPlayed, true),
+        ArtistRef => new(ListSort.Year, Grid: true),
+        AlbumRef or PlaylistRef => new(ListSort.Position),
+        FavoritesRef => new(ListSort.Liked, true, FavoriteAlbums),
+        FolderRef => new(ListSort.Path),
+        _ => SortCatalog.Default(section),
+    };
+
+    internal static NavRef TargetOf(ListRow row) => row.Kind switch
+    {
+        Section.Albums => new AlbumRef(row.Id),
+        Section.Artists => new ArtistRef(row.Id),
+        Section.Folders => new FolderRef(row.Path!),
+        Section.Playlists when row.Id == 0 => new FavoritesRef(),
+        Section.Playlists => new PlaylistRef(row.Id),
+        _ => throw new ArgumentOutOfRangeException(nameof(row)),
+    };
+
+    internal static ListSpec Contents(NavRef target) => target switch
+    {
+        AlbumRef a => new(Section.Tracks, new(ListSort.Position), Album: a.ReleaseId),
+        PlaylistRef p => new(Section.Tracks, new(ListSort.Position), Playlist: p.PlaylistId),
+        ArtistRef a => new(Section.Tracks, new(ListSort.Position), Artist: a.ArtistId),
+        FolderRef f => new(Section.Tracks, new(ListSort.Path), Folder: f.Path, Recursive: true),
+        FavoritesRef => new(Section.Tracks, new(ListSort.Liked, true), Favorites: true),
+        _ => new(Section.Tracks, new(ListSort.Name)),
+    };
+
+    internal static QueueSource Source(ListSpec s, string? title) =>
+        s.Album is long a ? new(PlaybackSurfaces.Album, a.ToString(), title) :
+        s.Playlist is long p ? new(PlaybackSurfaces.Playlist, p.ToString(), title) :
+        s.Artist is long ar ? new(PlaybackSurfaces.Artist, ar.ToString(), title) :
+        s.Folder != null ? new(PlaybackSurfaces.Folder, s.Folder, title) :
+        new(s.Favorites ? PlaybackSurfaces.Favorites : PlaybackSurfaces.Tracks, Title: title);
+}

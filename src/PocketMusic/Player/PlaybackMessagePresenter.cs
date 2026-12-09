@@ -1,3 +1,4 @@
+using PocketMusic.Resources;
 using PocketMusic.Core.Playback;
 using PocketMusic.DesignSystem;
 using PocketMusic.Texts;
@@ -59,7 +60,7 @@ public sealed class PlaybackMessagePresenter : IDisposable
         {
             case PlaybackMessageKind.Added:
                 _miniPlayer?.ShowIncrement(Math.Max(1, message.Count));
-                return;
+                break;
             case PlaybackMessageKind.PlayNext:
                 _miniPlayer?.ShowIncrement(Math.Max(1, message.Count));
                 break;
@@ -78,7 +79,7 @@ public sealed class PlaybackMessagePresenter : IDisposable
         }
 
         _snackbars.Show(message.UndoToken is { } token
-            ? new SnackbarMessage(PlaybackTexts.Notice(message), new PlaybackUndo(playback, token))
+            ? new SnackbarMessage(message.Kind == PlaybackMessageKind.Added ? Strings.Queued : PlaybackTexts.Notice(message), new PlaybackUndo(playback, token))
             : new SnackbarMessage(PlaybackTexts.Notice(message)));
     }
 

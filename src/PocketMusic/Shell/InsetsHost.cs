@@ -36,7 +36,13 @@ public sealed class InsetsHost
     /// <summary>
     /// Gets the height the keyboard covers.
     /// </summary>
-    public double Keyboard => _keyboardOverride ?? (_top?.InputPane is { State: InputPaneState.Open } pane ? pane.OccludedRect.Height : 0);
+    public double Keyboard => _keyboardOverride ?? (_top?.InputPane is { State: InputPaneState.Open } pane
+        ? KeyboardOverlap(_top.ClientSize.Height, pane.OccludedRect) : 0);
+
+    // In edge-to-edge windows Android ends the pane rectangle above the navigation bar.
+    // The part of the window below its top edge is unavailable to a bottom-aligned sheet.
+    internal static double KeyboardOverlap(double windowHeight, Rect pane) =>
+        pane.Height > 0 ? Math.Clamp(windowHeight - pane.Top, 0, windowHeight) : 0;
 
     /// <summary>
     /// Connects to a window.

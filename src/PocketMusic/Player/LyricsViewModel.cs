@@ -35,11 +35,14 @@ public sealed partial class LyricsViewModel : ObservableObject, IDisposable
     /// <param name="announcer">
     /// Unused for now: kept for TalkBack announcements of the selection.
     /// </param>
-    public LyricsViewModel(PlaybackSession session, LyricsText text, TimeProvider clock, IShareText? share, IAccessibilityAnnouncer? announcer = null)
+    /// <param name="trackId">
+    /// The track whose lyrics the library opened.
+    /// </param>
+    public LyricsViewModel(PlaybackSession session, LyricsText text, TimeProvider clock, IShareText? share, IAccessibilityAnnouncer? announcer = null, long? trackId = null)
     {
         _session = session;
         _share = share;
-        TrackId = session.Queue.Current?.TrackId;
+        TrackId = trackId ?? session.Queue.Current?.TrackId;
         IsSynced = text.IsSynced;
         Lines = IsSynced
             ? LrcParser.Parse(text.SyncedLrc)
@@ -222,6 +225,6 @@ public sealed partial class LyricsViewModel : ObservableObject, IDisposable
 
     private void UpdateCurrent()
     {
-        CurrentIndex = IsSynced ? LrcParser.CurrentIndex(Lines, TimeSpan.FromMilliseconds(_session.PositionMs)) : -1;
+        CurrentIndex = IsSynced && _session.Queue.Current?.TrackId == TrackId ? LrcParser.CurrentIndex(Lines, TimeSpan.FromMilliseconds(_session.PositionMs)) : -1;
     }
 }

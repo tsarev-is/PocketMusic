@@ -15,8 +15,6 @@ namespace PocketMusic.Tests.DataSafety;
 internal static class TestSchema
 {
     public const string Sql = """
-        CREATE TABLE playlist (id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_norm TEXT, kind TEXT NOT NULL DEFAULT 'manual', created_at INTEGER);
-        CREATE TABLE playlist_item (playlist_id INTEGER NOT NULL, pos INTEGER NOT NULL, track_id INTEGER NOT NULL, added_at INTEGER, PRIMARY KEY (playlist_id, pos));
         CREATE TABLE search_history (id INTEGER PRIMARY KEY, query TEXT NOT NULL, at INTEGER);
         """;
 
@@ -116,7 +114,7 @@ internal sealed class BackupFixture : IAsyncDisposable
             var rec1 = connection.Scalar<long>("SELECT recording_id FROM track WHERE id = 1");
             var rec2 = connection.Scalar<long>("SELECT recording_id FROM track WHERE id = 2");
             connection.Execute("INSERT INTO playlist (id, name, kind, created_at) VALUES (1, 'Дорога', 'manual', @now), (2, 'Подборка дня', 'generated', @now)", ("@now", now));
-            connection.Execute("INSERT INTO playlist_item (playlist_id, pos, track_id) VALUES (1, 0, 3), (1, 1, 1), (2, 0, 2)");
+            connection.Execute("INSERT INTO playlist_item (playlist_id, pos, track_id) SELECT column1,column2,column3 FROM (VALUES (1, 0, 3), (1, 1, 1), (2, 0, 2)) WHERE column3 IN (SELECT id FROM track)");
             connection.Execute(
                 """
                 INSERT INTO play_event (

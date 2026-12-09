@@ -1,0 +1,596 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.Styling;
+using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Ui;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Text;
+using PocketMusic.DesignSystem;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Player;
+using PocketMusic.Resources;
+using PocketMusic.Shell;
+
+namespace PocketMusic.Library;
+
+public sealed partial class LibraryScreen : Grid
+{
+    private readonly LibraryScreenModel model;
+    private readonly LibraryActions actions;
+    private readonly LibraryListOptions options;
+    private readonly StackPanel top = new() { Spacing = 4 };
+    private Grid titleBar = new();
+    private Button? letterButton;
+    private long scrollRevision;
+    private long lastScroll;
+    private TextBlock title = Ui.Text("", "Title1", 2);
+    private readonly Grid tools = new() { Margin = new(16, 0), ColumnSpacing = 4 };
+    private RootHeader? rootHeader;
+    private readonly Grid viewport = new();
+    private readonly LibraryListBox list = new() { Name = "LibraryList" };
+    private readonly ContentControl bottom = new();
+    private readonly TextBox query = new() { PlaceholderText = Strings.LibListSearch };
+    private readonly DispatcherTimer refreshTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private bool attached;
+    private int generation;
+    private int layoutColumns;
+    private static readonly StyledProperty<double> FontScaleProperty = AvaloniaProperty.Register<LibraryScreen, double>("FontScale", 1);
+    private IReadOnlyList<(string Type, int Count)> artistTypes = [];
+    private IDisposable? mode;
+    private ListTotals totals = new(0, 0);
+    private LibraryListSource? main;
+    private ListRow? owner;
+    private IReadOnlyDictionary<string, int> buckets = new Dictionary<string, int>();
+    private HashSet<long> existing = [];
+    private int firstRow;
+    private int discs;
+    private AlphabetScrubber? scrubber;
+    private bool firstImportLoad = true;
+    private int Columns => AdaptiveGrid.Columns(Math.Max(320, Bounds.Width), GetValue(FontScaleProperty));
+    internal LibraryScreenModel Model => model;
+
+    public LibraryScreen(LibraryScreenModel model)
+    {
+        this.Role(FontScaleProperty, "Font.Scale");
+        this.model = model;
+        actions = model.Actions;
+        options = new(model, Change);
+        DataContext = model;
+        RowDefinitions = new("Auto,*,Auto");
+        list.Background = Brushes.Transparent;
+        list.BorderThickness = new(0);
+        list.Padding = new(0);
+        list.TemplateApplied += (_, e) =>
+        {
+            if (e.NameScope.Find<ScrollViewer>("PART_ScrollViewer") is { } scroll)
+                ScrollIndicator.ShowWhileScrolling(scroll);
+        };
+        AutomationProperties.SetHeadingLevel(title, 1);
+        this.Place(top, 0);
+        this.Place(viewport, 0, 1);
+        this.Place(bottom, 0, 2);
+        viewport.Children.Add(list);
+        AttachRangeSelection();
+        list.ItemTemplate = new FuncDataTemplate<ListSlot>((slot, _) => slot == null ? null : Realize(slot));
+        list.Styles.Add(new Avalonia.Styling.Style(x => x.OfType<ListBoxItem>())
+        {
+            Setters = { new Avalonia.Styling.Setter(ListBoxItem.PaddingProperty,new Thickness(0)),
+                new Avalonia.Styling.Setter(MarginProperty,new Thickness(0)),
+                new Avalonia.Styling.Setter(ListBoxItem.HorizontalContentAlignmentProperty,HorizontalAlignment.Stretch) },
+        });
+        list.AddHandler(ScrollViewer.ScrollChangedEvent, (_, e) =>
+        {
+            if (e.Source is not ScrollViewer scroll || scroll != Scroller()) return;
+            UpdateTitle(scroll);
+            if (e.OffsetDelta.Y != 0 && scroll.Extent.Height > scroll.Viewport.Height)
+            {
+                scrollRevision++;
+                lastScroll = Stopwatch.GetTimestamp();
+                scrubber?.Reveal();
+            }
+        });
+        query.TextChanged += (_, _) =>
+        {
+            if (model.Query == (query.Text ?? "")) return;
+            model.Query = query.Text ?? "";
+            if (model.Selecting) model.Selection.Clear();
+            Reload();
+        };
+        refreshTimer.Tick += (_, _) => { refreshTimer.Stop(); RefreshCatalogue(); };
+        AttachedToVisualTree += (_, _) =>
+        {
+            attached = true;
+            actions.Changes.Changed += OnLibrary;
+            actions.Playlists.Changed += PlaylistChanged;
+            actions.Favorites.Changed += OnFavorites;
+            actions.Changed += Schedule;
+            model.ScrollRequested += ScrollToTop;
+            if (actions.Shell is { } shell)
+            {
+                shell.PropertyChanged += OnShell;
+                shell.ScanStatus.PropertyChanged += OnScanStatus;
+            }
+            BuildTop();
+            Reload();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            var anchor = Anchor();
+            model.AnchorId = anchor?.Row.Id;
+            model.AnchorSpec = anchor?.Spec;
+            attached = false;
+            generation++;
+            refreshTimer.Stop();
+            actions.Changes.Changed -= OnLibrary;
+            actions.Playlists.Changed -= PlaylistChanged;
+            actions.Favorites.Changed -= OnFavorites;
+            actions.Changed -= Schedule;
+            model.ScrollRequested -= ScrollToTop;
+            if (actions.Shell is { } shell)
+            {
+                shell.PropertyChanged -= OnShell;
+                shell.ScanStatus.PropertyChanged -= OnScanStatus;
+            }
+            mode?.Dispose();
+            mode = null;
+        };
+        SizeChanged += (_, _) =>
+        {
+            if (layoutColumns != Columns && main != null && model.MakeSpec().Section == Section.Albums) Schedule();
+        };
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == FontScaleProperty && attached) Schedule();
+    }
+
+    private void PlaylistChanged() { if (metadataWrites == 0) Schedule(); }
+    private void OnLibrary(object? sender, LibraryChange e) => Schedule();
+    private void OnFavorites(object? sender, EventArgs e) => Schedule();
+    private PocketMusic.Views.ScanStatusStripView? strip;
+
+    private void OnScanStatus(object? sender, PropertyChangedEventArgs e)
+    {
+        if (strip == null || actions.Shell == null || e.PropertyName != nameof(ViewModels.ScanStatusStripViewModel.IsVisible)) return;
+        var scroll = Scroller();
+        var before = list.TranslatePoint(default, this);
+        strip.IsVisible = actions.Shell.ScanStatus.IsVisible;
+        UpdateLayout();
+        if (before is { } previous && list.TranslatePoint(default, this) is { } after && scroll?.Offset.Y > 0)
+            scroll.Offset = new(scroll.Offset.X, scroll.Offset.Y + after.Y - previous.Y);
+    }
+
+    private void OnShell(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ShellViewModel.SelectedTab) or nameof(ShellViewModel.IsNowPlayingOpen)) RegisterMode();
+    }
+    private void ScrollToTop() => list.ScrollIntoView(0);
+    private void Schedule() => Dispatcher.UIThread.Post(() =>
+    {
+        if (attached && !refreshTimer.IsEnabled) refreshTimer.Start();
+    });
+
+    private void RegisterMode()
+    {
+        mode?.Dispose();
+        mode = null;
+        if (actions.Shell is not { } shell || shell.IsNowPlayingOpen || shell.SelectedTab.Stack.Top.ViewModel != model) return;
+        if (model.Editing || model.Searching || (model.Selecting && model.Target is not AddTracksRef) || model.RootSection != null)
+            mode = shell.Modes.Enter(ExitMode);
+    }
+
+    private void ExitMode()
+    {
+        if (model.Selecting && model.Target is not AddTracksRef) { model.Selecting = false; model.Selection.Clear(); }
+        else if (model.Editing) { FinishEdit(); return; }
+        else if (model.Searching) { model.Searching = false; model.Query = ""; query.Text = ""; }
+        else { Select(null); return; }
+        BuildTop();
+        Reload();
+    }
+
+    private void Select(Section? section)
+    {
+        model.RootSection = model.RootSection == section ? null : section;
+        model.State = null;
+        model.Searching = model.Selecting = false;
+        model.Selection.Clear();
+        model.Query = "";
+        query.Text = "";
+        model.AnchorId = null;
+        BuildTop();
+        Reload();
+    }
+
+    private void UpdateTitle(ScrollViewer? scroll)
+    {
+        double offset = scroll?.Offset.Y ?? 0;
+        bool compact = offset >= 32;
+        title.Classes.Set("TextTitle1", !compact);
+        title.Classes.Set("TextHeadline", compact);
+        titleBar.MinHeight = model.Target == null && !compact ? 64 : 48;
+        if (model.Target is ArtistRef or AlbumRef)
+        {
+            // Show the toolbar title once the large heading has scrolled past the viewport.
+            var heading = list.ContainerFromIndex(0)?.GetVisualDescendants().OfType<TextBlock>()
+                .FirstOrDefault(t => t.Name is "ArtistHeading" or "AlbumHeading");
+            title.IsVisible = owner != null && offset > 0 && (heading == null || scroll != null &&
+                heading.TranslatePoint(new Point(0, heading.Bounds.Height), scroll) is { Y: <= 0 });
+        }
+    }
+
+    private void BuildTop()
+    {
+        top.Children.Clear();
+        if (model.Target == null)
+        {
+            rootHeader ??= new RootHeader(Strings.LibLibrary, "LibraryTitle", Ui.IconButton(Icons.MoreVert, Strings.LibMore, ShowMore));
+            title = rootHeader.Title;
+            titleBar = (Grid)title.Parent!;
+            top.Children.Add(rootHeader);
+        }
+        else
+        {
+            var header = titleBar = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto"), Margin = new(4, 0) };
+            header.Place(Ui.IconButton(Icons.ArrowBack, Strings.LibBack, () => actions.Shell?.HandleBack()), 0);
+            title = Ui.Text("", "Title1", 2);
+            AutomationProperties.SetHeadingLevel(title, 1);
+            title.Text = model.Target switch
+            {
+                RecentlyAddedRef => Strings.LibRecentlyAdded,
+                RecentlyPlayedRef => Strings.LibSectionHistory,
+                AddTracksRef => Strings.LibAddTracks,
+                FavoritesRef => Strings.LibFavorites,
+                _ => owner?.Title ?? "",
+            };
+            header.Place(title, 1);
+            header.Place(SearchButton(), 2);
+            if (owner != null) header.Place(Ui.IconButton(Icons.MoreVert, Strings.LibMore, ShowMore), 3);
+            top.Children.Add(header);
+        }
+        UpdateTitle(Scroller());
+        if (model.Target == null)
+        {
+            if (actions.Shell is { } shell)
+            {
+                strip = new PocketMusic.Views.ScanStatusStripView { DataContext = shell.ScanStatus, IsVisible = shell.ScanStatus.IsVisible };
+                top.Children.Add(strip);
+            }
+            var sections = new[] { Section.Playlists, Section.Artists, Section.Albums, Section.Tracks, Section.Folders };
+            top.Children.Add(Chips(sections.Select(section => Chip(LibraryLabels.Section(section), section == model.RootSection, () => Select(section)))));
+        }
+        if (model.Target is FavoritesRef)
+            top.Children.Add(Chips(new[] { false, true }.Select(albums => Chip(albums ? Strings.LibSectionAlbums : Strings.LibSectionTracks, model.FavoriteAlbums == albums, () =>
+            {
+                model.FavoriteAlbums = albums; model.State = null; model.Selection.Clear(); BuildTop(); Reload();
+            }))));
+        if (!model.Overview)
+        {
+            top.Children.Add(tools);
+            BuildTools();
+            if (model.Searching || model.Target is AddTracksRef)
+            {
+                query.Margin = new(16, 0);
+                query.Text = model.Query;
+                top.Children.Add(query);
+            }
+        }
+        RegisterMode();
+    }
+
+    private static ChipStrip Chips(IEnumerable<Control> choices)
+    {
+        var strip = new ChipStrip(choices);
+        var row = (StackPanel)strip.Content!;
+        row.Margin = new(16, 0);
+        if (row.Children.OfType<Chip>().FirstOrDefault(chip => chip.Selected) is { } selected)
+        {
+            void RevealSelection(object? sender, EventArgs args)
+            {
+                if (strip.Viewport.Width <= 0 || selected.Bounds.Width <= 0) return;
+                strip.LayoutUpdated -= RevealSelection;
+                var left = row.Margin.Left + selected.Bounds.Left;
+                var right = left + selected.Bounds.Width + row.Margin.Right;
+                var offset = Math.Max(0, Math.Min(left, right - strip.Viewport.Width));
+                strip.Offset = new Vector(offset, 0);
+            }
+            strip.LayoutUpdated += RevealSelection;
+        }
+        return strip;
+    }
+
+    private static Chip Chip(string label, bool selected, Action click)
+    {
+        var chip = new Chip(label, selected);
+        chip.SelectionChanged += _ => click();
+        return chip;
+    }
+
+    private Button SearchButton() => Ui.IconButton(Icons.Search, Strings.LibListSearch, () =>
+    {
+        model.Searching = true;
+        BuildTop();
+        query.Focus();
+    });
+
+    private void SelectRows(long? first = null)
+    {
+        model.Selecting = true;
+        if (first is long id) model.Selection.Include(id);
+        BuildTop();
+        Reload();
+    }
+
+    private void ShowMore()
+    {
+        if (model.Target == null && actions.Shell?.ImportEntry is { } entry)
+        {
+            actions.Choices(Strings.LibLibrary, [(Strings.LibAddFiles, () => entry.AddFilesCommand.Execute(null)),
+                (Strings.LibFindMusic, () => entry.FindMusicCommand.Execute(null))]);
+        }
+        else if (owner != null)
+        {
+            var extra = new List<MenuAction>();
+            if (model.Target is AlbumRef or ArtistRef)
+                extra.Add(new(Strings.LibSelect, Icons.CheckCircle, () => { SelectRows(); return null; }));
+            if (model.Target is ArtistRef)
+                extra.Add(new(Strings.LibSort, Icons.Sort, () => { options.ShowSort(); return null; }));
+            actions.Run(() => actions.MenuAsync(owner, model, extra: extra));
+        }
+    }
+
+    private void BuildTools()
+    {
+        tools.Children.Clear();
+        tools.ColumnDefinitions.Clear();
+        letterButton = null;
+        var spec = model.MakeSpec();
+        void Add(Control control, bool fill = false)
+        {
+            tools.ColumnDefinitions.Add(new ColumnDefinition(fill ? GridLength.Star : GridLength.Auto));
+            tools.Place(control, tools.Children.Count);
+        }
+        if (model.Selecting)
+        {
+            if (model.Target is not AddTracksRef) Add(Ui.Button(Strings.LibSelectAll, () => { model.Selection.SelectAll(); Reload(); }));
+        }
+        else if (model.Editing) Add(Ui.Button(Strings.LibDone, FinishEdit));
+        else
+        {
+            if (model.Target == null && spec.Section != Section.Folders)
+            {
+                var label = string.Format(Strings.LibCurrentSort, LibraryLabels.Sort(spec.State.Sort));
+                var sort = new ChoiceChip(label, options.ShowSort);
+                sort.Content = Ui.Text(string.Format(Strings.ChoiceChip, label), "Subhead");
+                sort.MinWidth = 0;
+                sort.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                Add(sort, true);
+            }
+            if (model.Target is PlaylistRef || model.Target == null && spec.Section is Section.Albums or Section.Tracks)
+            {
+                var n = spec.State.Active.Count;
+                var label = n == 0 ? Strings.Filters : string.Format(Strings.FilterCount, n);
+                if (GetValue(FontScaleProperty) < 1.5 && (buckets.Count == 0 || Bounds.Width >= 400) && n == 0)
+                    Add(Ui.Button(label, () => actions.Run(options.ShowFilters), "chip"));
+                else
+                    Add(Ui.IconButton(Icons.FilterList, label, () => actions.Run(options.ShowFilters)));
+                if (n > 0) Add(Ui.IconButton(Icons.Close, Strings.Reset, () => Change(spec.State with { Filters = new() })));
+            }
+            if (model.RootSection == Section.Albums)
+                Add(Ui.IconButton(Icons.Album, Strings.LibView, () => Change(spec.State with { Grid = !spec.State.Grid })));
+            if (spec.Section is Section.Albums or Section.Tracks && model.Target is not (AlbumRef or ArtistRef))
+                Add(Ui.IconButton(Icons.CheckCircle, Strings.LibSelect, () => SelectRows()));
+            letterButton = Ui.IconButton(Icons.Sort, Strings.LibGoToLetter, () =>
+                actions.Choices(Strings.LibGoToLetter, buckets.Select(pair => (pair.Key, (Action)(() => Jump(pair.Value))))));
+            letterButton.IsVisible = buckets.Count > 0;
+            Add(letterButton);
+            if (model.Target == null) Add(SearchButton());
+        }
+        tools.IsVisible = tools.Children.Any(child => child.IsVisible);
+    }
+
+    private void Jump(int index)
+    {
+        var spec = model.MakeSpec();
+        var columns = !model.Selecting && spec.Section == Section.Albums && spec.State.Grid ? Columns : 1;
+        var position = firstRow + index / columns;
+        list.ScrollIntoView(position);
+        list.UpdateLayout();
+        if (list.ContainerFromIndex(position) is { } item && list.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is { } scroll
+            && item.TranslatePoint(default, scroll) is { } point) scroll.Offset = new(scroll.Offset.X, scroll.Offset.Y + point.Y);
+    }
+
+    private void Change(ListState state)
+    {
+        model.State = state;
+        var key = model.Key;
+        actions.Run(() => actions.States.SaveAsync(key, state));
+        BuildTools(); Reload();
+    }
+
+    internal void RefreshCatalogue() => Reload(preserve: true);
+
+    private void Reload(bool preserve = false)
+    {
+        if (!attached) return;
+        var version = ++generation;
+        actions.Run(async () =>
+        {
+            try { await LoadAsync(version, preserve); }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                if (version != generation) return;
+                actions.LogListFailure(e);
+                ShowError();
+            }
+        });
+    }
+
+    private void UseStackPanel()
+    {
+        if (list.ItemsPanelRoot is not VirtualizingStackPanel)
+            list.ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
+    }
+
+    private void ShowError()
+    {
+        var items = new PagedItems();
+        UseStackPanel();
+        items.Add(new EmptyState(Icons.Error, Strings.LibListFailed, "", Strings.Retry, new RelayCommand(() => Reload())));
+        list.ItemsSource = items;
+    }
+
+    private async Task LoadAsync(int version, bool preserve)
+    {
+        long initialRevision = scrollRevision;
+        var initialOffset = Scroller()?.Offset;
+        if (preserve && lastScroll != 0 && Stopwatch.GetElapsedTime(lastScroll).TotalMilliseconds < 150)
+        {
+            Schedule();
+            return;
+        }
+        var anchorId = model.AnchorId;
+        var anchorSpec = model.AnchorSpec;
+        model.AnchorId = null;
+        model.AnchorSpec = null;
+        var loading = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        loading.Tick += (_, _) =>
+        {
+            loading.Stop();
+            if (generation == version && !preserve)
+            {
+                var skeletons = new PagedItems();
+                for (int i = 0; i < 6; i++) skeletons.Add(new Skeleton());
+                UseStackPanel();
+                list.ItemsSource = skeletons;
+            }
+        };
+        loading.Start();
+        try
+        {
+            await actions.Ready;
+            if (generation != version) return;
+            if (model.State == null)
+            {
+                var state = await actions.States.ReadAsync(model.Key, model.MakeSpec().State);
+                if (generation != version) return;
+                model.State = state;
+            }
+            if (model.Target is ArtistRef artist)
+            {
+                var types = await actions.Catalogue.TypesAsync(artist.ArtistId);
+                if (generation != version) return;
+                artistTypes = types;
+                if (types.Count < 2) model.ArtistType = null;
+                else if (!types.Any(t => t.Type == model.ArtistType))
+                    model.ArtistType = types.Any(t => t.Type == "album") ? "album" : types[0].Type;
+            }
+            var spec = model.MakeSpec();
+            var source = actions.Catalogue.List(spec);
+            var total = await source.TotalsAsync();
+            var info = model.Target == null ? null : await actions.ObjectAsync(model.Target);
+            if (generation != version) return;
+            if (model.Target is ArtistRef && info == null) total = new(0, 0);
+            owner = info;
+            var items = new PagedItems();
+            if (model.Overview || model.RootSection == Section.Playlists) await AddOverview(items, model.Overview);
+            else if (model.Target != null) await AddHeader(items, spec, total, info);
+            if (generation != version) return;
+            var start = items.Count;
+            var albumGrid = spec.Section == Section.Albums && spec.State.Grid && !model.Selecting;
+            layoutColumns = Columns;
+            items.Add(source, spec, total.Count, albumGrid ? Columns : 1);
+            if (total.Count == 0 && !model.Overview && (model.Target is not FolderRef || nestedFolders == 0)) items.Add(Empty(spec));
+            await AddTail(items);
+            if (!model.Overview && !model.Selecting && model.Target is not AddTracksRef)
+                items.Add(Ui.Text(total.Format(spec.Section), "Caption", 2));
+            if (generation != version) return;
+            if (model.Target is AddTracksRef add) existing = (await actions.Playlists.ItemsAsync(add.PlaylistId)).Select(x => x.Track).ToHashSet();
+            var letters = spec.Section != Section.History && spec.State.Sort == ListSort.Name && total.Count > 50 ? await source.BucketsAsync() : new Dictionary<string, int>();
+            if (firstImportLoad && model.Target is RecentlyAddedRef recent && recent.TrackIds.Count > 0 && anchorId == null)
+            {
+                firstImportLoad = false;
+                anchorId = await actions.Catalogue.CommonReleaseAsync([recent.TrackIds[0]]);
+            }
+            if (generation != version) return;
+            // Do not change the collection under a moving finger or interrupt an inertial scroll.
+            if (preserve && (scrollRevision != initialRevision || initialOffset != Scroller()?.Offset)) { Schedule(); return; }
+            var anchor = preserve ? Anchor() : null;
+            anchorId = anchor?.Row.Id ?? anchorId;
+            var position = anchorId is long id ? await items.IndexOfRowAsync(anchor?.Spec ?? anchorSpec ?? spec, id) : -1;
+            if (generation != version) return;
+            if (preserve && (scrollRevision != initialRevision || initialOffset != Scroller()?.Offset)) { Schedule(); return; }
+            if (info != null) title.Text = info.Title;
+            bool lettersChanged = !letters.SequenceEqual(buckets);
+            firstRow = start;
+            main = source; totals = total; buckets = letters;
+            UseStackPanel();
+            if (preserve && list.ItemsSource is PagedItems current)
+            {
+                var realized = list.GetRealizedContainers().Select(list.IndexFromContainer).Order().ToList();
+                current.RefreshFrom(items, realized.FirstOrDefault(-1), realized.LastOrDefault(-1));
+                if (letterButton != null)
+                {
+                    letterButton.IsVisible = letters.Count > 0;
+                    tools.IsVisible = tools.Children.Any(child => child.IsVisible);
+                }
+            }
+            else
+            {
+                list.ItemsSource = items;
+                if (!model.Searching && model.Target is not AddTracksRef && !model.Editing) BuildTop();
+                else { BuildTools(); RegisterMode(); }
+            }
+            UpdateTitle(Scroller());
+            BuildBottom(spec, total);
+            if (!preserve || lettersChanged)
+            {
+                if (scrubber != null) viewport.Children.Remove(scrubber);
+                scrubber = null;
+                if (letters.Count > 0)
+                {
+                    scrubber = new AlphabetScrubber(letters, Jump, actions.Haptics, Ui.Service<ISystemGestureInsets>());
+                    viewport.Children.Add(scrubber);
+                }
+            }
+            if (position >= 0)
+            {
+                list.UpdateLayout();
+                list.ScrollIntoView(position);
+                list.UpdateLayout();
+                if (list.ContainerFromIndex(position) is { } container && Scroller() is { } scroll &&
+                    container.TranslatePoint(default, scroll) is { } p)
+                    scroll.Offset = new(scroll.Offset.X, scroll.Offset.Y + p.Y - (anchor?.Offset ?? 0));
+            }
+        }
+        finally { loading.Stop(); }
+    }
+
+    private ScrollViewer? Scroller() => list.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+    private (ListRow Row, ListSpec Spec, double Offset)? Anchor()
+    {
+        if (Scroller() is not { } scroll) return null;
+        foreach (var item in list.GetRealizedContainers().OrderBy(list.IndexFromContainer))
+        {
+            var point = item.TranslatePoint(default, scroll);
+            if (point == null || point.Value.Y + item.Bounds.Height <= 0) continue;
+            if (item.DataContext is not ListSlot { Spec: { } spec }) continue;
+            if (item.GetVisualDescendants().FirstOrDefault(c => c is Control { Tag: ListRow }) is Control { Tag: ListRow row })
+                return (row, spec, point.Value.Y);
+        }
+        return null;
+    }
+}

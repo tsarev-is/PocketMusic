@@ -1,0 +1,333 @@
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Threading;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Library.Favorites;
+using PocketMusic.Core.Library.State;
+using PocketMusic.Core.Library.Ui;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Playback;
+using PocketMusic.Core.Playback.Journal;
+using PocketMusic.Core.Text;
+using PocketMusic.DesignSystem;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Player;
+using PocketMusic.Resources;
+using PocketMusic.Shell;
+using PocketMusic.ViewModels;
+using static PocketMusic.Core.Library.Ui.LibraryAction;
+
+namespace PocketMusic.Library;
+
+public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore states, PinService pins, PlaylistService playlists,
+    ShellNavigator navigator, ILibraryCommands commands, IFavoritesService favorites, IPlaybackService playback,
+    IContinueProvider resume, ITrackInfoSource artwork, SnackbarQueue messages, LibraryEvents changes,
+    IStorageAccess storage, IAppDirectories directories, IImagePicker picker, TimeProvider time, ILogger<LibraryActions> logger,
+    IHaptics? haptics = null, IAccessibilityAnnouncer? speech = null, Core.Library.Data.LibraryDbWriter? writer = null, Core.Library.Artwork.ThumbnailCache? thumbnails = null) : ITrackMenuPresenter
+{
+    internal LibraryMosaicCache? Mosaics { get; } = thumbnails == null ? null : new(thumbnails);
+    private LibraryPlaylistSheets? playlistSheets;
+    internal LibraryPlaylistSheets PlaylistSheets => playlistSheets ??= new(this,messages);
+    internal Task Ready => writer?.Ready ?? Task.CompletedTask;
+    internal LibraryCatalogue Catalogue => catalogue;
+    internal ListStateStore States => states;
+    internal PinService Pins => pins;
+    internal PlaylistService Playlists => playlists;
+    internal IFavoritesService Favorites => favorites;
+    internal IContinueProvider Resume => resume;
+    internal ITrackInfoSource Artwork => artwork;
+    internal IImagePicker Picker => picker;
+    internal TimeProvider Time => time;
+    internal LibraryEvents Changes => changes;
+    internal IHaptics? Haptics => haptics;
+    internal string LibraryPath => Path.Combine(storage.CollectionRoot, "Library");
+    internal ShellViewModel? Shell => navigator.Host as ShellViewModel;
+    internal SheetHost? Sheets => (Shell?.Surface as ShellView)?.Sheets;
+    internal void Open(NavRef target) => navigator.Open(target);
+    internal void Announce(string message) => speech?.Announce(message);
+    internal event Action? Changed;
+    internal void Refresh() => Changed?.Invoke();
+
+    internal void Run(Func<Task> work) => _ = Guard(work);
+    private async Task Guard(Func<Task> work)
+    {
+        try { await work(); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            logger.LogWarning(e, "A library action failed.");
+            Notice(Strings.LibActionFailed);
+        }
+    }
+
+    internal void LogListFailure(Exception exception) => logger.LogWarning(exception, "Could not load a library list.");
+
+    internal void Notice(string text, LibraryUndo? undo = null)
+    {
+        messages.Show(new(text, undo == null ? null : new UndoAction(this, undo)));
+    }
+
+    private sealed class UndoAction(LibraryActions actions, LibraryUndo undo) : IUndoableOperation, IDisposable
+    {
+        public void Undo() => actions.Run(async () => { await undo.UndoAsync(); actions.Refresh(); });
+        public void Dispose() => undo.Dispose();
+    }
+
+    internal async Task<ListRow?> ObjectAsync(NavRef target)
+    {
+        var spec = target switch
+        {
+            AlbumRef a => new ListSpec(Section.Albums, new(ListSort.Name), Album: a.ReleaseId),
+            ArtistRef a => new ListSpec(Section.Artists, new(ListSort.Name), Artist: a.ArtistId),
+            PlaylistRef p => new ListSpec(Section.Playlists, new(ListSort.Name), Playlist: p.PlaylistId),
+            _ => null,
+        };
+        if (spec != null) return (await catalogue.List(spec).GetPageAsync(0)).FirstOrDefault();
+        return target switch
+        {
+            FolderRef f => new(0, Path.GetFileName(f.Path), "", Section.Folders, Path: f.Path),
+            FavoritesRef => new(0, Strings.LibFavorites, "", Section.Playlists),
+            _ => null,
+        };
+    }
+
+    public void Show(long trackId, TrackMenuContext context) => Run(async () =>
+    {
+        var row = (await catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: trackId)).GetPageAsync(0)).FirstOrDefault();
+        if (row != null) await MenuAsync(row, null, context switch
+        {
+            TrackMenuContext.NowPlaying => PlaybackSurfaces.NowPlaying,
+            TrackMenuContext.Queue => PlaybackSurfaces.QueueManual,
+            TrackMenuContext.Search => PlaybackSurfaces.Search,
+            _ => throw new ArgumentOutOfRangeException(nameof(context)),
+        });
+    });
+
+    internal static PinTarget PinOf(ListRow row) => row.Kind switch
+    {
+        Section.Artists => new("artist", row.Id),
+        Section.Albums => new("release", row.Id),
+        _ => new(row.Id == 0 ? "favorites" : "playlist", row.Id),
+    };
+
+    internal async Task MenuAsync(ListRow row, LibraryScreenModel? model, string surface = "library", IReadOnlyList<MenuAction>? extra = null)
+    {
+        await favorites.EnsureLoadedAsync();
+        LibraryAction[][] groups;
+        if (row.Kind == Section.Tracks)
+        {
+            var artists = await catalogue.ArtistsAsync(row.Id);
+            var menu = TrackMenuBuilder.Build(row.Status, favorites.IsTrackFavorite(row.Id), await catalogue.HasLyricsAsync(row.Id),
+                model?.Target is PlaylistRef, model?.Target is AlbumRef || row.ReleaseId == null,
+                artists.Count == 0 || (model?.Target is ArtistRef a && artists.Count == 1 && artists[0].Id == a.ArtistId));
+            if (model?.Editing == true) menu.Insert(0, [Up, Down]);
+            groups = menu.ToArray();
+        }
+        else groups = ObjectMenuBuilder.Build(row.Kind, (await pins.ReadAsync()).Any(p => p.Target == PinOf(row)),
+            favorites.IsReleaseFavorite(row.Id), row.Kind == Section.Playlists && row.Id == 0);
+        var items = groups.Select(group => group.Select(action =>
+            Item(action, () => ExecuteAsync(action, row, model, surface)))).ToList();
+        if (extra?.Count > 0) items.Insert(0, extra);
+        var bitmap = row.Cover == null ? null : await artwork.LoadCoverAsync(row.Cover, 160);
+        var cover = bitmap == null ? null : new CoverImage(bitmap);
+        if (Sheets is not { } host) { cover?.Dispose(); return; }
+        var sheet = ActionMenu.Create(row.Title, row.Subtitle, cover, items, host, messages);
+        sheet.DetachedFromVisualTree += (_, _) => cover?.Dispose();
+        host.Show(sheet);
+    }
+
+    internal MenuAction Item(LibraryAction action, Func<Task> execute) => new(LibraryLabels.Action(action), action switch
+    {
+        Play => Icons.PlayArrow,
+        Shuffle => Icons.Shuffle,
+        Like or Unlike => Icons.Favorite,
+        Trash or Delete => Icons.Delete,
+        LibraryAction.Pin or Unpin => Icons.PushPin,
+        LibraryAction.Album => Icons.Album,
+        LibraryAction.Artist => Icons.Person,
+        Next or Append or Replace => Icons.QueueMusic,
+        ToPlaylist => Icons.PlaylistAdd,
+        Lyrics => Icons.Lyrics,
+        Hide => Icons.Block,
+        _ => Icons.ChevronRight,
+    }, () => { Run(execute); return null; }, IsDestructive: action is Trash or Delete);
+
+    internal void Menu(string title, string subtitle, IEnumerable<IEnumerable<MenuAction>> groups)
+    {
+        if (Sheets is { } host) host.Show(ActionMenu.Create(title, subtitle, null, groups, host, messages));
+    }
+
+    internal Task AppendFromSwipeAsync(long track) => playback.AddToEnd([track]);
+
+    internal async Task PlayAsync(ListSpec spec, string title, long? start = null, bool shuffle = false, bool replace = false)
+    {
+        var ids = await catalogue.List(spec).IdsAsync(true);
+        if (spec.Section == Section.Albums)
+        {
+            var tracks = new List<long>();
+            foreach (var id in ids)
+                tracks.AddRange(await catalogue.List(LibraryScreenModel.Contents(new AlbumRef(id))).IdsAsync(true));
+            ids = tracks.Distinct().ToList();
+        }
+        if (ids.Count == 0) return;
+        var index = start == null ? 0 : ids.IndexOf(start.Value);
+        if (index < 0) return;
+        var context = new QueueContext(LibraryScreenModel.Source(spec, title), ids, index, shuffle);
+        if (replace) await playback.ReplaceQueue(context);
+        else await playback.PlayContext(context);
+    }
+
+    internal async Task ExecuteAsync(LibraryAction action, ListRow row, LibraryScreenModel? model, string surface = "library")
+    {
+        var track = row.Kind == Section.Tracks;
+        var spec = track ? model?.MakeSpec() ?? new(Section.Tracks, new(ListSort.Name))
+            : LibraryScreenModel.Contents(LibraryScreenModel.TargetOf(row));
+        switch (action)
+        {
+            case Play:
+            case Shuffle:
+            case Replace:
+                await PlayAsync(spec, row.Title, track ? row.Id : null, action == Shuffle, action == Replace);
+                return;
+            case Next:
+            case Append:
+            case ToPlaylist:
+            case Hide:
+            case Trash:
+                var ids = track ? [row.Id] : await catalogue.List(spec).IdsAsync(action is Append or Next);
+                await BatchAsync(action, ids, model, row);
+                return;
+            case Like:
+            case Unlike:
+                if (track && speech != null)
+                {
+                    using var favorite = new FavoriteStateViewModel(favorites, speech, haptics, messages, surface);
+                    favorite.BindTrack(row.Id);
+                    if (action == Unlike) await favorite.RemoveFromMenuAsync();
+                    else await favorite.AddFromDoubleTapAsync();
+                    return;
+                }
+                var change = track ? await favorites.ToggleAsync(row.Id, surface) : await favorites.ToggleReleaseAsync(row.Id, surface);
+                if (change.IsFavorite) haptics?.Perform(Haptic.Confirm);
+                else Notice(Strings.FavoriteRemoved, change.UndoToken is Guid token ? new(() => favorites.UndoAsync(token)) : null);
+                return;
+            case LibraryAction.Artist:
+                if (!track) Open(new ArtistRef(await catalogue.AlbumArtistAsync(row.Id)));
+                else
+                {
+                    var artists = await catalogue.ArtistsAsync(row.Id);
+                    if (artists.Count == 1) Open(new ArtistRef(artists[0].Id));
+                    else Choices(Strings.LibActionArtist, artists.Select(a => (a.Name, (Action)(() => Open(new ArtistRef(a.Id))))));
+                }
+                return;
+            case LibraryAction.Album: if (row.ReleaseId is long album) Open(new AlbumRef(album)); return;
+            case Details: (Shell?.NowPlaying as ITrackDetailsPresenter)?.Show(row.Id); return;
+            case Lyrics: Open(new TrackLyricsRef(row.Id)); return;
+            case Restore: await commands.RestoreTracksAsync([row.Id]); return;
+            case Unhide:
+                await commands.UnhideTracksAsync([row.Id]);
+                if (row.ReleaseId is long release && (await catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: row.Id)).GetPageAsync(0)).FirstOrDefault()?.Status == "hidden")
+                    await commands.UnhideReleaseAsync(release);
+                return;
+            case Find:
+                SearchingFile = row.Id;
+                FindingChanged?.Invoke();
+                try
+                {
+                    if (await commands.FindFileAsync(row.Id) == FindFileResult.NotFound)
+                        messages.Show(new(Strings.LibReturnFile, ActionLabel: Strings.LibRemove,
+                            Action: () => Run(() => ExecuteAsync(spec.Playlist != null ? Remove : RemoveMissing, row, model))));
+                }
+                finally { SearchingFile = null; FindingChanged?.Invoke(); Refresh(); }
+                return;
+            case RemoveMissing:
+                Notice(Strings.LibRemovedFromLibrary, await commands.ChangeVisibilityAsync([row.Id], true));
+                return;
+            case Remove: await BatchAsync(Remove, [row.Id], model, row); return;
+            case LibraryAction.Pin:
+                var pinned = await pins.PinAsync(PinOf(row));
+                if (pinned == PinResult.PinLimitReached)
+                {
+                    haptics?.Perform(Haptic.Reject);
+                    Notice(Strings.LibPinLimit);
+                }
+                else if (pinned == PinResult.Added) Notice(Strings.LibPinned);
+                Refresh();
+                return;
+            case Unpin:
+                if (await pins.UnpinAsync(PinOf(row)) is { } removed) Notice(Strings.LibUnpinned, new(() => pins.RestoreAsync(removed)));
+                Refresh();
+                return;
+            case Edit:
+                if (model?.Target != new PlaylistRef(row.Id)) Open(new PlaylistRef(row.Id));
+                if (Shell?.SelectedTab.Stack.Top.View is LibraryScreen view) view.BeginEdit();
+                return;
+            case Delete:
+                var undo = await playlists.DeleteAsync(row.Id, Path.Combine(directories.CacheDirectory, "undo"));
+                if (Shell?.SelectedTab.Stack.Top.Target == new PlaylistRef(row.Id)) Shell.SelectedTab.Stack.Pop();
+                Notice(string.Format(Strings.LibPlaylistDeleted, row.Title), undo);
+                return;
+            case Up:
+            case Down:
+                if (spec.Playlist is long playlist)
+                {
+                    var items = await playlists.ItemsAsync(playlist);
+                    var pos = Math.Clamp(items.FindIndex(i => i.Track == row.Id) + (action == Up ? -1 : 1), 0, items.Count - 1);
+                    await playlists.MoveAsync(playlist, row.Id, pos);
+                    Announce(string.Format(Strings.LibPositionOf, RuNumber.Format(pos + 1), RuNumber.Format(items.Count)));
+                }
+                return;
+        }
+    }
+
+    internal event Action? FindingChanged;
+    internal long? SearchingFile { get; private set; }
+
+    internal async Task BatchAsync(LibraryAction action, List<long> ids, LibraryScreenModel? model, ListRow? row = null)
+    {
+        if (ids.Count == 0) return;
+        switch (action)
+        {
+            case Play:
+                await playback.PlayContext(new(LibraryScreenModel.Source(model!.MakeSpec(), row?.Title), ids));
+                break;
+            case Next:
+            case Append:
+                haptics?.Perform(Haptic.Confirm);
+                if (action == Next) await playback.PlayNext(ids, row?.Title);
+                else await playback.AddToEnd(ids);
+                break;
+            case ToPlaylist: await PlaylistSheets.ChoosePlaylistAsync(ids); break;
+            case Like:
+                await favorites.AddManyAsync(ids, "library");
+                haptics?.Perform(Haptic.Confirm);
+                break;
+            case Hide:
+            case Trash:
+                bool album = row?.Kind == Section.Albums;
+                var undo = await commands.ChangeVisibilityAsync(ids, action == Trash, album && action == Hide ? row!.Id : null);
+                var label = action == Hide ? Strings.LibHidden : Strings.LibMovedToTrash;
+                if (album) label = string.Format(action == Hide ? Strings.LibAlbumHidden : Strings.LibAlbumTrashed, row!.Title);
+                else if (ids.Count > 1) label += " " + RuPlural.Track.Count(ids.Count);
+                Notice(label, undo);
+                break;
+            case Remove when model?.Target is PlaylistRef p:
+                var owner = await ObjectAsync(p);
+                var removed = await playlists.RemoveAsync(p.PlaylistId, ids);
+                Notice(ids.Count == 1 ? string.Format(Strings.LibRemovedFromPlaylist, owner?.Title) : string.Format(Strings.LibTracksRemovedFromPlaylist, RuPlural.Track.Count(ids.Count), owner?.Title), removed);
+                break;
+        }
+    }
+
+    internal void Choices(string title, IEnumerable<(string Label, Action Choose)> choices)
+    {
+        if (Sheets is not { } sheets) return;
+        var panel = new StackPanel();
+        foreach (var choice in choices)
+            panel.Children.Add(PlayerSheets.Row(choice.Label, () => { sheets.TryCloseTop(); choice.Choose(); }));
+        sheets.Show(new BottomSheet(PlayerSheets.Header(title), panel));
+    }
+
+}

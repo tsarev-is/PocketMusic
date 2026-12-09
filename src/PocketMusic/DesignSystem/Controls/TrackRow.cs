@@ -71,6 +71,11 @@ public sealed class TrackRow : TemplatedControl
     public event Action? MenuRequested;
 
     /// <summary>
+    /// Overrides the default long-press menu when the owning list supports selection.
+    /// </summary>
+    public event Action? HoldRequested;
+
+    /// <summary>
     /// Raised when a rightward swipe commits the queue action.
     /// </summary>
     public event Action? QueueAtEndRequested;
@@ -246,7 +251,7 @@ public sealed class TrackRow : TemplatedControl
             holdTimer!.Stop();
             suppressClick = true;
             Haptics?.Perform(Haptic.LongPress);
-            MenuRequested?.Invoke();
+            (HoldRequested ?? MenuRequested)?.Invoke();
         }
         else if (hold.Pending) holdTimer!.Interval = TimeSpan.FromMilliseconds(1);
         else holdTimer!.Stop();

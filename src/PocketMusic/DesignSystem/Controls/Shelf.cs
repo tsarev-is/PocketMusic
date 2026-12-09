@@ -27,7 +27,7 @@ public sealed class Shelf : StackPanel
     {
         Spacing = 12;
         var header = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new(16, 0) };
-        header.Place(Ui.Text(title, "Title2"), 0);
+        header.Place(Ui.Text(title, "Title2", 2), 0);
         header.Place(Ui.Button(Strings.All, () => AllRequested?.Invoke(), "chip"), 1);
         Children.Add(header);
         cards.Styles.Add(new Style(x => x.OfType<StackPanel>().Class("single").Child().Is<Control>())

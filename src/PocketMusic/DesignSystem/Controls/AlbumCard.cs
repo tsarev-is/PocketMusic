@@ -1,6 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Resources;
 
@@ -45,6 +46,27 @@ public sealed class AlbumCard : MediaCard
         layout.Children.AddRange([art, labels]);
         Content = layout;
         SetWide(false);
+    }
+
+    internal void UseLargeTypeRow()
+    {
+        SetWide(true);
+        HorizontalAlignment = HorizontalAlignment.Stretch;
+        Cover.Width = Cover.Height = 64;
+        layout.Children[0].VerticalAlignment = VerticalAlignment.Center;
+        foreach (var label in ((StackPanel)layout.Children[1]).Children.OfType<TextBlock>())
+        {
+            label.TextWrapping = TextWrapping.Wrap;
+            label.TextTrimming = TextTrimming.None;
+            label.MaxLines = 0;
+        }
+    }
+
+    internal void FillGridCell()
+    {
+        layout.Width = double.NaN;
+        HorizontalAlignment = HorizontalAlignment.Stretch;
+        SizeChanged += (_, e) => Cover.Width = Cover.Height = e.NewSize.Width;
     }
 
     internal void SetWide(bool wide)

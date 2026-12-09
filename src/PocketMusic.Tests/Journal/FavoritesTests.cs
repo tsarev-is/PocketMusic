@@ -715,6 +715,11 @@ public sealed class FavoritesTests
             remove { }
         }
 
+        public async Task AddManyAsync(IReadOnlyList<long> tracks, string surface)
+        {
+            foreach (var id in tracks) await AddAsync(id,surface);
+        }
+
         public Task EnsureLoadedAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public bool IsRecordingFavorite(long recordingId) => false;

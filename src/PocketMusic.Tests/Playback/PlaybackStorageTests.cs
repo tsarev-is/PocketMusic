@@ -38,7 +38,7 @@ public sealed class PlaybackStorageTests
                 Assert.That(connection.Scalar<long>("SELECT count(*) FROM playback_state"), Is.Zero);
                 Assert.That(connection.Scalar<long>("SELECT count(*) FROM queue_entry"), Is.Zero);
                 Assert.That(connection.Scalar<long>("SELECT count(*) FROM sqlite_schema WHERE name IN ('playlist', 'playlist_item')"),
-                    Is.Zero);
+                    Is.EqualTo(2));
                 Assert.That(connection.Scalar<long>("PRAGMA foreign_key_check"), Is.Zero);
                 Assert.That(connection.Query("PRAGMA table_info(playback_state)", reader => reader.GetString(1)),
                     Has.None.Contains("timer"));

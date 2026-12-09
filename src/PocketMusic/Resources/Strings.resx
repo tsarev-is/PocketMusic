@@ -87,6 +87,135 @@
     <data name="FavoriteStateOn" xml:space="preserve"><value>В любимом</value></data>
     <data name="FavoriteStateOff" xml:space="preserve"><value>Не в любимом</value></data>
     <data name="FavoriteRemoved" xml:space="preserve"><value>Убрано из любимого</value></data>
+    <data name="LibActionPlay" xml:space="preserve"><value>Играть</value></data>
+    <data name="LibActionShuffle" xml:space="preserve"><value>Перемешать</value></data>
+    <data name="LibActionNext" xml:space="preserve"><value>Играть следующим</value></data>
+    <data name="LibActionAppend" xml:space="preserve"><value>В конец очереди</value></data>
+    <data name="LibActionReplace" xml:space="preserve"><value>Заменить очередь</value></data>
+    <data name="LibActionToPlaylist" xml:space="preserve"><value>В плейлист…</value></data>
+    <data name="LibActionLike" xml:space="preserve"><value>Добавить в любимое</value></data>
+    <data name="LibActionUnlike" xml:space="preserve"><value>Убрать из любимого</value></data>
+    <data name="LibActionArtist" xml:space="preserve"><value>К исполнителю</value></data>
+    <data name="LibActionAlbum" xml:space="preserve"><value>К альбому</value></data>
+    <data name="LibActionLyrics" xml:space="preserve"><value>Текст</value></data>
+    <data name="LibActionDetails" xml:space="preserve"><value>Подробнее о треке</value></data>
+    <data name="LibActionRemove" xml:space="preserve"><value>Убрать из плейлиста</value></data>
+    <data name="LibActionHide" xml:space="preserve"><value>Скрыть</value></data>
+    <data name="LibActionTrash" xml:space="preserve"><value>В корзину</value></data>
+    <data name="LibActionFind" xml:space="preserve"><value>Найти файл</value></data>
+    <data name="LibActionRemoveMissing" xml:space="preserve"><value>Убрать из библиотеки</value></data>
+    <data name="LibActionUnhide" xml:space="preserve"><value>Вернуть</value></data>
+    <data name="LibActionRestore" xml:space="preserve"><value>Восстановить</value></data>
+    <data name="LibActionPin" xml:space="preserve"><value>Закрепить</value></data>
+    <data name="LibActionUnpin" xml:space="preserve"><value>Открепить</value></data>
+    <data name="LibActionEdit" xml:space="preserve"><value>Изменить</value></data>
+    <data name="LibActionDelete" xml:space="preserve"><value>Удалить плейлист</value></data>
+    <data name="LibActionEarlier" xml:space="preserve"><value>Переместить раньше</value></data>
+    <data name="LibActionLater" xml:space="preserve"><value>Переместить позже</value></data>
+    <data name="LibActionUp" xml:space="preserve"><value>Выше</value></data>
+    <data name="LibActionDown" xml:space="preserve"><value>Ниже</value></data>
+    <data name="LibSectionTracks" xml:space="preserve"><value>Треки</value></data>
+    <data name="LibSectionAlbums" xml:space="preserve"><value>Альбомы</value></data>
+    <data name="LibSectionArtists" xml:space="preserve"><value>Исполнители</value></data>
+    <data name="LibSectionPlaylists" xml:space="preserve"><value>Плейлисты</value></data>
+    <data name="LibSectionFolders" xml:space="preserve"><value>Папки</value></data>
+    <data name="LibSectionHistory" xml:space="preserve"><value>Недавно игравшее</value></data>
+    <data name="LibSortName" xml:space="preserve"><value>Название</value></data>
+    <data name="LibSortArtist" xml:space="preserve"><value>Исполнитель</value></data>
+    <data name="LibSortAlbum" xml:space="preserve"><value>Альбом</value></data>
+    <data name="LibSortYear" xml:space="preserve"><value>Год</value></data>
+    <data name="LibSortAdded" xml:space="preserve"><value>Дата добавления</value></data>
+    <data name="LibSortLastPlayed" xml:space="preserve"><value>Последнее прослушивание</value></data>
+    <data name="LibSortPlayCount" xml:space="preserve"><value>Число прослушиваний</value></data>
+    <data name="LibSortDuration" xml:space="preserve"><value>Длительность</value></data>
+    <data name="LibSortQuality" xml:space="preserve"><value>Качество</value></data>
+    <data name="LibSortModified" xml:space="preserve"><value>Дата изменения</value></data>
+    <data name="LibEmptyAlbums" xml:space="preserve"><value>Альбомов пока нет</value></data>
+    <data name="LibLibrary" xml:space="preserve"><value>Библиотека</value></data>
+    <data name="LibInTrash" xml:space="preserve"><value>В корзине</value></data>
+    <data name="LibArtistPicks" xml:space="preserve"><value>Ваше любимое</value></data>
+    <data name="LibNameHint" xml:space="preserve"><value>Введите название</value></data>
+    <data name="LibRestoreMosaic" xml:space="preserve"><value>Вернуть мозаику</value></data>
+    <data name="LibView" xml:space="preserve"><value>Вид</value></data>
+    <data name="LibAllTracks" xml:space="preserve"><value>Все треки</value></data>
+    <data name="LibSelect" xml:space="preserve"><value>Выбрать</value></data>
+    <data name="LibSelectAll" xml:space="preserve"><value>Выбрать все</value></data>
+    <data name="LibPickCover" xml:space="preserve"><value>Выбрать обложку</value></data>
+    <data name="LibDone" xml:space="preserve"><value>Готово</value></data>
+    <data name="LibAddTracks" xml:space="preserve"><value>Добавить треки</value></data>
+    <data name="LibAddFiles" xml:space="preserve"><value>Добавить файлы</value></data>
+    <data name="LibMore" xml:space="preserve"><value>Ещё</value></data>
+    <data name="LibMoreByArtist" xml:space="preserve"><value>Ещё у исполнителя</value></data>
+    <data name="LibPinned" xml:space="preserve"><value>Закреплено</value></data>
+    <data name="LibPinLimit" xml:space="preserve"><value>Закреплено 9 из 9 · открепите что-нибудь</value></data>
+    <data name="LibEmptyArtists" xml:space="preserve"><value>Исполнителей пока нет</value></data>
+    <data name="LibFindingFile" xml:space="preserve"><value>Ищем файл…</value></data>
+    <data name="LibGoToLibrary" xml:space="preserve"><value>К библиотеке</value></data>
+    <data name="LibGoToLetter" xml:space="preserve"><value>К букве…</value></data>
+    <data name="LibFavorites" xml:space="preserve"><value>Любимое</value></data>
+    <data name="LibBack" xml:space="preserve"><value>Назад</value></data>
+    <data name="LibEmptyNameRejected" xml:space="preserve"><value>Название не может быть пустым</value></data>
+    <data name="LibFindMusic" xml:space="preserve"><value>Найти музыку на телефоне</value></data>
+    <data name="LibActionFailed" xml:space="preserve"><value>Не удалось выполнить действие. Повторите.</value></data>
+    <data name="LibListFailed" xml:space="preserve"><value>Не удалось открыть список. Повторите.</value></data>
+    <data name="LibRecentlyAdded" xml:space="preserve"><value>Недавно добавлено</value></data>
+    <data name="LibEmptyFilters" xml:space="preserve"><value>Ничего не подходит под фильтры</value></data>
+    <data name="LibDescription" xml:space="preserve"><value>Описание</value></data>
+    <data name="LibUnpinned" xml:space="preserve"><value>Откреплено</value></data>
+    <data name="LibEmptyFavoritesHint" xml:space="preserve"><value>Отмечайте треки ♥, и они появятся здесь</value></data>
+    <data name="LibEmptyFolders" xml:space="preserve"><value>Папок пока нет</value></data>
+    <data name="LibMove" xml:space="preserve"><value>Переместить</value></data>
+    <data name="LibMovedToTrash" xml:space="preserve"><value>Перемещено в корзину</value></data>
+    <data name="LibPlaylist" xml:space="preserve"><value>Плейлист</value></data>
+    <data name="LibEmptyPlaylist" xml:space="preserve"><value>Плейлист пока пуст</value></data>
+    <data name="LibAscending" xml:space="preserve"><value>По возрастанию</value></data>
+    <data name="LibDescending" xml:space="preserve"><value>По убыванию</value></data>
+    <data name="LibListSearch" xml:space="preserve"><value>Поиск в списке</value></data>
+    <data name="LibNothingYet" xml:space="preserve"><value>Пока пусто</value></data>
+    <data name="LibShowHidden" xml:space="preserve"><value>Показывать скрытые</value></data>
+    <data name="LibEmptyHint" xml:space="preserve"><value>Положите музыку в Music/PocketMusic или добавьте файлы</value></data>
+    <data name="LibContinue" xml:space="preserve"><value>Продолжить</value></data>
+    <data name="LibWithLyrics" xml:space="preserve"><value>С текстом</value></data>
+    <data name="LibCompilation" xml:space="preserve"><value>Сборник</value></data>
+    <data name="LibCompilations" xml:space="preserve"><value>Сборники</value></data>
+    <data name="LibResetFilters" xml:space="preserve"><value>Сбросить фильтры</value></data>
+    <data name="LibSingle" xml:space="preserve"><value>Сингл</value></data>
+    <data name="LibSingles" xml:space="preserve"><value>Синглы</value></data>
+    <data name="LibHiddenTrack" xml:space="preserve"><value>Скрыт</value></data>
+    <data name="LibHidden" xml:space="preserve"><value>Скрыто</value></data>
+    <data name="LibCreate" xml:space="preserve"><value>Создать</value></data>
+    <data name="LibSort" xml:space="preserve"><value>Сортировка</value></data>
+    <data name="LibOnlyFavorites" xml:space="preserve"><value>Только любимое</value></data>
+    <data name="LibEmptyTracks" xml:space="preserve"><value>Треков пока нет</value></data>
+    <data name="LibEmptyArtist" xml:space="preserve"><value>У исполнителя не осталось треков в библиотеке</value></data>
+    <data name="LibRemoved" xml:space="preserve"><value>Убрано</value></data>
+    <data name="LibRemovedFromLibrary" xml:space="preserve"><value>Убрано из библиотеки</value></data>
+    <data name="LibRemove" xml:space="preserve"><value>Убрать</value></data>
+    <data name="LibReturnFile" xml:space="preserve"><value>Файл не найден. Верните его в Music/PocketMusic или уберите трек</value></data>
+    <data name="LibFormat" xml:space="preserve"><value>Формат</value></data>
+    <data name="LibPinPlay" xml:space="preserve"><value>играть</value></data>
+    <data name="LibPinOpen" xml:space="preserve"><value>открыть</value></data>
+    <data name="LibPinShuffle" xml:space="preserve"><value>перемешать</value></data>
+    <data name="LibPlaylistDeleted" xml:space="preserve"><value>Плейлист „{0}“ удалён</value></data>
+    <data name="LibPositionOf" xml:space="preserve"><value>Позиция {0} из {1}</value></data>
+    <data name="LibAlbumHidden" xml:space="preserve"><value>Альбом „{0}“ скрыт</value></data>
+    <data name="LibAlbumTrashed" xml:space="preserve"><value>Альбом „{0}“ в корзине</value></data>
+    <data name="LibRemovedFromPlaylist" xml:space="preserve"><value>Убрано из „{0}“</value></data>
+    <data name="LibTracksRemovedFromPlaylist" xml:space="preserve"><value>Убрано {0} из „{1}“</value></data>
+    <data name="LibAlreadyIn" xml:space="preserve"><value>Уже в „{0}“</value></data>
+    <data name="LibAddedWithExisting" xml:space="preserve"><value>Добавлено {0} в „{1}“, {2} уже были</value></data>
+    <data name="LibTracksAdded" xml:space="preserve"><value>Добавлено {0} в „{1}“</value></data>
+    <data name="LibAddedTo" xml:space="preserve"><value>Добавлено в „{0}“</value></data>
+    <data name="LibCurrentSort" xml:space="preserve"><value>Сортировка: {0}</value></data>
+    <data name="LibAlreadyMember" xml:space="preserve"><value>{0} · Уже в плейлисте</value></data>
+    <data name="LibAddCount" xml:space="preserve"><value>Добавить ({0})</value></data>
+    <data name="LibSelectedCount" xml:space="preserve"><value>Выбрано {0}</value></data>
+    <data name="LibNoMatches" xml:space="preserve"><value>Ничего не найдено по „{0}“</value></data>
+    <data name="LibPinDescription" xml:space="preserve"><value>{0} „{1}“, касание — {2}</value></data>
+    <data name="LibPlaylistMetadata" xml:space="preserve"><value>Плейлист · {0} · изменён {1}</value></data>
+    <data name="LibArtistMetadata" xml:space="preserve"><value>{0} · {1} в библиотеке</value></data>
+    <data name="LibDiscNumber" xml:space="preserve"><value>Диск {0}</value></data>
+    <data name="LibMoreFor" xml:space="preserve"><value>Ещё: {0}</value></data>
   <data name="SettingsTitle" xml:space="preserve">
     <value>Настройки</value>
   </data>

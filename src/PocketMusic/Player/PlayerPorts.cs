@@ -17,6 +17,11 @@ public enum TrackMenuContext
     /// A row of the queue.
     /// </summary>
     Queue,
+
+    /// <summary>
+    /// A track in search results.
+    /// </summary>
+    Search,
 }
 
 /// <summary>

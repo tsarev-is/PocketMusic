@@ -133,10 +133,19 @@ public class MainActivity : AvaloniaMainActivity
 #endif
     }
 
+    protected override void OnActivityResult(int requestCode, Result resultCode, global::Android.Content.Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        if (requestCode == AndroidCoverPicker.Request)
+            ((AndroidCoverPicker)MainApplication.Services.GetRequiredService<PocketMusic.Library.IImagePicker>())
+                .Complete(resultCode == Result.Ok ? data?.Data : null);
+    }
+
     protected override void OnDestroy()
     {
         if (Current == this)
         {
+            ((AndroidCoverPicker)MainApplication.Services.GetRequiredService<PocketMusic.Library.IImagePicker>()).Complete(null);
             Current = null;
             MainApplication.Services.GetRequiredService<MediaControllerPlaybackService>().Disconnect();
         }

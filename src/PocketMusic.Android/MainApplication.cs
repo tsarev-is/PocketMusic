@@ -172,7 +172,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.DataSafety.Restore.IPlaybackReset>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
 
         // Data safety. The registrations below replace the placeholders above: the last one for a service wins.
-        services.AddSingleton<IAppDirectories>(_ => new AppDirectories(context.FilesDir!.AbsolutePath, context.NoBackupFilesDir!.AbsolutePath));
+        services.AddSingleton<IAppDirectories>(_ => new AppDirectories(context.FilesDir!.AbsolutePath, context.NoBackupFilesDir!.AbsolutePath, context.CacheDir!.AbsolutePath));
         services.AddSingleton<IPublishFileSystem, AndroidPublishFileSystem>();
 #if DEBUG
         services.AddSingleton<ICrashPoint, AndroidCrashPoint>();
@@ -230,7 +230,16 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<ImportProgressService>();
         services.AddSingleton<FolderFinder>();
         services.AddSingleton<IImportPicker, AvaloniaImportPicker>();
-        services.AddSingleton<IImportNavigator, NoImportNavigator>();
+        services.AddSingleton<PocketMusic.Core.Library.Ui.LibraryCatalogue>();
+        services.AddSingleton<PocketMusic.Core.Library.Ui.ListStateStore>();
+        services.AddSingleton<PocketMusic.Core.Library.Ui.PinService>();
+        services.AddSingleton<PocketMusic.Core.Library.Ui.PlaylistService>();
+        services.AddSingleton<IPlaylistRepository>(sp => sp.GetRequiredService<PocketMusic.Core.Library.Ui.PlaylistService>());
+        services.AddSingleton<PocketMusic.Library.LibraryActions>();
+        services.AddSingleton<IPlaylistLookup, PocketMusic.Library.PlaylistLookup>();
+        services.AddSingleton<SaveQueueViewModel>();
+        services.AddSingleton<ITrackMenuPresenter>(sp => sp.GetRequiredService<PocketMusic.Library.LibraryActions>());
+        services.AddSingleton<PocketMusic.Library.IImagePicker, AndroidCoverPicker>();
         services.AddSingleton<ImportSheetViewModel>();
         services.AddSingleton<ImportStatusStripViewModel>();
         services.AddSingleton<ImportSummaryPresenter>();
@@ -250,7 +259,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<ILogger<ListeningJournal>>(),
             sp.GetRequiredService<JournalTuning>()));
         services.AddSingleton<ResumePointStore>();
-        services.AddSingleton<IContinuePlaylistSource, DatabaseContinuePlaylistSource>();
+        services.AddSingleton<DatabaseContinuePlaylistSource>();
+        services.AddSingleton<IContinuePlaylistSource>(sp => sp.GetRequiredService<DatabaseContinuePlaylistSource>());
         services.AddSingleton<ContinueService>();
         services.AddSingleton<IContinueProvider>(sp => sp.GetRequiredService<ContinueService>());
         services.AddSingleton<FavoritesService>();
@@ -273,10 +283,10 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<ITrackFacts, LibraryTrackFacts>();
         services.AddSingleton<ITrackInfoSource, CatalogueTrackInfoSource>();
         services.AddSingleton<PlaybackSession>();
-        services.AddSingleton<PageRegistry>();
+        services.AddSingleton(sp => PocketMusic.Library.LibraryPages.Register(new PageRegistry(), sp));
         services.AddSingleton<ShellNavigator>();
         services.AddSingleton<INavigator>(sp => sp.GetRequiredService<ShellNavigator>());
-        services.AddSingleton<IImportNavigator>(sp => sp.GetRequiredService<ShellNavigator>());
+        services.AddSingleton<IImportNavigator, PocketMusic.Library.LibraryImportNavigator>();
         services.AddSingleton<MiniPlayerViewModel>();
         services.AddSingleton<QueueSheetViewModel>();
         services.AddSingleton<NowPlayingViewModel>();
@@ -284,8 +294,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PlaybackMessagePresenter>();
         services.AddSingleton<IHomeSource, LibraryHomeSource>();
         services.AddSingleton<HomeViewModel>();
-        services.AddSingleton(sp => new LibraryRootViewModel(sp.GetRequiredService<LibraryOverviewViewModel>(), sp.GetService<ImportEntryViewModel>()));
-        services.AddSingleton(sp => ShellRoots.Register(new TabRootRegistry(), sp.GetRequiredService<HomeViewModel>(), sp.GetRequiredService<LibraryRootViewModel>()));
+        services.AddSingleton(sp => PocketMusic.Library.LibraryPages.Root(ShellRoots.Register(new TabRootRegistry(), sp.GetRequiredService<HomeViewModel>(), null), sp.GetRequiredService<PocketMusic.Library.LibraryActions>()));
         services.AddSingleton<ShellViewModel>();
 
         // Settings and local diagnostics.

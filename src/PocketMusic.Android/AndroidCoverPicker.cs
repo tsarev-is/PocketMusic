@@ -1,0 +1,116 @@
+using Path = System.IO.Path;
+using Android.Content;
+using Android.Graphics;
+using Android.Media;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Library;
+
+namespace PocketMusic.Android;
+
+internal sealed class AndroidCoverPicker(ILogger<AndroidCoverPicker> logger) : IImagePicker
+{
+    internal const int Request = 10473;
+    private TaskCompletionSource<global::Android.Net.Uri?>? pending;
+
+    public async Task<string?> PickCoverAsync(long playlist)
+    {
+        if (MainActivity.Current is not { } activity || pending != null) return null;
+        var result = new TaskCompletionSource<global::Android.Net.Uri?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pending = result;
+        try
+        {
+            using var intent = new Intent("android.provider.action.PICK_IMAGES");
+            intent.SetType("image/*");
+            activity.StartActivityForResult(intent, Request);
+            var uri = await result.Task;
+            if (uri == null) return null;
+            var context = activity.ApplicationContext!;
+            return await Task.Run(() => Copy(context, uri, playlist));
+        }
+        finally { pending = null; }
+    }
+
+    internal void Complete(global::Android.Net.Uri? uri) => pending?.TrySetResult(uri);
+
+    private string Copy(Context context, global::Android.Net.Uri uri, long playlist)
+    {
+        var resolver = context.ContentResolver!;
+        using var bounds = new BitmapFactory.Options { InJustDecodeBounds = true };
+        using (var stream = resolver.OpenInputStream(uri)) BitmapFactory.DecodeStream(stream, null, bounds)?.Dispose();
+        var sample = 1;
+        while (Math.Max(bounds.OutWidth, bounds.OutHeight) / sample > 2048) sample *= 2;
+        using var options = new BitmapFactory.Options { InSampleSize = sample };
+        using var input = resolver.OpenInputStream(uri);
+        using var bitmap = BitmapFactory.DecodeStream(input, null, options) ?? throw new IOException("Unable to decode the playlist cover.");
+        using var scaled = DrawCover(bitmap, ReadOrientation(resolver, uri));
+        var directory = Path.Combine(context.FilesDir!.AbsolutePath, "playlist-covers");
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, playlist + ".jpg");
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var output = File.Create(temp))
+                if (!scaled.Compress(Bitmap.CompressFormat.Jpeg!, 90, output)) throw new IOException("Unable to store the playlist cover.");
+            File.Move(temp, path, true);
+            return path;
+        }
+        finally { File.Delete(temp); }
+    }
+
+    private int ReadOrientation(ContentResolver resolver, global::Android.Net.Uri uri)
+    {
+        try
+        {
+            using var metadata = resolver.OpenInputStream(uri);
+            if (metadata == null) return 1;
+            using var exif = new ExifInterface(metadata);
+            return exif.GetAttributeInt(ExifInterface.TagOrientation, 1);
+        }
+        catch (Exception exception) when (exception is IOException or Java.IO.IOException)
+        {
+            logger.LogDebug(exception, "Playlist cover has no readable orientation metadata.");
+            return 1;
+        }
+    }
+
+    private static Bitmap DrawCover(Bitmap bitmap, int orientation)
+    {
+        float width = bitmap.Width, height = bitmap.Height;
+        var scale = Math.Min(1f, 1024 / Math.Max(width, height));
+        bool swap = orientation is >= 5 and <= 8;
+        var output = Bitmap.CreateBitmap(Math.Max(1, (int)Math.Round((swap ? height : width) * scale)),
+            Math.Max(1, (int)Math.Round((swap ? width : height) * scale)), Bitmap.Config.Argb8888!);
+        try
+        {
+            // Map the three source corners to their upright positions, including mirrored EXIF orientations.
+            float[] corners = orientation switch
+            {
+                2 => [width, 0, 0, 0, width, height],
+                3 => [width, height, 0, height, width, 0],
+                4 => [0, height, width, height, 0, 0],
+                5 => [0, 0, 0, width, height, 0],
+                6 => [height, 0, height, width, 0, 0],
+                7 => [height, width, height, 0, 0, width],
+                8 => [0, width, 0, 0, height, width],
+                _ => [0, 0, width, 0, 0, height],
+            };
+            for (int i = 0; i < corners.Length; i += 2)
+            {
+                corners[i] *= output.Width / (swap ? height : width);
+                corners[i + 1] *= output.Height / (swap ? width : height);
+            }
+            using var transform = new Matrix();
+            transform.SetPolyToPoly([0, 0, width, 0, 0, height], 0, corners, 0, 3);
+            using var canvas = new Canvas(output);
+            canvas.DrawColor(Color.White);
+            using var paint = new Paint(PaintFlags.FilterBitmap);
+            canvas.DrawBitmap(bitmap, transform, paint);
+            return output;
+        }
+        catch
+        {
+            output.Dispose();
+            throw;
+        }
+    }
+}

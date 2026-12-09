@@ -113,7 +113,7 @@ internal sealed class ShellHarness : IAsyncDisposable
     /// The harness.
     /// </returns>
     public static ShellHarness Create(int tracks = 12, ISearchTabRoot? search = null, double width = 360, double height = 800,
-        double fontScale = 1, ThemeVariant? theme = null, bool firstRunDone = true, bool access = true)
+        double fontScale = 1, ThemeVariant? theme = null, bool firstRunDone = true, bool access = true, Action<ShellHarness, TabRootRegistry>? configureRoots = null)
     {
         var library = Task.Run(() => TempLibrary.CreateAsync(firstRunDone)).GetAwaiter().GetResult();
         var harness = new ShellHarness(library);
@@ -128,7 +128,7 @@ internal sealed class ShellHarness : IAsyncDisposable
             harness.Status.Set(CollectionStatus.WaitingForAccess);
         }
 
-        harness.Build(tracks, search, width, height, fontScale, theme, access);
+        harness.Build(tracks, search, width, height, fontScale, theme, access, configureRoots);
         return harness;
     }
 
@@ -327,7 +327,7 @@ internal sealed class ShellHarness : IAsyncDisposable
         await Library.DisposeAsync();
     }
 
-    private void Build(int tracks, ISearchTabRoot? search, double width, double height, double fontScale, ThemeVariant? theme, bool access)
+    private void Build(int tracks, ISearchTabRoot? search, double width, double height, double fontScale, ThemeVariant? theme, bool access, Action<ShellHarness, TabRootRegistry>? configureRoots)
     {
         Playback = new CoordinatorPlayback(tracks);
         TrackInfo = new MemoryTrackInfo(Playback.Catalogue);
@@ -344,6 +344,7 @@ internal sealed class ShellHarness : IAsyncDisposable
         var overview = new LibraryOverviewViewModel(Library.Queries, Library.Events, Library.Progress, Library.Thumbnails,
             NullLogger<LibraryOverviewViewModel>.Instance);
         var roots = ShellRoots.Register(new TabRootRegistry(), Home, new LibraryRootViewModel(overview, null));
+        configureRoots?.Invoke(this, roots);
         if (search is not null)
         {
             roots.Register(TabId.Search, () => new ShellPage(search, _ => new SearchRootView()));

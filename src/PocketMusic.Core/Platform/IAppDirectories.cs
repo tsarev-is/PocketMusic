@@ -29,6 +29,11 @@ public interface IAppDirectories
     /// Folder of temporary files of a snapshot or a restore.
     /// </summary>
     string WorkDirectory { get; }
+
+    /// <summary>
+    /// Temporary files which the system may evict.
+    /// </summary>
+    string CacheDirectory => WorkDirectory;
 }
 
 /// <summary>
@@ -45,13 +50,17 @@ public sealed class AppDirectories : IAppDirectories
     /// <param name="noBackupDirectory">
     /// Absolute path of the folder that is neither cleared nor backed up.
     /// </param>
-    public AppDirectories(string filesDirectory, string noBackupDirectory)
+    /// <param name="cacheDirectory">
+    /// Optional system cache folder.
+    /// </param>
+    public AppDirectories(string filesDirectory, string noBackupDirectory, string? cacheDirectory = null)
     {
         DatabaseDirectory = Path.Combine(filesDirectory, "db");
         NoBackupDirectory = noBackupDirectory;
         StagingDirectory = Path.Combine(noBackupDirectory, "staging");
         KeysDirectory = Path.Combine(noBackupDirectory, "keys");
         WorkDirectory = Path.Combine(noBackupDirectory, "work");
+        CacheDirectory = cacheDirectory ?? WorkDirectory;
     }
 
     /// <inheritdoc />
@@ -68,4 +77,9 @@ public sealed class AppDirectories : IAppDirectories
 
     /// <inheritdoc />
     public string WorkDirectory { get; }
+
+    /// <summary>
+    /// Temporary files which the system may evict.
+    /// </summary>
+    public string CacheDirectory { get; }
 }

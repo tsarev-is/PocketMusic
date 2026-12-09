@@ -150,7 +150,7 @@ public sealed class LibraryIndexerTests
     [Test]
     public async Task MusicBrainzIds_AreStoredOnRecordingReleaseAndGroup()
     {
-        var tags = Song() with { RecordingMbid = "rec-1", ReleaseMbid = "rel-1", ReleaseGroupMbid = "rg-1", Isrc = "ISRC1" };
+        var tags = Song() with { RecordingMbid = "rec-1", ReleaseMbid = "rel-1", ReleaseGroupMbid = "rg-1", ReleaseType = "EP", Label = "Label One", Isrc = "ISRC1" };
         var outcome = await _library.IndexAsync(_library.Lib("A", "01.mp3"), tags);
 
         var release = (await _library.Queries.GetReleasesAsync()).Single();
@@ -160,6 +160,8 @@ public sealed class LibraryIndexerTests
             Assert.That(recordingMbid, Is.EqualTo("rec-1"));
             Assert.That(release.Mbid, Is.EqualTo("rel-1"));
             Assert.That(release.ReleaseGroupMbid, Is.EqualTo("rg-1"));
+            Assert.That(_library.Read(c => PocketMusic.Core.Library.Data.Sql.Scalar<string>(c,"SELECT primary_type FROM release_group")), Is.EqualTo("EP"));
+            Assert.That(_library.Read(c => PocketMusic.Core.Library.Data.Sql.Scalar<string>(c,"SELECT label FROM release")), Is.EqualTo("Label One"));
             Assert.That(outcome.Kind, Is.EqualTo(IndexOutcomeKind.NewTrack));
         });
     }
