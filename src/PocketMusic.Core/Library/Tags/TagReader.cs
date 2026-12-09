@@ -344,7 +344,7 @@ public sealed class TagReader
 
     private static double? ParseNumber(string? value)
     {
-        return double.TryParse(value?.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : null;
+        return double.TryParse(value?.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number) ? number : null;
     }
 
     /// <summary>
@@ -352,6 +352,6 @@ public sealed class TagReader
     /// </summary>
     private static double? R128ToReplayGain(string? value)
     {
-        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var q78) ? q78 / 256.0 + 5.0 : null;
+        return short.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var q78) ? q78 / 256.0 + 5.0 : null;
     }
 }

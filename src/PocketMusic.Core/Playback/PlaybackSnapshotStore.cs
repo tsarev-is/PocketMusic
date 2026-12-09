@@ -1,0 +1,104 @@
+using System.Collections.Immutable;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Library.Data;
+
+namespace PocketMusic.Core.Playback;
+
+/// <summary>
+/// Stores playback checkpoints in SQLite through the single library writer.
+/// </summary>
+public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider clock,
+    ILogger<PlaybackSnapshotStore> logger) : IPlaybackSnapshotStore
+{
+    /// <inheritdoc />
+    public async Task<PlaybackSnapshot> ReadAsync()
+    {
+        await writer.Ready.ConfigureAwait(false);
+        return await writer.Database.ReadAsync(connection =>
+        {
+            var state = connection.Query(
+                "SELECT current_entry_id, position_ms, shuffle, shuffle_seed, repeat_mode, source_type, source_id, source_title, ended, stop_after_current FROM playback_state WHERE id = 1",
+                r => (Current: r.GetInt64OrNull(0), Position: r.GetInt64(1), Shuffle: r.GetBoolean(2), Seed: r.GetInt32(3),
+                    Repeat: (RepeatMode)r.GetInt32(4),
+                    Source: r.IsDBNull(5) ? null : new QueueSource(r.GetString(5), r.GetStringOrNull(6), r.GetStringOrNull(7)),
+                    Ended: r.GetBoolean(8), Stop: r.GetBoolean(9)));
+
+            if (state.Count == 0)
+                return PlaybackSnapshot.Empty;
+
+            var row = state[0];
+            var entries = connection.Query("SELECT entry_id, track_id, part, source_index FROM queue_entry ORDER BY seq",
+                r => new QueueEntry(r.GetInt64(0), r.GetInt64(1), r.GetString(2) == "manual" ? QueuePart.Manual : QueuePart.Source,
+                    r.GetInt32(3))).ToImmutableArray();
+
+            var index = row.Current is { } current ? entries.FindIndex(current) : -1;
+            return new(new PlaybackQueue
+            {
+                Entries = entries,
+                CurrentIndex = entries.IsEmpty ? -1 : Math.Max(0, index),
+                LastEntryId = entries.Select(entry => entry.EntryId).DefaultIfEmpty().Max(),
+                Shuffle = row.Shuffle,
+                ShuffleSeed = row.Seed,
+                Repeat = row.Repeat,
+                Source = row.Source,
+                StopAfterCurrent = row.Stop
+            }, index >= 0 ? row.Position : 0, index >= 0 && row.Ended);
+        }).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task SaveAsync(PlaybackSnapshot snapshot, bool writeQueue)
+    {
+        var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+        return writer.ExecuteAsync(connection =>
+        {
+            var start = clock.GetTimestamp();
+            var queue = snapshot.Queue;
+            var refreshQueue = writeQueue || (queue.Current is { } current &&
+                connection.Scalar<long>("SELECT EXISTS(SELECT 1 FROM queue_entry WHERE entry_id = @id)", ("@id", current.EntryId)) == 0);
+            if (refreshQueue)
+                WriteQueue(connection, queue.Entries);
+
+            connection.Execute("""
+                INSERT INTO playback_state(id, current_entry_id, position_ms, shuffle, shuffle_seed, repeat_mode,
+                    source_type, source_id, source_title, updated_at, ended, stop_after_current)
+                VALUES (1, @current, @position, @shuffle, @seed, @repeat, @type, @source, @title, @now, @ended, @stop)
+                ON CONFLICT(id) DO UPDATE SET current_entry_id = excluded.current_entry_id, position_ms = excluded.position_ms,
+                    shuffle = excluded.shuffle, shuffle_seed = excluded.shuffle_seed, repeat_mode = excluded.repeat_mode,
+                    source_type = excluded.source_type, source_id = excluded.source_id, source_title = excluded.source_title,
+                    updated_at = excluded.updated_at, ended = excluded.ended, stop_after_current = excluded.stop_after_current
+                """, ("@current", queue.Current?.EntryId), ("@position", Math.Max(0, snapshot.PositionMs)),
+                ("@shuffle", queue.Shuffle), ("@seed", queue.ShuffleSeed), ("@repeat", (int)queue.Repeat),
+                ("@type", queue.Source?.Type), ("@source", queue.Source?.Id), ("@title", queue.Source?.Title),
+                ("@now", now), ("@ended", snapshot.Ended), ("@stop", queue.StopAfterCurrent));
+
+            if (refreshQueue)
+                logger.LogDebug("PM_PERF queue_write {Count} {Milliseconds:F1} ms", queue.Entries.Length, clock.GetElapsedTime(start).TotalMilliseconds);
+        });
+    }
+
+    private static void WriteQueue(SqliteConnection connection, ImmutableArray<QueueEntry> entries)
+    {
+        connection.Execute("DELETE FROM queue_entry");
+        using var insert = connection.CreateCommand();
+        insert.CommandText = "INSERT INTO queue_entry(entry_id, seq, track_id, part, source_index) VALUES ($id, $seq, $track, $part, $source)";
+        var id = insert.Parameters.Add("$id", SqliteType.Integer);
+        var sequence = insert.Parameters.Add("$seq", SqliteType.Integer);
+        var track = insert.Parameters.Add("$track", SqliteType.Integer);
+        var part = insert.Parameters.Add("$part", SqliteType.Text);
+        var source = insert.Parameters.Add("$source", SqliteType.Integer);
+        insert.Prepare();
+
+        for (var index = 0; index < entries.Length; index++)
+        {
+            var entry = entries[index];
+            id.Value = entry.EntryId;
+            sequence.Value = index;
+            track.Value = entry.TrackId;
+            part.Value = entry.Part == QueuePart.Manual ? "manual" : "source";
+            source.Value = entry.SourceIndex;
+            insert.ExecuteNonQuery();
+        }
+    }
+}

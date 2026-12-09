@@ -44,6 +44,29 @@
     <data name="SelectedChip" xml:space="preserve"><value>✓ {0}</value></data>
     <data name="ChoiceChip" xml:space="preserve"><value>{0} ▾</value></data>
     <data name="ActionState" xml:space="preserve"><value>{0}, {1}</value></data>
+    <data name="PlaybackChannel" xml:space="preserve"><value>Воспроизведение</value></data>
+    <data name="PlaybackLoudnessOff" xml:space="preserve"><value>Выкл</value></data>
+    <data name="PlaybackLoudnessTrack" xml:space="preserve"><value>По треку</value></data>
+    <data name="PlaybackLoudnessAlbum" xml:space="preserve"><value>По альбому</value></data>
+    <data name="PlaybackLoudnessNoData" xml:space="preserve"><value>Нет данных — без усиления</value></data>
+    <data name="PlaybackLoudnessUnavailable" xml:space="preserve"><value>Выравнивание громкости недоступно</value></data>
+    <data name="PlaybackGainApplied" xml:space="preserve"><value>применено {0:0.0} дБ</value></data>
+    <data name="PlaybackFileMissing" xml:space="preserve"><value>Файл „{0}“ не найден</value></data>
+    <data name="PlaybackDecodeFailed" xml:space="preserve"><value>Не удалось воспроизвести „{0}“</value></data>
+    <data name="PlaybackDecodeFailedUntitled" xml:space="preserve"><value>Не удалось воспроизвести трек</value></data>
+    <data name="PlaybackQueueFilesMissing" xml:space="preserve"><value>Файлы очереди не найдены</value></data>
+    <data name="PlaybackOutputUnavailable" xml:space="preserve"><value>Переключатель вывода звука недоступен</value></data>
+    <data name="PlaybackNext" xml:space="preserve"><value>Будет следующим: „{0}“</value></data>
+    <data name="PlaybackAdded" xml:space="preserve"><value>Добавлено в очередь</value></data>
+    <data name="PlaybackRemoved" xml:space="preserve"><value>Убрано из очереди</value></data>
+    <data name="PlaybackMoved" xml:space="preserve"><value>Порядок очереди изменён</value></data>
+    <data name="PlaybackCleared" xml:space="preserve"><value>Очередь очищена</value></data>
+    <data name="PlaybackReplaced" xml:space="preserve"><value>Очередь заменена</value></data>
+    <data name="PlaybackRescan" xml:space="preserve"><value>Пересканировать</value></data>
+    <data name="PlaybackDetails" xml:space="preserve"><value>Подробнее</value></data>
+    <data name="PlaybackTimer" xml:space="preserve"><value>Таймер</value></data>
+    <data name="PlaybackTimerTrack" xml:space="preserve"><value>Трек</value></data>
+    <data name="PlaybackTimerMinutes" xml:space="preserve"><value>{0} мин</value></data>
     <data name="LibraryFirstRunTitle" xml:space="preserve"><value>Ваша музыка</value></data>
     <data name="LibraryFirstRunText" xml:space="preserve"><value>PocketMusic играет и пополняет вашу коллекцию в папке Music/PocketMusic.</value></data>
     <data name="LibraryFirstRunDeniedText" xml:space="preserve"><value>Без доступа к файлам PocketMusic не видит музыку в Music/PocketMusic</value></data>

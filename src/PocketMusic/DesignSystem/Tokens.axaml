@@ -14,6 +14,9 @@
     <x:Double x:Key="Space.48">48</x:Double>
     <x:Double x:Key="Font.Scale">1</x:Double>
     <Thickness x:Key="Space.M">16</Thickness>
+    <Thickness x:Key="Space.L">24</Thickness>
+    <Thickness x:Key="Screen.BottomPadding">0,0,0,16</Thickness>
+    <x:Double x:Key="Size.AccessContent">480</x:Double>
     <Thickness x:Key="Screen.Padding">16,0</Thickness>
     <x:Double x:Key="Size.Touch">48</x:Double>
     <x:Double x:Key="Size.Chip">32</x:Double>

@@ -6,6 +6,7 @@ using PocketMusic.DesignSystem;
 using Microsoft.Extensions.DependencyInjection;
 using Avalonia.Android;
 using PocketMusic.Android.Storage;
+using PocketMusic.Android.Playback;
 
 namespace PocketMusic.Android;
 
@@ -38,12 +39,17 @@ public class MainActivity : AvaloniaMainActivity
     {
         Current = this;
         base.OnCreate(savedInstanceState);
+        _ = MainApplication.Services.GetRequiredService<MediaControllerPlaybackService>().ConnectAsync();
+#if DEBUG
+        PlaybackDebug.Handle(Intent);
+#endif
     }
 
 #if DEBUG
     protected override void OnNewIntent(global::Android.Content.Intent? intent)
     {
         base.OnNewIntent(intent);
+        PlaybackDebug.Handle(intent);
         if (intent?.GetStringExtra("pm.screen") != "gallery") return;
         Intent = intent;
         if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IActivityApplicationLifetime lifetime)
@@ -53,7 +59,11 @@ public class MainActivity : AvaloniaMainActivity
 
     protected override void OnDestroy()
     {
-        if (Current == this) Current = null;
+        if (Current == this)
+        {
+            Current = null;
+            MainApplication.Services.GetRequiredService<MediaControllerPlaybackService>().Disconnect();
+        }
         base.OnDestroy();
     }
 

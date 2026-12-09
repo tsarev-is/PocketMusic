@@ -2,6 +2,7 @@
     <PropertyGroup>
         <TargetFramework>net10.0-android</TargetFramework>
         <OutputType>Exe</OutputType>
+        <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
         <!-- Android 14+: the adaptive vector icon is enough, no PNG fallbacks for older launchers. Must equal minSdkVersion in the manifest (XA1036). -->
         <SupportedOSPlatformVersion>34</SupportedOSPlatformVersion>
         <ApplicationId>com.pocketmusic</ApplicationId>
@@ -75,6 +76,22 @@
         <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData.Core" />
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
         <PackageReference Include="Microsoft.Extensions.Logging" />
+        <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer" />
+        <PackageReference Include="Xamarin.AndroidX.Media3.Session" />
+        <PackageReference Include="Xamarin.AndroidX.Annotation" />
+        <PackageReference Include="Xamarin.AndroidX.Collection" />
+        <PackageReference Include="Xamarin.AndroidX.Concurrent.Futures" />
+        <PackageReference Include="Xamarin.AndroidX.Core" />
+        <PackageReference Include="Xamarin.AndroidX.ExifInterface" />
+        <PackageReference Include="Xamarin.AndroidX.Lifecycle.Service" />
+        <PackageReference Include="Xamarin.AndroidX.Media" />
+        <PackageReference Include="Xamarin.Kotlin.StdLib" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <AndroidJavaSource Include="Playback/Java/*.java" Bind="true" />
+        <AndroidJavaSource Include="Playback/Java/Diagnostics/*.java" Bind="true" Condition="'$(Configuration)' == 'Debug'" />
+        <TransformFile Include="Playback/Java/Metadata.xml" />
     </ItemGroup>
 
     <!-- Computes ApplicationVersion (versionCode) from ApplicationDisplayVersion; must stay the last import. -->

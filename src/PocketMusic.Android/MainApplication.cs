@@ -5,6 +5,8 @@ using Avalonia.Android;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Android.Logging;
+using PocketMusic.Android.Playback;
+using PocketMusic.Core.Playback;
 using PocketMusic.Android.Storage;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Artwork;
@@ -119,6 +121,12 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<ScanStatusStripViewModel>();
         services.AddSingleton<AccessGateViewModel>();
         services.AddSingleton<LibraryOverviewViewModel>();
+
+        services.AddSingleton<IPlaybackSnapshotStore, PlaybackSnapshotStore>();
+        services.AddSingleton<IPlaybackCatalogue, LibraryPlaybackCatalogue>();
+        services.AddSingleton<PlaybackSessionState>();
+        services.AddSingleton<MediaControllerPlaybackService>();
+        services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
 
         return services.BuildServiceProvider();
     }

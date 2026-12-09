@@ -1,0 +1,24 @@
+namespace PocketMusic.Core.Playback;
+
+/// <summary>
+/// The platform player controlled by the playback coordinator on its application thread.
+/// </summary>
+public interface IPlaybackPlayer
+{
+    int CurrentIndex { get; }
+    long PositionMs { get; }
+    long? DurationMs { get; }
+    bool IsPlaying { get; }
+    bool WantsPlayback { get; }
+    bool LoudnessAvailable { get; }
+    void SetWindow(PlaybackWindow window, long positionMs);
+    void AddItems(int index, IReadOnlyList<WindowItem> items);
+    void RemoveItems(int start, int end);
+    void Seek(int index, long positionMs);
+    void Play();
+    void Pause();
+    void SetRepeatOne(bool enabled);
+    void SetPauseAtEnd(bool enabled);
+    void SetVolume(float volume);
+    void SetGains(IReadOnlyDictionary<long, LoudnessInfo> gains);
+}

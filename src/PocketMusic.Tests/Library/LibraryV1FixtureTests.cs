@@ -62,7 +62,7 @@ public sealed class LibraryV1FixtureTests
                 CREATE TABLE play_count (track_id INTEGER PRIMARY KEY REFERENCES track(id), plays INTEGER NOT NULL);
                 INSERT INTO play_count (track_id, plays) SELECT id, rating FROM track;
                 """);
-            var runner = new MigrationRunner(new[] { three, two }.Concat(MigrationRunner.LoadEmbedded()));
+            var runner = new MigrationRunner(new[] { three, two }.Concat(MigrationRunner.LoadEmbedded().Where(migration => migration.Version == 1)));
             await runner.ApplyAsync(connection, CancellationToken.None);
 
             Assert.Multiple(() =>

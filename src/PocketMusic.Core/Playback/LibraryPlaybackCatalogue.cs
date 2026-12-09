@@ -1,0 +1,53 @@
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Scanning;
+using PocketMusic.Core.Platform;
+
+namespace PocketMusic.Core.Playback;
+
+/// <summary>
+/// Reads playable library files, metadata and visibility from the library database.
+/// </summary>
+public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageAccess access, ILibraryScanner scanner)
+    : IPlaybackCatalogue
+{
+    public bool CanReadFiles => access.HasAllFilesAccess && access.IsMounted;
+
+    public IReadOnlySet<long> ExcludedTracks() => database.Read(connection => connection.Query("""
+        SELECT t.id FROM track t
+        LEFT JOIN release r ON r.id = t.release_id
+        WHERE t.state <> 'active' OR t.hidden_at IS NOT NULL OR r.hidden_at IS NOT NULL
+        """, reader => reader.GetInt64(0)).ToHashSet());
+
+    public IReadOnlyDictionary<long, PlaybackTrack> GetTracks(IReadOnlyList<long> trackIds)
+    {
+        if (trackIds.Count == 0)
+            return new Dictionary<long, PlaybackTrack>();
+
+        var (list, parameters) = Sql.InList(trackIds);
+        return database.Read(connection => connection.Query("""
+            SELECT t.id, coalesce(t.title_override, rec.title), f.path, r.id,
+                (SELECT group_concat(name, ', ') FROM (
+                    SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
+                    WHERE ra.recording_id = t.recording_id ORDER BY ra.position)),
+                r.title, art.sha256, coalesce(f.duration_ms, rec.duration_ms),
+                f.rg_track_gain, f.rg_track_peak, f.rg_album_gain, f.rg_album_peak
+            FROM track t
+            JOIN recording rec ON rec.id = t.recording_id
+            LEFT JOIN release r ON r.id = t.release_id
+            LEFT JOIN file f ON f.id = (
+                SELECT p.file_id FROM v_track_playable_file p WHERE p.track_id = t.id
+            )
+            LEFT JOIN artwork art ON art.id = coalesce(r.artwork_id, f.folder_artwork_id, f.artwork_id)
+            WHERE t.id IN
+            """ + list, reader => new PlaybackTrack(reader.GetInt64(0), reader.GetString(1),
+                reader.GetStringOrNull(2), reader.GetInt64OrNull(3), reader.GetStringOrNull(4),
+                reader.GetStringOrNull(5), reader.GetStringOrNull(6), reader.GetInt64OrNull(7),
+                new(reader.GetDoubleOrNull(8), reader.GetDoubleOrNull(9),
+                    reader.GetDoubleOrNull(10), reader.GetDoubleOrNull(11))), parameters)
+            .ToDictionary(track => track.TrackId));
+    }
+
+    public bool FileExists(string path) => File.Exists(path);
+
+    public async Task RescanAsync() => await scanner.RequestScanAsync(ScanScope.Full).ConfigureAwait(false);
+}
