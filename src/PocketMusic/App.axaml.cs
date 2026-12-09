@@ -3,10 +3,16 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Microsoft.Extensions.DependencyInjection;
 using PocketMusic.ViewModels;
+using Avalonia.Controls;
+using PocketMusic.Core.Platform;
+using PocketMusic.DesignSystem;
 using PocketMusic.Views;
 
 namespace PocketMusic;
 
+/// <summary>
+/// Initializes shared resources and creates the start view for the platform host.
+/// </summary>
 public partial class App : Application
 {
     /// <summary>
@@ -14,21 +20,57 @@ public partial class App : Application
     /// </summary>
     public static IServiceProvider? Services { get; set; }
 
+    /// <summary>
+    /// Gets the motion preference shared by navigation and controls.
+    /// </summary>
+    public DesignSystem.Motion.MotionPreferences Motion { get; private set; } = null!;
+
+    /// <summary>
+    /// Gets the theme service for the running application.
+    /// </summary>
+    public ThemeService Theme { get; private set; } = null!;
+
+    private static IServiceProvider HostServices => Services
+        ?? throw new InvalidOperationException("App.Services must be set by the host.");
+
+    /// <summary>
+    /// Loads shared styles and restores appearance from the host's services.
+    /// </summary>
     public override void Initialize()
     {
+        var services = HostServices;
         AvaloniaXamlLoader.Load(this);
+        Motion = new(services.GetService<IMotionPreferences>());
+        Theme = new ThemeService(this, services.GetRequiredService<IAppSettings>(),
+            services.GetService<HostAppearance>()?.ApplyTheme, services.GetRequiredService<TimeProvider>());
+        if (services.GetService<IFontScale>() is { } font) Typography.Apply(Resources, font);
     }
 
+    /// <summary>
+    /// Connects the Android activity to its root view factory.
+    /// </summary>
     public override void OnFrameworkInitializationCompleted()
     {
-        var services = Services ?? throw new InvalidOperationException("App.Services must be set by the host.");
-
         if (ApplicationLifetime is IActivityApplicationLifetime activityLifetime)
         {
             // The view model is a singleton: a recreated activity gets the same state.
-            activityLifetime.MainViewFactory = () => new MainView { DataContext = services.GetRequiredService<MainViewModel>() };
+            activityLifetime.MainViewFactory = () =>
+            {
+                var host = HostServices.GetRequiredService<HostAppearance>();
+                Control root = CreateStartView(host.Screen());
+                ThemeService.FollowSystemBars(root, host.ApplyBars);
+                return root;
+            };
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    internal Control CreateStartView(string? screen)
+    {
+#if DEBUG
+        if (screen == "gallery") return new DesignSystem.Gallery.DesignSystemGalleryView();
+#endif
+        return new MainView { DataContext = HostServices.GetRequiredService<MainViewModel>() };
     }
 }

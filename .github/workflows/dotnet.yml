@@ -43,6 +43,11 @@ jobs:
       - name: Test
         run: dotnet test PocketMusic.Tests --no-build
 
+      - name: Test merged Android manifest
+        env:
+          POCKETMUSIC_MERGED_MANIFEST: ${{ github.workspace }}/src/PocketMusic.Android/obj/Debug/net10.0-android/android/AndroidManifest.xml
+        run: dotnet test PocketMusic.Tests --no-build --filter FullyQualifiedName=PocketMusic.Tests.DesignResourceTests.BuiltAndroidManifestRequestsNoVibrationPermission
+
       - name: Lint scripts
         working-directory: .
         run: shellcheck scripts/*.sh scripts/tests/*.sh

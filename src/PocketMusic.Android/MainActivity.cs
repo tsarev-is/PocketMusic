@@ -1,4 +1,9 @@
 using Android.Content.PM;
+using Android.Content.Res;
+using Android.OS;
+using PocketMusic.Core.Platform;
+using PocketMusic.DesignSystem;
+using Microsoft.Extensions.DependencyInjection;
 using Avalonia.Android;
 
 namespace PocketMusic.Android;
@@ -18,4 +23,35 @@ namespace PocketMusic.Android;
         | ConfigChanges.KeyboardHidden)]
 public class MainActivity : AvaloniaMainActivity
 {
+    internal static MainActivity? Current { get; private set; }
+
+    protected override void OnCreate(Bundle? savedInstanceState)
+    {
+        Current = this;
+        base.OnCreate(savedInstanceState);
+    }
+
+#if DEBUG
+    protected override void OnNewIntent(global::Android.Content.Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        if (intent?.GetStringExtra("pm.screen") != "gallery") return;
+        Intent = intent;
+        if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IActivityApplicationLifetime lifetime)
+            Content = lifetime.MainViewFactory?.Invoke();
+    }
+#endif
+
+    protected override void OnDestroy()
+    {
+        if (Current == this) Current = null;
+        base.OnDestroy();
+    }
+
+    public override void OnConfigurationChanged(Configuration newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        if (Avalonia.Application.Current is { } app)
+            Typography.Apply(app.Resources, MainApplication.Services.GetRequiredService<IFontScale>());
+    }
 }

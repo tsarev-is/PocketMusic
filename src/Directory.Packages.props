@@ -8,6 +8,14 @@
         <!-- Avalonia packages: keep versions in sync -->
         <PackageVersion Include="Avalonia" Version="12.2.1" />
         <PackageVersion Include="Avalonia.Android" Version="12.2.1" />
+        <PackageVersion Include="Xamarin.AndroidX.Palette" Version="1.1.0" />
+        <PackageVersion Include="Xamarin.AndroidX.Lifecycle.Process" Version="2.11.0.1" />
+        <PackageVersion Include="Xamarin.AndroidX.Lifecycle.ViewModelSavedState" Version="2.11.0.1" />
+        <PackageVersion Include="Xamarin.AndroidX.Lifecycle.LiveData.Core" Version="2.11.0.1" />
+        <PackageVersion Include="Avalonia.Headless.NUnit" Version="12.2.1" />
+        <PackageVersion Include="SkiaSharp" Version="3.119.4" />
+        <PackageVersion Include="Avalonia.Skia" Version="12.2.1" />
+        <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.0.0" />
         <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.2.1" />
         <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.2.1" />
         <PackageVersion Include="Avalonia.Labs.Panels" Version="12.2.0" />

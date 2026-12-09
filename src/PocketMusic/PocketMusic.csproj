@@ -7,6 +7,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <PackageReference Include="SkiaSharp" />
         <PackageReference Include="Avalonia" />
         <PackageReference Include="Avalonia.Themes.Fluent" />
         <PackageReference Include="Avalonia.Fonts.Inter" />
@@ -22,6 +23,8 @@
     </ItemGroup>
 
     <ItemGroup>
+        <EmbeddedResource Update="Resources/Strings.resx" StronglyTypedLanguage="CSharp" StronglyTypedNamespace="PocketMusic.Resources" StronglyTypedClassName="Strings" CompileDesignTime="true" />
+        <AvaloniaResource Include="Assets/Icons/*.ttf" />
         <InternalsVisibleTo Include="PocketMusic.Tests" />
     </ItemGroup>
 </Project>

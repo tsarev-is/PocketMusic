@@ -1,0 +1,63 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using PocketMusic.Core.Presentation;
+using PocketMusic.Resources;
+
+namespace PocketMusic.DesignSystem.Controls;
+
+/// <summary>
+/// Shows an album cover, metadata and a recency marker based on the library addition date.
+/// </summary>
+public sealed class AlbumCard : MediaCard
+{
+    private readonly Grid layout = new();
+    private bool? isWide;
+
+    /// <summary>
+    /// Gets the artwork slot used in both shelf layouts.
+    /// </summary>
+    public Artwork Cover { get; } = new(ArtworkSize.AlbumCard);
+
+    /// <summary>
+    /// Creates an album card and determines recency from the supplied clock.
+    /// </summary>
+    public AlbumCard(string title, string subtitle, DateTimeOffset addedAt, TimeProvider clock) : base(title)
+    {
+        var art = new Grid { Children = { Cover } };
+        if (TrackBadges.IsNew(addedAt, clock.GetUtcNow()))
+        {
+            var dot = new Border
+            {
+                Width = 8,
+                Height = 8,
+                CornerRadius = new(4),
+                Margin = new(8),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            dot.Role(Border.BackgroundProperty, "Accent");
+            art.Children.Add(dot);
+            AutomationProperties.SetName(this, string.Format(Strings.NewAlbum, title));
+        }
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        var labels = new StackPanel { Children = { Ui.Text(title), Ui.Text(subtitle, "Subhead") } };
+        layout.Children.AddRange([art, labels]);
+        Content = layout;
+        SetWide(false);
+    }
+
+    internal void SetWide(bool wide)
+    {
+        if (isWide == wide) return;
+        isWide = wide;
+        layout.Width = wide ? double.NaN : 144;
+        layout.ColumnDefinitions = new ColumnDefinitions(wide ? "Auto,*" : "*");
+        layout.RowDefinitions = new RowDefinitions(wide ? "Auto" : "Auto,Auto");
+        layout.ColumnSpacing = 12;
+        layout.RowSpacing = 4;
+        Grid.SetColumn(layout.Children[1], wide ? 1 : 0);
+        Grid.SetRow(layout.Children[1], wide ? 0 : 1);
+        layout.Children[1].VerticalAlignment = wide ? VerticalAlignment.Center : VerticalAlignment.Top;
+    }
+}

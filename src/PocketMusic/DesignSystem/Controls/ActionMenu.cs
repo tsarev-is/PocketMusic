@@ -1,0 +1,55 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace PocketMusic.DesignSystem.Controls;
+
+/// <summary>
+/// Builds a contextual action sheet linked to the active snackbar queue.
+/// </summary>
+public static class ActionMenu
+{
+    /// <summary>
+    /// Creates a sheet that dismisses on selection and displays any returned message.
+    /// </summary>
+    public static BottomSheet Create(string title, string subtitle, IImage? cover, IEnumerable<IEnumerable<MenuAction>> actions,
+        SheetHost host, SnackbarQueue messages)
+    {
+        var header = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12 };
+        header.Place(new Artwork { Source = cover }, 0);
+        header.Place(new StackPanel { Children = { Ui.Text(title, "Headline", 2), Ui.Text(subtitle, "Subhead", 2) } }, 1);
+        AutomationProperties.SetName(header, title + ", " + subtitle);
+        var items = new StackPanel();
+        foreach (var group in ActionMenuSpec.Build(actions))
+        {
+            if (items.Children.Count != 0)
+            {
+                var divider = new Border { Height = 1 };
+                divider.Role(Border.BackgroundProperty, "Line.Divider");
+                items.Children.Add(divider);
+            }
+            foreach (var action in group)
+            {
+                var row = Ui.Button(action.Label, () =>
+                {
+                    if (!host.TryCloseTop()) return;
+                    if (action.Execute() is { } result) messages.Show(result);
+                });
+                row.MinHeight = 56;
+                row.HorizontalAlignment = HorizontalAlignment.Stretch;
+                row.HorizontalContentAlignment = HorizontalAlignment.Left;
+                var icon = new PmIcon { Text = action.Glyph };
+                var label = Ui.Text(action.Label, "Body", 2);
+                var color = action.IsDestructive ? "State.Error" : "Text.Primary";
+                icon.Role(TextBlock.ForegroundProperty, color);
+                label.Role(TextBlock.ForegroundProperty, color);
+                row.Role(Button.ForegroundProperty, color);
+                row.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { icon, label } };
+                AutomationProperties.SetName(row, action.Label);
+                items.Children.Add(row);
+            }
+        }
+        return new BottomSheet(header, items);
+    }
+}

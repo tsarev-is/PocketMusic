@@ -1,0 +1,45 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using PocketMusic.ViewModels;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Styling;
+using PocketMusic.Core.Platform;
+using PocketMusic.DesignSystem;
+
+[assembly: AvaloniaTestApplication(typeof(PocketMusic.Tests.DesignTestApp))]
+
+namespace PocketMusic.Tests;
+
+public static class DesignTestApp
+{
+    public static AppBuilder BuildAvaloniaApp()
+    {
+        App.Services = new ServiceCollection()
+            .AddSingleton<TimeProvider>(new FakeTimeProvider())
+            .AddSingleton<IAppSettings, MemorySettings>()
+            .AddSingleton<MainViewModel>()
+            .BuildServiceProvider();
+        return AppBuilder.Configure<App>().WithInterFont().UseSkia()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+    }
+
+    internal static byte[] Frame(Window window)
+    {
+        using var bitmap = window.CaptureRenderedFrame();
+        using var png = new MemoryStream();
+        bitmap!.Save(png, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        return png.ToArray();
+    }
+
+    internal static Window Show(Control control, ThemeVariant? theme = null, IFontScale? font = null, double width = 360)
+    {
+        var window = new Window { Width = width, Height = 800, Content = control };
+        if (theme != null) window.RequestedThemeVariant = theme;
+        if (font != null) Typography.Apply(window.Resources, font);
+        window.Show();
+        window.UpdateLayout();
+        return window;
+    }
+}

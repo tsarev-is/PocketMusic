@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+    <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+    <resheader name="version"><value>2.0</value></resheader>
+    <data name="Filters" xml:space="preserve"><value>Фильтры</value></data>
+    <data name="FilterCount" xml:space="preserve"><value>Фильтры ({0})</value></data>
+    <data name="FiltersActive" xml:space="preserve"><value>Фильтры, активно {0}</value></data>
+    <data name="Reset" xml:space="preserve"><value>Сбросить</value></data>
+    <data name="More" xml:space="preserve"><value>Ещё: „{0}“</value></data>
+    <data name="QueueAtEnd" xml:space="preserve"><value>В конец очереди</value></data>
+    <data name="Queued" xml:space="preserve"><value>Добавлено в конец очереди</value></data>
+    <data name="QueueIncrement" xml:space="preserve"><value>+1 в очереди</value></data>
+    <data name="Undo" xml:space="preserve"><value>Отменить</value></data>
+    <data name="All" xml:space="preserve"><value>Все</value></data>
+    <data name="Retry" xml:space="preserve"><value>Повторить</value></data>
+    <data name="Details" xml:space="preserve"><value>Подробности</value></data>
+    <data name="EmptyPlaylists" xml:space="preserve"><value>Плейлистов пока нет</value></data>
+    <data name="EmptyHelp" xml:space="preserve"><value>Соберите любимые треки в плейлист.</value></data>
+    <data name="CreatePlaylist" xml:space="preserve"><value>Новый плейлист</value></data>
+    <data name="ReadError" xml:space="preserve"><value>Не удалось открыть библиотеку. Повторите или перезапустите приложение.</value></data>
+    <data name="SpaceError" xml:space="preserve"><value>Не хватает места для файла. Освободите место и повторите.</value></data>
+    <data name="FileMissing" xml:space="preserve"><value>Файл не найден</value></data>
+    <data name="FavoriteAdd" xml:space="preserve"><value>Добавить в любимое, не в любимом</value></data>
+    <data name="FavoriteRemove" xml:space="preserve"><value>Убрать из любимого, в любимом</value></data>
+    <data name="Scan" xml:space="preserve"><value>Сканирование</value></data>
+    <data name="Started" xml:space="preserve"><value>Начато</value></data>
+    <data name="Finished" xml:space="preserve"><value>Завершено</value></data>
+    <data name="Selected" xml:space="preserve"><value>Выбрано</value></data>
+    <data name="Seek" xml:space="preserve"><value>Перемотка</value></data>
+    <data name="Play" xml:space="preserve"><value>Играть</value></data>
+    <data name="Pause" xml:space="preserve"><value>Приостановить</value></data>
+    <data name="Dismiss" xml:space="preserve"><value>Закрыть</value></data>
+    <data name="QueueHandle" xml:space="preserve"><value>Переместить трек</value></data>
+    <data name="Open" xml:space="preserve"><value>Открыть</value></data>
+    <data name="Cancel" xml:space="preserve"><value>Отмена</value></data>
+    <data name="RepeatOff" xml:space="preserve"><value>Повтор выключен</value></data>
+    <data name="RepeatAll" xml:space="preserve"><value>Повтор, все</value></data>
+    <data name="RepeatOne" xml:space="preserve"><value>Повтор, один трек</value></data>
+    <data name="ShuffleOn" xml:space="preserve"><value>Перемешивание включено</value></data>
+    <data name="ShuffleOff" xml:space="preserve"><value>Перемешивание выключено</value></data>
+    <data name="ProgressOfEstimate" xml:space="preserve"><value>{0}: {1} из ~{2}</value></data>
+    <data name="SeekPosition" xml:space="preserve"><value>{0}, {1} из {2}</value></data>
+    <data name="NewAlbum" xml:space="preserve"><value>{0}, новое</value></data>
+    <data name="SelectedChip" xml:space="preserve"><value>✓ {0}</value></data>
+    <data name="ChoiceChip" xml:space="preserve"><value>{0} ▾</value></data>
+    <data name="ActionState" xml:space="preserve"><value>{0}, {1}</value></data>
+</root>

@@ -1,0 +1,312 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Text;
+using PocketMusic.Resources;
+
+namespace PocketMusic.DesignSystem.Controls;
+
+/// <summary>
+/// Displays track metadata and provides independent playback, menu and queue gestures.
+/// </summary>
+public sealed class TrackRow : TemplatedControl
+{
+    private readonly Grid layout = new() { ColumnDefinitions = new("Auto,*,Auto,Auto,Auto,Auto"), RowDefinitions = new("*,Auto,Auto,*") };
+    private readonly Button play = new() { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+    private readonly TextBlock title = Ui.Text(""), subtitle = Ui.Text("", "Subhead"), time = Ui.Text("", "Caption");
+    private readonly TextBlock number = Ui.Text("", "Caption");
+    private readonly StackPanel badges = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
+    private readonly Artwork artwork = new();
+    private readonly Equalizer equalizer = new();
+    private readonly Button more;
+    private readonly Border stripe = new();
+    private readonly TranslateTransform translate = new();
+    private readonly HorizontalSwipeTracker swipe = new();
+    private readonly TimeSpan holdTime = Ui.Service<HostAppearance>()?.LongPressTimeout() ?? TimeSpan.FromMilliseconds(400);
+    private readonly LongPressTracker hold;
+    private long pressedAt;
+    private TimeSpan Elapsed => Stopwatch.GetElapsedTime(pressedAt);
+    private DispatcherTimer? holdTimer, springTimer;
+    private Spring spring;
+    private Point origin;
+    private double lastX, velocity;
+    private TimeSpan lastMove;
+    private bool tracking, suppressClick;
+
+    /// <summary>
+    /// Identifies the bindable Model property.
+    /// </summary>
+    public static readonly StyledProperty<TrackRowModel> ModelProperty = AvaloniaProperty.Register<TrackRow, TrackRowModel>(
+        nameof(Model), new TrackRowModel("", "", "", TimeSpan.Zero));
+
+    /// <summary>
+    /// Gets or sets the feedback provider for gestures on this row.
+    /// </summary>
+    public IHaptics? Haptics { get; set; } = Ui.Service<IHaptics>();
+
+    /// <summary>
+    /// Gets or sets the system areas excluded from swipe recognition.
+    /// </summary>
+    public IGestureExclusion? Exclusion { get; set; }
+
+    /// <summary>
+    /// Raised on a tap when the track is available.
+    /// </summary>
+    public event Action? PlayRequested;
+
+    /// <summary>
+    /// Raised for the overflow action, a long press or a tap on an unavailable track.
+    /// </summary>
+    public event Action? MenuRequested;
+
+    /// <summary>
+    /// Raised when a rightward swipe commits the queue action.
+    /// </summary>
+    public event Action? QueueAtEndRequested;
+
+    /// <summary>
+    /// Raised when the user activates the queue reorder handle.
+    /// </summary>
+    public event Action? ReorderRequested;
+
+    /// <summary>
+    /// Gets or sets the image displayed in the row's artwork slot.
+    /// </summary>
+    public IImage? ArtworkSource { get => artwork.Source; set => artwork.Source = value; }
+
+    /// <summary>
+    /// Gets or sets the metadata and playback state displayed by the row.
+    /// </summary>
+    public TrackRowModel Model { get => GetValue(ModelProperty); set => SetValue(ModelProperty, value); }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ModelProperty) Refresh();
+    }
+
+    private Button? handle;
+
+    /// <summary>
+    /// Creates a row with separate playback and overflow actions.
+    /// </summary>
+    public TrackRow()
+    {
+        ClipToBounds = true;
+        this.Role(MinHeightProperty, "Size.TrackRow");
+        layout.Role(HeightProperty, "Size.TrackRow");
+        hold = new(holdTime);
+        var cue = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        cue.Children.Add(new PmIcon { Text = Icons.PlaylistAdd });
+        var cueLabel = Ui.Text(Strings.QueueAtEnd, "Subhead");
+        cueLabel.Role(TextBlock.ForegroundProperty, "Accent.Label");
+        cue.Children.Add(cueLabel);
+        stripe.Child = cue;
+        stripe.Role(BackgroundProperty, "Accent");
+        stripe.IsVisible = false;
+        AutomationProperties.SetAccessibilityView(stripe, AccessibilityView.Raw);
+        // The tapping surface stays put while the contents follow the finger or spring back.
+        Template = new FuncControlTemplate<TrackRow>((_, _) => layout);
+        layout.Place(play, 0);
+        Grid.SetColumnSpan(play, 4);
+        Grid.SetRowSpan(play, 4);
+        stripe.HorizontalAlignment = HorizontalAlignment.Left;
+        stripe.ClipToBounds = true;
+        stripe.IsHitTestVisible = false;
+        layout.Place(stripe, 0);
+        Grid.SetColumnSpan(stripe, 6);
+        Grid.SetRowSpan(stripe, 4);
+
+        play.Classes.AddRange(["flat", "text"]);
+        play.Padding = new Thickness(0);
+        play.Click += (_, _) =>
+        {
+            if (suppressClick) { suppressClick = false; return; }
+            if (Model.UnavailableReason != null) MenuRequested?.Invoke(); else PlayRequested?.Invoke();
+        };
+        number.Width = 32;
+        number.TextAlignment = TextAlignment.Center;
+        title.FontWeight = FontWeight.Medium;
+        time.Margin = new Thickness(8, 0);
+        more = Ui.IconButton(Icons.MoreVert, "", () => MenuRequested?.Invoke());
+        foreach (var leading in new Control[] { artwork, number, equalizer })
+        {
+            leading.Margin = new Thickness(0, 0, 12, 0);
+            layout.Place(leading, 0);
+            Grid.SetRowSpan(leading, 4);
+        }
+        layout.Place(title, 1, 1);
+        layout.Place(badges, 2, 1);
+        layout.Place(subtitle, 1, 2);
+        Grid.SetColumnSpan(subtitle, 2);
+        layout.Place(time, 3);
+        layout.Place(more, 5);
+        Grid.SetRowSpan(time, 4);
+        Grid.SetRowSpan(more, 4);
+        foreach (var visual in new Control[] { title, subtitle, badges, time, number, equalizer, artwork })
+        {
+            visual.IsHitTestVisible = false;
+            visual.RenderTransform = translate;
+            AutomationProperties.SetAccessibilityView(visual, AccessibilityView.Raw);
+        }
+        more.RenderTransform = translate;
+        time.Role(TextBlock.ForegroundProperty, "Text.Tertiary");
+        subtitle.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        play.AddHandler(PointerPressedEvent, Press, RoutingStrategies.Tunnel);
+        play.AddHandler(PointerMovedEvent, Move, RoutingStrategies.Tunnel);
+        play.AddHandler(PointerReleasedEvent, Release, RoutingStrategies.Tunnel);
+        play.PointerCaptureLost += (_, _) => Cancel();
+        DetachedFromVisualTree += (_, _) => { Cancel(); ResetPosition(); };
+        Refresh();
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new RowPeer(this);
+
+    private sealed class RowPeer(TrackRow row) : ControlAutomationPeer(row)
+    {
+        protected override IReadOnlyList<AutomationPeer> GetChildrenCore() => row.handle is { IsVisible: true }
+            ? [CreatePeerForElement(row.play), CreatePeerForElement(row.handle), CreatePeerForElement(row.more)]
+            : [CreatePeerForElement(row.play), CreatePeerForElement(row.more)];
+        internal void Refresh() => InvalidateChildren();
+    }
+
+    private void Refresh()
+    {
+        var model = Model;
+        title.Text = model.Title;
+        subtitle.Text = model.Subtitle;
+        subtitle.IsVisible = subtitle.Text.Length > 0;
+        badges.Children.Clear();
+        foreach (var value in (model.Badges ?? []).Take(3))
+        {
+            var badge = Ui.Text(value, "Badge");
+            badge.Role(TextBlock.ForegroundProperty, value == "•" ? "Accent" : "Text.Secondary");
+            badges.Children.Add(badge);
+        }
+        time.Text = RuDuration.Track(model.Duration);
+        number.Text = RuNumber.Format(model.Number);
+        artwork.IsVisible = model.Variant != RowVariant.Album;
+        number.IsVisible = !artwork.IsVisible && model.State == TrackState.Idle;
+        if (handle == null && model.Variant == RowVariant.Queue)
+        {
+            handle = Ui.IconButton(Icons.DragHandle, Strings.QueueHandle, () => ReorderRequested?.Invoke());
+            handle.RenderTransform = translate;
+            layout.Place(handle, 4);
+            Grid.SetRowSpan(handle, 4);
+        }
+        if (handle != null) handle.IsVisible = model.Variant == RowVariant.Queue;
+        (ControlAutomationPeer.FromElement(this) as RowPeer)?.Refresh();
+        equalizer.State = model.State;
+        Opacity = model.UnavailableReason == null ? 1 : .5;
+        title.Role(TextBlock.ForegroundProperty, model.State == TrackState.Idle ? "Text.Primary" : "Accent");
+        AutomationProperties.SetName(play, model.Speech);
+        AutomationProperties.SetName(more, string.Format(Strings.More, model.Title));
+    }
+
+    private void Press(object? sender, PointerPressedEventArgs args)
+    {
+        if (!args.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        ResetPosition();
+        origin = args.GetPosition(this);
+        tracking = true; suppressClick = false;
+        pressedAt = Stopwatch.GetTimestamp();
+        lastX = origin.X; lastMove = TimeSpan.Zero; velocity = 0;
+        hold.Start(origin.X, origin.Y, Elapsed);
+        if (holdTimer == null)
+        {
+            holdTimer = new DispatcherTimer();
+            holdTimer.Tick += OnHold;
+        }
+        holdTimer.Interval = holdTime;
+        holdTimer.Start();
+        if (Model.UnavailableReason == null) swipe.Start(origin.X, origin.Y, Bounds.Width, Exclusion);
+    }
+
+    private void OnHold(object? sender, EventArgs args)
+    {
+        if (hold.Poll(Elapsed))
+        {
+            holdTimer!.Stop();
+            suppressClick = true;
+            Haptics?.Perform(Haptic.LongPress);
+            MenuRequested?.Invoke();
+        }
+        else if (hold.Pending) holdTimer!.Interval = TimeSpan.FromMilliseconds(1);
+        else holdTimer!.Stop();
+    }
+
+    private void Move(object? sender, PointerEventArgs args)
+    {
+        if (!tracking) return;
+        var point = args.GetPosition(this);
+        var now = Elapsed;
+        if (point.X != lastX && now > lastMove)
+        {
+            velocity = Math.Clamp((point.X - lastX) / (now - lastMove).TotalSeconds, -4000, 4000);
+            lastMove = now;
+            lastX = point.X;
+        }
+        hold.Move(point.X, point.Y);
+        if (!hold.Pending) { holdTimer?.Stop(); suppressClick = true; }
+        if (swipe.Move(point.X, point.Y)) Haptics?.Perform(Haptic.Confirm);
+        SetOffset(swipe.Offset);
+        stripe.IsVisible = swipe.Horizontal;
+    }
+
+    private void Release(object? sender, PointerReleasedEventArgs args)
+    {
+        if (!tracking) return;
+        Move(sender, args);
+        bool queued = swipe.Release() && Model.UnavailableReason == null;
+        Cancel();
+        if (queued) QueueAtEndRequested?.Invoke();
+    }
+
+    private void Cancel()
+    {
+        if (!tracking) return;
+        tracking = false;
+        hold.Cancel(); holdTimer?.Stop(); swipe.Cancel();
+        if (translate.X > 0 && Ui.Animations)
+        {
+            spring = new(translate.X, Elapsed - lastMove < TimeSpan.FromMilliseconds(80) ? velocity : 0);
+            if (springTimer == null)
+            {
+                springTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+                springTimer.Tick += (_, _) =>
+                {
+                    spring = spring.Step(0, .016);
+                    SetOffset(spring.Position);
+                    if (Math.Abs(spring.Position) < .1 && Math.Abs(spring.Velocity) < 1) ResetPosition();
+                };
+            }
+            springTimer.Start();
+        }
+        else ResetPosition();
+    }
+
+    private void SetOffset(double value)
+    {
+        translate.X = Math.Max(0, value);
+        stripe.Width = translate.X;
+    }
+
+    private void ResetPosition() { springTimer?.Stop(); SetOffset(0); stripe.IsVisible = false; }
+}

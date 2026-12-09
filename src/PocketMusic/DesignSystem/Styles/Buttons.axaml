@@ -1,0 +1,73 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Style Selector="Button">
+        <Setter Property="MinWidth" Value="{StaticResource Size.Touch}" />
+        <Setter Property="MinHeight" Value="{StaticResource Size.Touch}" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="{StaticResource Radius.Button}" />
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+        <Setter Property="Background" Value="{DynamicResource Surface2}" />
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Body}" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="Transparent">
+                    <Panel Name="PillFace" Margin="0,4" MinHeight="40">
+                        <ContentPresenter Name="PART_ContentPresenter"
+                            Background="{TemplateBinding Background}" Foreground="{TemplateBinding Foreground}"
+                            CornerRadius="{TemplateBinding CornerRadius}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}"
+                            Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}">
+                            <ContentPresenter.Transitions>
+                                <Transitions>
+                                    <BrushTransition Property="Background" Duration="{StaticResource Motion.Press}" />
+                                </Transitions>
+                            </ContentPresenter.Transitions>
+                        </ContentPresenter>
+                        <Border Name="FocusOutline" IsHitTestVisible="False" BorderThickness="2"
+                                BorderBrush="Transparent"
+                                CornerRadius="{Binding #PART_ContentPresenter.CornerRadius}" />
+                    </Panel>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="Button.primary, Button.secondary">
+        <Setter Property="Padding" Value="12,0,12,2" />
+    </Style>
+    <Style Selector="Button.primary, Button.selected">
+        <Setter Property="Background" Value="{DynamicResource Accent}" />
+        <Setter Property="Foreground" Value="{DynamicResource Accent.Label}" />
+    </Style>
+    <Style Selector="Button.text, Button.icon">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.icon">
+        <Setter Property="Width" Value="{StaticResource Size.Touch}" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="CornerRadius" Value="{StaticResource Radius.Circle}" />
+    </Style>
+    <Style Selector="Button.icon /template/ Panel#PillFace, Button.flat /template/ Panel#PillFace">
+        <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="Button.chip /template/ Panel#PillFace">
+        <Setter Property="MinHeight" Value="{StaticResource Size.Chip}" />
+        <Setter Property="Margin" Value="0,8" />
+    </Style>
+    <Style Selector="Button.chip">
+        <Setter Property="CornerRadius" Value="{StaticResource Radius.Chip}" />
+    </Style>
+    <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Surface3}" />
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+    </Style>
+    <Style Selector="Button:focus-visible /template/ Border#FocusOutline">
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="Button:disabled">
+        <Setter Property="Opacity" Value="0.38" />
+    </Style>
+</Styles>

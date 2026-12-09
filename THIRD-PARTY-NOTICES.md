@@ -1,0 +1,1 @@
+The outlined and filled icon fonts in PocketMusic are static subsets of Material Symbols Rounded by Google. The subsets use weight 400 and optical size 24. The upstream font and the subsets are distributed under the [Apache License 2.0](build/icons/LICENSE).

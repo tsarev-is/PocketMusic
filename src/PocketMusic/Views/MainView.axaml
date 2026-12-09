@@ -3,8 +3,8 @@
              xmlns:vm="using:PocketMusic.ViewModels"
              x:Class="PocketMusic.Views.MainView"
              x:DataType="vm:MainViewModel"
-             Background="{DynamicResource SystemRegionBrush}">
-    <StackPanel Margin="24" Spacing="12" VerticalAlignment="Center">
-        <TextBlock Text="{Binding Title}" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center" />
+             Background="{DynamicResource Bg.Base}">
+    <StackPanel Margin="{StaticResource Space.M}" Spacing="{StaticResource Space.12}" VerticalAlignment="Center">
+        <TextBlock Text="{Binding Title}" Classes="TextTitle1" HorizontalAlignment="Center" />
     </StackPanel>
 </UserControl>

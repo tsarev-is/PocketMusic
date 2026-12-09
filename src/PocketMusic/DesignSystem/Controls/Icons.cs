@@ -1,0 +1,247 @@
+namespace PocketMusic.DesignSystem.Controls;
+
+/// <summary>
+/// Lists the glyphs included in both bundled Material Symbols font subsets.
+/// </summary>
+public static class Icons
+{
+    /// <summary>
+    /// Material symbol add (U+E145).
+    /// </summary>
+    public const string Add = "\ue145";
+
+    /// <summary>
+    /// Material symbol album (U+E019).
+    /// </summary>
+    public const string Album = "\ue019";
+
+    /// <summary>
+    /// Material symbol arrow_back (U+E5C4).
+    /// </summary>
+    public const string ArrowBack = "\ue5c4";
+
+    /// <summary>
+    /// Material symbol audio_file (U+EB82).
+    /// </summary>
+    public const string AudioFile = "\ueb82";
+
+    /// <summary>
+    /// Material symbol block (U+F08C).
+    /// </summary>
+    public const string Block = "\uf08c";
+
+    /// <summary>
+    /// Material symbol check (U+E668).
+    /// </summary>
+    public const string Check = "\ue668";
+
+    /// <summary>
+    /// Material symbol check_circle (U+F0BE).
+    /// </summary>
+    public const string CheckCircle = "\uf0be";
+
+    /// <summary>
+    /// Material symbol close (U+E5CD).
+    /// </summary>
+    public const string Close = "\ue5cd";
+
+    /// <summary>
+    /// Material symbol cloud_off (U+E2C1).
+    /// </summary>
+    public const string CloudOff = "\ue2c1";
+
+    /// <summary>
+    /// Material symbol delete (U+E92E).
+    /// </summary>
+    public const string Delete = "\ue92e";
+
+    /// <summary>
+    /// Material symbol download (U+F090).
+    /// </summary>
+    public const string Download = "\uf090";
+
+    /// <summary>
+    /// Material symbol drag_handle (U+E25D).
+    /// </summary>
+    public const string DragHandle = "\ue25d";
+
+    /// <summary>
+    /// Material symbol error (U+F8B6).
+    /// </summary>
+    public const string Error = "\uf8b6";
+
+    /// <summary>
+    /// Material symbol expand_more (U+E5CF).
+    /// </summary>
+    public const string ExpandMore = "\ue5cf";
+
+    /// <summary>
+    /// Material symbol favorite (U+E87E).
+    /// </summary>
+    public const string Favorite = "\ue87e";
+
+    /// <summary>
+    /// Material symbol filter_list (U+E152).
+    /// </summary>
+    public const string FilterList = "\ue152";
+
+    /// <summary>
+    /// Material symbol folder (U+E2C7).
+    /// </summary>
+    public const string Folder = "\ue2c7";
+
+    /// <summary>
+    /// Material symbol graphic_eq (U+E1B8).
+    /// </summary>
+    public const string GraphicEq = "\ue1b8";
+
+    /// <summary>
+    /// Material symbol headphones (U+F01F).
+    /// </summary>
+    public const string Headphones = "\uf01f";
+
+    /// <summary>
+    /// Material symbol home (U+E9B2).
+    /// </summary>
+    public const string Home = "\ue9b2";
+
+    /// <summary>
+    /// Material symbol info (U+E88E).
+    /// </summary>
+    public const string Info = "\ue88e";
+
+    /// <summary>
+    /// Material symbol library_music (U+E030).
+    /// </summary>
+    public const string LibraryMusic = "\ue030";
+
+    /// <summary>
+    /// Material symbol lyrics (U+EC0B).
+    /// </summary>
+    public const string Lyrics = "\uec0b";
+
+    /// <summary>
+    /// Material symbol more_vert (U+E5D4).
+    /// </summary>
+    public const string MoreVert = "\ue5d4";
+
+    /// <summary>
+    /// Material symbol music_note (U+E405).
+    /// </summary>
+    public const string MusicNote = "\ue405";
+
+    /// <summary>
+    /// Material symbol pause (U+E034).
+    /// </summary>
+    public const string Pause = "\ue034";
+
+    /// <summary>
+    /// Material symbol person (U+F0D3).
+    /// </summary>
+    public const string Person = "\uf0d3";
+
+    /// <summary>
+    /// Material symbol play_arrow (U+E037).
+    /// </summary>
+    public const string PlayArrow = "\ue037";
+
+    /// <summary>
+    /// Material symbol playlist_add (U+E03B).
+    /// </summary>
+    public const string PlaylistAdd = "\ue03b";
+
+    /// <summary>
+    /// Material symbol playlist_play (U+E05F).
+    /// </summary>
+    public const string PlaylistPlay = "\ue05f";
+
+    /// <summary>
+    /// Material symbol push_pin (U+F10D).
+    /// </summary>
+    public const string PushPin = "\uf10d";
+
+    /// <summary>
+    /// Material symbol queue_music (U+E03D).
+    /// </summary>
+    public const string QueueMusic = "\ue03d";
+
+    /// <summary>
+    /// Material symbol refresh (U+E5D5).
+    /// </summary>
+    public const string Refresh = "\ue5d5";
+
+    /// <summary>
+    /// Material symbol remove (U+E15B).
+    /// </summary>
+    public const string Remove = "\ue15b";
+
+    /// <summary>
+    /// Material symbol repeat (U+E040).
+    /// </summary>
+    public const string Repeat = "\ue040";
+
+    /// <summary>
+    /// Material symbol repeat_one (U+E041).
+    /// </summary>
+    public const string RepeatOne = "\ue041";
+
+    /// <summary>
+    /// Material symbol restore (U+E8B3).
+    /// </summary>
+    public const string Restore = "\ue8b3";
+
+    /// <summary>
+    /// Material symbol search (U+EF7A).
+    /// </summary>
+    public const string Search = "\uef7a";
+
+    /// <summary>
+    /// Material symbol settings (U+E8B8).
+    /// </summary>
+    public const string Settings = "\ue8b8";
+
+    /// <summary>
+    /// Material symbol share (U+E80D).
+    /// </summary>
+    public const string Share = "\ue80d";
+
+    /// <summary>
+    /// Material symbol shuffle (U+E043).
+    /// </summary>
+    public const string Shuffle = "\ue043";
+
+    /// <summary>
+    /// Material symbol skip_next (U+E044).
+    /// </summary>
+    public const string SkipNext = "\ue044";
+
+    /// <summary>
+    /// Material symbol skip_previous (U+E045).
+    /// </summary>
+    public const string SkipPrevious = "\ue045";
+
+    /// <summary>
+    /// Material symbol sort (U+E164).
+    /// </summary>
+    public const string Sort = "\ue164";
+
+    /// <summary>
+    /// Material symbol timer (U+E425).
+    /// </summary>
+    public const string Timer = "\ue425";
+
+    /// <summary>
+    /// Material symbol undo (U+E166).
+    /// </summary>
+    public const string Undo = "\ue166";
+
+    /// <summary>
+    /// Material symbol volume_up (U+E050).
+    /// </summary>
+    public const string VolumeUp = "\ue050";
+
+    /// <summary>
+    /// Material symbol warning (U+F083).
+    /// </summary>
+    public const string Warning = "\uf083";
+}

@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- Design system with light and dark themes, artwork accents, accessible music controls, Russian text formatting and a Debug component gallery.
+
 - `scripts/install-phone.sh`: Release build and install over the installed app, only with the owner's signature.
 - Version code is computed from the version number.
 - App data is excluded from cloud backup and device transfer.

@@ -17,13 +17,31 @@ Projects in `src/`:
 
 ```bash
 cd src
+dotnet build PocketMusic.sln
 dotnet test PocketMusic.Tests
 dotnet publish PocketMusic.Android -c Release
+```
+
+The desktop suite can run independently. After a Debug Android build, run its manifest test from `src` against the merged output used for packaging.
+
+```bash
+POCKETMUSIC_MERGED_MANIFEST="$PWD/PocketMusic.Android/obj/Debug/net10.0-android/android/AndroidManifest.xml" \
+  dotnet test PocketMusic.Tests --no-build --filter FullyQualifiedName=PocketMusic.Tests.DesignResourceTests.BuiltAndroidManifestRequestsNoVibrationPermission
 ```
 
 A release build is signed with `~/.android/pocketmusic-release.keystore` and the bundle with
 `~/.android/pocketmusic-upload.keystore`; without them the build warns and falls back to the debug key.
 Logs: `adb logcat -s PocketMusic`.
+
+## Design system gallery
+
+The [component gallery](src/PocketMusic/DesignSystem/Gallery/DesignSystemGalleryView.cs) is available in Debug builds. With a Debug build installed, this command opens the gallery on the selected emulator.
+
+```bash
+adb shell am start -n "$(adb shell cmd package resolve-activity --brief com.pocketmusic | tail -1)" --es pm.screen gallery
+```
+
+The gallery includes appearance and motion controls, sample artwork, track gestures, sheets, snackbars and accessibility states. Release builds open the normal start view.
 
 ## Install on a phone
 

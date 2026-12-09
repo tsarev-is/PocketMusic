@@ -6,6 +6,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Android.Logging;
 using PocketMusic.ViewModels;
+using PocketMusic.Android.DesignSystem;
+using PocketMusic.Core.Platform;
+using PocketMusic.DesignSystem;
+using Android.Views;
+using AndroidX.Core.View;
 
 namespace PocketMusic.Android;
 
@@ -44,6 +49,26 @@ public class MainApplication : AvaloniaAndroidApplication<App>
 
         services.AddSingleton(context);
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IAppSettings, AndroidSettings>();
+        services.AddSingleton<IFontScale, AndroidFontScale>();
+        services.AddSingleton<IHaptics, AndroidFeedback>();
+        services.AddSingleton<IArtworkPalette, AndroidArtworkPalette>();
+        services.AddSingleton<IAccessibilityTimeouts, AndroidTimeouts>();
+        services.AddSingleton<IMotionPreferences, AndroidMotionPreferences>();
+        services.AddSingleton<SnackbarQueue>();
+        services.AddSingleton(new HostAppearance(
+            choice => ((UiModeManager?)context.GetSystemService(Context.UiModeService))?.SetApplicationNightMode(
+                (int)(choice switch { Appearance.Dark => UiNightMode.Yes, Appearance.Light => UiNightMode.No, _ => UiNightMode.Auto })),
+            dark =>
+            {
+                if (MainActivity.Current?.Window is not { } window) return;
+                var controller = WindowCompat.GetInsetsController(window, window.DecorView);
+                if (controller == null) return;
+                controller.AppearanceLightStatusBars = !dark;
+                controller.AppearanceLightNavigationBars = !dark;
+            },
+            () => MainActivity.Current?.Intent?.GetStringExtra("pm.screen"),
+            () => TimeSpan.FromMilliseconds(ViewConfiguration.LongPressTimeout)));
         services.AddSingleton<MainViewModel>();
 
         return services.BuildServiceProvider();

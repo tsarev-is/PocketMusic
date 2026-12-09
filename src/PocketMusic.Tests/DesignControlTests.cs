@@ -1,0 +1,376 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Headless;
+using Avalonia.Headless.NUnit;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Presentation;
+using PocketMusic.DesignSystem;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.DesignSystem.Motion;
+
+namespace PocketMusic.Tests;
+
+public sealed class DesignControlTests
+{
+    internal sealed record Font(double Scale) : IFontScale
+    {
+        public double ToDip(float sp) => Scale == 1 ? sp : sp + (Scale - 1) * Math.Min(sp, 12);
+    }
+
+    private static Point At(Control control, Window window, double x, double y) =>
+        control.TranslatePoint(new Point(x, y), window)!.Value;
+
+    internal static void Tap(Window window, Point point)
+    {
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+    }
+
+    [AvaloniaTest]
+    public void TextStylesScaleWithConverterAndKeepTabularDigits()
+    {
+        var body = Ui.Text("Ёё");
+        var badge = Ui.Text("FLAC", "Badge");
+        var times = new[] { "1:09", "1:11", "8:88" }.Select(t => Ui.Text(t, "Caption")).ToArray();
+        var content = new StackPanel { Children = { body, badge } };
+        content.Children.AddRange(times);
+        var window = DesignTestApp.Show(content, font: new Font(1));
+        try
+        {
+            Assert.That((body.FontSize, body.LineHeight), Is.EqualTo((15, 20)));
+            Assert.That((badge.FontSize, badge.LineHeight, badge.FontWeight, badge.LetterSpacing), Is.EqualTo((11, 14, FontWeight.SemiBold, .3)));
+            Assert.That(FontManager.Current.TryGetGlyphTypeface(new Typeface(body.FontFamily), out var face), Is.True);
+            Assert.That(face!.FamilyName, Does.Contain("Inter"));
+            Assert.That(face.CharacterToGlyphMap.TryGetGlyph('Ё', out _) && face.CharacterToGlyphMap.TryGetGlyph('ё', out _), Is.True);
+            Assert.That(times.Select(t => t.DesiredSize.Width).Distinct().Count(), Is.EqualTo(1));
+            Typography.Apply(window.Resources, new Font(2));
+            window.UpdateLayout();
+            Assert.That((body.FontSize, body.LineHeight), Is.EqualTo((27, 32)));
+            Assert.That(AdaptiveGrid.Columns(360, 1.3), Is.EqualTo(2));
+            Assert.That(AdaptiveGrid.Columns(360, 1.5), Is.EqualTo(1));
+            Assert.That(AdaptiveGrid.Columns(720, 1), Is.GreaterThan(2));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void PillTextIsCenteredInTheRenderedFace()
+    {
+        Button[] buttons = [Ui.Button("Играть", () => { }, "primary"), new Chip("Системная"), Ui.Button("Все", () => { }, "chip")];
+        var panel = new StackPanel { Background = Brushes.Magenta };
+        panel.Children.AddRange(buttons);
+        var window = DesignTestApp.Show(panel, ThemeVariant.Light);
+        try
+        {
+            using var frame = SkiaSharp.SKBitmap.Decode(DesignTestApp.Frame(window));
+            foreach (var button in buttons)
+            {
+                var face = button.GetVisualDescendants().OfType<ContentPresenter>().First();
+                var center = At(face, window, face.Bounds.Width / 2, face.Bounds.Height / 2);
+
+                var ink = ((ISolidColorBrush)face.Foreground!).Color;
+                var fill = ((ISolidColorBrush)face.Background!).Color;
+                int distance = Math.Abs(fill.R - ink.R) + Math.Abs(fill.G - ink.G) + Math.Abs(fill.B - ink.B);
+                var label = (TextBlock)face.Child!;
+                var origin = At(label, window, 0, 0);
+                var rows = Enumerable.Range((int)origin.Y, (int)label.Bounds.Height).Where(y =>
+                    Enumerable.Range((int)origin.X, (int)label.Bounds.Width).Any(x =>
+                    {
+                        var pixel = frame.GetPixel(x, y);
+                        int difference = Math.Abs(pixel.Red - ink.R) + Math.Abs(pixel.Green - ink.G) + Math.Abs(pixel.Blue - ink.B);
+                        return difference < distance / 2;
+                    })).ToArray();
+                Assert.That(rows, Is.Not.Empty, button.Content?.ToString());
+                Assert.That((rows[0] + rows[^1] + 1) / 2d, Is.EqualTo(center.Y).Within(1), button.Content?.ToString());
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void ButtonsAndChipsRespondOutsideTheVisiblePill()
+    {
+        var filter = new FilterChip();
+        var chip = new Chip("Альбомы");
+        var primary = Ui.Button("Играть", () => { }, "primary");
+        var disabled = Ui.Button("Создать", () => { }); disabled.IsEnabled = false;
+        var panel = new StackPanel { Children = { primary, chip, filter, disabled } };
+        var window = DesignTestApp.Show(panel, ThemeVariant.Dark);
+        try
+        {
+            var face = primary.GetVisualDescendants().OfType<ContentPresenter>().First();
+            Assert.That((primary.Bounds.Height, face.Bounds.Height, face.CornerRadius.TopLeft), Is.EqualTo((48, 40, 20)));
+            Assert.That(((ISolidColorBrush)face.Foreground!).Color, Is.EqualTo(Color.Parse("#0B0C0F")));
+            Assert.That(disabled.Opacity, Is.EqualTo(.38));
+            var p = At(chip, window, 24, 2);
+            var pressed = chip.GetVisualDescendants().OfType<ContentPresenter>().First();
+            Assert.That(pressed.Transitions!.OfType<Avalonia.Animation.BrushTransition>().Single().Duration, Is.EqualTo(Motion.Press));
+            pressed.Transitions = null;
+            window.MouseDown(p, MouseButton.Left);
+            Assert.That(chip.IsPressed, Is.True);
+            Assert.That(((ISolidColorBrush)pressed.Background!).Color, Is.EqualTo(Color.Parse("#262A33")));
+            window.MouseUp(p, MouseButton.Left);
+            Assert.That(chip.Selected, Is.True);
+            Assert.That(chip.Content, Does.Contain("✓"));
+            Assert.That(filter.Reset.IsVisible, Is.False);
+            filter.ActiveCount = 2; window.UpdateLayout();
+            Assert.That(filter.Filters.Content, Is.EqualTo("Фильтры (2)"));
+            Assert.That(AutomationProperties.GetName(filter.Filters), Is.EqualTo("Фильтры, активно 2"));
+            Tap(window, At(filter.Reset, window, 24, 24));
+            Assert.That(filter.ActiveCount, Is.Zero);
+            Assert.That(filter.Filters.Content, Is.EqualTo("Фильтры"));
+            var outline = primary.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "FocusOutline");
+            Assert.That(outline.Bounds, Is.EqualTo(face.Bounds));
+            var contentBounds = face.Child!.Bounds;
+            Assert.That(((ISolidColorBrush)outline.BorderBrush!).Color, Is.EqualTo(Colors.Transparent));
+            primary.Focus(NavigationMethod.Tab); window.UpdateLayout();
+            Assert.That(outline.BorderThickness, Is.EqualTo(new Thickness(2)));
+            Assert.That(((ISolidColorBrush)outline.BorderBrush!).Color, Is.Not.EqualTo(Colors.Transparent));
+            Assert.That(face.Child.Bounds, Is.EqualTo(contentBounds));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void TrackRowIsTwoActionsWithIndependentTapHoldAndSwipe()
+    {
+        var feedback = new DesignBehaviorTests.Feedback();
+        var track = new TrackRowModel("Karma Police", "Radiohead", "OK Computer", TimeSpan.FromSeconds(264));
+        var row = new TrackRow { Model = track, Haptics = feedback };
+        var window = DesignTestApp.Show(new StackPanel { Children = { row } });
+        int plays = 0, menus = 0, queued = 0;
+        row.PlayRequested += () => plays++;
+        row.MenuRequested += () => menus++;
+        row.QueueAtEndRequested += () => queued++;
+        try
+        {
+            Assert.That(row.Bounds.Height, Is.EqualTo(64));
+            Assert.That(row.Background, Is.Null);
+            var buttons = row.GetVisualDescendants().OfType<Button>().Where(b => b.IsVisible).ToArray();
+            Assert.That(ControlAutomationPeer.CreatePeerForElement(row).GetChildren().Select(p => p.GetName()),
+                Is.EqualTo(new[] { track.Speech, "Ещё: „Karma Police“" }));
+            Assert.That(buttons.Select(AutomationProperties.GetName), Is.EqualTo(new[] { track.Speech, "Ещё: „Karma Police“" }));
+            var title = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Karma Police");
+            Assert.That((title.MaxLines, title.TextTrimming), Is.EqualTo((1, TextTrimming.CharacterEllipsis)));
+            Tap(window, new Point(60, 30));
+            Tap(window, At(buttons[1], window, 20, 20));
+            Assert.That((plays, menus), Is.EqualTo((1, 1)));
+            void Swipe(double fraction)
+            {
+                var point = new Point(50 + row.Bounds.Width * fraction, 30);
+                window.MouseDown(new(50, 30), MouseButton.Left);
+                window.MouseMove(point); window.MouseUp(point, MouseButton.Left);
+            }
+            Swipe(.4); Swipe(.2);
+            Assert.That((plays, menus, queued), Is.EqualTo((1, 1, 1)));
+            Assert.That(feedback.Events, Is.EqualTo(new[] { Haptic.Confirm }));
+            row.Model = track with { UnavailableReason = "Файл не найден" };
+            Tap(window, new(70, 30));
+            Assert.That((plays, menus), Is.EqualTo((1, 2)));
+            row.Model = track with { Variant = RowVariant.Album, AlbumArtist = track.Artist, State = TrackState.Playing };
+            Assert.That(row.Model.Subtitle, Is.Empty);
+            Assert.That((row.Model with { AlbumArtist = "Various Artists" }).Subtitle, Is.EqualTo(track.Artist));
+            var equalizer = row.GetVisualDescendants().OfType<Equalizer>().Single();
+            Assert.That(equalizer.Running, Is.True);
+            Assert.That(equalizer.Children.All(b => b.Height == 17 && b.RenderTransform is ScaleTransform), Is.True);
+            row.Model = row.Model with { State = TrackState.Paused };
+            Assert.That(row.GetVisualDescendants().OfType<Equalizer>().Single().Running, Is.False);
+            Typography.Apply(window.Resources, new Font(2)); window.UpdateLayout();
+            Assert.That(row.MinHeight, Is.GreaterThan(64));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void SeekCommitsOnReleaseAndSharesTheTimeLabelSetting()
+    {
+        var settings = new MemorySettings();
+        var bar = new SeekBar(settings) { Duration = 240 };
+        var window = DesignTestApp.Show(new StackPanel { Children = { bar } });
+        List<double> requests = [];
+        bar.SeekRequested += requests.Add;
+        try
+        {
+            window.MouseDown(new(180, 24), MouseButton.Left);
+            Assert.That(requests, Is.Empty);
+            window.MouseUp(new(180, 24), MouseButton.Left);
+            Assert.That(requests, Is.EqualTo(new[] { 120d }));
+            var peer = (IRangeValueProvider)ControlAutomationPeer.CreatePeerForElement((Control)bar.Children[0]);
+            List<(object?, object?)> changes = [];
+            List<object?> announcedNames = [];
+            ((AutomationPeer)peer).PropertyChanged += (_, e) =>
+            {
+                if (e.Property == RangeValuePatternIdentifiers.ValueProperty) changes.Add((e.OldValue, e.NewValue));
+                if (e.Property == AutomationElementIdentifiers.NameProperty) announcedNames.Add(e.NewValue);
+            };
+            peer.SetValue(peer.Value + peer.SmallChange);
+            peer.SetValue(peer.Value);
+            Assert.That(changes, Is.EqualTo(new[] { (120d, 130d) }));
+            Assert.That(requests.Last(), Is.EqualTo(130));
+            Assert.That(announcedNames, Is.EqualTo(new[] { AutomationProperties.GetName(bar.Children[0]) }));
+            var scroll = (IScrollProvider)peer;
+            scroll.Scroll(ScrollAmount.SmallIncrement, ScrollAmount.NoAmount);
+            Assert.That(requests.Last(), Is.EqualTo(140));
+            scroll.Scroll(ScrollAmount.SmallDecrement, ScrollAmount.NoAmount);
+            Assert.That(requests.Last(), Is.EqualTo(130));
+            var toggle = bar.GetVisualDescendants().OfType<Button>().Single();
+            Assert.That(toggle.Content, Is.EqualTo("−1:50"));
+            window.UpdateLayout();
+            var remaining = toggle.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "−1:50");
+            var elapsed = bar.GetVisualDescendants().OfType<TextBlock>().Single(t => t.IsEffectivelyVisible && t.Text == "2:10");
+            Assert.That(At(remaining, window, 0, 0).Y, Is.EqualTo(At(elapsed, window, 0, 0).Y));
+            Assert.That((remaining.FontSize, remaining.LineHeight), Is.EqualTo((elapsed.FontSize, elapsed.LineHeight)));
+            Tap(window, At(toggle, window, 20, 20));
+            Assert.That(toggle.Content, Is.EqualTo("4:00"));
+            Assert.That(settings.Get("player.time_label"), Is.EqualTo("total"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task NewPageAcceptsInputDuringSlideAndReducedMotionUsesFade()
+    {
+        var app = (App)Application.Current!;
+        int clicks = 0;
+        // A static tap target keeps button press feedback out of the page-frame comparison.
+        var target = new Border
+        {
+            Width = 220, Height = 96, Background = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        target.Tapped += (_, _) => clicks++;
+        var incoming = new Border { Background = Brushes.DarkGreen, Margin = new Thickness(12), Child = target };
+        var previous = new Border { Background = Brushes.Crimson, IsVisible = false };
+        var window = DesignTestApp.Show(new Grid { Children = { previous, incoming } });
+        try
+        {
+            var transition = Motion.Create(TransitionKind.ForwardSlide, app.Motion);
+            var finalFrame = DesignTestApp.Frame(window);
+            var task = transition.Start(previous, incoming, true, default);
+            Assert.That(DesignTestApp.Frame(window), Is.Not.EqualTo(finalFrame));
+            await Task.Delay(50);
+            Tap(window, At(target, window, target.Bounds.Width / 2, target.Bounds.Height / 2));
+            Assert.That(clicks, Is.EqualTo(1));
+            await task;
+            Assert.That(previous.IsVisible, Is.False);
+            Assert.That(DesignTestApp.Frame(window), Is.EqualTo(finalFrame));
+            await transition.Start(previous, incoming, true, default);
+            Assert.That(DesignTestApp.Frame(window), Is.EqualTo(finalFrame));
+            app.Motion.Reduce(true);
+            var reduced = Motion.Create(TransitionKind.ForwardSlide, app.Motion);
+            Assert.That((reduced.Kind, reduced.Duration), Is.EqualTo((TransitionKind.ReducedFade, TimeSpan.FromMilliseconds(120))));
+        }
+        finally { app.Motion.Reduce(false); window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void IconsActuallyRenderDistinctFilledAndOutlinedGlyphs()
+    {
+        var icon = new PmIcon { Text = Icons.Favorite };
+        var window = DesignTestApp.Show(icon);
+        try
+        {
+            byte[] outline = DesignTestApp.Frame(window);
+            icon.IsFilled = true;
+            Assert.That(DesignTestApp.Frame(window), Is.Not.EqualTo(outline));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task FastNavigationSettlesTheFirstTransitionBeforeStartingAnother()
+    {
+        var oldPage = new Border();
+        var middlePage = new Border();
+        var lastPage = new Border();
+        var window = DesignTestApp.Show(new Grid { Children = { oldPage, middlePage, lastPage } });
+        var transition = new PageTransition(TransitionKind.CrossFade);
+        try
+        {
+            var first = transition.Start(oldPage, middlePage, true, default);
+            var second = transition.Start(middlePage, lastPage, true, default);
+            Assert.That(oldPage.IsVisible, Is.False);
+            await Task.WhenAll(first, second);
+            Assert.That((middlePage.IsVisible, lastPage.IsVisible), Is.EqualTo((false, true)));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void GalleryGridReflowsInPlaceAndUsesOneColumnAtLargeScale()
+    {
+        var grid = new AdaptiveGridPanel
+        {
+            Children = {new AlbumCard("А","Б",DateTimeOffset.MinValue,TimeProvider.System),
+            new AlbumCard("В","Г",DateTimeOffset.MinValue,TimeProvider.System)}
+        };
+        var viewport = new Border { Width = 360, Child = grid };
+        var window = DesignTestApp.Show(viewport, font: new Font(1.3), width: 720);
+        try
+        {
+            Assert.That(grid.Columns, Is.EqualTo(2));
+            viewport.Width = 720;
+            window.UpdateLayout();
+            Assert.That(grid.Bounds.Width, Is.EqualTo(720));
+            Assert.That(grid.Columns, Is.EqualTo(AdaptiveGrid.Columns(720, 1.3)));
+            Typography.Apply(window.Resources, new Font(1.5));
+            window.UpdateLayout();
+            Assert.That(grid.Columns, Is.EqualTo(1));
+            Assert.That(grid.Children[1].Bounds.Y, Is.GreaterThan(grid.Children[0].Bounds.Y));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void AppRequiresTheHostServiceProvider()
+    {
+        var host = App.Services;
+        try
+        {
+            App.Services = null;
+            Assert.That(() => new App().Initialize(), Throws.InvalidOperationException.With.Message.Contains("App.Services"));
+        }
+        finally { App.Services = host; }
+    }
+
+    [AvaloniaTest]
+    public void OnlyDebugOffersGalleryAndEveryActionHasAnAdequateTarget()
+    {
+        var app = (App)Application.Current!;
+        Assert.That(app.CreateStartView(null), Is.TypeOf<Views.MainView>());
+        var gallery = app.CreateStartView("gallery");
+#if DEBUG
+        Assert.That(gallery, Is.TypeOf<DesignSystem.Gallery.DesignSystemGalleryView>());
+        var window = DesignTestApp.Show(gallery);
+        try
+        {
+            using var frame = window.CaptureRenderedFrame();
+            Assert.That(frame, Is.Not.Null);
+            var shelf = gallery.GetVisualDescendants().OfType<Shelf>().Single();
+            Assert.That(At(shelf, window, 0, 0).X, Is.Zero);
+            Assert.That(shelf.Bounds.Width, Is.EqualTo(window.ClientSize.Width));
+            foreach (var b in gallery.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible))
+            {
+                Assert.That(Math.Min(b.Bounds.Width, b.Bounds.Height), Is.GreaterThanOrEqualTo(48), b.Content?.ToString());
+                if (b.Classes.Contains("icon")) Assert.That(AutomationProperties.GetName(b), Is.Not.Null.And.Not.Empty);
+            }
+        }
+        finally { window.Close(); }
+#else
+        Assert.That(gallery,Is.TypeOf<Views.MainView>());
+#endif
+    }
+}

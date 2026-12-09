@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="appicon_background">#14302C</color>
-    <color name="pocketmusic_background">#F3F5F4</color>
+    <color name="pocketmusic_background">#FFFFFF</color>
 </resources>

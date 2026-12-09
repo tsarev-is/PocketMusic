@@ -1,0 +1,17 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="Bg.Base" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="Surface1" Color="#F4F5F7" />
+    <SolidColorBrush x:Key="Surface2" Color="#ECEEF2" />
+    <SolidColorBrush x:Key="Surface3" Color="#E2E5EA" />
+    <SolidColorBrush x:Key="Line.Divider" Color="#14111318" />
+    <SolidColorBrush x:Key="Text.Primary" Color="#111318" />
+    <SolidColorBrush x:Key="Text.Secondary" Color="#4A5160" />
+    <SolidColorBrush x:Key="Text.Tertiary" Color="#5F6673" />
+    <SolidColorBrush x:Key="Text.Disabled" Color="#61111318" />
+    <SolidColorBrush x:Key="Accent.Default" Color="#2F5FD0" />
+    <SolidColorBrush x:Key="Accent" Color="#2F5FD0" />
+    <SolidColorBrush x:Key="Accent.Label" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="State.Success" Color="#166534" />
+    <SolidColorBrush x:Key="State.Warning" Color="#92400E" />
+    <SolidColorBrush x:Key="State.Error" Color="#B91C1C" />
+</ResourceDictionary>
