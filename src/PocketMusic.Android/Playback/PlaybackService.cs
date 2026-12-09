@@ -189,6 +189,9 @@ public sealed class PlaybackService : PlaybackLibraryService
             case PlaybackSessionCommand.Clear:
                 _engine.Clear();
                 break;
+            case PlaybackSessionCommand.Reset:
+                _engine.Reset();
+                break;
             case PlaybackSessionCommand.JumpTo:
                 _engine.JumpTo(entry);
                 break;

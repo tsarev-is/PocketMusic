@@ -5,6 +5,8 @@
     <!-- Each permission is added together with the feature that needs it. -->
     <!-- The collection lives in the shared Music/PocketMusic folder, edited by Syncthing and the PC: "All files access". -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- The nightly snapshot job (backup.daily) is persisted across reboots. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />

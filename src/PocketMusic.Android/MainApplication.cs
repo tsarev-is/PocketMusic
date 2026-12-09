@@ -8,6 +8,14 @@ using PocketMusic.Android.Logging;
 using PocketMusic.Android.Playback;
 using PocketMusic.Core.Playback;
 using PocketMusic.Android.Storage;
+using PocketMusic.Android.Work;
+using PocketMusic.Core.DataSafety.Backup;
+using PocketMusic.Core.DataSafety.Crypto;
+using PocketMusic.Core.DataSafety.Inbox;
+using PocketMusic.Core.DataSafety.Migrations;
+using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.Core.DataSafety.Reconciliation;
+using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Library.Data;
@@ -42,7 +50,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     {
         App.Services ??= BuildServices(this);
         base.OnCreate();
-        _ = StartLibraryAsync(App.Services);
+        // On a worker thread: the first start may recover and migrate the database, which must not hold up the main looper.
+        _ = Task.Run(() => StartLibraryAsync(App.Services));
     }
 
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
@@ -127,6 +136,51 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PlaybackSessionState>();
         services.AddSingleton<MediaControllerPlaybackService>();
         services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
+        services.AddSingleton<PocketMusic.Core.DataSafety.Restore.IPlaybackReset>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
+
+        // Data safety. The registrations below replace the placeholders above: the last one for a service wins.
+        services.AddSingleton<IAppDirectories>(_ => new AppDirectories(context.FilesDir!.AbsolutePath, context.NoBackupFilesDir!.AbsolutePath));
+        services.AddSingleton<IPublishFileSystem, AndroidPublishFileSystem>();
+#if DEBUG
+        services.AddSingleton<ICrashPoint, AndroidCrashPoint>();
+#else
+        services.AddSingleton<ICrashPoint, NoCrashPoint>();
+#endif
+        services.AddSingleton<IDeviceKeyWrapper, AndroidDeviceKeyWrapper>();
+        services.AddSingleton<IAeadCipher>(_ => System.Security.Cryptography.AesGcm.IsSupported ? new BclAeadCipher() : new JavaxAeadCipher());
+        services.AddSingleton<IDiagnosticsExport, AndroidDiagnosticsExport>();
+        services.AddSingleton<PublishJournal>();
+        services.AddSingleton<IPathReservations>(sp => sp.GetRequiredService<PublishJournal>());
+        services.AddSingleton<Publisher>();
+        services.AddSingleton<Reconciler>();
+        services.AddSingleton<IStartupReconciliation>(sp => sp.GetRequiredService<Reconciler>());
+        services.AddSingleton<PublishQueue>();
+        services.AddSingleton<IPublishRequests>(sp => sp.GetRequiredService<PublishQueue>());
+        services.AddSingleton<InboxStabilityTracker>();
+        services.AddSingleton<IInboxSink>(sp => sp.GetRequiredService<InboxStabilityTracker>());
+        services.AddSingleton<SafeMigrator>();
+        services.AddSingleton<BackupKeys>();
+        services.AddSingleton<BackupPasswordService>();
+        services.AddSingleton<BackupStatusStore>();
+        services.AddSingleton<M3u8Exporter>();
+        services.AddSingleton<SnapshotCatalog>();
+        services.AddSingleton<BackupService>();
+        services.AddSingleton<IBackupService>(sp => sp.GetRequiredService<BackupService>());
+        services.AddSingleton<IBackupProbe, BackupProbe>();
+        services.AddSingleton<FileBinder>();
+        services.AddSingleton<RestoreBuilder>();
+        // Playback stops first (the playback service is the IPlaybackReset registered above).
+        services.AddSingleton<IRestoreParticipant, PlaybackRestoreParticipant>();
+        services.AddSingleton<IRestoreParticipant, PublishQueueRestoreParticipant>();
+        services.AddSingleton<IRestoreParticipant, ScannerRestoreParticipant>();
+        services.AddSingleton<RestoreSwitcher>();
+        services.AddSingleton<RestoreService>();
+        services.AddSingleton<IDatabaseProblemSource>(sp => sp.GetRequiredService<LibraryStartup>());
+        services.AddSingleton<IRestoreOffers>(sp => sp.GetRequiredService<LibraryStartup>());
+        services.AddSingleton<DatabaseProblemViewModel>();
+        services.AddSingleton<RestoreViewModel>();
+        services.AddSingleton<RestoreOfferViewModel>();
+        services.AddSingleton<SafetyOverlaysViewModel>();
 
         return services.BuildServiceProvider();
     }
@@ -148,10 +202,40 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             // The watcher follows the collection status: it starts once the folders exist, after any grant or retry.
             services.GetRequiredService<CollectionWatcher>();
             await services.GetRequiredService<LibraryStartup>().StartAsync().ConfigureAwait(false);
+            await StartBackupsAsync(services, logger).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
             logger.LogError(exception, "Library start failed.");
+        }
+    }
+
+    /// <summary>
+    /// Schedules the nightly snapshot and writes a catch-up snapshot when the last one is older than 36 hours. Nothing is
+    /// written while the first-run restore is offered: a snapshot of the empty library must not hide the owner's copy.
+    /// </summary>
+    /// <param name="services">
+    /// The app container.
+    /// </param>
+    /// <param name="logger">
+    /// Logger.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the catch-up snapshot, if any, is written.
+    /// </returns>
+    private static async Task StartBackupsAsync(IServiceProvider services, ILogger logger)
+    {
+        BackupScheduler.EnsureScheduled(services.GetRequiredService<Context>());
+        if (services.GetRequiredService<ICollectionStatus>().Status != CollectionStatus.Ready)
+        {
+            return;
+        }
+
+        var backups = services.GetRequiredService<BackupService>();
+        if (await backups.NeedsCatchUpAsync().ConfigureAwait(false))
+        {
+            logger.LogInformation("The last snapshot is older than 36 hours: writing a catch-up snapshot.");
+            await backups.RunNowAsync().ConfigureAwait(false);
         }
     }
 }

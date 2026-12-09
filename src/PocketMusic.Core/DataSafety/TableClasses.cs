@@ -1,0 +1,220 @@
+using Microsoft.Data.Sqlite;
+using PocketMusic.Core.Library.Data;
+
+namespace PocketMusic.Core.DataSafety;
+
+/// <summary>
+/// Which backup part a table goes to.
+/// </summary>
+public enum TableClass
+{
+    /// <summary>
+    /// The open part <c>library-&lt;date&gt;.pmbak</c>: what is also in the file tags and the playlists.
+    /// </summary>
+    Open,
+
+    /// <summary>
+    /// The encrypted part <c>private-&lt;date&gt;.pmenc</c>: listening history, search history, resume positions.
+    /// </summary>
+    Private,
+
+    /// <summary>
+    /// Neither: caches, secrets, the state of this phone.
+    /// </summary>
+    Excluded,
+}
+
+/// <summary>
+/// The rows of an open table that stay in the backup: <c>DELETE … WHERE NOT (KeepWhere)</c> removes the others.
+/// </summary>
+/// <param name="Table">
+/// Table name.
+/// </param>
+/// <param name="KeepWhere">
+/// SQL condition on the table's own columns that holds for the rows to keep.
+/// </param>
+public sealed record RowFilter(string Table, string KeepWhere);
+
+/// <summary>
+/// The registry of table classes. A table that is not listed here is treated as excluded and a test
+/// fails until the change that added it classifies it: new data never reaches the open part by default.
+/// </summary>
+public static class TableClasses
+{
+    private static readonly Dictionary<string, TableClass> Known = new(StringComparer.Ordinal)
+    {
+        // the library foundation
+        ["artist"] = TableClass.Open,
+        ["recording"] = TableClass.Open,
+        ["recording_artist"] = TableClass.Open,
+        ["release_group"] = TableClass.Open,
+        ["artwork"] = TableClass.Open,
+        ["release"] = TableClass.Open,
+        ["track"] = TableClass.Open,
+        ["file"] = TableClass.Open,
+        ["track_file"] = TableClass.Open,
+        ["provenance"] = TableClass.Open,
+        ["track_genre"] = TableClass.Open,
+        ["app_state"] = TableClass.Excluded,
+        ["scan_skip"] = TableClass.Excluded,
+
+        // data safety
+        ["publish_job"] = TableClass.Excluded,
+        ["backup_status"] = TableClass.Excluded,
+
+        // Tables of the features that come later.
+        ["playlist"] = TableClass.Open,
+        ["playlist_item"] = TableClass.Open,
+        ["pin"] = TableClass.Open,
+        ["ui_list_state"] = TableClass.Open,
+        ["app_setting"] = TableClass.Open,
+        ["lyrics"] = TableClass.Open,
+        ["lyrics_probe"] = TableClass.Excluded,
+        ["feedback"] = TableClass.Open,
+        ["play_event"] = TableClass.Private,
+        ["resume_point"] = TableClass.Private,
+        ["listen_stats"] = TableClass.Private,
+        ["search_history"] = TableClass.Private,
+        ["search_recent_object"] = TableClass.Private,
+        ["playback_state"] = TableClass.Excluded,
+        ["queue_entry"] = TableClass.Excluded,
+    };
+
+    /// <summary>
+    /// Rows of open tables that are kept, in the order they are applied (a child table is filtered after its parent).
+    /// Playlists of kind <c>generated</c> (подборки) and files that are not published never reach a backup.
+    /// </summary>
+    public static IReadOnlyList<RowFilter> OpenFilters { get; } =
+    [
+        new("file", "publish_state <> 'publishing'"),
+        new("track_file", "file_id IN (SELECT id FROM file)"),
+        new("provenance", "file_id IN (SELECT id FROM file)"),
+        new("playlist", "kind <> 'generated'"),
+        new("playlist_item", "playlist_id IN (SELECT id FROM playlist)"),
+    ];
+
+    /// <summary>
+    /// Condition of a <c>track</c> row that is kept: a track whose files are all still being published is not part of any backup
+    /// (a track without files at all, such as one made from tags only, is kept).
+    /// </summary>
+    public const string TrackKeepWhere =
+        "NOT EXISTS (SELECT 1 FROM track_file tf WHERE tf.track_id = track.id) "
+        + "OR EXISTS (SELECT 1 FROM track_file tf JOIN file f ON f.id = tf.file_id WHERE tf.track_id = track.id AND f.publish_state <> 'publishing')";
+
+    /// <summary>
+    /// Registers the class of a table (tests of the change that adds the table).
+    /// </summary>
+    /// <param name="table">
+    /// Table name.
+    /// </param>
+    /// <param name="tableClass">
+    /// Its class.
+    /// </param>
+    internal static void Register(string table, TableClass tableClass)
+    {
+        Known[table] = tableClass;
+    }
+
+    /// <summary>
+    /// The class of a table.
+    /// </summary>
+    /// <param name="table">
+    /// Table name.
+    /// </param>
+    /// <returns>
+    /// The class, or <see langword="null"/> when the table is not classified.
+    /// </returns>
+    public static TableClass? Classify(string table)
+    {
+        if (Known.TryGetValue(table, out var known))
+        {
+            return known;
+        }
+
+        // The search index (FTS5 tables and their shadow tables) is rebuilt from the library.
+        if (table.Contains("_fts", StringComparison.Ordinal) || table.StartsWith("name_tri", StringComparison.Ordinal))
+        {
+            return TableClass.Excluded;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Names of the tables of the database; internal SQLite tables and the shadow tables of virtual tables are left out.
+    /// </summary>
+    /// <param name="connection">
+    /// Open connection.
+    /// </param>
+    /// <returns>
+    /// The table names.
+    /// </returns>
+    public static IReadOnlyList<string> ListTables(SqliteConnection connection)
+    {
+        var all = connection.Query(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
+            r => (Name: r.GetString(0), Sql: r.GetStringOrNull(1)));
+        var virtualTables = all
+            .Where(t => t.Sql?.StartsWith("CREATE VIRTUAL TABLE", StringComparison.OrdinalIgnoreCase) == true)
+            .Select(t => t.Name)
+            .ToList();
+        return all
+            .Where(t => !virtualTables.Any(v => IsShadowOf(t.Name, v)))
+            .Select(t => t.Name)
+            .ToList();
+    }
+
+    private static bool IsShadowOf(string table, string virtualTable)
+    {
+        return table.StartsWith(virtualTable + "_", StringComparison.Ordinal)
+            && table[(virtualTable.Length + 1)..] is "data" or "idx" or "content" or "docsize" or "config";
+    }
+
+    /// <summary>
+    /// Tables of the database that are not classified.
+    /// </summary>
+    /// <param name="connection">
+    /// Open connection.
+    /// </param>
+    /// <returns>
+    /// The names of the unclassified tables; empty when every table has a class.
+    /// </returns>
+    public static IReadOnlyList<string> FindUnclassified(SqliteConnection connection)
+    {
+        return ListTables(connection).Where(t => Classify(t) is null).ToList();
+    }
+
+    /// <summary>
+    /// Tables of the database that do not belong to <paramref name="part"/> (an unclassified table belongs to no part).
+    /// </summary>
+    /// <param name="connection">
+    /// Open connection.
+    /// </param>
+    /// <param name="part">
+    /// The part being built.
+    /// </param>
+    /// <returns>
+    /// The names of the tables whose rows are removed from that part.
+    /// </returns>
+    public static IReadOnlyList<string> TablesOutside(SqliteConnection connection, TableClass part)
+    {
+        return ListTables(connection).Where(t => Classify(t) != part).ToList();
+    }
+
+    /// <summary>
+    /// Tables of the database that belong to <paramref name="part"/>.
+    /// </summary>
+    /// <param name="connection">
+    /// Open connection.
+    /// </param>
+    /// <param name="part">
+    /// The part.
+    /// </param>
+    /// <returns>
+    /// The table names.
+    /// </returns>
+    public static IReadOnlyList<string> TablesOf(SqliteConnection connection, TableClass part)
+    {
+        return ListTables(connection).Where(t => Classify(t) == part).ToList();
+    }
+}

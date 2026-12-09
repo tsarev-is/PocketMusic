@@ -18,3 +18,11 @@ dotnet test PocketMusic.Tests --filter "FullyQualifiedName~LibraryV1FixtureTests
 ```
 
 `LibraryV1FixtureTests.Fixture_HasTheSampleRows` checks the row counts.
+
+## Databases of released versions
+
+When a stage is released, the database of the previous release is put into `db/` (`library-v<N>.db`, filled with sample
+data by the generator of that release). `SafeMigratorTests.Fixtures_EveryReleasedDatabase_MigratesToTheCurrentSchemaKeepingItsRows`
+runs every file of this folder through `SafeMigrator` up to the current schema and compares the row counts of each table.
+When playlists, favourites and listening history appear in the schema, the generator is extended to fill them, so the
+fixture of that release carries them.

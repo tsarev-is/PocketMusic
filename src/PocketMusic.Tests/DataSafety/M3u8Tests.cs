@@ -1,0 +1,110 @@
+using PocketMusic.Core.DataSafety.Backup;
+using PocketMusic.Core.Library.Data;
+
+namespace PocketMusic.Tests.DataSafety;
+
+public sealed class M3u8Tests
+{
+    [Test]
+    public async Task Export_WritesOneFilePerOwnerPlaylistInPlaylistOrderWithRelativePathsThatResolve()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+
+        var count = await fixture.Playlists.ExportAsync(fixture.Data.Library.CollectionRoot);
+
+        var file = Path.Combine(fixture.PlaylistsDirectory, "Дорога.m3u8");
+        var lines = await File.ReadAllLinesAsync(file);
+        Assert.Multiple(() =>
+        {
+            Assert.That(count, Is.EqualTo(1), "the generated playlist is not written");
+            Assert.That(Directory.GetFiles(fixture.PlaylistsDirectory), Has.Length.EqualTo(1));
+            Assert.That(lines[0], Is.EqualTo("#EXTM3U"));
+            Assert.That(lines, Has.Length.EqualTo(5));
+            Assert.That(lines[1], Does.StartWith("#EXTINF:").And.EndWith("Группа - Песня 3"));
+            Assert.That(lines[3], Does.StartWith("#EXTINF:").And.EndWith("Группа - Песня 1"));
+            Assert.That(lines[2], Does.StartWith("../Library/"));
+            Assert.That(lines[2], Does.Not.Contain('\\'));
+            Assert.That(File.Exists(Path.GetFullPath(Path.Combine(fixture.PlaylistsDirectory, lines[2]))), Is.True, "resolves from the playlist's folder");
+            Assert.That(File.Exists(Path.GetFullPath(Path.Combine(fixture.PlaylistsDirectory, lines[4]))), Is.True);
+            Assert.That(lines[2], Does.Contain("Песня 3"));
+            Assert.That(lines[4], Does.Contain("Песня 1"));
+        });
+    }
+
+    [Test]
+    public async Task Export_ForbiddenCharactersBecomeUnderscoresAndEqualNamesGetASuffix()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        await fixture.Data.Library.Writer.ExecuteAsync(c => c.Execute(
+            "INSERT INTO playlist (id, name, kind) VALUES (3, 'AC/DC: live?', 'manual'), (4, 'Дорога', 'manual'), (5, 'дорога', 'manual'), (6, '...', 'manual')"));
+
+        await fixture.Playlists.ExportAsync(fixture.Data.Library.CollectionRoot);
+
+        var names = Directory.GetFiles(fixture.PlaylistsDirectory).Select(Path.GetFileName).Order().ToList();
+        Assert.That(names, Is.EqualTo(new[] { "AC_DC_ live_.m3u8", "Playlist.m3u8", "Дорога (2).m3u8", "дорога (3).m3u8", "Дорога.m3u8" }));
+    }
+
+    [Test]
+    public async Task Export_ADeletedPlaylistTakesItsFileAndNoTemporaryFileStays()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        await fixture.Data.Library.Writer.ExecuteAsync(c => c.Execute("INSERT INTO playlist (id, name, kind) VALUES (3, 'Другой', 'manual')"));
+        await fixture.Playlists.ExportAsync(fixture.Data.Library.CollectionRoot);
+        Assert.That(Directory.GetFiles(fixture.PlaylistsDirectory), Has.Length.EqualTo(2));
+
+        await fixture.Data.Library.Writer.ExecuteAsync(c => c.Execute("DELETE FROM playlist_item WHERE playlist_id = 1; DELETE FROM playlist WHERE id = 1"));
+        await fixture.Playlists.ExportAsync(fixture.Data.Library.CollectionRoot);
+
+        Assert.That(Directory.GetFiles(fixture.PlaylistsDirectory).Select(Path.GetFileName), Is.EqualTo(new[] { "Другой.m3u8" }));
+    }
+
+    [Test]
+    public async Task Export_RewritesTheSingleVersionWhenThePlaylistChanges()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        await fixture.Playlists.ExportAsync(fixture.Data.Library.CollectionRoot);
+
+        await fixture.Data.Library.Writer.ExecuteAsync(c => c.Execute("INSERT INTO playlist_item (playlist_id, pos, track_id) VALUES (1, 2, 2)"));
+        await fixture.Playlists.ExportAsync(fixture.Data.Library.CollectionRoot);
+
+        var lines = await File.ReadAllLinesAsync(Path.Combine(fixture.PlaylistsDirectory, "Дорога.m3u8"));
+        Assert.That(lines, Has.Length.EqualTo(7));
+    }
+
+    [Test]
+    public async Task Export_TheScannerDoesNotMakeTracksOfThePlaylistFolder()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var before = fixture.Data.TrackCount();
+        await fixture.Playlists.ExportAsync(fixture.Data.Library.CollectionRoot);
+
+        await fixture.Data.Library.ScanAsync();
+
+        Assert.That(fixture.Data.TrackCount(), Is.EqualTo(before));
+    }
+
+    [Test]
+    public async Task Export_WithoutPlaylistTablesOrPlaylistsWritesNothing()
+    {
+        await using var fixture = await BackupFixture.CreateAsync(tracks: 0, password: false);
+        await fixture.Data.Library.Writer.ExecuteAsync(c => c.Execute("DELETE FROM playlist"));
+
+        var count = await fixture.Playlists.ExportAsync(fixture.Data.Library.CollectionRoot);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(count, Is.Zero);
+            Assert.That(Directory.Exists(fixture.PlaylistsDirectory), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task Snapshot_AlsoWritesThePlaylistFiles()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+
+        await fixture.Service.RunNowAsync();
+
+        Assert.That(File.Exists(Path.Combine(fixture.PlaylistsDirectory, "Дорога.m3u8")), Is.True);
+    }
+}

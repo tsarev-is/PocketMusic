@@ -1,0 +1,288 @@
+#if DEBUG
+using System.Diagnostics;
+using System.Security.Cryptography;
+using Android.Content;
+using Android.Util;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using PocketMusic.Core.DataSafety.Backup;
+using PocketMusic.Core.DataSafety.Crypto;
+using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Platform;
+
+namespace PocketMusic.Android.Storage;
+
+/// <summary>
+/// Debug-only commands for the device checks of the data safety change, given as <c>--es pm.ds &lt;command&gt; --es pm.arg &lt;argument&gt;</c>
+/// on the launch intent. The result goes to logcat under the tag <c>PM_DS</c>. Absent from Release builds.
+/// </summary>
+internal static class DataSafetyDebug
+{
+    private const string Tag = "PM_DS";
+
+    public static void Handle(Intent? intent)
+    {
+        if (intent?.GetStringExtra("pm.ds") is not { } command)
+        {
+            return;
+        }
+
+        var argument = intent.GetStringExtra("pm.arg") ?? string.Empty;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await RunAsync(command, argument).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                Log.Error(Tag, $"{command} failed: {exception}");
+            }
+        });
+    }
+
+    private static async Task RunAsync(string command, string argument)
+    {
+        var services = MainApplication.Services;
+        switch (command)
+        {
+            case "rename-probe":
+                RenameProbe(argument);
+                break;
+            case "kdf":
+                KdfTiming();
+                break;
+            case "cipher":
+                CipherCheck();
+                break;
+            case "seed":
+                await SeedAsync(services).ConfigureAwait(false);
+                break;
+            case "counts":
+                await CountsAsync(services).ConfigureAwait(false);
+                break;
+            case "password":
+                Log.Info(Tag, "password: " + services.GetRequiredService<BackupService>().SetPassword(argument, argument));
+                break;
+            case "unlock":
+                Log.Info(Tag, "unlock: " + services.GetRequiredService<BackupService>().UnlockWithPassword(argument));
+                break;
+            case "private":
+                Log.Info(Tag, "private: " + services.GetRequiredService<BackupService>().SetPrivateEnabled(argument == "on"));
+                break;
+            case "now":
+                var watch = Stopwatch.StartNew();
+                var result = await services.GetRequiredService<BackupService>().RunNowAsync().ConfigureAwait(false);
+                Log.Info(Tag, $"now: id={result.SnapshotId} open={result.Open} private={result.Private} good={result.IsGoodPair} ms={watch.ElapsedMilliseconds}");
+                break;
+            case "status":
+                var backups = services.GetRequiredService<BackupService>();
+                foreach (var part in await backups.GetStatusAsync().ConfigureAwait(false))
+                {
+                    Log.Info(Tag, $"status: {part.Part} success={part.LastSuccessAt} attempt={part.LastAttemptAt} code={part.ErrorCode}");
+                }
+
+                Log.Info(Tag, $"keystate: {backups.KeyState} privateEnabled={backups.PrivateEnabled}");
+                break;
+            case "drop-key":
+                ((AndroidDeviceKeyWrapper)services.GetRequiredService<IDeviceKeyWrapper>()).Delete();
+                Log.Info(Tag, "drop-key: the Keystore key is deleted");
+                break;
+            case "stage":
+                await StageAsync(services, argument).ConfigureAwait(false);
+                break;
+            default:
+                Log.Warn(Tag, "unknown command " + command);
+                break;
+        }
+    }
+
+    private static void RenameProbe(string directory)
+    {
+        var seen = new List<string>();
+        AtomicRename.Observer = seen.Add;
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var source = Path.Combine(directory, "probe-source.tmp");
+            var free = Path.Combine(directory, "probe-free-target.mp3");
+            var taken = Path.Combine(directory, "probe-taken-target.mp3");
+            File.WriteAllText(source, "new bytes");
+            AtomicRename.Move(source, free);
+            Log.Info(Tag, $"rename-probe free target: moved={File.Exists(free) && !File.Exists(source)} text={File.ReadAllText(free)} way=[{string.Join("; ", seen)}]");
+
+            seen.Clear();
+            File.WriteAllText(source, "bytes that must not win");
+            File.WriteAllText(taken, "existing bytes");
+            string outcome;
+            try
+            {
+                AtomicRename.Move(source, taken);
+                outcome = "NO EXCEPTION";
+            }
+            catch (IOException exception)
+            {
+                outcome = "IOException: " + exception.Message;
+            }
+
+            Log.Info(Tag, $"rename-probe taken target: {outcome}; destination text={File.ReadAllText(taken)}; source still there={File.Exists(source)}; way=[{string.Join("; ", seen)}]");
+            File.Delete(source);
+            File.Delete(free);
+            File.Delete(taken);
+        }
+        finally
+        {
+            AtomicRename.Observer = null;
+        }
+    }
+
+    private static void CipherCheck()
+    {
+        var key = RandomNumberGenerator.GetBytes(32);
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        var data = System.Text.Encoding.UTF8.GetBytes("проверка шифра");
+        var aad = new byte[] { 1, 2, 3 };
+        Log.Info(Tag, $"cipher: AesGcm.IsSupported={AesGcm.IsSupported} registered={MainApplication.Services.GetRequiredService<IAeadCipher>().GetType().Name}");
+        var javax = new JavaxAeadCipher();
+        var sealedByJavax = javax.Seal(key, nonce, data, aad);
+        Log.Info(Tag, $"cipher: javax seal ok, {sealedByJavax.Length} bytes");
+        if (AesGcm.IsSupported)
+        {
+            var bcl = new BclAeadCipher();
+            var sealedByBcl = bcl.Seal(key, nonce, data, aad);
+            Log.Info(Tag, $"cipher: same bytes from both ciphers={sealedByBcl.AsSpan().SequenceEqual(sealedByJavax)}");
+        }
+    }
+
+    private static void KdfTiming()
+    {
+        var parameters = Kdf.NewDefault();
+        var password = System.Text.Encoding.UTF8.GetBytes("correct horse battery");
+        for (var i = 0; i < 3; i++)
+        {
+            var watch = Stopwatch.StartNew();
+            Kdf.DeriveKey(password, parameters);
+            Log.Info(Tag, $"kdf run {i + 1}: {parameters.Algorithm} m={parameters.MemoryKiB} KiB t={parameters.Iterations} p={parameters.Parallelism} took {watch.ElapsedMilliseconds} ms");
+        }
+    }
+
+    private static async Task SeedAsync(IServiceProvider services)
+    {
+        // The playlist, history and feedback tables belong to later changes: here they are made in the shape the registry
+        // expects so that the backup and restore checks have rows of every class.
+        var writer = services.GetRequiredService<LibraryDbWriter>();
+        await writer.ExecuteAsync(connection =>
+        {
+            Exec(connection, "CREATE TABLE IF NOT EXISTS playlist (id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_norm TEXT, kind TEXT NOT NULL DEFAULT 'manual', created_at INTEGER)");
+            Exec(connection, "CREATE TABLE IF NOT EXISTS playlist_item (playlist_id INTEGER NOT NULL, pos INTEGER NOT NULL, track_id INTEGER NOT NULL, added_at INTEGER, PRIMARY KEY (playlist_id, pos))");
+            Exec(connection, "CREATE TABLE IF NOT EXISTS play_event (id INTEGER PRIMARY KEY, track_id INTEGER NOT NULL, started_at INTEGER NOT NULL, listened_ms INTEGER)");
+            Exec(connection, "CREATE TABLE IF NOT EXISTS search_history (id INTEGER PRIMARY KEY, query TEXT NOT NULL, at INTEGER)");
+            Exec(connection, "CREATE TABLE IF NOT EXISTS feedback (track_id INTEGER PRIMARY KEY, kind TEXT NOT NULL)");
+            if (Count(connection, "SELECT COUNT(*) FROM playlist") > 0)
+            {
+                return;
+            }
+
+            var tracks = Ids(connection, "SELECT id FROM track ORDER BY id LIMIT 3");
+            Exec(connection, "INSERT INTO playlist (id, name, name_norm, kind, created_at) VALUES (1, 'Дорога: в путь', 'дорога: в путь', 'manual', 1)");
+            Exec(connection, "INSERT INTO playlist (id, name, name_norm, kind, created_at) VALUES (2, 'Подборка дня', 'подборка дня', 'generated', 1)");
+            var position = 1;
+            foreach (var id in tracks)
+            {
+                Exec(connection, "INSERT INTO playlist_item (playlist_id, pos, track_id, added_at) VALUES (1, @p, @t, 1)", ("@p", position++), ("@t", id));
+                Exec(connection, "INSERT INTO playlist_item (playlist_id, pos, track_id, added_at) VALUES (2, @p, @t, 1)", ("@p", position++), ("@t", id));
+                Exec(connection, "INSERT INTO play_event (track_id, started_at, listened_ms) VALUES (@t, 1000, 60000)", ("@t", id));
+            }
+
+            if (tracks.Count > 0)
+            {
+                Exec(connection, "INSERT INTO feedback (track_id, kind) VALUES (@t, 'favorite')", ("@t", tracks[0]));
+            }
+
+            Exec(connection, "INSERT INTO search_history (query, at) VALUES ('секретный запрос', 1)");
+        }).ConfigureAwait(false);
+        Log.Info(Tag, "seed: done");
+    }
+
+    private static async Task CountsAsync(IServiceProvider services)
+    {
+        var database = services.GetRequiredService<LibraryDatabase>();
+        var counts = database.Read(connection =>
+        {
+            var tables = Names(connection);
+            return tables.Select(t => $"{t}={Count(connection, $"SELECT COUNT(*) FROM \"{t}\"")}").ToList();
+        });
+        Log.Info(Tag, "counts: " + string.Join(" ", counts));
+        await Task.CompletedTask.ConfigureAwait(false);
+    }
+
+    private static async Task StageAsync(IServiceProvider services, string argument)
+    {
+        // "<path>|<seconds>": the file is copied to the staging folder (as a content:// import would), and the publication starts
+        // after the delay, so that the system can be asked to trim caches in between.
+        var parts = argument.Split('|');
+        var directories = services.GetRequiredService<IAppDirectories>();
+        var folder = Path.Combine(directories.StagingDirectory, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var staged = Path.Combine(folder, Path.GetFileName(parts[0]));
+        File.Copy(parts[0], staged);
+        Log.Info(Tag, $"stage: staged {staged} ({new FileInfo(staged).Length} bytes)");
+        if (parts.Length > 1 && int.TryParse(parts[1], out var seconds))
+        {
+            await Task.Delay(TimeSpan.FromSeconds(seconds)).ConfigureAwait(false);
+        }
+
+        Log.Info(Tag, $"stage: before publishing the staged file exists={File.Exists(staged)}");
+        var result = await services.GetRequiredService<IPublishRequests>().PublishAsync(new PublishRequest(PublishKind.Share, staged, Staging: true)).ConfigureAwait(false);
+        Log.Info(Tag, $"stage: outcome={result.Outcome} track={result.TrackId} code={result.ErrorCode} path={result.TargetPath} staging folder exists afterwards={Directory.Exists(folder)}");
+    }
+
+    private static void Exec(SqliteConnection connection, string sql, params (string Name, object Value)[] parameters)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        command.ExecuteNonQuery();
+    }
+
+    private static long Count(SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static List<long> Ids(SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        using var reader = command.ExecuteReader();
+        var result = new List<long>();
+        while (reader.Read())
+        {
+            result.Add(reader.GetInt64(0));
+        }
+
+        return result;
+    }
+
+    private static List<string> Names(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%_fts%' ORDER BY name";
+        using var reader = command.ExecuteReader();
+        var result = new List<string>();
+        while (reader.Read())
+        {
+            result.Add(reader.GetString(0));
+        }
+
+        return result;
+    }
+}
+#endif

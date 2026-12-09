@@ -62,9 +62,17 @@ internal sealed class FakeThumbnailRenderer : IThumbnailRenderer
 /// <summary>
 /// Media index notifier that records the paths.
 /// </summary>
-internal sealed class FakeMediaIndexNotifier : IMediaIndexNotifier
+internal sealed class FakeMediaIndexNotifier : IAcknowledgedMediaIndexNotifier
 {
     public List<string> Paths { get; } = [];
+
+    public bool Confirm { get; set; } = true;
+
+    public Task<bool> NotifyChangedAsync(IReadOnlyList<string> paths)
+    {
+        NotifyChanged(paths);
+        return Task.FromResult(Confirm);
+    }
 
     public void NotifyChanged(IReadOnlyList<string> paths)
     {

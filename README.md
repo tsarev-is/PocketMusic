@@ -74,6 +74,8 @@ The collection lives in the phone's shared storage, in `Music/PocketMusic/`:
   here at any time, and the app picks the changes up while running or at the next start. The scanner never writes to
   the files.
 - `Inbox/`: incoming files to import.
+- `Playlists/`: one `<playlist name>.m3u8` file per playlist of the owner, rewritten by every snapshot (see below).
+- `.backup/`: the backup files (see below).
 
 The app creates both folders once access is granted. It needs "All files access" (`MANAGE_EXTERNAL_STORAGE`): the
 first-run step «Ваша музыка» opens the system screen, and without access the app shows «Дайте доступ к файлам» instead
@@ -90,6 +92,39 @@ Opus in WebM. ALAC, WAV, WMA, FLAC in Ogg and other files are skipped and logged
 images are not logged (`cover`, `folder` or `front` `.jpg`/`.png` become the album cover).
 Not scanned: files and folders whose names start with `.` (temporary files of publishing and of Syncthing included),
 Syncthing's `~syncthing~*.tmp`, and the backup folder `Music/PocketMusic/.backup/`.
+
+## Backups, playlists and restore
+
+Once a day (and at the start of the app when the last one is older than 36 hours; «Сделать сейчас» does it on demand) the
+app writes a snapshot of its database into `Music/PocketMusic/.backup/`. A snapshot has two parts with one ID:
+
+- `library-<yyyy-MM-dd>.pmbak`: the open part. A compressed SQLite database with the library (tracks, albums, files,
+  playlists, favourites, settings). It holds no listening or search history. Anyone who copies the folder can read it.
+- `private-<yyyy-MM-dd>.pmenc`: the private part. The listening history, the search history and the «Продолжить»
+  positions, encrypted with AES-256-GCM. The key is wrapped by the Android Keystore of the phone (so the nightly job
+  needs no password) and by the owner's password (Argon2id, written into the header of the file). The password is set once
+  (at least 8 characters, typed twice); a forgotten password cannot be recovered: without it the private parts cannot be
+  restored. The private part can be switched off without a password; then a snapshot is the open part alone.
+
+A second snapshot on the same day gets the time in the name (`library-2026-12-09-1430.pmbak`). The last 7 good pairs are
+kept. Files are written under hidden names `.<name>.tmp`, checked and then renamed, so a killed process never leaves a
+broken file under a real name.
+
+`Music/PocketMusic/Playlists/` holds the playlists of the owner as `.m3u8` files (UTF-8, `#EXTM3U`, `#EXTINF`, paths
+relative to the file such as `../Library/Artist/Album/01 - Title.mp3`), so they work after the whole `Music/PocketMusic`
+folder is copied to a PC. The generated mixes (подборки) are not written. The scanner does not read this folder.
+
+To keep the backups outside the phone, copy `Music/PocketMusic` (the `.backup` folder is hidden: enable hidden files, or
+`adb pull /sdcard/Music/PocketMusic`). With Syncthing, ignore its temporary files by adding `.*.tmp` to `.stignore`;
+the app's own `.<name>.tmp` files are removed by the next snapshot.
+
+After a reinstall or on a new phone the first start, once access to the files is granted, offers «Восстановить?» when
+`.backup/` holds a snapshot. The restore shows a preview (date, tracks, playlists, files found on the phone), asks for
+the password of the private part (a wrong password changes nothing; «Восстановить без истории» skips that part) and
+replaces the library; the old database stays as `library.before-restore.db` in the app folder until the next good
+snapshot. Rows of files are bound to the files by path, then by hash, so moved files keep their tracks; files that are
+missing are shown greyed. Before a database update the app keeps a copy (`library.pre-v<N>.db`) and puts it back if the
+update fails; a database made by a newer version of the app is never changed.
 
 Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 

@@ -13,3 +13,20 @@ public interface IMediaIndexNotifier
     /// </param>
     void NotifyChanged(IReadOnlyList<string> paths);
 }
+
+/// <summary>
+/// A notifier that reports whether the system finished the scan, so that a lost request can be repeated.
+/// </summary>
+public interface IAcknowledgedMediaIndexNotifier : IMediaIndexNotifier
+{
+    /// <summary>
+    /// Asks the system to rescan the paths and waits for its answer.
+    /// </summary>
+    /// <param name="paths">
+    /// Absolute paths of changed files.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the system reported the scan as done, <see langword="false"/> when it did not in time.
+    /// </returns>
+    Task<bool> NotifyChangedAsync(IReadOnlyList<string> paths);
+}

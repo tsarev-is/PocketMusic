@@ -10,6 +10,9 @@ namespace PocketMusic.Core.Library.Data;
 /// </summary>
 public sealed class LibraryDbWriter : IAsyncDisposable
 {
+    private const int CheckpointAttempts = 3;
+    private static readonly TimeSpan CheckpointRetryDelay = TimeSpan.FromMilliseconds(100);
+
     private readonly LibraryDatabase _database;
     private readonly ILogger<LibraryDbWriter> _logger;
     private readonly Channel<WriteItem> _queue = Channel.CreateUnbounded<WriteItem>(new UnboundedChannelOptions { SingleReader = true });
@@ -111,6 +114,47 @@ public sealed class LibraryDbWriter : IAsyncDisposable
         }, cancellationToken);
     }
 
+    /// <summary>
+    /// Runs <paramref name="work"/> while the writing connection is closed: the queue is paused behind it, the WAL is merged
+    /// into the database file and the sidecar files are gone, so the file can be renamed or replaced. The connection is
+    /// opened again by the next operation. Used to switch to a restored database.
+    /// </summary>
+    /// <param name="work">
+    /// Work that moves or replaces the database file.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the operation while it waits in the queue.
+    /// </param>
+    /// <returns>
+    /// A task that completes after <paramref name="work"/> has run.
+    /// </returns>
+    public Task RunDetachedAsync(Func<Task> work, CancellationToken cancellationToken = default)
+    {
+        EnsureStarted();
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var item = new WriteItem(
+            async _ =>
+            {
+                try
+                {
+                    await work().ConfigureAwait(false);
+                    completion.TrySetResult();
+                }
+                catch (Exception exception)
+                {
+                    completion.TrySetException(exception);
+                }
+            },
+            exception => completion.TrySetException(exception),
+            Detach: true);
+        if (!_queue.Writer.TryWrite(item))
+        {
+            throw new ObjectDisposedException(nameof(LibraryDbWriter));
+        }
+
+        return completion.Task.WaitAsync(cancellationToken);
+    }
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
@@ -176,6 +220,21 @@ public sealed class LibraryDbWriter : IAsyncDisposable
         {
             await foreach (var item in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
             {
+                if (item.Detach)
+                {
+                    if (!await TryMergeLogAsync(connection).ConfigureAwait(false))
+                    {
+                        // A reader still holds a snapshot: the log has committed rows the file does not. Nothing is closed or
+                        // deleted, and the caller learns that the switch cannot go on.
+                        item.Fail(new IOException("The write-ahead log could not be merged into the database because a reader is still open."));
+                        continue;
+                    }
+
+                    connection = CloseForDetach(connection);
+                    await item.Run(null!).ConfigureAwait(false);
+                    continue;
+                }
+
                 try
                 {
                     connection ??= _database.OpenWriteConnection();
@@ -196,5 +255,67 @@ public sealed class LibraryDbWriter : IAsyncDisposable
         }
     }
 
-    private sealed record WriteItem(Func<SqliteConnection, Task> Run, Action<Exception> Fail);
+    /// <summary>
+    /// Merges the write-ahead log into the database file and reads the answer of the checkpoint: a reader that still holds
+    /// a snapshot makes it incomplete (<c>busy</c> is 1 or fewer frames were moved than the log holds), which is not an error
+    /// of the statement itself.
+    /// </summary>
+    private async Task<bool> TryMergeLogAsync(SqliteConnection? connection)
+    {
+        if (connection is null)
+        {
+            return true;
+        }
+
+        for (var attempt = 0; attempt < CheckpointAttempts; attempt++)
+        {
+            try
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+                using var reader = command.ExecuteReader();
+                if (!reader.Read())
+                {
+                    return false;
+                }
+
+                var busy = reader.GetInt32(0);
+                var logFrames = reader.GetInt32(1);
+                var moved = reader.GetInt32(2);
+                if (busy == 0 && (logFrames < 0 || logFrames == moved))
+                {
+                    return true;
+                }
+            }
+            catch (SqliteException exception)
+            {
+                _logger.LogWarning(exception, "The write-ahead log could not be merged before the database was detached.");
+                return false;
+            }
+
+            await Task.Delay(CheckpointRetryDelay).ConfigureAwait(false);
+        }
+
+        return false;
+    }
+
+    private SqliteConnection? CloseForDetach(SqliteConnection? connection)
+    {
+        connection?.Dispose();
+        SqliteConnection.ClearAllPools();
+        foreach (var suffix in new[] { "-wal", "-shm" })
+        {
+            try
+            {
+                File.Delete(_database.Path + suffix);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        return null;
+    }
+
+    private sealed record WriteItem(Func<SqliteConnection, Task> Run, Action<Exception> Fail, bool Detach = false);
 }

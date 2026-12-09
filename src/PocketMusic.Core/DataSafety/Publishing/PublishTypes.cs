@@ -1,0 +1,333 @@
+using PocketMusic.Core.Library.Indexing;
+using PocketMusic.Core.Platform;
+
+namespace PocketMusic.Core.DataSafety.Publishing;
+
+/// <summary>
+/// Where a published file comes from (<c>publish_job.kind</c>).
+/// </summary>
+public enum PublishKind
+{
+    /// <summary>
+    /// The system «Поделиться».
+    /// </summary>
+    Share,
+
+    /// <summary>
+    /// «Добавить файлы».
+    /// </summary>
+    Picker,
+
+    /// <summary>
+    /// A file of <c>Inbox/</c>.
+    /// </summary>
+    Inbox,
+
+    /// <summary>
+    /// A file of a folder found on the phone, moved into the collection.
+    /// </summary>
+    Move,
+
+    /// <summary>
+    /// A file of a folder found on the phone, copied into the collection.
+    /// </summary>
+    Copy,
+
+    /// <summary>
+    /// A file downloaded by the app.
+    /// </summary>
+    Download,
+}
+
+/// <summary>
+/// State of a publication job (<c>publish_job.state</c>).
+/// </summary>
+public enum PublishState
+{
+    /// <summary>
+    /// The path is reserved and <c>.part</c> is being written.
+    /// </summary>
+    Copying,
+
+    /// <summary>
+    /// <c>.part</c> is complete and its hash is recorded.
+    /// </summary>
+    Copied,
+
+    /// <summary>
+    /// <c>.part</c> got the final name; the track is not in the library yet.
+    /// </summary>
+    Renamed,
+
+    /// <summary>
+    /// The track is in the library.
+    /// </summary>
+    Published,
+
+    /// <summary>
+    /// The publication ended with <see cref="PublishJob.ErrorCode"/>.
+    /// </summary>
+    Failed,
+}
+
+/// <summary>
+/// Error codes of a publication (<c>publish_job.error_code</c>).
+/// </summary>
+public static class PublishCodes
+{
+    /// <summary>
+    /// Not enough free space: «Не хватает места».
+    /// </summary>
+    public const string NoSpace = "no_space";
+
+    /// <summary>
+    /// The file could not be written or read.
+    /// </summary>
+    public const string IoError = "io_error";
+
+    /// <summary>
+    /// Neither a copy nor the source is left: «Файл потерян при импорте».
+    /// </summary>
+    public const string Lost = "lost";
+
+    /// <summary>
+    /// The source changed while it was copied; it waits for quiet again.
+    /// </summary>
+    public const string SourceChanged = "source_changed";
+
+    /// <summary>
+    /// The track is published but the source could not be removed.
+    /// </summary>
+    public const string SourceNotRemoved = "source_not_removed";
+
+    /// <summary>
+    /// The format is not supported.
+    /// </summary>
+    public const string Unsupported = "unsupported";
+
+    /// <summary>
+    /// The file could not be read as audio.
+    /// </summary>
+    public const string Unreadable = "unreadable";
+}
+
+/// <summary>
+/// One row of the publication journal.
+/// </summary>
+/// <param name="Id">
+/// Job ID.
+/// </param>
+/// <param name="Kind">
+/// Where the file comes from.
+/// </param>
+/// <param name="SourcePath">
+/// Source file: the staging copy or a file on shared storage.
+/// </param>
+/// <param name="SourceSha256">
+/// SHA-256 of the source, taken when the job was accepted.
+/// </param>
+/// <param name="SourceSize">
+/// Size of the source.
+/// </param>
+/// <param name="SourceMtimeMs">
+/// Modification time of the source when the job was accepted.
+/// </param>
+/// <param name="Staging">
+/// Whether the source is the app's private staging copy.
+/// </param>
+/// <param name="RemoveSourceAfterPublish">
+/// Whether the source is removed after <see cref="PublishState.Published"/>.
+/// </param>
+/// <param name="TargetPath">
+/// Reserved final path in <c>Library/</c>.
+/// </param>
+/// <param name="PartSha256">
+/// Hash of <c>.part</c> recorded in <see cref="PublishState.Copied"/>.
+/// </param>
+/// <param name="State">
+/// Current state.
+/// </param>
+/// <param name="ErrorCode">
+/// Error of a failed job.
+/// </param>
+/// <param name="MediaScanned">
+/// Whether the system media index was told about the file.
+/// </param>
+/// <param name="Cleaned">
+/// Whether staging and the moved source are dealt with.
+/// </param>
+/// <param name="FileId">
+/// <c>file.id</c> of the published file.
+/// </param>
+/// <param name="ProvenanceSourceId">
+/// Identifier of the origin (for downloads).
+/// </param>
+/// <param name="ProvenanceUrl">
+/// Address of the origin (for downloads).
+/// </param>
+public sealed record PublishJob(
+    long Id,
+    PublishKind Kind,
+    string SourcePath,
+    string SourceSha256,
+    long SourceSize,
+    long? SourceMtimeMs,
+    bool Staging,
+    bool RemoveSourceAfterPublish,
+    string TargetPath,
+    string? PartSha256,
+    PublishState State,
+    string? ErrorCode,
+    bool MediaScanned,
+    bool Cleaned,
+    long? FileId,
+    string? ProvenanceSourceId,
+    string? ProvenanceUrl)
+{
+    /// <summary>
+    /// Path of the hidden temporary file next to <see cref="TargetPath"/>.
+    /// </summary>
+    public string PartPath => PartPathOf(TargetPath);
+
+    /// <summary>
+    /// Path of the hidden temporary file of a final path: <c>.&lt;name&gt;.pocketmusic.part</c> in the same folder; the marker tells it from a <c>.part</c> of another program.
+    /// </summary>
+    /// <param name="targetPath">
+    /// Final absolute path.
+    /// </param>
+    /// <returns>
+    /// The path of <c>.part</c>.
+    /// </returns>
+    public static string PartPathOf(string targetPath)
+    {
+        return Path.Combine(Path.GetDirectoryName(targetPath) ?? "", "." + Path.GetFileName(targetPath) + ".pocketmusic.part");
+    }
+
+    internal ProvenanceSource ProvenanceSource => Kind switch
+    {
+        PublishKind.Share => ProvenanceSource.Share,
+        PublishKind.Picker => ProvenanceSource.Picker,
+        PublishKind.Inbox => ProvenanceSource.Inbox,
+        PublishKind.Move => ProvenanceSource.FolderMove,
+        PublishKind.Copy => ProvenanceSource.FolderCopy,
+        _ => ProvenanceSource.Download,
+    };
+}
+
+/// <summary>
+/// A file to publish.
+/// </summary>
+/// <param name="Kind">
+/// Where the file comes from.
+/// </param>
+/// <param name="SourcePath">
+/// Absolute path of the file (the staging copy for <see cref="Staging"/>).
+/// </param>
+/// <param name="Staging">
+/// Whether <paramref name="SourcePath"/> is a staging copy that is deleted after the publication.
+/// </param>
+/// <param name="RemoveSourceAfterPublish">
+/// Whether the source file is removed after the publication (a move).
+/// </param>
+/// <param name="LinkToTrackId">
+/// A track that must also be linked to the file when the content is already in the collection.
+/// </param>
+/// <param name="ProvenanceSourceId">
+/// Identifier of the origin (for downloads).
+/// </param>
+/// <param name="ProvenanceUrl">
+/// Address of the origin (for downloads).
+/// </param>
+/// <param name="ExpectedStamp">
+/// The size and time the file had when it was last seen quiet; a file that differs when the worker takes it has changed again.
+/// </param>
+public sealed record PublishRequest(
+    PublishKind Kind,
+    string SourcePath,
+    bool Staging = false,
+    bool RemoveSourceAfterPublish = false,
+    long? LinkToTrackId = null,
+    string? ProvenanceSourceId = null,
+    string? ProvenanceUrl = null,
+    FileStamp? ExpectedStamp = null);
+
+/// <summary>
+/// How a publication ended.
+/// </summary>
+public enum PublishOutcome
+{
+    /// <summary>
+    /// The file is in the collection and its track is in the library.
+    /// </summary>
+    Published,
+
+    /// <summary>
+    /// The same bytes were already published; no second file was written.
+    /// </summary>
+    Duplicate,
+
+    /// <summary>
+    /// The publication failed; see <see cref="PublishResult.ErrorCode"/>.
+    /// </summary>
+    Failed,
+
+    /// <summary>
+    /// The source changed while it was copied: nothing was published, the source waits for quiet again.
+    /// </summary>
+    SourceChanged,
+}
+
+/// <summary>
+/// Result of one publication.
+/// </summary>
+/// <param name="Outcome">
+/// How it ended.
+/// </param>
+/// <param name="JobId">
+/// Journal row of the job; 0 when the job was not recorded.
+/// </param>
+/// <param name="ErrorCode">
+/// <see cref="PublishCodes"/> value of a failure.
+/// </param>
+/// <param name="TargetPath">
+/// Final path of the file.
+/// </param>
+/// <param name="TrackId">
+/// The track of the file.
+/// </param>
+/// <param name="Warning">
+/// <see cref="PublishCodes.SourceNotRemoved"/> when the track is published but the source stays.
+/// </param>
+public sealed record PublishResult(
+    PublishOutcome Outcome,
+    long JobId = 0,
+    string? ErrorCode = null,
+    string? TargetPath = null,
+    long? TrackId = null,
+    string? Warning = null)
+{
+    /// <summary>
+    /// Whether the track is in the library.
+    /// </summary>
+    public bool IsSuccess => Outcome is PublishOutcome.Published or PublishOutcome.Duplicate;
+}
+
+/// <summary>
+/// Accepts files for publication.
+/// </summary>
+public interface IPublishRequests
+{
+    /// <summary>
+    /// Publishes a file; completes when the publication has ended.
+    /// </summary>
+    /// <param name="request">
+    /// The file.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the wait in the queue.
+    /// </param>
+    /// <returns>
+    /// The result of the publication.
+    /// </returns>
+    Task<PublishResult> PublishAsync(PublishRequest request, CancellationToken cancellationToken = default);
+}

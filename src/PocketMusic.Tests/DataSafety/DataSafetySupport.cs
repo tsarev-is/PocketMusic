@@ -1,0 +1,232 @@
+using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.Core.DataSafety.Reconciliation;
+using PocketMusic.Core.Platform;
+using PocketMusic.Tests.Library;
+
+namespace PocketMusic.Tests.DataSafety;
+
+/// <summary>
+/// Stands for the process being killed: nothing in the protocol catches it, so the state stays exactly as it was.
+/// </summary>
+internal sealed class SimulatedCrash : Exception
+{
+    public SimulatedCrash(string step)
+        : base("The process was killed at " + step)
+    {
+    }
+}
+
+/// <summary>
+/// Kills the process at the named step of the protocol.
+/// </summary>
+internal sealed class ThrowingCrashPoint : ICrashPoint
+{
+    private readonly string _step;
+
+    public ThrowingCrashPoint(string step)
+    {
+        _step = step;
+    }
+
+    public void Reach(string step)
+    {
+        if (step == _step)
+        {
+            throw new SimulatedCrash(step);
+        }
+    }
+}
+
+/// <summary>
+/// The real file system of a temporary folder with injectable failures.
+/// </summary>
+internal sealed class FaultyFileSystem : IPublishFileSystem
+{
+    private readonly LocalFileSystem _inner = new();
+
+    public long? FreeSpace { get; set; }
+
+    public Func<string, long?>? FreeSpaceFor { get; set; }
+
+    public int CorruptCopies { get; set; }
+
+    public int Copies { get; private set; }
+
+    public Exception? CopyFailure { get; set; }
+
+    public bool CrashMidCopy { get; set; }
+
+    public HashSet<string> Undeletable { get; } = new(StringComparer.Ordinal);
+
+    public Action<string, string>? BeforeMove { get; set; }
+
+    public Action? CopyHook { get; set; }
+
+    public Action<string, string>? AfterMove { get; set; }
+
+    public bool FileExists(string path)
+    {
+        return _inner.FileExists(path);
+    }
+
+    public FileStamp? GetStamp(string path)
+    {
+        return _inner.GetStamp(path);
+    }
+
+    public long GetFreeSpace(string path)
+    {
+        return FreeSpaceFor?.Invoke(path) ?? FreeSpace ?? _inner.GetFreeSpace(path);
+    }
+
+    public void CreateDirectory(string path)
+    {
+        _inner.CreateDirectory(path);
+    }
+
+    public string ComputeSha256(string path)
+    {
+        return _inner.ComputeSha256(path);
+    }
+
+    public void Copy(string source, string destination, Action<long>? onChunk, CancellationToken cancellationToken)
+    {
+        Copies++;
+        if (CopyFailure is not null || CrashMidCopy)
+        {
+            var bytes = File.ReadAllBytes(source);
+            File.WriteAllBytes(destination, bytes.AsSpan(0, bytes.Length / 2).ToArray());
+            throw CopyFailure ?? new SimulatedCrash("copy");
+        }
+
+        _inner.Copy(source, destination, onChunk, cancellationToken);
+        CopyHook?.Invoke();
+        if (CorruptCopies > 0)
+        {
+            CorruptCopies--;
+            var bytes = File.ReadAllBytes(destination);
+            bytes[bytes.Length / 2] ^= 0xFF;
+            File.WriteAllBytes(destination, bytes);
+        }
+    }
+
+    public void Move(string from, string to)
+    {
+        BeforeMove?.Invoke(from, to);
+        _inner.Move(from, to);
+        AfterMove?.Invoke(from, to);
+    }
+
+    public void Delete(string path)
+    {
+        if (Undeletable.Contains(path))
+        {
+            throw new IOException("Cannot delete " + path);
+        }
+
+        _inner.Delete(path);
+    }
+
+    public void DeleteDirectoryIfEmpty(string path)
+    {
+        _inner.DeleteDirectoryIfEmpty(path);
+    }
+
+    public IEnumerable<string> EnumerateFiles(string folder)
+    {
+        return _inner.EnumerateFiles(folder);
+    }
+}
+
+/// <summary>
+/// A temporary library with the publication protocol wired over it; <see cref="Restart"/> builds the protocol objects anew, as
+/// after the process was killed.
+/// </summary>
+internal sealed class DataSafetyFixture : IAsyncDisposable
+{
+    private int _sources;
+
+    private DataSafetyFixture(TempLibrary library)
+    {
+        Library = library;
+        Directories = new AppDirectories(Path.Combine(library.Root, "files"), Path.Combine(library.Root, "nobackup"));
+        Build(null);
+    }
+
+    public TempLibrary Library { get; }
+
+    public AppDirectories Directories { get; }
+
+    public FaultyFileSystem Files { get; private set; } = null!;
+
+    public PublishJournal Journal { get; private set; } = null!;
+
+    public Publisher Publisher { get; private set; } = null!;
+
+    public Reconciler Reconciler { get; private set; } = null!;
+
+    public static async Task<DataSafetyFixture> CreateAsync()
+    {
+        return new DataSafetyFixture(await TempLibrary.CreateAsync());
+    }
+
+    /// <summary>
+    /// Builds the journal, the publisher and the reconciliation anew over the same database and disk.
+    /// </summary>
+    public void Restart(ICrashPoint? crash = null)
+    {
+        Build(crash);
+    }
+
+    /// <summary>
+    /// A tagged MP3 in the staging folder of a new job, the way an imported <c>content://</c> file would be.
+    /// </summary>
+    public string Stage(string title, string artist = "Кино", string? album = null, int? trackNo = null)
+    {
+        var folder = Path.Combine(Directories.StagingDirectory, "job" + (++_sources).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return AudioFiles.Tagged(Path.Combine(folder, title + ".mp3"), title, artist, album, trackNo: trackNo);
+    }
+
+    /// <summary>
+    /// A tagged MP3 outside the collection, like a file of a folder found on the phone.
+    /// </summary>
+    public string External(string title, string artist = "Кино")
+    {
+        return AudioFiles.Tagged(Path.Combine(Library.Root, "Other", title + ".mp3"), title, artist);
+    }
+
+    public PublishRequest Share(string path)
+    {
+        return new PublishRequest(PublishKind.Share, path, Staging: true);
+    }
+
+    public IReadOnlyList<string> LibraryFiles()
+    {
+        return Directory.EnumerateFiles(Library.LibraryRoot, "*", SearchOption.AllDirectories).Order().ToList();
+    }
+
+    public long TrackCount()
+    {
+        return Library.Count("SELECT COUNT(*) FROM track");
+    }
+
+    public long JobCount(string state)
+    {
+        return Library.Count($"SELECT COUNT(*) FROM publish_job WHERE state = '{state}'");
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        return Library.DisposeAsync();
+    }
+
+    private void Build(ICrashPoint? crash)
+    {
+        Files = new FaultyFileSystem();
+        Journal = new PublishJournal(Library.Writer, Files, Library.Time);
+        Publisher = new Publisher(
+            Journal, Library.Writer, Files, Library.Tags, Library.MediaIndex, Library.Thumbnails, Library.Events, Library.Storage,
+            Directories, crash ?? new NoCrashPoint(), Library.Time, Library.Log.For<Publisher>());
+        Reconciler = new Reconciler(Journal, Publisher, Files, Library.Storage, Library.Log.For<Reconciler>());
+    }
+}

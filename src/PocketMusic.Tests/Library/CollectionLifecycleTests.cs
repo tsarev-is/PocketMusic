@@ -82,7 +82,7 @@ public sealed class CollectionLifecycleTests
 
         Assert.Multiple(async () =>
         {
-            Assert.That(_calls, Is.EqualTo(new[] { "migrate", "reconcile" }));
+            Assert.That(_calls, Is.EqualTo(new[] { "migrate" }), "the journal is reconciled when the access is there, not before");
             Assert.That(startup.Status, Is.EqualTo(CollectionStatus.WaitingForAccess));
             Assert.That(await appState.IsSetAsync(AppStateStore.AccessStepDone), Is.False);
             Assert.That(Directory.Exists(_storage.CollectionRoot), Is.False);

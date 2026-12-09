@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PocketMusic.ViewModels"
+             x:Class="PocketMusic.Views.RestoreOfferView"
+             x:DataType="vm:RestoreOfferViewModel"
+             IsVisible="{Binding IsVisible}"
+             Background="{DynamicResource Bg.Base}">
+    <!-- Reading order equals the visual order: heading, the copy found, the two actions. -->
+    <StackPanel Margin="{StaticResource Space.M}" Spacing="{StaticResource Space.16}" VerticalAlignment="Center">
+        <TextBlock x:Name="TitleText"
+                   Text="{Binding Title}"
+                   Classes="TextTitle1"
+                   TextWrapping="Wrap"
+                   AutomationProperties.HeadingLevel="1"
+                   Focusable="True" />
+        <TextBlock x:Name="SummaryText" Text="{Binding Summary}" Classes="TextBody" TextWrapping="Wrap" />
+        <Button x:Name="RestoreButton"
+                Content="{Binding RestoreText}"
+                Command="{Binding RestoreCommand}"
+                Classes="primary"
+                AutomationProperties.Name="{Binding RestoreText}"
+                HorizontalAlignment="Stretch" />
+        <Button x:Name="StartOverButton"
+                Content="{Binding StartOverText}"
+                Command="{Binding StartOverCommand}"
+                Classes="secondary"
+                AutomationProperties.Name="{Binding StartOverText}"
+                HorizontalAlignment="Stretch" />
+    </StackPanel>
+</UserControl>

@@ -259,6 +259,16 @@ public sealed class PlaybackCoordinator
     }
 
     /// <summary>
+    /// Stops playback and empties the queue, live and saved (a restore replaces the database the queue refers to).
+    /// </summary>
+    public void Reset()
+    {
+        _undo = null;
+        Restore(PlaybackSnapshot.Empty);
+        Save(writeQueue: true);
+    }
+
+    /// <summary>
     /// Restores the edit identified by the current undo token.
     /// </summary>
     public void Undo(Guid token)

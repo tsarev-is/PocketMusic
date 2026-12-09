@@ -1,0 +1,175 @@
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Platform;
+
+namespace PocketMusic.Core.DataSafety.Reconciliation;
+
+/// <summary>
+/// Brings every unfinished publication to an end at start (the recovery table of <see cref="ReconcileDecision"/>), removes
+/// the app's abandoned <c>.part</c> files from <c>Library/</c> and leaves every other file to the scanner.
+/// </summary>
+public sealed partial class Reconciler : IStartupReconciliation
+{
+    private readonly PublishJournal _journal;
+    private readonly Publisher _publisher;
+    private readonly IPublishFileSystem _files;
+    private readonly IStorageAccess _storage;
+    private readonly ILogger<Reconciler> _logger;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Creates the reconciliation.
+    /// </summary>
+    /// <param name="journal">
+    /// The publication journal.
+    /// </param>
+    /// <param name="publisher">
+    /// The publisher that finishes the jobs.
+    /// </param>
+    /// <param name="files">
+    /// File operations.
+    /// </param>
+    /// <param name="storage">
+    /// Where the collection folder is and whether it can be reached.
+    /// </param>
+    /// <param name="logger">
+    /// Log.
+    /// </param>
+    public Reconciler(PublishJournal journal, Publisher publisher, IPublishFileSystem files, IStorageAccess storage, ILogger<Reconciler> logger)
+    {
+        _journal = journal;
+        _publisher = publisher;
+        _files = files;
+        _storage = storage;
+        _logger = logger;
+    }
+
+    /// <inheritdoc />
+    public bool IsComplete => _completion.Task.IsCompletedSuccessfully;
+
+    /// <summary>
+    /// Completes when the first full reconciliation of this process is done; the publication queue waits for it.
+    /// </summary>
+    public Task Completion => _completion.Task;
+
+    /// <inheritdoc />
+    public async Task ReconcileAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // Without access every file would look missing: leave the journal as it is until the access is back.
+            if (!_storage.HasAllFilesAccess || !_storage.IsMounted)
+            {
+                return;
+            }
+
+            await _journal.LoadReservationsAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var job in await _journal.GetUnfinishedAsync(cancellationToken).ConfigureAwait(false))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await ReconcileJobAsync(job, cancellationToken).ConfigureAwait(false);
+            }
+
+            foreach (var job in await _journal.GetUncleanAsync(cancellationToken).ConfigureAwait(false))
+            {
+                try
+                {
+                    await _publisher.CleanupAsync(job).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    _logger.LogWarning(exception, "Clean-up of job {Job} failed.", job.Id);
+                }
+            }
+
+            await DeleteAbandonedPartsAsync(cancellationToken).ConfigureAwait(false);
+            _completion.TrySetResult();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Whether a file name is the hidden temporary file of a publication: <c>.&lt;name&gt;.&lt;audio extension&gt;.part</c>.
+    /// </summary>
+    /// <param name="fileName">
+    /// Name of a file (no folder).
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> for the app's own temporary file; a <c>.part</c> of another app does not match.
+    /// </returns>
+    public static bool IsPartName(string fileName)
+    {
+        return PartName().IsMatch(fileName);
+    }
+
+    private async Task ReconcileJobAsync(PublishJob job, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var expected = job.PartSha256 ?? job.SourceSha256;
+            var action = ReconcileDecision.Decide(
+                job.State,
+                Inspect(job.PartPath, expected),
+                Inspect(job.TargetPath, expected),
+                _files.FileExists(job.SourcePath));
+            _logger.LogInformation("Reconciling job {Job} ({State}): {Action}", job.Id, job.State, action);
+            await _publisher.ContinueAsync(job, action, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The row stays unfinished and its path stays reserved; the next start tries again.
+            _logger.LogError(exception, "Reconciliation of job {Job} failed.", job.Id);
+        }
+    }
+
+    private FileFact Inspect(string path, string expectedSha256)
+    {
+        if (!_files.FileExists(path))
+        {
+            return FileFact.Absent;
+        }
+
+        try
+        {
+            return _files.ComputeSha256(path) == expectedSha256 ? FileFact.Match : FileFact.Mismatch;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return FileFact.Mismatch;
+        }
+    }
+
+    private async Task DeleteAbandonedPartsAsync(CancellationToken cancellationToken)
+    {
+        var keep = (await _journal.GetUnfinishedAsync(cancellationToken).ConfigureAwait(false))
+            .Select(j => j.PartPath)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var path in _files.EnumerateFiles(CollectionPaths.Library(_storage.CollectionRoot)))
+        {
+            if (!IsPartName(Path.GetFileName(path)) || keep.Contains(path))
+            {
+                continue;
+            }
+
+            try
+            {
+                _files.Delete(path);
+                _logger.LogInformation("Abandoned temporary file deleted: {Path}", path);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(exception, "{Path} could not be deleted.", path);
+            }
+        }
+    }
+
+    [GeneratedRegex(@"^\..+\.pocketmusic\.part$", RegexOptions.IgnoreCase)]
+    private static partial Regex PartName();
+}

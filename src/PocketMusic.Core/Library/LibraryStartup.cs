@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.DataSafety.Migrations;
+using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Scanning;
 using PocketMusic.Core.Library.State;
@@ -30,6 +32,26 @@ public enum CollectionStatus
     /// The collection is available.
     /// </summary>
     Ready,
+
+    /// <summary>
+    /// The database could not be updated and was put back: «Не удалось обновить базу» with «Повторить».
+    /// </summary>
+    MigrationFailed,
+
+    /// <summary>
+    /// There is not enough free space to update the database safely: how much to free, «Повторить».
+    /// </summary>
+    MigrationNoSpace,
+
+    /// <summary>
+    /// The database was made by a newer version of the app and is left as it is.
+    /// </summary>
+    NewerSchema,
+
+    /// <summary>
+    /// First start with a snapshot on the phone: «Восстановить?». Nothing is scanned until the owner decides.
+    /// </summary>
+    RestoreOffered,
 }
 
 /// <summary>
@@ -57,10 +79,48 @@ public interface ICollectionStatus
 }
 
 /// <summary>
+/// Why the database could not be opened, for the screen that explains it.
+/// </summary>
+public interface IDatabaseProblemSource
+{
+    /// <summary>
+    /// The result of the last migration when it did not end in <see cref="MigrationStatus.Ready"/>; otherwise <see langword="null"/>.
+    /// </summary>
+    MigrationResult? Problem { get; }
+}
+
+/// <summary>
+/// The first-start offer to restore the newest snapshot.
+/// </summary>
+public interface IRestoreOffers
+{
+    /// <summary>
+    /// The snapshot on offer while the status is <see cref="CollectionStatus.RestoreOffered"/>.
+    /// </summary>
+    RestoreOffer? Offer { get; }
+
+    /// <summary>
+    /// «Начать заново»: the offer is not made again and the start goes on with an empty library.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the start has gone on.
+    /// </returns>
+    Task DeclineAsync();
+
+    /// <summary>
+    /// The restore has put the snapshot's library in place: the start goes on with it.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the start has gone on.
+    /// </returns>
+    Task RestoredAsync();
+}
+
+/// <summary>
 /// The library's start sequence: migrations → reconciliation of publications → first-run steps → scan → trash purge, and
 /// the same tail again whenever access comes back.
 /// </summary>
-public sealed class LibraryStartup : ICollectionStatus, IDisposable
+public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, IRestoreOffers, IDisposable
 {
     private readonly LibraryDbWriter _writer;
     private readonly IMigrationRunner _migrations;
@@ -71,10 +131,19 @@ public sealed class LibraryStartup : ICollectionStatus, IDisposable
     private readonly ILibraryScanner _scanner;
     private readonly ITrashPurger _purger;
     private readonly ILogger<LibraryStartup> _logger;
+    private readonly SafeMigrator? _safeMigrator;
+    private readonly RestoreSwitcher? _restoreSwitcher;
+    private readonly IBackupProbe? _backupProbe;
     private readonly SemaphoreSlim _continueLock = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private Task? _periodicPurge;
     private bool _started;
+    private bool _reconcileAgain;
+    private bool _subscribed;
+    private bool _disposed;
+    private bool _restoreDecided;
+    private MigrationResult? _problem;
+    private RestoreOffer? _offer;
     private CollectionStatus _status = CollectionStatus.Starting;
 
     public LibraryStartup(
@@ -86,8 +155,14 @@ public sealed class LibraryStartup : ICollectionStatus, IDisposable
         CollectionFolders folders,
         ILibraryScanner scanner,
         ITrashPurger purger,
-        ILogger<LibraryStartup> logger)
+        ILogger<LibraryStartup> logger,
+        SafeMigrator? safeMigrator = null,
+        RestoreSwitcher? restoreSwitcher = null,
+        IBackupProbe? backupProbe = null)
     {
+        _safeMigrator = safeMigrator;
+        _restoreSwitcher = restoreSwitcher;
+        _backupProbe = backupProbe;
         _writer = writer;
         _migrations = migrations;
         _reconciliation = reconciliation;
@@ -104,6 +179,12 @@ public sealed class LibraryStartup : ICollectionStatus, IDisposable
 
     /// <inheritdoc />
     public CollectionStatus Status => _status;
+
+    /// <inheritdoc />
+    public MigrationResult? Problem => _problem;
+
+    /// <inheritdoc />
+    public RestoreOffer? Offer => _offer;
 
     /// <summary>
     /// Runs the start sequence once per process.
@@ -122,21 +203,81 @@ public sealed class LibraryStartup : ICollectionStatus, IDisposable
         }
 
         _started = true;
-        await _writer.MigrateAsync(_migrations, cancellationToken).ConfigureAwait(false);
-        await _reconciliation.ReconcileAsync(cancellationToken).ConfigureAwait(false);
-        _storage.Changed += OnStorageChanged;
-        await ContinueAsync(cancellationToken).ConfigureAwait(false);
+
+        // Database recovery and migration do file and SQLite work before their first await: never on the caller's thread,
+        // which on Android may be the main looper.
+        await Task.Run(() => PrepareAndContinueAsync(cancellationToken), CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public Task RetryAsync()
     {
+        return _status is CollectionStatus.MigrationFailed or CollectionStatus.MigrationNoSpace
+            ? Task.Run(() => PrepareAndContinueAsync(_lifetime.Token), CancellationToken.None)
+            : ContinueAsync(_lifetime.Token);
+    }
+
+    /// <inheritdoc />
+    public async Task DeclineAsync()
+    {
+        _restoreDecided = true;
+        _offer = null;
+        await _appState.SetAsync(AppStateStore.RestoreStepDone, "1").ConfigureAwait(false);
+        await ContinueAsync(_lifetime.Token).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task RestoredAsync()
+    {
+        _restoreDecided = true;
+        _offer = null;
+
+        // The restored database carries the unfinished publications of this phone: they are brought to an end again.
+        _reconcileAgain = true;
         return ContinueAsync(_lifetime.Token);
+    }
+
+    private async Task PrepareAndContinueAsync(CancellationToken cancellationToken)
+    {
+        _restoreSwitcher?.RecoverAtStartup();
+        if (_safeMigrator is not null)
+        {
+            var result = await _safeMigrator.MigrateAsync(cancellationToken).ConfigureAwait(false);
+            if (result.Status != MigrationStatus.Ready)
+            {
+                _problem = result;
+                SetStatus(result.Status switch
+                {
+                    MigrationStatus.NewerSchema => CollectionStatus.NewerSchema,
+                    MigrationStatus.NoSpace => CollectionStatus.MigrationNoSpace,
+                    _ => CollectionStatus.MigrationFailed,
+                });
+                return;
+            }
+
+            _problem = null;
+        }
+
+        await _writer.MigrateAsync(_migrations, cancellationToken).ConfigureAwait(false);
+        if (!_subscribed)
+        {
+            _subscribed = true;
+            _storage.Changed += OnStorageChanged;
+        }
+
+        await ContinueAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
+        // The container disposes an instance once for every registration that returns it.
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
         _storage.Changed -= OnStorageChanged;
         _lifetime.Cancel();
         _lifetime.Dispose();
@@ -146,6 +287,11 @@ public sealed class LibraryStartup : ICollectionStatus, IDisposable
     {
         // Raised on every return to the app; with the collection already available there is nothing to continue.
         if (_status == CollectionStatus.Ready && _storage.HasAllFilesAccess && _storage.IsMounted)
+        {
+            return;
+        }
+
+        if (_status is CollectionStatus.MigrationFailed or CollectionStatus.MigrationNoSpace or CollectionStatus.NewerSchema or CollectionStatus.RestoreOffered)
         {
             return;
         }
@@ -186,13 +332,27 @@ public sealed class LibraryStartup : ICollectionStatus, IDisposable
                 return;
             }
 
+            if (await ShouldOfferRestoreAsync().ConfigureAwait(false))
+            {
+                SetStatus(CollectionStatus.RestoreOffered);
+                return;
+            }
+
             // The access step is the only first-run step of this change: access granted and folders in place pass it.
             if (!await _appState.IsSetAsync(AppStateStore.AccessStepDone).ConfigureAwait(false))
             {
                 await _appState.SetAsync(AppStateStore.AccessStepDone, "1").ConfigureAwait(false);
             }
 
+            // The collection is readable now; only the scan and new publications wait for the journal to be brought in line with
+            // the disk. It starts here, with access in hand, so a grant that comes after the first start is not missed.
             SetStatus(CollectionStatus.Ready);
+            if (_reconcileAgain || !_reconciliation.IsComplete)
+            {
+                _reconcileAgain = false;
+                await _reconciliation.ReconcileAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             await _scanner.ScanAsync(ScanScope.Full, cancellationToken).ConfigureAwait(false);
             await _purger.PurgeExpiredAsync(cancellationToken).ConfigureAwait(false);
             if (_periodicPurge is null && _purger is TrashPurger purger)
@@ -204,6 +364,29 @@ public sealed class LibraryStartup : ICollectionStatus, IDisposable
         {
             _continueLock.Release();
         }
+    }
+
+    private async Task<bool> ShouldOfferRestoreAsync()
+    {
+        if (_backupProbe is null || _restoreDecided || await _appState.IsSetAsync(AppStateStore.RestoreStepDone).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        var empty = await _writer.Database.ReadAsync(connection => connection.Scalar<long>("SELECT COUNT(*) FROM track") == 0).ConfigureAwait(false);
+        if (!empty)
+        {
+            return false;
+        }
+
+        var offer = await Task.Run(_backupProbe.Latest).ConfigureAwait(false);
+        if (offer is null)
+        {
+            return false;
+        }
+
+        _offer = offer;
+        return true;
     }
 
     private void SetStatus(CollectionStatus status)

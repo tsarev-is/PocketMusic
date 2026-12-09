@@ -7,11 +7,12 @@ namespace PocketMusic.ViewModels;
 /// </summary>
 public sealed partial class MainViewModel : ObservableObject
 {
-    public MainViewModel(ScanStatusStripViewModel scanStatus, AccessGateViewModel accessGate, LibraryOverviewViewModel overview)
+    public MainViewModel(ScanStatusStripViewModel scanStatus, AccessGateViewModel accessGate, LibraryOverviewViewModel overview, SafetyOverlaysViewModel? safety = null)
     {
         ScanStatus = scanStatus;
         AccessGate = accessGate;
         Overview = overview;
+        Safety = safety;
     }
 
     /// <summary>
@@ -33,4 +34,10 @@ public sealed partial class MainViewModel : ObservableObject
     /// What the library already holds.
     /// </summary>
     public LibraryOverviewViewModel Overview { get; }
+
+    /// <summary>
+    /// The database problem screens, the first-run restore offer and the restore screen; absent when the data safety screens
+    /// are not part of the host.
+    /// </summary>
+    public SafetyOverlaysViewModel? Safety { get; }
 }

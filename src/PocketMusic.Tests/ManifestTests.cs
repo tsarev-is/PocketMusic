@@ -47,6 +47,24 @@ public sealed class ManifestTests
     }
 
     [Test]
+    public void Manifest_KeepsTheNightlyBackupJobAcrossReboots()
+    {
+        var permissions = Manifest().Root!.Elements().Where(e => e.Name.LocalName == "uses-permission")
+            .Select(e => e.Attribute(Android + "name")?.Value);
+
+        Assert.That(permissions, Does.Contain("android.permission.RECEIVE_BOOT_COMPLETED"));
+    }
+
+    [Test]
+    public void MaintenanceJobService_CanBeBoundOnlyByTheSystem()
+    {
+        // The service is declared by its attribute (the manifest is merged at build): it must demand BIND_JOB_SERVICE.
+        var source = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "Work", "MaintenanceJobService.cs"));
+
+        Assert.That(source, Does.Contain("[Service(").And.Contain("Permission = \"android.permission.BIND_JOB_SERVICE\""));
+    }
+
+    [Test]
     public void Manifest_KeepsAllowBackupOff()
     {
         Assert.That(Application().Attribute(Android + "allowBackup")?.Value, Is.EqualTo("false"));

@@ -42,6 +42,7 @@ public class MainActivity : AvaloniaMainActivity
         _ = MainApplication.Services.GetRequiredService<MediaControllerPlaybackService>().ConnectAsync();
 #if DEBUG
         PlaybackDebug.Handle(Intent);
+        DataSafetyDebug.Handle(Intent);
 #endif
     }
 
@@ -50,6 +51,7 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnNewIntent(intent);
         PlaybackDebug.Handle(intent);
+        DataSafetyDebug.Handle(intent);
         if (intent?.GetStringExtra("pm.screen") != "gallery") return;
         Intent = intent;
         if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IActivityApplicationLifetime lifetime)

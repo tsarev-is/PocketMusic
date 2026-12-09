@@ -15,6 +15,11 @@ public sealed class AppStateStore
     /// </summary>
     public const string AccessStepShown = "first_run.access_shown";
 
+    /// <summary>
+    /// Key of the first-run step «Восстановить?»: set when the owner restored a snapshot or chose «Начать заново».
+    /// </summary>
+    public const string RestoreStepDone = "first_run.restore_done";
+
     private readonly LibraryDbWriter _writer;
 
     public AppStateStore(LibraryDbWriter writer)

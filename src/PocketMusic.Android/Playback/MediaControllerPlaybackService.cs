@@ -11,7 +11,7 @@ using PocketMusic.Core.Playback;
 namespace PocketMusic.Android.Playback;
 
 internal sealed class MediaControllerPlaybackService(Context context, PlaybackSessionState stream,
-    ILogger<MediaControllerPlaybackService> log) : IPlaybackService
+    ILogger<MediaControllerPlaybackService> log) : IPlaybackService, PocketMusic.Core.DataSafety.Restore.IPlaybackReset
 {
     internal const string CommandAction = "com.pocketmusic.playback.QUEUE_COMMAND";
     private IListenableFuture? _connection;
@@ -65,6 +65,29 @@ internal sealed class MediaControllerPlaybackService(Context context, PlaybackSe
     public Task Move(long entryId, int upcomingIndex) =>
         Send(PlaybackSessionCommand.Move, args => { args.PutLong("entry", entryId); args.PutInt("index", upcomingIndex); });
     public Task Clear() => Send(PlaybackSessionCommand.Clear);
+
+    /// <summary>
+    /// Stops the sound and empties the live and the saved queue before a restore replaces the database.
+    /// </summary>
+    public Task StopAndClearQueueAsync()
+    {
+        // The controller may only be used on the application thread; a restore calls from a worker.
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new Handler(Looper.MainLooper!);
+        handler.Post(async () =>
+        {
+            try
+            {
+                await Send(PlaybackSessionCommand.Reset);
+                completion.TrySetResult();
+            }
+            catch (Exception exception)
+            {
+                completion.TrySetException(exception);
+            }
+        });
+        return completion.Task;
+    }
     public Task JumpTo(long entryId) => Entry(PlaybackSessionCommand.JumpTo, entryId);
     public async Task Next() => (await ControllerAsync()).SeekToNext();
     public async Task Previous() => (await ControllerAsync()).SeekToPrevious();

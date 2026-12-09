@@ -25,5 +25,15 @@
                               Grid.Row="0"
                               Grid.RowSpan="2"
                               DataContext="{Binding AccessGate}" />
+        <!-- Screens of the data safety change: the database problem, the restore offer of the first start, the restore. -->
+        <Grid x:Name="SafetyOverlays"
+              Grid.Row="0"
+              Grid.RowSpan="2"
+              DataContext="{Binding Safety}"
+              IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}">
+            <views:RestoreOfferView x:Name="RestoreOffer" DataContext="{Binding RestoreOffer}" />
+            <views:RestoreView x:Name="Restore" DataContext="{Binding Restore}" />
+            <views:DatabaseProblemView x:Name="DatabaseProblem" DataContext="{Binding DatabaseProblem}" />
+        </Grid>
     </Grid>
 </UserControl>

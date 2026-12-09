@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PocketMusic.ViewModels"
+             x:Class="PocketMusic.Views.DatabaseProblemView"
+             x:DataType="vm:DatabaseProblemViewModel"
+             IsVisible="{Binding IsVisible}"
+             Background="{DynamicResource Bg.Base}">
+    <!-- Reading order equals the visual order: heading, explanation, actions. -->
+    <StackPanel Margin="{StaticResource Space.M}" Spacing="{StaticResource Space.16}" VerticalAlignment="Center">
+        <TextBlock x:Name="TitleText"
+                   Text="{Binding Title}"
+                   Classes="TextTitle1"
+                   TextWrapping="Wrap"
+                   AutomationProperties.HeadingLevel="1"
+                   Focusable="True" />
+        <TextBlock x:Name="ExplanationText" Text="{Binding Explanation}" Classes="TextBody" TextWrapping="Wrap" />
+        <Button x:Name="RetryButton"
+                Content="{Binding RetryText}"
+                Command="{Binding RetryCommand}"
+                IsVisible="{Binding CanRetry}"
+                Classes="primary"
+                AutomationProperties.Name="{Binding RetryText}"
+                HorizontalAlignment="Stretch" />
+        <Button x:Name="ExportButton"
+                Content="{Binding ExportText}"
+                Command="{Binding ExportDiagnosticsCommand}"
+                IsVisible="{Binding CanExport}"
+                Classes="secondary"
+                AutomationProperties.Name="{Binding ExportText}"
+                HorizontalAlignment="Stretch" />
+    </StackPanel>
+</UserControl>

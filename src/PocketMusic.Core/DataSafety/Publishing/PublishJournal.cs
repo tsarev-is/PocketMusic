@@ -1,0 +1,525 @@
+using System.Collections.Concurrent;
+using Microsoft.Data.Sqlite;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Layout;
+using PocketMusic.Core.Platform;
+
+namespace PocketMusic.Core.DataSafety.Publishing;
+
+/// <summary>
+/// The publication journal (<c>publish_job</c>): reserves target paths, records the state of every publication and tells
+/// the scanner which paths belong to a publication that has not finished.
+/// </summary>
+public sealed class PublishJournal : IPathReservations
+{
+    private const string Columns =
+        "id, kind, source_path, source_sha256, source_size, source_mtime, staging, remove_source_after_publish, target_path, part_sha256, " +
+        "state, error_code, media_scanned, cleaned, file_id, provenance_source_id, provenance_url";
+
+    private const string Unfinished = "('copying', 'copied', 'renamed')";
+
+    private readonly LibraryDbWriter _writer;
+    private readonly IPublishFileSystem _files;
+    private readonly TimeProvider _time;
+    private readonly ConcurrentDictionary<string, byte> _reserved = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Creates the journal over the library database.
+    /// </summary>
+    /// <param name="writer">
+    /// The single writer of the library database.
+    /// </param>
+    /// <param name="files">
+    /// File system used to look for files that occupy a path.
+    /// </param>
+    /// <param name="time">
+    /// Clock of the journal's time stamps.
+    /// </param>
+    public PublishJournal(LibraryDbWriter writer, IPublishFileSystem files, TimeProvider time)
+    {
+        _writer = writer;
+        _files = files;
+        _time = time;
+    }
+
+    /// <inheritdoc />
+    public bool IsReserved(string path)
+    {
+        return _reserved.ContainsKey(path);
+    }
+
+    /// <summary>
+    /// Fills the set of reserved paths from the unfinished journal rows; the scanner and a new publication see them.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Stops the load.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the set is loaded.
+    /// </returns>
+    public async Task LoadReservationsAsync(CancellationToken cancellationToken = default)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        var jobs = await GetUnfinishedAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var job in jobs)
+        {
+            Reserve(job.TargetPath);
+        }
+    }
+
+    /// <summary>
+    /// Replaces the reserved paths with those of the unfinished jobs of the database that is open now (after a restore put
+    /// another database in place).
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Stops the load.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the set is loaded.
+    /// </returns>
+    public async Task ReloadReservationsAsync(CancellationToken cancellationToken = default)
+    {
+        var jobs = await GetUnfinishedAsync(cancellationToken).ConfigureAwait(false);
+        _reserved.Clear();
+        foreach (var job in jobs)
+        {
+            Reserve(job.TargetPath);
+        }
+    }
+
+    /// <summary>
+    /// Records a new job and reserves its target path in one transaction; a taken path gets a suffix.
+    /// </summary>
+    /// <param name="request">
+    /// The file to publish.
+    /// </param>
+    /// <param name="sha256">
+    /// SHA-256 of the source.
+    /// </param>
+    /// <param name="size">
+    /// Size of the source.
+    /// </param>
+    /// <param name="mtimeMs">
+    /// Modification time of the source.
+    /// </param>
+    /// <param name="desiredTarget">
+    /// The path the layout wants.
+    /// </param>
+    /// <returns>
+    /// The job in <see cref="PublishState.Copying"/>.
+    /// </returns>
+    public async Task<PublishJob> CreateAsync(PublishRequest request, string sha256, long size, long? mtimeMs, string desiredTarget)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        var now = Now();
+        return await _writer.ExecuteAsync(c =>
+        {
+            var target = LibraryLayout.NextFreePath(desiredTarget, p => IsTaken(c, p, null));
+            Reserve(target);
+            try
+            {
+                var id = c.Insert(
+                    "INSERT INTO publish_job (kind, source_path, source_sha256, source_size, source_mtime, staging, remove_source_after_publish, target_path, state, " +
+                    "provenance_source_id, provenance_url, created_at, updated_at) VALUES (@k, @sp, @sh, @sz, @mt, @st, @rm, @tp, 'copying', @ps, @pu, @now, @now)",
+                    ("@k", KindName(request.Kind)), ("@sp", request.SourcePath), ("@sh", sha256), ("@sz", size), ("@mt", mtimeMs),
+                    ("@st", request.Staging ? 1 : 0), ("@rm", request.RemoveSourceAfterPublish ? 1 : 0), ("@tp", target),
+                    ("@ps", request.ProvenanceSourceId), ("@pu", request.ProvenanceUrl), ("@now", now));
+                return Load(c, id)!;
+            }
+            catch
+            {
+                Release(target);
+                throw;
+            }
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Records a job for content that is already in the collection: it is <see cref="PublishState.Published"/> at once.
+    /// </summary>
+    /// <param name="request">
+    /// The file.
+    /// </param>
+    /// <param name="sha256">
+    /// SHA-256 of the source.
+    /// </param>
+    /// <param name="size">
+    /// Size of the source.
+    /// </param>
+    /// <param name="mtimeMs">
+    /// Modification time of the source.
+    /// </param>
+    /// <param name="existingFileId">
+    /// The published file with the same content.
+    /// </param>
+    /// <param name="existingPath">
+    /// Path of that file.
+    /// </param>
+    /// <returns>
+    /// The published job; its staging and source are still to be cleaned.
+    /// </returns>
+    public async Task<PublishJob> CreateDuplicateAsync(PublishRequest request, string sha256, long size, long? mtimeMs, long existingFileId, string existingPath)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        var now = Now();
+        return await _writer.ExecuteAsync(c =>
+        {
+            var id = c.Insert(
+                "INSERT INTO publish_job (kind, source_path, source_sha256, source_size, source_mtime, staging, remove_source_after_publish, target_path, state, " +
+                "media_scanned, file_id, provenance_source_id, provenance_url, created_at, updated_at) VALUES (@k, @sp, @sh, @sz, @mt, @st, @rm, @tp, 'published', 1, @fi, @ps, @pu, @now, @now)",
+                ("@k", KindName(request.Kind)), ("@sp", request.SourcePath), ("@sh", sha256), ("@sz", size), ("@mt", mtimeMs),
+                ("@st", request.Staging ? 1 : 0), ("@rm", request.RemoveSourceAfterPublish ? 1 : 0), ("@tp", existingPath),
+                ("@fi", existingFileId), ("@ps", request.ProvenanceSourceId), ("@pu", request.ProvenanceUrl), ("@now", now));
+            return Load(c, id)!;
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Finds a published file with the given content.
+    /// </summary>
+    /// <param name="sha256">
+    /// SHA-256 of the content.
+    /// </param>
+    /// <returns>
+    /// The file's ID and path, or <see langword="null"/> when no published file has this hash.
+    /// </returns>
+    public async Task<(long FileId, string Path)?> FindPublishedFileAsync(string sha256)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c =>
+        {
+            var rows = c.Query(
+                "SELECT id, path FROM file WHERE sha256 = @s AND publish_state = 'published' ORDER BY id LIMIT 1",
+                r => (r.GetInt64(0), r.GetString(1)),
+                ("@s", sha256));
+            return rows.Count == 0 ? ((long, string)?)null : rows[0];
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Links a track to an existing file; the file becomes the track's primary file when the track has none.
+    /// </summary>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    /// <returns>
+    /// A task that completes after the commit.
+    /// </returns>
+    public Task LinkTrackAsync(long trackId, long fileId)
+    {
+        return _writer.ExecuteAsync(c => LinkTrack(c, trackId, fileId));
+    }
+
+    /// <summary>
+    /// Reads one job.
+    /// </summary>
+    /// <param name="id">
+    /// Job ID.
+    /// </param>
+    /// <returns>
+    /// The job, or <see langword="null"/>.
+    /// </returns>
+    public async Task<PublishJob?> GetAsync(long id)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => Load(c, id)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Jobs that have not reached <see cref="PublishState.Published"/> or <see cref="PublishState.Failed"/>.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Cancels the read.
+    /// </param>
+    /// <returns>
+    /// The jobs in the order they were created.
+    /// </returns>
+    public async Task<IReadOnlyList<PublishJob>> GetUnfinishedAsync(CancellationToken cancellationToken = default)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(
+            c => (IReadOnlyList<PublishJob>)c.Query($"SELECT {Columns} FROM publish_job WHERE state IN {Unfinished} ORDER BY id", Map),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Published jobs whose staging, moved source or media index notification may still be pending.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Cancels the read.
+    /// </param>
+    /// <returns>
+    /// The jobs in the order they were created.
+    /// </returns>
+    public async Task<IReadOnlyList<PublishJob>> GetUncleanAsync(CancellationToken cancellationToken = default)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(
+            c => (IReadOnlyList<PublishJob>)c.Query($"SELECT {Columns} FROM publish_job WHERE state = 'published' AND (cleaned = 0 OR media_scanned = 0) ORDER BY id", Map),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Failed jobs of a kind that can be retried by the owner («Повторить»).
+    /// </summary>
+    /// <returns>
+    /// The failed jobs in the order they were created.
+    /// </returns>
+    public async Task<IReadOnlyList<PublishJob>> GetFailedAsync()
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(
+            c => (IReadOnlyList<PublishJob>)c.Query($"SELECT {Columns} FROM publish_job WHERE state = 'failed' ORDER BY id", Map)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Changes the state of a job.
+    /// </summary>
+    /// <param name="id">
+    /// Job ID.
+    /// </param>
+    /// <param name="state">
+    /// The new state.
+    /// </param>
+    /// <param name="partSha256">
+    /// Hash of <c>.part</c> to record (with <see cref="PublishState.Copied"/>).
+    /// </param>
+    /// <param name="errorCode">
+    /// Error of a <see cref="PublishState.Failed"/> job.
+    /// </param>
+    /// <returns>
+    /// A task that completes after the commit.
+    /// </returns>
+    public async Task SetStateAsync(long id, PublishState state, string? partSha256 = null, string? errorCode = null)
+    {
+        var now = Now();
+        var target = await _writer.ExecuteAsync(c =>
+        {
+            c.Execute(
+                "UPDATE publish_job SET state = @s, part_sha256 = COALESCE(@h, part_sha256), error_code = @e, updated_at = @now WHERE id = @id",
+                ("@s", StateName(state)), ("@h", partSha256), ("@e", errorCode), ("@now", now), ("@id", id));
+            return c.Scalar<string>("SELECT target_path FROM publish_job WHERE id = @id", ("@id", id));
+        }).ConfigureAwait(false);
+        if (target is not null && state is PublishState.Published or PublishState.Failed)
+        {
+            Release(target);
+        }
+    }
+
+    /// <summary>
+    /// Moves a job to another reserved path (the planned one is occupied by a file the app does not know), keeping its state.
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// The job with its new target path.
+    /// </returns>
+    public async Task<PublishJob> RereserveAsync(PublishJob job)
+    {
+        var now = Now();
+        var updated = await _writer.ExecuteAsync(c =>
+        {
+            var target = LibraryLayout.NextFreePath(job.TargetPath, p => IsTaken(c, p, job.Id));
+            Reserve(target);
+            c.Execute("UPDATE publish_job SET target_path = @t, updated_at = @now WHERE id = @id", ("@t", target), ("@now", now), ("@id", job.Id));
+            return Load(c, job.Id)!;
+        }).ConfigureAwait(false);
+        if (!string.Equals(updated.TargetPath, job.TargetPath, StringComparison.Ordinal))
+        {
+            Release(job.TargetPath);
+        }
+
+        return updated;
+    }
+
+    /// <summary>
+    /// Puts a failed job back to <see cref="PublishState.Copying"/> with a freshly reserved path («Повторить»).
+    /// </summary>
+    /// <param name="job">
+    /// The failed job.
+    /// </param>
+    /// <returns>
+    /// The job ready to be copied again.
+    /// </returns>
+    public async Task<PublishJob> ReopenAsync(PublishJob job)
+    {
+        var now = Now();
+        return await _writer.ExecuteAsync(c =>
+        {
+            var target = LibraryLayout.NextFreePath(job.TargetPath, p => IsTaken(c, p, job.Id));
+            Reserve(target);
+            c.Execute(
+                "UPDATE publish_job SET state = 'copying', error_code = NULL, part_sha256 = NULL, target_path = @t, updated_at = @now WHERE id = @id",
+                ("@t", target), ("@now", now), ("@id", job.Id));
+            return Load(c, job.Id)!;
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Records that the media index was told about the file.
+    /// </summary>
+    /// <param name="id">
+    /// Job ID.
+    /// </param>
+    /// <returns>
+    /// A task that completes after the commit.
+    /// </returns>
+    public Task MarkMediaScannedAsync(long id)
+    {
+        return _writer.ExecuteAsync(c => c.Execute("UPDATE publish_job SET media_scanned = 1 WHERE id = @id", ("@id", id)));
+    }
+
+    /// <summary>
+    /// Records that staging and the moved source are dealt with.
+    /// </summary>
+    /// <param name="id">
+    /// Job ID.
+    /// </param>
+    /// <returns>
+    /// A task that completes after the commit.
+    /// </returns>
+    public Task MarkCleanedAsync(long id)
+    {
+        return _writer.ExecuteAsync(c => c.Execute("UPDATE publish_job SET cleaned = 1 WHERE id = @id", ("@id", id)));
+    }
+
+    /// <summary>
+    /// Removes a job row (the source changed and waits for a new attempt).
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// A task that completes after the commit.
+    /// </returns>
+    public async Task DeleteAsync(PublishJob job)
+    {
+        await _writer.ExecuteAsync(c => c.Execute("DELETE FROM publish_job WHERE id = @id", ("@id", job.Id))).ConfigureAwait(false);
+        Release(job.TargetPath);
+    }
+
+    internal static void LinkTrack(SqliteConnection c, long trackId, long fileId)
+    {
+        c.Execute(
+            "INSERT OR IGNORE INTO track_file (track_id, file_id, is_primary) " +
+            "VALUES (@t, @f, NOT EXISTS (SELECT 1 FROM track_file WHERE track_id = @t AND is_primary = 1))",
+            ("@t", trackId), ("@f", fileId));
+    }
+
+    private bool IsTaken(SqliteConnection c, string path, long? ownJobId)
+    {
+        if (c.Scalar<long>("SELECT COUNT(*) FROM file WHERE path = @p", ("@p", path)) > 0)
+        {
+            return true;
+        }
+
+        if (c.Scalar<long>(
+                $"SELECT COUNT(*) FROM publish_job WHERE target_path = @p AND state IN {Unfinished} AND id <> @id",
+                ("@p", path), ("@id", ownJobId ?? 0)) > 0)
+        {
+            return true;
+        }
+
+        return _files.FileExists(path);
+    }
+
+    private void Reserve(string target)
+    {
+        _reserved[target] = 0;
+        _reserved[PublishJob.PartPathOf(target)] = 0;
+    }
+
+    internal void Release(string target)
+    {
+        _reserved.TryRemove(target, out _);
+        _reserved.TryRemove(PublishJob.PartPathOf(target), out _);
+    }
+
+    private long Now()
+    {
+        return _time.GetUtcNow().ToUnixTimeMilliseconds();
+    }
+
+    private static PublishJob? Load(SqliteConnection c, long id)
+    {
+        var rows = c.Query($"SELECT {Columns} FROM publish_job WHERE id = @id", Map, ("@id", id));
+        return rows.Count == 0 ? null : rows[0];
+    }
+
+    private static PublishJob Map(SqliteDataReader r)
+    {
+        return new PublishJob(
+            r.GetInt64(0),
+            ParseKind(r.GetString(1)),
+            r.GetString(2),
+            r.GetString(3),
+            r.GetInt64(4),
+            r.GetInt64OrNull(5),
+            r.GetInt64(6) == 1,
+            r.GetInt64(7) == 1,
+            r.GetString(8),
+            r.GetStringOrNull(9),
+            ParseState(r.GetString(10)),
+            r.GetStringOrNull(11),
+            r.GetInt64(12) == 1,
+            r.GetInt64(13) == 1,
+            r.GetInt64OrNull(14),
+            r.GetStringOrNull(15),
+            r.GetStringOrNull(16));
+    }
+
+    internal static string KindName(PublishKind kind)
+    {
+        return kind switch
+        {
+            PublishKind.Share => "share",
+            PublishKind.Picker => "picker",
+            PublishKind.Inbox => "inbox",
+            PublishKind.Move => "move",
+            PublishKind.Copy => "copy",
+            _ => "download",
+        };
+    }
+
+    private static PublishKind ParseKind(string name)
+    {
+        return name switch
+        {
+            "share" => PublishKind.Share,
+            "picker" => PublishKind.Picker,
+            "inbox" => PublishKind.Inbox,
+            "move" => PublishKind.Move,
+            "copy" => PublishKind.Copy,
+            _ => PublishKind.Download,
+        };
+    }
+
+    internal static string StateName(PublishState state)
+    {
+        return state switch
+        {
+            PublishState.Copying => "copying",
+            PublishState.Copied => "copied",
+            PublishState.Renamed => "renamed",
+            PublishState.Published => "published",
+            _ => "failed",
+        };
+    }
+
+    private static PublishState ParseState(string name)
+    {
+        return name switch
+        {
+            "copying" => PublishState.Copying,
+            "copied" => PublishState.Copied,
+            "renamed" => PublishState.Renamed,
+            "published" => PublishState.Published,
+            _ => PublishState.Failed,
+        };
+    }
+}
