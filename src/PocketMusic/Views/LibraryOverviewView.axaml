@@ -1,0 +1,28 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PocketMusic.ViewModels"
+             xmlns:ds="using:PocketMusic.DesignSystem.Controls"
+             x:Class="PocketMusic.Views.LibraryOverviewView"
+             x:DataType="vm:LibraryOverviewViewModel">
+    <Panel Margin="{StaticResource Screen.Padding}">
+        <StackPanel x:Name="ContentPanel" Spacing="{StaticResource Space.4}" IsVisible="{Binding HasTracks}">
+            <TextBlock x:Name="SummaryText" Classes="TextHeadline" Text="{Binding Summary}" />
+            <ItemsControl x:Name="AlbumList" ItemsSource="{Binding Albums}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:OverviewAlbum">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Space.12}" MinHeight="{StaticResource Size.TrackRow}">
+                            <ds:Artwork Source="{Binding Cover}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1"
+                                       Classes="TextBody"
+                                       Text="{Binding Title}"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+        <!-- The design system's empty state (icon, title, line), built in code: it takes its texts in the constructor. -->
+        <ContentControl x:Name="EmptyHost" IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" />
+    </Panel>
+</UserControl>

@@ -1,0 +1,18 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PocketMusic.ViewModels"
+             xmlns:views="using:PocketMusic.Views"
+             x:Class="PocketMusic.Views.ScanStatusStripView"
+             x:DataType="vm:ScanStatusStripViewModel">
+    <!-- The height is reserved even when the strip is hidden, so the content below never moves under the finger. -->
+    <!-- The screen reader hears only the start and the end (announcements), never the changing count. -->
+    <Border MinHeight="{StaticResource Space.32}" Padding="{StaticResource Screen.Padding}">
+        <views:UnspokenTextBlock x:Name="StripText"
+                   Classes="TextCaption"
+                   Foreground="{DynamicResource Text.Secondary}"
+                   Text="{Binding Text}"
+                   IsVisible="{Binding IsVisible}"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" />
+    </Border>
+</UserControl>

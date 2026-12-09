@@ -1,0 +1,207 @@
+using PocketMusic.Core.Library.Indexing;
+using PocketMusic.Core.Library.Tags;
+
+namespace PocketMusic.Tests.Library;
+
+/// <summary>
+/// Scenarios «Несколько копий трека», «Стабильный ID при возвращении файла», «Дата добавления» and tag edits.
+/// </summary>
+public sealed class LibraryIndexerTests
+{
+    private TempLibrary _library = null!;
+
+    [SetUp]
+    public async Task Create()
+    {
+        _library = await TempLibrary.CreateAsync();
+    }
+
+    [TearDown]
+    public async Task Dispose()
+    {
+        await _library.DisposeAsync();
+    }
+
+    [Test]
+    public async Task Mp3AndFlacOfOneTrack_AreTwoCopiesWithFirstIndexedPrimary()
+    {
+        var mp3 = await _library.IndexAsync(_library.Lib("A", "01 - Song.mp3"), Song());
+        var flac = await _library.IndexAsync(_library.Lib("A", "01 - Song.flac"), Song());
+
+        var track = await _library.Queries.GetTrackAsync(mp3.TrackId!.Value);
+        Assert.Multiple(() =>
+        {
+            Assert.That(flac.TrackId, Is.EqualTo(mp3.TrackId));
+            Assert.That(flac.Kind, Is.EqualTo(IndexOutcomeKind.Copy));
+            Assert.That(track!.FileCount, Is.EqualTo(2));
+            Assert.That(track.PlayablePath, Is.EqualTo(_library.Lib("A", "01 - Song.mp3")));
+        });
+    }
+
+    [Test]
+    public async Task PrimaryCopyMissing_TrackPlaysFromSecondCopy()
+    {
+        var mp3 = await _library.IndexAsync(_library.Lib("A", "01 - Song.mp3"), Song());
+        await _library.IndexAsync(_library.Lib("A", "01 - Song.flac"), Song());
+        await _library.Writer.ExecuteAsync(c => c.CreateCommand().Apply(
+            "UPDATE file SET publish_state = 'missing' WHERE id = " + mp3.FileId));
+
+        var track = await _library.Queries.GetTrackAsync(mp3.TrackId!.Value);
+        Assert.Multiple(() =>
+        {
+            Assert.That(track!.Status, Is.EqualTo("visible"));
+            Assert.That(track.PlayablePath, Is.EqualTo(_library.Lib("A", "01 - Song.flac")));
+        });
+    }
+
+    [Test]
+    public async Task AllCopiesMissing_TrackIsMissing()
+    {
+        var mp3 = await _library.IndexAsync(_library.Lib("A", "01 - Song.mp3"), Song());
+        await _library.IndexAsync(_library.Lib("A", "01 - Song.flac"), Song());
+        await _library.Writer.ExecuteAsync(c => c.CreateCommand().Apply("UPDATE file SET publish_state = 'missing'"));
+
+        var track = await _library.Queries.GetTrackAsync(mp3.TrackId!.Value);
+        Assert.Multiple(() =>
+        {
+            Assert.That(track!.Status, Is.EqualTo("missing"));
+            Assert.That(track.PlayablePath, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task ByteEqualFileOfMissingTrack_ReturnsToTheSameTrack()
+    {
+        var first = await _library.IndexAsync(_library.Lib("A", "01 - Song.mp3"), Song(), sha256: "abc");
+        await _library.Writer.ExecuteAsync(c => c.CreateCommand().Apply("UPDATE file SET publish_state = 'missing', missing_since = 1"));
+
+        var back = await _library.IndexAsync(_library.Lib("Elsewhere", "song.mp3"), Song(), sha256: "abc");
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(back.TrackId, Is.EqualTo(first.TrackId));
+            Assert.That(back.FileId, Is.EqualTo(first.FileId));
+            Assert.That(back.Kind, Is.EqualTo(IndexOutcomeKind.Redirected));
+            Assert.That((await _library.Queries.GetTrackAsync(first.TrackId!.Value))!.Status, Is.EqualTo("visible"));
+            Assert.That(_library.Count("SELECT count(*) FROM track"), Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task AddedDate_SurvivesTagEditAndMove()
+    {
+        var path = _library.Lib("A", "01 - Song.mp3");
+        var added = await _library.IndexAsync(path, Song(), sha256: "abc");
+        var addedAt = (await _library.Queries.GetTrackAsync(added.TrackId!.Value))!.AddedAt;
+
+        _library.Time.Advance(TimeSpan.FromDays(9));
+        var edited = await _library.Indexer.IndexAsync(
+            new FileFacts(path, 2000, 99, SniffResult.Ok(ContainerKind.Mp3, "mp3")), Song() with { Title = "Song (fixed)" }, "def", Provenance.LocalScan);
+        await _library.Writer.ExecuteAsync(c => c.CreateCommand().Apply("UPDATE file SET publish_state = 'missing'"));
+        var moved = await _library.IndexAsync(_library.Lib("B", "moved.mp3"), Song() with { Title = "Song (fixed)" }, sha256: "def");
+
+        var track = await _library.Queries.GetTrackAsync(added.TrackId.Value);
+        Assert.Multiple(() =>
+        {
+            Assert.That(edited.TrackId, Is.EqualTo(added.TrackId));
+            Assert.That(moved.TrackId, Is.EqualTo(added.TrackId));
+            Assert.That(track!.Title, Is.EqualTo("Song (fixed)"));
+            Assert.That(track.AddedAt, Is.EqualTo(addedAt));
+            Assert.That(addedAt, Is.EqualTo(TempLibrary.Start.ToUnixTimeMilliseconds()));
+        });
+    }
+
+    [Test]
+    public async Task TagEditOfOnlyCopy_MovesTrackToAnotherAlbumKeepingId()
+    {
+        var path = _library.Lib("A", "01 - Song.mp3");
+        var first = await _library.IndexAsync(path, Song());
+
+        var edited = await _library.Indexer.IndexAsync(
+            new FileFacts(path, 2000, 99, SniffResult.Ok(ContainerKind.Mp3, "mp3")), Song() with { Album = "Другой альбом" }, null, Provenance.LocalScan);
+
+        var releases = await _library.Queries.GetReleasesAsync();
+        Assert.Multiple(async () =>
+        {
+            Assert.That(edited.TrackId, Is.EqualTo(first.TrackId));
+            Assert.That((await _library.Queries.GetTrackAsync(first.TrackId!.Value))!.Album, Is.EqualTo("Другой альбом"));
+            Assert.That(releases.Select(r => r.Title), Is.EqualTo(new[] { "Другой альбом" }), "The empty album is removed.");
+        });
+    }
+
+    [Test]
+    public async Task TagEditOfOneOfSeveralCopies_DetachesThatFile()
+    {
+        var mp3 = await _library.IndexAsync(_library.Lib("A", "01 - Song.mp3"), Song());
+        var flacPath = _library.Lib("A", "01 - Song.flac");
+        await _library.IndexAsync(flacPath, Song());
+
+        var edited = await _library.Indexer.IndexAsync(
+            new FileFacts(flacPath, 2000, 99, SniffResult.Ok(ContainerKind.Flac, "flac")), Song() with { Title = "Live" }, null, Provenance.LocalScan);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(edited.TrackId, Is.Not.EqualTo(mp3.TrackId));
+            Assert.That((await _library.Queries.GetTrackAsync(mp3.TrackId!.Value))!.FileCount, Is.EqualTo(1));
+            Assert.That((await _library.Queries.GetTrackAsync(edited.TrackId!.Value))!.Title, Is.EqualTo("Live"));
+        });
+    }
+
+    [Test]
+    public async Task MusicBrainzIds_AreStoredOnRecordingReleaseAndGroup()
+    {
+        var tags = Song() with { RecordingMbid = "rec-1", ReleaseMbid = "rel-1", ReleaseGroupMbid = "rg-1", Isrc = "ISRC1" };
+        var outcome = await _library.IndexAsync(_library.Lib("A", "01.mp3"), tags);
+
+        var release = (await _library.Queries.GetReleasesAsync()).Single();
+        var recordingMbid = _library.Read(c => PocketMusic.Core.Library.Data.Sql.Scalar<string>(c, "SELECT mbid FROM recording"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(recordingMbid, Is.EqualTo("rec-1"));
+            Assert.That(release.Mbid, Is.EqualTo("rel-1"));
+            Assert.That(release.ReleaseGroupMbid, Is.EqualTo("rg-1"));
+            Assert.That(outcome.Kind, Is.EqualTo(IndexOutcomeKind.NewTrack));
+        });
+    }
+
+    [Test]
+    public async Task SameRecordingMbidInTwoEditions_SharesTheRecordingButNotTheTrack()
+    {
+        var a = await _library.IndexAsync(_library.Lib("a.mp3"), Song() with { RecordingMbid = "rec-1", ReleaseMbid = "rel-a" });
+        var b = await _library.IndexAsync(_library.Lib("b.mp3"), Song() with { RecordingMbid = "rec-1", ReleaseMbid = "rel-b" });
+
+        var ta = await _library.Queries.GetTrackAsync(a.TrackId!.Value);
+        var tb = await _library.Queries.GetTrackAsync(b.TrackId!.Value);
+        Assert.Multiple(() =>
+        {
+            Assert.That(ta!.Id, Is.Not.EqualTo(tb!.Id));
+            Assert.That(ta.RecordingId, Is.EqualTo(tb.RecordingId));
+        });
+    }
+
+    [Test]
+    public async Task Indexing_RaisesAddedEvent()
+    {
+        var outcome = await _library.IndexAsync(_library.Lib("a.mp3"), Song());
+
+        Assert.That(_library.Changes, Has.One.Matches<PocketMusic.Core.Library.LibraryChange>(
+            c => c.Kind == PocketMusic.Core.Library.LibraryChangeKind.Added && c.TrackIds.Contains(outcome.TrackId!.Value)));
+    }
+
+    private static TagSnapshot Song()
+    {
+        return new TagSnapshot { Title = "Song", Artists = ["Artist"], Album = "Album", TrackNumber = 1 };
+    }
+}
+
+internal static class CommandExtensions
+{
+    public static int Apply(this Microsoft.Data.Sqlite.SqliteCommand command, string sql)
+    {
+        using (command)
+        {
+            command.CommandText = sql;
+            return command.ExecuteNonQuery();
+        }
+    }
+}

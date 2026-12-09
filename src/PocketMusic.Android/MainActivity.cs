@@ -5,6 +5,7 @@ using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem;
 using Microsoft.Extensions.DependencyInjection;
 using Avalonia.Android;
+using PocketMusic.Android.Storage;
 
 namespace PocketMusic.Android;
 
@@ -23,6 +24,14 @@ namespace PocketMusic.Android;
         | ConfigChanges.KeyboardHidden)]
 public class MainActivity : AvaloniaMainActivity
 {
+    protected override void OnResume()
+    {
+        base.OnResume();
+
+        // A return from the system "All files access" screen, or access revoked while the app was in the background.
+        MainApplication.Services.GetRequiredService<AndroidStorageAccess>().Refresh();
+    }
+
     internal static MainActivity? Current { get; private set; }
 
     protected override void OnCreate(Bundle? savedInstanceState)

@@ -1,0 +1,208 @@
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.Headless.NUnit;
+using Avalonia.Threading;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Scanning;
+using PocketMusic.Core.Platform;
+using PocketMusic.Tests.Library;
+using PocketMusic.ViewModels;
+using PocketMusic.Views;
+
+namespace PocketMusic.Tests.LibraryViews;
+
+/// <summary>
+/// Scenarios «Полоска „Сканирование“»: visible only while reading, no layout shift, two announcements per scan.
+/// </summary>
+public sealed class ScanStatusStripViewTests
+{
+    private FakeTimeProvider _time = null!;
+    private ScanProgressReporter _progress = null!;
+    private RecordingAnnouncer _announcer = null!;
+    private TempLibrary _library = null!;
+
+    [SetUp]
+    public async Task Create()
+    {
+        _time = new FakeTimeProvider();
+        _progress = new ScanProgressReporter(_time);
+        _announcer = new RecordingAnnouncer();
+        _library = await TempLibrary.CreateAsync();
+    }
+
+    [TearDown]
+    public async Task Dispose()
+    {
+        await _library.DisposeAsync();
+    }
+
+    [AvaloniaTest]
+    public void Strip_VisibleOnlyWhileReading_WithNoBreakSpacesInNumbers()
+    {
+        var (root, _) = Show();
+        var strip = root.FindControl<ScanStatusStripView>("ScanStatus")!;
+        var text = strip.FindControl<TextBlock>("StripText")!;
+
+        _progress.Report(new ScanProgressState(ScanPhase.Checking, 0, 5000, true));
+        Dispatcher.UIThread.RunJobs();
+        var visibleWhileChecking = text.IsEffectivelyVisible;
+
+        _progress.Report(new ScanProgressState(ScanPhase.Reading, 1240, 5000, true));
+        Dispatcher.UIThread.RunJobs();
+        var visibleWhileReading = text.IsEffectivelyVisible;
+        var shown = text.Text;
+
+        _progress.Report(new ScanProgressState(ScanPhase.Hashing, 0, 5000, true));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(visibleWhileChecking, Is.False);
+            Assert.That(visibleWhileReading, Is.True);
+            Assert.That(shown, Is.EqualTo("Сканирование: 1 240 из ~5 000"));
+            Assert.That(text.IsEffectivelyVisible, Is.False, "Hashing runs in the background without the strip.");
+            var peer = ControlAutomationPeer.CreatePeerForElement(text);
+            Assert.That((peer.GetName(), peer.IsControlElement(), peer.IsContentElement()), Is.EqualTo((string.Empty, false, false)), "TalkBack does not read every count.");
+        });
+    }
+
+    [AvaloniaTest]
+    public void StripDisappearing_DoesNotMoveTheContentBelow()
+    {
+        var (root, _) = Show();
+        var main = root.FindControl<DockPanel>("Below")!;
+        var hiddenTop = main.Bounds.Top;
+
+        _progress.Report(new ScanProgressState(ScanPhase.Reading, 1, 10, true));
+        Dispatcher.UIThread.RunJobs();
+        var shownTop = main.Bounds.Top;
+        var shownHeight = main.Bounds.Height;
+
+        _progress.Complete(new ScanResult(ScanSkipReason.None, AddedTracks: 10));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(hiddenTop, Is.GreaterThan(0), "The strip's place is reserved.");
+            Assert.That(shownTop, Is.EqualTo(hiddenTop));
+            Assert.That(main.Bounds.Top, Is.EqualTo(shownTop));
+            Assert.That(main.Bounds.Height, Is.EqualTo(shownHeight));
+        });
+    }
+
+    [AvaloniaTest]
+    public void Announcements_ExactlyTwoPerScan()
+    {
+        Show();
+
+        _progress.Report(new ScanProgressState(ScanPhase.Checking, 0, 0, true));
+        for (var i = 0; i <= 500; i += 10)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(300));
+            _progress.Report(new ScanProgressState(ScanPhase.Reading, i, 500, true));
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        _progress.Complete(new ScanResult(ScanSkipReason.None, AddedTracks: 500));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.That(_announcer.Messages, Is.EqualTo(new[]
+        {
+            "Сканирование коллекции началось",
+            "Сканирование завершено, добавлено 500 треков",
+        }));
+    }
+
+    [AvaloniaTest]
+    public void ScanWithoutChanges_ShowsNothingAndStaysSilent()
+    {
+        var (root, _) = Show();
+
+        _progress.Report(new ScanProgressState(ScanPhase.Checking, 0, 100, false));
+        _progress.Complete(new ScanResult(ScanSkipReason.None));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(root.FindControl<ScanStatusStripView>("ScanStatus")!.FindControl<TextBlock>("StripText")!.IsEffectivelyVisible, Is.False);
+            Assert.That(_announcer.Messages, Is.Empty);
+        });
+    }
+
+    [AvaloniaTest]
+    public void InterruptedScan_ThenSuccessfulScan_AnnouncesTheSecondStartAndItsEnd()
+    {
+        Show();
+
+        _progress.Report(new ScanProgressState(ScanPhase.Reading, 0, 10, true));
+        _progress.Complete(new ScanResult(ScanSkipReason.Interrupted));
+        _progress.Report(new ScanProgressState(ScanPhase.Reading, 0, 10, true));
+        _progress.Complete(new ScanResult(ScanSkipReason.None, AddedTracks: 10));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.That(_announcer.Messages, Is.EqualTo(new[]
+        {
+            "Сканирование коллекции началось",
+            "Сканирование коллекции началось",
+            "Сканирование завершено, добавлено 10 треков",
+        }));
+    }
+
+    [AvaloniaTest]
+    public void OneAddedTrack_IsAnnouncedInTheSingular()
+    {
+        Show();
+
+        _progress.Report(new ScanProgressState(ScanPhase.Reading, 0, 1, false));
+        _progress.Complete(new ScanResult(ScanSkipReason.None, AddedTracks: 1));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.That(_announcer.Messages.Last(), Is.EqualTo("Сканирование завершено, добавлен 1 трек"));
+    }
+
+    private (MainView Root, MainViewModel ViewModel) Show()
+    {
+        var viewModel = new MainViewModel(
+            new ScanStatusStripViewModel(_progress, _announcer),
+            new AccessGateViewModel(_library.Storage, new ReadyStatus(), _library.AppState, NullLogger<AccessGateViewModel>.Instance),
+            new LibraryOverviewViewModel(_library.Queries, _library.Events, _progress, _library.Thumbnails, NullLogger<LibraryOverviewViewModel>.Instance));
+        var root = new MainView { DataContext = viewModel };
+        var window = new Window { Content = root, Width = 400, Height = 800 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        return (root, viewModel);
+    }
+
+    private sealed class ReadyStatus : ICollectionStatus
+    {
+        public CollectionStatus Status => CollectionStatus.Ready;
+
+        public event EventHandler? StatusChanged
+        {
+            add
+            {
+            }
+
+            remove
+            {
+            }
+        }
+
+        public Task RetryAsync()
+        {
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecordingAnnouncer : IAccessibilityAnnouncer
+    {
+        public List<string> Messages { get; } = [];
+
+        public void Announce(string message)
+        {
+            Messages.Add(message);
+        }
+    }
+}

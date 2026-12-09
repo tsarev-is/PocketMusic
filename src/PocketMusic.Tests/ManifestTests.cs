@@ -38,6 +38,15 @@ public sealed class ManifestTests
     }
 
     [Test]
+    public void Manifest_RequestsAllFilesAccessForTheCollection()
+    {
+        var permissions = Manifest().Root!.Elements().Where(e => e.Name.LocalName == "uses-permission")
+            .Select(e => e.Attribute(Android + "name")?.Value);
+
+        Assert.That(permissions, Does.Contain("android.permission.MANAGE_EXTERNAL_STORAGE"));
+    }
+
+    [Test]
     public void Manifest_KeepsAllowBackupOff()
     {
         Assert.That(Application().Attribute(Android + "allowBackup")?.Value, Is.EqualTo("false"));

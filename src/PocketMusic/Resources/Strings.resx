@@ -44,4 +44,18 @@
     <data name="SelectedChip" xml:space="preserve"><value>✓ {0}</value></data>
     <data name="ChoiceChip" xml:space="preserve"><value>{0} ▾</value></data>
     <data name="ActionState" xml:space="preserve"><value>{0}, {1}</value></data>
+    <data name="LibraryFirstRunTitle" xml:space="preserve"><value>Ваша музыка</value></data>
+    <data name="LibraryFirstRunText" xml:space="preserve"><value>PocketMusic играет и пополняет вашу коллекцию в папке Music/PocketMusic.</value></data>
+    <data name="LibraryFirstRunDeniedText" xml:space="preserve"><value>Без доступа к файлам PocketMusic не видит музыку в Music/PocketMusic</value></data>
+    <data name="LibraryGateTitle" xml:space="preserve"><value>Дайте доступ к файлам</value></data>
+    <data name="LibraryGateText" xml:space="preserve"><value>Без доступа к файлам PocketMusic не видит коллекцию в Music/PocketMusic. Присланные файлы сохранятся и добавятся, когда доступ появится.</value></data>
+    <data name="LibraryGrantAccess" xml:space="preserve"><value>Дать доступ к файлам</value></data>
+    <data name="LibraryFolderErrorTitle" xml:space="preserve"><value>Не удалось создать папку Music/PocketMusic.</value></data>
+    <data name="LibraryFolderErrorText" xml:space="preserve"><value>Освободите место и повторите.</value></data>
+    <data name="LibraryScanStarted" xml:space="preserve"><value>Сканирование коллекции началось</value></data>
+    <data name="LibraryScanFinishedOne" xml:space="preserve"><value>Сканирование завершено, добавлен {0}</value></data>
+    <data name="LibraryScanFinishedMany" xml:space="preserve"><value>Сканирование завершено, добавлено {0}</value></data>
+    <data name="LibraryEmptyTitle" xml:space="preserve"><value>Библиотека пуста</value></data>
+    <data name="LibraryEmptyText" xml:space="preserve"><value>Положите музыку в папку Music/PocketMusic/Library, и она появится здесь.</value></data>
+    <data name="LibrarySummary" xml:space="preserve"><value>{0} · {1}</value></data>
 </root>

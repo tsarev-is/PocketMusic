@@ -1,0 +1,1040 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Library.Artwork;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Indexing;
+using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Text;
+
+namespace PocketMusic.Core.Library.Scanning;
+
+/// <summary>
+/// Finds new, changed and vanished files in <c>Library/</c> and keeps the database in step. Never writes to the files.
+/// </summary>
+public interface ILibraryScanner
+{
+    /// <summary>
+    /// Whether a scan is running.
+    /// </summary>
+    bool IsRunning { get; }
+
+    /// <summary>
+    /// The running scan, or <see langword="null"/>.
+    /// </summary>
+    Task<ScanResult>? ActiveRun { get; }
+
+    /// <summary>
+    /// What the running scan covers, or <see langword="null"/> when none runs.
+    /// </summary>
+    ScanScope? ActiveScope { get; }
+
+    /// <summary>
+    /// Folders seen by the last scans (for the folder observer).
+    /// </summary>
+    IReadOnlyCollection<string> KnownFolders { get; }
+
+    /// <summary>
+    /// Runs a scan now, after the running one if there is one.
+    /// </summary>
+    /// <param name="scope">
+    /// What to scan.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Stops the scan between batches; every committed batch stays.
+    /// </param>
+    /// <returns>
+    /// The outcome.
+    /// </returns>
+    Task<ScanResult> ScanAsync(ScanScope scope, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Asks for a scan; requests made while a scan runs are merged into one scan after it.
+    /// </summary>
+    /// <param name="scope">
+    /// What to scan.
+    /// </param>
+    /// <returns>
+    /// The outcome of the scan that covers the request.
+    /// </returns>
+    Task<ScanResult> RequestScanAsync(ScanScope scope);
+
+    /// <summary>
+    /// Asks for a scan of the folder of <paramref name="path"/>.
+    /// </summary>
+    /// <param name="path">
+    /// A file or folder in <c>Library/</c>.
+    /// </param>
+    void Enqueue(string path);
+
+    /// <summary>
+    /// Holds scanning at the next safe point (between batches); new scans wait too.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when no batch is being written.
+    /// </returns>
+    Task PauseAsync();
+
+    /// <summary>
+    /// Lets scanning continue after <see cref="PauseAsync"/>.
+    /// </summary>
+    void Resume();
+}
+
+/// <summary>
+/// Tuning of <see cref="LibraryScanner"/>.
+/// </summary>
+public sealed record ScannerOptions
+{
+    /// <summary>
+    /// Files written per transaction.
+    /// </summary>
+    public int BatchSize { get; init; } = 100;
+
+    /// <summary>
+    /// Files whose tags are read at the same time.
+    /// </summary>
+    public int TagReadParallelism { get; init; } = 2;
+}
+
+/// <inheritdoc cref="ILibraryScanner" />
+public sealed class LibraryScanner : ILibraryScanner, IDisposable
+{
+    private static readonly string[] CoverNames = ["cover", "folder", "front"];
+    private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png"];
+    private const long MaxCoverBytes = 20 * 1024 * 1024;
+
+    private readonly LibraryDbWriter _writer;
+    private readonly TagReader _tags;
+    private readonly IStorageAccess _storage;
+    private readonly IPathReservations _reservations;
+    private readonly IStartupReconciliation _reconciliation;
+    private readonly AppStateStore _appState;
+    private readonly LibraryEvents _events;
+    private readonly ScanProgressReporter _progress;
+    private readonly IThumbnailQueue _thumbnails;
+    private readonly TimeProvider _time;
+    private readonly ILogger<LibraryScanner> _logger;
+    private readonly ScannerOptions _options;
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly Lock _lock = new();
+    private TaskCompletionSource<ScanResult>? _active;
+    private ScanScope? _activeScope;
+    private TaskCompletionSource<ScanResult>? _pending;
+    private ScanScope? _pendingScope;
+    private TaskCompletionSource? _resume;
+    private TaskCompletionSource? _parked;
+    private HashSet<string> _knownFolders = new(StringComparer.Ordinal);
+
+    public LibraryScanner(
+        LibraryDbWriter writer,
+        TagReader tags,
+        IStorageAccess storage,
+        IPathReservations reservations,
+        IStartupReconciliation reconciliation,
+        AppStateStore appState,
+        LibraryEvents events,
+        ScanProgressReporter progress,
+        IThumbnailQueue thumbnails,
+        TimeProvider time,
+        ILogger<LibraryScanner> logger,
+        ScannerOptions? options = null)
+    {
+        _writer = writer;
+        _tags = tags;
+        _storage = storage;
+        _reservations = reservations;
+        _reconciliation = reconciliation;
+        _appState = appState;
+        _events = events;
+        _progress = progress;
+        _thumbnails = thumbnails;
+        _time = time;
+        _logger = logger;
+        _options = options ?? new ScannerOptions();
+    }
+
+    /// <inheritdoc />
+    public bool IsRunning
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _active is not null;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<ScanResult>? ActiveRun
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _active?.Task;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public ScanScope? ActiveScope
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _active is null ? null : _activeScope;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<string> KnownFolders
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _knownFolders.ToList();
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<ScanResult> ScanAsync(ScanScope scope, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await RunExclusiveAsync(scope, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<ScanResult> RequestScanAsync(ScanScope scope)
+    {
+        lock (_lock)
+        {
+            if (_pending is not null)
+            {
+                _pendingScope = _pendingScope!.Merge(scope);
+                return _pending.Task;
+            }
+
+            _pending = new TaskCompletionSource<ScanResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _pendingScope = scope;
+            var task = _pending.Task;
+            _ = PumpAsync();
+            return task;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Enqueue(string path)
+    {
+        var folder = Directory.Exists(path) ? path : Path.GetDirectoryName(path);
+        if (folder is not null)
+        {
+            _ = RequestScanAsync(ScanScope.ForFolders([folder]));
+        }
+    }
+
+    /// <inheritdoc />
+    public Task PauseAsync()
+    {
+        lock (_lock)
+        {
+            _resume ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (_active is null)
+            {
+                return Task.CompletedTask;
+            }
+
+            _parked ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _parked.Task;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Resume()
+    {
+        TaskCompletionSource? resume;
+        lock (_lock)
+        {
+            resume = _resume;
+            _resume = null;
+            _parked = null;
+        }
+
+        resume?.TrySetResult();
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+
+    /// <summary>
+    /// SHA-256 of a file's content, lower-case hex.
+    /// </summary>
+    /// <param name="path">
+    /// Absolute path.
+    /// </param>
+    /// <returns>
+    /// The hash.
+    /// </returns>
+    public static string ComputeSha256(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1024 * 1024);
+        return Convert.ToHexStringLower(SHA256.HashData(stream));
+    }
+
+    private async Task PumpAsync()
+    {
+        try
+        {
+            await _gate.WaitAsync(_lifetime.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or ObjectDisposedException)
+        {
+            TaskCompletionSource<ScanResult>? abandoned;
+            lock (_lock)
+            {
+                abandoned = _pending;
+                _pending = null;
+                _pendingScope = null;
+            }
+
+            abandoned?.TrySetCanceled();
+            return;
+        }
+
+        ScanScope scope;
+        TaskCompletionSource<ScanResult> completion;
+        lock (_lock)
+        {
+            scope = _pendingScope!;
+            completion = _pending!;
+            _pending = null;
+            _pendingScope = null;
+        }
+
+        try
+        {
+            completion.TrySetResult(await RunExclusiveAsync(scope, _lifetime.Token).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException)
+        {
+            completion.TrySetCanceled();
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Library scan failed.");
+            completion.TrySetException(exception);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<ScanResult> RunExclusiveAsync(ScanScope scope, CancellationToken cancellationToken)
+    {
+        var completion = new TaskCompletionSource<ScanResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = completion.Task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        lock (_lock)
+        {
+            _active = completion;
+            _activeScope = scope;
+        }
+
+        try
+        {
+            var result = await Task.Run(() => RunOnceAsync(scope, cancellationToken), CancellationToken.None).ConfigureAwait(false);
+            completion.TrySetResult(result);
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            // Every run that started ends with Completed, so listeners (the strip, its announcements) reset.
+            _progress.Complete(new ScanResult(ScanSkipReason.Interrupted));
+            completion.TrySetCanceled();
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _progress.Complete(new ScanResult(ScanSkipReason.Interrupted));
+            completion.TrySetException(exception);
+            throw;
+        }
+        finally
+        {
+            TaskCompletionSource? parked;
+            lock (_lock)
+            {
+                _active = null;
+                parked = _parked;
+            }
+
+            parked?.TrySetResult();
+            if (_progress.Current.Phase != ScanPhase.Idle)
+            {
+                _progress.Report(ScanProgressState.Idle);
+            }
+        }
+    }
+
+    private async Task WaitIfPausedAsync(CancellationToken cancellationToken)
+    {
+        Task wait;
+        lock (_lock)
+        {
+            if (_resume is null)
+            {
+                return;
+            }
+
+            _parked?.TrySetResult();
+            wait = _resume.Task;
+        }
+
+        await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ScanSkipReason> CheckPreconditionsAsync()
+    {
+        if (!_storage.HasAllFilesAccess)
+        {
+            return ScanSkipReason.NoAccess;
+        }
+
+        if (!_storage.IsMounted)
+        {
+            return ScanSkipReason.NotMounted;
+        }
+
+        if (!_reconciliation.IsComplete)
+        {
+            return ScanSkipReason.ReconciliationPending;
+        }
+
+        if (!await _appState.IsSetAsync(AppStateStore.AccessStepDone).ConfigureAwait(false))
+        {
+            return ScanSkipReason.FirstRunPending;
+        }
+
+        return ScanSkipReason.None;
+    }
+
+    private bool StorageStillAvailable(string libraryRoot)
+    {
+        return _storage.HasAllFilesAccess && _storage.IsMounted && Directory.Exists(libraryRoot);
+    }
+
+    private async Task<ScanResult> RunOnceAsync(ScanScope scope, CancellationToken cancellationToken)
+    {
+        await WaitIfPausedAsync(cancellationToken).ConfigureAwait(false);
+        var skip = await CheckPreconditionsAsync().ConfigureAwait(false);
+        if (skip != ScanSkipReason.None)
+        {
+            _logger.LogInformation("Library scan skipped: {Reason}.", skip);
+            return new ScanResult(skip);
+        }
+
+        var libraryRoot = Path.GetFullPath(CollectionPaths.Library(_storage.CollectionRoot)).TrimEnd(Path.DirectorySeparatorChar);
+        if (!Directory.Exists(libraryRoot))
+        {
+            return new ScanResult(ScanSkipReason.LibraryUnavailable);
+        }
+
+        var roots = scope.Roots(libraryRoot);
+        var database = _writer.Database;
+        var (snapshot, skips, missing, totalFiles) = await database.ReadAsync(c => LoadSnapshot(c, roots), cancellationToken).ConfigureAwait(false);
+        var isFirstScan = scope.IsFull && totalFiles == 0;
+        _progress.Report(new ScanProgressState(ScanPhase.Checking, 0, 0, isFirstScan));
+
+        Dictionary<string, DiskEntry> disk;
+        HashSet<string> folders;
+        IReadOnlyList<string> unlisted;
+        try
+        {
+            (disk, folders, unlisted) = Walk(roots);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(exception, "Library folder cannot be listed; scan skipped.");
+            return new ScanResult(ScanSkipReason.LibraryUnavailable);
+        }
+
+        lock (_lock)
+        {
+            if (scope.IsFull)
+            {
+                _knownFolders = folders;
+            }
+            else
+            {
+                _knownFolders.UnionWith(folders);
+            }
+        }
+
+        var toRead = new List<string>();
+        var returned = new List<long>();
+        foreach (var (path, entry) in disk)
+        {
+            if (snapshot.TryGetValue(path, out var known))
+            {
+                if (known.Size == entry.Size && known.Mtime == entry.Mtime)
+                {
+                    if (known.State == "missing")
+                    {
+                        returned.Add(known.Id);
+                    }
+
+                    continue;
+                }
+
+                // The path now holds bytes already rejected: no need to read them again.
+                if (skips.TryGetValue(path, out var rejectedHere) && rejectedHere == entry)
+                {
+                    continue;
+                }
+
+                toRead.Add(path);
+            }
+            else if (!(skips.TryGetValue(path, out var skipped) && skipped == entry))
+            {
+                toRead.Add(path);
+            }
+        }
+
+        toRead.Sort(NaturalComparer.Instance);
+        var disappeared = snapshot.Values
+            .Where(f => f.State == "published" && !disk.ContainsKey(f.Path) && !unlisted.Any(u => CollectionPaths.IsInside(f.Path, u)))
+            .ToList();
+        var vanished = disappeared.Select(f => f.Id).ToHashSet();
+        var candidates = disappeared.Concat(missing.Where(m => !snapshot.ContainsKey(m.Path) || snapshot[m.Path].State == "missing"))
+            .DistinctBy(f => f.Id)
+            .GroupBy(f => f.Size)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        try
+        {
+            return await ApplyAsync().ConfigureAwait(false);
+        }
+        catch (StorageLostException)
+        {
+            _logger.LogWarning("Storage went away during the scan; the rest of the pass is dropped.");
+            var interrupted = new ScanResult(ScanSkipReason.Interrupted);
+            _progress.Complete(interrupted);
+            return interrupted;
+        }
+
+        async Task<ScanResult> ApplyAsync()
+        {
+            if (returned.Count > 0)
+            {
+                var back = await _writer.ExecuteAsync(c => { EnsureAvailable(libraryRoot); return MarkPublished(c, returned); }, cancellationToken).ConfigureAwait(false);
+                _events.Raise(new LibraryChange(back, LibraryChangeKind.Added));
+            }
+
+            var added = 0;
+            var updated = 0;
+            var rejected = 0;
+            var processed = 0;
+            var claimed = new HashSet<long>();
+            var folderCovers = new ConcurrentDictionary<string, FolderArtwork?>(StringComparer.Ordinal);
+            if (toRead.Count > 0)
+            {
+                _progress.Report(new ScanProgressState(ScanPhase.Reading, 0, toRead.Count, isFirstScan));
+            }
+
+            foreach (var batch in toRead.Chunk(_options.BatchSize))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await WaitIfPausedAsync(cancellationToken).ConfigureAwait(false);
+                var items = new ReadItem?[batch.Length];
+                await Parallel.ForEachAsync(
+                    Enumerable.Range(0, batch.Length),
+                    new ParallelOptions { MaxDegreeOfParallelism = _options.TagReadParallelism, CancellationToken = cancellationToken },
+                    (i, _) =>
+                    {
+                        items[i] = ReadOne(batch[i], disk[batch[i]], folderCovers);
+                        return ValueTask.CompletedTask;
+                    }).ConfigureAwait(false);
+
+                var requests = new List<IndexRequest>();
+                var skipRows = new List<(string Path, DiskEntry Entry, string Code)>();
+                var retired = new List<long>();
+                var covers = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var item in items)
+                {
+                    if (item is null)
+                    {
+                        continue;
+                    }
+
+                    if (item.Sniff.Status != SniffStatus.Supported)
+                    {
+                        var code = item.Sniff.Status switch
+                        {
+                            SniffStatus.Unsupported => LibraryCodes.Unsupported,
+                            SniffStatus.NotAudio => "not-audio",
+                            _ => LibraryCodes.Unreadable,
+                        };
+                        if (item.Sniff.Status != SniffStatus.NotAudio)
+                        {
+                            _logger.LogInformation("{Code} {Reason}: {Path}", code, item.Sniff.Reason, item.Path);
+                            rejected++;
+                        }
+
+                        skipRows.Add((item.Path, item.Entry, code));
+                        if (!item.IoError && snapshot.TryGetValue(item.Path, out var replaced) && replaced.State == "published")
+                        {
+                            // The indexed audio was replaced in place by a file the library does not accept: that copy is gone.
+                            retired.Add(replaced.Id);
+                        }
+
+                        continue;
+                    }
+
+                    long? replaces = null;
+                    string? sha = null;
+                    var atPath = snapshot.GetValueOrDefault(item.Path);
+                    if ((atPath is null || atPath.State == "missing") && candidates.TryGetValue(item.Entry.Size, out var sameSize))
+                    {
+                        var open = sameSize.Where(c => !claimed.Contains(c.Id)).ToList();
+                        FileSnapshot? match = null;
+                        if (open.Any(c => c.Sha256 is not null))
+                        {
+                            sha ??= TryHash(item.Path);
+                            match = open.FirstOrDefault(c => c.Sha256 is not null && c.Sha256 == sha);
+                        }
+
+                        var digest = item.Tags!.Digest();
+                        match ??= open.FirstOrDefault(c => c.Sha256 is null && c.Mtime == item.Entry.Mtime && c.TagDigest == digest);
+                        if (match is not null)
+                        {
+                            claimed.Add(match.Id);
+                            vanished.Remove(match.Id);
+                            replaces = match.Id;
+                        }
+                    }
+
+                    if (item.Tags!.Artwork is { } artwork)
+                    {
+                        covers.Add(artwork.Sha256);
+                    }
+
+                    if (item.FolderArtwork is { } folderCover)
+                    {
+                        covers.Add(folderCover.Artwork.Sha256);
+                    }
+
+                    requests.Add(new IndexRequest(
+                        new FileFacts(item.Path, item.Entry.Size, item.Entry.Mtime, item.Sniff, item.FolderArtwork),
+                        item.Tags!,
+                        sha,
+                        Provenance.LocalScan,
+                        replaces,
+                        vanished));
+                }
+
+                var outcomes = await WriteBatchAsync(libraryRoot, requests, skipRows, retired, cancellationToken).ConfigureAwait(false);
+                added += outcomes.Count(o => o.Kind == IndexOutcomeKind.NewTrack);
+                updated += requests.Count(r => snapshot.ContainsKey(r.Facts.Path));
+                processed += batch.Length;
+                _thumbnails.Enqueue(covers);
+                _progress.Report(new ScanProgressState(ScanPhase.Reading, processed, toRead.Count, isFirstScan));
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!StorageStillAvailable(libraryRoot))
+            {
+                _logger.LogWarning("Storage went away during the scan; nothing is marked missing.");
+                var interrupted = new ScanResult(ScanSkipReason.Interrupted, added, updated, 0, rejected, toRead.Count > 0);
+                _progress.Complete(interrupted);
+                return interrupted;
+            }
+
+            var lost = disappeared.Where(f => !claimed.Contains(f.Id)).Select(f => f.Id).ToList();
+            var goneSkips = skips.Keys.Where(p => !disk.ContainsKey(p) && !unlisted.Any(u => CollectionPaths.IsInside(p, u))).ToList();
+            if (lost.Count > 0 || goneSkips.Count > 0)
+            {
+                var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+                var missingTracks = await _writer.ExecuteAsync(c => { EnsureAvailable(libraryRoot); return MarkMissing(c, lost, goneSkips, now); }, cancellationToken).ConfigureAwait(false);
+                _events.Raise(new LibraryChange(missingTracks, LibraryChangeKind.Missing));
+            }
+
+            var result = new ScanResult(ScanSkipReason.None, added, updated, lost.Count, rejected, toRead.Count > 0);
+            _logger.LogInformation(
+                "Library scan done: {Added} new tracks, {Updated} changed files, {Missing} missing, {Rejected} rejected.",
+                added, updated, lost.Count, rejected);
+            await HashPassAsync(roots, isFirstScan, cancellationToken).ConfigureAwait(false);
+            _progress.Complete(result);
+            return result;
+        }
+    }
+
+    private void EnsureAvailable(string libraryRoot)
+    {
+        if (!StorageStillAvailable(libraryRoot))
+        {
+            throw new StorageLostException();
+        }
+    }
+
+    private async Task<IReadOnlyList<IndexOutcome>> WriteBatchAsync(
+        string libraryRoot,
+        IReadOnlyList<IndexRequest> requests,
+        IReadOnlyList<(string Path, DiskEntry Entry, string Code)> skipRows,
+        IReadOnlyList<long> retired,
+        CancellationToken cancellationToken)
+    {
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        List<long> missingTracks = [];
+        var outcomes = await _writer.ExecuteAsync(c =>
+        {
+            EnsureAvailable(libraryRoot);
+            missingTracks = [];
+            var result = new List<IndexOutcome>(requests.Count);
+            foreach (var request in requests)
+            {
+                if (_reservations.IsReserved(request.Facts.Path))
+                {
+                    // Reserved by the publisher since the listing: the publisher indexes it itself.
+                    continue;
+                }
+
+                result.Add(LibraryIndexer.Index(c, request, now));
+                c.Execute("DELETE FROM scan_skip WHERE path = @p", ("@p", request.Facts.Path));
+            }
+
+            foreach (var (path, entry, code) in skipRows)
+            {
+                c.Execute(
+                    "INSERT INTO scan_skip (path, size, mtime, code) VALUES (@p, @s, @m, @c) ON CONFLICT (path) DO UPDATE SET size = excluded.size, mtime = excluded.mtime, code = excluded.code",
+                    ("@p", path), ("@s", entry.Size), ("@m", entry.Mtime), ("@c", code));
+            }
+
+            if (retired.Count > 0)
+            {
+                missingTracks = MarkMissing(c, retired, [], now);
+            }
+
+            return result;
+        }, cancellationToken).ConfigureAwait(false);
+        LibraryIndexer.RaiseEvents(_events, outcomes);
+        if (missingTracks.Count > 0)
+        {
+            _events.Raise(new LibraryChange(missingTracks, LibraryChangeKind.Missing));
+        }
+
+        return outcomes;
+    }
+
+    private async Task HashPassAsync(IReadOnlyList<string> roots, bool isFirstScan, CancellationToken cancellationToken)
+    {
+        var pending = await _writer.Database.ReadAsync(
+            c => LoadFiles(c, roots, "sha256 IS NULL AND publish_state = 'published'"),
+            cancellationToken).ConfigureAwait(false);
+        if (pending.Count == 0)
+        {
+            return;
+        }
+
+        _progress.Report(new ScanProgressState(ScanPhase.Hashing, 0, pending.Count, isFirstScan));
+        var done = 0;
+        foreach (var file in pending)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await WaitIfPausedAsync(cancellationToken).ConfigureAwait(false);
+            lock (_lock)
+            {
+                if (_pending is not null)
+                {
+                    // Another scan is waiting: hashing resumes in it, the remaining files keep sha256 = NULL.
+                    return;
+                }
+            }
+
+            if (TryHash(file.Path) is { } sha)
+            {
+                await _writer.ExecuteAsync(
+                    c => c.Execute(
+                        "UPDATE file SET sha256 = @s WHERE id = @id AND size = @size AND mtime = @mtime",
+                        ("@s", sha), ("@id", file.Id), ("@size", file.Size), ("@mtime", file.Mtime)),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            _progress.Report(new ScanProgressState(ScanPhase.Hashing, ++done, pending.Count, isFirstScan));
+        }
+    }
+
+    private string? TryHash(string path)
+    {
+        try
+        {
+            return ComputeSha256(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(exception, "File could not be hashed: {Path}", path);
+            return null;
+        }
+    }
+
+    private ReadItem? ReadOne(string path, DiskEntry entry, ConcurrentDictionary<string, FolderArtwork?> folderCovers)
+    {
+        try
+        {
+            var sniff = ContainerSniffer.Sniff(path);
+            if (sniff.Status != SniffStatus.Supported)
+            {
+                return new ReadItem(path, entry, sniff, null, null);
+            }
+
+            var tags = _tags.Read(path, sniff);
+            var folder = Path.GetDirectoryName(path)!;
+            var cover = folderCovers.GetOrAdd(folder, FindFolderArtwork);
+            return new ReadItem(path, entry, sniff, tags, cover);
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return new ReadItem(path, entry, new SniffResult(SniffStatus.Unreadable, null, "", "файл не читается: " + exception.Message), null, null, IoError: true);
+        }
+    }
+
+    private FolderArtwork? FindFolderArtwork(string folder)
+    {
+        try
+        {
+            var files = Directory.EnumerateFiles(folder)
+                .Select(p => (Path: p, Name: Path.GetFileNameWithoutExtension(p), Extension: Path.GetExtension(p)))
+                .Where(f => CoverNames.Contains(f.Name, StringComparer.OrdinalIgnoreCase)
+                    && CoverExtensions.Contains(f.Extension, StringComparer.OrdinalIgnoreCase))
+                .OrderBy(f => Array.FindIndex(CoverNames, n => n.Equals(f.Name, StringComparison.OrdinalIgnoreCase)))
+                .ThenBy(f => f.Path, StringComparer.Ordinal)
+                .ToList();
+            foreach (var file in files)
+            {
+                var info = new FileInfo(file.Path);
+                if (info.Length > MaxCoverBytes)
+                {
+                    continue;
+                }
+
+                var bytes = File.ReadAllBytes(file.Path);
+                var image = ImageProbe.TryRead(bytes);
+                if (image is null)
+                {
+                    _logger.LogWarning("{Code} Folder cover does not decode: {Path}", LibraryCodes.ArtworkBad, file.Path);
+                    continue;
+                }
+
+                return new FolderArtwork(file.Path, new ArtworkFacts(Convert.ToHexStringLower(SHA256.HashData(bytes)), image.Mime, image.Width, image.Height));
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(exception, "Folder cover lookup failed in {Path}", folder);
+        }
+
+        return null;
+    }
+
+    private WalkResult Walk(IReadOnlyList<string> roots)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = false,
+            IgnoreInaccessible = false,
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+        };
+        var files = new Dictionary<string, DiskEntry>(StringComparer.Ordinal);
+        var folders = new HashSet<string>(StringComparer.Ordinal);
+        var unlisted = new List<string>();
+        var stack = new Stack<string>();
+        foreach (var root in roots)
+        {
+            if (Directory.Exists(root))
+            {
+                stack.Push(root);
+            }
+        }
+
+        var first = true;
+        while (stack.Count > 0)
+        {
+            var folder = stack.Pop();
+            folders.Add(folder);
+            IEnumerable<string> subfolders;
+            IEnumerable<string> entries;
+            try
+            {
+                subfolders = Directory.EnumerateDirectories(folder, "*", options).ToList();
+                entries = Directory.EnumerateFiles(folder, "*", options).ToList();
+            }
+            catch (Exception exception) when (!first && exception is IOException or UnauthorizedAccessException)
+            {
+                // Not listed is not empty: nothing under this folder may be marked missing in this pass.
+                _logger.LogWarning("Folder cannot be listed, its files are left as they are: {Path}", folder);
+                unlisted.Add(folder);
+                continue;
+            }
+
+            first = false;
+            foreach (var subfolder in subfolders)
+            {
+                // Links are not followed: they may lead outside Library/ or back into it.
+                if (!Path.GetFileName(subfolder).StartsWith('.') && !IsLink(subfolder))
+                {
+                    stack.Push(subfolder);
+                }
+            }
+
+            foreach (var path in entries)
+            {
+                var name = Path.GetFileName(path);
+                if (name.StartsWith('.')
+                    || (name.StartsWith("~syncthing~", StringComparison.Ordinal) && name.EndsWith(".tmp", StringComparison.Ordinal))
+                    || _reservations.IsReserved(path))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var info = new FileInfo(path);
+                    files[path] = new DiskEntry(info.Length, new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds());
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    _logger.LogDebug(exception, "File skipped: {Path}", path);
+                    unlisted.Add(path);
+                }
+            }
+        }
+
+        return new WalkResult(files, folders, unlisted);
+    }
+
+    private static bool IsLink(string folder)
+    {
+        try
+        {
+            return new DirectoryInfo(folder).LinkTarget is not null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    private static (Dictionary<string, FileSnapshot> Snapshot, Dictionary<string, DiskEntry> Skips, List<FileSnapshot> Missing, long Total) LoadSnapshot(
+        SqliteConnection c, IReadOnlyList<string> roots)
+    {
+        var snapshot = LoadFiles(c, roots, "1 = 1").ToDictionary(f => f.Path, StringComparer.Ordinal);
+        var skips = new Dictionary<string, DiskEntry>(StringComparer.Ordinal);
+        foreach (var root in roots)
+        {
+            foreach (var (path, entry) in c.Query(
+                "SELECT path, size, mtime FROM scan_skip WHERE path = @root OR substr(path, 1, length(@prefix)) = @prefix",
+                r => (r.GetString(0), new DiskEntry(r.GetInt64(1), r.GetInt64(2))),
+                ("@root", root), ("@prefix", root + Path.DirectorySeparatorChar)))
+            {
+                skips[path] = entry;
+            }
+        }
+
+        var missing = c.Query(
+            "SELECT id, path, size, mtime, sha256, tag_digest, publish_state FROM file WHERE publish_state = 'missing'",
+            ReadFile);
+        var total = c.Scalar<long>("SELECT count(*) FROM file");
+        return (snapshot, skips, missing, total);
+    }
+
+    private static List<FileSnapshot> LoadFiles(SqliteConnection c, IReadOnlyList<string> roots, string condition)
+    {
+        var result = new List<FileSnapshot>();
+        foreach (var root in roots)
+        {
+            result.AddRange(c.Query(
+                $"SELECT id, path, size, mtime, sha256, tag_digest, publish_state FROM file WHERE ({condition}) AND substr(path, 1, length(@prefix)) = @prefix",
+                ReadFile,
+                ("@prefix", root + Path.DirectorySeparatorChar)));
+        }
+
+        return result;
+    }
+
+    private static FileSnapshot ReadFile(SqliteDataReader r)
+    {
+        return new FileSnapshot(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetInt64(3), r.GetStringOrNull(4), r.GetStringOrNull(5), r.GetString(6));
+    }
+
+    private static List<long> MarkPublished(SqliteConnection c, IReadOnlyList<long> fileIds)
+    {
+        var (list, parameters) = Sql.InList(fileIds);
+        c.Execute($"UPDATE file SET publish_state = 'published', missing_since = NULL WHERE id IN {list}", parameters);
+        return c.Query($"SELECT DISTINCT track_id FROM track_file WHERE file_id IN {list}", r => r.GetInt64(0), parameters);
+    }
+
+    private static List<long> MarkMissing(SqliteConnection c, IReadOnlyList<long> fileIds, IReadOnlyList<string> goneSkips, long now)
+    {
+        foreach (var path in goneSkips)
+        {
+            c.Execute("DELETE FROM scan_skip WHERE path = @p", ("@p", path));
+        }
+
+        if (fileIds.Count == 0)
+        {
+            return [];
+        }
+
+        var (list, parameters) = Sql.InList(fileIds);
+        c.Execute(
+            $"UPDATE file SET publish_state = 'missing', missing_since = @now WHERE id IN {list} AND publish_state = 'published'",
+            [.. parameters, ("@now", now)]);
+        return c.Query(
+            $"""
+            SELECT DISTINCT tf.track_id FROM track_file tf
+            WHERE tf.file_id IN {list} AND NOT EXISTS (
+                SELECT 1 FROM track_file other JOIN file f ON f.id = other.file_id
+                WHERE other.track_id = tf.track_id AND f.publish_state = 'published')
+            """,
+            r => r.GetInt64(0),
+            parameters);
+    }
+
+    private readonly record struct DiskEntry(long Size, long Mtime);
+
+    private sealed record WalkResult(Dictionary<string, DiskEntry> Files, HashSet<string> Folders, IReadOnlyList<string> Unlisted);
+
+    /// <summary>
+    /// Access or the storage went away between the listing and a write; the write is rolled back.
+    /// </summary>
+    private sealed class StorageLostException : Exception
+    {
+    }
+
+    private sealed record FileSnapshot(long Id, string Path, long Size, long Mtime, string? Sha256, string? TagDigest, string State);
+
+    private sealed record ReadItem(string Path, DiskEntry Entry, SniffResult Sniff, TagSnapshot? Tags, FolderArtwork? FolderArtwork, bool IoError = false);
+}

@@ -66,6 +66,31 @@ and `bash scripts/tests/install-phone.test.sh`.
 The version code is computed from the version `X.Y.Z` as `X*10000 + Y*100 + Z` (the second and third numbers are at most 99).
 The app data is excluded from the Google cloud backup and from the phone-to-phone transfer.
 
+## Collection
+
+The collection lives in the phone's shared storage, in `Music/PocketMusic/`:
+
+- `Library/`: the music files. The app indexes only this folder; Syncthing or a PC may add, rename and delete files
+  here at any time, and the app picks the changes up while running or at the next start. The scanner never writes to
+  the files.
+- `Inbox/`: incoming files to import.
+
+The app creates both folders once access is granted. It needs "All files access" (`MANAGE_EXTERNAL_STORAGE`): the
+first-run step «Ваша музыка» opens the system screen, and without access the app shows «Дайте доступ к файлам» instead
+of the collection; revoking access never changes the library database. On an emulator or a test phone the access can
+be granted from the command line:
+
+```bash
+adb shell appops get --uid com.pocketmusic MANAGE_EXTERNAL_STORAGE
+adb shell appops set --uid com.pocketmusic MANAGE_EXTERNAL_STORAGE allow
+```
+
+Accepted formats, recognised by content, not by extension: MP3, AAC in MP4 (`.m4a`), FLAC, Opus and Vorbis in Ogg,
+Opus in WebM. ALAC, WAV, WMA, FLAC in Ogg and other files are skipped and logged with the code `LIB-UNSUPPORTED`;
+images are not logged (`cover`, `folder` or `front` `.jpg`/`.png` become the album cover).
+Not scanned: files and folders whose names start with `.` (temporary files of publishing and of Syncthing included),
+Syncthing's `~syncthing~*.tmp`, and the backup folder `Music/PocketMusic/.backup/`.
+
 Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## License

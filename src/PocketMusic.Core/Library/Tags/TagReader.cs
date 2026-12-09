@@ -1,0 +1,357 @@
+using System.Globalization;
+using System.Reflection;
+using System.Security.Cryptography;
+using ATL;
+using Microsoft.Extensions.Logging;
+
+namespace PocketMusic.Core.Library.Tags;
+
+/// <summary>
+/// Reads tags and technical data with ATL (<c>z440.atl.core</c>) from a file whose container <see cref="ContainerSniffer"/>
+/// recognised. The file is opened read-only.
+/// </summary>
+public sealed class TagReader
+{
+    private static readonly Lock SettingsLock = new();
+
+    // Set by ATL when the tag holds only a year; not public, and not reliable for MP3 (Id3Probe covers MP3).
+    private static readonly FieldInfo? YearExplicit = typeof(Track).GetField("isYearExplicit", BindingFlags.NonPublic | BindingFlags.Instance);
+    private static bool _configured;
+
+    private readonly ILogger<TagReader> _logger;
+
+    public TagReader(ILogger<TagReader> logger)
+    {
+        _logger = logger;
+        Configure();
+    }
+
+    /// <summary>
+    /// Reads the tags of a file.
+    /// </summary>
+    /// <param name="path">
+    /// Absolute path of the file.
+    /// </param>
+    /// <param name="sniff">
+    /// The supported container the file has.
+    /// </param>
+    /// <returns>
+    /// The snapshot; when the tags do not parse, a snapshot without tags whose <see cref="TagSnapshot.ProblemCode"/> is
+    /// <see cref="LibraryCodes.TagsUnreadable"/>, with whatever technical data could be read.
+    /// </returns>
+    public TagSnapshot Read(string path, SniffResult sniff)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024);
+        return Read(stream, sniff, path);
+    }
+
+    /// <summary>
+    /// Reads the embedded picture with the given SHA-256 from a file.
+    /// </summary>
+    /// <param name="path">
+    /// Absolute path of the audio file.
+    /// </param>
+    /// <param name="sha256">
+    /// SHA-256 of the wanted picture.
+    /// </param>
+    /// <returns>
+    /// The picture bytes, or <see langword="null"/> when the file no longer has it.
+    /// </returns>
+    public byte[]? ReadPicture(string path, string sha256)
+    {
+        try
+        {
+            var sniff = ContainerSniffer.Sniff(path);
+            if (sniff.Status != SniffStatus.Supported)
+            {
+                return null;
+            }
+
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024);
+            var track = new Track(stream, sniff.MimeType);
+            return track.EmbeddedPictures
+                .Select(p => p.PictureData)
+                .FirstOrDefault(data => data is { Length: > 0 } && Convert.ToHexStringLower(SHA256.HashData(data)) == sha256);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogDebug(exception, "Embedded picture of {Path} could not be read.", path);
+            return null;
+        }
+    }
+
+    private TagSnapshot Read(Stream stream, SniffResult sniff, string path)
+    {
+        Id3Info? id3 = null;
+        if (sniff.Container == ContainerKind.Mp3)
+        {
+            try
+            {
+                id3 = Id3Probe.Probe(stream);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException and not IOException)
+            {
+                // A tag block the probe cannot walk is a damaged tag, never a reason to stop the scan.
+                _logger.LogDebug(exception, "ID3 probe failed: {Path}", path);
+                id3 = new Id3Info { HasV2 = true, IsCorrupt = true };
+            }
+
+            stream.Position = 0;
+        }
+
+        Track track;
+        try
+        {
+            track = new Track(stream, sniff.MimeType);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning("{Code} Tags do not parse ({Reason}): {Path}", LibraryCodes.TagsUnreadable, exception.Message, path);
+            return TagSnapshot.Empty with { ProblemCode = LibraryCodes.TagsUnreadable, SampleRate = sniff.SampleRate, Channels = sniff.Channels };
+        }
+
+        var technical = ReadTechnical(track, sniff);
+        if (id3 is { IsCorrupt: true })
+        {
+            _logger.LogWarning("{Code} Tags do not parse (damaged ID3v2 block): {Path}", LibraryCodes.TagsUnreadable, path);
+            return technical with { ProblemCode = LibraryCodes.TagsUnreadable };
+        }
+
+        try
+        {
+            return ReadTags(track, technical, id3, sniff, path);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning("{Code} Tags do not parse ({Reason}): {Path}", LibraryCodes.TagsUnreadable, exception.Message, path);
+            return technical with { ProblemCode = LibraryCodes.TagsUnreadable };
+        }
+    }
+
+    private static TagSnapshot ReadTechnical(Track track, SniffResult sniff)
+    {
+        var sampleRate = track.SampleRate > 0 ? (int)Math.Round(track.SampleRate) : sniff.SampleRate;
+        var channels = track.ChannelsArrangement?.NbChannels is > 0 and var n ? n : sniff.Channels;
+        return new TagSnapshot
+        {
+            DurationMs = track.DurationMs > 0 ? (long)Math.Round(track.DurationMs) : null,
+            Bitrate = track.Bitrate > 0 ? track.Bitrate : null,
+            SampleRate = sampleRate,
+            BitDepth = track.BitDepth > 0 ? track.BitDepth : null,
+            Channels = channels,
+        };
+    }
+
+    private TagSnapshot ReadTags(Track track, TagSnapshot technical, Id3Info? id3, SniffResult sniff, string path)
+    {
+        var fields = new Dictionary<string, string?>
+        {
+            ["TIT2"] = Clean(track.Title),
+            ["TPE1"] = Clean(track.Artist),
+            ["TALB"] = Clean(track.Album),
+            ["TPE2"] = Clean(track.AlbumArtist),
+            ["TCON"] = Clean(track.Genre),
+        };
+
+        if (id3 is not null)
+        {
+            var singleByte = new Dictionary<string, string>();
+            foreach (var (frame, value) in fields)
+            {
+                if (value is not null && id3.IsSingleByte(frame, inV1: frame is "TIT2" or "TPE1" or "TALB"))
+                {
+                    singleByte[frame] = value;
+                }
+            }
+
+            foreach (var (frame, value) in LegacyCyrillicDecoder.DecodeFile(singleByte))
+            {
+                fields[frame] = value;
+            }
+        }
+
+        var extra = new Dictionary<string, string>();
+        foreach (var (key, value) in track.AdditionalFields)
+        {
+            var normalized = NormalizeKey(key);
+            if (!extra.ContainsKey(normalized) && !string.IsNullOrWhiteSpace(value))
+            {
+                extra[normalized] = value.Trim('\0', ' ');
+            }
+        }
+
+        string? Extra(params string[] keys)
+        {
+            foreach (var key in keys)
+            {
+                if (extra.TryGetValue(key, out var value) && value.Length > 0)
+                {
+                    return value;
+                }
+            }
+
+            return null;
+        }
+
+        var recordingMbid = Extra("musicbrainztrackid") ?? id3?.MusicBrainzRecordingId ?? ParseUfid(Extra("ufid"));
+        double? trackGain = ParseGain(Extra("replaygaintrackgain"));
+        double? albumGain = ParseGain(Extra("replaygainalbumgain"));
+        if (sniff.Codec == "opus")
+        {
+            trackGain = R128ToReplayGain(Extra("r128trackgain")) ?? trackGain;
+            albumGain = R128ToReplayGain(Extra("r128albumgain")) ?? albumGain;
+        }
+
+        var compilation = Extra("tcmp", "cpil", "compilation", "itunescompilation");
+        var date = track.Year is > 0 and var y ? y.ToString(CultureInfo.InvariantCulture) : null;
+        if (track.Date is { Year: > 1 } d && (d.Month != 1 || d.Day != 1 || HasExplicitDay(track, id3, sniff)))
+        {
+            date = d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+
+        return technical with
+        {
+            Title = fields["TIT2"],
+            Artists = Split(fields["TPE1"]),
+            Album = fields["TALB"],
+            AlbumArtist = fields["TPE2"],
+            Genres = Split(fields["TCON"]),
+            TrackNumber = track.TrackNumber is > 0 and var t ? t : null,
+            DiscNumber = track.DiscNumber is > 0 and var dn ? dn : null,
+            DiscTotal = track.DiscTotal is > 0 and var dt ? dt : null,
+            Year = track.Year is > 0 and var year ? year : null,
+            Date = date,
+            IsCompilation = compilation is "1" or "true" or "True" or "TRUE",
+            RecordingMbid = recordingMbid,
+            ReleaseMbid = Extra("musicbrainzalbumid"),
+            ReleaseGroupMbid = Extra("musicbrainzreleasegroupid"),
+            ArtistMbid = FirstValue(Extra("musicbrainzartistid")),
+            AlbumArtistMbid = FirstValue(Extra("musicbrainzalbumartistid")),
+            Isrc = Clean(track.ISRC) ?? Extra("isrc", "tsrc"),
+            RgTrackGain = trackGain,
+            RgTrackPeak = ParseNumber(Extra("replaygaintrackpeak")),
+            RgAlbumGain = albumGain,
+            RgAlbumPeak = ParseNumber(Extra("replaygainalbumpeak")),
+            Artwork = PickArtwork(track, path),
+        };
+    }
+
+    private ArtworkFacts? PickArtwork(Track track, string path)
+    {
+        var pictures = track.EmbeddedPictures.Where(p => p.PictureData is { Length: > 0 }).ToList();
+        var picture = pictures.FirstOrDefault(p => p.PicType == ATL.PictureInfo.PIC_TYPE.Front) ?? pictures.FirstOrDefault();
+        if (picture is null)
+        {
+            return null;
+        }
+
+        var info = ImageProbe.TryRead(picture.PictureData);
+        if (info is null)
+        {
+            _logger.LogWarning("{Code} Embedded cover does not decode: {Path}", LibraryCodes.ArtworkBad, path);
+            return null;
+        }
+
+        return new ArtworkFacts(Convert.ToHexStringLower(SHA256.HashData(picture.PictureData)), info.Mime, info.Width, info.Height);
+    }
+
+    /// <summary>
+    /// Whether a January 1 date was tagged as such: ATL fills a year-only tag in as January 1. For MP3 the ID3 date frames
+    /// tell; elsewhere ATL's own flag, which it keeps private, does.
+    /// </summary>
+    private static bool HasExplicitDay(Track track, Id3Info? id3, SniffResult sniff)
+    {
+        if (sniff.Container == ContainerKind.Mp3)
+        {
+            return id3?.DateHasDay == true;
+        }
+
+        return YearExplicit?.GetValue(track) is false;
+    }
+
+    private static void Configure()
+    {
+        lock (SettingsLock)
+        {
+            if (_configured)
+            {
+                return;
+            }
+
+            ATL.Settings.UseFileNameWhenNoTitle = false;
+            ATL.Settings.NullAbsentValues = true;
+            ATL.Settings.DisplayValueSeparator = '\0';
+            ATL.Settings.OutputStacktracesToConsole = false;
+            _configured = true;
+        }
+    }
+
+    private static string NormalizeKey(string key)
+    {
+        var colon = key.LastIndexOf(':');
+        var name = colon >= 0 ? key[(colon + 1)..] : key;
+        return new string(name.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+    }
+
+    private static string? Clean(string? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim('\0', ' ', '\t', '\r', '\n');
+        return trimmed.Length == 0 ? null : trimmed;
+    }
+
+    private static IReadOnlyList<string> Split(string? value)
+    {
+        if (value is null)
+        {
+            return [];
+        }
+
+        return value.Split('\0', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    private static string? FirstValue(string? value)
+    {
+        return value?.Split('\0', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+    }
+
+    private static string? ParseUfid(string? value)
+    {
+        const string owner = "http://musicbrainz.org";
+        if (value is null || !value.StartsWith(owner, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var id = value[owner.Length..].Trim('\0', ' ');
+        return id.Length == 0 ? null : id;
+    }
+
+    private static double? ParseGain(string? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        var text = value.Replace("dB", "", StringComparison.OrdinalIgnoreCase).Trim();
+        return ParseNumber(text);
+    }
+
+    private static double? ParseNumber(string? value)
+    {
+        return double.TryParse(value?.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : null;
+    }
+
+    /// <summary>
+    /// R128 gain (Q7.8 dB relative to −23 LUFS) to ReplayGain (relative to −18 LUFS): value / 256 + 5 dB.
+    /// </summary>
+    private static double? R128ToReplayGain(string? value)
+    {
+        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var q78) ? q78 / 256.0 + 5.0 : null;
+    }
+}

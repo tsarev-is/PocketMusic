@@ -1,0 +1,83 @@
+namespace PocketMusic.Core.Library;
+
+/// <summary>
+/// What happened to the tracks of a <see cref="LibraryChange"/>.
+/// </summary>
+public enum LibraryChangeKind
+{
+    /// <summary>
+    /// New tracks, or files that were indexed or reappeared.
+    /// </summary>
+    Added,
+
+    /// <summary>
+    /// Tags or files of existing tracks changed.
+    /// </summary>
+    Updated,
+
+    /// <summary>
+    /// The tracks lost their last available file.
+    /// </summary>
+    Missing,
+
+    /// <summary>
+    /// The tracks (or their album) were hidden.
+    /// </summary>
+    Hidden,
+
+    /// <summary>
+    /// The tracks (or their album) were shown again.
+    /// </summary>
+    Unhidden,
+
+    /// <summary>
+    /// The tracks went to the trash; the queue drops them.
+    /// </summary>
+    Trashed,
+
+    /// <summary>
+    /// The tracks came back from the trash.
+    /// </summary>
+    Restored,
+
+    /// <summary>
+    /// The tracks were deleted for good.
+    /// </summary>
+    Deleted,
+}
+
+/// <summary>
+/// A committed change of the library.
+/// </summary>
+/// <param name="TrackIds">
+/// Tracks the change touches.
+/// </param>
+/// <param name="Kind">
+/// What happened to them.
+/// </param>
+public sealed record LibraryChange(IReadOnlyList<long> TrackIds, LibraryChangeKind Kind);
+
+/// <summary>
+/// Library change notifications, raised after the transaction commits (on a background thread).
+/// </summary>
+public sealed class LibraryEvents
+{
+    /// <summary>
+    /// Raised after every committed change.
+    /// </summary>
+    public event EventHandler<LibraryChange>? Changed;
+
+    /// <summary>
+    /// Raises <see cref="Changed"/> unless the change is empty.
+    /// </summary>
+    /// <param name="change">
+    /// The committed change.
+    /// </param>
+    public void Raise(LibraryChange change)
+    {
+        if (change.TrackIds.Count > 0)
+        {
+            Changed?.Invoke(this, change);
+        }
+    }
+}

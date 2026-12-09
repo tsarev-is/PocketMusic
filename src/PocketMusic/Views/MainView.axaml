@@ -1,10 +1,29 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:PocketMusic.ViewModels"
+             xmlns:views="using:PocketMusic.Views"
              x:Class="PocketMusic.Views.MainView"
              x:DataType="vm:MainViewModel"
              Background="{DynamicResource Bg.Base}">
-    <StackPanel Margin="{StaticResource Space.M}" Spacing="{StaticResource Space.12}" VerticalAlignment="Center">
-        <TextBlock Text="{Binding Title}" Classes="TextTitle1" HorizontalAlignment="Center" />
-    </StackPanel>
+    <!-- Until the app shell brings the status slot, the scan strip sits above the screen. -->
+    <!-- Until the library screens arrive, the committed finds are listed under the header. -->
+    <Grid RowDefinitions="Auto,*">
+        <views:ScanStatusStripView x:Name="ScanStatus" Grid.Row="0" DataContext="{Binding ScanStatus}" />
+        <DockPanel x:Name="Below" Grid.Row="1">
+            <TextBlock x:Name="HeaderText"
+                       DockPanel.Dock="Top"
+                       Classes="TextTitle1"
+                       Margin="{StaticResource Space.M}"
+                       Text="{Binding Title}"
+                       HorizontalAlignment="Center"
+                       AutomationProperties.HeadingLevel="1" />
+            <ScrollViewer>
+                <views:LibraryOverviewView x:Name="Overview" DataContext="{Binding Overview}" />
+            </ScrollViewer>
+        </DockPanel>
+        <views:AccessGateView x:Name="AccessGate"
+                              Grid.Row="0"
+                              Grid.RowSpan="2"
+                              DataContext="{Binding AccessGate}" />
+    </Grid>
 </UserControl>

@@ -1,0 +1,540 @@
+using Microsoft.Data.Sqlite;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Text;
+
+namespace PocketMusic.Core.Library.Indexing;
+
+/// <summary>
+/// Puts files into the library: one writer transaction per call, shared by the scanner and the publication,
+/// so that album assembly and stable IDs follow the same rules everywhere.
+/// </summary>
+public interface ILibraryIndexer
+{
+    /// <summary>
+    /// Indexes one file.
+    /// </summary>
+    /// <param name="facts">
+    /// File-system facts.
+    /// </param>
+    /// <param name="tags">
+    /// Tags read from the file.
+    /// </param>
+    /// <param name="sha256">
+    /// SHA-256 of the content when known; a match with a missing file brings that file and its track back.
+    /// </param>
+    /// <param name="provenance">
+    /// Where the file came from.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels while the operation waits for the writer.
+    /// </param>
+    /// <returns>
+    /// What was done.
+    /// </returns>
+    Task<IndexOutcome> IndexAsync(FileFacts facts, TagSnapshot tags, string? sha256, Provenance provenance, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Indexes several files in one transaction.
+    /// </summary>
+    /// <param name="requests">
+    /// The files.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels while the operation waits for the writer.
+    /// </param>
+    /// <returns>
+    /// What was done, in the order of <paramref name="requests"/>.
+    /// </returns>
+    Task<IReadOnlyList<IndexOutcome>> IndexBatchAsync(IReadOnlyList<IndexRequest> requests, CancellationToken cancellationToken = default);
+}
+
+/// <inheritdoc cref="ILibraryIndexer" />
+public sealed class LibraryIndexer : ILibraryIndexer
+{
+    private readonly LibraryDbWriter _writer;
+    private readonly IStorageAccess _storage;
+    private readonly LibraryEvents _events;
+    private readonly TimeProvider _time;
+
+    public LibraryIndexer(LibraryDbWriter writer, IStorageAccess storage, LibraryEvents events, TimeProvider time)
+    {
+        _writer = writer;
+        _storage = storage;
+        _events = events;
+        _time = time;
+    }
+
+    /// <inheritdoc />
+    public async Task<IndexOutcome> IndexAsync(FileFacts facts, TagSnapshot tags, string? sha256, Provenance provenance, CancellationToken cancellationToken = default)
+    {
+        var outcomes = await IndexBatchAsync([new IndexRequest(facts, tags, sha256, provenance)], cancellationToken).ConfigureAwait(false);
+        return outcomes[0];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<IndexOutcome>> IndexBatchAsync(IReadOnlyList<IndexRequest> requests, CancellationToken cancellationToken = default)
+    {
+        var libraryRoot = CollectionPaths.Library(_storage.CollectionRoot);
+        if (requests.FirstOrDefault(r => !CollectionPaths.IsInLibrary(r.Facts.Path, libraryRoot, checkLinks: true)) is { } outside)
+        {
+            throw new ArgumentException("Only plain paths inside Library/ are indexed: " + outside.Facts.Path, nameof(requests));
+        }
+
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        var outcomes = await _writer.ExecuteAsync(c => requests.Select(r => Index(c, r, now)).ToList(), cancellationToken).ConfigureAwait(false);
+        RaiseEvents(_events, outcomes);
+        return outcomes;
+    }
+
+    internal static void RaiseEvents(LibraryEvents events, IEnumerable<IndexOutcome> outcomes)
+    {
+        var list = outcomes.Where(o => o.TrackId is not null).ToList();
+        events.Raise(new LibraryChange(
+            list.Where(o => o.Kind != IndexOutcomeKind.Updated).Select(o => o.TrackId!.Value).Distinct().ToList(),
+            LibraryChangeKind.Added));
+        events.Raise(new LibraryChange(
+            list.Where(o => o.Kind == IndexOutcomeKind.Updated).Select(o => o.TrackId!.Value).Distinct().ToList(),
+            LibraryChangeKind.Updated));
+    }
+
+    /// <summary>
+    /// Indexes one file inside the caller's write transaction.
+    /// </summary>
+    internal static IndexOutcome Index(SqliteConnection c, IndexRequest request, long now)
+    {
+        var facts = request.Facts;
+        var tags = request.Tags;
+        var descriptor = TrackDescriptor.From(facts.Path, tags);
+        var digest = tags.Digest();
+        var artworkId = tags.Artwork is { } artwork ? EnsureArtwork(c, artwork, "embedded", facts.Path) : (long?)null;
+        var folderArtworkId = facts.FolderArtwork is { } folder ? EnsureArtwork(c, folder.Artwork, "folder", folder.Path) : (long?)null;
+
+        var existing = FindFile(c, "path = @v", facts.Path);
+        var redirected = false;
+
+        // Identity by content first: the bytes of another known file (moved, or returned where a different missing file
+        // used to be) keep that file's row and tracks. A published file at the path is never displaced.
+        if (existing is null || existing.PublishState == "missing")
+        {
+            var byContent = request.ReplacesFileId is { } replaced && replaced != existing?.Id
+                ? FindFile(c, "id = @v", replaced)
+                : request.Sha256 is { } sha && sha != existing?.Sha256
+                    ? FindFile(c, "sha256 = @v AND publish_state = 'missing'", sha)
+                    : null;
+            if (byContent is not null && byContent.Id != existing?.Id)
+            {
+                if (existing is not null)
+                {
+                    // The missing file that used to live here keeps its row and hash, so it can still come back.
+                    c.Execute("UPDATE file SET path = path || char(0) || 'detached:' || id WHERE id = @id", ("@id", existing.Id));
+                }
+
+                existing = byContent;
+                redirected = true;
+            }
+        }
+
+        if (existing is null)
+        {
+            var fileId = c.Insert(
+                """
+                INSERT INTO file (path, size, mtime, sha256, container, codec, bitrate, sample_rate, bit_depth, channels,
+                    duration_ms, publish_state, rg_track_gain, rg_track_peak, rg_album_gain, rg_album_peak, artwork_id,
+                    folder_artwork_id, tag_digest, tags_read_at)
+                VALUES (@path, @size, @mtime, @sha, @container, @codec, @bitrate, @rate, @depth, @channels, @duration,
+                    'published', @tg, @tp, @ag, @ap, @art, @fart, @digest, @now)
+                """,
+                FileParameters(facts, tags, request.Sha256, artworkId, folderArtworkId, digest, now));
+            c.Execute(
+                "INSERT INTO provenance (file_id, source, source_id, url, fetched_at) VALUES (@f, @s, @sid, @url, @now)",
+                ("@f", fileId), ("@s", request.Provenance.SourceName), ("@sid", request.Provenance.SourceId),
+                ("@url", request.Provenance.Url), ("@now", now));
+            var (trackId, kind) = Attach(c, fileId, descriptor, tags, now, request.VanishedFileIds);
+            return new IndexOutcome(fileId, trackId, kind);
+        }
+
+        var sameContent = existing.Size == facts.Size && existing.Mtime == facts.MtimeMs;
+        var newSha = request.Sha256 ?? (sameContent ? existing.Sha256 : null);
+        c.Execute(
+            """
+            UPDATE file SET path = @path, size = @size, mtime = @mtime, sha256 = @sha, container = @container, codec = @codec,
+                bitrate = @bitrate, sample_rate = @rate, bit_depth = @depth, channels = @channels, duration_ms = @duration,
+                publish_state = 'published', missing_since = NULL, rg_track_gain = @tg, rg_track_peak = @tp,
+                rg_album_gain = @ag, rg_album_peak = @ap, artwork_id = @art, folder_artwork_id = @fart,
+                tag_digest = @digest, tags_read_at = @now
+            WHERE id = @id
+            """,
+            [.. FileParameters(facts, tags, newSha, artworkId, folderArtworkId, digest, now), ("@id", existing.Id)]);
+
+        var links = c.Query(
+            "SELECT tf.track_id, t.release_id FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = @f ORDER BY tf.is_primary DESC, tf.track_id",
+            r => (TrackId: r.GetInt64(0), ReleaseId: r.GetInt64OrNull(1)),
+            ("@f", existing.Id));
+        var unchangedKind = redirected ? IndexOutcomeKind.Redirected : IndexOutcomeKind.Updated;
+        if (links.Count == 0)
+        {
+            var (trackId, kind) = Attach(c, existing.Id, descriptor, tags, now, request.VanishedFileIds);
+            return new IndexOutcome(existing.Id, trackId, redirected ? IndexOutcomeKind.Redirected : kind);
+        }
+
+        if (existing.TagDigest == digest || links.Count > 1)
+        {
+            // Same tags (or a file shared by tracks of several editions): only the facts and covers change.
+            foreach (var releaseId in links.Select(l => l.ReleaseId).Distinct())
+            {
+                RecomputeReleaseArtwork(c, releaseId);
+            }
+
+            return new IndexOutcome(existing.Id, links[0].TrackId, unchangedKind);
+        }
+
+        var link = links[0];
+        var copies = c.Scalar<long>("SELECT count(*) FROM track_file WHERE track_id = @t", ("@t", link.TrackId));
+        if (copies == 1)
+        {
+            UpdateTrackInPlace(c, link.TrackId, descriptor, tags, now);
+            return new IndexOutcome(existing.Id, link.TrackId, unchangedKind);
+        }
+
+        Unlink(c, link.TrackId, existing.Id);
+        var (newTrackId, newKind) = Attach(c, existing.Id, descriptor, tags, now, request.VanishedFileIds);
+        RecomputeReleaseArtwork(c, link.ReleaseId);
+        return new IndexOutcome(existing.Id, newTrackId, redirected ? IndexOutcomeKind.Redirected : newKind);
+    }
+
+    internal static long? FindOrCreateRelease(SqliteConnection c, TrackDescriptor descriptor, TagSnapshot tags, long now)
+    {
+        if (descriptor.Album is null)
+        {
+            return null;
+        }
+
+        var artistId = FindOrCreateArtist(c, descriptor.AlbumArtist);
+        var mbid = tags.ReleaseMbid ?? "";
+        var discCount = Math.Max(1, Math.Max(tags.DiscTotal ?? 0, tags.DiscNumber ?? 0));
+        var id = c.Scalar<long?>(
+            "SELECT id FROM release WHERE album_artist_id = @a AND title_norm = @t AND coalesce(mbid, '') = @m ORDER BY id LIMIT 1",
+            ("@a", artistId), ("@t", descriptor.AlbumNorm), ("@m", mbid));
+        long? groupId = null;
+        if (tags.ReleaseGroupMbid is { } groupMbid)
+        {
+            c.Execute(
+                "INSERT INTO release_group (mbid, title, first_release_date, artist_id) VALUES (@m, @t, @d, @a) ON CONFLICT (mbid) DO NOTHING",
+                ("@m", groupMbid), ("@t", descriptor.Album), ("@d", tags.Date), ("@a", artistId));
+            groupId = c.Scalar<long>("SELECT id FROM release_group WHERE mbid = @m", ("@m", groupMbid));
+        }
+
+        if (id is { } existing)
+        {
+            c.Execute(
+                """
+                UPDATE release SET disc_count = max(disc_count, @dc), date = coalesce(date, @date),
+                    release_group_id = coalesce(release_group_id, @g)
+                WHERE id = @id
+                """,
+                ("@dc", discCount), ("@date", tags.Date), ("@g", groupId), ("@id", existing));
+            return existing;
+        }
+
+        return c.Insert(
+            """
+            INSERT INTO release (mbid, release_group_id, title, title_norm, album_artist_id, date, disc_count, created_at)
+            VALUES (@m, @g, @t, @tn, @a, @date, @dc, @now)
+            """,
+            ("@m", tags.ReleaseMbid), ("@g", groupId), ("@t", descriptor.Album), ("@tn", descriptor.AlbumNorm),
+            ("@a", artistId), ("@date", tags.Date), ("@dc", discCount), ("@now", now));
+    }
+
+    internal static long FindOrCreateArtist(SqliteConnection c, ArtistRef artist)
+    {
+        if (artist.Mbid is { } mbid && artist.Kind == ArtistKind.Normal)
+        {
+            var byMbid = c.Scalar<long?>("SELECT id FROM artist WHERE mbid = @m ORDER BY id LIMIT 1", ("@m", mbid));
+            if (byMbid is { } found)
+            {
+                return found;
+            }
+        }
+
+        var byName = c.Scalar<long?>(
+            "SELECT id FROM artist WHERE kind = @k AND name_norm = @n ORDER BY id LIMIT 1",
+            ("@k", artist.KindName), ("@n", artist.NameNorm));
+        if (byName is { } id)
+        {
+            if (artist.Mbid is not null)
+            {
+                c.Execute("UPDATE artist SET mbid = @m WHERE id = @id AND mbid IS NULL", ("@m", artist.Mbid), ("@id", id));
+            }
+
+            return id;
+        }
+
+        return c.Insert(
+            "INSERT INTO artist (mbid, name, name_norm, sort_name, kind) VALUES (@m, @name, @n, @s, @k)",
+            ("@m", artist.Mbid), ("@name", artist.Name), ("@n", artist.NameNorm), ("@s", SortName.Compute(artist.Name)),
+            ("@k", artist.KindName));
+    }
+
+    internal static void RecomputeReleaseArtwork(SqliteConnection c, long? releaseId)
+    {
+        if (releaseId is not { } id)
+        {
+            return;
+        }
+
+        var rows = c.Query(
+            """
+            SELECT f.artwork_id, f.folder_artwork_id
+            FROM track t
+            JOIN track_file tf ON tf.track_id = t.id
+            JOIN file f ON f.id = tf.file_id
+            WHERE t.release_id = @r AND t.state <> 'deleted'
+            ORDER BY coalesce(t.disc_no, 1), t.track_no IS NULL, t.track_no, tf.is_primary DESC, f.path
+            """,
+            r => (Embedded: r.GetInt64OrNull(0), Folder: r.GetInt64OrNull(1)),
+            ("@r", id));
+        var chosen = rows.Select(r => r.Embedded).FirstOrDefault(a => a is not null)
+            ?? rows.Select(r => r.Folder).FirstOrDefault(a => a is not null);
+        c.Execute("UPDATE release SET artwork_id = @a WHERE id = @r", ("@a", chosen), ("@r", id));
+    }
+
+    /// <summary>
+    /// Removes an edition without tracks (unless hidden) and artists and recordings nothing refers to.
+    /// </summary>
+    internal static void Cleanup(SqliteConnection c, long? releaseId)
+    {
+        if (releaseId is { } id)
+        {
+            c.Execute(
+                "DELETE FROM release WHERE id = @r AND hidden_at IS NULL AND NOT EXISTS (SELECT 1 FROM track WHERE release_id = @r)",
+                ("@r", id));
+        }
+
+        c.Execute("DELETE FROM recording WHERE NOT EXISTS (SELECT 1 FROM track WHERE recording_id = recording.id)");
+        c.Execute(
+            """
+            DELETE FROM artist WHERE followed = 0
+                AND NOT EXISTS (SELECT 1 FROM release WHERE album_artist_id = artist.id)
+                AND NOT EXISTS (SELECT 1 FROM recording_artist WHERE artist_id = artist.id)
+                AND NOT EXISTS (SELECT 1 FROM release_group WHERE artist_id = artist.id)
+            """);
+    }
+
+    private static (long TrackId, IndexOutcomeKind Kind) Attach(
+        SqliteConnection c, long fileId, TrackDescriptor descriptor, TagSnapshot tags, long now, IReadOnlyCollection<long>? vanished)
+    {
+        var releaseId = FindOrCreateRelease(c, descriptor, tags, now);
+        var trackId = FindTrack(c, releaseId, descriptor, fileId, vanished);
+        IndexOutcomeKind kind;
+        if (trackId is { } existing)
+        {
+            var hasPrimary = c.Scalar<long>("SELECT count(*) FROM track_file WHERE track_id = @t AND is_primary = 1", ("@t", existing)) > 0;
+            c.Execute(
+                "INSERT INTO track_file (track_id, file_id, is_primary) VALUES (@t, @f, @p)",
+                ("@t", existing), ("@f", fileId), ("@p", hasPrimary ? 0 : 1));
+            kind = IndexOutcomeKind.Copy;
+        }
+        else
+        {
+            var recordingId = FindOrCreateRecording(c, descriptor, tags);
+            trackId = c.Insert(
+                """
+                INSERT INTO track (recording_id, release_id, disc_no, track_no, title_norm, added_at, state)
+                VALUES (@rec, @rel, @disc, @no, @tn, @now, 'active')
+                """,
+                ("@rec", recordingId), ("@rel", releaseId), ("@disc", descriptor.DiscNo), ("@no", descriptor.TrackNo),
+                ("@tn", descriptor.TitleNorm), ("@now", now));
+            c.Execute("INSERT INTO track_file (track_id, file_id, is_primary) VALUES (@t, @f, 1)", ("@t", trackId), ("@f", fileId));
+            ReplaceGenres(c, trackId.Value, tags.Genres);
+            kind = IndexOutcomeKind.NewTrack;
+        }
+
+        RecomputeReleaseArtwork(c, releaseId);
+        return (trackId.Value, kind);
+    }
+
+    /// <summary>
+    /// The track a new file is another copy of: same key and at least one copy still available. A track whose every
+    /// file is missing, or vanished in the running scan, is not a copy target: a non-identical file with its key is a
+    /// new track (the old one keeps «файл отсутствует»).
+    /// </summary>
+    private static long? FindTrack(SqliteConnection c, long? releaseId, TrackDescriptor descriptor, long fileId, IReadOnlyCollection<long>? vanished)
+    {
+        List<long> candidates;
+        if (releaseId is { } release)
+        {
+            candidates = c.Query(
+                """
+                SELECT id FROM track
+                WHERE release_id = @r AND state = 'active' AND coalesce(disc_no, 1) = @d AND track_no IS @n AND title_norm = @t
+                ORDER BY id
+                """,
+                r => r.GetInt64(0),
+                ("@r", release), ("@d", descriptor.DiscNo ?? 1), ("@n", descriptor.TrackNo), ("@t", descriptor.TitleNorm));
+        }
+        else
+        {
+            candidates = c.Query(
+                """
+                SELECT t.id FROM track t
+                JOIN recording_artist ra ON ra.recording_id = t.recording_id AND ra.role = 'primary' AND ra.position = 0
+                JOIN artist a ON a.id = ra.artist_id
+                WHERE t.release_id IS NULL AND t.state = 'active' AND a.name_norm = @a AND t.title_norm = @t
+                ORDER BY t.id
+                """,
+                r => r.GetInt64(0),
+                ("@a", descriptor.Artists[0].NameNorm), ("@t", descriptor.TitleNorm));
+        }
+
+        foreach (var candidate in candidates)
+        {
+            var available = c.Query(
+                "SELECT f.id FROM track_file tf JOIN file f ON f.id = tf.file_id WHERE tf.track_id = @t AND f.publish_state = 'published' AND f.id <> @f",
+                r => r.GetInt64(0),
+                ("@t", candidate), ("@f", fileId));
+            if (available.Any(id => vanished is null || !vanished.Contains(id)))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private static long FindOrCreateRecording(SqliteConnection c, TrackDescriptor descriptor, TagSnapshot tags)
+    {
+        if (tags.RecordingMbid is { } mbid)
+        {
+            var found = c.Scalar<long?>("SELECT id FROM recording WHERE mbid = @m ORDER BY id LIMIT 1", ("@m", mbid));
+            if (found is { } id)
+            {
+                return id;
+            }
+        }
+
+        var recordingId = c.Insert(
+            "INSERT INTO recording (mbid, isrc, title, duration_ms) VALUES (@m, @isrc, @t, @d)",
+            ("@m", tags.RecordingMbid), ("@isrc", tags.Isrc), ("@t", descriptor.Title), ("@d", tags.DurationMs));
+        WriteRecordingArtists(c, recordingId, descriptor);
+        return recordingId;
+    }
+
+    private static void WriteRecordingArtists(SqliteConnection c, long recordingId, TrackDescriptor descriptor)
+    {
+        c.Execute("DELETE FROM recording_artist WHERE recording_id = @r", ("@r", recordingId));
+        var seen = new HashSet<long>();
+        var position = 0;
+        foreach (var artist in descriptor.Artists)
+        {
+            var artistId = FindOrCreateArtist(c, artist);
+            if (seen.Add(artistId))
+            {
+                c.Execute(
+                    "INSERT INTO recording_artist (recording_id, artist_id, role, position) VALUES (@r, @a, 'primary', @p)",
+                    ("@r", recordingId), ("@a", artistId), ("@p", position++));
+            }
+        }
+    }
+
+    private static void UpdateTrackInPlace(SqliteConnection c, long trackId, TrackDescriptor descriptor, TagSnapshot tags, long now)
+    {
+        var (oldRecordingId, oldReleaseId) = c.Query(
+            "SELECT recording_id, release_id FROM track WHERE id = @t",
+            r => (r.GetInt64(0), r.GetInt64OrNull(1)),
+            ("@t", trackId)).Single();
+        var releaseId = FindOrCreateRelease(c, descriptor, tags, now);
+        var recordingMbid = c.Scalar<string>("SELECT mbid FROM recording WHERE id = @r", ("@r", oldRecordingId));
+        var shared = c.Scalar<long>("SELECT count(*) FROM track WHERE recording_id = @r", ("@r", oldRecordingId)) > 1;
+        var recordingId = oldRecordingId;
+        if ((tags.RecordingMbid is { } mbid && mbid != recordingMbid) || (shared && tags.RecordingMbid is null))
+        {
+            recordingId = FindOrCreateRecording(c, descriptor, tags);
+        }
+        else if (!shared)
+        {
+            c.Execute(
+                "UPDATE recording SET title = @t, isrc = @isrc, duration_ms = @d, mbid = coalesce(@m, mbid) WHERE id = @r",
+                ("@t", descriptor.Title), ("@isrc", tags.Isrc), ("@d", tags.DurationMs), ("@m", tags.RecordingMbid), ("@r", recordingId));
+            WriteRecordingArtists(c, recordingId, descriptor);
+        }
+
+        c.Execute(
+            """
+            UPDATE track SET recording_id = @rec, release_id = @rel, disc_no = @disc, track_no = @no, title_norm = @tn,
+                title_override = NULL
+            WHERE id = @t
+            """,
+            ("@rec", recordingId), ("@rel", releaseId), ("@disc", descriptor.DiscNo), ("@no", descriptor.TrackNo),
+            ("@tn", descriptor.TitleNorm), ("@t", trackId));
+        ReplaceGenres(c, trackId, tags.Genres);
+        RecomputeReleaseArtwork(c, releaseId);
+        if (oldReleaseId != releaseId)
+        {
+            RecomputeReleaseArtwork(c, oldReleaseId);
+        }
+
+        Cleanup(c, oldReleaseId != releaseId ? oldReleaseId : null);
+    }
+
+    private static void Unlink(SqliteConnection c, long trackId, long fileId)
+    {
+        var wasPrimary = c.Scalar<long>("SELECT is_primary FROM track_file WHERE track_id = @t AND file_id = @f", ("@t", trackId), ("@f", fileId)) == 1;
+        c.Execute("DELETE FROM track_file WHERE track_id = @t AND file_id = @f", ("@t", trackId), ("@f", fileId));
+        if (wasPrimary)
+        {
+            c.Execute(
+                """
+                UPDATE track_file SET is_primary = 1
+                WHERE track_id = @t AND file_id = (
+                    SELECT tf.file_id FROM track_file tf JOIN file f ON f.id = tf.file_id
+                    WHERE tf.track_id = @t ORDER BY f.publish_state = 'published' DESC, f.id LIMIT 1)
+                """,
+                ("@t", trackId));
+        }
+    }
+
+    private static void ReplaceGenres(SqliteConnection c, long trackId, IReadOnlyList<string> genres)
+    {
+        c.Execute("DELETE FROM track_genre WHERE track_id = @t", ("@t", trackId));
+        foreach (var genre in genres.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            c.Execute("INSERT OR IGNORE INTO track_genre (track_id, genre) VALUES (@t, @g)", ("@t", trackId), ("@g", genre));
+        }
+    }
+
+    private static long EnsureArtwork(SqliteConnection c, ArtworkFacts artwork, string kind, string sourcePath)
+    {
+        c.Execute(
+            """
+            INSERT INTO artwork (sha256, source_kind, source_path, width, height, mime) VALUES (@s, @k, @p, @w, @h, @m)
+            ON CONFLICT (sha256) DO UPDATE SET source_path = excluded.source_path, source_kind = excluded.source_kind
+            WHERE NOT EXISTS (SELECT 1 FROM file WHERE path = artwork.source_path AND publish_state = 'published')
+            """,
+            ("@s", artwork.Sha256), ("@k", kind), ("@p", sourcePath), ("@w", artwork.Width), ("@h", artwork.Height), ("@m", artwork.Mime));
+        return c.Scalar<long>("SELECT id FROM artwork WHERE sha256 = @s", ("@s", artwork.Sha256));
+    }
+
+    private static (string, object?)[] FileParameters(FileFacts facts, TagSnapshot tags, string? sha, long? artworkId, long? folderArtworkId, string digest, long now)
+    {
+        return
+        [
+            ("@path", facts.Path), ("@size", facts.Size), ("@mtime", facts.MtimeMs), ("@sha", sha),
+            ("@container", facts.Container.ContainerName), ("@codec", facts.Container.Codec), ("@bitrate", tags.Bitrate),
+            ("@rate", tags.SampleRate), ("@depth", tags.BitDepth), ("@channels", tags.Channels), ("@duration", tags.DurationMs),
+            ("@tg", tags.RgTrackGain), ("@tp", tags.RgTrackPeak), ("@ag", tags.RgAlbumGain), ("@ap", tags.RgAlbumPeak),
+            ("@art", artworkId), ("@fart", folderArtworkId), ("@digest", digest), ("@now", now),
+        ];
+    }
+
+    private static FileRow? FindFile(SqliteConnection c, string where, object value)
+    {
+        return c.Query(
+            $"SELECT id, size, mtime, sha256, tag_digest, publish_state FROM file WHERE {where} ORDER BY id LIMIT 1",
+            r => new FileRow(r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetStringOrNull(3), r.GetStringOrNull(4), r.GetString(5)),
+            ("@v", value)).FirstOrDefault();
+    }
+
+    private sealed record FileRow(long Id, long Size, long Mtime, string? Sha256, string? TagDigest, string PublishState);
+}

@@ -1,0 +1,165 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Time.Testing;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Artwork;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Indexing;
+using PocketMusic.Core.Library.Scanning;
+using PocketMusic.Core.Library.State;
+using PocketMusic.Core.Library.Tags;
+
+namespace PocketMusic.Tests.Library;
+
+/// <summary>
+/// A collection folder and a library database in a temporary directory, with every library service wired to fake ports.
+/// </summary>
+internal sealed class TempLibrary : IAsyncDisposable
+{
+    public static readonly DateTimeOffset Start = new(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
+
+    private TempLibrary(string root, ScannerOptions? options)
+    {
+        Root = root;
+        CollectionRoot = Path.Combine(root, "Music", "PocketMusic");
+        LibraryRoot = CollectionPaths.Library(CollectionRoot);
+        InboxRoot = CollectionPaths.Inbox(CollectionRoot);
+        Directory.CreateDirectory(LibraryRoot);
+        Directory.CreateDirectory(InboxRoot);
+        Storage = new FakeStorageAccess(CollectionRoot);
+        Database = new LibraryDatabase(Path.Combine(root, "files", "db", "library.db"));
+        Writer = new LibraryDbWriter(Database, Log.For<LibraryDbWriter>());
+        AppState = new AppStateStore(Writer);
+        Events.Changed += (_, change) =>
+        {
+            lock (Changes)
+            {
+                Changes.Add(change);
+            }
+        };
+        Progress = new ScanProgressReporter(Time);
+        Tags = new TagReader(Log.For<TagReader>());
+        Indexer = new LibraryIndexer(Writer, Storage, Events, Time);
+        Thumbnails = new ThumbnailCache(Path.Combine(root, "cache", "thumbnails"), Writer, Renderer, Tags, Log.For<ThumbnailCache>());
+        Scanner = new LibraryScanner(
+            Writer, Tags, Storage, Reservations, Reconciliation, AppState, Events, Progress, Thumbnails, Time,
+            Log.For<LibraryScanner>(), options);
+        Purger = new TrashPurger(Writer, Storage, MediaIndex, Events, Time, Log.For<TrashPurger>());
+        Commands = new LibraryCommands(Writer, Purger, Scanner, Events, Time);
+        Queries = new LibraryQueries(Database);
+    }
+
+    public string Root { get; }
+
+    public string CollectionRoot { get; }
+
+    public string LibraryRoot { get; }
+
+    public string InboxRoot { get; }
+
+    public TestLog Log { get; } = new();
+
+    public FakeTimeProvider Time { get; } = new(Start);
+
+    public FakeStorageAccess Storage { get; }
+
+    public FakePathReservations Reservations { get; } = new();
+
+    public FakeReconciliation Reconciliation { get; } = new();
+
+    public FakeMediaIndexNotifier MediaIndex { get; } = new();
+
+    public FakeThumbnailRenderer Renderer { get; } = new();
+
+    public LibraryDatabase Database { get; }
+
+    public LibraryDbWriter Writer { get; }
+
+    public AppStateStore AppState { get; }
+
+    public LibraryEvents Events { get; } = new();
+
+    public List<LibraryChange> Changes { get; } = [];
+
+    public ScanProgressReporter Progress { get; }
+
+    public TagReader Tags { get; }
+
+    public LibraryIndexer Indexer { get; }
+
+    public ThumbnailCache Thumbnails { get; }
+
+    public LibraryScanner Scanner { get; }
+
+    public TrashPurger Purger { get; }
+
+    public LibraryCommands Commands { get; }
+
+    public LibraryQueries Queries { get; }
+
+    public static async Task<TempLibrary> CreateAsync(bool firstRunDone = true, ScannerOptions? options = null)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pocketmusic-lib-" + Guid.NewGuid().ToString("N"));
+        var library = new TempLibrary(root, options);
+        await library.Writer.MigrateAsync(new MigrationRunner());
+        if (firstRunDone)
+        {
+            await library.AppState.SetAsync(AppStateStore.AccessStepDone, "1");
+        }
+
+        return library;
+    }
+
+    /// <summary>
+    /// Absolute path inside <c>Library/</c>.
+    /// </summary>
+    public string Lib(params string[] parts)
+    {
+        return Path.Combine([LibraryRoot, .. parts]);
+    }
+
+    public Task<ScanResult> ScanAsync()
+    {
+        return Scanner.ScanAsync(ScanScope.Full);
+    }
+
+    public T Read<T>(Func<SqliteConnection, T> read)
+    {
+        return Database.Read(read);
+    }
+
+    public long Count(string sql)
+    {
+        return Read(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = sql;
+            return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+        });
+    }
+
+    public Task<IndexOutcome> IndexAsync(string path, TagSnapshot tags, string? sha256 = null)
+    {
+        var info = new FileInfo(path);
+        var size = info.Exists ? info.Length : 1000;
+        var mtime = info.Exists ? new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds() : 1;
+        return Indexer.IndexAsync(
+            new FileFacts(path, size, mtime, SniffResult.Ok(ContainerKind.Mp3, "mp3")),
+            tags,
+            sha256,
+            Provenance.LocalScan);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Scanner.Dispose();
+        await Writer.DisposeAsync();
+        SqliteConnection.ClearAllPools();
+        try
+        {
+            Directory.Delete(Root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+}

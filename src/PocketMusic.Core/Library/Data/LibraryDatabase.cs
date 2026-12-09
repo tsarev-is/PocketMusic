@@ -1,0 +1,113 @@
+using Microsoft.Data.Sqlite;
+
+namespace PocketMusic.Core.Library.Data;
+
+/// <summary>
+/// The library database file and its connections. Writes go only through <see cref="LibraryDbWriter"/>;
+/// readers open their own pooled connections.
+/// </summary>
+public sealed class LibraryDatabase
+{
+    private readonly string _connectionString;
+
+    /// <summary>
+    /// Creates the factory for the database at <paramref name="path"/>; the folder is created when missing.
+    /// </summary>
+    /// <param name="path">
+    /// Absolute path of <c>library.db</c> (on Android <c>filesDir/db/library.db</c>).
+    /// </param>
+    public LibraryDatabase(string path)
+    {
+        Path = path;
+        var directory = System.IO.Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = true,
+            DefaultTimeout = 30,
+        }.ToString();
+    }
+
+    /// <summary>
+    /// Absolute path of the database file.
+    /// </summary>
+    public string Path { get; }
+
+    /// <summary>
+    /// Opens a connection for reading. Read inside a transaction (<see cref="ReadAsync{T}"/>) to see one consistent snapshot.
+    /// </summary>
+    /// <returns>
+    /// An open connection with the library's pragmas applied.
+    /// </returns>
+    public SqliteConnection OpenConnection()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
+        command.ExecuteNonQuery();
+        return connection;
+    }
+
+    /// <summary>
+    /// Opens the single writing connection: WAL journal, <c>synchronous = NORMAL</c>, foreign keys, busy timeout.
+    /// </summary>
+    /// <returns>
+    /// An open connection for <see cref="LibraryDbWriter"/>.
+    /// </returns>
+    internal SqliteConnection OpenWriteConnection()
+    {
+        var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;";
+        command.ExecuteNonQuery();
+        return connection;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="read"/> on a background thread inside a read transaction, so that all its queries see one snapshot.
+    /// </summary>
+    /// <typeparam name="T">
+    /// Type of the result.
+    /// </typeparam>
+    /// <param name="read">
+    /// Queries to run.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the read before it starts.
+    /// </param>
+    /// <returns>
+    /// The result of <paramref name="read"/>.
+    /// </returns>
+    public Task<T> ReadAsync<T>(Func<SqliteConnection, T> read, CancellationToken cancellationToken = default)
+    {
+        return Task.Run(() => Read(read), cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="read"/> on the calling thread inside a read transaction.
+    /// </summary>
+    /// <typeparam name="T">
+    /// Type of the result.
+    /// </typeparam>
+    /// <param name="read">
+    /// Queries to run.
+    /// </param>
+    /// <returns>
+    /// The result of <paramref name="read"/>.
+    /// </returns>
+    public T Read<T>(Func<SqliteConnection, T> read)
+    {
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction(deferred: true);
+        var result = read(connection);
+        transaction.Commit();
+        return result;
+    }
+}

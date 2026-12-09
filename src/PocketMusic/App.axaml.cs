@@ -53,7 +53,7 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IActivityApplicationLifetime activityLifetime)
         {
-            // The view model is a singleton: a recreated activity gets the same state.
+            // The view models are singletons: a recreated activity gets the same state.
             activityLifetime.MainViewFactory = () =>
             {
                 var host = HostServices.GetRequiredService<HostAppearance>();

@@ -1,4 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Library;
+using PocketMusic.Tests.Library;
 using Microsoft.Extensions.Time.Testing;
 using PocketMusic.ViewModels;
 using Avalonia;
@@ -19,11 +22,35 @@ public static class DesignTestApp
         App.Services = new ServiceCollection()
             .AddSingleton<TimeProvider>(new FakeTimeProvider())
             .AddSingleton<IAppSettings, MemorySettings>()
+            .AddSingleton(_ => LibraryForStartView.Value)
+            .AddSingleton<ICollectionStatus, ReadyCollection>()
+            .AddSingleton<IAccessibilityAnnouncer, SilentAnnouncer>()
+            .AddSingleton(sp => new ScanStatusStripViewModel(sp.GetRequiredService<TempLibrary>().Progress, sp.GetRequiredService<IAccessibilityAnnouncer>()))
+            .AddSingleton(sp =>
+            {
+                var library = sp.GetRequiredService<TempLibrary>();
+                return new AccessGateViewModel(library.Storage, sp.GetRequiredService<ICollectionStatus>(), library.AppState, NullLogger<AccessGateViewModel>.Instance);
+            })
+            .AddSingleton(sp =>
+            {
+                var library = sp.GetRequiredService<TempLibrary>();
+                return new LibraryOverviewViewModel(library.Queries, library.Events, library.Progress, library.Thumbnails, NullLogger<LibraryOverviewViewModel>.Instance);
+            })
             .AddSingleton<MainViewModel>()
             .BuildServiceProvider();
         return AppBuilder.Configure<App>().WithInterFont().UseSkia()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
     }
+
+    /// <summary>
+    /// The library behind the start view, made only when a test asks for the start view.
+    /// </summary>
+    private static readonly Lazy<TempLibrary> LibraryForStartView = new(() =>
+    {
+        var library = Task.Run(() => TempLibrary.CreateAsync()).GetAwaiter().GetResult();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => library.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        return library;
+    });
 
     internal static byte[] Frame(Window window)
     {
@@ -41,5 +68,33 @@ public static class DesignTestApp
         window.Show();
         window.UpdateLayout();
         return window;
+    }
+
+    private sealed class ReadyCollection : ICollectionStatus
+    {
+        public CollectionStatus Status => CollectionStatus.Ready;
+
+        public event EventHandler? StatusChanged
+        {
+            add
+            {
+            }
+
+            remove
+            {
+            }
+        }
+
+        public Task RetryAsync()
+        {
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class SilentAnnouncer : IAccessibilityAnnouncer
+    {
+        public void Announce(string message)
+        {
+        }
     }
 }
