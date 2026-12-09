@@ -1,3 +1,5 @@
+using PocketMusic.Shell;
+using PocketMusic.Tests.Shell;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
@@ -394,9 +396,9 @@ public sealed class RestoreViewTests
         var gate = new AccessGateViewModel(_newPhone.Data.Library.Storage, new FakeCollectionStatus(), _newPhone.Data.Library.AppState, NullLogger<AccessGateViewModel>.Instance);
         WaitFor(() => gate.Initialization.IsCompleted);
         var overview = new LibraryOverviewViewModel(_newPhone.Data.Library.Queries, _newPhone.Data.Library.Events, _newPhone.Data.Library.Progress, _newPhone.Data.Library.Thumbnails, NullLogger<LibraryOverviewViewModel>.Instance);
-        var root = new MainView
+        var root = new ShellView
         {
-            DataContext = new MainViewModel(new ScanStatusStripViewModel(_newPhone.Data.Library.Progress, new SilentAnnouncer()), gate, overview, overlays),
+            DataContext = ShellSupport.Model(new ScanStatusStripViewModel(_newPhone.Data.Library.Progress, new SilentAnnouncer()), gate, overview, overlays),
         };
         _window = new Window { Content = root, Width = 400, Height = 800 };
         _window.Show();
@@ -529,9 +531,9 @@ public sealed class RestoreViewTests
         var gate = new AccessGateViewModel(_newPhone.Data.Library.Storage, new FakeCollectionStatus(), _newPhone.Data.Library.AppState, NullLogger<AccessGateViewModel>.Instance);
         WaitFor(() => gate.Initialization.IsCompleted);
         var overview = new LibraryOverviewViewModel(_newPhone.Data.Library.Queries, _newPhone.Data.Library.Events, _newPhone.Data.Library.Progress, _newPhone.Data.Library.Thumbnails, NullLogger<LibraryOverviewViewModel>.Instance);
-        var root = new MainView
+        var root = new ShellView
         {
-            DataContext = new MainViewModel(new ScanStatusStripViewModel(_newPhone.Data.Library.Progress, new SilentAnnouncer()), gate, overview, overlays),
+            DataContext = ShellSupport.Model(new ScanStatusStripViewModel(_newPhone.Data.Library.Progress, new SilentAnnouncer()), gate, overview, overlays),
         };
         _window = new Window { Content = root, Width = 400, Height = 800 };
         _window.Show();

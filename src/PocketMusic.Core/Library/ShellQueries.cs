@@ -1,0 +1,174 @@
+using PocketMusic.Core.Library.Data;
+
+namespace PocketMusic.Core.Library;
+
+/// <summary>
+/// An album of the shelf «Недавно добавлено».
+/// </summary>
+/// <param name="Id">
+/// Album ID.
+/// </param>
+/// <param name="Title">
+/// Album title.
+/// </param>
+/// <param name="AlbumArtist">
+/// Album artist.
+/// </param>
+/// <param name="ArtworkId">
+/// Cover, or <see langword="null"/> for the placeholder.
+/// </param>
+/// <param name="AddedAt">
+/// When its latest track was added, Unix milliseconds.
+/// </param>
+public sealed record RecentAlbum(long Id, string Title, string AlbumArtist, long? ArtworkId, long AddedAt);
+
+/// <summary>
+/// What the sheet «О треке» shows about a file.
+/// </summary>
+/// <param name="TrackId">
+/// Track ID.
+/// </param>
+/// <param name="Path">
+/// Absolute path of the file that plays.
+/// </param>
+/// <param name="Size">
+/// Size in bytes.
+/// </param>
+/// <param name="AddedAt">
+/// When the track was added, Unix milliseconds.
+/// </param>
+/// <param name="Provenance">
+/// Where the file came from (<c>local_scan</c>, <c>share</c>, <c>picker</c>…), or <see langword="null"/>.
+/// </param>
+/// <param name="Container">
+/// Container name.
+/// </param>
+/// <param name="Codec">
+/// Codec name.
+/// </param>
+/// <param name="BitrateKbps">
+/// Average bitrate in kbit/s.
+/// </param>
+/// <param name="SampleRate">
+/// Sample rate in Hz.
+/// </param>
+/// <param name="BitDepth">
+/// Bits per sample of a lossless file.
+/// </param>
+/// <param name="Channels">
+/// Number of channels.
+/// </param>
+/// <param name="TrackGainDb">
+/// ReplayGain of the track.
+/// </param>
+/// <param name="AlbumGainDb">
+/// ReplayGain of the album.
+/// </param>
+public sealed record TrackFileDetails(
+    long TrackId,
+    string Path,
+    long Size,
+    long AddedAt,
+    string? Provenance,
+    string Container,
+    string Codec,
+    int? BitrateKbps,
+    int? SampleRate,
+    int? BitDepth,
+    int? Channels,
+    double? TrackGainDb,
+    double? AlbumGainDb);
+
+/// <summary>
+/// Reads for the app shell: the home screen and the sheet «О треке».
+/// </summary>
+public sealed class ShellQueries(LibraryDatabase database)
+{
+    /// <summary>
+    /// Counts the tracks the lists show.
+    /// </summary>
+    /// <returns>
+    /// The number of visible tracks.
+    /// </returns>
+    public Task<long> CountVisibleTracksAsync()
+    {
+        return database.ReadAsync(c => c.Scalar<long>("SELECT count(*) FROM v_track_status WHERE status = 'visible'"));
+    }
+
+    /// <summary>
+    /// Albums with visible tracks, latest addition first.
+    /// </summary>
+    /// <param name="limit">
+    /// The most albums to return.
+    /// </param>
+    /// <returns>
+    /// The albums.
+    /// </returns>
+    public Task<IReadOnlyList<RecentAlbum>> GetRecentlyAddedAlbumsAsync(int limit)
+    {
+        return database.ReadAsync<IReadOnlyList<RecentAlbum>>(c => c.Query(
+            """
+            SELECT r.id, r.title, a.name, r.artwork_id, max(t.added_at) AS added
+            FROM release r
+            JOIN artist a ON a.id = r.album_artist_id
+            JOIN track t ON t.release_id = r.id
+            JOIN v_track_status s ON s.track_id = t.id AND s.status = 'visible'
+            GROUP BY r.id
+            ORDER BY added DESC, r.id DESC
+            LIMIT @limit
+            """,
+            r => new RecentAlbum(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetInt64OrNull(3), r.GetInt64(4)),
+            ("@limit", limit)));
+    }
+
+    /// <summary>
+    /// Reads the file facts of a track's playable copy, or of its catalogue record when no copy is playable (a missing file
+    /// still has its «Подробнее»).
+    /// </summary>
+    /// <param name="trackId">
+    /// Track ID.
+    /// </param>
+    /// <returns>
+    /// The facts, or <see langword="null"/> when the track has no file at all.
+    /// </returns>
+    public Task<TrackFileDetails?> GetTrackDetailsAsync(long trackId)
+    {
+        return database.ReadAsync(c => c.Query(
+            """
+            SELECT t.id, f.path, f.size, t.added_at,
+                (SELECT source FROM provenance p WHERE p.file_id = f.id ORDER BY p.fetched_at DESC, p.id DESC LIMIT 1),
+                f.container, f.codec, f.bitrate, f.sample_rate, f.bit_depth, f.channels, f.rg_track_gain, f.rg_album_gain
+            FROM track t
+            JOIN track_file tf ON tf.track_id = t.id
+            JOIN file f ON f.id = tf.file_id
+            LEFT JOIN v_track_playable_file pf ON pf.track_id = t.id AND pf.file_id = f.id
+            WHERE t.id = @t
+            ORDER BY pf.file_id IS NULL, tf.is_primary DESC, f.id
+            LIMIT 1
+            """,
+            r => new TrackFileDetails(
+                r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetInt64(3), r.GetStringOrNull(4), r.GetString(5), r.GetString(6),
+                r.GetInt32OrNull(7), r.GetInt32OrNull(8), r.GetInt32OrNull(9), r.GetInt32OrNull(10), r.GetDoubleOrNull(11),
+                r.GetDoubleOrNull(12)),
+            ("@t", trackId)).FirstOrDefault());
+    }
+
+    /// <summary>
+    /// Finds the first artist of a track's recording, for «К исполнителю».
+    /// </summary>
+    /// <param name="trackId">
+    /// Track ID.
+    /// </param>
+    /// <returns>
+    /// The artist ID, or <see langword="null"/>.
+    /// </returns>
+    public Task<long?> GetArtistIdAsync(long trackId)
+    {
+        return database.ReadAsync(c => c.Scalar<long?>(
+            """
+            SELECT ra.artist_id FROM track t JOIN recording_artist ra ON ra.recording_id = t.recording_id
+            WHERE t.id = @t ORDER BY ra.position LIMIT 1
+            """,
+            ("@t", trackId)));
+    }
+}

@@ -435,8 +435,15 @@ public sealed class FavoritesTests
         });
 
         snackbars.Activate(snackbars.Current!);
-        // Wait for the undo write to commit on the writer.
-        await _library.Writer.ExecuteAsync(_ => { });
+
+        // The undo runs in the background: its write, then the update of the in-memory state after it.
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!_favorites.IsTrackFavorite(trackId) && DateTime.UtcNow < deadline)
+        {
+            await _library.Writer.ExecuteAsync(_ => { });
+            await Task.Delay(5);
+        }
+
         Assert.That(_favorites.IsTrackFavorite(trackId), Is.True);
     }
 

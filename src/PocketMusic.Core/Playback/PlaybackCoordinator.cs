@@ -31,7 +31,11 @@ public sealed class PlaybackCoordinator
     private PlaybackQueue _queue = PlaybackQueue.Empty;
     private ImmutableDictionary<long, PlaybackIssue> _issues = ImmutableDictionary<long, PlaybackIssue>.Empty;
     private IReadOnlyDictionary<long, LoudnessInfo> _gains = new Dictionary<long, LoudnessInfo>();
+    private const int MaxUndoable = 8;
     private UndoRecord? _undo;
+
+    // Edits of the same queue that can still be undone, newest last: a removal stays undoable after later edits.
+    private readonly List<UndoRecord> _undoable = [];
     private long _position;
     private long _lastWrite;
     private bool _ended;
@@ -138,7 +142,14 @@ public sealed class PlaybackCoordinator
 
         if (_queue.Entries != snapshot.Queue.Entries)
             Save(writeQueue: true);
+
+        // A queue none of whose files is left stays as it was, with the offer to rescan; files that cannot be read for want of
+        // access are not missing.
+        var missing = _catalogue.CanReadFiles && window.Items.IsEmpty && !_queue.Entries.IsEmpty && _queue.Entries.All(entry => Resolve(entry) is null);
+        _allMissing = missing;
         Publish();
+        if (missing)
+            Notify(PlaybackMessageKind.QueueFilesMissing);
     }
 
     /// <summary>
@@ -193,7 +204,8 @@ public sealed class PlaybackCoordinator
         if (_journal?.HasOpenEvent == true)
             _journal.Transition(next.Current, JournalTransitionIntent.SeekAway, finalPositionMs: outgoingPos);
 
-        _undo = replace ? UndoRecord.Replace(_queue, outgoingPos, _player.WantsPlayback) : null;
+        _undoable.Clear();
+        Remember(replace ? UndoRecord.Replace(_queue, outgoingPos, _player.WantsPlayback) : null);
         _issues = _issues.Clear();
         _reported.Clear();
         _queue = next;
@@ -218,7 +230,8 @@ public sealed class PlaybackCoordinator
         if (updated == _queue)
             return;
 
-        _undo = UndoRecord.Insert(added, previous.StopAfterCurrent);
+        var undo = UndoRecord.Insert(added, previous.StopAfterCurrent);
+        Remember(undo);
         _queue = updated;
         if (wasEmpty)
             StartCurrent(0, play: true);
@@ -226,7 +239,7 @@ public sealed class PlaybackCoordinator
             RefreshWindow();
         Save(writeQueue: true);
         var messageTitle = title ?? (tracks.Count == 1 ? _tracks.GetValueOrDefault(tracks[0])?.Title : null);
-        Notify(next ? PlaybackMessageKind.PlayNext : PlaybackMessageKind.Added, messageTitle, token: _undo.Token);
+        Notify(next ? PlaybackMessageKind.PlayNext : PlaybackMessageKind.Added, messageTitle, token: undo.Token, count: added.Length);
         Publish();
     }
 
@@ -286,8 +299,23 @@ public sealed class PlaybackCoordinator
         if (_journal?.HasOpenEvent == true)
             _journal.Stopped(StopReason.Stop, PositionMs);
         _undo = null;
+        _undoable.Clear();
         Restore(PlaybackSnapshot.Empty);
         Save(writeQueue: true, skipResumePoint: true);
+    }
+
+    /// <summary>
+    /// Makes an edit the latest one and keeps it undoable; a few recent edits stay undoable.
+    /// </summary>
+    private void Remember(UndoRecord? undo)
+    {
+        _undo = undo;
+        if (undo is null)
+            return;
+
+        _undoable.Add(undo);
+        if (_undoable.Count > MaxUndoable)
+            _undoable.RemoveAt(0);
     }
 
     /// <summary>
@@ -296,18 +324,23 @@ public sealed class PlaybackCoordinator
     public Task WaitForPendingWritesAsync() => _queueWrite ?? Task.CompletedTask;
 
     /// <summary>
-    /// Restores the edit identified by the current undo token.
+    /// Restores the edit identified by an undo token; a removal stays undoable after later edits of the same queue.
     /// </summary>
     public void Undo(Guid token)
     {
         OnMediaTransition();
-        if (_undo is not { } undo || undo.Token != token)
+        var undo = _undoable.FindLast(record => record.Token == token);
+        if (undo is null)
             return;
 
         var old = _queue;
         var oldPos = PositionMs;
         var (queue, position) = undo.Apply(old);
-        _undo = null;
+        _undoable.Remove(undo);
+        if (undo.Original is not null)
+            _undoable.Clear();
+        if (_undo == undo)
+            _undo = null;
         _queue = queue.RemoveUpcoming(ExcludedTracks());
         if (position.HasValue || _queue.Current?.EntryId != old.Current?.EntryId)
         {
@@ -866,7 +899,7 @@ public sealed class PlaybackCoordinator
     private void EditQueue(PlaybackQueue queue, UndoRecord undo, PlaybackMessageKind message)
     {
         _queue = queue;
-        _undo = undo;
+        Remember(undo);
         RefreshWindow();
         Save(writeQueue: true);
         Notify(message, token: undo.Token);
@@ -1227,6 +1260,6 @@ public sealed class PlaybackCoordinator
         }
     }
 
-    private void Notify(PlaybackMessageKind kind, string? title = null, long? trackId = null, Guid? token = null)
-        => Message?.Invoke(this, new(kind, title, trackId, token));
+    private void Notify(PlaybackMessageKind kind, string? title = null, long? trackId = null, Guid? token = null, int count = 0)
+        => Message?.Invoke(this, new(kind, title, trackId, token, count));
 }

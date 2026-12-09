@@ -31,11 +31,19 @@ public sealed class SeekBar : StackPanel
     private readonly Stopwatch lastPaint = new();
     private readonly DispatcherTimer positionTimer = new();
     private static readonly TimeSpan PlaybackInterval = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan SpokenInterval = TimeSpan.FromSeconds(5);
+    private readonly Stopwatch spokenName = new();
+    private bool ownSeek;
 
     /// <summary>
     /// Raised with the committed playback position in seconds.
     /// </summary>
     public event Action<double>? SeekRequested;
+
+    /// <summary>
+    /// Gets or sets the system gesture areas, in window coordinates: a press there belongs to the system and the bar lets it go.
+    /// </summary>
+    public IGestureExclusion? Exclusion { get; set; }
 
     /// <summary>
     /// Gets or sets the maximum playback position in seconds.
@@ -114,9 +122,34 @@ public sealed class SeekBar : StackPanel
         });
         label.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<string>((value, _) => Ui.Text(value, "Caption"));
         labels.Place(elapsed, 0); labels.Place(label, 1); Children.Add(labels);
+        // The times stand 4 dp under the line, flush with its two ends. The line sits in the middle of the 48 dp track, so the row
+        // reaches up into the track's lower half; the toggle keeps its 48 dp target with the text at its top right.
+        labels.Margin = new Thickness(0, -(48 - 4) / 2 + 4, 0, 0);
+        elapsed.VerticalAlignment = VerticalAlignment.Top;
+        label.Padding = new Thickness(12, 0, 0, 0);
+        label.MinHeight = 48;
+        label.HorizontalAlignment = HorizontalAlignment.Right;
+        label.HorizontalContentAlignment = HorizontalAlignment.Right;
+        label.VerticalContentAlignment = VerticalAlignment.Top;
+        label.Classes.Add("flat");
+        // The slider speaks the position; the two times change every second and would only repeat it to the screen reader.
+        AutomationProperties.SetAccessibilityView(elapsed, AccessibilityView.Raw);
+        AutomationProperties.SetAccessibilityView(preview, AccessibilityView.Raw);
+        AutomationProperties.SetName(label, Strings.SeekTimeToggle);
+        // One text block for the toggle's whole life: a new one every second would tell the screen reader its subtree changed.
+        label.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<string>((_, _) =>
+        {
+            var text = Ui.Text("", "Caption");
+            text.DataContextChanged += (_, _) => text.Text = text.DataContext as string;
+            AutomationProperties.SetAccessibilityView(text, AccessibilityView.Raw);
+            return text;
+        }, supportsRecycling: true);
+        // A new second changes the width of the digits; the reserved width keeps that from laying out the whole page again.
+        elapsed.MinWidth = label.MinWidth = 72;
         track.SizeChanged += (_, _) => Draw();
         track.PointerPressed += (_, e) =>
         {
+            if (Exclusion is { } zone && TopLevel.GetTopLevel(this) is { } window && e.GetPosition(window) is var start && zone.Contains(start.X, start.Y)) return;
             var p = e.GetPosition(track);
             gesture.Start(p.X, p.Y, track.Bounds.Width, duration);
             e.Pointer.Capture(track); track.Focus(); Draw(); e.Handled = true;
@@ -153,6 +186,8 @@ public sealed class SeekBar : StackPanel
         var previous = position;
         var previousName = AutomationProperties.GetName(track);
         position = Math.Clamp(value, 0, duration);
+        ownSeek = true;
+        AutomationProperties.SetLiveSetting(track, AutomationLiveSetting.Polite);
         Draw();
         if (previous != position && ControlAutomationPeer.FromElement(track) is RangePeer peer)
         {
@@ -177,6 +212,15 @@ public sealed class SeekBar : StackPanel
         thumb.IsVisible = bubble.IsVisible = gesture.Active;
         thumb.Margin = new(Math.Clamp(edge - 8, 0, Math.Max(0, track.Bounds.Width - 16)), 0, 0, 0);
         bubble.Margin = new(Math.Clamp(edge - bubble.DesiredSize.Width / 2, 0, Math.Max(0, track.Bounds.Width - bubble.DesiredSize.Width)), 0, 0, 0);
+        // Playback moves the bar four times a second. The slider's name follows at most every five seconds and is a live region only
+        // for the owner's own seek, so the screen reader is not flooded with changes nobody asked for.
+        if (!ownSeek && !gesture.Active)
+        {
+            AutomationProperties.SetLiveSetting(track, AutomationLiveSetting.Off);
+            if (spokenName.IsRunning && spokenName.Elapsed < SpokenInterval) return;
+        }
+        ownSeek = false;
+        spokenName.Restart();
         AutomationProperties.SetName(track, string.Format(Strings.SeekPosition, Strings.Seek, RuDuration.Spoken(time), RuDuration.SpokenGenitive(total)));
     }
 

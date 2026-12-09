@@ -53,6 +53,28 @@ internal static class PlaybackDebug
                     log.LogWarning("No published track for debug path {Path}", path);
             }
 
+            // A long queue for the drag and scroll checks: the published tracks repeated to the asked length.
+            if (intent.GetIntExtra("pm.long-queue", 0) is > 0 and var length)
+            {
+                var database = services.GetRequiredService<LibraryDatabase>();
+                using var connection = database.OpenConnection();
+                using var command = connection.CreateCommand();
+                command.CommandText = "SELECT DISTINCT track_id FROM v_track_playable_file ORDER BY track_id";
+                var published = new List<long>();
+                using (var reader = command.ExecuteReader())
+                {
+                    while (reader.Read())
+                        published.Add(reader.GetInt64(0));
+                }
+
+                if (published.Count > 0)
+                {
+                    var ids = Enumerable.Range(0, length).Select(i => published[i % published.Count]).ToArray();
+                    await transport.PlayContext(new(new("tracks"), ids, 0));
+                    log.LogInformation("Debug queue of {Length} tracks", length);
+                }
+            }
+
             if (intent.HasExtra("pm.shuffle"))
                 await transport.SetShuffle(intent.GetBooleanExtra("pm.shuffle", false));
             if (intent.GetIntExtra("pm.seek-ms", -1) is >= 0 and var positionMs)

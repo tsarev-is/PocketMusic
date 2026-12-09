@@ -71,6 +71,6 @@ public partial class App : Application
 #if DEBUG
         if (screen == "gallery") return new DesignSystem.Gallery.DesignSystemGalleryView();
 #endif
-        return new MainView { DataContext = HostServices.GetRequiredService<MainViewModel>() };
+        return new Shell.ShellView { DataContext = HostServices.GetRequiredService<Shell.ShellViewModel>() };
     }
 }

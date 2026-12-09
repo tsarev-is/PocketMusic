@@ -1,3 +1,5 @@
+using PocketMusic.Shell;
+using PocketMusic.Tests.Shell;
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
@@ -339,28 +341,68 @@ public sealed class FolderStepViewTests
     }
 
     [AvaloniaTest]
-    public void MainScreen_TheStepCoversTheContent_AndBackLeavesExactlyOneLayer()
+    public void Shell_TheFirstRunStepCoversTheContent_AndBackMovesTheAppToTheBackground()
     {
         Put("Download/Music", 2);
         var step = NewStep();
-        var model = MainModel(step);
-        var view = new MainView { DataContext = model };
+        var lifecycle = new ShellSupport.Lifecycle();
+        var model = MainModel(step, lifecycle);
+        var view = new ShellView { DataContext = model };
         var window = new Window { Content = view, Width = 400, Height = 800 };
         window.Show();
         PumpUntil(() => step.IsVisible && !step.IsSearching);
 
-        var covered = !view.FindControl<DockPanel>("Below")!.IsEffectivelyVisible;
+        var covered = !view.FindControl<Control>("Below")!.IsEffectivelyVisible;
+
+        // «Назад» on a step of the first run goes to the previous step; the steps before «Где музыка» are answered, so the
+        // app goes to the background and the step stays (the app shell, «Первый запуск»).
         var first = view.HandleBack();
-        PumpUntil(() => IsDone());
-        var second = view.HandleBack();
+        Pump();
 
         Assert.Multiple(() =>
         {
             Assert.That(covered, Is.True);
             Assert.That(first, Is.True);
+            Assert.That(lifecycle.Moves, Is.EqualTo(1));
+            Assert.That(step.IsVisible, Is.True);
+        });
+
+        Assert.That(model.Onboarding.Current, Is.EqualTo(PocketMusic.Onboarding.OnboardingStep.Folders));
+        step.SkipCommand.Execute(null);
+        PumpUntil(() => IsDone() && !model.Onboarding.IsActive);
+        Pump();
+        Assert.Multiple(() =>
+        {
             Assert.That(step.IsVisible, Is.False);
-            Assert.That(second, Is.False);
-            Assert.That(view.FindControl<DockPanel>("Below")!.IsEffectivelyVisible, Is.True);
+            Assert.That(view.FindControl<Control>("Below")!.IsEffectivelyVisible, Is.True);
+            Assert.That(model.Onboarding.IsActive, Is.False);
+            Assert.That(model.SelectedTab.Id, Is.EqualTo(TabId.Library), "the first run ends in «Библиотека»");
+        });
+    }
+
+    [AvaloniaTest]
+    public void Shell_TheRescanIsAModalLayer_BackClosesItOnly()
+    {
+        Run(_fx.Library.AppState.SetAsync(PocketMusic.Core.Library.Data.AppStateStore.FoldersStepDone, "1"));
+        Put("Download/Music", 2);
+        var step = NewStep();
+        var lifecycle = new ShellSupport.Lifecycle();
+        var model = MainModel(step, lifecycle);
+        var view = new ShellView { DataContext = model };
+        var window = new Window { Content = view, Width = 400, Height = 800 };
+        window.Show();
+        Pump();
+        step.OpenRescan();
+        PumpUntil(() => step.IsVisible && !step.IsSearching);
+
+        var first = view.HandleBack();
+        PumpUntil(() => !step.IsVisible);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(first, Is.True);
+            Assert.That(lifecycle.Moves, Is.Zero, "the rescan closes, the app stays");
+            Assert.That(view.FindControl<Control>("Below")!.IsEffectivelyVisible, Is.True);
         });
     }
 
@@ -396,14 +438,15 @@ public sealed class FolderStepViewTests
             NullLogger<FolderStepViewModel>.Instance);
     }
 
-    private MainViewModel MainModel(FolderStepViewModel step)
+    private ShellViewModel MainModel(FolderStepViewModel step, IAppLifecycle? lifecycle = null)
     {
         var gate = new AccessGateViewModel(_fx.Library.Storage, _status, _fx.Library.AppState, NullLogger<AccessGateViewModel>.Instance, _fx.Progress);
         Run(gate.Initialization);
         var overview = new LibraryOverviewViewModel(
             _fx.Library.Queries, _fx.Library.Events, _fx.Library.Progress, _fx.Library.Thumbnails, NullLogger<LibraryOverviewViewModel>.Instance);
-        return new MainViewModel(
-            new ScanStatusStripViewModel(_fx.Library.Progress, new RecordingAnnouncer()), gate, overview, folderStep: step);
+        return ShellSupport.Model(
+            new ScanStatusStripViewModel(_fx.Library.Progress, new RecordingAnnouncer()), gate, overview, folderStep: step, lifecycle: lifecycle,
+            firstRunDone: false);
     }
 
     private void Put(string folder, int count, int sparseMegabytes = 0)

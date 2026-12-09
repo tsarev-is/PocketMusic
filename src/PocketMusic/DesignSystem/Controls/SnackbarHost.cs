@@ -31,10 +31,22 @@ public sealed class SnackbarHost : Border
         Padding = new(16, 0, 8, 0);
         MinHeight = 48;
         this.Role(BackgroundProperty, "Surface2");
+        // The inverse surface sets it apart by tone (the design system keeps shadows for the cover and the sheets): legible over a
+        // page, the mini player and a sheet alike.
+        this.Role(BackgroundProperty, "Surface.Inverse");
+        message.Role(TextBlock.ForegroundProperty, "Text.Inverse");
+        message.VerticalAlignment = VerticalAlignment.Center;
+        // At a large font the message takes a second line rather than an ellipsis.
+        message.MaxLines = 2;
+        message.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        message.Margin = new(0, 8);
         AutomationProperties.SetLiveSetting(this, AutomationLiveSetting.Polite);
         action = Ui.Button("", () => { if (shown != null) queue.Activate(shown); });
         var grid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
         grid.Place(message, 0); grid.Place(action, 1);
+        action.Classes.Add("text");
+        action.Role(Button.ForegroundProperty, "Accent.Inverse");
+        action.Name = "SnackbarAction";
         Child = grid;
         AttachedToVisualTree += (_, _) => { queue.Changed += Changed; Changed(); };
         DetachedFromVisualTree += (_, _) => queue.Changed -= Changed;

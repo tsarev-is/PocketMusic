@@ -59,5 +59,7 @@ public sealed class AlbumCard : MediaCard
         Grid.SetColumn(layout.Children[1], wide ? 1 : 0);
         Grid.SetRow(layout.Children[1], wide ? 0 : 1);
         layout.Children[1].VerticalAlignment = wide ? VerticalAlignment.Center : VerticalAlignment.Top;
+        // Under the cover the text keeps off the edges of the plate, and its rounded corners do not clip the last line.
+        layout.Children[1].Margin = wide ? default : new Avalonia.Thickness(10, 0, 10, 10);
     }
 }

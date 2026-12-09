@@ -101,7 +101,8 @@ directly):
 - «Поделиться» from another app (audio, ZIP; `application/octet-stream` too, because Telegram sends documents without
   a type). The data is copied into the app's private staging folder at once, because the sender's access to it is
   short-lived; the type is then recognised by content.
-- «Добавить файлы» in the menu of the main screen: the system file picker, several files at a time.
+- «Добавить файлы» in the ⋮ menu of «Библиотека» and on an empty «Главная»: the system file picker, several files at a
+  time.
 - The first-run step «Где музыка» (and «Найти музыку на телефоне» in the same menu later): the phone is searched for
   music outside the collection, and every folder found is moved or copied. A move deletes an original only after its
   copy is published.

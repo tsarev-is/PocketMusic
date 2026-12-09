@@ -182,6 +182,32 @@ public sealed class PlaybackCoordinatorTests
     }
 
     [Test]
+    public void RemovalStaysUndoableAfterALaterInsert_ButNotAfterANewContext()
+    {
+        var setup = new Setup(6);
+        setup.Start();
+        var third = setup.Engine.State.Queue.Upcoming.Single(entry => entry.TrackId == 3);
+        setup.Engine.Remove(third.EntryId);
+        var removal = setup.Messages[^1].UndoToken!.Value;
+
+        setup.Engine.Insert([9], next: false);
+        Assert.That(setup.Engine.State.UndoToken, Is.Not.EqualTo(removal));
+        setup.Engine.Undo(removal);
+
+        Assert.That(setup.Engine.State.Queue.Upcoming.Select(entry => entry.TrackId), Is.EqualTo(new long[] { 9, 2, 3, 4, 5, 6 }));
+
+        setup.Engine.Remove(setup.Engine.State.Queue.Upcoming.Single(entry => entry.TrackId == 4).EntryId);
+        var stale = setup.Messages[^1].UndoToken!.Value;
+        setup.Engine.PlayContext(new(new("playlist"), [5, 6]));
+        var fresh = setup.Engine.State.Queue.Entries.Select(entry => entry.TrackId).ToList();
+        setup.Engine.Undo(stale);
+
+        // A token of the queue before the new context is inert.
+        Assert.That(setup.Engine.State.Queue.Entries.Select(entry => entry.TrackId), Is.EqualTo(fresh));
+        Assert.That(setup.Engine.State.Queue.Current!.TrackId, Is.EqualTo(5));
+    }
+
+    [Test]
     public void TwoMissingFilesAreSkippedAndDiagnosedWhenTheGaplessWindowAdvances()
     {
         var setup = new Setup(4);
@@ -297,6 +323,36 @@ public sealed class PlaybackCoordinatorTests
         fresh.Engine.Play();
         Assert.That(fresh.Player.IsPlaying, Is.False);
         Assert.That(fresh.Messages, Is.Empty);
+    }
+
+    [Test]
+    public void RestoringAQueueWhoseFilesAreAllGone_KeepsItAndOffersTheRescan()
+    {
+        var setup = new Setup(3);
+        setup.Start(1);
+        setup.Engine.Pause();
+        var restarted = new Setup(3);
+        restarted.Catalogue.Missing.UnionWith([1, 2, 3]);
+
+        restarted.Engine.Restore(setup.Store.Last);
+
+        Assert.That(restarted.Engine.State.QueueFilesMissing, Is.True);
+        Assert.That(restarted.Engine.State.Queue.Entries, Is.EqualTo(setup.Store.Last.Queue.Entries), "the entries stay");
+        Assert.That(restarted.Messages.Select(m => m.Kind), Is.EqualTo(new[] { PlaybackMessageKind.QueueFilesMissing }));
+
+        // Without access nothing is missing: the files cannot be looked at.
+        var locked = new Setup(3);
+        locked.Catalogue.Missing.UnionWith([1, 2, 3]);
+        locked.Catalogue.CanReadFiles = false;
+        locked.Engine.Restore(setup.Store.Last);
+        Assert.That(locked.Engine.State.QueueFilesMissing, Is.False);
+        Assert.That(locked.Messages, Is.Empty);
+
+        // One file left is enough.
+        var partly = new Setup(3);
+        partly.Catalogue.Missing.UnionWith([1, 2]);
+        partly.Engine.Restore(setup.Store.Last);
+        Assert.That(partly.Engine.State.QueueFilesMissing, Is.False);
     }
 
     [Test]

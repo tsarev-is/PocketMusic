@@ -1,3 +1,5 @@
+using PocketMusic.Shell;
+using PocketMusic.Tests.Shell;
 using Avalonia.Automation;
 using Avalonia;
 using Avalonia.Controls;
@@ -267,6 +269,8 @@ public sealed class ImportViewTests
         Run(_fx.Store.SetStateAsync(items[2], ImportItemState.Skipped, ImportReasons.UnsupportedFormat));
         Run(_fx.Progress.RefreshAsync());
 
+        // The strip applies the snapshots posted from the store's threads; the last one may still be queued.
+        PumpUntil(() => !strip.IsVisible);
         var message = presenter.Message(new ImportSummary(1, ImportOrigin.Share, 1, 0, 0, 2, [1], []))!;
 
         Assert.Multiple(() =>
@@ -388,13 +392,22 @@ public sealed class ImportViewTests
 
         var first = view.HandleBack();
         Pump();
+        var sheetClosed = !model.ImportStatus.Sheet.IsOpen;
+        var stillOnLibrary = model.SelectedTab.Id == TabId.Library;
         var second = view.HandleBack();
+        Pump();
+        var third = view.HandleBack();
 
         Assert.Multiple(() =>
         {
             Assert.That(first, Is.True);
-            Assert.That(model.ImportStatus.Sheet.IsOpen, Is.False);
-            Assert.That(second, Is.False, "one layer per gesture");
+            Assert.That(sheetClosed, Is.True);
+            Assert.That(stillOnLibrary, Is.True, "one layer per gesture");
+
+            // The root of «Библиотека» goes back to «Главная»; with no lifecycle port the root of «Главная» leaves it to the system.
+            Assert.That(second, Is.True);
+            Assert.That(model.SelectedTab.Id, Is.EqualTo(TabId.Home));
+            Assert.That(third, Is.False);
         });
     }
 
@@ -494,8 +507,8 @@ public sealed class ImportViewTests
     {
         var (_, view, window) = ShowMain();
         window.UpdateLayout();
-        var title = view.FindControl<TextBlock>("HeaderText")!;
-        var button = view.FindControl<Button>("MenuButton")!;
+        var title = ShellHarness.Find<TextBlock>(view, "HeaderText")!;
+        var button = ShellHarness.Find<Button>(view, "MenuButton")!;
 
         var titleCenter = ((Visual)title).TranslatePoint(new Point(0, title.Bounds.Height / 2), window)!.Value.Y;
         var buttonCenter = ((Visual)button).TranslatePoint(new Point(0, button.Bounds.Height / 2), window)!.Value.Y;
@@ -507,12 +520,12 @@ public sealed class ImportViewTests
     public void EntryPoints_AddFilesAndFindMusicAreInTheMenu_AddFilesIsInTheEmptyState()
     {
         var (_, view, window) = ShowMain();
-        var menuButton = view.FindControl<Button>("MenuButton")!;
+        var menuButton = ShellHarness.Find<Button>(view, "MenuButton")!;
 
         menuButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Pump();
         var rows = window.GetVisualDescendants().OfType<Button>().Where(b => b.Name is "AddFilesRow" or "FindMusicRow").Select(b => b.Content).ToList();
-        var empty = (EmptyState)view.FindControl<LibraryOverviewView>("Overview")!.FindControl<ContentControl>("EmptyHost")!.Content!;
+        var empty = (EmptyState)ShellHarness.Find<LibraryOverviewView>(view, "Overview")!.FindControl<ContentControl>("EmptyHost")!.Content!;
         var emptyAction = empty.Children.OfType<Button>().First();
 
         Assert.Multiple(() =>
@@ -575,7 +588,7 @@ public sealed class ImportViewTests
         return new ImportSummaryPresenter(_fx.Service, _snackbars, sheet, _navigator);
     }
 
-    private (MainViewModel Model, MainView View, Window Window) ShowMain()
+    private (ShellViewModel Model, ShellView View, Window Window) ShowMain()
     {
         var gate = new AccessGateViewModel(_fx.Library.Storage, _status, _fx.Library.AppState, NullLogger<AccessGateViewModel>.Instance, _fx.Progress);
         Run(gate.Initialization);
@@ -585,9 +598,9 @@ public sealed class ImportViewTests
         var folders = Folders();
         var entry = new ImportEntryViewModel(_fx.Service, _picker, folders, NullLogger<ImportEntryViewModel>.Instance);
         var presenter = Presenter(sheet);
-        var model = new MainViewModel(
-            new ScanStatusStripViewModel(_fx.Library.Progress, _announcer), gate, overview, null, strip, folders, entry, presenter, _snackbars);
-        var view = new MainView { DataContext = model };
+        var model = ShellSupport.Model(
+            new ScanStatusStripViewModel(_fx.Library.Progress, _announcer), gate, overview, null, strip, folders, entry, presenter, _snackbars, onLibrary: true);
+        var view = new ShellView { DataContext = model };
         var window = new Window { Content = view, Width = 400, Height = 800 };
         window.Show();
         Pump();

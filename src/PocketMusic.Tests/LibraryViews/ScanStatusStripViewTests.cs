@@ -1,13 +1,17 @@
+using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Scanning;
 using PocketMusic.Core.Platform;
+using PocketMusic.Shell;
 using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Shell;
 using PocketMusic.ViewModels;
 using PocketMusic.Views;
 
@@ -72,23 +76,25 @@ public sealed class ScanStatusStripViewTests
     public void StripDisappearing_DoesNotMoveTheContentBelow()
     {
         var (root, _) = Show();
-        var main = root.FindControl<DockPanel>("Below")!;
-        var hiddenTop = main.Bounds.Top;
+        var header = root.GetVisualDescendants().OfType<RootHeader>().First(h => h.IsEffectivelyVisible);
+        var strip = root.FindControl<ScanStatusStripView>("ScanStatus")!;
+        var hiddenHeight = header.Bounds.Height;
 
         _progress.Report(new ScanProgressState(ScanPhase.Reading, 1, 10, true));
         Dispatcher.UIThread.RunJobs();
-        var shownTop = main.Bounds.Top;
-        var shownHeight = main.Bounds.Height;
+        var shownHeight = header.Bounds.Height;
+        var title = header.Title.TranslatePoint(new Point(0, header.Title.Bounds.Height), root)!.Value.Y;
+        var stripTop = strip.TranslatePoint(default, root)!.Value.Y;
 
         _progress.Complete(new ScanResult(ScanSkipReason.None, AddedTracks: 10));
         Dispatcher.UIThread.RunJobs();
 
         Assert.Multiple(() =>
         {
-            Assert.That(hiddenTop, Is.GreaterThan(0), "The strip's place is reserved.");
-            Assert.That(shownTop, Is.EqualTo(hiddenTop));
-            Assert.That(main.Bounds.Top, Is.EqualTo(shownTop));
-            Assert.That(main.Bounds.Height, Is.EqualTo(shownHeight));
+            Assert.That(strip.Bounds.Height, Is.GreaterThan(0), "The strip's place is reserved.");
+            Assert.That(stripTop, Is.GreaterThanOrEqualTo(title - .5), "The strip stands under the title of the screen.");
+            Assert.That(shownHeight, Is.EqualTo(hiddenHeight));
+            Assert.That(header.Bounds.Height, Is.EqualTo(shownHeight));
         });
     }
 
@@ -162,13 +168,13 @@ public sealed class ScanStatusStripViewTests
         Assert.That(_announcer.Messages.Last(), Is.EqualTo("Сканирование завершено, добавлен 1 трек"));
     }
 
-    private (MainView Root, MainViewModel ViewModel) Show()
+    private (ShellView Root, ShellViewModel ViewModel) Show()
     {
-        var viewModel = new MainViewModel(
+        var viewModel = ShellSupport.Model(
             new ScanStatusStripViewModel(_progress, _announcer),
             new AccessGateViewModel(_library.Storage, new ReadyStatus(), _library.AppState, NullLogger<AccessGateViewModel>.Instance),
             new LibraryOverviewViewModel(_library.Queries, _library.Events, _progress, _library.Thumbnails, NullLogger<LibraryOverviewViewModel>.Instance));
-        var root = new MainView { DataContext = viewModel };
+        var root = new ShellView { DataContext = viewModel };
         var window = new Window { Content = root, Width = 400, Height = 800 };
         window.Show();
         Dispatcher.UIThread.RunJobs();

@@ -1,0 +1,316 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.NUnit;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using PocketMusic.Core.Playback;
+using PocketMusic.Core.Platform;
+using PocketMusic.DesignSystem;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Player;
+
+namespace PocketMusic.Tests.Shell;
+
+/// <summary>
+/// The mini player: content, appearance, touches and gestures, «+N в очереди» and the messages about missing files.
+/// </summary>
+public sealed class MiniPlayerViewTests
+{
+    [AvaloniaTest]
+    public async Task EmptyQueue_HasNoMiniPlayer_TheFirstPlaybackShowsIt_WithTitleArtistAndName()
+    {
+        await using var shell = ShellHarness.Create();
+        var mini = shell.Get<MiniPlayerView>("MiniPlayer");
+
+        Assert.That(mini.IsVisible, Is.False);
+
+        shell.StartAlbum();
+
+        Assert.That(mini.IsEffectivelyVisible, Is.True);
+        Assert.That(shell.BoundsInWindow(mini).Bottom, Is.EqualTo(shell.BoundsInWindow(shell.Get<Border>("TabBar")).Top).Within(.5));
+        Assert.That(AutomationProperties.GetName(mini.OpenButton), Is.EqualTo("Сейчас играет: „Трек 1“, Исполнитель"));
+        Assert.That(shell.Get<PlayPauseButton>("MiniPlayPause").Playing, Is.True);
+        Assert.That(shell.Get<Border>("MiniProgress").Height, Is.EqualTo(2));
+        Assert.That(shell.BoundsInWindow(shell.Get<Border>("MiniProgress")).Top, Is.EqualTo(shell.BoundsInWindow(mini).Top).Within(.5), "the line is on top");
+        var cover = mini.GetVisualDescendants().OfType<Artwork>().First(a => a.IsEffectivelyVisible);
+        Assert.That(shell.BoundsInWindow(cover).Left - shell.BoundsInWindow(mini).Left, Is.EqualTo(16).Within(.5), "on the page margin");
+        var title = shell.Get<TextBlock>("MiniTitle");
+        var artist = shell.Get<TextBlock>("MiniArtist");
+        Assert.That((title.Text, artist.Text), Is.EqualTo(("Трек 1", "Исполнитель")));
+        Assert.That(shell.BoundsInWindow(artist).Top, Is.GreaterThanOrEqualTo(shell.BoundsInWindow(title).Bottom - .5), "a line each");
+    }
+
+    [AvaloniaTest]
+    public async Task PlayPause_MorphsTheButton_AndSendsTheCommand()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+        var button = shell.Get<PlayPauseButton>("MiniPlayPause");
+
+        shell.Click(button);
+        ShellHarness.PumpUntil(() => !shell.Session.IsPlaying);
+
+        Assert.That(shell.Playback.Calls, Does.Contain("Pause"));
+        Assert.That(button.Playing, Is.False);
+        Assert.That(AutomationProperties.GetName(shell.Get<MiniPlayerView>("MiniPlayer").OpenButton), Does.EndWith(", на паузе"));
+    }
+
+    [AvaloniaTest]
+    [TestCase(1.0, 64, 64)]
+    [TestCase(2.0, 64, 80)]
+    public async Task Height_AtTheFontScale(double scale, double min, double max)
+    {
+        await using var shell = ShellHarness.Create(fontScale: scale);
+        shell.StartAlbum();
+        var height = shell.Get<MiniPlayerView>("MiniPlayer").Bounds.Height;
+
+        Assert.That(height, Is.InRange(min - .5, max + .5));
+    }
+
+    [AvaloniaTest]
+    public async Task RestoredQueue_ShowsTheMiniPlayerPaused_WithoutAPlayCommand()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.Playback.Engine.SeekTo(0);
+        shell.StartAlbum(2, play: false);
+
+        Assert.That(shell.Get<MiniPlayerView>("MiniPlayer").IsEffectivelyVisible, Is.True);
+        Assert.That(shell.Session.IsPlaying, Is.False);
+        Assert.That(shell.Get<PlayPauseButton>("MiniPlayPause").Playing, Is.False);
+        Assert.That(shell.Playback.Calls, Does.Not.Contain("Play"));
+    }
+
+    [AvaloniaTest]
+    public async Task Touch_OpensNowPlaying()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+
+        shell.Click(shell.Get<MiniPlayerView>("MiniPlayer").OpenButton);
+
+        Assert.That(shell.Shell.IsNowPlayingOpen, Is.True);
+    }
+
+    [AvaloniaTest]
+    [TestCase(-.4, 0, "Next")]
+    [TestCase(.4, 0, "Previous")]
+    [TestCase(-.15, 0, null)]
+    [TestCase(0, -40, null)]
+    public async Task Swipe_OnTheTitle(double share, double up, string? command)
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum(3);
+        var mini = shell.Get<MiniPlayerView>("MiniPlayer");
+        var time = TimeSpan.Zero;
+        mini.Swipe.Clock = () => time += TimeSpan.FromMilliseconds(200);
+        var open = shell.BoundsInWindow(mini.OpenButton);
+        var start = new Point(open.X + open.Width / 2, open.Y + open.Height / 2);
+        var end = start + new Vector(open.Width * share, up);
+        var calls = shell.Playback.Calls.Count;
+
+        shell.Window.MouseDown(start, MouseButton.Left);
+        shell.Window.MouseMove(start + (end - start) / 2);
+        shell.Window.MouseMove(end);
+        shell.Window.MouseUp(end, MouseButton.Left);
+        shell.Pump();
+
+        var sent = shell.Playback.Calls.Skip(calls).ToList();
+        Assert.That(sent, command is null ? Is.Empty : Is.EqualTo(new[] { command }));
+        Assert.That(shell.Shell.IsNowPlayingOpen, Is.False, "a swipe is not a touch");
+        Assert.That(shell.Haptics.Performed, command is null ? Is.Empty : Is.EqualTo(new[] { Core.Platform.Haptic.Confirm }));
+    }
+
+    [AvaloniaTest]
+    public async Task LongPress_ShowsTheTrackMenu()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+        var open = shell.Get<MiniPlayerView>("MiniPlayer").OpenButton;
+
+        var point = shell.BoundsInWindow(open).Center;
+
+        shell.Window.MouseDown(point, MouseButton.Left);
+        await Task.Delay(900);
+        shell.Window.MouseUp(point, MouseButton.Left);
+        shell.Pump();
+
+        Assert.That(shell.Menu.Shown, Is.EqualTo(new[] { (1L, TrackMenuContext.NowPlaying) }));
+        Assert.That(shell.Shell.IsNowPlayingOpen, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task ManualItemsAdded_ShowsTheIncrement_ForOneSecond()
+    {
+        await using var shell = ShellHarness.Create(tracks: 20);
+        shell.StartAlbum();
+
+        shell.Playback.Engine.Insert(Enumerable.Range(1, 12).Select(i => (long)i).ToList(), false, null);
+        ShellHarness.PumpUntil(() => shell.Mini.IncrementText is not null);
+        shell.Pump();
+        var increment = shell.Get<TextBlock>("MiniIncrement");
+
+        Assert.That(increment.Text, Is.EqualTo("+12 в очереди"));
+        Assert.That(increment.IsVisible, Is.True);
+
+        shell.Playback.Clock.Advance(TimeSpan.FromMilliseconds(999));
+        shell.Pump();
+        Assert.That(increment.IsVisible, Is.True);
+
+        shell.Playback.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        shell.Pump();
+        Assert.That(shell.Get<MiniPlayerView>("MiniPlayer").IncrementFading, Is.True, "it melts away");
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(250));
+        Assert.That(increment.IsVisible, Is.False);
+        Assert.That(shell.Get<TextBlock>("MiniTitle").IsEffectivelyVisible, Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task PlaybackTicks_MoveTheLineWithoutLayout_AndTheSeekBarStaysQuiet()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+        var line = shell.Get<Border>("MiniProgress");
+        var width = line.Bounds.Width;
+
+        for (var i = 1; i <= 8; i++)
+        {
+            shell.Playback.Player.PositionMs = i * 250;
+            shell.Playback.Clock.Advance(PlaybackSession.PositionInterval);
+            shell.Pump();
+        }
+
+        Assert.That(((ScaleTransform)line.RenderTransform!).ScaleX, Is.EqualTo(shell.Session.Progress).Within(1e-6));
+        Assert.That(line.Bounds.Width, Is.EqualTo(width), "the line's box stays: no layout per tick");
+
+        // The seek bar of Now Playing: playback renames the slider at most every five seconds, never as a live region.
+        var seek = new SeekBar(new MemorySettings()) { Duration = 200 };
+        var window = new Window { Content = seek, Width = 360, Height = 200 };
+        window.Show();
+        var track = (Control)seek.Children[0];
+        var names = 0;
+        track.PropertyChanged += (_, e) => names += e.Property == AutomationProperties.NameProperty ? 1 : 0;
+        seek.Position = 1;
+        for (var i = 0; i < 12; i++)
+        {
+            ShellHarness.Wait(TimeSpan.FromMilliseconds(260));
+            seek.Position = 2 + i * .25;
+        }
+
+        Assert.That(names, Is.LessThanOrEqualTo(1), "playback renames the slider at most every five seconds");
+        Assert.That(AutomationProperties.GetLiveSetting(track), Is.EqualTo(AutomationLiveSetting.Off));
+
+        // The owner's own seek speaks at once, as a live region.
+        names = 0;
+        track.Focus();
+        window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+        Assert.That(names, Is.EqualTo(1));
+        Assert.That(AutomationProperties.GetLiveSetting(track), Is.EqualTo(AutomationLiveSetting.Polite));
+        window.Close();
+    }
+
+    [AvaloniaTest]
+    public async Task AFiredLongPress_WinsTheSequence_AndAMoveAfterItIsNoSwipe()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum(1);
+        var mini = shell.Get<MiniPlayerView>("MiniPlayer");
+        var open = shell.BoundsInWindow(mini.OpenButton);
+        var start = open.Center;
+        var end = start + new Vector(-open.Width * .5, 0);
+        var calls = shell.Playback.Calls.Count;
+
+        shell.Window.MouseDown(start, MouseButton.Left);
+        await Task.Delay(900);
+        shell.Window.MouseMove(start + (end - start) / 2);
+        shell.Window.MouseMove(end);
+        shell.Window.MouseUp(end, MouseButton.Left);
+        shell.Pump();
+
+        Assert.That(shell.Menu.Shown, Has.Count.EqualTo(1));
+        Assert.That(shell.Playback.Calls.Skip(calls), Is.Empty, "no «следующий» after the menu");
+        Assert.That(mini.Swipe.Offset, Is.Zero);
+    }
+
+    [AvaloniaTest]
+    public async Task ACommittedSwipe_SendsTheTitleOut_AndTheNewOneComesIn()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum(1);
+        var mini = shell.Get<MiniPlayerView>("MiniPlayer");
+        var time = TimeSpan.Zero;
+        mini.Swipe.Clock = () => time += TimeSpan.FromMilliseconds(200);
+        var open = shell.BoundsInWindow(mini.OpenButton);
+        var start = open.Center;
+        var end = start + new Vector(-open.Width * .4, 0);
+
+        shell.Window.MouseDown(start, MouseButton.Left);
+        shell.Window.MouseMove(start + (end - start) / 2);
+        shell.Window.MouseMove(end);
+        shell.Window.MouseUp(end, MouseButton.Left);
+        ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == 3);
+        shell.Pump();
+
+        Assert.That(mini.Swipe.Offset, Is.GreaterThan(0), "the new title arrives from the right");
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(300));
+        Assert.That(mini.Swipe.Offset, Is.Zero.Within(.5));
+        Assert.That(shell.Get<TextBlock>("MiniTitle").Text, Is.EqualTo("Трек 3"));
+    }
+
+    [AvaloniaTest]
+    public async Task FileMissing_ShowsASnackbarWithDetails_ThatOpenAboutTrack()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+
+        shell.Playback.Raise(new PlaybackMessage(PlaybackMessageKind.FileMissing, "Трек 2", 2));
+        ShellHarness.PumpUntil(() => shell.Snackbars.Current is not null);
+
+        var message = shell.Snackbars.Current!;
+        Assert.That(message.Text, Is.EqualTo("Файл „Трек 2“ не найден"));
+        Assert.That(message.ActionLabel, Is.EqualTo("Подробнее"));
+
+        message.Action!();
+        shell.Pump();
+        Assert.That(shell.Find<Control>("AboutBody"), Is.Not.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task QueueFilesMissing_OffersARescan()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+
+        shell.Playback.Raise(new PlaybackMessage(PlaybackMessageKind.QueueFilesMissing));
+        ShellHarness.PumpUntil(() => shell.Snackbars.Current is not null);
+
+        var message = shell.Snackbars.Current!;
+        Assert.That(message.Text, Is.EqualTo("Файлы очереди не найдены"));
+        Assert.That(message.ActionLabel, Is.EqualTo("Пересканировать"));
+
+        message.Action!();
+        ShellHarness.PumpUntil(() => shell.Playback.Calls.Contains("Rescan"));
+        Assert.That(shell.Playback.Calls, Does.Contain("Rescan"));
+    }
+
+    [AvaloniaTest]
+    public void ARestoredQueueWithNoFileLeft_OffersTheRescan_WhenTheScreenComesUp()
+    {
+        var earlier = new CoordinatorPlayback(3);
+        earlier.StartAlbum();
+        var saved = new PlaybackSnapshot(earlier.Engine.State.Queue, 0, false);
+
+        // After a restart the service restores the queue before the screen exists; its files are gone.
+        var playback = new CoordinatorPlayback(3);
+        playback.Catalogue.Missing.UnionWith([1, 2, 3]);
+        playback.Engine.Restore(saved);
+        using var session = new PlaybackSession(playback, new MemoryTrackInfo(playback.Catalogue), playback.Clock);
+        using var snackbars = new SnackbarQueue(playback.Clock, new DesignBehaviorTests.Timeout());
+        using var presenter = new PlaybackMessagePresenter(session, snackbars);
+
+        Assert.That(session.Queue.Entries.Select(e => e.TrackId), Is.EqualTo(new long[] { 1, 2, 3 }), "the queue stays");
+        Assert.That(snackbars.Current?.ActionLabel, Is.EqualTo("Пересканировать"));
+    }
+}

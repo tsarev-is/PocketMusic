@@ -36,7 +36,11 @@ public static class DesignTestApp
                 var library = sp.GetRequiredService<TempLibrary>();
                 return new LibraryOverviewViewModel(library.Queries, library.Events, library.Progress, library.Thumbnails, NullLogger<LibraryOverviewViewModel>.Instance);
             })
-            .AddSingleton<MainViewModel>()
+            .AddSingleton<PocketMusic.Shell.PageRegistry>()
+            .AddSingleton<PocketMusic.Shell.ShellNavigator>()
+            .AddSingleton(sp => PocketMusic.Shell.ShellRoots.Register(new PocketMusic.Shell.TabRootRegistry(), null,
+                new PocketMusic.Shell.LibraryRootViewModel(sp.GetRequiredService<LibraryOverviewViewModel>(), null)))
+            .AddSingleton<PocketMusic.Shell.ShellViewModel>()
             .BuildServiceProvider();
         return AppBuilder.Configure<App>().WithInterFont().UseSkia()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });

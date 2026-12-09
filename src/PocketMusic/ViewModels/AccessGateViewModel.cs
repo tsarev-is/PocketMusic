@@ -91,6 +91,11 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
     public Task Initialization { get; }
 
     /// <summary>
+    /// Gets whether the first-run state has been applied to <see cref="Mode"/>; <see cref="Initialization"/> completes a moment earlier.
+    /// </summary>
+    public bool IsInitialized => _initialized;
+
+    /// <summary>
     /// Whether the screen covers the collection.
     /// </summary>
     public bool IsVisible => Mode != AccessGateMode.Hidden;

@@ -30,6 +30,11 @@ public sealed class PageTransition(TransitionKind kind) : IPageTransition
     };
 
     /// <summary>
+    /// Settles the running transition at once, before a following one starts on the same pages.
+    /// </summary>
+    public void Finish() => finishActive?.Invoke();
+
+    /// <summary>
     /// Runs the transition and settles both pages when interrupted.
     /// </summary>
     public async Task Start(Visual? from, Visual? to, bool forward, CancellationToken cancellationToken)

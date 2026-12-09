@@ -10,6 +10,7 @@ using PocketMusic.Android.Playback;
 using PocketMusic.Android.Import;
 using PocketMusic.Core.Library.Import;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Android.Shell;
 
 namespace PocketMusic.Android;
 
@@ -43,6 +44,20 @@ public class MainActivity : AvaloniaMainActivity
 
         // A return from the system "All files access" screen, or access revoked while the app was in the background.
         MainApplication.Services.GetRequiredService<AndroidStorageAccess>().Refresh();
+
+        // The navigation mode or the back gesture sensitivity may have changed in the system settings.
+        MainApplication.Services.GetRequiredService<AndroidSystemGestureInsets>().Refresh(this);
+    }
+
+    public override void OnWindowFocusChanged(bool hasFocus)
+    {
+        base.OnWindowFocusChanged(hasFocus);
+
+        // Coming back from the background, the bars lose the icons' colour of the page on top (Now Playing is always dark).
+        if (hasFocus && Window is { } window)
+        {
+            SystemBars.Apply(window);
+        }
     }
 
     private const string ReceivedExtra = "pm.import.received";
@@ -54,10 +69,13 @@ public class MainActivity : AvaloniaMainActivity
         Current = this;
         base.OnCreate(savedInstanceState);
         _ = MainApplication.Services.GetRequiredService<MediaControllerPlaybackService>().ConnectAsync();
+        MainApplication.Services.GetRequiredService<AndroidSystemGestureInsets>().Attach(this);
+        HeadingAccessibility.Attach(this);
         ReceiveFiles(Intent);
 #if DEBUG
         PlaybackDebug.Handle(Intent);
         DataSafetyDebug.Handle(Intent);
+        InsetsDebug.Handle(this, Intent);
 #endif
     }
 
@@ -107,6 +125,7 @@ public class MainActivity : AvaloniaMainActivity
 #if DEBUG
         PlaybackDebug.Handle(intent);
         DataSafetyDebug.Handle(intent);
+        InsetsDebug.Handle(this, intent);
         if (intent?.GetStringExtra("pm.screen") != "gallery") return;
         Intent = intent;
         if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IActivityApplicationLifetime lifetime)
@@ -129,5 +148,6 @@ public class MainActivity : AvaloniaMainActivity
         base.OnConfigurationChanged(newConfig);
         if (Avalonia.Application.Current is { } app)
             Typography.Apply(app.Resources, MainApplication.Services.GetRequiredService<IFontScale>());
+        MainApplication.Services.GetRequiredService<AndroidSystemGestureInsets>().Refresh(this);
     }
 }

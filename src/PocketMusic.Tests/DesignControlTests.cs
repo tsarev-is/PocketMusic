@@ -350,7 +350,7 @@ public sealed class DesignControlTests
     public void OnlyDebugOffersGalleryAndEveryActionHasAnAdequateTarget()
     {
         var app = (App)Application.Current!;
-        Assert.That(app.CreateStartView(null), Is.TypeOf<Views.MainView>());
+        Assert.That(app.CreateStartView(null), Is.TypeOf<PocketMusic.Shell.ShellView>());
         var gallery = app.CreateStartView("gallery");
 #if DEBUG
         Assert.That(gallery, Is.TypeOf<DesignSystem.Gallery.DesignSystemGalleryView>());
@@ -370,7 +370,7 @@ public sealed class DesignControlTests
         }
         finally { window.Close(); }
 #else
-        Assert.That(gallery,Is.TypeOf<Views.MainView>());
+        Assert.That(gallery,Is.TypeOf<PocketMusic.Shell.ShellView>());
 #endif
     }
 }

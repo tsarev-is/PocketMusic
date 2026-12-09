@@ -1,0 +1,57 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using PocketMusic.DesignSystem.Controls;
+
+namespace PocketMusic.Shell;
+
+/// <summary>
+/// The header of a tab's root: a left-aligned <c>title1</c> 16 dp under the status bar, an optional action at the right edge
+/// («⋮» or the settings), and under it the slot where the shell shows the scan and import strips of the current screen.
+/// </summary>
+public sealed class RootHeader : StackPanel
+{
+    /// <summary>
+    /// Creates the header.
+    /// </summary>
+    /// <param name="title">
+    /// The title of the tab.
+    /// </param>
+    /// <param name="titleName">
+    /// The name of the title element.
+    /// </param>
+    /// <param name="action">
+    /// The action at the right edge, if the root has one.
+    /// </param>
+    public RootHeader(string title, string titleName, Button? action = null)
+    {
+        Name = "RootHeaderBar";
+        Title = Ui.Text(title, "Title1");
+        Title.Name = titleName;
+        Title.VerticalAlignment = VerticalAlignment.Center;
+        AutomationProperties.SetHeadingLevel(Title, 1);
+
+        // A 48 dp row with the title centred: the first line of the title starts 16 dp under the status bar.
+        var row = new Grid { ColumnDefinitions = new("*,Auto"), MinHeight = 48, Margin = new Thickness(16, 8, 4, 0) };
+        row.Place(Title, 0);
+        if (action is not null)
+        {
+            action.VerticalAlignment = VerticalAlignment.Center;
+            row.Place(action, 1);
+        }
+
+        Children.Add(row);
+        Children.Add(StatusSlot);
+    }
+
+    /// <summary>
+    /// Gets the title.
+    /// </summary>
+    public TextBlock Title { get; }
+
+    /// <summary>
+    /// Gets the slot of the status strips; the shell moves its strips here while this root is on screen.
+    /// </summary>
+    public Panel StatusSlot { get; } = new Grid { Name = "RootStatusSlot" };
+}

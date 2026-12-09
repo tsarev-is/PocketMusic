@@ -35,6 +35,11 @@ using AndroidX.Core.View;
 using PocketMusic.Core.Library.Favorites;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations.Signals;
+using PocketMusic.Android.Shell;
+using PocketMusic.Core.Lyrics;
+using PocketMusic.Home;
+using PocketMusic.Player;
+using PocketMusic.Shell;
 
 namespace PocketMusic.Android;
 
@@ -55,6 +60,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     public override void OnCreate()
     {
         App.Services ??= BuildServices(this);
+        HeadingMarker.Install();
         base.OnCreate();
         // On a worker thread: the first start may recover and migrate the database, which must not hold up the main looper.
         _ = Task.Run(() => StartLibraryAsync(App.Services));
@@ -87,15 +93,11 @@ public class MainApplication : AvaloniaAndroidApplication<App>
                 (int)(choice switch { Appearance.Dark => UiNightMode.Yes, Appearance.Light => UiNightMode.No, _ => UiNightMode.Auto })),
             dark =>
             {
-                if (MainActivity.Current?.Window is not { } window) return;
-                var controller = WindowCompat.GetInsetsController(window, window.DecorView);
-                if (controller == null) return;
-                controller.AppearanceLightStatusBars = !dark;
-                controller.AppearanceLightNavigationBars = !dark;
+                SystemBars.Dark = dark;
+                if (MainActivity.Current?.Window is { } window) SystemBars.Apply(window);
             },
             () => MainActivity.Current?.Intent?.GetStringExtra("pm.screen"),
             () => TimeSpan.FromMilliseconds(ViewConfiguration.LongPressTimeout)));
-        services.AddSingleton<MainViewModel>();
 
         // Collection and library.
         services.AddSingleton<AndroidStorageAccess>();
@@ -232,6 +234,35 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<IRestoreParticipant, JournalRestoreParticipant>();
         services.AddTransient<FavoriteStateViewModel>();
 
+        // App shell: tabs, mini player, «Сейчас играет», queue, home, lyrics. ShellNavigator replaces NoImportNavigator.
+        services.AddSingleton<AndroidAppLifecycle>();
+        services.AddSingleton<IAppLifecycle>(sp => sp.GetRequiredService<AndroidAppLifecycle>());
+        services.AddSingleton<IShareText, AndroidShareText>();
+        services.AddSingleton<AndroidSystemGestureInsets>();
+        services.AddSingleton<ISystemGestureInsets>(sp => sp.GetRequiredService<AndroidSystemGestureInsets>());
+        services.AddSingleton<ShellQueries>();
+        services.AddSingleton<LyricsTagReader>();
+        services.AddSingleton<LyricsRepository>();
+        services.AddSingleton<ILyricsSource>(sp => sp.GetRequiredService<LyricsRepository>());
+        services.AddSingleton<LyricsIndexer>();
+        services.AddSingleton<ITrackFacts, LibraryTrackFacts>();
+        services.AddSingleton<ITrackInfoSource, CatalogueTrackInfoSource>();
+        services.AddSingleton<PlaybackSession>();
+        services.AddSingleton<PageRegistry>();
+        services.AddSingleton<ShellNavigator>();
+        services.AddSingleton<INavigator>(sp => sp.GetRequiredService<ShellNavigator>());
+        services.AddSingleton<IImportNavigator>(sp => sp.GetRequiredService<ShellNavigator>());
+        services.AddSingleton<MiniPlayerViewModel>();
+        services.AddSingleton<QueueSheetViewModel>();
+        services.AddSingleton<NowPlayingViewModel>();
+        services.AddSingleton<ITrackDetailsPresenter>(sp => sp.GetRequiredService<NowPlayingViewModel>());
+        services.AddSingleton<PlaybackMessagePresenter>();
+        services.AddSingleton<IHomeSource, LibraryHomeSource>();
+        services.AddSingleton<HomeViewModel>();
+        services.AddSingleton(sp => new LibraryRootViewModel(sp.GetRequiredService<LibraryOverviewViewModel>(), sp.GetService<ImportEntryViewModel>()));
+        services.AddSingleton(sp => ShellRoots.Register(new TabRootRegistry(), sp.GetRequiredService<HomeViewModel>(), sp.GetRequiredService<LibraryRootViewModel>()));
+        services.AddSingleton<ShellViewModel>();
+
         return services.BuildServiceProvider();
     }
 
@@ -260,6 +291,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             // The journal recovery and the ♥ sets wait for the migrations in the same way, not for the scan or the backups.
             _ = RecoverJournalAsync(services, logger);
             await services.GetRequiredService<LibraryStartup>().StartAsync().ConfigureAwait(false);
+
+            // Lyrics are read from the tags in the background, at a low priority, and again on every library change.
+            _ = services.GetRequiredService<LyricsIndexer>().RunAsync();
             await StartBackupsAsync(services, logger).ConfigureAwait(false);
         }
         catch (Exception exception)

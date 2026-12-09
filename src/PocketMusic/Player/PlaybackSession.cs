@@ -1,0 +1,304 @@
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using PocketMusic.Core.Playback;
+using PocketMusic.Core.Library.Artwork;
+
+namespace PocketMusic.Player;
+
+/// <summary>
+/// What plays now, for the mini player, «Сейчас играет» and the queue: the playback state, the current track's facts and cover,
+/// and the position polled four times a second while something plays.
+/// </summary>
+public sealed partial class PlaybackSession : ObservableObject, IDisposable
+{
+    /// <summary>
+    /// How often the position is read while playing.
+    /// </summary>
+    public static readonly TimeSpan PositionInterval = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// How long a replaced cover stays alive: longer than the 400 ms crossfade of the background.
+    /// </summary>
+    public static readonly TimeSpan CoverReleaseDelay = TimeSpan.FromSeconds(1);
+
+    private readonly ITrackInfoSource _tracks;
+    private readonly TimeProvider _clock;
+    private readonly Dictionary<long, PlaybackTrack> _known = [];
+    private ITimer? _poll;
+    private long _coverGeneration;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCurrent), nameof(IsPlaying), nameof(Queue))]
+    private PlaybackState _state;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Title), nameof(Artist), nameof(DurationMs), nameof(Progress))]
+    private PlaybackTrack? _current;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Progress))]
+    private long _positionMs;
+
+    [ObservableProperty]
+    private CoverImage? _cover;
+
+    /// <summary>
+    /// Creates the session and follows the playback service.
+    /// </summary>
+    /// <param name="playback">
+    /// The playback service.
+    /// </param>
+    /// <param name="tracks">
+    /// Track facts and covers.
+    /// </param>
+    /// <param name="clock">
+    /// Time source of the position poll.
+    /// </param>
+    public PlaybackSession(IPlaybackService playback, ITrackInfoSource tracks, TimeProvider clock)
+    {
+        Playback = playback;
+        _tracks = tracks;
+        _clock = clock;
+        _state = playback.State;
+        _positionMs = playback.State.PositionMs;
+        playback.StateChanged += OnStateChanged;
+        playback.Message += OnMessage;
+        Apply(playback.State, automatic: false);
+    }
+
+    /// <summary>
+    /// Raised when the current track changes; the argument tells whether the player moved on by itself (crossfade the cover)
+    /// rather than on a swipe or a button.
+    /// </summary>
+    public event Action<bool>? TrackChanged;
+
+    /// <summary>
+    /// Raised on the UI thread for every playback message.
+    /// </summary>
+    public event Action<PlaybackMessage>? Message;
+
+    /// <summary>
+    /// Gets the playback service.
+    /// </summary>
+    public IPlaybackService Playback { get; }
+
+    /// <summary>
+    /// Gets whether a track is selected (the queue is not empty).
+    /// </summary>
+    public bool HasCurrent => State.Queue.Current is not null;
+
+    /// <summary>
+    /// Gets whether the track plays.
+    /// </summary>
+    public bool IsPlaying => State.IsPlaying;
+
+    /// <summary>
+    /// Gets the queue.
+    /// </summary>
+    public PlaybackQueue Queue => State.Queue;
+
+    /// <summary>
+    /// Gets the title of the current track.
+    /// </summary>
+    public string Title => Current?.Title ?? string.Empty;
+
+    /// <summary>
+    /// Gets the artist of the current track.
+    /// </summary>
+    public string Artist => Current?.Artist ?? string.Empty;
+
+    /// <summary>
+    /// Gets the duration of the current track.
+    /// </summary>
+    public long DurationMs => Current?.DurationMs ?? 0;
+
+    /// <summary>
+    /// Gets the played part of the current track, 0 to 1.
+    /// </summary>
+    public double Progress => DurationMs > 0 ? Math.Clamp((double)PositionMs / DurationMs, 0, 1) : 0;
+
+    /// <summary>
+    /// Set before a switch by a swipe or a button, so the next track change is not taken for an automatic one.
+    /// </summary>
+    internal bool ManualChangePending { get; set; }
+
+    /// <summary>
+    /// Gets a known track by ID.
+    /// </summary>
+    /// <param name="trackId">
+    /// Track ID.
+    /// </param>
+    /// <returns>
+    /// The track, or <see langword="null"/> while it is being read.
+    /// </returns>
+    public PlaybackTrack? Track(long trackId)
+    {
+        return _known.GetValueOrDefault(trackId);
+    }
+
+    /// <summary>
+    /// Reads the facts of tracks the queue shows.
+    /// </summary>
+    /// <param name="trackIds">
+    /// Track IDs.
+    /// </param>
+    /// <returns>
+    /// A task that completes when they are known.
+    /// </returns>
+    public async Task EnsureTracksAsync(IReadOnlyList<long> trackIds)
+    {
+        // The cache of known tracks belongs to the UI thread.
+        List<long> missing = [];
+        await OnUi(() => missing = trackIds.Where(id => !_known.ContainsKey(id)).Distinct().ToList()).ConfigureAwait(false);
+        if (missing.Count == 0)
+        {
+            return;
+        }
+
+        var found = await _tracks.GetTracksAsync(missing).ConfigureAwait(false);
+        await OnUi(() =>
+        {
+            foreach (var (id, track) in found)
+            {
+                _known[id] = track;
+            }
+        }).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        Playback.StateChanged -= OnStateChanged;
+        Playback.Message -= OnMessage;
+        _poll?.Dispose();
+    }
+
+    private void OnStateChanged(object? sender, PlaybackState state)
+    {
+        _ = OnUi(() => Apply(state, automatic: true));
+    }
+
+    private void OnMessage(object? sender, PlaybackMessage message)
+    {
+        _ = OnUi(() => Message?.Invoke(message));
+    }
+
+    private void Apply(PlaybackState state, bool automatic)
+    {
+        var previous = State.Queue.Current?.TrackId;
+        State = state;
+        PositionMs = state.PositionMs;
+        var current = state.Queue.Current?.TrackId;
+        UpdatePoll();
+        if (current == previous && Current is not null)
+        {
+            return;
+        }
+
+        var manual = ManualChangePending;
+        ManualChangePending = false;
+
+        // Every change of the current track starts a new cover request here, on the UI thread: an older request that
+        // finishes later is dropped.
+        var generation = ++_coverGeneration;
+        if (current is not { } id)
+        {
+            Current = null;
+            ReplaceCover(null);
+            return;
+        }
+
+        Current = _known.GetValueOrDefault(id);
+        if (previous is not null && previous != current)
+        {
+            TrackChanged?.Invoke(automatic && !manual);
+        }
+
+        _ = LoadCurrentAsync(id, generation);
+    }
+
+    private async Task LoadCurrentAsync(long trackId, long generation)
+    {
+        await EnsureTracksAsync([trackId]).ConfigureAwait(false);
+        string? artwork = null;
+        var stillCurrent = false;
+        await OnUi(() =>
+        {
+            stillCurrent = _coverGeneration == generation && State.Queue.Current?.TrackId == trackId;
+            if (stillCurrent)
+            {
+                Current = _known.GetValueOrDefault(trackId);
+                artwork = Current?.ArtworkHash;
+            }
+        }).ConfigureAwait(false);
+        if (!stillCurrent)
+        {
+            return;
+        }
+
+        var cover = await _tracks.LoadCoverAsync(artwork, ThumbnailSizes.Large).ConfigureAwait(false);
+        await OnUi(() =>
+        {
+            if (_coverGeneration == generation && State.Queue.Current?.TrackId == trackId)
+            {
+                ReplaceCover(cover is null ? null : new CoverImage(cover));
+            }
+            else
+            {
+                cover?.Dispose();
+            }
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Shows a new cover; the old bitmap is released once the visuals have faded it out.
+    /// </summary>
+    /// <param name="cover">
+    /// The new cover.
+    /// </param>
+    private void ReplaceCover(CoverImage? cover)
+    {
+        var old = Cover;
+        if (ReferenceEquals(old, cover))
+        {
+            return;
+        }
+
+        Cover = cover;
+        if (old is not null)
+        {
+            DispatcherTimer.RunOnce(() =>
+            {
+                if (!ReferenceEquals(Cover, old))
+                {
+                    old.Dispose();
+                }
+            }, CoverReleaseDelay);
+        }
+    }
+
+    private void UpdatePoll()
+    {
+        if (State.IsPlaying && _poll is null)
+        {
+            _poll = _clock.CreateTimer(_ => OnUi(() => PositionMs = Playback.PositionMs), null, PositionInterval, PositionInterval);
+        }
+        else if (!State.IsPlaying && _poll is not null)
+        {
+            _poll.Dispose();
+            _poll = null;
+        }
+    }
+
+    private static Task OnUi(Action action)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
+        return Dispatcher.UIThread.InvokeAsync(action).GetTask();
+    }
+}

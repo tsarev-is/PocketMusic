@@ -19,6 +19,8 @@ public sealed class SheetHost : Grid
     private InputElement? invoker;
     private TopLevel? top;
     private double systemInset;
+    private double keyboardInset;
+    private Thickness safeArea;
 
     /// <summary>
     /// Gets or sets the content displayed beneath the modal layer.
@@ -31,9 +33,24 @@ public sealed class SheetHost : Grid
     public bool IsOpen => sheet != null;
 
     /// <summary>
+    /// Gets the open sheet.
+    /// </summary>
+    public BottomSheet? Current => sheet;
+
+    /// <summary>
     /// Gets or sets the bottom area reserved for the keyboard or system UI.
     /// </summary>
     public double BottomInset { get => systemInset; set { systemInset = value; Fit(); } }
+
+    /// <summary>
+    /// Gets or sets the keyboard height known to the host; the larger of it and the input pane's lifts the sheet.
+    /// </summary>
+    public double KeyboardInset { get => keyboardInset; set { keyboardInset = value; Fit(); } }
+
+    /// <summary>
+    /// Gets or sets the safe area: the sheet keeps its content clear of the cutout at the sides and of the status bar.
+    /// </summary>
+    public Thickness SafeArea { get => safeArea; set { safeArea = value; Fit(); } }
 
     /// <summary>
     /// Creates the page layer and observes changes in the available viewport.
@@ -74,12 +91,14 @@ public sealed class SheetHost : Grid
         // window and the inset is padding inside it, so no band of the shade shows under the sheet. Unless the app asked to draw
         // behind the bars, Avalonia already keeps its content above them while the safe area still reports the bar: counting it
         // again leaves an empty band in the sheet (Android 15+ reports the window as edge to edge either way).
-        var keyboard = top?.InputPane?.OccludedRect.Height ?? 0;
+        var keyboard = Math.Max(keyboardInset, top?.InputPane?.OccludedRect.Height ?? 0);
         var behindBar = top?.InsetsManager?.DisplayEdgeToEdgePreference == true;
         var inset = keyboard > 0 ? 0 : Math.Max(systemInset, behindBar ? top!.InsetsManager!.SafeAreaPadding.Bottom : 0);
         sheet.Margin = new Thickness(0, 0, 0, keyboard);
         sheet.Padding = new Thickness(16, 8, 16, 8 + inset);
         sheet.MaxHeight = Math.Max(0, (Bounds.Height - keyboard) * .9);
+        sheet.Padding = new Thickness(sheet.Padding.Left + safeArea.Left, sheet.Padding.Top, sheet.Padding.Right + safeArea.Right, sheet.Padding.Bottom);
+        sheet.MaxHeight = Math.Min(sheet.MaxHeight, Math.Max(0, Bounds.Height - keyboard - safeArea.Top));
     }
 
     /// <summary>
@@ -95,6 +114,20 @@ public sealed class SheetHost : Grid
         var shade = new Border { Background = new SolidColorBrush(Color.FromArgb(128, 0, 0, 0)) };
         shade.PointerPressed += (_, e) => { e.Handled = true; TryCloseTop(); };
         overlay = new Grid { Children = { shade, sheet } };
+        // A touch on the shade closes the sheet when the finger lifts. A back gesture that starts over the shade belongs to the
+        // system: Android takes the touch back (the capture is lost) and the gesture closes exactly one layer, not two.
+        var tapArea = new Border { Name = "SheetShadeTapArea", Background = Brushes.Transparent };
+        var pressed = false;
+        tapArea.PointerPressed += (_, e) => { e.Handled = true; pressed = true; };
+        tapArea.PointerCaptureLost += (_, _) => pressed = false;
+        tapArea.PointerReleased += (_, e) =>
+        {
+            e.Handled = true;
+            var tap = pressed && tapArea.Bounds.Contains(e.GetPosition(tapArea.Parent as Visual));
+            pressed = false;
+            if (tap) TryCloseTop();
+        };
+        overlay.Children.Insert(1, tapArea);
         Children.Add(overlay);
         sheet.DismissRequested += Close;
         Fit();

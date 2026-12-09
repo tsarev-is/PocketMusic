@@ -82,6 +82,7 @@ public sealed class ImportProgressService : IDisposable
     private ITimer? _timer;
     private DateTimeOffset _lastPublished = DateTimeOffset.MinValue;
     private bool _scheduled;
+    private long _reads, _published;
     private bool _disposed;
 
     /// <summary>
@@ -128,16 +129,32 @@ public sealed class ImportProgressService : IDisposable
     public async Task<ImportSnapshot> RefreshAsync()
     {
         // The interval counts from the start of the read: a change that arrives while it runs waits a full interval.
+        long read;
         lock (_gate)
         {
             _lastPublished = _time.GetUtcNow();
+            read = ++_reads;
         }
 
         var items = await _store.GetAllItemsAsync().ConfigureAwait(false);
         var batches = await _store.GetBatchesAsync().ConfigureAwait(false);
         var snapshot = Build(items, batches);
-        Current = snapshot;
-        Changed?.Invoke(this, snapshot);
+
+        // Reads overlap (a store change refreshes in the background): a read that started earlier and ends later is older and
+        // must not replace a newer snapshot.
+        lock (_gate)
+        {
+            if (read < _published)
+            {
+                return Current;
+            }
+
+            // Raised under the lock as well, so the listeners get the snapshots in the order of the reads; they only post them on.
+            _published = read;
+            Current = snapshot;
+            Changed?.Invoke(this, snapshot);
+        }
+
         return snapshot;
     }
 

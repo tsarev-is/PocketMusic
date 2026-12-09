@@ -1,3 +1,5 @@
+using PocketMusic.Shell;
+using PocketMusic.Tests.Shell;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -202,11 +204,11 @@ public sealed class AccessGateViewTests
         var gate = new AccessGateViewModel(_library.Storage, _status, _library.AppState, NullLogger<AccessGateViewModel>.Instance);
         WaitFor(gate.Initialization);
         var overview = new LibraryOverviewViewModel(_library.Queries, _library.Events, _library.Progress, _library.Thumbnails, NullLogger<LibraryOverviewViewModel>.Instance);
-        var root = new MainView { DataContext = new MainViewModel(new ScanStatusStripViewModel(_library.Progress, new SilentAnnouncer()), gate, overview) };
+        var root = new ShellView { DataContext = ShellSupport.Model(new ScanStatusStripViewModel(_library.Progress, new SilentAnnouncer()), gate, overview) };
         var window = new Window { Content = root, Width = 400, Height = 800 };
         window.Show();
         Dispatcher.UIThread.RunJobs();
-        var below = root.FindControl<DockPanel>("Below")!;
+        var below = root.FindControl<Control>("Below")!;
         var reachableWhileReady = below.IsEffectivelyVisible;
 
         _library.Storage.HasAllFilesAccess = false;

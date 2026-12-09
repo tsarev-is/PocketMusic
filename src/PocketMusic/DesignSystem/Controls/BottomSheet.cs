@@ -21,10 +21,20 @@ public sealed class BottomSheet : Border
     public ScrollViewer Body { get; }
 
     /// <summary>
+    /// Gets the fixed footer, if the sheet has one.
+    /// </summary>
+    public Control? Footer { get; }
+
+    /// <summary>
     /// Raised when a downward sheet gesture requests dismissal.
     /// </summary>
     public event Action? DismissRequested;
     private Point? dragStart;
+
+    /// <summary>
+    /// Leaves the current pointer sequence to the content: a drag inside the body that is not a swipe of the sheet.
+    /// </summary>
+    public void CancelDismissGesture() => dragStart = null;
 
     /// <summary>
     /// Creates the sheet with a focusable heading and optional fixed footer.
@@ -46,6 +56,7 @@ public sealed class BottomSheet : Border
         Body = new ScrollViewer { Content = body };
         layout.Place(Body, 0, 2);
         if (footer != null) layout.Place(footer, 0, 3);
+        Footer = footer;
         Child = layout;
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
         AddHandler(PointerPressedEvent, (_, e) =>

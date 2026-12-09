@@ -1,0 +1,421 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using PocketMusic.Core.Presentation;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Shell;
+using PocketMusic.Texts;
+
+namespace PocketMusic.Player;
+
+/// <summary>
+/// The list of the queue sheet. Rows have no swipe; a row of «Далее» has the drag handle and «⋮» with «Убрать», «Выше», «Ниже».
+/// </summary>
+public sealed class QueueSheetView : ItemsControl
+{
+    private readonly QueueSheetViewModel _model;
+    private readonly QueueDragTracker _drag = new();
+    private readonly DispatcherTimer _autoScroll = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly System.Diagnostics.Stopwatch _autoScrollClock = new();
+    private TopLevel? _inputRoot;
+    private bool _keyboardInput;
+    private Control? _dragged;
+    private double _viewportY;
+    private double _grab;
+    private IInputElement? _activeBefore;
+
+    /// <summary>
+    /// Creates the list.
+    /// </summary>
+    /// <param name="model">
+    /// The queue.
+    /// </param>
+    public QueueSheetView(QueueSheetViewModel model)
+    {
+        _model = model;
+        Name = "QueueList";
+        DataContext = model;
+        ItemsSource = model.Rows;
+        ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
+        ItemTemplate = new FuncDataTemplate<QueueRow>((row, _) => row is null ? new Panel() : CreateRow(row), supportsRecycling: false);
+        _autoScroll.Tick += (_, _) => AutoScroll();
+        ViewLifetime.While(this, () => model.ScrollToRequested += ScrollTo, () => model.ScrollToRequested -= ScrollTo);
+        ViewLifetime.While(this, () => model.FocusRequested += FocusRow, () => model.FocusRequested -= FocusRow);
+        ViewLifetime.While(this, WatchInput, UnwatchInput);
+        DetachedFromVisualTree += (_, _) => CancelDrag();
+    }
+
+    /// <summary>
+    /// Gets or sets the sheet the list is in, for the menu of a row and the autoscroll.
+    /// </summary>
+    internal BottomSheet? Sheet { get; set; }
+
+    /// <summary>
+    /// Raised when a row's «⋮» opens its menu.
+    /// </summary>
+    public event Action<QueueRow, Control>? RowMenuRequested;
+
+    /// <inheritdoc />
+    protected override Type StyleKeyOverride => typeof(ItemsControl);
+
+    private ScrollViewer? Scroller => Sheet?.Body ?? this.FindAncestorOfType<ScrollViewer>();
+
+    /// <summary>
+    /// Starts dragging a row of «Далее» by its handle.
+    /// </summary>
+    /// <param name="row">
+    /// The row.
+    /// </param>
+    /// <param name="control">
+    /// Its control.
+    /// </param>
+    /// <param name="e">
+    /// The press.
+    /// </param>
+    internal void StartDrag(QueueRow row, Control control, PointerEventArgs e)
+    {
+        var upcoming = _model.Rows.Count(r => r.IsUpcoming);
+        _dragged = control;
+        _dragged.RenderTransform = new TranslateTransform();
+        _viewportY = e.GetPosition(Viewport).Y;
+        _grab = ListY(_viewportY) - LayoutTop(control);
+        _drag.Start(row.UpcomingIndex, 0, Math.Max(1, control.Bounds.Height), upcoming);
+
+        // The sheet would take a drag downwards for its own swipe and close.
+        Sheet?.CancelDismissGesture();
+
+        // The virtualizing panel keeps the active element of the list realized: the autoscroll may carry the list far from
+        // where the dragged row stood, and a recycled row would lose the pointer.
+        _activeBefore = KeyboardNavigation.GetTabOnceActiveElement(this);
+        KeyboardNavigation.SetTabOnceActiveElement(this, ContainerFromIndex(_model.Rows.IndexOf(row)));
+        _dragged.ZIndex = 1;
+
+        // The lifted row has a surface of its own: it passes over the others without mixing its text with theirs.
+        if (_dragged is Panel lifted)
+        {
+            lifted.Role(Panel.BackgroundProperty, "Surface3");
+        }
+        _model.DragStarted();
+        _autoScroll.Start();
+        _autoScrollClock.Restart();
+    }
+
+    /// <summary>
+    /// Moves the dragged row.
+    /// </summary>
+    /// <param name="e">
+    /// The move.
+    /// </param>
+    internal void MoveDrag(PointerEventArgs e)
+    {
+        _viewportY = e.GetPosition(Viewport).Y;
+        Follow();
+    }
+
+    /// <summary>
+    /// Puts the dragged row under the finger. The position is measured afresh each time, against where the row is laid out
+    /// now: the panel re-estimates the rows while it scrolls, so a sum of deltas would drift away from the finger.
+    /// </summary>
+    private void Follow()
+    {
+        if (!_drag.Active || _dragged is null)
+        {
+            return;
+        }
+
+        var offset = ListY(_viewportY) - _grab - LayoutTop(_dragged);
+        _model.DragPassed(_drag.Move(offset));
+        if (_dragged.RenderTransform is TranslateTransform translate)
+        {
+            translate.Y = _drag.Offset;
+        }
+    }
+
+    private Visual Viewport => Scroller ?? (Visual)this;
+
+    private double ListY(double viewportY) => Viewport.TranslatePoint(new Point(0, viewportY), this)?.Y ?? viewportY;
+
+    private double LayoutTop(Control control)
+    {
+        var shift = control.RenderTransform is TranslateTransform translate ? translate.Y : 0;
+        return (control.TranslatePoint(default, this)?.Y ?? 0) - shift;
+    }
+
+    /// <summary>
+    /// Drops the dragged row: the new order is committed.
+    /// </summary>
+    internal void EndDrag()
+    {
+        var result = _drag.Release();
+        Reset();
+        if (result is { } move)
+        {
+            _model.DragCommitted(move.From, move.To);
+        }
+    }
+
+    /// <summary>
+    /// The drag was interrupted (a call, a lost capture): the order stays.
+    /// </summary>
+    internal void CancelDrag()
+    {
+        if (_drag.Active)
+        {
+            _drag.Cancel();
+            _model.DragCancelled();
+        }
+
+        Reset();
+    }
+
+    private void Reset()
+    {
+        _autoScroll.Stop();
+        if (_dragged is not null)
+        {
+            _dragged.RenderTransform = null;
+            _dragged.ZIndex = 0;
+            if (_dragged is Panel lifted)
+            {
+                lifted.ClearValue(Panel.BackgroundProperty);
+            }
+
+            _dragged = null;
+            KeyboardNavigation.SetTabOnceActiveElement(this, _activeBefore);
+            _activeBefore = null;
+        }
+    }
+
+    private void AutoScroll()
+    {
+        if (!_drag.Active || Scroller is not { } scroller)
+        {
+            _autoScroll.Stop();
+            return;
+        }
+
+        // The distance follows the time that passed, not the number of ticks: a busy frame does not slow the list down.
+        var elapsed = Math.Min(_autoScrollClock.Elapsed.TotalSeconds, .1);
+        _autoScrollClock.Restart();
+        var speed = QueueDragTracker.AutoScrollSpeed(_viewportY, scroller.Viewport.Height);
+        if (speed == 0)
+        {
+            return;
+        }
+
+        var before = scroller.Offset.Y;
+        var max = Math.Max(0, scroller.Extent.Height - scroller.Viewport.Height);
+        var after = Math.Clamp(before + speed * elapsed, 0, max);
+        if (after == before)
+        {
+            return;
+        }
+
+        scroller.Offset = new Vector(scroller.Offset.X, after);
+        scroller.UpdateLayout();
+        Follow();
+    }
+
+    /// <summary>
+    /// Returns the focus to a moved row: to its «⋮», so that the next «Выше» or «Ниже» is one step away.
+    /// </summary>
+    /// <param name="entryId">
+    /// The entry of the row.
+    /// </param>
+    private void FocusRow(long entryId)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            var index = _model.Rows.ToList().FindIndex(row => row.EntryId == entryId);
+            if (index < 0)
+            {
+                return;
+            }
+
+            ScrollIntoView(index);
+            UpdateLayout();
+            var target = ContainerFromIndex(index)?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "QueueRowMenu");
+            target?.Focus(_keyboardInput ? NavigationMethod.Directional : NavigationMethod.Unspecified);
+        }, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>
+    /// The focus returned to a row shows its ring only after the keyboard: after a touch or a TalkBack gesture the ring would stay
+    /// on the screen with nothing to point at (TalkBack follows the focus either way).
+    /// </summary>
+    private void WatchInput()
+    {
+        _inputRoot = TopLevel.GetTopLevel(this);
+        _inputRoot?.AddHandler(KeyDownEvent, OnAnyKey, RoutingStrategies.Tunnel, handledEventsToo: true);
+        _inputRoot?.AddHandler(PointerPressedEvent, OnAnyPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    private void UnwatchInput()
+    {
+        _inputRoot?.RemoveHandler(KeyDownEvent, OnAnyKey);
+        _inputRoot?.RemoveHandler(PointerPressedEvent, OnAnyPointer);
+        _inputRoot = null;
+    }
+
+    private void OnAnyKey(object? sender, KeyEventArgs e) => _keyboardInput = true;
+
+    private void OnAnyPointer(object? sender, PointerPressedEventArgs e) => _keyboardInput = false;
+
+    private void ScrollTo(int index)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (index >= 0 && index < ItemCount && ContainerFromIndex(index) is { } container)
+            {
+                container.BringIntoView();
+            }
+            else if (index >= 0 && index < ItemCount)
+            {
+                ScrollIntoView(index);
+            }
+        }, DispatcherPriority.Loaded);
+    }
+
+    private Control CreateRow(QueueRow row)
+    {
+        switch (row.Kind)
+        {
+            case QueueRowKind.HistoryHeader:
+            {
+                var button = PlayerSheets.Row(ShellTexts.History, () => _model.Tap(row), "HistoryHeader");
+                button.Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { Ui.Text(ShellTexts.History, "Headline"), new PmIcon { Text = _model.IsHistoryExpanded ? Icons.ExpandLess : Icons.ExpandMore } },
+                };
+                AutomationProperties.SetHeadingLevel(button, 2);
+                return button;
+            }
+
+            case QueueRowKind.CurrentHeader or QueueRowKind.UpcomingHeader:
+            {
+                var header = Ui.Text(row.Text, "Headline");
+                header.Margin = new Thickness(0, 12, 0, 4);
+                AutomationProperties.SetHeadingLevel(header, 2);
+                return header;
+            }
+
+            case QueueRowKind.SourceHeader:
+            {
+                var header = Ui.Text(row.Text, "Subhead", 2);
+                header.Name = "SourceSubheading";
+                header.Margin = new Thickness(0, 8, 0, 4);
+                header.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+                AutomationProperties.SetHeadingLevel(header, 3);
+                return header;
+            }
+
+            case QueueRowKind.Empty:
+            {
+                var title = Ui.Text(row.Text, "Body");
+                title.Name = "NothingNext";
+                var hint = Ui.Text(row.Secondary ?? string.Empty, "Subhead", 3);
+                hint.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+                return new StackPanel { Margin = new Thickness(0, 8), Spacing = 4, Children = { title, hint } };
+            }
+
+            default:
+                return new QueueTrackRow(this, row, _model);
+        }
+    }
+
+    /// <summary>
+    /// A track of the queue: touching plays it; no swipe.
+    /// </summary>
+    private sealed class QueueTrackRow : Grid
+    {
+        private readonly QueueSheetView _owner;
+        private readonly QueueRow _row;
+
+        public QueueTrackRow(QueueSheetView owner, QueueRow row, QueueSheetViewModel model)
+        {
+            _owner = owner;
+            _row = row;
+            Name = "QueueRow" + row.EntryId;
+            ColumnDefinitions = new("*,Auto,Auto");
+            MinHeight = 56;
+            var title = Ui.Text(row.Text, "Body");
+            if (row.Kind == QueueRowKind.Current)
+            {
+                title.Role(TextBlock.ForegroundProperty, "Accent");
+                title.FontWeight = FontWeight.Medium;
+            }
+
+            var artist = Ui.Text(row.Secondary ?? string.Empty, "Subhead");
+            artist.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+            var play = new Button
+            {
+                Name = "QueuePlay",
+                Padding = new Thickness(0, 4),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Content = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, artist } },
+            };
+            play.Classes.AddRange(["flat", "text"]);
+            play.Click += (_, _) => model.Tap(row);
+            AutomationProperties.SetName(play, string.IsNullOrEmpty(row.Secondary) ? row.Text : row.Text + ", " + row.Secondary);
+            this.Place(play, 0);
+            if (!row.IsUpcoming)
+            {
+                return;
+            }
+
+            var handle = new Border
+            {
+                Name = "DragHandle",
+                Width = 48,
+                Height = 48,
+                Background = Brushes.Transparent,
+                Child = new PmIcon { Text = Icons.DragHandle, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+                Cursor = new Cursor(StandardCursorType.SizeNorthSouth),
+            };
+            AutomationProperties.SetName(handle, ShellTexts.DragHandle);
+            handle.PointerPressed += OnHandlePressed;
+            handle.PointerMoved += OnHandleMoved;
+            handle.PointerReleased += OnHandleReleased;
+            handle.PointerCaptureLost += (_, _) => owner.CancelDrag();
+            this.Place(handle, 1);
+            var more = Ui.IconButton(Icons.MoreVert, ShellTexts.More + ": " + row.Text, () => owner.RowMenuRequested?.Invoke(row, this));
+            more.Name = "QueueRowMenu";
+            this.Place(more, 2);
+        }
+
+        private void OnHandlePressed(object? sender, PointerPressedEventArgs e)
+        {
+            e.Pointer.Capture(sender as IInputElement);
+            e.Handled = true;
+
+            // On a touch screen the list's scroll gesture would take a vertical move of the handle for itself, and the drag
+            // would lose the pointer: the handle keeps the whole gesture.
+            e.PreventGestureRecognition();
+            _owner.StartDrag(_row, this, e);
+        }
+
+        private void OnHandleMoved(object? sender, PointerEventArgs e)
+        {
+            e.PreventGestureRecognition();
+            _owner.MoveDrag(e);
+        }
+
+        private void OnHandleReleased(object? sender, PointerReleasedEventArgs e)
+        {
+            e.Handled = true;
+            _owner.EndDrag();
+            e.Pointer.Capture(null);
+        }
+    }
+}

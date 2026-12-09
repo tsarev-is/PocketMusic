@@ -6,7 +6,7 @@ public sealed record UndoRecord
 {
     public Guid Token { get; } = Guid.NewGuid();
     internal bool? PreviousPlayIntent { get; private init; }
-    private PlaybackQueue? Original { get; init; }
+    internal PlaybackQueue? Original { get; private init; }
     private long PositionMs { get; init; }
     private ImmutableArray<long> Added { get; init; } = [];
     private ImmutableArray<QueueEntry> Removed { get; init; } = [];

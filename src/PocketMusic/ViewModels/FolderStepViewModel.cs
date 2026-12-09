@@ -45,6 +45,12 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _canStart;
 
+    /// <summary>
+    /// Whether the first-run check is over: the step was answered before, or it was shown and answered now.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isFirstRunSettled;
+
     public FolderStepViewModel(
         ICollectionStatus status,
         AppStateStore appState,
@@ -214,6 +220,7 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
         {
             if (await _appState.IsSetAsync(AppStateStore.FoldersStepDone).ConfigureAwait(false))
             {
+                UiThread.Run(() => IsFirstRunSettled = true);
                 return;
             }
 
@@ -322,6 +329,7 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
             try
             {
                 await _appState.SetAsync(AppStateStore.FoldersStepDone, "1").ConfigureAwait(false);
+                UiThread.Run(() => IsFirstRunSettled = true);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {

@@ -14,4 +14,8 @@
     <SolidColorBrush x:Key="State.Success" Color="#166534" />
     <SolidColorBrush x:Key="State.Warning" Color="#92400E" />
     <SolidColorBrush x:Key="State.Error" Color="#B91C1C" />
+    <!-- The snackbar stands out from any surface under it, a sheet included. -->
+    <SolidColorBrush x:Key="Surface.Inverse" Color="#2B2F36" />
+    <SolidColorBrush x:Key="Text.Inverse" Color="#F4F5F7" />
+    <SolidColorBrush x:Key="Accent.Inverse" Color="#8AB4FF" />
 </ResourceDictionary>

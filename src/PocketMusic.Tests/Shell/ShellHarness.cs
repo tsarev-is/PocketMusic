@@ -1,0 +1,459 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.LogicalTree;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Playback.Journal;
+using PocketMusic.Core.Platform;
+using PocketMusic.DesignSystem;
+using PocketMusic.Home;
+using PocketMusic.Onboarding;
+using PocketMusic.Player;
+using PocketMusic.Shell;
+using PocketMusic.Tests.Library;
+using PocketMusic.ViewModels;
+
+namespace PocketMusic.Tests.Shell;
+
+/// <summary>
+/// The shell the way the app builds it: a temporary library behind «Библиотека», the real queue logic behind the player, fakes
+/// for the ports, and a window.
+/// </summary>
+internal sealed class ShellHarness : IAsyncDisposable
+{
+    private ShellHarness(TempLibrary library)
+    {
+        Library = library;
+    }
+
+    public TempLibrary Library { get; }
+
+    public CoordinatorPlayback Playback { get; private set; } = null!;
+
+    public PlaybackSession Session { get; private set; } = null!;
+
+    /// <summary>
+    /// Tracks and covers of the session.
+    /// </summary>
+    public MemoryTrackInfo TrackInfo { get; private set; } = null!;
+
+    public RecordingHaptics Haptics { get; } = new();
+
+    public ShellAnnouncer Announcer { get; } = new();
+
+    public RecordingMenu Menu { get; } = new();
+
+    public MemoryFavorites Favorites { get; } = new();
+
+    public MemoryTrackFacts Facts { get; } = new();
+
+    public FakeHomeSource HomeSource { get; } = new();
+
+    public ReadyStatus Status { get; } = new();
+
+    public ShellSupport.Lifecycle Lifecycle { get; } = new();
+
+    /// <summary>
+    /// Gets the settings, with the first run done unless the test asks for it.
+    /// </summary>
+    public MemorySettings Settings { get; } = new();
+
+    public SnackbarQueue Snackbars { get; private set; } = null!;
+
+    public ShellNavigator Navigator { get; private set; } = null!;
+
+    public MiniPlayerViewModel Mini { get; private set; } = null!;
+
+    public QueueSheetViewModel Queue { get; private set; } = null!;
+
+    public NowPlayingViewModel NowPlaying { get; private set; } = null!;
+
+    public HomeViewModel Home { get; private set; } = null!;
+
+    public AccessGateViewModel Gate { get; private set; } = null!;
+
+    public ShellViewModel Shell { get; private set; } = null!;
+
+    public ShellView View { get; private set; } = null!;
+
+    public Window Window { get; private set; } = null!;
+
+    /// <summary>
+    /// Builds the shell and shows it.
+    /// </summary>
+    /// <param name="tracks">
+    /// How many tracks the fake catalogue has.
+    /// </param>
+    /// <param name="search">
+    /// The root of «Поиск», or the title-only root.
+    /// </param>
+    /// <param name="width">
+    /// The width of the window.
+    /// </param>
+    /// <param name="height">
+    /// The height of the window.
+    /// </param>
+    /// <param name="fontScale">
+    /// The font scale.
+    /// </param>
+    /// <param name="theme">
+    /// The theme.
+    /// </param>
+    /// <param name="firstRunDone">
+    /// Whether the first run is over.
+    /// </param>
+    /// <param name="access">
+    /// Whether the app has access to the files.
+    /// </param>
+    /// <returns>
+    /// The harness.
+    /// </returns>
+    public static ShellHarness Create(int tracks = 12, ISearchTabRoot? search = null, double width = 360, double height = 800,
+        double fontScale = 1, ThemeVariant? theme = null, bool firstRunDone = true, bool access = true)
+    {
+        var library = Task.Run(() => TempLibrary.CreateAsync(firstRunDone)).GetAwaiter().GetResult();
+        var harness = new ShellHarness(library);
+        if (firstRunDone)
+        {
+            harness.Settings.Set(OnboardingCoordinator.StepKey, nameof(OnboardingStep.Done));
+        }
+
+        library.Storage.HasAllFilesAccess = access;
+        if (!access)
+        {
+            harness.Status.Set(CollectionStatus.WaitingForAccess);
+        }
+
+        harness.Build(tracks, search, width, height, fontScale, theme, access);
+        return harness;
+    }
+
+    /// <summary>
+    /// Runs the dispatcher until <paramref name="condition"/> holds or ten seconds pass.
+    /// </summary>
+    /// <param name="condition">
+    /// The condition.
+    /// </param>
+    public static void PumpUntil(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (!condition() && DateTime.UtcNow < until)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(1);
+        }
+
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    /// <summary>
+    /// Runs the dispatcher and the render timer for a while of real time, for dispatcher timers and animations.
+    /// </summary>
+    /// <param name="time">
+    /// How long.
+    /// </param>
+    public static void Wait(TimeSpan time)
+    {
+        // Only a running dispatcher loop fires dispatcher timers: running its queued jobs does not.
+        var frame = new DispatcherFrame();
+        var ticks = new DispatcherTimer(TimeSpan.FromMilliseconds(5), DispatcherPriority.Background,
+            (_, _) => Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick());
+        ticks.Start();
+        DispatcherTimer.RunOnce(() => frame.Continue = false, time);
+        Dispatcher.UIThread.PushFrame(frame);
+        ticks.Stop();
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    /// <summary>
+    /// Runs the queued work, lays the window out and renders a frame.
+    /// </summary>
+    public void Pump()
+    {
+        Dispatcher.UIThread.RunJobs();
+        Window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+
+        // Hit testing reads the rendered scene.
+        Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    /// <summary>
+    /// Starts the album of all tracks and waits until the shell shows it.
+    /// </summary>
+    /// <param name="index">
+    /// The track to start from.
+    /// </param>
+    /// <param name="play">
+    /// Whether it plays.
+    /// </param>
+    public void StartAlbum(int index = 0, bool play = true)
+    {
+        Playback.StartAlbum(index, play: play);
+        PumpUntil(() => Session.Current?.TrackId == Playback.Tracks[index]);
+
+        // The mini player slides in for 280 ms.
+        Wait(TimeSpan.FromMilliseconds(320));
+        Pump();
+    }
+
+    /// <summary>
+    /// Opens «Сейчас играет» and lets the opening finish.
+    /// </summary>
+    public void OpenNowPlaying()
+    {
+        Shell.OpenNowPlaying();
+        View.FinishTransitions();
+
+        // The layer slides in for 280 ms; touches land on it once it is in place.
+        Wait(TimeSpan.FromMilliseconds(320));
+        Pump();
+    }
+
+    /// <summary>
+    /// Finds a named control in the visual and the logical tree of the window, sheets and flyouts included.
+    /// </summary>
+    /// <typeparam name="T">
+    /// The type of the control.
+    /// </typeparam>
+    /// <param name="name">
+    /// The name.
+    /// </param>
+    /// <returns>
+    /// The control, or <see langword="null"/>.
+    /// </returns>
+    public T? Find<T>(string name)
+        where T : Control => Find<T>(Window, name);
+
+    /// <summary>
+    /// Finds a named control under <paramref name="root"/>.
+    /// </summary>
+    /// <typeparam name="T">
+    /// The type of the control.
+    /// </typeparam>
+    /// <param name="root">
+    /// Where to look.
+    /// </param>
+    /// <param name="name">
+    /// The name.
+    /// </param>
+    /// <returns>
+    /// The control, or <see langword="null"/>.
+    /// </returns>
+    public static T? Find<T>(Visual root, string name)
+        where T : Control =>
+        root.GetVisualDescendants().OfType<T>().FirstOrDefault(c => c.Name == name)
+        ?? (root as ILogical)?.GetLogicalDescendants().OfType<T>().FirstOrDefault(c => c.Name == name);
+
+    /// <summary>
+    /// Finds a named control that must exist.
+    /// </summary>
+    /// <typeparam name="T">
+    /// The type of the control.
+    /// </typeparam>
+    /// <param name="name">
+    /// The name.
+    /// </param>
+    /// <returns>
+    /// The control.
+    /// </returns>
+    public T Get<T>(string name)
+        where T : Control => Find<T>(name) ?? throw new AssertionException($"No {typeof(T).Name} named {name}.");
+
+    /// <summary>
+    /// The bounds of a control in the coordinates of the window.
+    /// </summary>
+    /// <param name="control">
+    /// The control.
+    /// </param>
+    /// <returns>
+    /// The bounds.
+    /// </returns>
+    public Rect BoundsInWindow(Control control)
+    {
+        var origin = control.TranslatePoint(default, Window) ?? throw new AssertionException($"{control.Name} is not in the window.");
+        return new Rect(origin, control.Bounds.Size);
+    }
+
+    /// <summary>
+    /// Clicks a button the way a touch does: through its click event.
+    /// </summary>
+    /// <param name="button">
+    /// The button.
+    /// </param>
+    public void Click(Button button)
+    {
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Pump();
+    }
+
+    /// <summary>
+    /// Taps a control with the pointer at its centre, after checking that the pointer reaches it there.
+    /// </summary>
+    /// <param name="control">
+    /// The control.
+    /// </param>
+    public void Tap(Control control)
+    {
+        Pump();
+        var point = BoundsInWindow(control).Center;
+        var hit = Window.GetVisualsAt(point, v => v is Avalonia.Input.InputElement { IsHitTestVisible: true }).FirstOrDefault();
+        Assert.That(hit is not null && (hit == control || control.IsVisualAncestorOf(hit)), Is.True, $"{control.Name} is under {hit}");
+        Window.MouseDown(point, Avalonia.Input.MouseButton.Left);
+        Window.MouseUp(point, Avalonia.Input.MouseButton.Left);
+        Pump();
+    }
+
+    /// <summary>
+    /// Clicks the named button.
+    /// </summary>
+    /// <param name="name">
+    /// The name.
+    /// </param>
+    public void Click(string name) => Click(Get<Button>(name));
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        Window.Close();
+        Shell.Dispose();
+        Session.Dispose();
+        Snackbars.Dispose();
+        await Library.DisposeAsync();
+    }
+
+    private void Build(int tracks, ISearchTabRoot? search, double width, double height, double fontScale, ThemeVariant? theme, bool access)
+    {
+        Playback = new CoordinatorPlayback(tracks);
+        TrackInfo = new MemoryTrackInfo(Playback.Catalogue);
+        Session = new PlaybackSession(Playback, TrackInfo, Playback.Clock);
+        Snackbars = new SnackbarQueue(Playback.Clock, new DesignBehaviorTests.Timeout());
+        Navigator = new ShellNavigator(ShellPages.All());
+        Mini = new MiniPlayerViewModel(Session, Playback.Clock, Haptics, Menu);
+        var save = new SaveQueueViewModel(Session, new MemoryPlaylists(Playback), Navigator, Snackbars);
+        Queue = new QueueSheetViewModel(Session, Announcer, Haptics, save);
+        var favorite = new FavoriteStateViewModel(Favorites, Announcer, Haptics, Snackbars);
+        NowPlaying = new NowPlayingViewModel(Session, favorite, Navigator, Queue, Facts, Haptics, Menu, Announcer);
+        var messages = new PlaybackMessagePresenter(Session, Snackbars, Mini, NowPlaying);
+        Home = new HomeViewModel(HomeSource, Navigator);
+        var overview = new LibraryOverviewViewModel(Library.Queries, Library.Events, Library.Progress, Library.Thumbnails,
+            NullLogger<LibraryOverviewViewModel>.Instance);
+        var roots = ShellRoots.Register(new TabRootRegistry(), Home, new LibraryRootViewModel(overview, null));
+        if (search is not null)
+        {
+            roots.Register(TabId.Search, () => new ShellPage(search, _ => new SearchRootView()));
+        }
+
+        Gate = new AccessGateViewModel(Library.Storage, Status, Library.AppState, NullLogger<AccessGateViewModel>.Instance);
+        Shell = new ShellViewModel(roots, Navigator, new ScanStatusStripViewModel(Library.Progress, Announcer), Gate, Mini, NowPlaying,
+            snackbars: Snackbars, settings: Settings, lifecycle: Lifecycle, playbackMessages: messages);
+        View = new ShellView { DataContext = Shell, Clock = Playback.Clock };
+        Window = new Window { Width = width, Height = height, Content = View };
+        if (theme is not null)
+        {
+            Window.RequestedThemeVariant = theme;
+        }
+
+        Typography.Apply(Window.Resources, new DesignControlTests.Font(fontScale));
+        Window.Show();
+        PumpUntil(() => Gate.Initialization.IsCompleted && (Home.IsLoaded || !access));
+        Pump();
+    }
+
+    /// <summary>
+    /// The state of the collection, ready unless the test changes it.
+    /// </summary>
+    internal sealed class ReadyStatus : ICollectionStatus
+    {
+        public CollectionStatus Status { get; private set; } = CollectionStatus.Ready;
+
+        public event EventHandler? StatusChanged;
+
+        public void Set(CollectionStatus status)
+        {
+            Status = status;
+            StatusChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public Task RetryAsync() => Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// The data of «Главная» set by the test.
+/// </summary>
+internal sealed class FakeHomeSource : IHomeSource
+{
+    public HomeSnapshot Snapshot { get; set; } = new(10, [], [], 0);
+
+    public List<ContinueObjectRef> Resumed { get; } = [];
+
+    public HashSet<ContinueObjectRef> Missing { get; } = [];
+
+    public event EventHandler? Changed;
+
+    public Task<HomeSnapshot> LoadAsync() => Task.FromResult(Snapshot);
+
+    public Task<bool> ResumeAsync(ContinueObjectRef target)
+    {
+        Resumed.Add(target);
+        if (Missing.Contains(target))
+        {
+            Snapshot = Snapshot with { Continue = Snapshot.Continue.Where(item => item.Target != target).ToList() };
+            return Task.FromResult(false);
+        }
+
+        return Task.FromResult(true);
+    }
+
+    public Task<string?> GetThumbnailAsync(long artworkId) => Task.FromResult<string?>(null);
+
+    public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
+
+    public static ContinueItem Item(long id, string title) =>
+        new(ResumeObjectType.Album, id, title, "Исполнитель", null, id, 60_000, false, 0);
+
+    public static RecentAlbum Album(long id, string title) => new(id, title, "Исполнитель", null, 0);
+}
+
+/// <summary>
+/// A fake root of «Поиск» with a query and a list.
+/// </summary>
+internal sealed class FakeSearchRoot : ISearchTabRoot
+{
+    public int Focused { get; private set; }
+
+    public int ScrolledToTop { get; private set; }
+
+    public string Query { get; set; } = "битлз";
+
+    public void FocusQueryAndSelectAll() => Focused++;
+
+    public void ScrollToTop() => ScrolledToTop++;
+}
+
+/// <summary>
+/// The view of the fake root of «Поиск»: a query field over a long list.
+/// </summary>
+internal sealed class SearchRootView : DockPanel
+{
+    public SearchRootView()
+    {
+        Name = "SearchRoot";
+        var query = new TextBox { Name = "SearchQuery", Text = "битлз" };
+        SetDock(query, Dock.Top);
+        Children.Add(query);
+        var list = new StackPanel();
+        for (var i = 0; i < 100; i++)
+        {
+            list.Children.Add(new TextBlock { Text = $"Результат {i}", Height = 48 });
+        }
+
+        Children.Add(new ScrollViewer { Name = "SearchScroll", Content = list });
+    }
+}

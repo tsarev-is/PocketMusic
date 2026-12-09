@@ -31,6 +31,11 @@ public static class Icons
     public const string Block = "\uf08c";
 
     /// <summary>
+    /// Material symbol bluetooth (U+E1A7).
+    /// </summary>
+    public const string Bluetooth = "\ue1a7";
+
+    /// <summary>
     /// Material symbol check (U+E668).
     /// </summary>
     public const string Check = "\ue668";
@@ -39,6 +44,11 @@ public static class Icons
     /// Material symbol check_circle (U+F0BE).
     /// </summary>
     public const string CheckCircle = "\uf0be";
+
+    /// <summary>
+    /// Material symbol chevron_right (U+E5CC).
+    /// </summary>
+    public const string ChevronRight = "\ue5cc";
 
     /// <summary>
     /// Material symbol close (U+E5CD).
@@ -71,6 +81,11 @@ public static class Icons
     public const string Error = "\uf8b6";
 
     /// <summary>
+    /// Material symbol expand_less (U+E5CE).
+    /// </summary>
+    public const string ExpandLess = "\ue5ce";
+
+    /// <summary>
     /// Material symbol expand_more (U+E5CF).
     /// </summary>
     public const string ExpandMore = "\ue5cf";
@@ -91,6 +106,11 @@ public static class Icons
     public const string Folder = "\ue2c7";
 
     /// <summary>
+    /// Material symbol forward_10 (U+E056).
+    /// </summary>
+    public const string Forward10 = "\ue056";
+
+    /// <summary>
     /// Material symbol graphic_eq (U+E1B8).
     /// </summary>
     public const string GraphicEq = "\ue1b8";
@@ -109,6 +129,16 @@ public static class Icons
     /// Material symbol info (U+E88E).
     /// </summary>
     public const string Info = "\ue88e";
+
+    /// <summary>
+    /// Material symbol keyboard_arrow_down (U+E313).
+    /// </summary>
+    public const string KeyboardArrowDown = "\ue313";
+
+    /// <summary>
+    /// Material symbol keyboard_arrow_up (U+E316).
+    /// </summary>
+    public const string KeyboardArrowUp = "\ue316";
 
     /// <summary>
     /// Material symbol library_music (U+E030).
@@ -186,6 +216,11 @@ public static class Icons
     public const string RepeatOne = "\ue041";
 
     /// <summary>
+    /// Material symbol replay_10 (U+E059).
+    /// </summary>
+    public const string Replay10 = "\ue059";
+
+    /// <summary>
     /// Material symbol restore (U+E8B3).
     /// </summary>
     public const string Restore = "\ue8b3";
@@ -224,6 +259,11 @@ public static class Icons
     /// Material symbol sort (U+E164).
     /// </summary>
     public const string Sort = "\ue164";
+
+    /// <summary>
+    /// Material symbol speaker (U+E32D).
+    /// </summary>
+    public const string Speaker = "\ue32d";
 
     /// <summary>
     /// Material symbol timer (U+E425).

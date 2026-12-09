@@ -1,0 +1,667 @@
+using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Lyrics;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Playback;
+using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Presentation.Color;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Shell;
+using PocketMusic.Texts;
+using PocketMusic.ViewModels;
+
+namespace PocketMusic.Player;
+
+/// <summary>
+/// The sheets and pages «Сейчас играет» opens.
+/// </summary>
+public enum NowPlayingLayer
+{
+    /// <summary>
+    /// The queue sheet.
+    /// </summary>
+    Queue,
+
+    /// <summary>
+    /// The sleep timer sheet.
+    /// </summary>
+    Timer,
+
+    /// <summary>
+    /// The sheet «О треке».
+    /// </summary>
+    About,
+
+    /// <summary>
+    /// The menu «⋮».
+    /// </summary>
+    Menu,
+}
+
+/// <summary>
+/// The page «Сейчас играет»: header with the source, cover, title with ♥, artist, seek bar, transport and the row of round buttons.
+/// </summary>
+public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetailsPresenter, IDisposable
+{
+    /// <summary>
+    /// The step of «Перемотать на 10 с».
+    /// </summary>
+    public const long SeekStepMs = 10_000;
+
+    private readonly INavigator _navigator;
+    private readonly ITrackFacts? _facts;
+    private readonly IHaptics? _haptics;
+    private readonly ITrackMenuPresenter? _menu;
+    private readonly IAccessibilityAnnouncer? _announcer;
+    private readonly ILogger<NowPlayingViewModel> _logger;
+    private long _factsGeneration;
+    private long _lyricsRequest;
+    private TimeProvider? _lyricsClock;
+    private IShareText? _lyricsShare;
+
+    [ObservableProperty]
+    private string _formatText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasLyrics;
+
+    [ObservableProperty]
+    private long? _artistId;
+
+    [ObservableProperty]
+    private bool _isLyricsOpen;
+
+    /// <summary>
+    /// Creates «Сейчас играет».
+    /// </summary>
+    /// <param name="session">
+    /// What plays.
+    /// </param>
+    /// <param name="favorite">
+    /// The ♥ of the current track.
+    /// </param>
+    /// <param name="navigator">
+    /// Opens the artist, the album and the source.
+    /// </param>
+    /// <param name="queue">
+    /// The queue sheet.
+    /// </param>
+    /// <param name="facts">
+    /// The file, the artist, the lyrics.
+    /// </param>
+    /// <param name="haptics">
+    /// Tactile feedback.
+    /// </param>
+    /// <param name="menu">
+    /// The track menu, for «В плейлист…».
+    /// </param>
+    /// <param name="announcer">
+    /// TalkBack announcements.
+    /// </param>
+    /// <param name="logger">
+    /// Logger.
+    /// </param>
+    public NowPlayingViewModel(
+        PlaybackSession session,
+        FavoriteStateViewModel favorite,
+        INavigator navigator,
+        QueueSheetViewModel queue,
+        ITrackFacts? facts = null,
+        IHaptics? haptics = null,
+        ITrackMenuPresenter? menu = null,
+        IAccessibilityAnnouncer? announcer = null,
+        ILogger<NowPlayingViewModel>? logger = null)
+    {
+        Session = session;
+        Favorite = favorite;
+        Queue = queue;
+        _navigator = navigator;
+        _facts = facts;
+        _haptics = haptics;
+        _menu = menu;
+        _announcer = announcer;
+        _logger = logger ?? NullLogger<NowPlayingViewModel>.Instance;
+        session.PropertyChanged += OnSessionChanged;
+        if (_facts is not null)
+        {
+            _facts.LyricsChanged += OnLyricsChanged;
+        }
+
+        Bind();
+    }
+
+    /// <summary>
+    /// Raised to close the page («⌄», «назад», a transition to another screen).
+    /// </summary>
+    public event Action? CloseRequested;
+
+    /// <summary>
+    /// Raised to open a sheet or the menu over the page.
+    /// </summary>
+    public event Action<NowPlayingLayer, long?>? LayerRequested;
+
+    /// <summary>
+    /// Raised to show the full title for three seconds.
+    /// </summary>
+    public event Action? TitleTipRequested;
+
+    /// <summary>
+    /// Raised on a double tap on the cover that adds to the favorites (the heart rises over the cover).
+    /// </summary>
+    public event Action? HeartRequested;
+
+    /// <summary>
+    /// Gets what plays.
+    /// </summary>
+    public PlaybackSession Session { get; }
+
+    /// <summary>
+    /// Gets the ♥ of the current track.
+    /// </summary>
+    public FavoriteStateViewModel Favorite { get; }
+
+    /// <summary>
+    /// Gets the queue sheet.
+    /// </summary>
+    public QueueSheetViewModel Queue { get; }
+
+    /// <summary>
+    /// Gets or sets the lyrics page while it is open.
+    /// </summary>
+    public LyricsViewModel? Lyrics { get; set; }
+
+    /// <summary>
+    /// Gets «Играет из альбома „…“».
+    /// </summary>
+    public string PlayingFrom => ShellTexts.PlayingFrom(Session.Queue.Source);
+
+    /// <summary>
+    /// Gets the screen of the source, if the app has one.
+    /// </summary>
+    public NavRef? SourceTarget => Source(Session.Queue.Source) is { } target && _navigator.CanOpen(target) ? target : null;
+
+    /// <summary>
+    /// Gets whether «К альбому» can open.
+    /// </summary>
+    public bool CanOpenAlbum => Session.Current?.ReleaseId is { } id && _navigator.CanOpen(new AlbumRef(id));
+
+    /// <summary>
+    /// Gets whether «К исполнителю» can open.
+    /// </summary>
+    public bool CanOpenArtist => ArtistId is { } id && _navigator.CanOpen(new ArtistRef(id));
+
+    /// <summary>
+    /// Gets whether «В плейлист…» can open.
+    /// </summary>
+    public bool CanAddToPlaylist => _menu is not null;
+
+    /// <summary>
+    /// Gets whether shuffle is on.
+    /// </summary>
+    public bool Shuffle => Session.Queue.Shuffle;
+
+    /// <summary>
+    /// Gets the repeat mode.
+    /// </summary>
+    public Core.Playback.RepeatMode Repeat => Session.Queue.Repeat;
+
+    /// <summary>
+    /// Gets the caption of the timer button: «Таймер», «28 мин» or «Трек».
+    /// </summary>
+    public string TimerText => PlaybackTexts.Timer(Session.State.Sleep);
+
+    /// <summary>
+    /// Gets whether the sleep timer runs.
+    /// </summary>
+    public bool IsTimerActive => Session.State.Sleep.Choice != SleepChoice.Off;
+
+    /// <summary>
+    /// Gets the icon of the output button.
+    /// </summary>
+    public string OutputGlyph => Session.State.Output.Kind switch
+    {
+        OutputKind.Bluetooth => Icons.Bluetooth,
+        OutputKind.Wired => Icons.Headphones,
+        OutputKind.Speaker => Icons.VolumeUp,
+        _ => Icons.Speaker,
+    };
+
+    /// <summary>
+    /// Gets the name TalkBack reads for the output button.
+    /// </summary>
+    public string OutputName => ShellTexts.OutputName(Session.State.Output);
+
+    /// <summary>
+    /// Gets the colour of the album without a cover.
+    /// </summary>
+    public Rgb AlbumColor => ArtworkScrim.AlbumColor(Session.Current?.Album ?? Session.Current?.Title ?? string.Empty);
+
+    /// <summary>
+    /// Closes the page.
+    /// </summary>
+    public void Close()
+    {
+        CloseRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Plays or pauses.
+    /// </summary>
+    public void PlayPause()
+    {
+        _ = Session.IsPlaying ? Session.Playback.Pause() : Session.Playback.Play();
+    }
+
+    /// <summary>
+    /// The button or the swipe «следующий».
+    /// </summary>
+    public void Next()
+    {
+        Session.ManualChangePending = true;
+        _ = Session.Playback.Next();
+    }
+
+    /// <summary>
+    /// The button or the swipe «предыдущий».
+    /// </summary>
+    public void Previous()
+    {
+        Session.ManualChangePending = true;
+        _ = Session.Playback.Previous();
+    }
+
+    /// <summary>
+    /// A swipe over the cover past the threshold.
+    /// </summary>
+    /// <param name="next">
+    /// <see langword="true"/> for a swipe to the left.
+    /// </param>
+    public void Swiped(bool next)
+    {
+        _haptics?.Perform(Haptic.Confirm);
+        if (next)
+        {
+            Next();
+        }
+        else
+        {
+            Previous();
+        }
+    }
+
+    /// <summary>
+    /// A double tap on the cover: adds to the favorites, never removes.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the favorite is saved.
+    /// </returns>
+    public Task DoubleTapCoverAsync()
+    {
+        HeartRequested?.Invoke();
+        return Favorite.AddFromDoubleTapAsync();
+    }
+
+    /// <summary>
+    /// Switches shuffle.
+    /// </summary>
+    public void ToggleShuffle()
+    {
+        _ = Session.Playback.SetShuffle(!Shuffle);
+    }
+
+    /// <summary>
+    /// Cycles the repeat mode «выкл → все → один».
+    /// </summary>
+    public void CycleRepeat()
+    {
+        _ = Session.Playback.CycleRepeat();
+    }
+
+    /// <summary>
+    /// Seeks on release of the seek bar.
+    /// </summary>
+    /// <param name="positionMs">
+    /// The position.
+    /// </param>
+    public void SeekTo(long positionMs)
+    {
+        _ = Session.Playback.SeekTo(Math.Max(0, positionMs));
+    }
+
+    /// <summary>
+    /// «Перемотать на 10 с назад» or «вперёд».
+    /// </summary>
+    /// <param name="forward">
+    /// The direction.
+    /// </param>
+    public void SeekBy(bool forward)
+    {
+        var position = Session.Playback.PositionMs;
+        var target = position + (forward ? SeekStepMs : -SeekStepMs);
+        if (Session.DurationMs > 0)
+        {
+            target = Math.Min(target, Session.DurationMs);
+        }
+
+        SeekTo(Math.Max(0, target));
+    }
+
+    /// <summary>
+    /// A touch on the title: the full title in a tip for three seconds.
+    /// </summary>
+    public void ShowTitleTip()
+    {
+        TitleTipRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// «К исполнителю» and a touch on the artist.
+    /// </summary>
+    public void OpenArtist()
+    {
+        if (ArtistId is { } id)
+        {
+            _navigator.Open(new ArtistRef(id));
+        }
+    }
+
+    /// <summary>
+    /// «К альбому».
+    /// </summary>
+    public void OpenAlbum()
+    {
+        if (Session.Current?.ReleaseId is { } id)
+        {
+            _navigator.Open(new AlbumRef(id));
+        }
+    }
+
+    /// <summary>
+    /// A touch on «Играет из …».
+    /// </summary>
+    public void OpenSource()
+    {
+        if (SourceTarget is { } target)
+        {
+            _navigator.Open(target);
+        }
+    }
+
+    /// <summary>
+    /// «В плейлист…»: the track menu of the library screens.
+    /// </summary>
+    public void AddToPlaylist()
+    {
+        if (Session.Queue.Current is { } current)
+        {
+            _menu?.Show(current.TrackId, TrackMenuContext.NowPlaying);
+        }
+    }
+
+    /// <summary>
+    /// Opens a sheet or the menu.
+    /// </summary>
+    /// <param name="layer">
+    /// Which one.
+    /// </param>
+    public void OpenLayer(NowPlayingLayer layer)
+    {
+        if (layer == NowPlayingLayer.Queue)
+        {
+            Queue.Opened();
+        }
+
+        LayerRequested?.Invoke(layer, Session.Queue.Current?.TrackId);
+    }
+
+    /// <summary>
+    /// Opens the lyrics page.
+    /// </summary>
+    /// <param name="clock">
+    /// Time source of the follow state.
+    /// </param>
+    /// <param name="share">
+    /// The share sheet.
+    /// </param>
+    /// <returns>
+    /// The page's view model, or <see langword="null"/> without lyrics.
+    /// </returns>
+    public async Task<LyricsViewModel?> OpenLyricsAsync(TimeProvider clock, IShareText? share)
+    {
+        if (_facts is null || Session.Queue.Current is not { } current)
+        {
+            return null;
+        }
+
+        // A later request, «назад» or another track while the file is read make this one stale.
+        var request = ++_lyricsRequest;
+        var text = await ReadLyricsAsync(current.TrackId);
+        if (request != _lyricsRequest || Session.Queue.Current?.TrackId != current.TrackId || text is not { Exists: true })
+        {
+            return null;
+        }
+
+        _lyricsClock = clock;
+        _lyricsShare = share;
+        Lyrics?.Dispose();
+        Lyrics = new LyricsViewModel(Session, text, clock, share, _announcer);
+        IsLyricsOpen = true;
+        return Lyrics;
+    }
+
+    /// <summary>
+    /// Raised when the open lyrics page moved on to the lyrics of the next track.
+    /// </summary>
+    public event Action<LyricsViewModel>? LyricsReplaced;
+
+    /// <summary>
+    /// Closes the lyrics page, and drops a request still reading the file.
+    /// </summary>
+    public void CloseLyrics()
+    {
+        _lyricsRequest++;
+        Lyrics?.Dispose();
+        Lyrics = null;
+        IsLyricsOpen = false;
+    }
+
+    /// <summary>
+    /// The track changed under the open lyrics page: it shows the lyrics of the new track, or closes without them.
+    /// </summary>
+    /// <param name="trackId">
+    /// The new track.
+    /// </param>
+    private async Task FollowTrackWithLyricsAsync(long? trackId)
+    {
+        var request = ++_lyricsRequest;
+        var text = trackId is { } id ? await ReadLyricsAsync(id) : null;
+        if (request != _lyricsRequest || !IsLyricsOpen || Session.Queue.Current?.TrackId != trackId)
+        {
+            return;
+        }
+
+        if (text is not { Exists: true } || _lyricsClock is null)
+        {
+            CloseLyrics();
+            return;
+        }
+
+        Lyrics?.Dispose();
+        Lyrics = new LyricsViewModel(Session, text, _lyricsClock, _lyricsShare, _announcer);
+        LyricsReplaced?.Invoke(Lyrics);
+    }
+
+    private async Task<LyricsText?> ReadLyricsAsync(long trackId)
+    {
+        try
+        {
+            return await _facts!.GetLyricsAsync(trackId);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "Lyrics of track {Track} could not be read.", trackId);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// «Вывод звука»: the system output switcher; a refusal comes back as a snackbar message.
+    /// </summary>
+    public void ShowOutputSwitcher()
+    {
+        _ = Session.Playback.ShowOutputSwitcher();
+    }
+
+    /// <summary>
+    /// Sets the sleep timer and closes its sheet.
+    /// </summary>
+    /// <param name="choice">
+    /// The choice; <see cref="SleepChoice.Off"/> is «Выключить таймер».
+    /// </param>
+    public void SetTimer(SleepChoice choice)
+    {
+        _ = choice == SleepChoice.Off ? Session.Playback.CancelSleepTimer() : Session.Playback.SetSleepTimer(choice);
+    }
+
+    /// <inheritdoc />
+    void ITrackDetailsPresenter.Show(long trackId)
+    {
+        LayerRequested?.Invoke(NowPlayingLayer.About, trackId);
+    }
+
+    /// <summary>
+    /// Builds the sheet «О треке» for a track.
+    /// </summary>
+    /// <param name="trackId">
+    /// Track ID.
+    /// </param>
+    /// <returns>
+    /// The sheet's sections.
+    /// </returns>
+    public async Task<TrackInfo> LoadTrackInfoAsync(long trackId)
+    {
+        TrackFileDetails? details = null;
+        try
+        {
+            details = _facts is null ? null : await _facts.GetDetailsAsync(trackId);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "Details of track {Track} could not be read.", trackId);
+        }
+
+        var loudness = Session.Queue.Current?.TrackId == trackId ? Session.State.Loudness : (LoudnessInfo?)null;
+        return TrackInfo.Build(details, loudness, Session.State.LoudnessMode);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        Session.PropertyChanged -= OnSessionChanged;
+        if (_facts is not null)
+        {
+            _facts.LyricsChanged -= OnLyricsChanged;
+        }
+
+        Lyrics?.Dispose();
+    }
+
+    private static NavRef? Source(QueueSource? source)
+    {
+        if (source is null)
+        {
+            return null;
+        }
+
+        long.TryParse(source.Id, out var id);
+        return source.Type switch
+        {
+            PlaybackSurfaces.Album when id > 0 => new AlbumRef(id),
+            PlaybackSurfaces.Playlist when id > 0 => new PlaylistRef(id),
+            PlaybackSurfaces.Artist when id > 0 => new ArtistRef(id),
+            PlaybackSurfaces.Folder when !string.IsNullOrEmpty(source.Id) => new FolderRef(source.Id),
+            PlaybackSurfaces.Favorites => new FavoritesRef(),
+            _ => null,
+        };
+    }
+
+    private void OnSessionChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(PlaybackSession.State):
+                OnPropertyChanged(nameof(PlayingFrom));
+                OnPropertyChanged(nameof(SourceTarget));
+                OnPropertyChanged(nameof(Shuffle));
+                OnPropertyChanged(nameof(Repeat));
+                OnPropertyChanged(nameof(TimerText));
+                OnPropertyChanged(nameof(IsTimerActive));
+                OnPropertyChanged(nameof(OutputGlyph));
+                OnPropertyChanged(nameof(OutputName));
+                if (Session.Queue.Current?.TrackId != Favorite.TrackId)
+                {
+                    Bind();
+                    if (IsLyricsOpen && Lyrics?.TrackId != Session.Queue.Current?.TrackId)
+                    {
+                        _ = FollowTrackWithLyricsAsync(Session.Queue.Current?.TrackId);
+                    }
+                }
+
+                break;
+            case nameof(PlaybackSession.Current):
+                OnPropertyChanged(nameof(CanOpenAlbum));
+                OnPropertyChanged(nameof(AlbumColor));
+                break;
+        }
+    }
+
+    private void OnLyricsChanged(object? sender, EventArgs e)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(Bind);
+    }
+
+    private void Bind()
+    {
+        var trackId = Session.Queue.Current?.TrackId;
+        Favorite.BindTrack(trackId);
+        var generation = Interlocked.Increment(ref _factsGeneration);
+        if (trackId is not { } id || _facts is null)
+        {
+            FormatText = string.Empty;
+            HasLyrics = false;
+            ArtistId = null;
+            return;
+        }
+
+        _ = LoadFactsAsync(id, generation);
+    }
+
+    private async Task LoadFactsAsync(long trackId, long generation)
+    {
+        try
+        {
+            var details = await _facts!.GetDetailsAsync(trackId).ConfigureAwait(false);
+            var lyrics = await _facts.GetLyricsAsync(trackId).ConfigureAwait(false);
+            var artist = await _facts.GetArtistIdAsync(trackId).ConfigureAwait(false);
+            UiThread.Run(() =>
+            {
+                if (Interlocked.Read(ref _factsGeneration) != generation)
+                {
+                    return;
+                }
+
+                FormatText = details is null ? string.Empty : FormatLabel.Of(details.Codec, details.BitrateKbps);
+                HasLyrics = lyrics is { Exists: true };
+                ArtistId = artist;
+                OnPropertyChanged(nameof(CanOpenArtist));
+            });
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "Facts of track {Track} could not be read.", trackId);
+        }
+    }
+}
