@@ -97,7 +97,7 @@ public sealed class AccessGateViewTests
         Assert.Multiple(() =>
         {
             Assert.That(Text(view, "TitleText"), Is.EqualTo("Ваша музыка"));
-            Assert.That(Text(view, "ExplanationText"), Is.EqualTo("Без доступа к файлам PocketMusic не видит музыку в Music/PocketMusic"));
+            Assert.That(Text(view, "ExplanationText"), Is.EqualTo("Без доступа к файлам Pocket Music не видит музыку в Music/PocketMusic"));
             Assert.That(Button(view, "GrantAccessButton").IsEffectivelyVisible, Is.True);
         });
     }

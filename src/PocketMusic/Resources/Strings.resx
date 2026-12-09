@@ -69,10 +69,10 @@
     <data name="PlaybackTimerTrack" xml:space="preserve"><value>Трек</value></data>
     <data name="PlaybackTimerMinutes" xml:space="preserve"><value>{0} мин</value></data>
     <data name="LibraryFirstRunTitle" xml:space="preserve"><value>Ваша музыка</value></data>
-    <data name="LibraryFirstRunText" xml:space="preserve"><value>PocketMusic играет и пополняет вашу коллекцию в папке Music/PocketMusic.</value></data>
-    <data name="LibraryFirstRunDeniedText" xml:space="preserve"><value>Без доступа к файлам PocketMusic не видит музыку в Music/PocketMusic</value></data>
+    <data name="LibraryFirstRunText" xml:space="preserve"><value>Pocket Music играет и пополняет вашу коллекцию в папке Music/PocketMusic.</value></data>
+    <data name="LibraryFirstRunDeniedText" xml:space="preserve"><value>Без доступа к файлам Pocket Music не видит музыку в Music/PocketMusic</value></data>
     <data name="LibraryGateTitle" xml:space="preserve"><value>Дайте доступ к файлам</value></data>
-    <data name="LibraryGateText" xml:space="preserve"><value>Без доступа к файлам PocketMusic не видит коллекцию в Music/PocketMusic. Присланные файлы сохранятся и добавятся, когда доступ появится.</value></data>
+    <data name="LibraryGateText" xml:space="preserve"><value>Без доступа к файлам Pocket Music не видит коллекцию в Music/PocketMusic. Присланные файлы сохранятся и добавятся, когда доступ появится.</value></data>
     <data name="LibraryGrantAccess" xml:space="preserve"><value>Дать доступ к файлам</value></data>
     <data name="LibraryFolderErrorTitle" xml:space="preserve"><value>Не удалось создать папку Music/PocketMusic.</value></data>
     <data name="LibraryFolderErrorText" xml:space="preserve"><value>Освободите место и повторите.</value></data>

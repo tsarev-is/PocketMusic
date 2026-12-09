@@ -15,7 +15,7 @@ using PocketMusic.Android.Shell;
 namespace PocketMusic.Android;
 
 [Activity(
-    Label = "PocketMusic",
+    Label = "Pocket Music",
     Theme = "@style/AppTheme",
     MainLauncher = true,
     Exported = true,

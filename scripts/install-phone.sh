@@ -209,7 +209,8 @@ apk_package_line="$(printf '%s\n' "$apk_badging" | grep -m 1 '^package:' || true
 if [ "$badging_status" -ne 0 ] || [ -z "$apk_package_line" ]; then
   die "$bad_apk_code" "aapt2 не смог прочитать сведения об APK; ничего не установлено."
 fi
-apk_package="$(printf '%s\n' "$apk_package_line" | sed -n "s/.*name='\([^']*\)'.*/\1/p")"
+# Anchored: later attributes such as compileSdkVersionCodename='16' also end in name='.
+apk_package="$(printf '%s\n' "$apk_package_line" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
 apk_code="$(printf '%s\n' "$apk_package_line" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")"
 apk_name="$(printf '%s\n' "$apk_package_line" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
 if [ "$apk_package" != "$PACKAGE" ]; then
