@@ -178,6 +178,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 "INSERT INTO provenance (file_id, source, source_id, url, fetched_at) VALUES (@f, @s, @sid, @url, @now)",
                 ("@f", fileId), ("@s", request.Provenance.SourceName), ("@sid", request.Provenance.SourceId),
                 ("@url", request.Provenance.Url), ("@now", now));
+            Metadata.Enrichment.EnrichmentStore.Mark(c, fileId, request.Provenance.Source, now);
             var (trackId, kind) = Attach(c, fileId, descriptor, tags, tagFacts, now, request.VanishedFileIds);
             return new IndexOutcome(fileId, trackId, kind);
         }
@@ -219,7 +220,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
 
         var link = links[0];
         var copies = c.Scalar<long>("SELECT count(*) FROM track_file WHERE track_id = @t", ("@t", link.TrackId));
-        if (copies == 1)
+        if (copies == 1 || request.KeepTrack)
         {
             UpdateTrackInPlace(c, link.TrackId, descriptor, tags, tagFacts, now);
             return new IndexOutcome(existing.Id, link.TrackId, unchangedKind);

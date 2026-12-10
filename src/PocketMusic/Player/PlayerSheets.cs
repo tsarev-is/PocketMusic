@@ -147,6 +147,16 @@ internal static class PlayerSheets
             };
             body.Children.Add(open);
         }
+
+        if (info.MusicBrainz is { } musicBrainz)
+        {
+            var heading = Ui.Text(ShellTexts.MusicBrainzSection, "Headline");
+            heading.Margin = new Thickness(0, 12, 0, 4);
+            AutomationProperties.SetHeadingLevel(heading, 2);
+            body.Children.Add(heading);
+            body.Children.Add(new MusicBrainzRow(musicBrainz));
+        }
+
         var sheet = new BottomSheet(Header(ShellTexts.AboutTrack), body);
         ScrollIndicator.ShowWhileScrolling(sheet.Body);
         return sheet;

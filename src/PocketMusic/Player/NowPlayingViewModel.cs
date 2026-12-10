@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Lyrics;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
@@ -54,6 +55,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     private readonly INavigator _navigator;
     private readonly ITrackFacts? _facts;
     private readonly IHaptics? _haptics;
+    private readonly ITrackEnrichment? _enrichment;
     private readonly ITrackMenuPresenter? _menu;
     private readonly IAccessibilityAnnouncer? _announcer;
     private readonly ILogger<NowPlayingViewModel> _logger;
@@ -113,9 +115,12 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         IHaptics? haptics = null,
         ITrackMenuPresenter? menu = null,
         IAccessibilityAnnouncer? announcer = null,
-        ILogger<NowPlayingViewModel>? logger = null, ISourceLinkLauncher? sourceLauncher = null)
+        ILogger<NowPlayingViewModel>? logger = null,
+        ISourceLinkLauncher? sourceLauncher = null,
+        ITrackEnrichment? enrichment = null)
     {
         SourceLauncher = sourceLauncher;
+        _enrichment = enrichment;
         Session = session;
         Favorite = favorite;
         Queue = queue;
@@ -557,7 +562,20 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         }
 
         var loudness = Session.Queue.Current?.TrackId == trackId ? Session.State.Loudness : (LoudnessInfo?)null;
-        return TrackInfo.Build(details, loudness, Session.State.LoudnessMode);
+        MusicBrainzRowModel? row = null;
+        try
+        {
+            if (_enrichment is not null && await _enrichment.GetStatusAsync(trackId) is { } status)
+            {
+                row = new MusicBrainzRowModel(trackId, status, _enrichment);
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The MusicBrainz state of track {Track} could not be read.", trackId);
+        }
+
+        return TrackInfo.Build(details, loudness, Session.State.LoudnessMode) with { MusicBrainz = row };
     }
 
     /// <inheritdoc />

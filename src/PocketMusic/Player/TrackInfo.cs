@@ -1,5 +1,6 @@
 using System.Globalization;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Text;
 using PocketMusic.Texts;
@@ -16,6 +17,20 @@ namespace PocketMusic.Player;
 /// The value.
 /// </param>
 public sealed record TrackInfoLine(string Label, string Value);
+
+/// <summary>
+/// The MusicBrainz row of the sheet: the state read when the sheet opened and what the owner can do with it.
+/// </summary>
+/// <param name="TrackId">
+/// The track.
+/// </param>
+/// <param name="Status">
+/// The state.
+/// </param>
+/// <param name="Actions">
+/// What the buttons of the row do.
+/// </param>
+public sealed record MusicBrainzRowModel(long TrackId, EnrichmentStatus Status, ITrackEnrichment Actions);
 
 /// <summary>
 /// The sheet «О треке»: sections «Файл», «Формат», «Громкость».
@@ -41,6 +56,11 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
     public Uri? SourceUri { get; init; }
 
     private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
+
+    /// <summary>
+    /// Gets the MusicBrainz row; <see langword="null"/> for a track the enrichment does not concern.
+    /// </summary>
+    public MusicBrainzRowModel? MusicBrainz { get; init; }
 
     /// <summary>
     /// Builds the sections.

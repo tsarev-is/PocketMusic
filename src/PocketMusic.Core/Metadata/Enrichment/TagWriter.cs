@@ -1,0 +1,163 @@
+using ATL;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Library.Tags;
+
+namespace PocketMusic.Core.Metadata.Enrichment;
+
+/// <summary>
+/// The tags of a file cannot be written: the container is one ATL does not write (WebM), or the write was refused. The file is left as
+/// it is and retrying does not help.
+/// </summary>
+public sealed class TagsNotWritableException : Exception
+{
+    /// <summary>
+    /// Creates the exception.
+    /// </summary>
+    /// <param name="message">
+    /// Why.
+    /// </param>
+    /// <param name="inner">
+    /// The failure of the library.
+    /// </param>
+    public TagsNotWritableException(string message, Exception? inner = null)
+        : base(message, inner)
+    {
+    }
+}
+
+/// <summary>
+/// Writes the found tags and MBIDs into an audio file with ATL.
+/// </summary>
+public sealed class TagWriter(ILogger<TagWriter> logger)
+{
+    /// <summary>
+    /// Tells whether tags can be written into a container: ATL reads WebM but does not write it.
+    /// </summary>
+    /// <param name="container">
+    /// The container of the file.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the container can be written.
+    /// </returns>
+    public static bool CanWrite(ContainerKind? container) => container is not (null or ContainerKind.WebM);
+
+    /// <summary>
+    /// Writes the edit into the file.
+    /// </summary>
+    /// <param name="path">
+    /// The file; the caller works on a copy, so that a failure never touches the file that plays.
+    /// </param>
+    /// <param name="edit">
+    /// The tags.
+    /// </param>
+    /// <param name="name">
+    /// The name the file has in the library, when <paramref name="path"/> is a hidden copy whose extension says nothing about the container.
+    /// </param>
+    /// <exception cref="TagsNotWritableException">
+    /// The container cannot be written.
+    /// </exception>
+    public void Write(string path, TagEdit edit, string? name = null)
+    {
+        try
+        {
+            var track = new Track(path);
+            if (edit.Title is { Length: > 0 } title)
+            {
+                track.Title = title;
+            }
+
+            if (edit.Artist is { Length: > 0 } artist)
+            {
+                track.Artist = artist;
+            }
+
+            if (edit.Album is { Length: > 0 } album)
+            {
+                track.Album = album;
+            }
+
+            if (edit.AlbumArtist is { Length: > 0 } albumArtist)
+            {
+                track.AlbumArtist = albumArtist;
+            }
+
+            if (edit.Date is { Length: > 0 } date)
+            {
+                if (DateTime.TryParseExact(date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var day))
+                {
+                    track.Date = day;
+                }
+                else if (edit.Year is { } year)
+                {
+                    track.Year = year;
+                }
+            }
+
+            if (edit.TrackNumber is { } number)
+            {
+                track.TrackNumber = number;
+            }
+
+            if (edit.DiscNumber is { } disc)
+            {
+                track.DiscNumber = disc;
+            }
+
+            if (edit.DiscTotal is { } total)
+            {
+                track.DiscTotal = total;
+            }
+
+            var keys = Keys.For(Path.GetExtension(name ?? path));
+            Set(track, keys.Recording, edit.RecordingMbid);
+            Set(track, keys.Release, edit.ReleaseMbid);
+            Set(track, keys.ReleaseGroup, edit.ReleaseGroupMbid);
+            Set(track, keys.Artist, edit.ArtistMbid);
+            Set(track, keys.AlbumArtist, edit.AlbumArtistMbid);
+            Set(track, keys.ReleaseType, edit.ReleaseType);
+            if (!track.Save())
+            {
+                // A refusal of a container that was recognised as writable is a failure of this try (a full volume, a locked file),
+                // not a verdict about the container: the tags stay queued.
+                throw new IOException("The tag library refused to save the tags.");
+            }
+        }
+        catch (TagsNotWritableException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not (OutOfMemoryException or IOException or UnauthorizedAccessException or OperationCanceledException))
+        {
+            logger.LogInformation("Tags were not written into a {Extension} file ({ErrorType}).", Path.GetExtension(name ?? path), exception.GetType().Name);
+            throw new TagsNotWritableException("The container cannot be written.", exception);
+        }
+    }
+
+    private static void Set(Track track, string? key, string? value)
+    {
+        if (key is not null && !string.IsNullOrWhiteSpace(value))
+        {
+            track.AdditionalFields[key] = value;
+        }
+    }
+
+    private sealed record Keys(string Recording, string Release, string ReleaseGroup, string Artist, string AlbumArtist, string ReleaseType)
+    {
+        private static readonly Keys Id3 = new("MusicBrainz Track Id", "MusicBrainz Album Id", "MusicBrainz Release Group Id", "MusicBrainz Artist Id",
+            "MusicBrainz Album Artist Id", "MusicBrainz Album Type");
+
+        private static readonly Keys Vorbis = new("MUSICBRAINZ_TRACKID", "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_RELEASEGROUPID", "MUSICBRAINZ_ARTISTID",
+            "MUSICBRAINZ_ALBUMARTISTID", "MUSICBRAINZ_ALBUMTYPE");
+
+        private static readonly Keys Mp4 = new("----:com.apple.iTunes:MusicBrainz Track Id", "----:com.apple.iTunes:MusicBrainz Album Id",
+            "----:com.apple.iTunes:MusicBrainz Release Group Id", "----:com.apple.iTunes:MusicBrainz Artist Id",
+            "----:com.apple.iTunes:MusicBrainz Album Artist Id", "----:com.apple.iTunes:MusicBrainz Album Type");
+
+        public static Keys For(string extension) => extension.ToLowerInvariant() switch
+        {
+            ".flac" or ".ogg" or ".oga" or ".opus" => Vorbis,
+            ".m4a" or ".mp4" or ".m4b" or ".aac" => Mp4,
+            _ => Id3,
+        };
+    }
+}

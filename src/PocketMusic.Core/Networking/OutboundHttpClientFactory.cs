@@ -20,12 +20,26 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
     /// <summary>
     /// Creates a client that audits requests and validates redirect destinations before dispatch.
     /// </summary>
-    public HttpClient CreateClient() => CreateClient(new SocketsHttpHandler
+    public HttpClient CreateClient() => CreateClient(Transport());
+
+    /// <summary>
+    /// Creates a client whose transport is wrapped by a handler of the caller (a pacing handler, for example). The handler sits below
+    /// the audit and the redirect check, so it sees every request that reaches the network, a redirect hop included.
+    /// </summary>
+    /// <param name="decorate">
+    /// Wraps the transport.
+    /// </param>
+    /// <returns>
+    /// The client.
+    /// </returns>
+    public HttpClient CreateClient(Func<HttpMessageHandler, HttpMessageHandler> decorate) => CreateClient(decorate(Transport()));
+
+    private static SocketsHttpHandler Transport() => new()
     {
         AllowAutoRedirect = false,
         ConnectTimeout = TimeSpan.FromSeconds(15),
         UseCookies = false,
-    });
+    };
 
     internal HttpClient CreateClient(HttpMessageHandler transport)
     {
@@ -56,7 +70,13 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
                 // Only GET follows redirects. Never forward credentials or custom headers to another host.
                 using var redirected = hop == 0 ? null : new HttpRequestMessage(HttpMethod.Get, uri);
                 if (redirected is not null)
-                    redirected.Headers.UserAgent.ParseAdd("PocketMusic/1");
+                {
+                    // The agent the caller declared (the open databases ask for contact details) follows the redirect; no other header does.
+                    if (request.Headers.UserAgent.Count > 0)
+                        redirected.Headers.UserAgent.ParseAdd(request.Headers.UserAgent.ToString());
+                    else
+                        redirected.Headers.UserAgent.ParseAdd("PocketMusic/1");
+                }
                 var response = await boundary.SendAsync(intent, provider.Value,
                     () => SendHopAsync(redirected ?? request, request, token), r => r.IsSuccessStatusCode || IsRedirect(r) ||
                         provider == OutboundProvider.CoverArtArchive && r.StatusCode == HttpStatusCode.NotFound, token)

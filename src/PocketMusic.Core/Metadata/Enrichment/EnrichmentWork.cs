@@ -1,0 +1,45 @@
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Acquisition;
+
+namespace PocketMusic.Core.Metadata.Enrichment;
+
+/// <summary>
+/// The enrichment of imported files as automatic work: ordinary background jobs, portions of 50 files with a cursor, any network
+/// (the requests are small). It runs apart from the player: playing, pausing or changing a track starts no request.
+/// </summary>
+public sealed class EnrichmentWork(EnrichmentStore store, EnrichmentEngine engine, ILogger<EnrichmentWork> logger) : IMaintenanceWork
+{
+    /// <summary>
+    /// The name of the work and of its cursor.
+    /// </summary>
+    public const string WorkName = "metadata-enrichment";
+
+    /// <inheritdoc />
+    public string Name => WorkName;
+
+    /// <inheritdoc />
+    public MaintenanceConstraints Constraints { get; } = new(MaintenanceNetwork.Any);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<long>> NextAsync(long? after, int count, CancellationToken cancellationToken)
+    {
+        // The cursor is ignored: every item leaves the queue when it is processed, and what is queued while a run goes (a track
+        // imported, a file queued again) has any number, so a cursor would skip it.
+        return store.NextPendingAsync(null, count, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task ProcessAsync(long item, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await engine.EnrichAsync(item, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
+        {
+            // One file never stops the portion: it waits for the next one.
+            logger.LogWarning(exception, "{Code} The enrichment of file {File} failed.", "MD-003", item);
+            await store.SetOutcomeAsync(item, EnrichmentOutcome.Unavailable).ConfigureAwait(false);
+        }
+    }
+}

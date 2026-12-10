@@ -118,6 +118,15 @@ public static class ShellTexts
     public const string FileSection = "Файл", FormatSection = "Формат", LoudnessSection = "Громкость";
 
     /// <summary>
+    /// The MusicBrainz row of the sheet «О треке»: the states and the actions that fit them.
+    /// </summary>
+    public const string MusicBrainzSection = "MusicBrainz", MusicBrainzStatusLabel = "Статус", MusicBrainzRecordingLabel = "Запись", MusicBrainzReleaseLabel = "Релиз",
+        MusicBrainzCoverLabel = "Обложка", MusicBrainzPending = "Ожидает", MusicBrainzFound = "Найдено", MusicBrainzNotFound = "Не найдено",
+        MusicBrainzUnavailable = "Недоступен, попробуем позже", MusicBrainzNeedsReview = "Нужна проверка", MusicBrainzDisabled = "Выключено",
+        MusicBrainzKept = "Оставлено как есть", MusicBrainzSearchAgain = "Искать снова", MusicBrainzKeep = "Оставить как есть",
+        MusicBrainzEnable = "Включить", MusicBrainzChoose = "Выбрать: ", MusicBrainzCoverOff = "Не загружена: Cover Art Archive выключен";
+
+    /// <summary>
     /// Loudness without ReplayGain tags.
     /// </summary>
     public const string LoudnessNoData = "Нет данных — без усиления";

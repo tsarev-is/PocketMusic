@@ -1,6 +1,7 @@
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using PocketMusic.Core.Library;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Library.Artwork;
 
@@ -24,6 +25,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
 
     private readonly ITrackInfoSource _tracks;
     private readonly TimeProvider _clock;
+    private readonly LibraryEvents? _events;
     private readonly Dictionary<long, PlaybackTrack> _known = [];
     private ITimer? _poll;
     private long _coverGeneration;
@@ -55,8 +57,12 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// <param name="clock">
     /// Time source of the position poll.
     /// </param>
-    public PlaybackSession(IPlaybackService playback, ITrackInfoSource tracks, TimeProvider clock)
+    /// <param name="events">
+    /// Library change events: what the library learns about a track (new tags, a new cover) reaches what is shown.
+    /// </param>
+    public PlaybackSession(IPlaybackService playback, ITrackInfoSource tracks, TimeProvider clock, LibraryEvents? events = null)
     {
+        _events = events;
         Playback = playback;
         _tracks = tracks;
         _clock = clock;
@@ -64,6 +70,11 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
         _positionMs = playback.State.PositionMs;
         playback.StateChanged += OnStateChanged;
         playback.Message += OnMessage;
+        if (_events is not null)
+        {
+            _events.Changed += OnLibraryChanged;
+        }
+
         Apply(playback.State, automatic: false);
     }
 
@@ -171,12 +182,41 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     {
         Playback.StateChanged -= OnStateChanged;
         Playback.Message -= OnMessage;
+        if (_events is not null)
+        {
+            _events.Changed -= OnLibraryChanged;
+        }
+
         _poll?.Dispose();
     }
 
     private void OnStateChanged(object? sender, PlaybackState state)
     {
         _ = OnUi(() => Apply(state, automatic: true));
+    }
+
+    private void OnLibraryChanged(object? sender, LibraryChange change)
+    {
+        if (change.Kind is not (LibraryChangeKind.Added or LibraryChangeKind.Updated))
+        {
+            return;
+        }
+
+        _ = OnUi(() =>
+        {
+            // What was read about a track is stale once the library changed it (identification gave it new tags or a cover): it is read again,
+            // and the current track shows its new facts and cover without a change of the track.
+            var changed = false;
+            foreach (var id in change.TrackIds)
+            {
+                changed |= _known.Remove(id);
+            }
+
+            if (changed && State.Queue.Current?.TrackId is { } current && change.TrackIds.Contains(current))
+            {
+                _ = LoadCurrentAsync(current, ++_coverGeneration);
+            }
+        });
     }
 
     private void OnMessage(object? sender, PlaybackMessage message)

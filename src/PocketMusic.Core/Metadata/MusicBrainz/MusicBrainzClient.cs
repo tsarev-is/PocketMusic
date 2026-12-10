@@ -1,0 +1,337 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Networking;
+using PocketMusic.Core.Text;
+
+namespace PocketMusic.Core.Metadata.MusicBrainz;
+
+/// <summary>
+/// An answer of the client with the way it was obtained.
+/// </summary>
+/// <typeparam name="T">
+/// The kind of the answer.
+/// </typeparam>
+/// <param name="Value">
+/// The answer.
+/// </param>
+/// <param name="FromCache">
+/// Whether it came from the cache without waiting for the network.
+/// </param>
+/// <param name="Refresh">
+/// The refresh of an answer whose time was up; <see langword="null"/> when there is none.
+/// </param>
+public sealed record MbResult<T>(T Value, bool FromCache, Task? Refresh);
+
+/// <summary>
+/// What a recording is searched by.
+/// </summary>
+/// <param name="Title">
+/// The title.
+/// </param>
+/// <param name="Artist">
+/// The artist.
+/// </param>
+/// <param name="Album">
+/// The album, when the file has one.
+/// </param>
+public sealed record RecordingQuery(string Title, string Artist, string? Album);
+
+/// <summary>
+/// The thin client of MusicBrainz web service 2 (JSON): the searches and lookups the enrichment and the discography need. Every
+/// request goes through the one queue of the app and the outbound boundary, and its answer is cached.
+/// </summary>
+public sealed class MusicBrainzClient
+{
+    private const string Provider = "musicbrainz";
+    private const string Root = "https://musicbrainz.org/ws/2/";
+
+    private readonly HttpClient _http;
+    private readonly MusicBrainzQueue _queue;
+    private readonly MetadataCache _cache;
+    private readonly MetadataUserAgent _agent;
+    private readonly MetadataTuning _tuning;
+    private readonly ILogger<MusicBrainzClient> _logger;
+
+    /// <summary>
+    /// Creates the client.
+    /// </summary>
+    /// <param name="http">
+    /// A client made by <see cref="OutboundHttpClientFactory"/>.
+    /// </param>
+    /// <param name="queue">
+    /// The queue of the requests to MusicBrainz.
+    /// </param>
+    /// <param name="cache">
+    /// The cache of the answers.
+    /// </param>
+    /// <param name="agent">
+    /// The <c>User-Agent</c>.
+    /// </param>
+    /// <param name="tuning">
+    /// The lifetimes of the cached answers.
+    /// </param>
+    /// <param name="logger">
+    /// Log.
+    /// </param>
+    public MusicBrainzClient(HttpClient http, MusicBrainzQueue queue, MetadataCache cache, MetadataUserAgent agent, MetadataTuning tuning, ILogger<MusicBrainzClient> logger)
+    {
+        _http = http;
+        _queue = queue;
+        _cache = cache;
+        _agent = agent;
+        _tuning = tuning;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Searches recordings by title, artist and album.
+    /// </summary>
+    /// <param name="query">
+    /// What to search by.
+    /// </param>
+    /// <param name="intent">
+    /// The purpose of the request.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The recordings in the order of MusicBrainz's score, with the releases they appear on.
+    /// </returns>
+    public async Task<MbResult<IReadOnlyList<MbRecording>>> SearchRecordingsAsync(RecordingQuery query, OutboundIntent intent, CancellationToken cancellationToken)
+    {
+        var text = new StringBuilder("recording:").Append(Quote(query.Title)).Append(" AND artist:").Append(Quote(query.Artist));
+        if (!string.IsNullOrWhiteSpace(query.Album))
+        {
+            text.Append(" AND release:").Append(Quote(query.Album));
+        }
+
+        var uri = new Uri(Root + "recording?query=" + Uri.EscapeDataString(text.ToString()) + "&limit=10&fmt=json");
+        var key = SearchKey(query);
+        var answer = await GetCachedAsync(key, _tuning.SearchTtl, uri, intent, cancellationToken).ConfigureAwait(false);
+        return new(answer.Json is null ? [] : MusicBrainzParser.ParseRecordingSearch(answer.Json), answer.FromCache, answer.Refresh);
+    }
+
+    /// <summary>
+    /// Forgets the remembered answer of one search («Искать снова» asks MusicBrainz again, and other tracks keep their answers).
+    /// </summary>
+    /// <param name="query">
+    /// The search.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the answer is forgotten.
+    /// </returns>
+    public Task ForgetSearchAsync(RecordingQuery query) => _cache.DeleteAsync(Provider, SearchKey(query));
+
+    private static string SearchKey(RecordingQuery query)
+    {
+        return "recording-search:" + NameNormalizer.Normalize(query.Title) + "|" + NameNormalizer.Normalize(query.Artist) + "|" + NameNormalizer.Normalize(query.Album);
+    }
+
+    /// <summary>
+    /// Looks up a recording with its releases.
+    /// </summary>
+    /// <param name="mbid">
+    /// The MBID of the recording.
+    /// </param>
+    /// <param name="intent">
+    /// The purpose of the request.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The recording, or <see langword="null"/> when MusicBrainz does not know it.
+    /// </returns>
+    public async Task<MbResult<MbRecording?>> GetRecordingAsync(string mbid, OutboundIntent intent, CancellationToken cancellationToken)
+    {
+        var uri = new Uri(Root + "recording/" + Uri.EscapeDataString(mbid) + "?inc=releases+artist-credits+release-groups+media&fmt=json");
+        var answer = await GetCachedAsync("recording:" + mbid, _tuning.EntityTtl, uri, intent, cancellationToken).ConfigureAwait(false);
+        return new(answer.Json is null ? null : MusicBrainzParser.ParseRecording(answer.Json), answer.FromCache, answer.Refresh);
+    }
+
+    /// <summary>
+    /// Looks up a release with its tracks.
+    /// </summary>
+    /// <param name="mbid">
+    /// The MBID of the release.
+    /// </param>
+    /// <param name="intent">
+    /// The purpose of the request.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The release, or <see langword="null"/> when MusicBrainz does not know it.
+    /// </returns>
+    public async Task<MbResult<MbRelease?>> GetReleaseAsync(string mbid, OutboundIntent intent, CancellationToken cancellationToken)
+    {
+        var uri = new Uri(Root + "release/" + Uri.EscapeDataString(mbid) + "?inc=recordings+artist-credits+release-groups&fmt=json");
+        var answer = await GetCachedAsync("release:" + mbid, _tuning.EntityTtl, uri, intent, cancellationToken).ConfigureAwait(false);
+        return new(answer.Json is null ? null : MusicBrainzParser.ParseRelease(answer.Json), answer.FromCache, answer.Refresh);
+    }
+
+    /// <summary>
+    /// Searches artists by name.
+    /// </summary>
+    /// <param name="name">
+    /// The name.
+    /// </param>
+    /// <param name="intent">
+    /// The purpose of the request.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The artists in the order of MusicBrainz's score.
+    /// </returns>
+    public async Task<MbResult<IReadOnlyList<MbArtist>>> SearchArtistsAsync(string name, OutboundIntent intent, CancellationToken cancellationToken)
+    {
+        var uri = new Uri(Root + "artist?query=" + Uri.EscapeDataString("artist:" + Quote(name)) + "&limit=10&fmt=json");
+        var answer = await GetCachedAsync("artist-search:" + NameNormalizer.Normalize(name), _tuning.SearchTtl, uri, intent, cancellationToken).ConfigureAwait(false);
+        return new(answer.Json is null ? [] : MusicBrainzParser.ParseArtistSearch(answer.Json), answer.FromCache, answer.Refresh);
+    }
+
+    /// <summary>
+    /// Lists all the release groups of an artist, page by page (100 per request).
+    /// </summary>
+    /// <param name="artistMbid">
+    /// The MBID of the artist.
+    /// </param>
+    /// <param name="intent">
+    /// The purpose of the request.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The release groups; kept for seven days.
+    /// </returns>
+    public async Task<MbResult<IReadOnlyList<MbReleaseGroup>>> GetReleaseGroupsAsync(string artistMbid, OutboundIntent intent, CancellationToken cancellationToken)
+    {
+        var answer = await _cache.GetAsync(Provider, "release-groups:" + artistMbid, _tuning.ReleaseGroupsTtl,
+            token => FetchReleaseGroupsAsync(artistMbid, intent, token), cancellationToken).ConfigureAwait(false);
+        return new(MusicBrainzParser.ParseReleaseGroupPage(answer.Payload).Groups, answer.FromCache, answer.Refresh);
+    }
+
+    private async Task<string> FetchReleaseGroupsAsync(string artistMbid, OutboundIntent intent, CancellationToken cancellationToken)
+    {
+        var groups = new List<JsonElement>();
+        var documents = new List<JsonDocument>();
+        try
+        {
+            for (var offset = 0; ; )
+            {
+                var uri = new Uri(Root + "release-group?artist=" + Uri.EscapeDataString(artistMbid) + "&limit=100&offset=" + offset.ToString(CultureInfo.InvariantCulture) + "&fmt=json");
+                var page = await GetStringAsync(uri, intent, cancellationToken).ConfigureAwait(false);
+                if (page is null)
+                {
+                    break;
+                }
+
+                var document = JsonDocument.Parse(page);
+                documents.Add(document);
+                var count = document.RootElement.TryGetProperty("release-groups", out var list) && list.ValueKind == JsonValueKind.Array ? list.GetArrayLength() : 0;
+                if (count > 0)
+                {
+                    groups.AddRange(list.EnumerateArray());
+                }
+
+                var total = document.RootElement.TryGetProperty("release-group-count", out var totalElement) && totalElement.TryGetInt32(out var n) ? n : groups.Count;
+                offset += count;
+                if (count == 0 || offset >= total)
+                {
+                    break;
+                }
+            }
+
+            using var stream = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(stream))
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("release-group-count", groups.Count);
+                writer.WriteStartArray("release-groups");
+                foreach (var group in groups)
+                {
+                    group.WriteTo(writer);
+                }
+
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+
+            return Encoding.UTF8.GetString(stream.ToArray());
+        }
+        finally
+        {
+            foreach (var document in documents)
+            {
+                document.Dispose();
+            }
+        }
+    }
+
+    private async Task<(string? Json, bool FromCache, Task? Refresh)> GetCachedAsync(string key, TimeSpan ttl, Uri uri, OutboundIntent intent, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var answer = await _cache.GetAsync(Provider, key, ttl,
+                async token => await GetStringAsync(uri, intent, token).ConfigureAwait(false) ?? throw new NotFoundSignal(), cancellationToken).ConfigureAwait(false);
+            return (answer.Payload, answer.FromCache, answer.Refresh);
+        }
+        catch (NotFoundSignal)
+        {
+            // MusicBrainz does not know it: nothing is cached, the caller sees no data.
+            return (null, false, null);
+        }
+    }
+
+    private sealed class NotFoundSignal : Exception;
+
+    private async Task<string?> GetStringAsync(Uri uri, OutboundIntent intent, CancellationToken cancellationToken)
+    {
+        using var response = await _queue.SendAsync(async token =>
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Options.Set(OutboundHttpClientFactory.Operation, intent);
+            request.Headers.UserAgent.ParseAdd(_agent.Value);
+            request.Headers.Accept.ParseAdd("application/json");
+            return await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, token).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        if (response.StatusCode == HttpStatusCode.BadRequest)
+        {
+            _logger.LogWarning("MusicBrainz refused a query ({Path}).", uri.AbsolutePath);
+            return null;
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new MetadataUnavailableException("MusicBrainz answered " + (int)response.StatusCode + ".");
+        }
+
+        try
+        {
+            return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new MetadataUnavailableException("The answer of MusicBrainz was cut off.", exception);
+        }
+    }
+
+    private static string Quote(string? value)
+    {
+        return "\"" + (value ?? string.Empty).Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+    }
+}

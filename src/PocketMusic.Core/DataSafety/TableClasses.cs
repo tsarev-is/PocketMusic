@@ -98,6 +98,10 @@ public static class TableClasses
         // Downloads in progress on this phone (staging paths, partial data, JobScheduler state).
         ["download_job"] = TableClass.Excluded,
         ["source_health"] = TableClass.Excluded,
+
+        // The work state and the answers cached on this phone; the identifiers are in the open tables and in the tags.
+        ["enrichment_item"] = TableClass.Excluded,
+        ["metadata_cache"] = TableClass.Excluded,
     };
 
     /// <summary>

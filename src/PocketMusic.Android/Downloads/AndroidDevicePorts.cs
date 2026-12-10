@@ -55,9 +55,22 @@ internal sealed class AndroidNetworkStatus : ConnectivityManager.NetworkCallback
 /// </summary>
 internal sealed class AndroidThermalStatus(Context context) : IThermalStatus
 {
+#if DEBUG
+    /// <summary>
+    /// Gets or sets the headroom a debug build reports instead of the phone's (<c>--ef pm.thermal-headroom 0.5</c>), until the process ends.
+    /// </summary>
+    internal static float? DebugHeadroom { get; set; }
+#endif
+
     /// <inheritdoc />
     public float? Headroom(TimeSpan forecast)
     {
+#if DEBUG
+        if (DebugHeadroom is { } overridden)
+        {
+            return overridden;
+        }
+#endif
         if (context.GetSystemService(Context.PowerService) is not PowerManager power)
         {
             return null;

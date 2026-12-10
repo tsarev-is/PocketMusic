@@ -1,0 +1,80 @@
+using System.Net.Http;
+
+namespace PocketMusic.Core.Metadata.MusicBrainz;
+
+/// <summary>
+/// Keeps the requests that reach the network apart: never two requests to <c>musicbrainz.org</c> closer than the interval, counted on
+/// the moment the request is handed to the transport. It sits below the outbound audit, so the time spent in the audit does not count,
+/// and a request that follows a redirect to the same host is paced like any other.
+/// </summary>
+public sealed class MusicBrainzSpacing : DelegatingHandler
+{
+    private readonly TimeSpan _interval;
+    private readonly TimeProvider _time;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private long? _last;
+
+    /// <summary>
+    /// Creates the handler.
+    /// </summary>
+    /// <param name="inner">
+    /// The transport.
+    /// </param>
+    /// <param name="interval">
+    /// The shortest time between two requests.
+    /// </param>
+    /// <param name="time">
+    /// The clock; the interval is measured on its monotonic timestamps.
+    /// </param>
+    public MusicBrainzSpacing(HttpMessageHandler inner, TimeSpan interval, TimeProvider time)
+        : base(inner)
+    {
+        _interval = interval;
+        _time = time;
+    }
+
+    /// <inheritdoc />
+    protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        return SendAsync(request, cancellationToken).GetAwaiter().GetResult();
+    }
+
+    /// <inheritdoc />
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (request.RequestUri is { Host: var host } && (host == "musicbrainz.org" || host.EndsWith(".musicbrainz.org", StringComparison.Ordinal)))
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (_last is { } last)
+                {
+                    var wait = _interval - _time.GetElapsedTime(last);
+                    if (wait > TimeSpan.Zero)
+                    {
+                        await Task.Delay(wait, _time, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+
+                _last = _time.GetTimestamp();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
+        return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _gate.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+}

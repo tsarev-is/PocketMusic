@@ -1,0 +1,537 @@
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Metadata.Enrichment;
+using PocketMusic.Tests.DataSafety;
+
+namespace PocketMusic.Tests.Metadata;
+
+/// <summary>
+/// Safe tag writes through a copy and a journal, the deferred write of a playing file and the move by the folder template.
+/// </summary>
+public sealed class FileRewriterTests
+{
+    private MetadataRig _rig = null!;
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        _rig = await MetadataRig.CreateAsync();
+    }
+
+    [TearDown]
+    public async Task TearDown()
+    {
+        await _rig.DisposeAsync();
+    }
+
+    /// <summary>
+    /// Identifiers only: the folder template does not change, so the file stays where it is.
+    /// </summary>
+    private static readonly TagEdit IdentifiersOnly = new()
+    {
+        RecordingMbid = MusicBrainzAnswers.KarmaPoliceRecording,
+        ReleaseMbid = MusicBrainzAnswers.OkComputerRelease,
+        ReleaseGroupMbid = MusicBrainzAnswers.OkComputerGroup,
+    };
+
+    /// <summary>
+    /// The corrected tags of the edition "OK Computer" (1997): the template puts the file in another folder.
+    /// </summary>
+    private static readonly TagEdit Edition = new()
+    {
+        Title = "Karma Police",
+        Artist = "Radiohead",
+        Album = "OK Computer",
+        AlbumArtist = "Radiohead",
+        Date = "1997-05-21",
+        TrackNumber = 6,
+        RecordingMbid = MusicBrainzAnswers.KarmaPoliceRecording,
+        ReleaseMbid = MusicBrainzAnswers.OkComputerRelease,
+        ReleaseGroupMbid = MusicBrainzAnswers.OkComputerGroup,
+    };
+
+    private string PathOf(long fileId) => _rig.Library.Read(c => c.Scalar<string>("SELECT path FROM file WHERE id = @f", ("@f", fileId))!);
+
+    private string ShaOf(long fileId) => _rig.Library.Read(c => c.Scalar<string>("SELECT sha256 FROM file WHERE id = @f", ("@f", fileId))!);
+
+    private string JournalOf(long fileId) => _rig.Library.Read(c => c.Scalar<string?>("SELECT write_state FROM enrichment_item WHERE file_id = @f", ("@f", fileId)) ?? "none");
+
+    private IReadOnlyList<string> AudioFilesOf(params string[] folders) =>
+        folders.SelectMany(f => Directory.Exists(f) ? Directory.EnumerateFiles(f, "*", SearchOption.AllDirectories) : []).Order().ToList();
+
+    private string Sha(string path) => _rig.Files.ComputeSha256(path);
+
+    private async Task<(long FileId, long TrackId, string Path)> ImportAsync() => await _rig.ImportAsync("Karma Police", "Radiohead", "OK Computer (Remastered)", 2009);
+
+    // The write
+
+    [Test]
+    public async Task Rewrite_SamePlace_TheCopyReplacesTheFile_NothingIsLeftBehind()
+    {
+        var (fileId, trackId, path) = await ImportAsync();
+        var before = Sha(path);
+
+        Assert.That(await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, "OK Computer (1997)", default), Is.True);
+        var result = await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result, Is.EqualTo(RewriteResult.Done));
+            Assert.That(PathOf(fileId), Is.EqualTo(path));
+            Assert.That(Sha(path), Is.Not.EqualTo(before));
+            Assert.That(ShaOf(fileId), Is.EqualTo(Sha(path)), "the library knows the new content");
+            Assert.That(_rig.TagsOf(path).RecordingMbid, Is.EqualTo(MusicBrainzAnswers.KarmaPoliceRecording));
+            Assert.That(_rig.TagsOf(path).Title, Is.EqualTo("Karma Police"));
+            Assert.That(AudioFilesOf(Path.GetDirectoryName(path)!), Is.EqualTo(new[] { path }), "no part and no old file");
+            Assert.That(JournalOf(fileId), Is.EqualTo("none"));
+            Assert.That(_rig.Library.Count("SELECT COUNT(*) FROM track"), Is.EqualTo(1));
+            Assert.That(_rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM track_file WHERE file_id = @f", ("@f", fileId))), Is.EqualTo(trackId));
+            Assert.That(_rig.Library.MediaIndex.Paths, Does.Contain(path));
+        });
+    }
+
+    [Test]
+    public async Task Rewrite_TheLibraryIsUpdatedBeforeTheFile_AndTheFileFollows()
+    {
+        var (fileId, trackId, path) = await ImportAsync();
+
+        await _rig.Rewriter.ApplyAsync(fileId, Edition, "OK Computer (1997)", default);
+
+        // The database is derived from the tags and shows the new ones at once; the file is rewritten after.
+        Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT title FROM release WHERE id = (SELECT release_id FROM track WHERE id = @t)", ("@t", trackId))), Is.EqualTo("OK Computer"));
+        Assert.That(JournalOf(fileId), Is.EqualTo("pending"));
+        Assert.That(_rig.TagsOf(path).Album, Is.EqualTo("OK Computer (Remastered)"), "the file is still the old one");
+
+        await _rig.Rewriter.RunWaitingAsync(default);
+
+        Assert.That(_rig.TagsOf(PathOf(fileId)).Album, Is.EqualTo("OK Computer"));
+        Assert.That(JournalOf(fileId), Is.EqualTo("none"));
+    }
+
+    [Test]
+    public async Task Rewrite_TagsAlreadyThere_ChangeNothing()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.RunAsync(fileId, default);
+        var sha = Sha(path);
+
+        var again = await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+
+        Assert.That(again, Is.False);
+        Assert.That(Sha(path), Is.EqualTo(sha));
+    }
+
+    // Failure at each step
+
+    [TestCase(FileRewriter.CrashPlanned)]
+    [TestCase(FileRewriter.CrashCopied)]
+    [TestCase(FileRewriter.CrashSwapped)]
+    [TestCase(FileRewriter.CrashRenamed)]
+    [TestCase(FileRewriter.CrashIndexed)]
+    public async Task Kill_AtEveryStepOfASamePlaceRewrite_TheFileIsWholeAndTheNextStartFinishes(string step)
+    {
+        var (fileId, trackId, path) = await ImportAsync();
+        var folder = Path.GetDirectoryName(path)!;
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        _rig.Build(new ThrowingCrashPoint(step));
+
+        Assert.ThrowsAsync<SimulatedCrash>(() => _rig.Rewriter.RunAsync(fileId, default));
+
+        _rig.Build(null);
+        await _rig.Rewriter.RecoverAsync(default);
+        await _rig.Rewriter.RunWaitingAsync(default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.Exists(path), Is.True, "the file is there");
+            Assert.That(PathOf(fileId), Is.EqualTo(path));
+            var tags = _rig.TagsOf(path);
+            Assert.That(tags.ProblemCode, Is.Null, "and playable");
+            Assert.That(tags.DurationMs, Is.GreaterThan(0));
+            Assert.That(tags.RecordingMbid, Is.EqualTo(MusicBrainzAnswers.KarmaPoliceRecording), "with the new tags");
+            Assert.That(AudioFilesOf(folder), Is.EqualTo(new[] { path }), "no part and no old file");
+            Assert.That(JournalOf(fileId), Is.EqualTo("none"));
+            Assert.That(ShaOf(fileId), Is.EqualTo(Sha(path)));
+            Assert.That(_rig.Library.Count("SELECT COUNT(*) FROM track"), Is.EqualTo(1));
+            Assert.That(_rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM track_file WHERE file_id = @f", ("@f", fileId))), Is.EqualTo(trackId));
+        });
+    }
+
+    [TestCase(FileRewriter.CrashPlanned)]
+    [TestCase(FileRewriter.CrashCopied)]
+    [TestCase(FileRewriter.CrashSwapped)]
+    [TestCase(FileRewriter.CrashRenamed)]
+    [TestCase(FileRewriter.CrashIndexed)]
+    public async Task Kill_AtEveryStepOfARewriteThatMovesTheFile_ThereIsOneFileAndTheLibraryFollowsIt(string step)
+    {
+        var (fileId, trackId, path) = await ImportAsync();
+        var target = _rig.Library.Lib("Radiohead", "1997 - OK Computer", "06 - Karma Police.mp3");
+        await _rig.Rewriter.ApplyAsync(fileId, Edition, null, default);
+        _rig.Build(new ThrowingCrashPoint(step));
+
+        Assert.ThrowsAsync<SimulatedCrash>(() => _rig.Rewriter.RunAsync(fileId, default));
+
+        _rig.Build(null);
+        await _rig.Rewriter.RecoverAsync(default);
+        await _rig.Rewriter.RunWaitingAsync(default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(AudioFilesOf(_rig.Library.LibraryRoot), Is.EqualTo(new[] { target }), "one file, in its new place, nothing hidden left");
+            Assert.That(File.Exists(path), Is.False);
+            Assert.That(PathOf(fileId), Is.EqualTo(target));
+            Assert.That(_rig.TagsOf(target).Album, Is.EqualTo("OK Computer"));
+            Assert.That(JournalOf(fileId), Is.EqualTo("none"));
+            Assert.That(_rig.Library.Count("SELECT COUNT(*) FROM track"), Is.EqualTo(1));
+            Assert.That(_rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM track_file WHERE file_id = @f", ("@f", fileId))), Is.EqualTo(trackId));
+        });
+    }
+
+    [Test]
+    public async Task CopyFails_TheOriginalIsUntouchedAndTheWriteIsTriedLater()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        var before = Sha(path);
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        _rig.Files.CopyFailure = new IOException("No space left");
+
+        var result = await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.That(result, Is.EqualTo(RewriteResult.Deferred));
+        Assert.That(Sha(path), Is.EqualTo(before));
+        Assert.That(AudioFilesOf(Path.GetDirectoryName(path)!), Is.EqualTo(new[] { path }));
+        Assert.That(JournalOf(fileId), Is.EqualTo("pending"));
+
+        _rig.Files.CopyFailure = null;
+        await _rig.Rewriter.RunWaitingAsync(default);
+        Assert.That(_rig.TagsOf(path).RecordingMbid, Is.EqualTo(MusicBrainzAnswers.KarmaPoliceRecording));
+    }
+
+    [Test]
+    public async Task CorruptCopy_IsNeverPlacedOverTheFile()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        var before = Sha(path);
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        _rig.Files.CorruptCopies = 1;
+
+        var result = await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.That(result, Is.EqualTo(RewriteResult.Deferred));
+        Assert.That(Sha(path), Is.EqualTo(before), "the original stays");
+        Assert.That(AudioFilesOf(Path.GetDirectoryName(path)!), Is.EqualTo(new[] { path }));
+    }
+
+    [Test]
+    public async Task SwapFails_TheFileIsPutBack()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        var before = Sha(path);
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        // The copy cannot be put in place: the rename of the part always fails.
+        _rig.Files.BeforeMove = (from, _) =>
+        {
+            if (from.EndsWith(".pocketmusic.rewrite", StringComparison.Ordinal))
+            {
+                throw new IOException("The rename of the copy fails");
+            }
+        };
+
+        var result = await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.That(result, Is.EqualTo(RewriteResult.Deferred));
+        Assert.That(File.Exists(path), Is.True);
+        Assert.That(Sha(path), Is.EqualTo(before));
+        Assert.That(AudioFilesOf(Path.GetDirectoryName(path)!), Is.EqualTo(new[] { path }));
+        Assert.That(JournalOf(fileId), Is.EqualTo("pending"));
+    }
+
+    // A file the player holds
+
+    [Test]
+    public async Task PlayingFile_IsRewrittenAfterTheTrackChanges_AndPlaybackIsNotInterrupted()
+    {
+        var (fileId, trackId, path) = await ImportAsync();
+        var before = Sha(path);
+        _rig.Playing.Tracks.Add(trackId);
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+
+        var result = await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.That(result, Is.EqualTo(RewriteResult.Deferred));
+        Assert.That(Sha(path), Is.EqualTo(before), "the file the player has open is not touched");
+        Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT mbid FROM recording WHERE id = (SELECT recording_id FROM track WHERE id = @t)", ("@t", trackId))), Is.EqualTo(MusicBrainzAnswers.KarmaPoliceRecording),
+            "the library already shows the new data");
+
+        // The listener starts the next track.
+        await _rig.Coordinator.StartAsync();
+        _rig.Playing.Release();
+        await WaitAsync(() => JournalOf(fileId) == "none");
+
+        Assert.That(_rig.TagsOf(path).RecordingMbid, Is.EqualTo(MusicBrainzAnswers.KarmaPoliceRecording));
+    }
+
+    private async Task<(long FileId, string Path)> IndexFixtureAsync(string fixture, string name)
+    {
+        var path = Library.AudioFiles.Tagged(_rig.Library.Lib("Imported", name), "Karma Police", "Radiohead", "OK Computer (Remastered)", year: 2009, basis: fixture);
+        await _rig.Library.IndexAsync(path, _rig.TagsOf(path));
+        var fileId = _rig.Library.Read(c => c.Scalar<long>("SELECT id FROM file WHERE path = @p", ("@p", path)));
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("INSERT OR IGNORE INTO enrichment_item (file_id, outcome, created_at, updated_at) VALUES (@f, 'pending', 0, 0)", ("@f", fileId)));
+        return (fileId, path);
+    }
+
+    [TestCase("plain.mp3", "Clip.mp3")]
+    [TestCase("plain.flac", "Clip.flac")]
+    [TestCase("plain.ogg", "Clip.ogg")]
+    [TestCase("plain.opus", "Clip.opus")]
+    [TestCase("plain.m4a", "Clip.m4a")]
+    public async Task Rewrite_EveryWritableContainer_CarriesTheIdentifiersAfterTheCopyTookItsPlace(string fixture, string name)
+    {
+        var (fileId, path) = await IndexFixtureAsync(fixture, name);
+
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        var result = await _rig.Rewriter.RunAsync(fileId, default);
+
+        var tags = _rig.TagsOf(path);
+        Assert.That(result, Is.EqualTo(RewriteResult.Done));
+        Assert.That(tags.RecordingMbid, Is.EqualTo(MusicBrainzAnswers.KarmaPoliceRecording));
+        Assert.That(tags.ReleaseMbid, Is.EqualTo(MusicBrainzAnswers.OkComputerRelease));
+        Assert.That(tags.Title, Is.EqualTo("Karma Police"));
+        Assert.That(AudioFilesOf(Path.GetDirectoryName(path)!), Is.EqualTo(new[] { path }));
+    }
+
+    [Test]
+    public async Task ContainerThatCannotBeWritten_StaysInTheLibraryOnly()
+    {
+        var (fileId, path) = await IndexFixtureAsync("webm-opus.webm", "Clip.webm");
+        var before = Sha(path);
+
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        var result = await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.That(result, Is.EqualTo(RewriteResult.Unwritable));
+        Assert.That(Sha(path), Is.EqualTo(before), "the file is not touched");
+        Assert.That(JournalOf(fileId), Is.EqualTo("none"));
+        Assert.That(AudioFilesOf(Path.GetDirectoryName(path)!), Is.EqualTo(new[] { path }), "no copy is left");
+        Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT mbid FROM recording WHERE id = (SELECT recording_id FROM track WHERE id = (SELECT track_id FROM track_file WHERE file_id = @f))", ("@f", fileId))),
+            Is.EqualTo(MusicBrainzAnswers.KarmaPoliceRecording), "the library still knows the identification");
+    }
+
+    // The folder template
+
+    [Test]
+    public async Task Move_ByTheFolderTemplate_KeepsTheTrackItsPlaylistsAndHistory()
+    {
+        var (fileId, trackId, path) = await ImportAsync();
+        _rig.Library.Read(c =>
+        {
+            c.Execute("INSERT INTO playlist (id, name, kind, created_at) VALUES (1, 'Дорога', 'manual', 0)");
+            c.Execute("INSERT INTO playlist_item (playlist_id, pos, track_id) VALUES (1, 0, @t)", ("@t", trackId));
+            c.Execute("INSERT INTO listen_stats (track_id, play_count, last_played_at_utc) VALUES (@t, 7, 1)", ("@t", trackId));
+            return 0;
+        });
+        var target = _rig.Library.Lib("Radiohead", "1997 - OK Computer", "06 - Karma Police.mp3");
+
+        await _rig.Rewriter.ApplyAsync(fileId, Edition, "OK Computer (1997)", default);
+        var result = await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result, Is.EqualTo(RewriteResult.Done));
+            Assert.That(PathOf(fileId), Is.EqualTo(target), "the file is moved to Radiohead/1997 - OK Computer");
+            Assert.That(File.Exists(target), Is.True);
+            Assert.That(File.Exists(path), Is.False);
+            Assert.That(Directory.Exists(Path.GetDirectoryName(path)), Is.False, "the emptied folder goes");
+            Assert.That(_rig.Library.Count("SELECT COUNT(*) FROM track"), Is.EqualTo(1));
+            Assert.That(_rig.Library.Count($"SELECT COUNT(*) FROM playlist_item WHERE playlist_id = 1 AND track_id = {trackId}"), Is.EqualTo(1), "the track stays in its playlist");
+            Assert.That(_rig.Library.Count($"SELECT play_count FROM listen_stats WHERE track_id = {trackId}"), Is.EqualTo(7), "and keeps its history");
+            Assert.That(_rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM track_file WHERE file_id = @f", ("@f", fileId))), Is.EqualTo(trackId));
+            Assert.That(_rig.Library.MediaIndex.Paths, Does.Contain(target).And.Contain(path));
+        });
+    }
+
+    [Test]
+    public async Task Move_ToAnOccupiedName_TakesTheNextFreeOne()
+    {
+        var (fileId, _, _) = await ImportAsync();
+        var target = _rig.Library.Lib("Radiohead", "1997 - OK Computer", "06 - Karma Police.mp3");
+        Library.AudioFiles.Tagged(target, "Other song", "Radiohead", "OK Computer", trackNo: 6, year: 1997);
+        var occupant = Sha(target);
+
+        await _rig.Rewriter.ApplyAsync(fileId, Edition, null, default);
+        await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.That(Sha(target), Is.EqualTo(occupant), "the other file is not replaced");
+        Assert.That(PathOf(fileId), Is.Not.EqualTo(target));
+        Assert.That(Path.GetDirectoryName(PathOf(fileId)), Is.EqualTo(Path.GetDirectoryName(target)));
+        Assert.That(File.Exists(PathOf(fileId)), Is.True);
+    }
+
+    // A track that starts while the copy is made
+
+    [Test]
+    public async Task TrackStartsDuringTheCopy_TheFileIsNotReplacedUnderIt()
+    {
+        var (fileId, trackId, path) = await ImportAsync();
+        var before = Sha(path);
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        // The player takes the track while the copy and the tags are being written: the check before the copy was long past.
+        _rig.Files.CopyHook = () => _rig.Playing.Tracks.Add(trackId);
+
+        var result = await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result, Is.EqualTo(RewriteResult.Deferred));
+            Assert.That(Sha(path), Is.EqualTo(before), "the file the player holds is untouched");
+            Assert.That(AudioFilesOf(Path.GetDirectoryName(path)!), Is.EqualTo(new[] { path }), "the copy is gone");
+            Assert.That(JournalOf(fileId), Is.EqualTo("pending"));
+        });
+
+        _rig.Files.CopyHook = null;
+        _rig.Playing.Release();
+        await _rig.Rewriter.RunWaitingAsync(default);
+
+        Assert.That(_rig.TagsOf(path).RecordingMbid, Is.EqualTo(MusicBrainzAnswers.KarmaPoliceRecording), "it is written once the player lets the track go");
+    }
+
+    [Test]
+    public async Task SamePlace_TheFileIsReplacedInOneRename_ThePathIsNeverEmpty()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        var seen = new List<bool>();
+        _rig.Files.BeforeMove = (_, to) => seen.Add(File.Exists(to));
+        _rig.Files.AfterMove = (_, to) => seen.Add(File.Exists(to));
+
+        await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.That(seen, Is.EqualTo(new[] { true, true }), "the old file is in its place right up to the replacement, and the new one right after it");
+    }
+
+    // The old path after a move
+
+    [Test]
+    public async Task Move_AnotherFileAtTheOldPath_IsNotDeletedByTheCleanup()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        var target = _rig.Library.Lib("Radiohead", "1997 - OK Computer", "06 - Karma Police.mp3");
+        var other = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
+        await _rig.Rewriter.ApplyAsync(fileId, Edition, null, default);
+        // A file arrives at the old path between the move and the cleanup (the owner copied one in, another program wrote it).
+        _rig.Files.AfterMove = (_, to) =>
+        {
+            if (to == target)
+            {
+                File.WriteAllBytes(path, other);
+            }
+        };
+
+        var result = await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result, Is.EqualTo(RewriteResult.Done));
+            Assert.That(File.ReadAllBytes(path), Is.EqualTo(other), "the file that is not the one replaced stays");
+            Assert.That(File.Exists(target), Is.True);
+            Assert.That(PathOf(fileId), Is.EqualTo(target));
+            Assert.That(JournalOf(fileId), Is.EqualTo("none"));
+        });
+    }
+
+    [Test]
+    public async Task Move_OfOneCopyOfATrack_KeepsTheCopyOnTheTrack_AndTheHeartFollowsTheRecording()
+    {
+        var (fileId, trackId, _) = await ImportAsync();
+        var second = await _rig.ImportAsync("Karma Police", "Radiohead", "OK Computer (Remastered)", 2009, subfolder: "Backup");
+        Assert.That(second.TrackId, Is.EqualTo(trackId), "the two files are two copies of one track");
+        var oldRecording = _rig.Library.Read(c => c.Scalar<long>("SELECT recording_id FROM track WHERE id = @t", ("@t", trackId)));
+        _rig.Library.Read(c =>
+        {
+            c.Execute("INSERT INTO feedback (target_type, target_id, kind, created_at_utc, surface) VALUES ('recording', @r, 'like', 1, 'test')", ("@r", oldRecording));
+            return 0;
+        });
+
+        await _rig.Rewriter.ApplyAsync(fileId, Edition, "OK Computer (1997)", default);
+        await _rig.Rewriter.RunAsync(fileId, default);
+
+        var newRecording = _rig.Library.Read(c => c.Scalar<long>("SELECT recording_id FROM track WHERE id = @t", ("@t", trackId)));
+        Assert.Multiple(() =>
+        {
+            Assert.That(_rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM track_file WHERE file_id = @f", ("@f", fileId))), Is.EqualTo(trackId), "the moved copy stays on its track");
+            Assert.That(_rig.Library.Read(c => c.Scalar<long>("SELECT COUNT(*) FROM track_file WHERE track_id = @t", ("@t", trackId))), Is.EqualTo(2));
+            Assert.That(newRecording, Is.Not.EqualTo(oldRecording), "identification gave the track its recording");
+            Assert.That(_rig.Library.Count($"SELECT COUNT(*) FROM feedback WHERE target_type = 'recording' AND target_id = {newRecording} AND kind = 'like'"), Is.EqualTo(1), "the ♥ is on the track's recording now");
+            Assert.That(_rig.Library.Count($"SELECT COUNT(*) FROM feedback WHERE target_type = 'recording' AND target_id = {oldRecording}"), Is.Zero, "and not on the one nobody has");
+        });
+    }
+
+    // A volume that is not there
+
+    [Test]
+    public async Task VolumeNotMounted_RecoveryChangesNothing_AndTheJournalStays()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        _rig.Build(new ThrowingCrashPoint(FileRewriter.CrashCopied));
+        Assert.ThrowsAsync<SimulatedCrash>(() => _rig.Rewriter.RunAsync(fileId, default));
+        _rig.Build(null);
+        _rig.Library.Storage.IsMounted = false;
+
+        var recovered = await _rig.Rewriter.RecoverAsync(default);
+
+        Assert.That(recovered, Is.False, "nothing can be said while the files cannot be seen");
+        Assert.That(JournalOf(fileId), Is.EqualTo("copying"), "the journal is kept for the day the volume is back");
+
+        _rig.Library.Storage.IsMounted = true;
+        Assert.That(await _rig.Rewriter.RecoverAsync(default), Is.True);
+        await _rig.Rewriter.RunWaitingAsync(default);
+        Assert.That(_rig.TagsOf(path).RecordingMbid, Is.EqualTo(MusicBrainzAnswers.KarmaPoliceRecording));
+        Assert.That(AudioFilesOf(Path.GetDirectoryName(path)!), Is.EqualTo(new[] { path }));
+    }
+
+    [Test]
+    public async Task ThePartOfARewrite_IsNotTakenByTheStartupReconciliation()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        _rig.Build(new ThrowingCrashPoint(FileRewriter.CrashCopied));
+        Assert.ThrowsAsync<SimulatedCrash>(() => _rig.Rewriter.RunAsync(fileId, default));
+        var part = AudioFilesOf(Path.GetDirectoryName(path)!).Single(f => f != path);
+
+        Assert.That(System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(part), @"^\..+\.pocketmusic\.part$"), Is.False,
+            "the shared sweep of abandoned parts does not recognise the part of a rewrite, whose journal is the table of the enrichment");
+    }
+
+    // Tags the library refuses to save
+
+    [Test]
+    public async Task CopyKeepsFailing_TheTagsStayQueued_UntilTheTriesRunOut()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        var before = Sha(path);
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        _rig.Files.CopyHook = () => throw new IOException("The volume is read-only");
+
+        for (var i = 1; i < 5; i++)
+        {
+            Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.Deferred), "try " + i);
+            Assert.That(JournalOf(fileId), Is.EqualTo("pending"));
+        }
+
+        Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.Unwritable), "the fifth refusal gives the write up");
+        Assert.That(Sha(path), Is.EqualTo(before));
+        Assert.That(JournalOf(fileId), Is.EqualTo("none"));
+    }
+
+    private static async Task WaitAsync(Func<bool> condition)
+    {
+        for (var i = 0; i < 300 && !condition(); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.That(condition(), Is.True, "the awaited change did not happen");
+    }
+}

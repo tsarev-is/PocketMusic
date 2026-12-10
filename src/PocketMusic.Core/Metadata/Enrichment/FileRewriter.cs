@@ -1,0 +1,637 @@
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Indexing;
+using PocketMusic.Core.Library.Layout;
+using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Platform;
+
+namespace PocketMusic.Core.Metadata.Enrichment;
+
+/// <summary>
+/// How an attempt to write the found tags into the file ended.
+/// </summary>
+public enum RewriteResult
+{
+    /// <summary>
+    /// There was nothing to write.
+    /// </summary>
+    NothingToDo,
+
+    /// <summary>
+    /// The file has the new tags (and its new place, when the folder template asks for one).
+    /// </summary>
+    Done,
+
+    /// <summary>
+    /// The file could not be rewritten now (the track plays, the disk refused); the tags are in the library and the write is repeated later.
+    /// </summary>
+    Deferred,
+
+    /// <summary>
+    /// The container cannot be written; the tags stay in the library only.
+    /// </summary>
+    Unwritable,
+}
+
+/// <summary>
+/// Writes the tags that identification found into the file of a track and moves the file where the folder template puts it, safely: the
+/// work is done on a copy, the copy is checked by reading it back, and the file is replaced by renames that a journal in
+/// <c>enrichment_item</c> lets a restart finish or undo. The library is updated first, so that the
+/// track, its playlists and its history never wait for the file.
+/// </summary>
+public sealed class FileRewriter
+{
+    /// <summary>
+    /// The crash point after the plan of a rewrite is saved.
+    /// </summary>
+    public const string CrashPlanned = "enrich.planned";
+
+    /// <summary>
+    /// The crash point after the copy with the new tags is finished and checked.
+    /// </summary>
+    public const string CrashCopied = "enrich.copied";
+
+    /// <summary>
+    /// The crash point after the journal says the finished copy goes to its place.
+    /// </summary>
+    public const string CrashSwapped = "enrich.swapped";
+
+    /// <summary>
+    /// The crash point after the copy took the place of the file.
+    /// </summary>
+    public const string CrashRenamed = "enrich.renamed";
+
+    /// <summary>
+    /// The crash point after the library follows the new file.
+    /// </summary>
+    public const string CrashIndexed = "enrich.indexed";
+
+    private readonly LibraryDbWriter _writer;
+    private readonly IPublishFileSystem _files;
+    private readonly TagReader _reader;
+    private readonly TagWriter _tagWriter;
+    private readonly IMediaIndexNotifier _media;
+    private readonly LibraryEvents _events;
+    private readonly IStorageAccess _storage;
+    private readonly ICrashPoint _crash;
+    private readonly IPlayingTracks _playing;
+    private readonly TimeProvider _time;
+    private readonly ILogger<FileRewriter> _logger;
+    private const string PartSuffix = ".pocketmusic.rewrite";
+    private const int MaxFailures = 5;
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>
+    /// Creates the rewriter.
+    /// </summary>
+    /// <param name="writer">
+    /// The writer of the library database.
+    /// </param>
+    /// <param name="files">
+    /// File operations; the renames are <see cref="AtomicRename"/>.
+    /// </param>
+    /// <param name="reader">
+    /// Reads the tags.
+    /// </param>
+    /// <param name="tagWriter">
+    /// Writes the tags.
+    /// </param>
+    /// <param name="media">
+    /// Tells the system media index about the new names.
+    /// </param>
+    /// <param name="events">
+    /// Library change events.
+    /// </param>
+    /// <param name="storage">
+    /// The collection root.
+    /// </param>
+    /// <param name="crash">
+    /// The crash points of the tests.
+    /// </param>
+    /// <param name="playing">
+    /// The track the player holds.
+    /// </param>
+    /// <param name="time">
+    /// The clock.
+    /// </param>
+    /// <param name="logger">
+    /// Log.
+    /// </param>
+    public FileRewriter(LibraryDbWriter writer, IPublishFileSystem files, TagReader reader, TagWriter tagWriter, IMediaIndexNotifier media, LibraryEvents events,
+        IStorageAccess storage, ICrashPoint crash, IPlayingTracks playing, TimeProvider time, ILogger<FileRewriter> logger)
+    {
+        _writer = writer;
+        _files = files;
+        _reader = reader;
+        _tagWriter = tagWriter;
+        _media = media;
+        _events = events;
+        _storage = storage;
+        _crash = crash;
+        _playing = playing;
+        _time = time;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Puts the found tags into the library and queues the rewrite of the file.
+    /// </summary>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    /// <param name="edit">
+    /// The tags.
+    /// </param>
+    /// <param name="summary">
+    /// The album and year shown as «найдено».
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the file has to be rewritten; <see langword="false"/> when it already carries the tags.
+    /// </returns>
+    public async Task<bool> ApplyAsync(long fileId, TagEdit edit, string? summary, CancellationToken cancellationToken)
+    {
+        var row = await _writer.Database.ReadAsync(c => c.Query(
+            """
+            SELECT f.path, f.size, f.mtime, f.sha256, a.source_path, a.sha256, a.mime, a.width, a.height
+            FROM file f LEFT JOIN artwork a ON a.id = f.folder_artwork_id WHERE f.id = @f
+            """,
+            r => (Path: r.GetString(0), Size: r.GetInt64(1), Mtime: r.GetInt64(2), Sha: r.GetStringOrNull(3),
+                Folder: r.GetStringOrNull(4) is { } folder ? new FolderArtwork(folder, new ArtworkFacts(r.GetString(5), r.GetString(6), r.GetInt32OrNull(7), r.GetInt32OrNull(8))) : null),
+            ("@f", fileId)), cancellationToken).ConfigureAwait(false);
+        if (row.Count == 0)
+        {
+            return false;
+        }
+
+        var sniff = ContainerSniffer.Sniff(row[0].Path);
+        var tags = _reader.Read(row[0].Path, sniff);
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        if (edit.IsAlreadyIn(tags))
+        {
+            await _writer.ExecuteAsync(c => EnrichmentStore.SetOutcome(c, fileId, EnrichmentOutcome.Found, summary, false, now), cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+
+        var request = new IndexRequest(new FileFacts(row[0].Path, row[0].Size, row[0].Mtime, sniff, row[0].Folder), edit.ApplyTo(tags), row[0].Sha, Provenance.LocalScan);
+        var json = JsonSerializer.Serialize(edit, TagEditJson.Default.TagEdit);
+        var (outcome, assembled) = await _writer.ExecuteAsync(c =>
+        {
+            var (indexed, assembledTracks) = EnrichmentStore.Reindex(c, request, fileId, now);
+            c.Execute(
+                """
+                UPDATE enrichment_item SET write_state = 'pending', write_tags = @t, write_target = NULL, write_part = NULL, write_old = NULL, write_sha = NULL,
+                    write_old_sha = NULL, write_failures = 0
+                WHERE file_id = @f
+                """,
+                ("@t", json), ("@f", fileId));
+            EnrichmentStore.SetOutcome(c, fileId, EnrichmentOutcome.Found, summary, false, now);
+            return (indexed, assembledTracks);
+        }, cancellationToken).ConfigureAwait(false);
+        LibraryIndexer.RaiseEvents(_events, [outcome]);
+        LibraryIndexer.RaiseAssembled(_events, assembled);
+        return true;
+    }
+
+    /// <summary>
+    /// Writes the tags of one file now, unless the player holds it.
+    /// </summary>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// What became of the write.
+    /// </returns>
+    public async Task<RewriteResult> RunAsync(long fileId, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var job = await LoadJobAsync(fileId, cancellationToken).ConfigureAwait(false);
+            if (job is not { State: "pending" })
+            {
+                return RewriteResult.NothingToDo;
+            }
+
+            if (job.TrackId is { } trackId && _playing.IsInUse(trackId))
+            {
+                // The player holds the file: it is rewritten after the track changes, and the playback is not interrupted.
+                return RewriteResult.Deferred;
+            }
+
+            if (!StorageReady)
+            {
+                return RewriteResult.Deferred;
+            }
+
+            return await RewriteAsync(job, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Writes every file that waits for it (after the track of the player changed, and at the start).
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// A task that completes when every waiting file was tried.
+    /// </returns>
+    public async Task RunWaitingAsync(CancellationToken cancellationToken)
+    {
+        await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var waiting = await _writer.Database.ReadAsync(c => c.Query("SELECT file_id FROM enrichment_item WHERE write_state = 'pending' ORDER BY file_id", r => r.GetInt64(0)), cancellationToken).ConfigureAwait(false);
+        foreach (var fileId in waiting)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await RunAsync(fileId, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Finishes or undoes the rewrites a killed process left, so that every file is whole again. It runs once the collection can be
+    /// read: with the volume unmounted every file would look gone and the journal would be wrongly closed.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the collection was readable and every journal row is settled; <see langword="false"/> when it has to be tried again.
+    /// </returns>
+    public async Task<bool> RecoverAsync(CancellationToken cancellationToken)
+    {
+        await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (!StorageReady)
+        {
+            return false;
+        }
+
+        var open = await _writer.Database.ReadAsync(c => c.Query("SELECT file_id FROM enrichment_item WHERE write_state IN ('copying', 'swapped') ORDER BY file_id", r => r.GetInt64(0)), cancellationToken).ConfigureAwait(false);
+        foreach (var fileId in open)
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (await LoadJobAsync(fileId, cancellationToken).ConfigureAwait(false) is { } job)
+                {
+                    await SettleAsync(job, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
+        return true;
+    }
+
+    private bool StorageReady => _storage.HasAllFilesAccess && _storage.IsMounted;
+
+    private async Task<RewriteResult> RewriteAsync(Job job, CancellationToken cancellationToken)
+    {
+        var edit = JsonSerializer.Deserialize(job.Tags ?? "{}", TagEditJson.Default.TagEdit) ?? new TagEdit();
+        TagSnapshot current;
+        string target;
+        try
+        {
+            if (!_files.FileExists(job.Path))
+            {
+                return RewriteResult.Deferred;
+            }
+
+            var sniff = ContainerSniffer.Sniff(job.Path);
+            if (!TagWriter.CanWrite(sniff.Container))
+            {
+                // The library keeps the identification; the file keeps its tags, as nothing can be written into it.
+                await ClearAsync(job.FileId).ConfigureAwait(false);
+                return RewriteResult.Unwritable;
+            }
+
+            current = _reader.Read(job.Path, sniff);
+            target = TargetOf(job.Path, current, edit.ApplyTo(current));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogInformation("The file of an enriched track could not be read ({ErrorType}); the rewrite waits.", exception.GetType().Name);
+            return RewriteResult.Deferred;
+        }
+
+        if (target == job.Path && edit.IsAlreadyIn(current))
+        {
+            await ClearAsync(job.FileId).ConfigureAwait(false);
+            return RewriteResult.Done;
+        }
+
+        var part = HiddenName(target, PartSuffix);
+        await SaveJournalAsync(job.FileId, "copying", target, part, null, null, null).ConfigureAwait(false);
+        _crash.Reach(CrashPlanned);
+        string originalSha;
+        string copySha;
+        try
+        {
+            _files.CreateDirectory(Path.GetDirectoryName(target)!);
+            _files.Delete(part);
+            _files.Copy(job.Path, part, null, cancellationToken);
+            originalSha = _files.ComputeSha256(job.Path);
+            if (_files.ComputeSha256(part) != originalSha)
+            {
+                throw new IOException("The copy differs from the file.");
+            }
+
+            _tagWriter.Write(part, edit, job.Path);
+            var back = _reader.Read(part, ContainerSniffer.Sniff(part));
+            if (!edit.IsAlreadyIn(back) || back.ProblemCode is not null || back.ReadInterrupted)
+            {
+                throw new IOException("The copy does not carry the new tags.");
+            }
+
+            copySha = _files.ComputeSha256(part);
+            await SaveJournalAsync(job.FileId, "copying", target, part, null, copySha, originalSha).ConfigureAwait(false);
+            _crash.Reach(CrashCopied);
+        }
+        catch (TagsNotWritableException)
+        {
+            DeleteQuietly(part);
+            await ClearAsync(job.FileId).ConfigureAwait(false);
+            return RewriteResult.Unwritable;
+        }
+        catch (OperationCanceledException)
+        {
+            // The stop of a background job: the copy goes, the write stays queued for the next run in this process or the next.
+            DeleteQuietly(part);
+            await SaveJournalAsync(job.FileId, "pending", null, null, null, null, null).ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogInformation("The copy with the new tags could not be made ({ErrorType}); it is tried again later.", exception.GetType().Name);
+            DeleteQuietly(part);
+            return await FailedAsync(job.FileId).ConfigureAwait(false);
+        }
+
+        // The player may have started the track while the copy was made. The file is not replaced under it.
+        if (job.TrackId is { } trackId && _playing.IsInUse(trackId))
+        {
+            DeleteQuietly(part);
+            await SaveJournalAsync(job.FileId, "pending", null, null, null, null, null).ConfigureAwait(false);
+            return RewriteResult.Deferred;
+        }
+
+        try
+        {
+            // The old file is what goes away at the end, when the copy takes another path; in the same path the copy replaces it in
+            // a single rename, so that the path is never empty. The journal knows everything before anything moves.
+            var samePath = target == job.Path;
+            await SaveJournalAsync(job.FileId, "swapped", target, part, samePath ? null : job.Path, copySha, originalSha).ConfigureAwait(false);
+            _crash.Reach(CrashSwapped);
+            if (samePath)
+            {
+                _files.Replace(part, target);
+            }
+            else
+            {
+                _files.Move(part, target);
+            }
+
+            _crash.Reach(CrashRenamed);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogInformation("The copy could not take its place ({ErrorType}); the file stays as it was.", exception.GetType().Name);
+            await SettleAsync((await LoadJobAsync(job.FileId, cancellationToken).ConfigureAwait(false))!, cancellationToken).ConfigureAwait(false);
+            return RewriteResult.Deferred;
+        }
+
+        await CompleteAsync((await LoadJobAsync(job.FileId, cancellationToken).ConfigureAwait(false))!, cancellationToken).ConfigureAwait(false);
+        return RewriteResult.Done;
+    }
+
+    /// <summary>
+    /// A try of the copy failed: it is made again later, and given up after a few tries (a refusal that does not pass).
+    /// </summary>
+    private async Task<RewriteResult> FailedAsync(long fileId)
+    {
+        var failures = await _writer.ExecuteAsync(c =>
+        {
+            c.Execute(
+                """
+                UPDATE enrichment_item SET write_state = 'pending', write_target = NULL, write_part = NULL, write_old = NULL, write_sha = NULL, write_old_sha = NULL,
+                    write_failures = write_failures + 1
+                WHERE file_id = @f
+                """,
+                ("@f", fileId));
+            return c.Scalar<long>("SELECT write_failures FROM enrichment_item WHERE file_id = @f", ("@f", fileId));
+        }).ConfigureAwait(false);
+        if (failures >= MaxFailures)
+        {
+            _logger.LogWarning("{Code} The tags of a file could not be written after {Tries} tries; the file keeps its tags.", "MD-001", failures);
+            await ClearAsync(fileId).ConfigureAwait(false);
+            return RewriteResult.Unwritable;
+        }
+
+        return RewriteResult.Deferred;
+    }
+
+    private async Task SettleAsync(Job job, CancellationToken cancellationToken)
+    {
+        var target = job.Target ?? job.Path;
+        try
+        {
+            if (job.State == "swapped")
+            {
+                // The copy is finished and was on its way to its place: it goes on when it can be recognised, and nothing else is guessed.
+                try
+                {
+                    if (_files.FileExists(target) && job.JournalSha is not null && _files.ComputeSha256(target) == job.JournalSha)
+                    {
+                        await CompleteAsync(job, cancellationToken).ConfigureAwait(false);
+                        return;
+                    }
+
+                    if (job.Part is not null && job.JournalSha is not null && _files.FileExists(job.Part) && _files.ComputeSha256(job.Part) == job.JournalSha)
+                    {
+                        if (job.Old is null)
+                        {
+                            _files.Replace(job.Part, target);
+                        }
+                        else if (!_files.FileExists(target))
+                        {
+                            _files.Move(job.Part, target);
+                        }
+                        else
+                        {
+                            throw new IOException("The new place of the file is taken.");
+                        }
+
+                        await CompleteAsync(job, cancellationToken).ConfigureAwait(false);
+                        return;
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    _logger.LogInformation("The copy could not be placed ({ErrorType}); the original stays and the write is tried again later.", exception.GetType().Name);
+                }
+            }
+
+            // Nothing of the library was touched, or the copy cannot be finished: the half-made copy goes, the original is whole where it was.
+            if (job.Part is not null)
+            {
+                _files.Delete(job.Part);
+            }
+
+            if (!_files.FileExists(job.Path))
+            {
+                // The volume is readable and the file is not on it: there is nothing to rewrite, and the scanner reports it as missing.
+                await ClearAsync(job.FileId).ConfigureAwait(false);
+                return;
+            }
+
+            await SaveJournalAsync(job.FileId, "pending", null, null, null, null, null).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The row stays: the next start settles it again.
+            _logger.LogWarning("{Code} A file rewrite could not be settled ({ErrorType}).", "MD-001", exception.GetType().Name);
+        }
+    }
+
+    private async Task CompleteAsync(Job job, CancellationToken cancellationToken)
+    {
+        var target = job.Target ?? job.Path;
+        var stamp = _files.GetStamp(target) ?? throw new FileNotFoundException("The rewritten file is gone.", target);
+        var sniff = ContainerSniffer.Sniff(target);
+        var tags = _reader.Read(target, sniff);
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        var folder = await _writer.Database.ReadAsync(c => c.Query(
+            "SELECT a.source_path, a.sha256, a.mime, a.width, a.height FROM file f JOIN artwork a ON a.id = f.folder_artwork_id WHERE f.id = @f",
+            r => new FolderArtwork(r.GetString(0), new ArtworkFacts(r.GetString(1), r.GetString(2), r.GetInt32OrNull(3), r.GetInt32OrNull(4))), ("@f", job.FileId)), cancellationToken).ConfigureAwait(false);
+        var request = new IndexRequest(new FileFacts(target, stamp.Size, stamp.MtimeMs, sniff, folder.FirstOrDefault()), tags, job.JournalSha ?? _files.ComputeSha256(target),
+            Provenance.LocalScan, ReplacesFileId: job.FileId);
+
+        // The journal stays until the old file is gone: a start after a kill finds it and finishes the job.
+        var (outcome, assembled) = await _writer.ExecuteAsync(c => EnrichmentStore.Reindex(c, request, job.FileId, now), cancellationToken).ConfigureAwait(false);
+        LibraryIndexer.RaiseEvents(_events, [outcome]);
+        LibraryIndexer.RaiseAssembled(_events, assembled);
+        _crash.Reach(CrashIndexed);
+
+        var changed = new List<string> { target };
+        var cleared = true;
+        if (job.Old is { } gone && gone != target)
+        {
+            try
+            {
+                if (_files.FileExists(gone))
+                {
+                    // Only the file the rewrite replaced is deleted: another file may have arrived at that path since.
+                    if (job.OldSha is not null && _files.ComputeSha256(gone) == job.OldSha)
+                    {
+                        _files.Delete(gone);
+                        changed.Add(gone);
+                        _files.DeleteDirectoryIfEmpty(Path.GetDirectoryName(gone)!);
+                    }
+                    else
+                    {
+                        _logger.LogInformation("The old path of a rewritten file holds another file now; it is left alone.");
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                cleared = false;
+                _logger.LogInformation("The old file of a rewrite could not be deleted ({ErrorType}); the next start deletes it.", exception.GetType().Name);
+            }
+        }
+
+        if (cleared)
+        {
+            await ClearAsync(job.FileId).ConfigureAwait(false);
+        }
+
+        _media.NotifyChanged(changed);
+    }
+
+    private string TargetOf(string path, TagSnapshot before, TagSnapshot after)
+    {
+        var root = CollectionPaths.Library(_storage.CollectionRoot);
+        var oldRelative = LibraryLayout.GetRelativePath(LayoutFor(path, before));
+        var newRelative = LibraryLayout.GetRelativePath(LayoutFor(path, after));
+        if (oldRelative == newRelative || !CollectionPaths.IsInLibrary(path, root, checkLinks: false))
+        {
+            return path;
+        }
+
+        var wanted = Path.Combine(root, newRelative);
+        return LibraryLayout.NextFreePath(wanted, candidate => candidate != path && _files.FileExists(candidate));
+    }
+
+    private static LayoutRequest LayoutFor(string path, TagSnapshot tags)
+    {
+        var descriptor = TrackDescriptor.From(path, tags);
+        return new LayoutRequest(descriptor.Artists[0].Name, descriptor.Title, Path.GetExtension(path), descriptor.AlbumArtist.Name, tags.Album, tags.Year,
+            tags.TrackNumber, tags.DiscNumber, tags.DiscTotal ?? 1);
+    }
+
+    private static string HiddenName(string target, string suffix)
+    {
+        return Path.Combine(Path.GetDirectoryName(target) ?? string.Empty, "." + Path.GetFileName(target) + suffix);
+    }
+
+    private void DeleteQuietly(string path)
+    {
+        try
+        {
+            _files.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(exception, "{Path} could not be deleted.", path);
+        }
+    }
+
+    private async Task<Job?> LoadJobAsync(long fileId, CancellationToken cancellationToken)
+    {
+        var rows = await _writer.Database.ReadAsync(c => c.Query(
+            """
+            SELECT i.file_id, f.path, f.sha256, i.write_state, i.write_tags, i.write_target, i.write_part, i.write_old, i.write_sha, i.write_old_sha,
+                (SELECT tf.track_id FROM track_file tf WHERE tf.file_id = i.file_id ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1)
+            FROM enrichment_item i JOIN file f ON f.id = i.file_id WHERE i.file_id = @f AND i.write_state IS NOT NULL
+            """,
+            r => new Job(r.GetInt64(0), r.GetString(1), r.GetStringOrNull(2), r.GetString(3), r.GetStringOrNull(4), r.GetStringOrNull(5), r.GetStringOrNull(6),
+                r.GetStringOrNull(7), r.GetStringOrNull(8), r.GetStringOrNull(9), r.GetInt64OrNull(10)),
+            ("@f", fileId)), cancellationToken).ConfigureAwait(false);
+        return rows.Count == 0 ? null : rows[0];
+    }
+
+    private Task SaveJournalAsync(long fileId, string state, string? target, string? part, string? old, string? sha, string? oldSha)
+    {
+        return _writer.ExecuteAsync(c => c.Execute(
+            "UPDATE enrichment_item SET write_state = @s, write_target = @t, write_part = @p, write_old = @o, write_sha = @h, write_old_sha = @oh WHERE file_id = @f",
+            ("@s", state), ("@t", target), ("@p", part), ("@o", old), ("@h", sha), ("@oh", oldSha), ("@f", fileId)));
+    }
+
+    private Task ClearAsync(long fileId)
+    {
+        return _writer.ExecuteAsync(c => c.Execute(
+            "UPDATE enrichment_item SET write_state = NULL, write_tags = NULL, write_target = NULL, write_part = NULL, write_old = NULL, write_sha = NULL, write_old_sha = NULL, write_failures = 0 WHERE file_id = @f",
+            ("@f", fileId)));
+    }
+
+    /// <summary>
+    /// A file with a rewrite in progress. <paramref name="JournalSha"/> is the hash of the finished copy, which is how a restart recognises
+    /// it; <paramref name="Sha"/> is the hash the library has for the file's old content.
+    /// </summary>
+    private sealed record Job(long FileId, string Path, string? Sha, string State, string? Tags, string? Target, string? Part, string? Old, string? JournalSha, string? OldSha, long? TrackId);
+}

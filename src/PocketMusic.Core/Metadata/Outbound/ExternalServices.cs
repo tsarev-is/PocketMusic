@@ -21,12 +21,22 @@ public sealed class ExternalServices(IAppSettings settings)
         Preference(provider) is not { } key || settings.Get(key) != "off";
 
     /// <summary>
+    /// Raised after a service is switched on or off (the work that waited for it is queued again).
+    /// </summary>
+    public event EventHandler<ServiceToggledEventArgs>? Toggled;
+
+    /// <summary>
     /// Changes the preference for a switchable service.
     /// </summary>
     public void SetEnabled(OutboundProvider provider, bool enabled)
     {
         var key = Preference(provider) ?? throw new ArgumentOutOfRangeException(nameof(provider));
+        var was = IsEnabled(provider);
         settings.Set(key, enabled ? "on" : "off");
+        if (was != enabled)
+        {
+            Toggled?.Invoke(this, new ServiceToggledEventArgs(provider, enabled));
+        }
     }
 
     private static string? Preference(OutboundProvider provider) => provider switch
@@ -36,4 +46,26 @@ public sealed class ExternalServices(IAppSettings settings)
         OutboundProvider.YouTubeMusic or OutboundProvider.YouTube => "source.youtube-music",
         _ => null,
     };
+}
+
+/// <summary>
+/// A service was switched on or off.
+/// </summary>
+/// <param name="provider">
+/// The service.
+/// </param>
+/// <param name="enabled">
+/// Whether it is on now.
+/// </param>
+public sealed class ServiceToggledEventArgs(OutboundProvider provider, bool enabled) : EventArgs
+{
+    /// <summary>
+    /// Gets the service.
+    /// </summary>
+    public OutboundProvider Provider { get; } = provider;
+
+    /// <summary>
+    /// Gets whether the service is on now.
+    /// </summary>
+    public bool Enabled { get; } = enabled;
 }

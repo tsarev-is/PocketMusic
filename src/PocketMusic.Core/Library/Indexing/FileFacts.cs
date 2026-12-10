@@ -126,13 +126,17 @@ public sealed record FileFacts(string Path, long Size, long MtimeMs, SniffResult
 /// <param name="VanishedFileIds">
 /// Files the running scan found gone (not yet marked missing): their tracks are not copy targets.
 /// </param>
+/// <param name="KeepTrack">
+/// The tags are an identification of the very track the file belongs to: the track keeps the file and is updated in place, even when it has other copies.
+/// </param>
 public sealed record IndexRequest(
     FileFacts Facts,
     TagSnapshot Tags,
     string? Sha256,
     Provenance Provenance,
     long? ReplacesFileId = null,
-    IReadOnlyCollection<long>? VanishedFileIds = null);
+    IReadOnlyCollection<long>? VanishedFileIds = null,
+    bool KeepTrack = false);
 
 /// <summary>
 /// What indexing did with a file.

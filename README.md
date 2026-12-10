@@ -205,6 +205,29 @@ Migration `0014_link_downloads` extends the existing jobs, playlists and file pr
 stays on this phone. A metadata adapter can register `IDownloadEnrichment` in the Android host to
 receive the library track ID after publication, including recovery of a published file.
 
+## Metadata enrichment
+
+Files imported by downloads, «Поделиться» and `Inbox/` (provenance `download`, `share`, `inbox`) are identified in MusicBrainz
+in the background; the scanned collection and files taken by the pickers are never queued. State lives in
+`enrichment_item` (migration `0015_metadata_enrichment`) next to the answer cache `metadata_cache`; neither table is part
+of backups. Outcomes: pending, found, unavailable, not_found, needs_review, disabled, kept (`file.enrichment_state`
+mirrors them as pending, done, partial, failed).
+
+- `EnrichmentWork` is a `MaintenanceBatches` work (portions of 50, cursor, network any). `EnrichmentCoordinator` schedules it
+  after an import, when the network returns and when a switch in «Внешние сервисы» is turned on again; playback never
+  asks anything (an architecture test guards it).
+- All MusicBrainz requests go through `MusicBrainzQueue` (in order, 503 and 429 repeated after 2, 4, 8 and 16 s) and
+  `MetadataCache` (a stale answer is shown at once and refreshed). The second between two requests is kept by
+  `MusicBrainzSpacing` at the transport, below the outbound audit, so redirect hops are paced too. After an outage the service is
+  not asked for 2 minutes (the pause is stored, a reconnect or a restart does not end it), then the waiting files are queued. The User-Agent is
+  `PocketMusic/<version> ( <repository address> )`; the address is the `RepositoryUrl` in `PocketMusic.Core.csproj`.
+- A sure match (identity 0.85 or more, a gap of 0.1 to the next one) is applied: the library is updated at once and
+  `FileRewriter` writes the file through a hidden `.pocketmusic.rewrite` copy, a read-back check and a journal in `enrichment_item`; the copy
+  replaces the file in one rename, and an old file is deleted only if it is still the one that was replaced. A kill at any step is settled
+  once the volume can be read. A track the player holds is rewritten after it changes. The folder template may move the file; the track keeps its ID.
+- A cover from Cover Art Archive is fetched only for an album that has none and goes through `AlbumCoverPublisher`.
+- WebM files are identified but their tags stay as they are (ATL does not write them).
+
 ## Backups, playlists and restore
 
 Once a day (and at the start of the app when the last one is older than 36 hours; «Сделать сейчас» does it on demand) the

@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Outbound privacy controls, a 30-day journal of what the app sent, encrypted source credentials and diagnostic redaction.
 - «Загрузки» tab: downloads of tracks, albums and playlists in the background with pause, retry, Wi-Fi only and a notification.
 - Downloads from shared or pasted links, ordered YouTube Music albums and playlists, original audio quality and source details, and a YouTube switch with daily source health.
+- MusicBrainz identification of imported tracks, covers from Cover Art Archive, and the enrichment state in track details.
 
 ### Changed
 

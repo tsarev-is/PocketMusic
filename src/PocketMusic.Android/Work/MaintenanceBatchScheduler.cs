@@ -27,6 +27,8 @@ internal sealed class MaintenanceBatchScheduler(Context context, IServiceProvide
     internal const int JobIdCount = 100;
 
     private const string WorkExtra = "work";
+    private readonly object _gate = new();
+    private readonly HashSet<string> _skipped = [];
 
     /// <summary>
     /// Tells whether a job ID belongs to automatic work.
@@ -54,9 +56,19 @@ internal sealed class MaintenanceBatchScheduler(Context context, IServiceProvide
     public void Schedule(IMaintenanceWork work)
     {
         var jobId = JobIdOf(work.Name);
-        if (jobId is null || context.GetSystemService(Context.JobSchedulerService) is not JobScheduler scheduler
-            || scheduler.GetPendingJob(jobId.Value) is not null)
+        if (jobId is null || context.GetSystemService(Context.JobSchedulerService) is not JobScheduler scheduler)
         {
+            return;
+        }
+
+        if (scheduler.GetPendingJob(jobId.Value) is not null)
+        {
+            // The job waits or runs. A running job counts as pending too: its end checks this note and asks to run again.
+            lock (_gate)
+            {
+                _skipped.Add(work.Name);
+            }
+
             return;
         }
 
@@ -101,8 +113,16 @@ internal sealed class MaintenanceBatchScheduler(Context context, IServiceProvide
             return false;
         }
 
+        lock (_gate)
+        {
+            _skipped.Remove(work.Name);
+        }
+
         var outcome = await services.GetRequiredService<MaintenanceBatches>().RunAsync(work, cancellationToken).ConfigureAwait(false);
-        return outcome == MaintenanceOutcome.Deferred;
+        lock (_gate)
+        {
+            return outcome == MaintenanceOutcome.Deferred || _skipped.Remove(work.Name);
+        }
     }
 
     private List<IMaintenanceWork> Works() => [.. services.GetServices<IMaintenanceWork>().OrderBy(w => w.Name, StringComparer.Ordinal)];

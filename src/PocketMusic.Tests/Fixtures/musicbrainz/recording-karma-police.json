@@ -1,0 +1,18 @@
+{
+  "id": "0a9ec1b1-3a7e-4cde-9e0c-5d4ad8e17d11",
+  "title": "Karma Police",
+  "length": 261000,
+  "disambiguation": "",
+  "artist-credit": [
+    { "name": "Radiohead", "joinphrase": "", "artist": { "id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Radiohead", "sort-name": "Radiohead" } }
+  ],
+  "releases": [
+    {
+      "id": "3e5a8f0c-1b6c-4b6e-9b0e-6a2f7c1d9e01",
+      "title": "OK Computer",
+      "status": "Official",
+      "date": "1997-05-21",
+      "release-group": { "id": "b1392450-e666-3926-a536-22c65f834433", "title": "OK Computer", "primary-type": "Album", "secondary-types": [] }
+    }
+  ]
+}

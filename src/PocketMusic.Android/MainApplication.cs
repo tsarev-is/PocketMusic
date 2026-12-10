@@ -383,6 +383,39 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Android.Downloads.DownloadNotifications>();
         services.AddSingleton<PocketMusic.Downloads.DownloadsViewModel>();
 
+        // Metadata enrichment: MusicBrainz and Cover Art Archive through the outbound boundary, identification of imported tracks and tag writes.
+        services.AddSingleton(PocketMusic.Core.Metadata.MetadataTuning.Default);
+        services.AddSingleton(sp => PocketMusic.Core.Metadata.MetadataUserAgent.ForBuild(sp.GetRequiredService<InstalledVersion>().Name));
+        services.AddSingleton<PocketMusic.Core.Metadata.MetadataCache>();
+        services.AddSingleton<PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzQueue>();
+        services.AddSingleton(sp => new PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzClient(
+            sp.GetRequiredService<PocketMusic.Core.Networking.OutboundHttpClientFactory>().CreateClient(transport =>
+                new PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzSpacing(transport, sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataTuning>().RequestInterval, sp.GetRequiredService<TimeProvider>())),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzQueue>(),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataCache>(),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataUserAgent>(),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataTuning>(),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzClient>>()));
+        services.AddSingleton(sp => new PocketMusic.Core.Metadata.CoverArt.CoverArtClient(
+            sp.GetRequiredService<PocketMusic.Core.Networking.OutboundHttpClientFactory>().CreateClient(),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataCache>(),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataUserAgent>(),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataTuning>(),
+            sp.GetRequiredService<IPublishFileSystem>(),
+            Path.Combine(context.FilesDir!.AbsolutePath, "covers"),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Metadata.CoverArt.CoverArtClient>>()));
+        services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.Identifier>();
+        services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.TagWriter>();
+        services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.IPlayingTracks, PocketMusic.Core.Metadata.Enrichment.PlaybackInUse>();
+        services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.FileRewriter>();
+        services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.EnrichmentStore>();
+        services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.EnrichmentEngine>();
+        services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.EnrichmentWork>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceWork>(sp => sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentWork>());
+        services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>();
+        services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.ITrackEnrichment>(sp => sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>());
+
         return services.BuildServiceProvider();
     }
 
@@ -473,6 +506,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             services.GetRequiredService<INetworkStatus>().Changed += Recheck;
             services.GetRequiredService<IStorageAccess>().Changed += Recheck;
             await downloads.RecheckAsync().ConfigureAwait(false);
+            // Imported tracks wait for MusicBrainz; the coordinator also settles the tag writes a killed process left.
+            await services.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>().StartAsync().ConfigureAwait(false);
             services.GetRequiredService<MaintenanceBatchScheduler>().EnsureScheduled();
         }
         catch (Exception exception)

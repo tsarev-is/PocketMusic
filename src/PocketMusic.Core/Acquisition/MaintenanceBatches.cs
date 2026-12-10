@@ -132,6 +132,10 @@ public enum MaintenanceOutcome
 public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus thermal, ILogger<MaintenanceBatches> logger,
     IMaintenanceScheduler? scheduler = null)
 {
+    private readonly object _gate = new();
+    private readonly HashSet<string> _running = [];
+    private readonly HashSet<string> _again = [];
+
     /// <summary>
     /// The size of a portion.
     /// </summary>
@@ -176,6 +180,16 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
     /// </param>
     public void WorkAdded(IMaintenanceWork work)
     {
+        lock (_gate)
+        {
+            if (_running.Contains(work.Name))
+            {
+                // A run is going: it looks again before it ends, so that an item that arrives after its last empty read is not lost
+                // (a job that is running counts as pending for the system and would not be scheduled again).
+                _again.Add(work.Name);
+            }
+        }
+
         if (scheduler is null)
         {
             logger.LogWarning("{Work} has new items, but nothing schedules automatic work.", work.Name);
@@ -213,6 +227,15 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
     /// </returns>
     public async Task<MaintenanceOutcome> RunAsync(IMaintenanceWork work, CancellationToken cancellationToken)
     {
+        lock (_gate)
+        {
+            _running.Add(work.Name);
+            _again.Remove(work.Name);
+        }
+
+        // An item that a portion has processed and that comes back is not processed again in this run: a work whose item did not
+        // leave its queue would otherwise never end.
+        var processed = new HashSet<long>();
         try
         {
             while (true)
@@ -225,14 +248,25 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
 
                 var cursor = CursorOf(work.Name);
                 var portion = await work.NextAsync(cursor, PortionSize, cancellationToken).ConfigureAwait(false);
-                if (portion.Count == 0)
+                if (portion.Count == 0 || portion.All(processed.Contains))
                 {
+                    lock (_gate)
+                    {
+                        if (_again.Remove(work.Name))
+                        {
+                            continue;
+                        }
+
+                        _running.Remove(work.Name);
+                    }
+
                     return MaintenanceOutcome.Done;
                 }
 
                 foreach (var item in portion)
                 {
                     await work.ProcessAsync(item, cancellationToken).ConfigureAwait(false);
+                    processed.Add(item);
                     // The cursor moves after every item: a stop in the middle of a portion repeats nothing that was finished.
                     settings.Set(Key(work.Name), item.ToString(CultureInfo.InvariantCulture));
                 }
@@ -242,6 +276,25 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
         {
             return MaintenanceOutcome.Stopped;
         }
+        finally
+        {
+            lock (_gate)
+            {
+                _running.Remove(work.Name);
+                _again.Remove(work.Name);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts a work over from the first item (its items were queued again, for example after a service came back).
+    /// </summary>
+    /// <param name="name">
+    /// The work.
+    /// </param>
+    public void ResetCursor(string name)
+    {
+        settings.Set(Key(name), string.Empty);
     }
 
     private static string Key(string name) => "maintenance.cursor." + name;

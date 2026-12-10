@@ -97,6 +97,17 @@ public interface IPublishFileSystem
     void Move(string from, string to);
 
     /// <summary>
+    /// Renames a file over an existing one in a single step, so that the target path is never empty.
+    /// </summary>
+    /// <param name="from">
+    /// Absolute path of the file.
+    /// </param>
+    /// <param name="to">
+    /// Absolute path of the file that is replaced (or created when it is not there).
+    /// </param>
+    void Replace(string from, string to);
+
+    /// <summary>
     /// Deletes a file; a missing file is not an error.
     /// </summary>
     /// <param name="path">
@@ -194,6 +205,12 @@ public class LocalFileSystem : IPublishFileSystem
     public virtual void Move(string from, string to)
     {
         AtomicRename.Move(from, to);
+    }
+
+    /// <inheritdoc />
+    public virtual void Replace(string from, string to)
+    {
+        File.Move(from, to, overwrite: true);
     }
 
     /// <inheritdoc />

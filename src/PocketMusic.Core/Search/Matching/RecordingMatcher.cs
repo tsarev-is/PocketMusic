@@ -1,0 +1,370 @@
+using System.Text.RegularExpressions;
+using PocketMusic.Core.Search.Text;
+
+namespace PocketMusic.Core.Search.Matching;
+
+/// <summary>
+/// The kind of version a title or a comment names.
+/// </summary>
+[Flags]
+public enum RecordingVersion
+{
+    /// <summary>
+    /// No mark: the original.
+    /// </summary>
+    Original = 0,
+
+    /// <summary>
+    /// A live recording.
+    /// </summary>
+    Live = 1,
+
+    /// <summary>
+    /// A remix.
+    /// </summary>
+    Remix = 2,
+
+    /// <summary>
+    /// A cover.
+    /// </summary>
+    Cover = 4,
+
+    /// <summary>
+    /// An instrumental.
+    /// </summary>
+    Instrumental = 8,
+
+    /// <summary>
+    /// A karaoke track.
+    /// </summary>
+    Karaoke = 16,
+
+    /// <summary>
+    /// Sped up, slowed, nightcore or 8D.
+    /// </summary>
+    Altered = 32,
+
+    /// <summary>
+    /// An acoustic version.
+    /// </summary>
+    Acoustic = 64,
+
+    /// <summary>
+    /// A remastered recording: a note, not a reason to refuse.
+    /// </summary>
+    Remaster = 128,
+}
+
+/// <summary>
+/// What is looked for.
+/// </summary>
+/// <param name="Title">
+/// The title as tagged.
+/// </param>
+/// <param name="Artists">
+/// The artists as tagged.
+/// </param>
+/// <param name="DurationMs">
+/// The duration of the file, or <see langword="null"/> when it is not known.
+/// </param>
+public sealed record MatchQuery(string Title, IReadOnlyList<string> Artists, long? DurationMs);
+
+/// <summary>
+/// A candidate to compare with the query.
+/// </summary>
+/// <typeparam name="T">
+/// The item the candidate stands for.
+/// </typeparam>
+/// <param name="Item">
+/// The item.
+/// </param>
+/// <param name="Title">
+/// Its title.
+/// </param>
+/// <param name="Artists">
+/// Every name of its artists (credited names and aliases): the best match counts.
+/// </param>
+/// <param name="DurationMs">
+/// Its duration, or <see langword="null"/> when it is not known.
+/// </param>
+/// <param name="Comment">
+/// The comment that tells versions apart («live», «remastered»).
+/// </param>
+public sealed record MatchCandidate<T>(T Item, string Title, IReadOnlyList<string> Artists, long? DurationMs, string? Comment = null);
+
+/// <summary>
+/// A candidate with its identity.
+/// </summary>
+/// <typeparam name="T">
+/// The item.
+/// </typeparam>
+/// <param name="Item">
+/// The item.
+/// </param>
+/// <param name="Identity">
+/// The confidence that it is the same recording, 0 to 1.
+/// </param>
+/// <param name="DurationChecked">
+/// Whether the duration took part: when it did not, the result is marked «длительность не проверена».
+/// </param>
+/// <param name="Version">
+/// The version the candidate names.
+/// </param>
+public sealed record ScoredCandidate<T>(T Item, double Identity, bool DurationChecked, RecordingVersion Version);
+
+/// <summary>
+/// How a search ended.
+/// </summary>
+public enum MatchKind
+{
+    /// <summary>
+    /// One candidate is sure enough and clear of the others.
+    /// </summary>
+    Accepted,
+
+    /// <summary>
+    /// Several candidates are close, or none is sure but one is: the owner chooses.
+    /// </summary>
+    NeedsReview,
+
+    /// <summary>
+    /// No candidate reached the threshold.
+    /// </summary>
+    NotFound,
+}
+
+/// <summary>
+/// The decision of stage 1.
+/// </summary>
+/// <typeparam name="T">
+/// The item.
+/// </typeparam>
+/// <param name="Kind">
+/// How it ended.
+/// </param>
+/// <param name="Ranked">
+/// The candidates that were not refused, the best first.
+/// </param>
+public sealed record MatchDecision<T>(MatchKind Kind, IReadOnlyList<ScoredCandidate<T>> Ranked);
+
+/// <summary>
+/// Stage 1 of the matching: is it the same recording.
+/// <c>id = 0.40·J(title) + 0.35·J(artist) + 0.25·T(Δ)</c>, with σ = 3 s; a candidate that is a live, cover, karaoke, instrumental or
+/// altered version of an original is refused. The shared code of the identification after an import and of the search for copies.
+/// </summary>
+public static partial class RecordingMatcher
+{
+    /// <summary>
+    /// The identity from which a candidate is taken without the owner.
+    /// </summary>
+    public const double AcceptThreshold = 0.85;
+
+    /// <summary>
+    /// How far the best candidate must be ahead of the next one.
+    /// </summary>
+    public const double MinGap = 0.1;
+
+    /// <summary>
+    /// The width of the duration term in seconds.
+    /// </summary>
+    public const double SigmaSeconds = 3;
+
+    private const RecordingVersion Refused = RecordingVersion.Live | RecordingVersion.Cover | RecordingVersion.Karaoke | RecordingVersion.Instrumental | RecordingVersion.Altered;
+
+    /// <summary>
+    /// Scores a candidate.
+    /// </summary>
+    /// <typeparam name="T">
+    /// The item.
+    /// </typeparam>
+    /// <param name="query">
+    /// What is looked for.
+    /// </param>
+    /// <param name="candidate">
+    /// The candidate.
+    /// </param>
+    /// <returns>
+    /// The score; its <see cref="ScoredCandidate{T}.Identity"/> is 0 for a refused version.
+    /// </returns>
+    public static ScoredCandidate<T> Score<T>(MatchQuery query, MatchCandidate<T> candidate)
+    {
+        var wanted = VersionOf(query.Title);
+        var found = VersionOf(candidate.Title) | VersionOf(candidate.Comment);
+        if ((found & Refused & ~wanted) != 0)
+        {
+            return new ScoredCandidate<T>(candidate.Item, 0, false, found);
+        }
+
+        var title = Similarity(StripMarks(query.Title), StripMarks(candidate.Title));
+        var artist = ArtistSimilarity(query.Artists, candidate.Artists);
+        if (query.DurationMs is not { } wantedMs || candidate.DurationMs is not { } foundMs)
+        {
+            return new ScoredCandidate<T>(candidate.Item, (0.40 * title + 0.35 * artist) / 0.75, false, found);
+        }
+
+        var delta = Math.Abs(wantedMs - foundMs) / 1000.0 / SigmaSeconds;
+        return new ScoredCandidate<T>(candidate.Item, 0.40 * title + 0.35 * artist + 0.25 * Math.Exp(-delta * delta), true, found);
+    }
+
+    /// <summary>
+    /// Ranks the candidates and decides.
+    /// </summary>
+    /// <typeparam name="T">
+    /// The item.
+    /// </typeparam>
+    /// <param name="query">
+    /// What is looked for.
+    /// </param>
+    /// <param name="candidates">
+    /// The candidates.
+    /// </param>
+    /// <returns>
+    /// Accepted when the best candidate has identity 0.85 or more and is 0.1 or more ahead of the next one; needs review when the best
+    /// is sure but the next is close; not found when the best is below the threshold.
+    /// </returns>
+    public static MatchDecision<T> Decide<T>(MatchQuery query, IEnumerable<MatchCandidate<T>> candidates)
+    {
+        var ranked = candidates.Select(c => Score(query, c)).Where(s => s.Identity > 0).OrderByDescending(s => s.Identity).ToList();
+        if (ranked.Count == 0 || ranked[0].Identity < AcceptThreshold)
+        {
+            return new MatchDecision<T>(MatchKind.NotFound, ranked);
+        }
+
+        // Rounded: 0.91 against 0.81 is a gap of 0.1, not 0.0999999.
+        var gap = ranked.Count == 1 ? 1.0 : Math.Round(ranked[0].Identity - ranked[1].Identity, 6);
+        return new MatchDecision<T>(gap >= MinGap ? MatchKind.Accepted : MatchKind.NeedsReview, ranked);
+    }
+
+    /// <summary>
+    /// Reads the version a title or a comment names.
+    /// </summary>
+    /// <param name="text">
+    /// The title or the comment.
+    /// </param>
+    /// <returns>
+    /// The version flags; <see cref="RecordingVersion.Original"/> when there is no mark.
+    /// </returns>
+    public static RecordingVersion VersionOf(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return RecordingVersion.Original;
+        }
+
+        var normalized = TextNormalizer.Normalize(text);
+        var version = RecordingVersion.Original;
+        foreach (var (pattern, flag) in Marks)
+        {
+            if (pattern.IsMatch(normalized))
+            {
+                version |= flag;
+            }
+        }
+
+        return version;
+    }
+
+    /// <summary>
+    /// Compares two names: token-set Jaro–Winkler over the normal form and over the transliterated key, the better of the two.
+    /// </summary>
+    /// <param name="a">
+    /// A name.
+    /// </param>
+    /// <param name="b">
+    /// Another name.
+    /// </param>
+    /// <returns>
+    /// The similarity, 0 to 1.
+    /// </returns>
+    public static double Similarity(string a, string b)
+    {
+        return Math.Max(
+            JaroWinkler.Similarity(SortedTokens(TextNormalizer.Normalize(a)), SortedTokens(TextNormalizer.Normalize(b))),
+            JaroWinkler.Similarity(SortedTokens(TranslitKey.Compute(a)), SortedTokens(TranslitKey.Compute(b))));
+    }
+
+    /// <summary>
+    /// Compares two titles the way <see cref="Score{T}"/> does: version notes that do not change the song are ignored.
+    /// </summary>
+    /// <param name="a">
+    /// One title.
+    /// </param>
+    /// <param name="b">
+    /// The other title.
+    /// </param>
+    /// <returns>
+    /// Similarity from 0 to 1.
+    /// </returns>
+    public static double TitleSimilarity(string a, string b) => Similarity(StripMarks(a), StripMarks(b));
+
+    /// <summary>
+    /// Compares the artists of a track with the names of a candidate the way <see cref="Score{T}"/> does.
+    /// </summary>
+    /// <param name="wanted">
+    /// The artists of the track.
+    /// </param>
+    /// <param name="found">
+    /// The names of the candidate.
+    /// </param>
+    /// <returns>
+    /// Similarity of the best pair, from 0 to 1.
+    /// </returns>
+    public static double ArtistSimilarity(IReadOnlyList<string> wanted, IReadOnlyList<string> found)
+    {
+        var best = 0.0;
+        var wantedAll = string.Join(' ', wanted.Select(StripFeaturing));
+        foreach (var name in found)
+        {
+            var stripped = StripFeaturing(name);
+            best = Math.Max(best, Similarity(wantedAll, stripped));
+            foreach (var single in wanted)
+            {
+                best = Math.Max(best, Similarity(StripFeaturing(single), stripped));
+            }
+        }
+
+        return best;
+    }
+
+    private static string SortedTokens(string normalized)
+    {
+        return string.Join(' ', TextNormalizer.Words(normalized).Order(StringComparer.Ordinal));
+    }
+
+    private static string StripFeaturing(string name)
+    {
+        return Featuring().Replace(name, string.Empty).Trim();
+    }
+
+    /// <summary>
+    /// A title without its guests and remaster notes: what the song is called (a live, remix or acoustic mark stays, it tells songs apart).
+    /// </summary>
+    private static string StripMarks(string title)
+    {
+        var text = Featuring().Replace(title, string.Empty);
+        text = BracketedMarks().Replace(text, string.Empty);
+        text = DashedMarks().Replace(text, string.Empty);
+        return text.Trim();
+    }
+
+    private static readonly (Regex Pattern, RecordingVersion Flag)[] Marks =
+    [
+        (new Regex(@"\b(live|concert|unplugged|вживую)\b|\bконцерт", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Live),
+        (new Regex(@"\b(remix|rmx|mix by)\b|ремикс", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Remix),
+        (new Regex(@"\b(cover)\b|кавер", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Cover),
+        (new Regex(@"\b(instrumental)\b|инструментал|\bминус\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Instrumental),
+        (new Regex(@"\b(karaoke)\b|караоке", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Karaoke),
+        (new Regex(@"\b(sped up|speed up|slowed|nightcore|8d)\b|\breverb\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Altered),
+        (new Regex(@"\b(acoustic)\b|акустик", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Acoustic),
+        (new Regex(@"\b(remaster|remastered)\b|ремастер", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Remaster),
+    ];
+
+    [GeneratedRegex(@"\s*[\(\[]?\s*\b(?:feat|ft|featuring)\b\.?\s[^\)\]]*[\)\]]?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Featuring();
+
+    [GeneratedRegex(@"\s*[\(\[][^\)\]]*\b(?:remaster(?:ed)?|version|edit|mono|stereo|deluxe|bonus|anniversary)\b[^\)\]]*[\)\]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BracketedMarks();
+
+    [GeneratedRegex(@"\s+[-–]\s+(?:\d{4}\s+)?(?:remaster(?:ed)?|radio edit|single version|mono|stereo)\b.*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DashedMarks();
+}

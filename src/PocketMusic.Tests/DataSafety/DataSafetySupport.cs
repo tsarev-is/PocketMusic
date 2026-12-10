@@ -117,6 +117,13 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
         AfterMove?.Invoke(from, to);
     }
 
+    public void Replace(string from, string to)
+    {
+        BeforeMove?.Invoke(from, to);
+        File.Move(from, to, overwrite: true);
+        AfterMove?.Invoke(from, to);
+    }
+
     public void Delete(string path)
     {
         if (Undeletable.Contains(path))
