@@ -25,7 +25,11 @@ public sealed class OutboundIntent
 
     internal bool Automatic { get; }
 
+    internal Func<bool>? MayDispatch { get; init; }
+
     internal CancellationToken OwnerCancellation { get; set; }
+
+    internal long? GrantEpoch { get; init; }
 
     internal Guid RunId { get; } = Guid.NewGuid();
 
@@ -68,6 +72,9 @@ public sealed class OutboundIntent
     /// Metadata enrichment for an imported file.
     /// </summary>
     public static OutboundIntent AfterImport => new(OutboundOperation.FileEnrichment);
+
+    internal static OutboundIntent AutomaticEnrichment(Func<bool> mayDispatch, bool wifiOnly = false) =>
+        new(OutboundOperation.FileEnrichment, wifiOnly) { MayDispatch = mayDispatch };
 
     /// <summary>
     /// Lyrics or credits of one track the owner asked for («Найти текст», «Загрузить кредиты»): the same operation as the enrichment

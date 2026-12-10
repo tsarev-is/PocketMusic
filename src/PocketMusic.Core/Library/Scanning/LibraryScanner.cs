@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Platform;
@@ -104,7 +105,7 @@ public sealed record ScannerOptions
 public sealed class LibraryScanner : ILibraryScanner, IDisposable
 {
     private static readonly string[] CoverNames = ["cover", "folder", "front"];
-    private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png"];
+    private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png", ".webp"];
     private const long MaxCoverBytes = 20 * 1024 * 1024;
 
     private readonly IPublishFileSystem _files;
@@ -120,6 +121,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     private readonly TimeProvider _time;
     private readonly ILogger<LibraryScanner> _logger;
     private readonly ScannerOptions _options;
+    private readonly AlbumCoverPublisher? _covers;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CollectionScanGate _collectionScanGate;
@@ -145,7 +147,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         IThumbnailQueue thumbnails,
         TimeProvider time,
         ILogger<LibraryScanner> logger,
-        IPublishFileSystem files, ScannerOptions? options = null, CollectionScanGate? collectionScanGate = null)
+        IPublishFileSystem files, ScannerOptions? options = null, CollectionScanGate? collectionScanGate = null, AlbumCoverPublisher? covers = null)
     {
         _files = files;
         _collectionScanGate = collectionScanGate ?? new();
@@ -161,6 +163,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         _time = time;
         _logger = logger;
         _options = options ?? new ScannerOptions();
+        _covers = covers;
     }
 
     /// <inheritdoc />
@@ -452,6 +455,8 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         }
 
         var roots = scope.Roots(libraryRoot);
+        if (_covers is not null)
+            await _covers.ReconcileFolderCoversAsync(roots, cancellationToken).ConfigureAwait(false);
         var database = _writer.Database;
         var (snapshot, skips, missing, totalFiles) = await database.ReadAsync(c => LoadSnapshot(c, roots), cancellationToken).ConfigureAwait(false);
         var isFirstScan = scope.IsFull && totalFiles == 0;

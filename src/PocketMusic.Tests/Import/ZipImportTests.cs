@@ -1,5 +1,6 @@
 using PocketMusic.Core.Library.Import;
 using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Metadata;
 
 namespace PocketMusic.Tests.Import;
 
@@ -19,9 +20,9 @@ public sealed class ZipImportTests
         await _fx.DisposeAsync();
     }
 
-    private static byte[] Cover(string name = "cover-red.jpg")
+    private static byte[] Cover(string? name = null)
     {
-        return File.ReadAllBytes(AudioFiles.Fixture(name));
+        return name is null ? CoverFixtures.Image(1200) : File.ReadAllBytes(AudioFiles.Fixture(name));
     }
 
     private (string, byte[])[] Album(int tracks, byte[]? picture = null)
@@ -242,7 +243,7 @@ public sealed class ZipImportTests
     [Test]
     public async Task Cover_AlbumWithoutEmbeddedCover_GetsTheCoverOfTheArchive()
     {
-        var entries = Album(3).Append(("Cover.JPG", Cover())).ToArray();
+        var entries = Album(3).Append(("Cover.JPG", CoverFixtures.Image(400, 350))).ToArray();
 
         await _fx.ShareAsync(_fx.Source("album.zip", ZipBuilder.Create(entries)));
 
@@ -252,10 +253,28 @@ public sealed class ZipImportTests
             Assert.That(File.Exists(Path.Combine(folder, "cover.jpg")), Is.True);
             Assert.That(_fx.Library.Count("SELECT COUNT(*) FROM release WHERE artwork_id IS NOT NULL"), Is.EqualTo(1));
             Assert.That(_fx.Library.Count("SELECT COUNT(*) FROM artwork WHERE source_kind = 'folder'"), Is.EqualTo(1));
+            Assert.That(_fx.Library.Count("SELECT COUNT(*) FROM cover_origin WHERE provider='folder' AND app_managed=0"), Is.EqualTo(1));
             Assert.That(_fx.Library.Count("SELECT COUNT(*) FROM file WHERE folder_artwork_id IS NOT NULL"), Is.EqualTo(3));
             Assert.That(_fx.StagingFiles(), Is.Empty);
             Assert.That(Directory.EnumerateFiles(folder, ".*", SearchOption.AllDirectories), Is.Empty, "no hidden temporary file is left");
         });
+    }
+
+    [TestCase(400, false)]
+    [TestCase(1200, true)]
+    public async Task ArchiveCoverUsesContentTypeAndSourceSizeGate(int size, bool accepted)
+    {
+        _fx.Publishing.MarkSource = request => request with { ProvenanceSourceId = "BandcampArchive:album.zip" };
+        var image = CoverFixtures.Image(size, format: SkiaSharp.SKEncodedImageFormat.Png);
+        var zip = ZipBuilder.Create(System.IO.Compression.CompressionLevel.NoCompression,
+            Album(2).Append(("cover.jpg", image)).ToArray());
+
+        await _fx.ShareAsync(_fx.Source("album.zip", zip));
+
+        var folder = _fx.Library.Lib("Кино", "Группа крови");
+        Assert.That(File.Exists(Path.Combine(folder, "cover.png")), Is.EqualTo(accepted));
+        Assert.That(File.Exists(Path.Combine(folder, "cover.jpg")), Is.False);
+        Assert.That(_fx.Library.Count("SELECT count(*) FROM cover_origin WHERE provider='bandcamp'"), Is.EqualTo(accepted ? 1 : 0));
     }
 
     [Test]
@@ -364,7 +383,7 @@ public sealed class ZipImportTests
             Assert.That(summary.Added, Is.Zero);
             Assert.That(summary.AlreadyInLibrary, Is.EqualTo(4));
             Assert.That(_fx.Data.LibraryFiles().Count(f => f.EndsWith(".mp3", StringComparison.Ordinal)), Is.EqualTo(4));
-            Assert.That(_fx.Data.LibraryFiles().Count(f => f.Contains("cover", StringComparison.Ordinal)), Is.EqualTo(1), "no second cover");
+            Assert.That(_fx.Data.LibraryFiles().Count(f => Path.GetFileName(f).StartsWith("cover.", StringComparison.Ordinal)), Is.EqualTo(1), "no second cover");
             Assert.That(_fx.StagingFiles(), Is.Empty);
         });
 

@@ -149,7 +149,8 @@ public sealed class LibraryIndexer : ILibraryIndexer
         var tagFacts = TagFacts.From(facts.Path, tags);
         var digest = tags.Digest();
         var artworkId = tags.Artwork is { } artwork ? EnsureArtwork(c, artwork, "embedded", facts.Path) : (long?)null;
-        var folderArtworkId = facts.FolderArtwork is { } folder ? EnsureArtwork(c, folder.Artwork, "folder", folder.Path) : (long?)null;
+        var folderArtworkId = facts.FolderArtwork is { } folder && !IsManagedFolderCopy(c, folder.Path, folder.Artwork.Sha256)
+            ? EnsureArtwork(c, folder.Artwork, "folder", folder.Path) : (long?)null;
 
         var existing = FindFile(c, "path = @v", facts.Path);
         var redirected = false;
@@ -511,7 +512,8 @@ public sealed class LibraryIndexer : ILibraryIndexer
     /// </returns>
     internal static IReadOnlyList<long> AttachFolderArtwork(SqliteConnection c, string folder, FolderArtwork cover)
     {
-        var artworkId = EnsureArtwork(c, cover.Artwork, "folder", cover.Path);
+        var artworkId = IsManagedFolderCopy(c, cover.Path, cover.Artwork.Sha256)
+            ? (long?)null : EnsureArtwork(c, cover.Artwork, "folder", cover.Path);
         var prefix = folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var files = c.Query(
             "SELECT id FROM file WHERE publish_state = 'published' AND substr(path, 1, length(@p)) = @p AND instr(substr(path, length(@p) + 1), @sep) = 0 AND folder_artwork_id IS NOT @a",
@@ -541,6 +543,13 @@ public sealed class LibraryIndexer : ILibraryIndexer
         return tracks.Distinct().ToList();
     }
 
+    internal static bool IsManagedFolderCopy(SqliteConnection c, string path, string hash) =>
+        c.Scalar<long>(
+            """
+            SELECT EXISTS (SELECT 1 FROM cover_origin WHERE app_managed=1 AND
+                ((folder_file=@path AND folder_sha256=@sha) OR (copy_target=@path AND sha256=@sha)))
+            """, ("@path", path), ("@sha", hash)) != 0;
+
     internal static void RecomputeReleaseArtwork(SqliteConnection c, long? releaseId)
     {
         if (releaseId is not { } id)
@@ -550,18 +559,45 @@ public sealed class LibraryIndexer : ILibraryIndexer
 
         var rows = c.Query(
             """
-            SELECT f.artwork_id, f.folder_artwork_id
+            SELECT f.artwork_id, f.folder_artwork_id, t.id
             FROM track t
             JOIN track_file tf ON tf.track_id = t.id
             JOIN file f ON f.id = tf.file_id
             WHERE t.release_id = @r AND t.state <> 'deleted'
             ORDER BY coalesce(t.disc_no, 1), t.track_no IS NULL, t.track_no, tf.is_primary DESC, f.path
             """,
-            r => (Embedded: r.GetInt64OrNull(0), Folder: r.GetInt64OrNull(1)),
+            r => (Embedded: r.GetInt64OrNull(0), Folder: r.GetInt64OrNull(1), Track: r.GetInt64(2)),
             ("@r", id));
         var chosen = rows.Select(r => r.Embedded).FirstOrDefault(a => a is not null)
             ?? rows.Select(r => r.Folder).FirstOrDefault(a => a is not null);
+        var managed = c.Query(
+            "SELECT artwork_id, replaced_artwork_id, folder_sha256 FROM cover_origin WHERE release_id = @r AND app_managed = 1 AND available = 1",
+            r => (Artwork: r.GetInt64OrNull(0), Replaced: r.GetInt64OrNull(1), FolderHash: r.GetStringOrNull(2)), ("@r", id)).SingleOrDefault();
+        if (managed.Artwork is { } own &&
+            (chosen is null || chosen == own || chosen == managed.Replaced ||
+             managed.FolderHash is not null && rows.All(r => r.Embedded is null) &&
+             c.Scalar<string>("SELECT sha256 FROM artwork WHERE id = @id", ("@id", chosen)) == managed.FolderHash))
+            chosen = own;
         c.Execute("UPDATE release SET artwork_id = @a WHERE id = @r", ("@a", chosen), ("@r", id));
+        if (chosen is { } local && chosen != managed.Artwork)
+        {
+            var embeddedTrack = rows.Where(r => r.Embedded == local).Select(r => (long?)r.Track).FirstOrDefault();
+            c.Execute(
+                """
+                INSERT INTO cover_origin (release_id, artwork_id, track_id, provider, width, height, sha256, requested_size)
+                SELECT @id, a.id, @track, @provider, a.width, a.height, a.sha256, 0 FROM artwork a WHERE a.id=@art
+                ON CONFLICT (release_id) DO UPDATE SET artwork_id=excluded.artwork_id, track_id=excluded.track_id, provider=excluded.provider,
+                    width=excluded.width, height=excluded.height, sha256=excluded.sha256, requested_size=excluded.requested_size,
+                    ref=NULL, phash=NULL, small=0, app_managed=0, available=1, copy_target=NULL, replaced_artwork_id=NULL,
+                    folder_file=NULL, folder_sha256=NULL
+                WHERE cover_origin.app_managed=1 OR cover_origin.artwork_id IS NOT excluded.artwork_id
+                    OR cover_origin.track_id IS NOT excluded.track_id
+                """, ("@id", id), ("@art", local), ("@track", embeddedTrack), ("@provider", embeddedTrack is not null ? "embedded" : "folder"));
+        }
+        else if (chosen is null)
+        {
+            c.Execute("DELETE FROM cover_origin WHERE release_id=@id AND app_managed=0", ("@id", id));
+        }
     }
 
     /// <summary>
@@ -839,13 +875,14 @@ public sealed class LibraryIndexer : ILibraryIndexer
         }
     }
 
-    private static long EnsureArtwork(SqliteConnection c, ArtworkFacts artwork, string kind, string sourcePath)
+    internal static long EnsureArtwork(SqliteConnection c, ArtworkFacts artwork, string kind, string sourcePath)
     {
         c.Execute(
             """
             INSERT INTO artwork (sha256, source_kind, source_path, width, height, mime) VALUES (@s, @k, @p, @w, @h, @m)
             ON CONFLICT (sha256) DO UPDATE SET source_path = excluded.source_path, source_kind = excluded.source_kind
             WHERE NOT EXISTS (SELECT 1 FROM file WHERE path = artwork.source_path AND publish_state = 'published')
+              AND NOT EXISTS (SELECT 1 FROM cover_origin WHERE artwork_id = artwork.id AND app_managed = 1)
             """,
             ("@s", artwork.Sha256), ("@k", kind), ("@p", sourcePath), ("@w", artwork.Width), ("@h", artwork.Height), ("@m", artwork.Mime));
         return c.Scalar<long>("SELECT id FROM artwork WHERE sha256 = @s", ("@s", artwork.Sha256));

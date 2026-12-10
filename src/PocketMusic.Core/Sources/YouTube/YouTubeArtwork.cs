@@ -164,6 +164,20 @@ public sealed partial class YouTubeArtwork(OutboundHttpClientFactory clients, IL
         return buffer.Length == 0 ? null : buffer.ToArray();
     }
 
+    internal byte[]? CachedAlbumImage(string url)
+    {
+        var key = Dimensions().Replace(url, "", 1);
+        lock (_gate)
+        {
+            return _order.Where(entry => Dimensions().Replace(entry.Key, "", 1) == key)
+                .Select(entry => entry.Bytes).MaxBy(bytes =>
+                {
+                    var image = Library.Tags.ImageProbe.TryRead(bytes);
+                    return image is null ? 0 : Math.Min(image.Width, image.Height);
+                });
+        }
+    }
+
     [GeneratedRegex(@"=w\d+-h\d+")]
     private static partial Regex Dimensions();
 }

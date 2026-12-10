@@ -89,7 +89,19 @@ public sealed partial class MigrationRunner : IMigrationRunner
             result.Add(new Migration(int.Parse(match.Groups["version"].Value, CultureInfo.InvariantCulture), match.Groups["name"].Value, reader.ReadToEnd()));
         }
 
-        return result.OrderBy(m => m.Version).ToList();
+        return ValidateBundledOrder(result);
+    }
+
+    internal static IReadOnlyList<Migration> ValidateBundledOrder(IEnumerable<Migration> migrations)
+    {
+        var ordered = migrations.OrderBy(m => m.Version).ToList();
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            if (ordered[i].Version != i + 1)
+                throw new ArgumentException($"Bundled migrations must be consecutive; expected {i + 1}, found {ordered[i].Version}.", nameof(migrations));
+        }
+
+        return ordered;
     }
 
     /// <summary>

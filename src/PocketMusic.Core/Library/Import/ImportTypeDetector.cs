@@ -209,8 +209,7 @@ public sealed class ImportTypeDetector
 
         if (head.Length >= 12 && head.StartsWith("RIFF"u8) && head.Slice(8, 4).SequenceEqual("WEBP"u8))
         {
-            // Recognised, but the library shows only JPEG and PNG covers.
-            return new ImportType(ImportKind.Image, null, null);
+            return new ImportType(ImportKind.Image, null, ".webp");
         }
 
         return null;

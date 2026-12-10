@@ -74,7 +74,7 @@ public interface IThumbnailQueue
 public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
 {
     private static readonly string[] CoverNames = ["cover", "folder", "front"];
-    private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png"];
+    private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png", ".webp"];
 
     private readonly IPublishFileSystem _files;
     private readonly LibraryDbWriter _writer;
@@ -275,13 +275,15 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
             SELECT 'embedded', path FROM file WHERE artwork_id = @id AND publish_state = 'published'
             UNION ALL
             SELECT 'folder', path FROM file WHERE folder_artwork_id = @id AND publish_state = 'published'
+            UNION ALL
+            SELECT 'cover-copy', folder_file FROM cover_origin WHERE artwork_id = @id AND folder_file IS NOT NULL
             """,
             r => (Kind: r.GetString(0), Path: r.GetString(1)),
             ("@id", artwork.Id)));
         var candidates = new List<(string Kind, string Path)> { (artwork.SourceKind, artwork.SourcePath) };
         foreach (var reference in references)
         {
-            if (reference.Kind == "embedded")
+            if (reference.Kind is "embedded" or "cover-copy")
             {
                 candidates.Add(reference);
             }
@@ -300,7 +302,7 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
                     continue;
                 }
 
-                var bytes = kind == "folder" ? _files.ReadBytes(path) : _tags.ReadPicture(path, artwork.Sha256);
+                var bytes = kind is "folder" or "cover-copy" ? _files.ReadBytes(path) : _tags.ReadPicture(path, artwork.Sha256);
                 if (bytes is not null && Convert.ToHexStringLower(SHA256.HashData(bytes)) == artwork.Sha256)
                 {
                     return bytes;

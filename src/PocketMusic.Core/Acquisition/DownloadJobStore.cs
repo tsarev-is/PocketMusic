@@ -105,6 +105,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                     ? "YouTubeMusic:" + list : request.Item.TargetRef), ("@k", KindName(request.Kind)));
             if (existing is { } id)
             {
+                SaveCover(c, id, request.Item.Cover);
                 return (id, false, null);
             }
             var root = Insert(c, request, null);
@@ -663,6 +664,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             ("@now", now), ("@finished", state is DownloadState.Imported or DownloadState.Failed ? now : null), ("@link", LinkJson(item.Link)),
             ("@candidates", request.Candidates is { Count: > 0 } offered ? DownloadCandidates.Write(offered) : null),
             ("@mbid", item.TargetRecordingMbid ?? item.Discography?.TrackDetails?.RecordingMbid), ("@discography", DiscographyJsonOf(item.Discography)));
+        SaveCover(c, id, item.Cover);
         if (parentId is { } parent && importedTrack is { } track && item.Index is { } index)
             IncludeInPlaylist(c, parent, index, track);
         foreach (var child in request.Children ?? [])
@@ -676,6 +678,22 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         }
 
         return id;
+    }
+
+    private static void SaveCover(SqliteConnection connection, long id, Metadata.CoverArt.DownloadCoverReference? cover)
+    {
+        if (cover is null)
+            return;
+        connection.Execute(
+            """
+            INSERT INTO download_cover (job_id, album_id, url, tracks, bytes, requested_size) VALUES (@id,@album,@url,@tracks,@bytes,@size)
+            ON CONFLICT (job_id) DO UPDATE SET url=coalesce(excluded.url,download_cover.url), tracks=excluded.tracks,
+                bytes=coalesce(download_cover.bytes,excluded.bytes),
+                requested_size=coalesce(download_cover.requested_size,excluded.requested_size)
+            WHERE excluded.album_id=download_cover.album_id
+            """, ("@id", id), ("@album", cover.AlbumId), ("@url", cover.Url),
+            ("@tracks", JsonSerializer.Serialize(cover.Tracks, Discography.DiscographyJson.Default.IReadOnlyListAlbumCopyTrack)),
+            ("@bytes", cover.Bytes), ("@size", cover.RequestedSize));
     }
 
     private static List<DownloadJob> Tree(SqliteConnection c, long rootId)

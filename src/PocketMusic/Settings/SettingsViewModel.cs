@@ -4,6 +4,8 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Crypto;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Metadata.CoverArt;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Settings;
@@ -23,7 +25,8 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     InstalledVersion version, SnackbarQueue messages, LibraryEvents library, TimeProvider clock,
     ILogger<SettingsViewModel> logger, Core.Acquisition.DownloadCoordinator? downloads = null, Core.Sources.YouTube.YouTubeHealth? health = null,
     Core.Sources.Bandcamp.BandcampClient? bandcamp = null, Core.Preview.PreviewController? preview = null, INetworkStatus? network = null,
-    Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null) : ObservableObject
+    Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null,
+    CoverPolicy? covers = null, ExternalServices? externalServices = null) : ObservableObject
 {
     /// <summary>
     /// Whether either YouTube host can be used.
@@ -47,6 +50,83 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
             }
         }
         return new(0, 0, 0, false);
+    }
+
+    /// <summary>
+    /// Whether the local library has a cover settings row.
+    /// </summary>
+    public bool HasCoverSettings => covers is not null;
+    /// <summary>
+    /// The last measured album cover counts.
+    /// </summary>
+    public CoverCounts? CoverCounts { get; private set; }
+    /// <summary>
+    /// The progress of the active cover refresh.
+    /// </summary>
+    public (int Done, int Total)? CoverProgress { get; private set; }
+    /// <summary>
+    /// Whether a cover refresh is running.
+    /// </summary>
+    public bool RefreshingCovers { get; private set; }
+    /// <summary>
+    /// Whether a cover lookup service is enabled.
+    /// </summary>
+    public bool CoverRefreshEnabled => covers?.Enabled == true;
+    /// <summary>
+    /// Whether the owner can start a cover refresh.
+    /// </summary>
+    public bool CanRefreshCovers => HasAccess && CoverRefreshEnabled && !RefreshingCovers;
+
+    /// <summary>
+    /// Reloads the missing and small cover counts.
+    /// </summary>
+    public async Task RefreshCoverCountsAsync()
+    {
+        if (covers is null)
+            return;
+        await GuardAsync(async () =>
+        {
+            CoverCounts = await covers.CountsAsync();
+            OnPropertyChanged(nameof(CoverCounts));
+        });
+    }
+
+    /// <summary>
+    /// Refreshes album covers and updates the storage row.
+    /// </summary>
+    public async Task RefreshCoversAsync()
+    {
+        if (covers is null || !CanRefreshCovers)
+            return;
+        RefreshingCovers = true;
+        OnPropertyChanged(nameof(RefreshingCovers));
+        try
+        {
+            var progress = new Progress<(int Done, int Total)>(value =>
+            {
+                if (!RefreshingCovers)
+                    return;
+                CoverProgress = value;
+                OnPropertyChanged(nameof(CoverProgress));
+            });
+            await GuardAsync(() => covers.RefreshAsync(progress: progress));
+        }
+        finally
+        {
+            RefreshingCovers = false;
+            CoverProgress = null;
+            OnPropertyChanged(nameof(RefreshingCovers));
+        }
+        await RefreshCoverCountsAsync();
+    }
+
+    private void OnCoverSourceChanged(object? sender, EventArgs e) =>
+        UiThread.Run(() => OnPropertyChanged(nameof(CoverRefreshEnabled)));
+
+    private void OnExternalServiceChanged(object? sender, ServiceToggledEventArgs e)
+    {
+        if (e.Provider == OutboundProvider.CoverArtArchive)
+            OnCoverSourceChanged(sender, e);
     }
 
     internal bool BandcampEnabled => downloads?.BandcampEnabled ?? true;
@@ -193,6 +273,12 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         restore.Restored += OnRestored;
         access.Changed += OnAccessChanged;
         library.Changed += OnLibraryChanged;
+        if (externalServices is not null)
+        {
+            externalServices.Toggled += OnExternalServiceChanged;
+            externalServices.CoverFromSourcesChanged += OnCoverSourceChanged;
+        }
+        _ = RefreshCoverCountsAsync();
         if (bandcamp is not null) bandcamp.HealthChanged += OnBandcampHealthChanged;
         if (network is not null) network.Changed += OnBandcampNetworkChanged;
         library.AnalysisChanged += OnAnalysisChanged;
@@ -214,6 +300,11 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         restore.Restored -= OnRestored;
         access.Changed -= OnAccessChanged;
         library.Changed -= OnLibraryChanged;
+        if (externalServices is not null)
+        {
+            externalServices.Toggled -= OnExternalServiceChanged;
+            externalServices.CoverFromSourcesChanged -= OnCoverSourceChanged;
+        }
         if (bandcamp is not null) bandcamp.HealthChanged -= OnBandcampHealthChanged;
         if (network is not null) network.Changed -= OnBandcampNetworkChanged;
         library.AnalysisChanged -= OnAnalysisChanged;
@@ -424,6 +515,12 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     }
     private void OnLibraryChanged(object? sender, LibraryChange e) => UiThread.Run(() =>
     {
+        if (_observing) _libraryRefresh.Schedule(() =>
+        {
+            _ = RefreshUsageAsync();
+            if (!RefreshingCovers)
+                _ = RefreshCoverCountsAsync();
+        });
         if (_observing) _libraryRefresh.Schedule(() => { _ = RefreshUsageAsync(); _ = RefreshProgressAsync(); });
     });
     private void OnBackupChanged() => UiThread.Run(() => _ = RefreshBackupAsync());
@@ -431,6 +528,7 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     {
         _ = RefreshUsageAsync();
         _ = RefreshBackupAsync();
+        _ = RefreshCoverCountsAsync();
     });
 
     private async Task GuardAsync(Func<Task> work)

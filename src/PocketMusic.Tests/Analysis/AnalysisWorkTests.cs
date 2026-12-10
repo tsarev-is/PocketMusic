@@ -486,6 +486,6 @@ public sealed class AnalysisWorkTests
     {
         Assert.That(AnalysisTuning.SuspectedUpscale(16000, codec, bitrate, 44100), Is.EqualTo(suspected));
         Assert.That(PocketMusic.Player.TrackInfo.BandLabel(16000, codec, bitrate, 44100),
-            Is.EqualTo(suspected ? "Срез на 16 кГц — возможно, из 128 кбит/с" : "Срез на 16 кГц"));
+            Is.EqualTo(suspected ? "Срез на 16 кГц. Возможно, из 128 кбит/с" : "Срез на 16 кГц"));
     }
 }

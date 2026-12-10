@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Android;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Import;
@@ -13,6 +14,7 @@ using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Lyrics;
 using PocketMusic.Core.Metadata;
+using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Metadata.Credits;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.Lrclib;
@@ -55,6 +57,10 @@ public sealed class LyricsAndCreditsWiringTests
         services.AddSingleton(rig.Store);
         services.AddSingleton<PocketMusic.Core.Platform.IPublishFileSystem>(new PocketMusic.Core.Platform.LocalFileSystem());
         services.AddSingleton<IPlayingTracks>(rig.Playing);
+        services.AddSingleton<IAppDirectories>(new AppDirectories(library.Root, library.Root));
+        var bundled = new ExtractorVersion("bundled", "1", true);
+        services.AddSingleton<IExtractorRuntime>(new ExtractorSettingsViewTests.FakeRuntime(
+            new ExtractorStatus(bundled, null, ExtractorChannel.Stable, true, false, null, null, bundled.Id)));
         services.AddSingleton<INetworkStatus>(rig.Connectivity);
         services.AddSingleton(new AlbumCoverPublisher(library.Writer, rig.Files, library.Thumbnails, library.Events, library.Log.For<AlbumCoverPublisher>()));
         services.AddSingleton(sp => new OutboundBoundary(rig.Journal, rig.Services, () => true, sp.GetRequiredService<ILogger<OutboundBoundary>>()));
@@ -65,6 +71,7 @@ public sealed class LyricsAndCreditsWiringTests
         services.AddSingleton<LyricsRepository>();
         services.AddSingleton<ILyricsSource>(sp => sp.GetRequiredService<LyricsRepository>());
         services.AddSingleton<EnrichmentEngine>();
+        CoverServices.Register(services);
         MetadataServices.AddLyricsAndCredits(services);
         await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
 
@@ -72,6 +79,7 @@ public sealed class LyricsAndCreditsWiringTests
         object? Field(string name) => typeof(EnrichmentEngine).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(engine);
         Assert.Multiple(() =>
         {
+            Assert.That(Field("_covers"), Is.SameAs(provider.GetRequiredService<CoverPolicy>()), "the engine shares the album cover policy");
             Assert.That(Field("_lyrics"), Is.SameAs(provider.GetRequiredService<LyricsFinder>()), "the engine has its lyrics step");
             Assert.That(Field("_credits"), Is.SameAs(provider.GetRequiredService<TrackCredits>()), "and its credits step");
             Assert.That(Field("_playing"), Is.SameAs(rig.Playing), "and knows when music plays");

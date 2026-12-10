@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
+using PocketMusic.Core.Metadata.CoverArt;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Crypto;
@@ -215,6 +216,11 @@ public sealed class RestoreBuilder
             using (var connection = PartBuilder.Open(RestorePath, create: false))
             {
                 binding = _binder.Bind(connection, CollectionPaths.Library(_storage.CollectionRoot), _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken);
+                if (HasCoverSchema(connection))
+                {
+                    CoverRestore.Bind(connection, _files, Path.GetDirectoryName(_directories.DatabaseDirectory)!, cancellationToken);
+                    connection.Execute("INSERT OR IGNORE INTO operation_grant VALUES ('CoverFromSources', 0, 1)");
+                }
                 SetRestoreDone(connection);
                 connection.Execute("PRAGMA journal_mode = DELETE");
             }
@@ -311,6 +317,12 @@ public sealed class RestoreBuilder
                 CopyRows(restore, "cur", "backup_status", "INSERT OR REPLACE");
             }
 
+            if (HasCoverSchema(restore) && inCurrent.Contains("operation_grant"))
+            {
+                CopyRows(restore, "cur", "operation_grant", "INSERT OR REPLACE");
+                restore.Execute("UPDATE operation_grant SET grant_epoch=grant_epoch+1");
+            }
+
             // The journal belongs to this phone. A snapshot never supplies journal rows.
             restore.Execute("DELETE FROM main.outbound_log");
             if (inCurrent.Contains("outbound_log"))
@@ -378,6 +390,9 @@ public sealed class RestoreBuilder
     {
         public RestoreStatus Status { get; } = status;
     }
+
+    private static bool HasCoverSchema(SqliteConnection connection) =>
+        connection.Scalar<long>("SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name='cover_origin'") != 0;
 
     private static void CopyRows(SqliteConnection connection, string schema, string table, string verb, string? where = null)
     {

@@ -231,7 +231,7 @@ public sealed class SettingsViewTests
             Assert.That(value.TranslatePoint(default, loudness)!.Value.Y, Is.GreaterThan(label.TranslatePoint(default, loudness)!.Value.Y));
             Assert.That(value.DesiredSize.Width, Is.LessThanOrEqualTo(loudness.Bounds.Width));
             var peer = ControlAutomationPeer.CreatePeerForElement(loudness.FocusTarget);
-            Assert.That(peer.GetName(), Is.EqualTo("Выравнивание громкости, выбор, Авто, Авто: альбом подряд — по альбому, иначе — по трекам"));
+            Assert.That(peer.GetName(), Is.EqualTo("Выравнивание громкости, выбор, Авто, Авто: по альбому при воспроизведении подряд, иначе по трекам"));
             Assert.That(peer.GetChildren(), Is.Empty);
 
             shell.Click((Button)loudness.FocusTarget);

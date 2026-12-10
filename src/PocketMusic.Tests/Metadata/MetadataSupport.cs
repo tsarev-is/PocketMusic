@@ -16,6 +16,7 @@ using PocketMusic.Core.Metadata.MusicBrainz;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Networking;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Sources.YouTube;
 using PocketMusic.Tests.DataSafety;
 using PocketMusic.Tests.Library;
 
@@ -294,12 +295,12 @@ internal sealed class MetadataRig : IAsyncDisposable
     private readonly HttpClient _http;
     private readonly bool _ownsLibrary;
 
-    private MetadataRig(TempLibrary library, MetadataTuning? tuning, bool ownsLibrary = true)
+    private MetadataRig(TempLibrary library, MetadataTuning? tuning, bool ownsLibrary = true, bool withSources = false)
     {
         _ownsLibrary = ownsLibrary;
         Library = library;
         Settings = new HookedSettings();
-        Services = new ExternalServices(Settings);
+        Services = new ExternalServices(Settings, library.Writer);
         Journal = new OutboundJournal(library.Writer, library.Time);
         Network = new FakeWeb(library.Time);
         var boundary = new OutboundBoundary(Journal, Services, () => true, library.Log.For<OutboundBoundary>());
@@ -317,6 +318,17 @@ internal sealed class MetadataRig : IAsyncDisposable
         Files = new FaultyFileSystem();
         CoversFolder = Path.Combine(library.Root, "covers");
         Covers = new CoverArtClient(_http, Cache, Agent, Tuning, Files, CoversFolder, library.Time, library.Log.For<CoverArtClient>());
+        if (withSources)
+        {
+            var clients = new OutboundHttpClientFactory(boundary);
+            var yt = new YouTubeMusicClient(clients, new YouTubeHealth(library.Writer, library.Time), _ => Network);
+            SearchArt = new YouTubeArtwork(clients, library.Log.For<YouTubeArtwork>(), _ => Network);
+            var search = new YouTubeMusicSearch(yt, null!, Services, library.Log.For<YouTubeMusicSearch>());
+            YouTubeCovers = new YouTubeCoverSource(library.Writer, Services, Covers, search,
+                new YouTubeAlbums(yt, library.Log.For<YouTubeAlbums>()), SearchArt, Files,
+                new AppDirectories(Path.Combine(library.Root, "files"), Path.Combine(library.Root, "no-backup")),
+                library.Log.For<YouTubeCoverSource>());
+        }
         Identifier = new Identifier(Client);
         Playing = new FakePlaying();
         Build(null);
@@ -347,6 +359,12 @@ internal sealed class MetadataRig : IAsyncDisposable
     public string CoversFolder { get; }
 
     public CoverArtClient Covers { get; }
+
+    public YouTubeArtwork? SearchArt { get; }
+
+    public YouTubeCoverSource? YouTubeCovers { get; }
+
+    public CoverPolicy CoverPolicy { get; private set; } = null!;
 
     public Identifier Identifier { get; }
 
@@ -381,7 +399,8 @@ internal sealed class MetadataRig : IAsyncDisposable
     /// </summary>
     public static MetadataRig Over(TempLibrary library, MetadataTuning? tuning = null) => new(library, tuning, ownsLibrary: false);
 
-    public static async Task<MetadataRig> CreateAsync(MetadataTuning? tuning = null) => new(await TempLibrary.CreateAsync(), tuning);
+    public static async Task<MetadataRig> CreateAsync(MetadataTuning? tuning = null, bool withSources = false) =>
+        new(await TempLibrary.CreateAsync(), tuning, withSources: withSources);
 
     /// <summary>
     /// Builds the rewriter and what stands on it anew, as after the process was killed.
@@ -391,8 +410,10 @@ internal sealed class MetadataRig : IAsyncDisposable
         Store = new EnrichmentStore(Library.Writer, Library.Time, Cache);
         Rewriter = new FileRewriter(Library.Writer, Files, Library.Tags, new TagWriter(Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()), Library.MediaIndex, Library.Events, Library.Storage,
             crash ?? new NoCrashPoint(), Playing, Library.Time, Library.Log.For<FileRewriter>());
-        var publisher = new AlbumCoverPublisher(Library.Writer, Files, Library.Thumbnails, Library.Events, Library.Log.For<AlbumCoverPublisher>());
-        Engine = new EnrichmentEngine(Store, Identifier, Rewriter, Covers, publisher, Library.Writer, Services, Library.Tags, Tuning, Library.Time, Library.Log.For<EnrichmentEngine>(), Lyrics, Credits, Playing);
+        var publisher = new AlbumCoverPublisher(Library.Writer, Files, Library.Thumbnails, Library.Events, Library.Log.For<AlbumCoverPublisher>(), tags: Library.Tags);
+        CoverPolicy = new CoverPolicy(Library.Writer, Covers, publisher, Services, Files, Library.Log.For<CoverPolicy>(), YouTubeCovers);
+        Engine = new EnrichmentEngine(Store, Identifier, Rewriter, CoverPolicy, Library.Writer, Services, Library.Tags, Tuning,
+            Library.Time, Library.Log.For<EnrichmentEngine>(), Lyrics, Credits, Playing);
         Work = new EnrichmentWork(Store, Engine, Library.Log.For<EnrichmentWork>());
         Batches = new MaintenanceBatches(Settings, new Acquisition.FakeThermal(), Library.Log.For<MaintenanceBatches>(), Scheduler);
         Coordinator?.Dispose();

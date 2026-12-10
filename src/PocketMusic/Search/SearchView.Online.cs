@@ -322,7 +322,7 @@ public sealed partial class SearchView
             tile.AddBadge(SourceIds.Bandcamp);
         AutomationProperties.SetName(tile, AlbumPhrase(card));
         LoadNetworkCover(tile, raw.ThumbnailUrl, 144, image => tile.Cover.Source = image);
-        tile.Click += (_, _) => _model.Host.Open(new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault(), raw.Source, raw.ArtistId));
+        tile.Click += (_, _) => _model.Host.Open(new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault(), raw.Source, raw.ArtistId, raw.ThumbnailUrl));
         return tile;
     }
 
@@ -518,7 +518,7 @@ public sealed partial class SearchView
     {
         var raw = card.Raw;
         return ObjectRow(raw.Title, AlbumLine(card), AlbumPhrase(card), null, false,
-            () => _model.Host.Open(new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault(), raw.Source, raw.ArtistId)), networkCover: raw.ThumbnailUrl,
+            () => _model.Host.Open(new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault(), raw.Source, raw.ArtistId, raw.ThumbnailUrl)), networkCover: raw.ThumbnailUrl,
             badge: raw.Source == SourceIds.Bandcamp ? SourceIds.Bandcamp : null);
     }
 

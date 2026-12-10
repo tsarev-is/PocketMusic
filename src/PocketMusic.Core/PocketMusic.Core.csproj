@@ -16,6 +16,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <PackageReference Include="SkiaSharp" />
         <PackageReference Include="Microsoft.Data.Sqlite" />
         <PackageReference Include="z440.atl.core" />
         <PackageReference Include="BouncyCastle.Cryptography" />

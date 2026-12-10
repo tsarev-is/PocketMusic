@@ -44,4 +44,9 @@ public enum OutboundOperation
     /// Look up a file fingerprint and duration.
     /// </summary>
     AcoustIdLookup,
+
+    /// <summary>
+    /// Find a cover for an album from its source.
+    /// </summary>
+    CoverFromSources,
 }

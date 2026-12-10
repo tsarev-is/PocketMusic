@@ -262,7 +262,13 @@ mirrors them as pending, done, partial, failed).
   `FileRewriter` writes the file through a hidden `.pocketmusic.rewrite` copy, a read-back check and a journal in `enrichment_item`; the copy
   replaces the file in one rename, and an old file is deleted only if it is still the one that was replaced. A kill at any step is settled
   once the volume can be read. A track the player holds is rewritten after it changes. The folder template may move the file; the track keeps its ID.
-- A cover from Cover Art Archive is fetched only for an album that has none and goes through `AlbumCoverPublisher`.
+- The cover policy looks for 1200, 500 and 250 px images from Cover Art Archive. It can upgrade a small cover it
+  previously installed. Album details show when a cover comes from another edition.
+- The «Обложки из источников» switch under «Внешние сервисы» controls new YouTube Music cover requests. The policy
+  checks the album identity and track list before using the image. A download can keep an already cached album image
+  with its job. «Хранилище и место → Обложки» shows the missing and small cover counts and can run the same refresh.
+- The app keeps the chosen artwork and its provenance separately from the audio. It records the hash of each album
+  folder copy and checks that hash before replacing it. Backup restores can recover artwork from the folder or local cache.
 - WebM files are identified but their tags stay as they are (ATL does not write them).
 
 ## Audio analysis

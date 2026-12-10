@@ -689,6 +689,14 @@ public sealed class ImportStore
             """, ("@p", prefix)) != 0);
     }
 
+    internal Task<bool> IsBandcampArchiveAsync(long archiveId, CancellationToken token) =>
+        _writer.Database.ReadAsync(c => c.Scalar<long>(
+            """
+            SELECT EXISTS (SELECT 1 FROM import_item i JOIN publish_job p ON p.id=i.publish_job_id
+                           WHERE i.parent_id=@archive AND p.state='published'
+                               AND p.provenance_source_id GLOB 'BandcampArchive:*')
+            """, ("@archive", archiveId)) != 0, token);
+
     internal Task<List<long>> InboxTracksAsync(string folder, string collectionFolder) => _writer.Database.ReadAsync(c => c.Query(
         """
         SELECT tf.track_id FROM track_file tf JOIN file f ON f.id = tf.file_id

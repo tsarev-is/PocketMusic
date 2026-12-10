@@ -173,7 +173,7 @@ public sealed class AboutTrackSheetTests
             Assert.That(scanned.SourceUri, Is.Null);
             Assert.That(imported.Provenance[0].Value, Is.EqualTo("Получен через «Поделиться»"), "how the file came, not only that it was imported");
             Assert.That(imported.Provenance.Single(l => l.Label == "Исходный формат").Value, Is.EqualTo("MP3 320"));
-            Assert.That(verified.Provenance.Single(l => l.Label == "Проверка").Value, Is.EqualTo("Проверено AcoustID · Срез на 16 кГц — возможно, из 128 кбит/с"));
+            Assert.That(verified.Provenance.Single(l => l.Label == "Проверка").Value, Is.EqualTo("Проверено AcoustID · Срез на 16 кГц. Возможно, из 128 кбит/с"));
             Assert.That(fullBand.Provenance.Single(l => l.Label == "Проверка").Value, Is.EqualTo("Полоса частот полная"));
             Assert.That(lossyCut.Provenance.Single(l => l.Label == "Проверка").Value, Is.EqualTo("Срез на 16 кГц"),
                 "a cut that the codec of the file explains (Opus 160) is told without a suspicion");

@@ -189,7 +189,7 @@ public static class SearchTexts
     /// <summary>
     /// Line above results that may be incomplete.
     /// </summary>
-    public const string IndexingPartial = "Коллекция ещё индексируется — найдено не всё";
+    public const string IndexingPartial = "Коллекция ещё индексируется. Результаты могут быть неполными";
 
     /// <summary>
     /// Hint of the «Ничего не найдено» state.

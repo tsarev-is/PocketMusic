@@ -28,6 +28,30 @@ public sealed class BandcampCatalogIntegrationTests
     }
 
     [Test]
+    public async Task BandcampArtworkUsesTheCatalogIntentForReleaseAndEdition()
+    {
+        var work = await DownloadHarness.CreateAsync();
+        var fixture = new BandcampFixture(work);
+        fixture.Web.Json(Band("11"), Read("band-artist"))
+            .Json(FakeWeb.Path(BandcampAddresses.Release), Read("release-paid"));
+        await using var rig = new DiscographyRig(work, new BandcampDiscography(fixture.Client()));
+        rig.Metadata.Network.Route(uri => BandcampAddresses.IsArtwork(uri), _ =>
+            new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new System.Net.Http.ByteArrayContent(CoverFixtures.Image(650))
+            });
+
+        var artist = new DiscographyArtist("Atlas Field", NetworkId: "11", Source: SourceIds.Bandcamp);
+        var catalog = await rig.Catalog.OpenAsync(artist, new(), false, default);
+        var release = catalog.Releases.Single(copy => copy.Id == "Bandcamp:a:101");
+        var edition = (await rig.Catalog.EditionsAsync(artist, release, null, true, default)).Single();
+
+        Assert.That(await rig.Catalog.ReleaseCoverAsync(release, default), Is.Not.Null);
+        Assert.That(await rig.Catalog.EditionCoverAsync(edition, default), Is.Not.Null);
+        Assert.That(rig.Metadata.Network.Requests.Select(r => r.Uri.IdnHost), Is.All.EqualTo("f4.bcbits.com"));
+    }
+
+    [Test]
     public async Task AYouTubeArtistPageMakesNoBandcampRequests()
     {
         var work = await DownloadHarness.CreateAsync();

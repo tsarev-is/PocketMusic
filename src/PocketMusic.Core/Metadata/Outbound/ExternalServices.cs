@@ -1,3 +1,5 @@
+using Microsoft.Data.Sqlite;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Metadata.Outbound;
@@ -5,8 +7,123 @@ namespace PocketMusic.Core.Metadata.Outbound;
 /// <summary>
 /// Reads and writes the preferences shared by the privacy screens and outbound boundary.
 /// </summary>
-public sealed class ExternalServices(IAppSettings settings)
+public sealed class ExternalServices
 {
+    private readonly IAppSettings settings;
+    private readonly LibraryDbWriter? writer;
+    private readonly Task _initialization;
+    private volatile bool _coverFromSourcesEnabled;
+
+    /// <summary>
+    /// Reads the cover permission after the library database is ready.
+    /// </summary>
+    public ExternalServices(IAppSettings settings, LibraryDbWriter? writer = null)
+    {
+        this.settings = settings;
+        this.writer = writer;
+        _coverFromSourcesEnabled = writer is not null;
+        _initialization = writer is null ? Task.CompletedTask : LoadCoverGrantAsync(writer);
+    }
+
+    private readonly SemaphoreSlim _coverChanges = new(1, 1);
+    private CancellationTokenSource _coverLifetime = new();
+
+    /// <summary>
+    /// Raised when the in-memory cover permission changes.
+    /// </summary>
+    public event EventHandler? CoverFromSourcesChanged;
+
+    /// <summary>
+    /// Whether source cover lookup is enabled.
+    /// </summary>
+    public bool CoverFromSourcesEnabled => _coverFromSourcesEnabled;
+
+    /// <summary>
+    /// Completes when the persisted cover permission is available.
+    /// </summary>
+    public Task CoverPermissionsReady => _initialization;
+
+    private async Task LoadCoverGrantAsync(LibraryDbWriter library)
+    {
+        await library.Ready.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        var enabled = (await library.Database.ReadAsync(ReadCoverGrant).ConfigureAwait(false)).Enabled;
+        var changed = _coverFromSourcesEnabled != enabled;
+        _coverFromSourcesEnabled = enabled;
+        if (changed)
+            CoverFromSourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Saves the cover permission and cancels outstanding requests when it is turned off.
+    /// </summary>
+    public async Task SetCoverFromSourcesAsync(bool enabled)
+    {
+        if (writer is null)
+            throw new InvalidOperationException("Cover source grants require the library database.");
+        await _initialization.ConfigureAwait(false);
+        await _coverChanges.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var changed = await writer.ExecuteAsync(c => c.Execute(
+                """
+                UPDATE operation_grant SET enabled = @enabled, grant_epoch = grant_epoch + CASE WHEN @enabled = 0 THEN 1 ELSE 0 END
+                WHERE operation = 'CoverFromSources' AND enabled <> @enabled
+                """, ("@enabled", enabled))).ConfigureAwait(false);
+            if (changed == 0 && _coverFromSourcesEnabled == enabled)
+                return;
+            _coverFromSourcesEnabled = enabled;
+            if (!enabled)
+            {
+                var old = _coverLifetime;
+                _coverLifetime = new CancellationTokenSource();
+                old.Cancel();
+                old.Dispose();
+            }
+        }
+        finally
+        {
+            _coverChanges.Release();
+        }
+        CoverFromSourcesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal async Task<OutboundIntent?> StartCoverRequestAsync(bool wifiOnly, CancellationToken token, Func<bool>? mayDispatch = null)
+    {
+        if (writer is null)
+            return null;
+        await _initialization.WaitAsync(token).ConfigureAwait(false);
+        await _coverChanges.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var grant = await writer.Database.ReadAsync(ReadCoverGrant, token).ConfigureAwait(false);
+            return !grant.Enabled || !IsEnabled(OutboundProvider.YouTubeMusic) ? null :
+                new(OutboundOperation.CoverFromSources, wifiOnly) { GrantEpoch = grant.Epoch, OwnerCancellation = _coverLifetime.Token, MayDispatch = mayDispatch };
+        }
+        finally
+        {
+            _coverChanges.Release();
+        }
+    }
+
+    internal bool IsCurrentCoverGrant(OutboundIntent intent)
+    {
+        var grant = ReadCoverGrant();
+        return grant.Enabled && grant.Epoch == intent.GrantEpoch;
+    }
+
+    internal static bool IsCurrentCoverGrant(SqliteConnection connection, OutboundIntent intent)
+    {
+        var grant = ReadCoverGrant(connection);
+        return grant.Enabled && grant.Epoch == intent.GrantEpoch;
+    }
+
+    private (long Epoch, bool Enabled) ReadCoverGrant() => writer?.Ready.IsCompletedSuccessfully == true
+        ? writer.Database.Read(ReadCoverGrant) : (0, writer is not null);
+
+    private static (long Epoch, bool Enabled) ReadCoverGrant(SqliteConnection c) =>
+        c.Query("SELECT grant_epoch, enabled FROM operation_grant WHERE operation = 'CoverFromSources'",
+            r => (r.GetInt64(0), r.GetBoolean(1))).Single();
+
     internal const string AutomaticUpdateKey = "extractor.automatic";
 
     /// <summary>

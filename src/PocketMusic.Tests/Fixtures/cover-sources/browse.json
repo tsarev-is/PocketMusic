@@ -1,0 +1,19 @@
+{
+  "contents": {
+    "musicResponsiveHeaderRenderer": {
+      "title":{"runs":[{"text":"Album"}]},
+      "subtitle":{"runs":[{"text":"Artist","navigationEndpoint":{"browseEndpoint":{"browseId":"UCfixture"}}}]},
+      "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://lh3.googleusercontent.com/album-art=w544-h544"}]}}}
+    }
+  },
+  "body": {
+    "musicShelfRenderer": {
+      "contents":[{
+        "musicResponsiveListItemRenderer":{
+          "playlistItemData":{"videoId":"fixture-song"},
+          "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Song"}]}}}]
+        }
+      }]
+    }
+  }
+}

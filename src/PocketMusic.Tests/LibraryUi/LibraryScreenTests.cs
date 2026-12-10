@@ -587,7 +587,7 @@ public sealed partial class LibraryScreenTests
                 actions.Pins.PinAsync(target).GetAwaiter().GetResult();
             actions.Pins.SetActionAsync(new("release", 1), "play").GetAwaiter().GetResult();
         });
-        var tile = Button(Screen(h), "Альбом „Album 1“, касание — играть");
+        var tile = Button(Screen(h), "Альбом „Album 1“, касание: играть");
         Assert.That(tile.GetVisualAncestors().OfType<UniformGrid>().First().Columns, Is.EqualTo(columns));
         h.Click(tile);
         ShellHarness.PumpUntil(() => h.Playback.Calls.Contains("PlayContext(album)"));
@@ -955,8 +955,8 @@ public sealed partial class LibraryScreenTests
                 actions.Pins.PinAsync(new("playlist", id)).GetAwaiter().GetResult();
             }
         });
-        var seventh = Button(Screen(h), "Плейлист „Плейлист 7“, касание — открыть");
-        var first = Button(Screen(h), "Плейлист „Плейлист 1“, касание — открыть");
+        var seventh = Button(Screen(h), "Плейлист „Плейлист 7“, касание: открыть");
+        var first = Button(Screen(h), "Плейлист „Плейлист 1“, касание: открыть");
         IPointer? pointer = null;
         seventh.AddHandler(InputElement.PointerPressedEvent, (_, e) => pointer = e.Pointer, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         h.View.FinishTransitions(); h.Pump();

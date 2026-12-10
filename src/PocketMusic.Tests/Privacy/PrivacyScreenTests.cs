@@ -116,10 +116,11 @@ public sealed class PrivacyScreenTests
     }
 
     [AvaloniaTest]
-    public void SwitchesExplainOutgoingDataAndWriteThroughToTheirOwners()
+    public async Task SwitchesExplainOutgoingDataAndWriteThroughToTheirOwners()
     {
         var settings = new MemorySettings();
-        var services = new ExternalServices(settings);
+        await using var library = await Library.TempLibrary.CreateAsync();
+        var services = new ExternalServices(settings, library.Writer);
         var bundled = new ExtractorVersion("bundled", "1", true);
         var runtime = new ExtractorSettingsViewTests.FakeRuntime(new ExtractorStatus(bundled, null, ExtractorChannel.Stable,
             true, false, null, null, bundled.Id));
@@ -128,7 +129,7 @@ public sealed class PrivacyScreenTests
         try
         {
             var switches = view.GetVisualDescendants().OfType<SettingsRow>().ToList();
-            Assert.That(switches, Has.Count.EqualTo(5), "MusicBrainz, Cover Art Archive, LRCLIB, the automatic check of yt-dlp and AcoustID");
+            Assert.That(switches, Has.Count.EqualTo(6), "MusicBrainz, Cover Art Archive, LRCLIB, the automatic check of yt-dlp, AcoustID and source covers");
             foreach (var row in switches)
             {
                 Assert.That(row.IsOn, Is.True);

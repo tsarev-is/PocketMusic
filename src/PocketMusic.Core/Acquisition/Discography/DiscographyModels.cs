@@ -35,7 +35,7 @@ public sealed record DiscographyArtist(string Name, long? LocalId = null, string
 
 public sealed record ArtistChoice(MbArtist Artist, IReadOnlyList<string> Covers);
 
-public sealed record CatalogRelease(string Id, string Title, ReleaseTypes Types, string? Date = null, bool Official = true, string? PrimaryType = null)
+public sealed record CatalogRelease(string Id, string Title, ReleaseTypes Types, string? Date = null, bool Official = true, string? PrimaryType = null, string? CoverUrl = null)
 {
     public bool IsMusicBrainz => Types != ReleaseTypes.None;
     public string? Source { get; init; }
@@ -63,6 +63,8 @@ public sealed record DiscographyEdition(string Id, string GroupId, string Title,
     string? Country, bool Official, IReadOnlyList<DiscographyTrack> Tracks, string? ArtistMbid = null,
     ReleaseTypes Types = ReleaseTypes.None, string? CoverUrl = null, int DiscCount = 1, IReadOnlyList<string>? RelatedMbids = null, string? PrimaryType = null)
 {
+    public string? SearchCoverUrl { get; init; }
+
     public bool IsMusicBrainz => Types != ReleaseTypes.None;
     public string Source { get; init; } = "YouTubeMusic";
     public string? SourcePageId { get; init; }

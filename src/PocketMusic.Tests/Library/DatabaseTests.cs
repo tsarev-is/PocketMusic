@@ -221,6 +221,14 @@ public sealed class DatabaseTests
     }
 
     [Test]
+    public void Migrations_EmbeddedScripts_AreNumberedInOrder()
+    {
+        var versions = MigrationRunner.LoadEmbedded().Select(m => m.Version).ToList();
+
+        Assert.That(versions, Is.EqualTo(Enumerable.Range(1, 24)));
+    }
+
+    [Test]
     public void Migrations_RejectAmbiguousIdentitiesAndMissingFirstScript()
     {
         Migration first = new(1, "first", "");
@@ -244,6 +252,9 @@ public sealed class DatabaseTests
         // scripts (MigrationRecordTests).
         Assert.DoesNotThrow(() => _ = new MigrationRunner([new Migration(1, "a", ""), new Migration(3, "c", "")]));
         Assert.Throws<ArgumentException>(() => _ = new MigrationRunner([new Migration(1, "a", ""), new Migration(1, "b", "")]));
+        var bundled = Enumerable.Range(1, 20).Select(version => new Migration(version, $"example_{version}", ""))
+            .Append(new Migration(22, "missing_previous", ""));
+        Assert.Throws<ArgumentException>(() => MigrationRunner.ValidateBundledOrder(bundled));
     }
 
     [Test]

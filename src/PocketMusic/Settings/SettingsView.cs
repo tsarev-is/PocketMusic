@@ -30,6 +30,9 @@ public sealed class SettingsView : UserControl
     private readonly SettingsRow _free;
     private readonly SettingsRow _folderAccess;
     private readonly SettingsRow _cache;
+    private readonly SettingsRow _covers;
+    private readonly Button _refreshCovers;
+    private readonly ProgressBar _coverProgress = new() { Maximum = 1 };
     private readonly SettingsRow _trash;
     private readonly SettingsRow _hidden;
     private readonly SettingsRow _runBackup;
@@ -71,6 +74,14 @@ public sealed class SettingsView : UserControl
         _cache = Row(Strings.SettingsCache, Strings.SettingsInfo);
         _clearCache = SettingsLayout.TextAction(Strings.SettingsClear, async () => await _model.ClearCacheAsync());
         _cache.SetAction(_clearCache);
+        _covers = Row(Strings.CoverStorageTitle, Strings.SettingsInfo);
+        _covers.Name = "CoverStorageRow";
+        _covers.PlaceValueBelowLabel = true;
+        _refreshCovers = SettingsLayout.TextAction(Strings.CoverStorageRefresh, async () => await _model.RefreshCoversAsync());
+        _refreshCovers.Name = "RefreshCovers";
+        _covers.SetAction(_refreshCovers);
+        _coverProgress.Name = "CoverRefreshProgress";
+        AutomationProperties.SetName(_coverProgress, Strings.CoverStorageRefresh);
         _trash = Link(Strings.SettingsTrash, new SettingsTrashRef());
         _hidden = Link(Strings.SettingsHidden, new SettingsHiddenRef());
         _folderAccess = Row(Strings.ScopedAccessTitle, Strings.SettingsInfo, OpenFolderAccess, Strings.ScopedAccessValue);
@@ -79,7 +90,7 @@ public sealed class SettingsView : UserControl
             LongValue(Strings.SettingsCollectionFolder, SettingsText.CollectionFolder), _folderAccess,
             WithPlaceholder(_collection, _usageSkeleton, reservedLines: 2), WithPlaceholder(_free, _freeSkeleton),
             WithPlaceholder(_cache, _cacheSkeleton), Row(Strings.SettingsFindMusic, Strings.SettingsOpen, _model.FindMusic), _trash, _hidden,
-            Link(PocketMusic.Texts.HistoryImportTexts.SettingsEntry, new PocketMusic.Imports.HistoryImportRef()));
+            Link(PocketMusic.Texts.HistoryImportTexts.SettingsEntry, new PocketMusic.Imports.HistoryImportRef()), _covers, _coverProgress);
         var charging = Toggle(Strings.AnalysisCharging, () => model.AnalysisOnlyCharging = !model.AnalysisOnlyCharging);
         charging.IsOn = model.AnalysisOnlyCharging;
         var progress = SettingsLayout.Text(model.AnalysisProgress ?? string.Empty);
@@ -208,6 +219,10 @@ public sealed class SettingsView : UserControl
             case nameof(SettingsViewModel.CacheBytes):
             case nameof(SettingsViewModel.IsUsageLoading):
             case nameof(SettingsViewModel.IsCacheLoading):
+            case nameof(SettingsViewModel.CoverCounts):
+            case nameof(SettingsViewModel.CoverRefreshEnabled):
+            case nameof(SettingsViewModel.CoverProgress):
+            case nameof(SettingsViewModel.RefreshingCovers):
                 UpdateStorage();
                 break;
             case nameof(SettingsViewModel.Loudness):
@@ -246,7 +261,7 @@ public sealed class SettingsView : UserControl
         _collection.Value = !access ? Strings.SettingsNoAccess : usage is { HasAccess: true }
             ? SettingsText.Usage(usage.CollectionBytes, usage.TrackCount) : null;
         _access.IsVisible = !access;
-        _free.Value = access && usage is { HasAccess: true } ? SettingsText.Size(usage.FreeBytes) : access ? null : "—";
+        _free.Value = access && usage is { HasAccess: true } ? SettingsText.Size(usage.FreeBytes) : null;
         _trash.Value = usage is null ? null : usage.TrashCount == 0 ? Strings.SettingsEmpty :
             $"{RuPlural.Track.Count(usage.TrashCount)} · {SettingsText.Size(usage.TrashBytes)}";
         _hidden.Value = usage is null ? null : usage.HiddenCount == 0 ? Strings.SettingsNone : RuNumber.Format(usage.HiddenCount);
@@ -254,6 +269,16 @@ public sealed class SettingsView : UserControl
         _clearCache.IsEnabled = _model.CanClearCache;
         _usageSkeleton.IsVisible = _freeSkeleton.IsVisible = access && _model.IsUsageLoading;
         _cacheSkeleton.IsVisible = _model.IsCacheLoading;
+        _covers.IsVisible = _model.HasCoverSettings;
+        _covers.Value = _model.CoverCounts is { } covers
+            ? string.Format(Strings.CoverStorageCounts, RuNumber.Format(covers.Missing), RuNumber.Format(covers.Small)) : null;
+        _covers.Description = _model.CoverProgress is { } progress
+            ? string.Format(Strings.CoverStorageProgress, RuNumber.Format(progress.Done), RuNumber.Format(progress.Total))
+            : !_model.CoverRefreshEnabled ? Strings.CoverStorageDisabled : !access ? Strings.SettingsNoAccess : null;
+        _refreshCovers.IsEnabled = _model.CanRefreshCovers;
+        _coverProgress.IsVisible = _model.RefreshingCovers;
+        _coverProgress.IsIndeterminate = _model.CoverProgress is null;
+        _coverProgress.Value = _model.CoverProgress is { Total: > 0 } value ? (double)value.Done / value.Total : 0;
     }
 
     private void UpdateBackup()

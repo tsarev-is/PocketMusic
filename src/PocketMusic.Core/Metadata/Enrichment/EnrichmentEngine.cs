@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
-using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Metadata.Credits;
@@ -19,8 +18,7 @@ public sealed class EnrichmentEngine
     private readonly EnrichmentStore _store;
     private readonly Identifier _identifier;
     private readonly FileRewriter _rewriter;
-    private readonly CoverArtClient _covers;
-    private readonly AlbumCoverPublisher _publisher;
+    private readonly CoverPolicy _covers;
     private readonly LibraryDbWriter _writer;
     private readonly ExternalServices _services;
     private readonly TagReader _reader;
@@ -44,13 +42,10 @@ public sealed class EnrichmentEngine
     /// Writes the tags into the file.
     /// </param>
     /// <param name="covers">
-    /// The client of Cover Art Archive.
-    /// </param>
-    /// <param name="publisher">
-    /// Puts a cover next to the tracks of an album.
+    /// Refreshes the album's cover.
     /// </param>
     /// <param name="writer">
-    /// The writer of the library database.
+    /// Reads the fingerprint identification of the file.
     /// </param>
     /// <param name="services">
     /// The switches of the external services.
@@ -76,7 +71,7 @@ public sealed class EnrichmentEngine
     /// <param name="playing">
     /// Tells whether music plays: the lyrics and credits steps wait meanwhile.
     /// </param>
-    public EnrichmentEngine(EnrichmentStore store, Identifier identifier, FileRewriter rewriter, CoverArtClient covers, AlbumCoverPublisher publisher, LibraryDbWriter writer,
+    public EnrichmentEngine(EnrichmentStore store, Identifier identifier, FileRewriter rewriter, CoverPolicy covers, LibraryDbWriter writer,
         ExternalServices services, TagReader reader, MetadataTuning tuning, TimeProvider time, ILogger<EnrichmentEngine> logger,
         LyricsFinder? lyrics = null, TrackCredits? credits = null, IPlayingTracks? playing = null)
     {
@@ -87,7 +82,6 @@ public sealed class EnrichmentEngine
         _identifier = identifier;
         _rewriter = rewriter;
         _covers = covers;
-        _publisher = publisher;
         _writer = writer;
         _services = services;
         _reader = reader;
@@ -131,9 +125,17 @@ public sealed class EnrichmentEngine
             return;
         }
 
-        if (subject is { IsIdentified: true, Outcome: EnrichmentOutcome.Pending })
+        if (subject is { IsIdentified: true, Outcome: EnrichmentOutcome.Pending } && MayAsk())
         {
-            await IdentifyAsync(subject, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await IdentifyAsync(subject, cancellationToken).ConfigureAwait(false);
+            }
+            catch (PlaybackDeferredException)
+            {
+                // A request waited for its turn while playback began. Leave it queued.
+                return;
+            }
         }
 
         if (_playing is { IsPlaying: true } && (subject.LyricsStep == EnrichmentStep.Pending || subject.CreditsStep == EnrichmentStep.Pending))
@@ -304,10 +306,10 @@ public sealed class EnrichmentEngine
     private async Task IdentifyAsync(EnrichmentSubject subject, CancellationToken cancellationToken)
     {
         var fileId = subject.FileId;
-        if (subject is { CoverPending: true, KnownReleaseMbid: { } known })
+        if (subject is { CoverPending: true, KnownReleaseMbid: not null })
         {
             // An identified file that has only its cover left gets the cover of the edition it was downloaded from.
-            await CompleteKnownEditionCoverAsync(subject, known, cancellationToken).ConfigureAwait(false);
+            await CompleteKnownEditionCoverAsync(subject, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -343,7 +345,7 @@ public sealed class EnrichmentEngine
             "SELECT acoustid_recording_mbid FROM file_analysis WHERE file_id=@id AND identity_by_fingerprint=1 AND acoustid_state='confirmed'",
             ("@id", fileId)), cancellationToken).ConfigureAwait(false);
         if (fingerprintMbid != null && tags.RecordingMbid == null) tags = tags with { RecordingMbid = fingerprintMbid };
-        var intent = OutboundIntent.AfterImport;
+        var intent = OutboundIntent.AutomaticEnrichment(MayAsk);
         try
         {
             var result = await _identifier.IdentifyAsync(tags, subject.KnownReleaseMbid, intent, cancellationToken).ConfigureAwait(false);
@@ -490,19 +492,26 @@ public sealed class EnrichmentEngine
 
         // The cover is fetched before the tags change: when Cover Art Archive does not answer, the file and the library stay as they were
         // and the whole step is tried again, instead of an album that has new tags and no cover and an outcome «недоступен».
-        var prefetched = (Done: false, Path: (string?)null);
-        if (edit.ReleaseMbid is { } mbid && subject.TrackId is { } track && !await HasCoverAsync(track, cancellationToken).ConfigureAwait(false)
-            && _services.IsEnabled(OutboundProvider.CoverArtArchive))
+        if (edit.ReleaseMbid is { } mbid && subject.TrackId is { } track &&
+            await _covers.ReleaseOfAsync(track, cancellationToken).ConfigureAwait(false) is { } release)
         {
-            if (automatic && await _rewriter.RejectSupersededAsync(subject.FileId, edit, cancellationToken).ConfigureAwait(false)) return;
-            switch (await FetchCoverAsync(mbid, intent, cancellationToken).ConfigureAwait(false))
+            if (automatic && await _rewriter.RejectSupersededAsync(subject.FileId, edit, cancellationToken).ConfigureAwait(false))
+                return;
+            try
             {
-                case (CoverStep.Unavailable, _) when holdOnCoverFailure:
+                await _covers.PrefetchEditionAsync(release, mbid, intent, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OutboundServiceDisabledException)
+            {
+                // The policy checks the current settings when applying the cover.
+            }
+            catch (MetadataUnavailableException)
+            {
+                if (holdOnCoverFailure)
+                {
                     await RecordUnavailableAsync(subject.FileId).ConfigureAwait(false);
                     return;
-                case (CoverStep.Done, var path):
-                    prefetched = (true, path);
-                    break;
+                }
             }
         }
 
@@ -513,14 +522,22 @@ public sealed class EnrichmentEngine
             await _rewriter.RunAsync(subject.FileId, cancellationToken).ConfigureAwait(false);
         }
 
-        if (edit.ReleaseMbid is not { } releaseMbid || subject.TrackId is not { } trackId)
+        if (subject.TrackId is not { } trackId)
+            return;
+
+        CoverRefreshResult cover;
+        try
         {
+            cover = await RefreshCoverAsync(trackId, intent, cancellationToken).ConfigureAwait(false);
+        }
+        catch (PlaybackDeferredException)
+        {
+            await _store.SetOutcomeAsync(subject.FileId, EnrichmentOutcome.Pending, summary, coverPending: edit.ReleaseMbid is not null).ConfigureAwait(false);
             return;
         }
-
-        switch (await CoverStepAsync(trackId, releaseMbid, prefetched, intent, cancellationToken).ConfigureAwait(false))
+        switch (cover)
         {
-            case CoverStep.Disabled:
+            case CoverRefreshResult.Disabled:
                 await _store.SetOutcomeAsync(subject.FileId, EnrichmentOutcome.Found, summary, coverPending: true).ConfigureAwait(false);
 
                 // Cover Art Archive may have been switched on while the request ran: the switch is read again after the outcome is stored.
@@ -530,45 +547,13 @@ public sealed class EnrichmentEngine
                 }
 
                 break;
-            case CoverStep.Unavailable:
+            case CoverRefreshResult.Unavailable:
                 await RecordUnavailableAsync(subject.FileId).ConfigureAwait(false);
                 break;
         }
     }
 
-    private Task<bool> HasCoverAsync(long trackId, CancellationToken cancellationToken)
-    {
-        return _writer.Database.ReadAsync(c =>
-        {
-            var release = c.Scalar<long?>("SELECT release_id FROM track WHERE id = @t", ("@t", trackId));
-            return release is not null && c.Scalar<long>(
-                """
-                SELECT EXISTS (SELECT 1 FROM release WHERE id = @r AND artwork_id IS NOT NULL)
-                    OR EXISTS (SELECT 1 FROM track t JOIN track_file tf ON tf.track_id = t.id JOIN file f ON f.id = tf.file_id
-                               WHERE t.release_id = @r AND (f.artwork_id IS NOT NULL OR f.folder_artwork_id IS NOT NULL))
-                """,
-                ("@r", release)) == 1;
-        }, cancellationToken);
-    }
-
-    private async Task<(CoverStep Step, string? Path)> FetchCoverAsync(string releaseMbid, OutboundIntent intent, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return (CoverStep.Done, await _covers.GetFrontAsync(releaseMbid, intent, cancellationToken).ConfigureAwait(false));
-        }
-        catch (OutboundServiceDisabledException)
-        {
-            return (CoverStep.Disabled, null);
-        }
-        catch (Exception exception) when (exception is MetadataUnavailableException or IOException or UnauthorizedAccessException)
-        {
-            _logger.LogInformation("The cover of a release could not be fetched ({ErrorType}); it is tried again later.", exception.GetType().Name);
-            return (CoverStep.Unavailable, null);
-        }
-    }
-
-    private async Task CompleteKnownEditionCoverAsync(EnrichmentSubject subject, string releaseMbid, CancellationToken token)
+    private async Task CompleteKnownEditionCoverAsync(EnrichmentSubject subject, CancellationToken token)
     {
         if (_time.GetUtcNow() < await _store.GetRetryAfterAsync().ConfigureAwait(false))
         {
@@ -577,78 +562,22 @@ public sealed class EnrichmentEngine
             return;
         }
         var step = subject.TrackId is { } track
-            ? await CoverStepAsync(track, releaseMbid, (false, null), OutboundIntent.AfterImport, token).ConfigureAwait(false)
-            : CoverStep.Done;
-        if (step == CoverStep.Unavailable)
+            ? await RefreshCoverAsync(track, OutboundIntent.AutomaticEnrichment(MayAsk), token).ConfigureAwait(false)
+            : CoverRefreshResult.Done;
+        if (step == CoverRefreshResult.Unavailable)
         {
             await RecordUnavailableAsync(subject.FileId, coverPending: true).ConfigureAwait(false);
             return;
         }
-        await _store.SetOutcomeAsync(subject.FileId, EnrichmentOutcome.Found, coverPending: step == CoverStep.Disabled).ConfigureAwait(false);
-        if (step == CoverStep.Disabled && _services.IsEnabled(OutboundProvider.CoverArtArchive) &&
+        await _store.SetOutcomeAsync(subject.FileId, EnrichmentOutcome.Found, coverPending: step == CoverRefreshResult.Disabled).ConfigureAwait(false);
+        if (step == CoverRefreshResult.Disabled && _services.IsEnabled(OutboundProvider.CoverArtArchive) &&
             await _store.RequeueCoversAsync().ConfigureAwait(false) > 0)
             Requeued?.Invoke(this, EventArgs.Empty);
         RaiseChanged();
     }
 
-    private async Task<CoverStep> CoverStepAsync(long trackId, string releaseMbid, (bool Done, string? Path) prefetched, OutboundIntent intent, CancellationToken cancellationToken)
-    {
-        var (releaseId, tracks, hasCover) = await _writer.Database.ReadAsync(c =>
-        {
-            var release = c.Scalar<long?>("SELECT release_id FROM track WHERE id = @t", ("@t", trackId));
-            if (release is null)
-            {
-                return ((long?)null, (IReadOnlyList<long>)[], false);
-            }
-
-            var ids = c.Query("SELECT id FROM track WHERE release_id = @r AND state = 'active'", r => r.GetInt64(0), ("@r", release));
-            var own = c.Scalar<long>(
-                """
-                SELECT EXISTS (SELECT 1 FROM release WHERE id = @r AND artwork_id IS NOT NULL)
-                    OR EXISTS (SELECT 1 FROM track t JOIN track_file tf ON tf.track_id = t.id JOIN file f ON f.id = tf.file_id
-                               WHERE t.release_id = @r AND (f.artwork_id IS NOT NULL OR f.folder_artwork_id IS NOT NULL))
-                """,
-                ("@r", release)) == 1;
-            return (release, ids, own);
-        }, cancellationToken).ConfigureAwait(false);
-
-        // The album has a cover of its own, or the track belongs to no album: nothing is asked for.
-        if (releaseId is null || hasCover)
-        {
-            return CoverStep.Done;
-        }
-
-        if (!_services.IsEnabled(OutboundProvider.CoverArtArchive))
-        {
-            return CoverStep.Disabled;
-        }
-
-        var (step, path) = prefetched.Done ? (CoverStep.Done, prefetched.Path) : await FetchCoverAsync(releaseMbid, intent, cancellationToken).ConfigureAwait(false);
-        if (step != CoverStep.Done)
-        {
-            return step;
-        }
-
-        try
-        {
-            if (path is not null)
-            {
-                await _publisher.PublishAsync([new CoverCandidate("front" + Path.GetExtension(path), path, new FileInfo(path).Length)], tracks, cancellationToken).ConfigureAwait(false);
-            }
-
-            return CoverStep.Done;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogInformation("The cover of a release could not be put next to its tracks ({ErrorType}); it is tried again later.", exception.GetType().Name);
-            return CoverStep.Unavailable;
-        }
-    }
-
-    private enum CoverStep
-    {
-        Done,
-        Disabled,
-        Unavailable,
-    }
+    private async Task<CoverRefreshResult> RefreshCoverAsync(long track, OutboundIntent intent, CancellationToken token) =>
+        await _covers.ReleaseOfAsync(track, token).ConfigureAwait(false) is { } release
+            ? await _covers.RefreshOneAsync(release, intent, token, wifiOnly: true).ConfigureAwait(false)
+            : CoverRefreshResult.Done;
 }

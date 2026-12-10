@@ -1015,8 +1015,10 @@ public sealed class ImportService : IDisposable
                 var collectionFolder = Path.GetFullPath(Path.Combine(CollectionPaths.Library(_storage.CollectionRoot), relative));
                 tracks = await _store.InboxTracksAsync(sourceFolder, collectionFolder).ConfigureAwait(false);
             }
-            var published = await _covers.PublishAsync(images.Select(i => new CoverCandidate(i.DisplayName, i.StagingPath!, i.Size ?? 0)).ToList(), tracks, cancellationToken)
-                .ConfigureAwait(false);
+            var candidates = images.Select(i => new CoverCandidate(i.DisplayName, i.StagingPath!, i.Size ?? 0)).ToList();
+            var bandcamp = item.ParentId is { } parent && await _store.IsBandcampArchiveAsync(parent, cancellationToken).ConfigureAwait(false);
+            var published = await (bandcamp ? _covers.PublishBandcampAsync(candidates, tracks, cancellationToken)
+                : _covers.PublishAsync(candidates, tracks, cancellationToken)).ConfigureAwait(false);
             if (inbox && published == 0)
             {
                 await _store.SetStateAsync(item.Id, ImportItemState.Skipped, ImportReasons.UnsupportedFormat, clearStaging: true).ConfigureAwait(false);

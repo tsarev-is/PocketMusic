@@ -1,11 +1,19 @@
+using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Metadata.Enrichment;
+using PocketMusic.Core.Metadata.Outbound;
 
 namespace PocketMusic.Core.Acquisition.Discography;
 
 /// <summary>
-/// Wakes the enrichment queue after publishing an identified edition track.
+/// Hands an identified download to the shared cover policy and wakes enrichment.
 /// </summary>
-public sealed class DiscographyCovers(EnrichmentCoordinator enrichment)
+public sealed class DiscographyCovers(EnrichmentCoordinator enrichment, CoverPolicy? policy = null)
 {
-    internal Task PublishedAsync() => enrichment.SchedulePendingAsync();
+    internal async Task PublishedAsync(long? trackId, bool wifiOnly, bool knownEdition)
+    {
+        if (!knownEdition && policy is not null && trackId is { } track &&
+            await policy.ReleaseOfAsync(track, CancellationToken.None).ConfigureAwait(false) is { } release)
+            await policy.RefreshOneAsync(release, OutboundIntent.AfterImport, CancellationToken.None, wifiOnly).ConfigureAwait(false);
+        await enrichment.SchedulePendingAsync().ConfigureAwait(false);
+    }
 }

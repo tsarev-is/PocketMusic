@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Metadata.Enrichment;
+using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Search.Matching;
@@ -35,7 +36,7 @@ public sealed record DiscographyJob(DiscographyEdition? Edition = null, int? Pos
 /// Prepares explicit album selections, and records the confirmed edition, budget and candidate list in the download tree.
 /// </summary>
 public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCatalog catalog, YouTubeDiscography youtube, YouTubeMusicSearch search,
-    DownloadCoordinator downloads, IDownloadFiles files, IStorageAccess storage, IAppDirectories directories, ILogger<DiscographyDownloads> logger)
+    DownloadCoordinator downloads, IDownloadFiles files, IStorageAccess storage, IAppDirectories directories, ILogger<DiscographyDownloads> logger, YouTubeCoverSource? coverSource = null)
 {
     public long FreeSpace => Math.Min(files.FreeSpace(directories.StagingDirectory), files.FreeSpace(storage.CollectionRoot));
 
@@ -151,7 +152,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         foreach (var album in selected.OrderBy(a => DiscographyMatching.DateSortKey(a.Edition.Date), StringComparer.Ordinal))
         {
             var current = await PresenceAsync(album.Edition).ConfigureAwait(false);
-            requests.Add(Request(album with { Presence = current }, wifiOnly));
+            requests.Add(Request(album with { Presence = current }, wifiOnly, coverSource));
         }
 
         if (albumOnly && requests.Count == 1)
@@ -180,7 +181,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         var selected = await PrepareAsync(edition, missingTracks, token).ConfigureAwait(false);
         if (ReserveShortfall(selected.Estimate, FreeSpace) is > 0 and var missing)
             return missing;
-        await downloads.Store.ReplaceDiscographyAlbumAsync(album.Id, Request(selected, album.WifiOnly), BudgetFor(selected.Estimate), ownerChoseCandidate: missingTracks)
+        await downloads.Store.ReplaceDiscographyAlbumAsync(album.Id, Request(selected, album.WifiOnly, coverSource), BudgetFor(selected.Estimate), ownerChoseCandidate: missingTracks)
             .ConfigureAwait(false);
         await downloads.ScheduleAsync().ConfigureAwait(false);
         return 0;
@@ -195,18 +196,18 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         var prepared = new PreparedAlbum(edition, await PresenceAsync(edition).ConfigureAwait(false), candidates, Selected: index);
         if (ReserveShortfall(prepared.Estimate, FreeSpace) is > 0 and var missing)
             return missing;
-        await downloads.Store.ReplaceDiscographyAlbumAsync(album.Id, Request(prepared, album.WifiOnly), BudgetFor(prepared.Estimate), ownerChoseCandidate: true)
+        await downloads.Store.ReplaceDiscographyAlbumAsync(album.Id, Request(prepared, album.WifiOnly, coverSource), BudgetFor(prepared.Estimate), ownerChoseCandidate: true)
             .ConfigureAwait(false);
         await downloads.ScheduleAsync().ConfigureAwait(false);
         return 0;
     }
 
-    internal static DownloadRequest Request(PreparedAlbum album, bool wifiOnly)
+    internal static DownloadRequest Request(PreparedAlbum album, bool wifiOnly, YouTubeCoverSource? coverSource = null)
     {
         if (album.Edition.Source == SourceIds.Bandcamp)
             return BandcampDiscography.Download(album, wifiOnly);
 
-        var edition = album.Edition with { CoverUrl = null };
+        var edition = album.Edition;
         var copy = album.Candidate;
         var job = new DiscographyJob(edition, Candidates: album.Candidates, CandidateIndex: album.Selected, EstimatedBytes: album.Estimate,
             Profile: AudioProfile.Selector);
@@ -236,8 +237,20 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             };
             return new DownloadRequest(DownloadKind.Track, child, WifiOnly: wifiOnly, Candidates: single?.Candidates);
         }).ToList();
-        return new(DownloadKind.Album, item with { InitialReason = noSource && !album.SearchFailed ? DownloadReason.NoMatchingCopy : DownloadReason.None },
-            tracks, wifiOnly);
+        DownloadCoverReference? reference = null;
+        if (!edition.IsMusicBrainz && YouTubeCoverSource.IsAlbumId(edition.Id))
+        {
+            var map = edition.Tracks.Zip(tracks).Where(t => t.Second.Item is { Source: "YouTubeMusic", SourceId: not null } &&
+                t.First.VideoId is { Length: > 0 })
+                .Select(t => new AlbumCopyTrack(t.First.Position, t.Second.Item.SourceId!, t.First.Title, t.First.DurationMs)).ToList();
+            reference = new(edition.Id, edition.CoverUrl ?? edition.SearchCoverUrl, map);
+            reference = coverSource?.Capture(reference, edition.SearchCoverUrl) ?? reference;
+        }
+        return new(DownloadKind.Album, item with
+        {
+            InitialReason = noSource && !album.SearchFailed ? DownloadReason.NoMatchingCopy : DownloadReason.None,
+            Cover = reference,
+        }, tracks, wifiOnly);
     }
 
     public static bool IsSourceFailure(Exception ex) => ex is IOException or HttpRequestException or System.Text.Json.JsonException

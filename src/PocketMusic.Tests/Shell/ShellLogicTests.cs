@@ -413,7 +413,7 @@ public sealed class ShellLogicTests
         Assert.Multiple(() =>
         {
             Assert.That(Loudness(album), Is.EqualTo("По альбому, применено −7,2 дБ"));
-            Assert.That(Loudness(noTags), Is.EqualTo("Нет данных — без усиления"));
+            Assert.That(Loudness(noTags), Is.EqualTo("Нет данных, усиление не применяется"));
             Assert.That(Loudness(unavailable), Is.EqualTo("Выравнивание громкости недоступно"));
             Assert.That(album.File.Select(l => l.Value), Does.Contain("01.flac").And.Contain("/music/A"));
             Assert.That(album.Format.Select(l => l.Value), Does.Contain("FLAC").And.Contain("44,1 кГц").And.Contain("стерео"));

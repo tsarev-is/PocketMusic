@@ -199,7 +199,7 @@ public sealed class MusicBrainzClientTests
 
         await _rig.Covers.GetFrontAsync(MusicBrainzAnswers.OkComputerRelease, Intent, default);
 
-        Assert.That(_rig.Network.Requests, Has.Count.EqualTo(2));
+        Assert.That(_rig.Network.Requests, Has.Count.EqualTo(6));
         Assert.That(_rig.Network.Requests.Select(r => r.UserAgent), Is.All.EqualTo("PocketMusic/0.3.0 ( https://example.org/pocketmusic )"));
     }
 

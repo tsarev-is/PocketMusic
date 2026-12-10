@@ -141,6 +141,7 @@ public sealed partial class DownloadJobStore
 
     private void ReplaceAlbum(SqliteConnection c, DownloadJob album, DownloadRequest request, long expected, long? budget = null)
     {
+        SaveCover(c, album.Id, request.Item.Cover);
         var children = Children(c, album.Id);
         var retained = children.Where(t => t.State == DownloadState.Imported).Select(t => t.Discography?.Position).ToHashSet();
         c.Execute("UPDATE download_job SET superseded=1 WHERE parent_id=@id AND state<>'imported'", ("@id", album.Id));

@@ -42,14 +42,13 @@
     <data name="SeekPosition" xml:space="preserve"><value>{0}, {1} из {2}</value></data>
     <data name="SeekTimeToggle" xml:space="preserve"><value>Время справа: оставшееся или длительность</value></data>
     <data name="NewAlbum" xml:space="preserve"><value>{0}, новое</value></data>
-    <data name="SelectedChip" xml:space="preserve"><value>✓ {0}</value></data>
     <data name="ChoiceChip" xml:space="preserve"><value>{0} ▾</value></data>
     <data name="ActionState" xml:space="preserve"><value>{0}, {1}</value></data>
     <data name="PlaybackChannel" xml:space="preserve"><value>Воспроизведение</value></data>
     <data name="PlaybackLoudnessOff" xml:space="preserve"><value>Выкл</value></data>
     <data name="PlaybackLoudnessTrack" xml:space="preserve"><value>По треку</value></data>
     <data name="PlaybackLoudnessAlbum" xml:space="preserve"><value>По альбому</value></data>
-    <data name="PlaybackLoudnessNoData" xml:space="preserve"><value>Нет данных — без усиления</value></data>
+    <data name="PlaybackLoudnessNoData" xml:space="preserve"><value>Нет данных, усиление не применяется</value></data>
     <data name="PlaybackLoudnessUnavailable" xml:space="preserve"><value>Выравнивание громкости недоступно</value></data>
     <data name="PlaybackGainApplied" xml:space="preserve"><value>применено {0:0.0} дБ</value></data>
     <data name="PlaybackFileMissing" xml:space="preserve"><value>Файл „{0}“ не найден</value></data>
@@ -73,7 +72,7 @@
     <data name="LibraryFirstRunDeniedText" xml:space="preserve"><value>Без доступа к папке Pocket Music не видит музыку в Music/&#x2060;PocketMusic</value></data>
     <data name="LibraryGateTitle" xml:space="preserve"><value>Дайте доступ к папке</value></data>
     <data name="LibraryGateText" xml:space="preserve"><value>Pocket Music работает только с папкой Music/&#x2060;PocketMusic. Без доступа коллекция недоступна, присланные файлы сохранятся</value></data>
-    <data name="LibraryWrongFolder" xml:space="preserve"><value>Нужна именно папка Music/&#x2060;PocketMusic — она уже открыта, нажмите «Использовать эту папку»</value></data>
+    <data name="LibraryWrongFolder" xml:space="preserve"><value>Папка Music/&#x2060;PocketMusic уже открыта. Нажмите «Использовать эту папку»</value></data>
     <data name="LibraryGrantAccess" xml:space="preserve"><value>Разрешить папку</value></data>
     <data name="LibraryFolderErrorTitle" xml:space="preserve"><value>Не удалось создать папку Music/&#x2060;PocketMusic.</value></data>
     <data name="LibraryFolderErrorText" xml:space="preserve"><value>Освободите место и повторите.</value></data>
@@ -212,7 +211,7 @@
     <data name="LibAddCount" xml:space="preserve"><value>Добавить ({0})</value></data>
     <data name="LibSelectedCount" xml:space="preserve"><value>Выбрано {0}</value></data>
     <data name="LibNoMatches" xml:space="preserve"><value>Ничего не найдено по „{0}“</value></data>
-    <data name="LibPinDescription" xml:space="preserve"><value>{0} „{1}“, касание — {2}</value></data>
+    <data name="LibPinDescription" xml:space="preserve"><value>{0} „{1}“, касание: {2}</value></data>
     <data name="LibPlaylistMetadata" xml:space="preserve"><value>Плейлист · {0} · изменён {1}</value></data>
     <data name="LibArtistMetadata" xml:space="preserve"><value>{0} · {1} в библиотеке</value></data>
     <data name="LibDiscNumber" xml:space="preserve"><value>Диск {0}</value></data>
@@ -260,7 +259,7 @@
     <value>Выравнивание громкости</value>
   </data>
   <data name="SettingsLoudnessHint" xml:space="preserve">
-    <value>Авто: альбом подряд — по альбому, иначе — по трекам</value>
+    <value>Авто: по альбому при воспроизведении подряд, иначе по трекам</value>
   </data>
   <data name="SettingsLoudnessOff" xml:space="preserve">
     <value>Выкл</value>
@@ -593,8 +592,8 @@
     <data name="AnalysisUnsupported" xml:space="preserve"><value>Формат не поддерживается</value></data>
     <data name="AnalysisBand" xml:space="preserve"><value>Полоса частот</value></data>
     <data name="AnalysisBandCut" xml:space="preserve"><value>Срез на {0:0.#} кГц</value></data>
-    <data name="AnalysisBandLow" xml:space="preserve"><value> — возможно, из 128 кбит/с</value></data>
-    <data name="AnalysisBandMedium" xml:space="preserve"><value> — возможно, из 192–256 кбит/с</value></data>
+    <data name="AnalysisBandLow" xml:space="preserve"><value>. Возможно, из 128 кбит/с</value></data>
+    <data name="AnalysisBandMedium" xml:space="preserve"><value>. Возможно, из 192–256 кбит/с</value></data>
     <data name="VerificationConfirmed" xml:space="preserve"><value>Проверено AcoustID</value></data>
     <data name="VerificationUnknown" xml:space="preserve"><value>Не распознано</value></data>
     <data name="VerificationMismatch" xml:space="preserve"><value>Возможно, другая запись</value></data>
@@ -611,7 +610,7 @@
     <data name="AnalysisQueued" xml:space="preserve"><value>В очереди</value></data>
     <data name="DownloadVerificationMismatch" xml:space="preserve"><value>Проверьте: возможно, другая запись</value></data>
     <data name="AcoustIdTitle" xml:space="preserve"><value>AcoustID</value></data>
-    <data name="AcoustIdData" xml:space="preserve"><value>Отпечаток и длительность файла — после импорта, скачивания или по кнопке «Распознать»</value></data>
+    <data name="AcoustIdData" xml:space="preserve"><value>Отпечаток и длительность файла после импорта, скачивания или по кнопке «Распознать»</value></data>
     <data name="AcoustIdAdd" xml:space="preserve"><value>Добавить ключ</value></data>
     <data name="AcoustIdEdit" xml:space="preserve"><value>Изменить ключ</value></data>
     <data name="AcoustIdInput" xml:space="preserve"><value>Ключ AcoustID</value></data>
@@ -637,8 +636,22 @@
   </data>
   <data name="ScopedAccessTitle" xml:space="preserve"><value>Доступ</value></data>
   <data name="ScopedAccessValue" xml:space="preserve"><value>Только папка Music/&#x2060;PocketMusic</value></data>
-  <data name="ScopedAudioGranted" xml:space="preserve"><value>«Музыка и аудио» разрешено только для поиска музыки на телефоне. Отозвать доступ можно в настройках Android → Приложения → Pocket Music → Разрешения.</value></data>
+  <data name="ScopedAudioGranted" xml:space="preserve"><value>«Музыка и аудио» разрешено только для поиска музыки на телефоне. Отозвать доступ можно в настройках Android. Откройте «Приложения», выберите Pocket Music и откройте «Разрешения».</value></data>
   <data name="ScopedAudioDenied" xml:space="preserve"><value>Доступ «Музыка и аудио» не выдан. Он нужен для поиска музыки на телефоне.</value></data>
   <data name="ScopedRevokeFolder" xml:space="preserve"><value>Чтобы снять разрешение на папку, выберите «Очистить данные» в настройках Android или удалите приложение. Файлы коллекции останутся в Music/&#x2060;PocketMusic.</value></data>
   <data name="ScopedSearchDenied" xml:space="preserve"><value>Для поиска на телефоне нужен доступ «Музыка и аудио». Можно добавить файлы вручную.</value></data>
+  <data name="CoverSourcesTitle" xml:space="preserve"><value>Обложки из источников</value></data>
+  <data name="CoverSourcesHint" xml:space="preserve"><value>Исполнитель и название альбома без обложки, в YouTube Music</value></data>
+  <data name="CoverStorageTitle" xml:space="preserve"><value>Обложки</value></data>
+  <data name="CoverStorageCounts" xml:space="preserve"><value>Без обложки: {0} · Маленьких: {1}</value></data>
+  <data name="CoverStorageRefresh" xml:space="preserve"><value>Обновить сейчас</value></data>
+  <data name="CoverStorageDisabled" xml:space="preserve"><value>Включите источники обложек в „Внешних сервисах“</value></data>
+  <data name="CoverStorageProgress" xml:space="preserve"><value>Обновление обложек: {0} из {1}</value></data>
+  <data name="CoverAlbumDetails" xml:space="preserve"><value>Подробнее об альбоме</value></data>
+  <data name="CoverOtherEdition" xml:space="preserve"><value>Обложка другого издания</value></data>
+  <data name="CoverUseOtherEdition" xml:space="preserve"><value>Взять обложку другого издания</value></data>
+  <data name="CoverReplaceLarger" xml:space="preserve"><value>Есть эта обложка крупнее · Заменить</value></data>
+  <data name="CoverActionNotFound" xml:space="preserve"><value>Обложка не найдена</value></data>
+  <data name="CoverActionUnavailable" xml:space="preserve"><value>Не удалось получить обложку. Попробуйте позже</value></data>
+  <data name="CoverArchiveDisabled" xml:space="preserve"><value>Cover Art Archive выключен</value></data>
 </root>

@@ -17,7 +17,8 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
     internal void CheckPreferences(OutboundIntent intent, OutboundProvider provider)
     {
         if (!services.IsEnabled(provider) ||
-            intent.Automatic && !services.AutomaticUpdates)
+            intent.Automatic && !services.AutomaticUpdates ||
+            intent.Operation == OutboundOperation.CoverFromSources && !services.IsCurrentCoverGrant(intent))
             throw new OutboundServiceDisabledException();
         if (intent.WifiOnly && !hasWifi())
             throw new OutboundWifiRequiredException();

@@ -52,7 +52,7 @@ public sealed class DiscographyPages(IServiceProvider services)
             target.Source == SourceIds.Bandcamp
                 ? new CatalogRelease(Core.Sources.Bandcamp.BandcampDiscography.Key("a", target.BrowseId), target.Title, ReleaseTypes.None)
                     { Source = target.Source, SourceId = target.BrowseId, SourcePageId = target.SourcePageId, SourceType = "a", Artist = target.Artist }
-                : new CatalogRelease(target.BrowseId, target.Title, ReleaseTypes.None), null), context => Album((DiscographyAlbumRef)context));
+                : new CatalogRelease(target.BrowseId, target.Title, ReleaseTypes.None, CoverUrl: target.Thumbnail), null), context => Album((DiscographyAlbumRef)context));
     }
 
     private Control Album(DiscographyAlbumRef target) => new DiscographyAlbumView(new(target, this), this);

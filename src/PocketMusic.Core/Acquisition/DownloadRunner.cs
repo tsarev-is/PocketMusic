@@ -1171,11 +1171,19 @@ public sealed class DownloadRunner
 
     private async Task NotifyPublishedAsync(DownloadJob job, long? trackId)
     {
-        if (job.Discography is not null && (await _store.AlbumEditionAsync(job).ConfigureAwait(false))?.IsMusicBrainz == true)
+        if (job.Discography is not null)
         {
+            var known = (await _store.AlbumEditionAsync(job).ConfigureAwait(false))?.IsMusicBrainz == true;
             if (_covers is not null)
-                await _covers.PublishedAsync().ConfigureAwait(false);
-            return;
+            {
+                try { await _covers.PublishedAsync(trackId, job.WifiOnly, known).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    _logger.LogWarning(ex, "The album cover could not be processed for download {JobId}.", job.Id);
+                }
+            }
+            if (known)
+                return;
         }
         if (_enrichment is null || trackId is not { } id) return;
         try { await _enrichment.AfterPublicationAsync(id, CancellationToken.None).ConfigureAwait(false); }

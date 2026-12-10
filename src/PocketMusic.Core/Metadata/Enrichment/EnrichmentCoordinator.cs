@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Metadata.Enrichment;
@@ -84,6 +85,7 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
 {
     private readonly EnrichmentStore _store;
     private readonly EnrichmentWork _work;
+    private readonly CoverRefreshWork? _coverWork;
     private readonly EnrichmentEngine _engine;
     private readonly FileRewriter _rewriter;
     private readonly MaintenanceBatches _batches;
@@ -142,12 +144,13 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
     /// </param>
     public EnrichmentCoordinator(EnrichmentStore store, EnrichmentWork work, EnrichmentEngine engine, FileRewriter rewriter, MaintenanceBatches batches,
         ExternalServices services, LibraryEvents events, IPlayingTracks playing, INetworkStatus? network, IStorageAccess storage, TimeProvider time,
-        ILogger<EnrichmentCoordinator> logger)
+        ILogger<EnrichmentCoordinator> logger, CoverRefreshWork? coverWork = null)
     {
         _storage = storage;
         _time = time;
         _store = store;
         _work = work;
+        _coverWork = coverWork;
         _engine = engine;
         _rewriter = rewriter;
         _batches = batches;
@@ -180,6 +183,7 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
         _events.Changed += OnLibraryChanged;
         _playing.Changed += OnPlayingChanged;
         _services.Toggled += OnServiceToggled;
+        _services.CoverFromSourcesChanged += OnCoverSourcesChanged;
         _storage.Changed += OnStorageChanged;
         _engine.Changed += OnEngineChanged;
         _engine.Requeued += OnEngineRequeued;
@@ -206,6 +210,7 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
             }
 
             await QueueAsync(retryUnavailable: true).ConfigureAwait(false);
+            ScheduleCovers();
         }
         catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
         {
@@ -232,6 +237,7 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
         _events.Changed -= OnLibraryChanged;
         _playing.Changed -= OnPlayingChanged;
         _services.Toggled -= OnServiceToggled;
+        _services.CoverFromSourcesChanged -= OnCoverSourcesChanged;
         _storage.Changed -= OnStorageChanged;
         _engine.Changed -= OnEngineChanged;
         _engine.Requeued -= OnEngineRequeued;
@@ -332,7 +338,11 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
     /// <inheritdoc />
     public void EnableCoverArt() => _services.SetEnabled(OutboundProvider.CoverArtArchive, true);
 
-    internal Task SchedulePendingAsync() => QueueAsync(retryUnavailable: false);
+    internal Task SchedulePendingAsync()
+    {
+        ScheduleCovers();
+        return QueueAsync(retryUnavailable: false);
+    }
 
     private void OnLibraryChanged(object? sender, LibraryChange change)
     {
@@ -340,7 +350,7 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
         {
             // New files only: what failed before waits for its own time (the pause after an outage, the network coming back), so the
             // release of a deferred move or any import does not start the requests of files that wait for a retry.
-            _ = QueueAsync(retryUnavailable: false);
+            _ = SchedulePendingAsync();
         }
         else if (change.Kind == LibraryChangeKind.Updated)
         {
@@ -369,7 +379,8 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
         _ = RunWaitingAsync();
         if (!_playing.IsPlaying)
         {
-            // The lyrics and credits steps that waited for the music to stop go into the next portion.
+            ScheduleCovers();
+            // The metadata steps that waited for the music to stop go into the next portion.
             _ = QueueAfterPlaybackAsync();
         }
     }
@@ -468,6 +479,23 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
         if (_network?.IsConnected == true)
         {
             _ = QueueAsync(retryUnavailable: true);
+            if (_network.IsUnmetered)
+                ScheduleCovers();
+        }
+    }
+
+    private void OnCoverSourcesChanged(object? sender, EventArgs e)
+    {
+        if (_services.CoverFromSourcesEnabled)
+            ScheduleCovers();
+    }
+
+    private void ScheduleCovers()
+    {
+        if (!_playing.IsPlaying && _coverWork is not null && (_services.IsEnabled(OutboundProvider.CoverArtArchive) || _services.CoverFromSourcesEnabled))
+        {
+            _batches.ResetCursor(_coverWork.Name);
+            _batches.WorkAdded(_coverWork);
         }
     }
 
@@ -476,6 +504,8 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
         if (e.Enabled)
         {
             _ = RequeueAfterSwitchAsync(e.Provider);
+            if (e.Provider is OutboundProvider.CoverArtArchive or OutboundProvider.YouTubeMusic)
+                ScheduleCovers();
         }
     }
 

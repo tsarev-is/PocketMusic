@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Resources;
@@ -9,8 +10,52 @@ namespace PocketMusic.ViewModels;
 /// <summary>
 /// Presents the outbound service switches and their data disclosures.
 /// </summary>
-public sealed partial class ExternalServicesViewModel(ExternalServices services, IExtractorRuntime runtime, Core.Metadata.AcoustId.AcoustIdAccount? account = null) : ObservableObject
+public sealed partial class ExternalServicesViewModel(ExternalServices services, IExtractorRuntime runtime, Core.Metadata.AcoustId.AcoustIdAccount? account = null, ILogger<ExternalServicesViewModel>? logger = null) : ObservableObject
 {
+    private bool _changingCoverSources;
+
+    internal Task CoverPermissionsReady => services.CoverPermissionsReady;
+
+    internal event EventHandler CoverSourcesChanged
+    {
+        add => services.CoverFromSourcesChanged += value;
+        remove => services.CoverFromSourcesChanged -= value;
+    }
+
+    /// <summary>
+    /// Whether source cover lookup is enabled.
+    /// </summary>
+    public bool CoverSourcesEnabled => services.CoverFromSourcesEnabled;
+    /// <summary>
+    /// Whether the source cover permission can be changed.
+    /// </summary>
+    public bool CanChangeCoverSources => !_changingCoverSources && services.CoverPermissionsReady.IsCompletedSuccessfully;
+
+    /// <summary>
+    /// Saves the opposite of the current source cover permission.
+    /// </summary>
+    public async Task ToggleCoverSourcesAsync()
+    {
+        if (!CanChangeCoverSources)
+            return;
+        _changingCoverSources = true;
+        OnPropertyChanged(nameof(CanChangeCoverSources));
+        try
+        {
+            await services.SetCoverFromSourcesAsync(!CoverSourcesEnabled);
+            OnPropertyChanged(nameof(CoverSourcesEnabled));
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or InvalidOperationException)
+        {
+            logger?.LogWarning(ex, "The cover source switch could not be saved.");
+        }
+        finally
+        {
+            _changingCoverSources = false;
+            OnPropertyChanged(nameof(CanChangeCoverSources));
+        }
+    }
+
     /// <summary>
     /// Whether fingerprint lookup is enabled in the outbound service settings.
     /// </summary>

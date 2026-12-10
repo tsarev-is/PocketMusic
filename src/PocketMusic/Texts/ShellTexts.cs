@@ -129,7 +129,7 @@ public static class ShellTexts
     /// <summary>
     /// Loudness without ReplayGain tags.
     /// </summary>
-    public const string LoudnessNoData = "Нет данных — без усиления";
+    public const string LoudnessNoData = "Нет данных, усиление не применяется";
 
     /// <summary>
     /// The loudness processor did not start.
@@ -154,7 +154,7 @@ public static class ShellTexts
     /// <summary>
     /// Hint under the empty «Далее».
     /// </summary>
-    public const string NothingNextHint = "Свайп вправо по треку — в конец очереди";
+    public const string NothingNextHint = "Свайп вправо добавляет трек в конец очереди";
 
     /// <summary>
     /// Handle of a queue row.
@@ -221,7 +221,7 @@ public static class ShellTexts
     public static string UnknownSource(string found) => "Источник неизвестен · найден в папке коллекции " + found;
 
     /// <summary>
-    /// The mark of a file whose spectrum ends early: «Срез на 16 кГц — возможно, из 128 кбит/с».
+    /// The mark of a file whose spectrum ends early: «Срез на 16 кГц. Возможно, из 128 кбит/с».
     /// </summary>
     /// <param name="bandLimitHz">
     /// The highest frequency of the file.
@@ -238,7 +238,7 @@ public static class ShellTexts
             <= 19_200 => 192,
             _ => 0,
         };
-        return bitrate == 0 ? null : $"Срез на {Math.Round(bandLimitHz / 1000.0).ToString(Russian)} кГц — возможно, из {bitrate.ToString(Russian)} кбит/с";
+        return bitrate == 0 ? null : $"Срез на {Math.Round(bandLimitHz / 1000.0).ToString(Russian)} кГц. Возможно, из {bitrate.ToString(Russian)} кбит/с";
     }
 
     /// <summary>
@@ -538,7 +538,7 @@ public static class ShellTexts
     /// What the player applies.
     /// </param>
     /// <returns>
-    /// «По альбому, применено −7,2 дБ», «Нет данных — без усиления», «Выравнивание громкости недоступно».
+    /// «По альбому, применено −7,2 дБ», «Нет данных, усиление не применяется», «Выравнивание громкости недоступно».
     /// </returns>
     public static string Loudness(LoudnessInfo info) => info.Basis switch
     {

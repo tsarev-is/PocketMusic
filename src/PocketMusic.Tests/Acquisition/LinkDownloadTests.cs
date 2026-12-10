@@ -279,7 +279,7 @@ public class LinkDownloadTests
     {
         var owner = new DownloadJob { Kind = DownloadKind.Link, Source = "YouTubeMusic", Link = new(LinkType.Album) };
         var listing = LinkOutput.Collection(File.ReadAllText(Fixture("in-rainbows.json")), owner, null);
-        Assert.That(listing.Parent.Title, Is.EqualTo("Radiohead — In Rainbows"));
+        Assert.That(listing.Parent.Title, Is.EqualTo("Radiohead · In Rainbows"));
         Assert.That(listing.Tracks.Select(t => t.Index), Is.EqualTo(Enumerable.Range(1, 10)));
         var mismatch = LinkOutput.Collection("""
             {"title":"Album - A Moon Shaped Pool","entries":[{"id":"yI2oS2hoL0k","channel":"Radiohead","title":"Burn The Witch","duration":240}]}

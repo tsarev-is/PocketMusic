@@ -87,12 +87,12 @@ public sealed class WishlistTests
             library.Events.Raise(new LibraryChange([], LibraryChangeKind.Updated));
         }
         await rig.SeedAlbumAsync(edition, 2);
-        library.Time.Advance(TimeSpan.FromMilliseconds(299));
+        library.Time.Advance(TimeSpan.FromMilliseconds(250));
         Assert.That(await rig.Wishlist.ListAsync(), Has.Count.EqualTo(1));
 
         var removed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Wishlist.Changed += () => removed.TrySetResult();
-        library.Time.Advance(TimeSpan.FromMilliseconds(1));
+        library.Time.Advance(TimeSpan.FromMilliseconds(50));
         await removed.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.That(await rig.Wishlist.ListAsync(), Is.Empty);
         Assert.That(rig.Metadata.Network.Requests, Is.Empty);

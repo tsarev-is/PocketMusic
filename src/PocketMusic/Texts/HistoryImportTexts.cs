@@ -27,7 +27,7 @@ public static class HistoryImportTexts
     /// What the intro lists when there is no past import.
     /// </summary>
     public const string Supported =
-        "Поддерживаются: Spotify (плейлисты, библиотека, история), Google Takeout (YouTube Music), M3U, CSV и текст «Исполнитель — Название»";
+        "Поддерживаются: Spotify (плейлисты, библиотека, история), Google Takeout (YouTube Music), M3U, CSV и текст, в котором исполнитель и название разделены тире";
 
     /// <summary>
     /// Where the owner gets an export. Shown with <see cref="Supported"/>.

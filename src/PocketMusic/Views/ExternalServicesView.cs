@@ -1,8 +1,9 @@
-using PocketMusic.Resources;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Settings;
+using PocketMusic.Resources;
 using PocketMusic.ViewModels;
 
 namespace PocketMusic.Views;
@@ -22,6 +23,8 @@ public sealed class ExternalServicesView : UserControl
         var lrclib = Toggle(model.Lrclib, model.LrclibHint, () => model.LrclibEnabled = !model.LrclibEnabled);
         lrclib.Name = "LrclibSwitch";
         var automatic = Toggle(model.Automatic, model.AutomaticHint, () => model.AutomaticEnabled = !model.AutomaticEnabled);
+        var coverSources = Toggle(Strings.CoverSourcesTitle, Strings.CoverSourcesHint, async () => await model.ToggleCoverSourcesAsync());
+        coverSources.Name = "CoverFromSourcesSwitch";
         var acoustId = Toggle(Strings.AcoustIdTitle, Strings.AcoustIdData, () => model.AcoustIdEnabled = !model.AcoustIdEnabled);
         var hint = SettingsLayout.Text(string.Empty, "Subhead");
         hint.Role(TextBlock.ForegroundProperty, "Text.Secondary");
@@ -34,7 +37,7 @@ public sealed class ExternalServicesView : UserControl
         save.Classes.Add("primary");
         AutomationProperties.SetName(save, Strings.SettingsSave);
         var key = new StackPanel { Spacing = 8, IsVisible = model.HasAccount, Children = { hint, edit, input, save } };
-        Content = SettingsLayout.Page(model.Title, musicBrainz, coverArt, lrclib, automatic, acoustId, key);
+        Content = SettingsLayout.Page(model.Title, musicBrainz, coverArt, lrclib, automatic, acoustId, coverSources, key);
         void Refresh(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => ReadStates();
         void ReadStates()
         {
@@ -50,6 +53,8 @@ public sealed class ExternalServicesView : UserControl
             acoustId.IsOn = model.AcoustIdEnabled;
             musicBrainz.IsOn = model.MusicBrainzEnabled;
             coverArt.IsOn = model.CoverArtEnabled;
+            coverSources.IsOn = model.CoverSourcesEnabled;
+            coverSources.IsEnabled = model.CanChangeCoverSources;
             lrclib.IsOn = model.LrclibEnabled;
             automatic.IsOn = model.AutomaticEnabled;
         }
@@ -59,19 +64,25 @@ public sealed class ExternalServicesView : UserControl
         AttachedToVisualTree += (_, _) =>
         {
             model.PropertyChanged += Refresh;
+            model.CoverSourcesChanged += OnCoverSourcesChanged;
             watch?.Dispose();
             watch = model.WatchServices(() => Avalonia.Threading.Dispatcher.UIThread.Post(ReadStates));
             model.StartObserving();
             ReadStates();
+            _ = model.CoverPermissionsReady.ContinueWith(_ => Dispatcher.UIThread.Post(ReadStates),
+                CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
         };
         DetachedFromVisualTree += (_, _) =>
         {
             model.PropertyChanged -= Refresh;
+            model.CoverSourcesChanged -= OnCoverSourcesChanged;
             watch?.Dispose();
             watch = null;
             model.StopObserving();
             input.Text = string.Empty;
         };
+
+        void OnCoverSourcesChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(ReadStates);
     }
 
     private static SettingsRow Toggle(string label, string description, Action action)

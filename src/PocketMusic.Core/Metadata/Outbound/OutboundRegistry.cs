@@ -12,6 +12,8 @@ internal static class OutboundRegistry
         var path = uri.AbsolutePath;
         if (uri.IdnHost == "music.youtube.com" && method == HttpMethod.Post)
         {
+            if (operation == OutboundOperation.CoverFromSources && path is "/youtubei/v1/search" or "/youtubei/v1/browse")
+                return OutboundProvider.YouTubeMusic;
             if (path == "/youtubei/v1/browse" && operation == OutboundOperation.Download)
                 return OutboundProvider.YouTubeMusic;
             if (path == "/youtubei/v1/browse" && operation == OutboundOperation.CopyLookup)
@@ -47,6 +49,9 @@ internal static class OutboundRegistry
         if (method != HttpMethod.Get)
             return null;
 
+        if (operation == OutboundOperation.CoverFromSources && path.Length > 1 && uri.Query.Length == 0 &&
+            uri.IdnHost.EndsWith(".googleusercontent.com", StringComparison.Ordinal))
+            return OutboundProvider.YouTubeMusic;
         if (!redirect && operation == OutboundOperation.AcoustIdLookup && uri.IdnHost == "api.acoustid.org" && path == "/v2/lookup")
             return OutboundProvider.AcoustID;
 

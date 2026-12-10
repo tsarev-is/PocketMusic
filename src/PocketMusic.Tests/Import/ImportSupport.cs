@@ -77,10 +77,13 @@ internal sealed class DirectPublishing : IImportPublishing
 
     public Action<PublishRequest>? BeforePublish { get; set; }
 
+    public Func<PublishRequest, PublishRequest>? MarkSource { get; set; }
+
     public List<PublishRequest> Requests { get; } = [];
 
     public Task<PublishResult> PublishAsync(PublishRequest request, CancellationToken cancellationToken)
     {
+        request = MarkSource?.Invoke(request) ?? request;
         Requests.Add(request);
         BeforePublish?.Invoke(request);
         return KillableAsync(() => _publisher().PublishAsync(request, cancellationToken));

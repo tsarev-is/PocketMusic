@@ -36,7 +36,10 @@ public sealed record NetworkArtistRef(string BrowseId, string Name, string? Thum
 /// <param name="Artist">
 /// The artist.
 /// </param>
-public sealed record NetworkAlbumRef(string BrowseId, string Title, string? Artist, string Source = "YouTubeMusic", string? SourcePageId = null) : NavRef;
+/// <param name="Thumbnail">
+/// The album image shown by the search result.
+/// </param>
+public sealed record NetworkAlbumRef(string BrowseId, string Title, string? Artist, string Source = "YouTubeMusic", string? SourcePageId = null, string? Thumbnail = null) : NavRef;
 
 /// <summary>
 /// Registers the pages of network artists and albums.

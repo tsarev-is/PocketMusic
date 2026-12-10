@@ -108,6 +108,9 @@ public static class TableClasses
         ["schema_migration"] = TableClass.Open,
         ["file_analysis"] = TableClass.Open,
         ["metadata_cache"] = TableClass.Excluded,
+        ["cover_origin"] = TableClass.Open,
+        ["download_cover"] = TableClass.Excluded,
+        ["operation_grant"] = TableClass.Excluded,
 
         // The steps of the files imported on this phone are work state.
         ["enrichment_step"] = TableClass.Excluded,

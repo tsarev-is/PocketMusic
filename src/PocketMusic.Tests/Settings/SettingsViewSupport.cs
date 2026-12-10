@@ -29,14 +29,15 @@ internal sealed class SettingsViewFixture : IDisposable
     internal SettingsViewFixture(INavigator? navigator = null, FakeStorageAccess? access = null, ISettingsStore? store = null,
         Core.Acquisition.DownloadCoordinator? downloads = null, Core.Sources.YouTube.YouTubeHealth? health = null,
         Core.Sources.Bandcamp.BandcampClient? bandcamp = null, INetworkStatus? network = null,
-        Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null, LibraryEvents? library = null)
+        Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null, LibraryEvents? library = null,
+        Core.Metadata.CoverArt.CoverPolicy? covers = null, Core.Metadata.Outbound.ExternalServices? externalServices = null)
     {
         Store = store ?? new TestSettingsStore();
         Access = access ?? new FakeStorageAccess("/storage/emulated/0/Music/PocketMusic");
         Messages = new SnackbarQueue(Clock, new DesignBehaviorTests.Timeout());
         Model = new SettingsViewModel(Store, Usage, Access, Backup, Restore, navigator ?? new NoNavigation(), Diagnostics,
             new InstalledVersion("0.2.0", 200), Messages, library ?? Library, Clock, NullLogger<SettingsViewModel>.Instance, downloads, health, bandcamp, network: network,
-            analysisPreferences: analysisPreferences, analysis: analysis);
+            analysisPreferences: analysisPreferences, analysis: analysis, covers: covers, externalServices: externalServices);
     }
 
     public void Dispose() => Messages.Dispose();

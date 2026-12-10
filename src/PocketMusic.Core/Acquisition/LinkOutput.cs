@@ -67,7 +67,7 @@ internal static class LinkOutput
             });
         }
         var available = tracks.Count(t => t.InitialReason == DownloadReason.None);
-        return new(new DownloadItem(owner.Source!, owner.SourceId, owner.Url, album && artist is not null ? artist + " — " + title : title, artist, album ? title : null)
+        return new(new DownloadItem(owner.Source!, owner.SourceId, owner.Url, album && artist is not null ? artist + " · " + title : title, artist, album ? title : null)
         {
             Link = new(album ? LinkType.Album : LinkType.Playlist, artist, year, Available: available, Total: tracks.Count),
         }, tracks);

@@ -94,6 +94,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.Preview => "Предпрослушивание",
             OutboundOperation.FileEnrichment => Strings.PrivacyFileEnrichment,
             OutboundOperation.ExtractorUpdate => Strings.PrivacyExtractorUpdate,
+            OutboundOperation.CoverFromSources => Strings.CoverSourcesTitle,
             _ => Strings.PrivacyUnknownOperation,
         };
         var provider = entry.Provider switch

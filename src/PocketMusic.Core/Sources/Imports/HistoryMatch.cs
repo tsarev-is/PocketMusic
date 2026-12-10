@@ -447,13 +447,13 @@ public static class HistoryMatcher
         var best = scored[0];
         var gap = scored.Count == 1 ? 1.0 : Math.Round(best.Identity - scored[1].Identity, 6);
         var band = best.Identity >= RecordingMatcher.AcceptThreshold && gap >= RecordingMatcher.MinGap ? MatchBand.Found : MatchBand.Review;
-        var label = best.Item.Artists.FirstOrDefault() is { Length: > 0 } name ? name + " — " + best.Item.Title : best.Item.Title;
+        var label = best.Item.Artists.FirstOrDefault() is { Length: > 0 } name ? name + " · " + best.Item.Title : best.Item.Title;
         return new PlannedPair(key, artist, DisplayTitle(title, videoId), album, videoId, band, best.Item.TrackId, best.Item.RecordingId, best.Item.DurationMs, label, best.Item.Album);
     }
 
     private static PlannedPair Found(string key, string artist, string title, string? album, string? videoId, LibraryTrack track)
     {
-        var label = track.Artists.FirstOrDefault() is { Length: > 0 } name ? name + " — " + track.Title : track.Title;
+        var label = track.Artists.FirstOrDefault() is { Length: > 0 } name ? name + " · " + track.Title : track.Title;
         return new PlannedPair(key, artist, DisplayTitle(title, videoId), album, videoId, MatchBand.Found, track.TrackId, track.RecordingId, track.DurationMs, label, track.Album);
     }
 

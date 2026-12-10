@@ -13,7 +13,7 @@ internal static class DiscographyText
     internal const string Review = "Проверьте издание";
     internal const string NoSource = "Нет источника";
     internal const string FindCopies = "Найти копии";
-    internal const string Estimates = "Формат и размер — оценка";
+    internal const string Estimates = "Формат и размер указаны приблизительно";
 
     internal static readonly (ReleaseTypes Type, string Label)[] Types =
     [

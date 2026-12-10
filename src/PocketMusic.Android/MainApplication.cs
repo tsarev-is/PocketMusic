@@ -383,10 +383,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<AccessGateViewModel>(), sp.GetRequiredService<IStorageAccess>()));
 
         // Downloads: jobs in the database, one UIDT executor, the «Загрузки» tab and automatic work in portions.
-        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeMusicClient>();
         services.AddSingleton<PocketMusic.Core.Sources.YouTube.ChannelSearch>();
-        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeHealth>();
-        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeAlbums>();
         services.AddSingleton<PocketMusic.Core.Sources.ISource, PocketMusic.Core.Sources.YouTube.YouTubeSource>();
         services.AddSingleton<PocketMusic.Core.Sources.Bandcamp.BandcampClient>();
         services.AddSingleton<Com.Pocketmusic.Playback.PlaybackSources.IPreviewFactory, PocketMusic.Android.Sources.Bandcamp.BandcampPreviewFactory>();
@@ -428,11 +425,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Downloads.DownloadsViewModel>();
 
         // Search of the network: sources, the pipeline of results, the wishlist and the preview of a copy.
-        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YtDlpSearchFallback>();
-        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>();
         services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeArtistPage>();
         services.AddSingleton<PocketMusic.Core.Sources.ISearchSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>());
-        services.AddSingleton<PocketMusic.Core.Sources.IArtworkSource, PocketMusic.Core.Sources.YouTube.YouTubeArtwork>();
+        CoverServices.Register(services);
         services.AddSingleton<PocketMusic.Core.Search.Online.AlbumTotals>();
         services.AddSingleton<PocketMusic.Core.Search.Online.CollectionMatcher>();
         services.AddSingleton<PocketMusic.Core.Search.Online.IRecordingIdentity, PocketMusic.Core.Search.Online.CachedRecordingIdentity>();
@@ -480,6 +475,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             Path.Combine(context.FilesDir!.AbsolutePath, "covers"),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<PocketMusic.Core.Metadata.CoverArt.CoverArtClient>>()));
+        services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceWork>(sp => sp.GetRequiredService<PocketMusic.Core.Metadata.CoverArt.CoverRefreshWork>());
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.Identifier>();
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.TagWriter>();
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.IPlayingTracks, PocketMusic.Core.Metadata.Enrichment.PlaybackInUse>();

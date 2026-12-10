@@ -123,7 +123,9 @@ public sealed class DesignControlTests
             Assert.That(((ISolidColorBrush)pressed.Background!).Color, Is.EqualTo(Color.Parse("#262A33")));
             window.MouseUp(p, MouseButton.Left);
             Assert.That(chip.Selected, Is.True);
-            Assert.That(chip.Content, Does.Contain("✓"));
+            Assert.That(chip.Content, Is.EqualTo("Альбомы"));
+            Assert.That(chip.Classes.Contains("selected"), Is.True);
+            Assert.That(AutomationProperties.GetName(chip), Does.Contain(Resources.Strings.Selected));
             Assert.That(filter.Reset.IsVisible, Is.False);
             filter.ActiveCount = 2; window.UpdateLayout();
             Assert.That(filter.Filters.Content, Is.EqualTo("Фильтры (2)"));

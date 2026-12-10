@@ -79,7 +79,7 @@ public sealed class YouTubeAlbums(YouTubeMusicClient client, ILogger<YouTubeAlbu
         var cover = Properties(header, "thumbnails").Where(t => t.ValueKind == JsonValueKind.Array)
             .SelectMany(t => t.EnumerateArray()).Select(t => t.Text("url"))
             .LastOrDefault(u => Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme == "https" &&
-                uri.IdnHost is "lh3.googleusercontent.com" or "i.ytimg.com");
+                uri.IdnHost is "lh3.googleusercontent.com" or "yt3.googleusercontent.com" or "i.ytimg.com");
         return new(title, artist, year, tracks) { CoverUrl = cover };
     }
 

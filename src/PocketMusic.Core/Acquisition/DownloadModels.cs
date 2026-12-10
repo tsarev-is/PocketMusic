@@ -445,6 +445,8 @@ public sealed record DownloadItem(
     /// </summary>
     public DownloadReason InitialReason { get; init; }
 
+    internal Metadata.CoverArt.DownloadCoverReference? Cover { get; init; }
+
     internal long? ExistingTrackId { get; init; }
 
     /// <summary>

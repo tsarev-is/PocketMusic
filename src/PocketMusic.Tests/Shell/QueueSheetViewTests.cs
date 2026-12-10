@@ -292,7 +292,7 @@ public sealed class QueueSheetViewTests
         ShellHarness.PumpUntil(() => shell.Find<TextBlock>("NothingNext") is not null);
         Assert.That(shell.Get<TextBlock>("NothingNext").Text, Is.EqualTo("Дальше ничего нет"));
         Assert.That(shell.Get<Button>("QueueClear").IsVisible, Is.False);
-        Assert.That(shell.Queue.Rows.Single(r => r.Kind == QueueRowKind.Empty).Secondary, Is.EqualTo("Свайп вправо по треку — в конец очереди"));
+        Assert.That(shell.Queue.Rows.Single(r => r.Kind == QueueRowKind.Empty).Secondary, Is.EqualTo("Свайп вправо добавляет трек в конец очереди"));
 
         shell.Snackbars.Current!.Operation!.Undo();
         ShellHarness.PumpUntil(() => shell.Session.Queue.Upcoming.Any());

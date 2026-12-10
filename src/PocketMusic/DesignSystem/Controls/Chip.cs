@@ -40,7 +40,7 @@ public sealed class Chip : Button
     {
         Selected = selected;
         Classes.Set("selected", selected);
-        Content = selected ? string.Format(Strings.SelectedChip, label) : label;
+        Content = label;
         AutomationProperties.SetName(this, selected ? string.Format(Strings.ActionState, label, Strings.Selected) : label);
     }
 }

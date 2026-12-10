@@ -327,7 +327,7 @@ public static class DownloadTexts
         DownloadReason.PurchaseRequired => "Только при покупке на Bandcamp",
         DownloadReason.ResponseBroken when source == SourceIds.Bandcamp => OnlineSearchTexts.BandcampBroken,
         DownloadReason.ResponseBroken => "Не удалось прочитать ответ источника. Попробуйте позже или обновите приложение",
-        DownloadReason.Channel => "Ссылка на канал — скачать канал нельзя",
+        DownloadReason.Channel => "Скачать канал по ссылке нельзя",
         DownloadReason.Unsupported => "Ссылка не поддерживается",
         DownloadReason.Bandcamp => "Найдите трек или альбом в Bandcamp через «Найти и скачать»",
         DownloadReason.EmptyPlaylist => "Ни один элемент плейлиста не доступен",

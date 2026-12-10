@@ -244,9 +244,10 @@ public sealed class ScopedImportTests
         Assert.That(fx.Tracks(), Is.EqualTo(1));
     }
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public async Task QuietInboxCoverFinishesAfterEarlierImportRowsAreCleared(bool hasAlbum)
+    [TestCase(true, 400)]
+    [TestCase(true, 1200)]
+    [TestCase(false, 400)]
+    public async Task QuietInboxCoverFinishesAfterEarlierImportRowsAreCleared(bool hasAlbum, int size)
     {
         await using var fx = await ImportFixture.CreateAsync();
         using var queue = new PublishQueue(fx.Data.Publisher, fx.Data.Reconciler, NullLogger<PublishQueue>.Instance);
@@ -268,7 +269,7 @@ public sealed class ScopedImportTests
             Assert.That(await fx.ItemsAsync(), Is.Empty);
         }
         var cover = Path.Combine(inbox, "cover.jpg");
-        File.Copy(RepositoryPaths.File("src", "PocketMusic.Tests", "Fixtures", "audio", "cover-red.jpg"), cover);
+        File.WriteAllBytes(cover, Metadata.CoverFixtures.Image(size, size / 2));
         tracker.OnInboxFile(cover);
         fx.Library.Time.Advance(InboxStabilityTracker.QuietPeriod);
         await WaitForIntakeAsync(tracker, fx);
@@ -295,6 +296,8 @@ public sealed class ScopedImportTests
             Assert.That(await fx.ItemsAsync(), Has.Count.EqualTo(2));
         }
         Assert.That(Directory.GetFiles(fx.Library.LibraryRoot, "cover.jpg", SearchOption.AllDirectories).Length, Is.EqualTo(hasAlbum ? 1 : 0));
+        Assert.That(fx.Library.Count("SELECT count(*) FROM cover_origin WHERE provider='folder' AND app_managed=0"),
+            Is.EqualTo(hasAlbum ? 1 : 0));
     }
 
     private static async Task WaitForIntakeAsync(InboxStabilityTracker tracker, ImportFixture fx)
@@ -310,7 +313,7 @@ public sealed class ScopedImportTests
         await using var fx = await ImportFixture.CreateAsync();
         var inbox = Directory.CreateDirectory(Path.Combine(fx.Library.InboxRoot, "Album")).FullName;
         var files = new[] { "cover.jpg", "a.mp3", "b.mp3" };
-        File.Copy(RepositoryPaths.File("src", "PocketMusic.Tests", "Fixtures", "audio", "cover-red.jpg"), Path.Combine(inbox, files[0]));
+        File.WriteAllBytes(Path.Combine(inbox, files[0]), Metadata.CoverFixtures.Image(1200));
         foreach (var name in files.Skip(1))
             File.WriteAllBytes(Path.Combine(inbox, name), fx.Mp3(name, album: "Album"));
         using var queue = new PublishQueue(fx.Data.Publisher, fx.Data.Reconciler, NullLogger<PublishQueue>.Instance);

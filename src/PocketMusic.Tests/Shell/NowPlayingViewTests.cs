@@ -678,7 +678,7 @@ public sealed class NowPlayingViewTests
         ShellHarness.Wait(TimeSpan.FromMilliseconds(400));
 
         ((ITrackDetailsPresenter)shell.NowPlaying).Show(2);
-        Assert.That(AboutTexts(shell), Does.Contain("Нет данных — без усиления"));
+        Assert.That(AboutTexts(shell), Does.Contain("Нет данных, усиление не применяется"));
         shell.View.CloseTopSheet();
         ShellHarness.Wait(TimeSpan.FromMilliseconds(400));
 

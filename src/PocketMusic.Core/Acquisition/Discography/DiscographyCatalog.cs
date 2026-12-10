@@ -111,7 +111,10 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     {
         if (artist.NetworkId is not { } id || !Uri.TryCreate(page?.ImageUrl ?? artist.NetworkImage, UriKind.Absolute, out var address))
             return null;
-        try { return await covers.GetOpenedAlbumArtAsync(artist.Source == SourceIds.Bandcamp ? artist.Key : id, address, token).ConfigureAwait(false); }
+        try
+        {
+            return await covers.GetArtistPictureAsync(artist.Source == SourceIds.Bandcamp ? artist.Key : id, address, token).ConfigureAwait(false);
+        }
         catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException or OutboundBlockedException)
         {
             logger.LogDebug("The artist picture was unavailable ({Error}).", ex.GetType().Name);
@@ -172,7 +175,7 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
             return [new(release.Id, release.Id, album.Title ?? release.Title,
                 album.Artist ?? artist.Name, fromChannel ? null : album.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture), null, true,
                 album.Tracks.Select((t, i) => new DiscographyTrack(i + 1, 1, i + 1, t.Title ?? "", t.DurationMs, VideoId: t.VideoId)).ToList(),
-                CoverUrl: album.CoverUrl)];
+                CoverUrl: album.CoverUrl) { SearchCoverUrl = release.CoverUrl }];
         if (!fromChannel)
             return [];
         var source = (await youtube.SourceEditionAsync(release, artist.Name, token).ConfigureAwait(false)).FirstOrDefault();
@@ -202,10 +205,12 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         try
         {
             if (edition.IsMusicBrainz)
-                return await covers.GetFrontAsync(edition.Id, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false)
+                return await covers.GetEditionPreviewAsync(edition.Id, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false)
                     ?? await CoverAsync(edition.GroupId, token).ConfigureAwait(false);
             if (Uri.TryCreate(edition.CoverUrl, UriKind.Absolute, out var image))
-                return await covers.GetOpenedAlbumArtAsync(edition.Id, image, token).ConfigureAwait(false);
+                return edition.Source == SourceIds.Bandcamp
+                    ? await covers.GetArtistPictureAsync(edition.Id, image, token).ConfigureAwait(false)
+                    : await covers.GetOpenedAlbumArtAsync(edition.Id, image, token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException or OutboundBlockedException)
         {
@@ -220,7 +225,12 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
             return await CoverAsync(release.Id, token).ConfigureAwait(false);
         if (!Uri.TryCreate(release.ArtworkUrl, UriKind.Absolute, out var url))
             return null;
-        try { return await covers.GetOpenedAlbumArtAsync(release.Id, url, token).ConfigureAwait(false); }
+        try
+        {
+            return release.Source == SourceIds.Bandcamp
+                ? await covers.GetArtistPictureAsync(release.Id, url, token).ConfigureAwait(false)
+                : await covers.GetOpenedAlbumArtAsync(release.Id, url, token).ConfigureAwait(false);
+        }
         catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException or OutboundBlockedException)
         {
             logger.LogDebug("The release cover could not be opened ({Error}).", ex.GetType().Name);

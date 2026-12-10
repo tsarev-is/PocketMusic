@@ -3,6 +3,7 @@ using Avalonia.Layout;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Favorites;
 using PocketMusic.Core.Library.State;
@@ -27,7 +28,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     IContinueProvider resume, ITrackInfoSource artwork, SnackbarQueue messages, LibraryEvents changes,
     IStorageAccess storage, IAppDirectories directories, IImagePicker picker, TimeProvider time, ILogger<LibraryActions> logger,
     IHaptics? haptics = null, IAccessibilityAnnouncer? speech = null, Core.Library.Data.LibraryDbWriter? writer = null, Core.Library.Artwork.ThumbnailCache? thumbnails = null,
-    IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null) : ITrackMenuPresenter
+    IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null, Core.Metadata.CoverArt.CoverPolicy? covers = null) : ITrackMenuPresenter
 {
     internal IPublishFileSystem Files { get; } = files ?? new LocalFileSystem();
     internal LibraryMosaicCache? Mosaics { get; } = thumbnails == null ? null : new(thumbnails);
@@ -53,6 +54,15 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     internal void Announce(string message) => speech?.Announce(message);
     internal event Action? Changed;
     internal void Refresh() => Changed?.Invoke();
+
+    private async Task ShowAlbumDetailsAsync(SheetHost host, ListRow album, AlbumCoverDetailsViewModel model)
+    {
+        await model.LoadAsync();
+        if (model.Details.HasContent)
+            host.Show(AlbumCoverDetailsSheet.Create(album.Title, album.AlbumArtist ?? album.Subtitle, model, Run));
+        else
+            Notice(Strings.CoverActionNotFound);
+    }
 
     internal void Run(Func<Task> work) => _ = RunAsync(work);
     internal async Task RunAsync(Func<Task> work)
@@ -144,6 +154,17 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             favorites.IsReleaseFavorite(row.Id), row.Kind == Section.Playlists && row.Id == 0);
         var items = groups.Select(group => group.Select(action =>
             Item(action, () => ExecuteAsync(action, row, model, surface)))).ToList();
+        if (row.Kind == Section.Albums && covers is not null && Sheets is { } albumHost)
+        {
+            var details = new AlbumCoverDetailsViewModel(row.Id, covers);
+            await details.LoadAsync();
+            if (details.Details.HasContent)
+                items.Add([new MenuAction(Strings.CoverAlbumDetails, Icons.Album, () =>
+                {
+                    Run(() => ShowAlbumDetailsAsync(albumHost, row, details));
+                    return null;
+                })]);
+        }
         if (extra?.Count > 0) items.Insert(0, extra);
         var bitmap = row.Cover == null ? null : await artwork.LoadCoverAsync(row.Cover, 160);
         var cover = bitmap == null ? null : new CoverImage(bitmap);

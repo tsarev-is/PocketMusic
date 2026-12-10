@@ -103,12 +103,16 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
                     if (provider == OutboundProvider.Bandcamp && intent.Operation is OutboundOperation.Download or OutboundOperation.Preview)
                         redirected.Headers.Range = request.Headers.Range;
                 }
+                var dispatch = redirected ?? request;
+                if (intent.MayDispatch is { } mayDispatch && !dispatch.Options.TryGetValue(MayAsk, out _))
+                    dispatch.Options.Set(MayAsk, mayDispatch);
+
                 // The Bandcamp search POST determines the search outcome. Enrichment and image GETs
                 // still count as outbound attempts, and denied requests still mark the run as blocked.
                 var bandcampSearch = provider == OutboundProvider.Bandcamp && intent.Operation == OutboundOperation.SourceSearch;
                 var primarySearch = bandcampSearch && request.Method == HttpMethod.Post;
                 var response = await boundary.SendAsync(intent, provider.Value,
-                    () => SendHopAsync(redirected ?? request, request, token), r => r.IsSuccessStatusCode || IsRedirect(r) ||
+                    () => SendHopAsync(dispatch, request, token), r => r.IsSuccessStatusCode || IsRedirect(r) ||
                         provider is OutboundProvider.CoverArtArchive or OutboundProvider.Lrclib && r.StatusCode == HttpStatusCode.NotFound, token, ownerCancellation,
                     optional: bandcampSearch && !primarySearch, completesRun: primarySearch)
                     .ConfigureAwait(false);
@@ -127,6 +131,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
 
         private async Task<HttpResponseMessage> SendHopAsync(HttpRequestMessage hop, HttpRequestMessage original, CancellationToken token)
         {
+            ThrowIfHeld(hop);
             var response = await base.SendAsync(hop, token).ConfigureAwait(false);
             if (response.IsSuccessStatusCode && original.Options.TryGetValue(ReadBody, out var consume))
             {

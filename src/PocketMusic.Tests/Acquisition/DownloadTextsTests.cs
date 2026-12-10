@@ -205,7 +205,7 @@ public sealed class DownloadTextsTests
             .Concat(Enum.GetValues<DownloadState>().Select(s => DownloadTexts.Status(new DownloadJob { State = s, Title = "Т" })));
 
         // The channel message is prescribed verbatim by the link-download spec.
-        Assert.That(DownloadTexts.Reason(DownloadReason.Channel), Is.EqualTo("Ссылка на канал — скачать канал нельзя"));
+        Assert.That(DownloadTexts.Reason(DownloadReason.Channel), Is.EqualTo("Скачать канал по ссылке нельзя"));
         Assert.That(constants.Concat(produced).Except([DownloadTexts.Reason(DownloadReason.Channel)]), Has.None.Contains("—"));
     }
 }

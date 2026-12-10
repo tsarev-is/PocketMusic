@@ -104,7 +104,7 @@ public sealed class ImportTypeTests
             Assert.That(_detector.Detect(Copy("cover-red.jpg")), Is.EqualTo(new ImportType(ImportKind.Image, null, ".jpg")));
             Assert.That(_detector.Detect(Copy("cover-blue.png")), Is.EqualTo(new ImportType(ImportKind.Image, null, ".png")));
             Assert.That(_detector.Detect(webp).Kind, Is.EqualTo(ImportKind.Image));
-            Assert.That(_detector.Detect(webp).ImageExtension, Is.Null, "recognised, but the library shows only JPEG and PNG covers");
+            Assert.That(_detector.Detect(webp).ImageExtension, Is.EqualTo(".webp"));
         });
     }
 

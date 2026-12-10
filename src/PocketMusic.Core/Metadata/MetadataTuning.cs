@@ -51,11 +51,6 @@ public sealed record MetadataTuning
     public TimeSpan UnavailableBackoff { get; init; } = TimeSpan.FromMinutes(2);
 
     /// <summary>
-    /// Gets the width in pixels of the cover that is asked for (<c>front-500</c>).
-    /// </summary>
-    public int CoverSize { get; init; } = 500;
-
-    /// <summary>
     /// Gets the largest cover that is taken.
     /// </summary>
     public long MaxCoverBytes { get; init; } = 16L * 1024 * 1024;

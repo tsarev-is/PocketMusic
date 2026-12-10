@@ -153,9 +153,8 @@ public sealed class EnrichmentTests
         var rig = _rig;
         rig.Network.Offline = true;
         var tuning = new PocketMusic.Core.Metadata.MetadataTuning { RequestInterval = TimeSpan.Zero, RetryPauses = [], UnavailableBackoff = TimeSpan.FromMinutes(2) };
-        var engine = new EnrichmentEngine(rig.Store, rig.Identifier, rig.Rewriter, rig.Covers,
-            new PocketMusic.Core.Library.Import.AlbumCoverPublisher(rig.Library.Writer, rig.Files, rig.Library.Thumbnails, rig.Library.Events, rig.Library.Log.For<PocketMusic.Core.Library.Import.AlbumCoverPublisher>()),
-            rig.Library.Writer, rig.Services, rig.Library.Tags, tuning, rig.Library.Time, rig.Library.Log.For<EnrichmentEngine>());
+        var engine = new EnrichmentEngine(rig.Store, rig.Identifier, rig.Rewriter, rig.CoverPolicy, rig.Library.Writer,
+            rig.Services, rig.Library.Tags, tuning, rig.Library.Time, rig.Library.Log.For<EnrichmentEngine>());
 
         await engine.EnrichAsync(first.FileId, default);
         await engine.EnrichAsync(second.FileId, default);

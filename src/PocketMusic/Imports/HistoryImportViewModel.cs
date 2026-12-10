@@ -641,7 +641,7 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
             ? []
             : _plan.Pairs
                 .Where(pair => pair.Shown == MatchBand.Review)
-                .Select(pair => new HistoryReviewRow(pair.Key, pair.Artist + " — " + pair.Title, pair.Candidate, pair.CollectionAlbum ?? "", pair.DurationMs))
+                .Select(pair => new HistoryReviewRow(pair.Key, pair.Artist + " · " + pair.Title, pair.Candidate, pair.CollectionAlbum ?? "", pair.DurationMs))
                 .ToList();
         Phase = HistoryImportPhase.Preview;
         OnPropertyChanged(nameof(CanImport));

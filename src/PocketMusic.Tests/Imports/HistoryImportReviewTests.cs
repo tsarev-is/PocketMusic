@@ -315,20 +315,26 @@ public sealed class HistoryImportReviewTests
 
         await using var library = await HistoryLibrary.Create();
         var zip = library.Bytes("one.zip", ZipBuilder.Create(("StreamingHistory_music_0.json", json)));
-        var during = false;
-        var read = ExportReader.ReadAsync(zip, null, new SyncProgress(update => during |= update.Done > 0), CancellationToken.None);
+        using var releaseReader = new ManualResetEventSlim();
         var signaled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var watched = ExportReader.ReadAsync(zip, null, new SyncProgress(update =>
+        var watched = Task.Run(() => ExportReader.ReadAsync(zip, null, new SyncProgress(update =>
         {
-            if (update.Done > 0)
-            {
-                signaled.TrySetResult();
-            }
-        }), CancellationToken.None);
-        var winner = await Task.WhenAny(signaled.Task, watched);
-        await Task.WhenAll(read, watched);
-        Assert.That(winner, Is.SameAs(signaled.Task));
-        Assert.That(during, Is.True);
+            if (update.Done > 0 && signaled.TrySetResult())
+                releaseReader.Wait();
+        }), CancellationToken.None));
+        try
+        {
+            var winner = await Task.WhenAny(signaled.Task, watched).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(winner, Is.SameAs(signaled.Task));
+            Assert.That(watched.IsCompleted, Is.False);
+        }
+        finally
+        {
+            releaseReader.Set();
+            await watched;
+        }
+
+        Assert.That((await watched).Listens, Has.Count.EqualTo(800));
     }
 
     [AvaloniaTest]

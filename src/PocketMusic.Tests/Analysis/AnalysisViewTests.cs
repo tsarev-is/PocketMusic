@@ -46,7 +46,7 @@ public sealed class AnalysisViewTests
                 var lines = sheet.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
                 Assert.That(lines, Does.Contain(label));
                 if (details.BandLimitHz.HasValue)
-                    Assert.That(lines, Does.Contain("Срез на 16 кГц — возможно, из 128 кбит/с").And.Contain("−10,0 дБ"));
+                    Assert.That(lines, Does.Contain("Срез на 16 кГц. Возможно, из 128 кбит/с").And.Contain("−10,0 дБ"));
             }
             finally { window.Close(); }
         }
@@ -60,7 +60,7 @@ public sealed class AnalysisViewTests
         var silent = TrackInfo.Build(file, null, LoudnessMode.Off);
         Assert.That(silent.Loudness, Does.Contain(new TrackInfoLine("Источник", "не определена"))
             .And.Contain(new TrackInfoLine("Альбом", "−3,3 дБ")).And.Contain(new TrackInfoLine("Режим", "Выкл")));
-        Assert.That(silent.All.Select(l => l.Value), Does.Not.Contain("Нет данных — без усиления"));
+        Assert.That(silent.All.Select(l => l.Value), Does.Not.Contain("Нет данных, усиление не применяется"));
         var playing = TrackInfo.Build(file, new LoudnessInfo(LoudnessBasis.Album, -3.3), LoudnessMode.Auto);
         Assert.That(playing.Loudness.Single(l => l.Label == "Применено").Value, Does.Contain("−3,3 дБ"));
         Assert.That(playing.Format.Select(l => l.Label), Does.Not.Contain("Громкость").And.Not.Contain("Источник"));
@@ -231,7 +231,7 @@ public sealed class AnalysisViewTests
                 ShellHarness.PumpUntil(() => view.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == hint));
                 Assert.That(view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == hint).Classes, Does.Contain("TextSubhead"));
                 Assert.That(view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text),
-                    Does.Contain("Отпечаток и длительность файла — после импорта, скачивания или по кнопке «Распознать»"));
+                    Does.Contain("Отпечаток и длительность файла после импорта, скачивания или по кнопке «Распознать»"));
                 var actions = view.GetVisualDescendants().OfType<Button>().Where(b => b.IsVisible).Select(b => b.Content).ToList();
                 if (block == "application") Assert.That(actions, Does.Not.Contain("Добавить ключ").And.Not.Contain("Изменить ключ"));
                 else Assert.That(actions, Does.Contain(action));

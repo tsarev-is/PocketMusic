@@ -202,6 +202,10 @@ public sealed class DiscographyViewTests
         {
             Content = new ByteArrayContent(File.ReadAllBytes(AudioFiles.Fixture("cover-blue.png"))),
         });
+        // A cold lookup can skip disk probes. Put one cover in the cache so the view must also
+        // read cached artwork off the UI thread, alongside the cold covers it loads on scroll.
+        Assert.That(await rig.Catalog.CoverAsync("album-1", default), Is.Not.Null);
+        coverChecks.Clear();
         await using var view = new Screen(rig);
         view.Shell.Navigator.Open(new NetworkArtistRef(artist.NetworkId!, artist.Name));
         view.WaitFor(() => view.Controls<Button>().Any(b => b.Name == "DiscographyRelease.album-16"));
@@ -224,6 +228,8 @@ public sealed class DiscographyViewTests
         view.WaitFor(() => CoverRequested("single") && Decoded("single"));
         Assert.That(coverChecks, Is.Not.Empty);
         Assert.That(coverChecks, Has.All.False);
+        Assert.That(rig.Metadata.Network.Requests.Count(r => r.IsCoverArt &&
+            r.Uri.AbsolutePath.Contains("/album-1/", StringComparison.Ordinal)), Is.EqualTo(1), "the view uses the cached cover");
 
         bool CoverRequested(string id) => rig.Metadata.Network.Requests.Any(r => r.IsCoverArt &&
             r.Uri.AbsolutePath.Contains("/" + id + "/", StringComparison.Ordinal));

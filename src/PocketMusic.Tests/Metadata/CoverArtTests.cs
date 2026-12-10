@@ -12,7 +12,7 @@ namespace PocketMusic.Tests.Metadata;
 public sealed class CoverArtTests
 {
     private MetadataRig _rig = null!;
-    private static readonly string FrontPath = "/release/" + MusicBrainzAnswers.OkComputerRelease + "/front-500";
+    private static readonly string FrontPath = "/release/" + MusicBrainzAnswers.OkComputerRelease + "/front-1200";
 
     [SetUp]
     public async Task SetUp()
@@ -57,7 +57,7 @@ public sealed class CoverArtTests
             Assert.That(File.Exists(Path.Combine(folder, "cover.jpg")), Is.True, "the cover is a file of the album folder");
             Assert.That(File.ReadAllBytes(Path.Combine(folder, "cover.jpg")), Is.EqualTo(Red));
             Assert.That(ArtworkOf(trackId), Is.Not.Null, "the album shows it");
-            Assert.That(Directory.EnumerateFiles(_rig.CoversFolder).Select(Path.GetFileName), Is.EqualTo(new[] { MusicBrainzAnswers.OkComputerRelease + ".jpg" }), "no part is left");
+            Assert.That(Directory.EnumerateFiles(_rig.CoversFolder).Select(Path.GetFileName), Is.EqualTo(new[] { "caa-" + MusicBrainzAnswers.OkComputerRelease + "-1200.jpg" }), "no part is left");
         });
         Assert.That((await _rig.Journal.ReadAsync()).Where(e => e.Provider == OutboundProvider.CoverArtArchive).Select(e => e.Operation), Is.All.EqualTo(OutboundOperation.FileEnrichment));
     }
@@ -83,18 +83,18 @@ public sealed class CoverArtTests
         await _rig.Engine.EnrichAsync(fileId, default);
 
         Assert.That(OutcomeOf(fileId), Is.EqualTo("found"), "a missing cover is no failure");
-        Assert.That(_rig.Network.CoverArtCalls, Is.EqualTo(1));
+        Assert.That(_rig.Network.CoverArtCalls, Is.EqualTo(3));
         Assert.That(ArtworkOf(trackId), Is.Null);
         Assert.That(Directory.Exists(_rig.CoversFolder) ? Directory.EnumerateFiles(_rig.CoversFolder) : [], Is.Empty);
 
         await _rig.Store.RequeueFileAsync(fileId);
         await _rig.Engine.EnrichAsync(fileId, default);
 
-        Assert.That(_rig.Network.CoverArtCalls, Is.EqualTo(1), "a 404 is not asked again within the term");
+        Assert.That(_rig.Network.CoverArtCalls, Is.EqualTo(3), "a 404 is not asked again within the term");
         _rig.Library.Time.Advance(TimeSpan.FromDays(31));
         await _rig.Store.RequeueFileAsync(fileId);
         await _rig.Engine.EnrichAsync(fileId, default);
-        Assert.That(_rig.Network.CoverArtCalls, Is.EqualTo(2), "and is asked again after it");
+        Assert.That(_rig.Network.CoverArtCalls, Is.EqualTo(6), "and is asked again after it");
     }
 
     [Test]

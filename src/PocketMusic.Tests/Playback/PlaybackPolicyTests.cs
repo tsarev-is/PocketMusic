@@ -88,7 +88,7 @@ public sealed class PlaybackPolicyTests
     {
         Assert.That(PlaybackTexts.Loudness(new(LoudnessBasis.Album)), Is.EqualTo("По альбому"));
         Assert.That(PlaybackTexts.AppliedGain(new(LoudnessBasis.Album, -7.24)), Is.EqualTo("применено −7,2 дБ"));
-        Assert.That(PlaybackTexts.Loudness(new(LoudnessBasis.NoData)), Is.EqualTo("Нет данных — без усиления"));
+        Assert.That(PlaybackTexts.Loudness(new(LoudnessBasis.NoData)), Is.EqualTo("Нет данных, усиление не применяется"));
         Assert.That(PlaybackTexts.Loudness(new(LoudnessBasis.Unavailable)), Is.EqualTo("Выравнивание громкости недоступно"));
         Assert.That(PlaybackTexts.Timer(new(SleepChoice.Minutes30, TimeSpan.FromMinutes(29.5))), Is.EqualTo("30 мин"));
         Assert.That(PlaybackTexts.Timer(new(SleepChoice.EndOfTrack, null)), Is.EqualTo("Трек"));
