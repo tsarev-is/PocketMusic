@@ -215,7 +215,9 @@ public static class YtDlpProtocol
     public static IReadOnlyList<string> Arguments(DownloadUnit unit, string stagingRoot)
     {
         var profile = unit.Owner.Discography?.Profile ?? DefaultFormat;
-        var format = AudioProfile.ForCodec(unit.Owner.Discography?.Format, profile) ?? profile;
+        var format = unit.Owner.RepairFileId is not null
+            ? "bestaudio[acodec=opus][ext=webm]"
+            : AudioProfile.ForCodec(unit.Owner.Discography?.Format, profile) ?? profile;
         var args = new List<string>
         {
             "--newline", "--progress", "--color", "never", "--continue", "--no-overwrites", "--no-mtime",

@@ -140,10 +140,21 @@ public sealed class DownloadCoordinator
     /// </returns>
     public async Task<long> EnqueueAsync(DownloadRequest request)
     {
-        request = WithBandcampPreferences(request);
-        var (id, _) = await _store.EnqueueAsync(request with { WifiOnly = request.WifiOnly || request.Item.Discography is null && WifiOnly }).ConfigureAwait(false);
+        var (id, _) = await _store.EnqueueAsync(WithPreferences(request)).ConfigureAwait(false);
         await ScheduleAsync().ConfigureAwait(false);
         return id;
+    }
+
+    internal async Task EnqueueRepairAsync(long fileId, string path, string originalHash, CancellationToken token)
+    {
+        if (await _store.EnqueueRepairAsync(fileId, path, originalHash, WithPreferences, token).ConfigureAwait(false))
+            await ScheduleAsync().ConfigureAwait(false);
+    }
+
+    private DownloadRequest WithPreferences(DownloadRequest request)
+    {
+        request = WithBandcampPreferences(request);
+        return request with { WifiOnly = request.WifiOnly || request.Item.Discography is null && WifiOnly };
     }
 
     private DownloadRequest WithBandcampPreferences(DownloadRequest request)

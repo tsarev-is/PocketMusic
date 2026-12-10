@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Import of Spotify, YouTube Music and plain track-list exports into playlists, hearts, listening history and the wishlist, without a network request.
 - On-device loudness, true peak, Chromaprint and frequency-band analysis, calculated track and album ReplayGain, and optional AcoustID verification of downloads.
 
+### Fixed
+
+- Preserve seek indexes in downloaded WebM audio and repair older damaged copies from their recorded source while keeping the library track.
+- Keep the saved queue position when a damaged WebM cannot play, and retain source album years for new WebM downloads.
+- Swipe down to collapse Now Playing or dismiss a player sheet whose content is at the top.
+
 ## [0.3.0] — 2026-12-10
 
 ### Added

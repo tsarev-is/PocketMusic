@@ -675,6 +675,13 @@ public sealed record DownloadJob
     public bool WifiOnly { get; init; }
 
     /// <summary>
+    /// Gets the existing library file this job repairs, if any.
+    /// </summary>
+    public long? RepairFileId => RepairTarget?.FileId;
+
+    internal DownloadRepairTarget? RepairTarget => DownloadRepairTarget.Parse(TargetRef);
+
+    /// <summary>
     /// Gets the chosen copy.
     /// </summary>
     public string? CandidateRef { get; init; }

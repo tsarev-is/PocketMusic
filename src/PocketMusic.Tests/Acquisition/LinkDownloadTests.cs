@@ -292,7 +292,7 @@ public class LinkDownloadTests
 
     [TestCase("plain.mp3")]
     [TestCase("plain.m4a")]
-    [TestCase("webm-opus.webm")]
+    [TestCase("plain.opus")]
     public async Task VerifiedFilesReceiveSourceTags(string file)
     {
         await using var h = await DownloadHarness.CreateAsync();

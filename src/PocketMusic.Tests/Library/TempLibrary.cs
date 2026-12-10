@@ -45,7 +45,7 @@ internal sealed class TempLibrary : IAsyncDisposable
         Thumbnails = new ThumbnailCache(Path.Combine(root, "cache", "thumbnails"), Writer, Renderer, Tags, Log.For<ThumbnailCache>(), new Core.Platform.LocalFileSystem());
         Scanner = new LibraryScanner(
             Writer, Tags, Storage, Reservations, Reconciliation, AppState, Events, Progress, Thumbnails, Time,
-            Log.For<LibraryScanner>(), new Core.Platform.LocalFileSystem(), options);
+            Log.For<LibraryScanner>(), new Core.Platform.LocalFileSystem(), options, ScanGate);
         Purger = new TrashPurger(Writer, Storage, MediaIndex, Events, Time, Log.For<TrashPurger>(), new Core.Platform.LocalFileSystem());
         Commands = new LibraryCommands(Writer, Purger, Scanner, Events, Time);
         Queries = new LibraryQueries(Database);
@@ -92,6 +92,8 @@ internal sealed class TempLibrary : IAsyncDisposable
     public LibraryIndexer Indexer { get; }
 
     public ThumbnailCache Thumbnails { get; }
+
+    public CollectionScanGate ScanGate { get; } = new();
 
     public LibraryScanner Scanner { get; }
 

@@ -77,6 +77,7 @@ public sealed class NowPlayingView : Grid
     private ITimer? _tipTimer, _heartTimer, _coverTimer;
     private int _coverVersion, _backgroundVersion;
     private Thickness _insets;
+    private IGestureExclusion? _gestureExclusion;
 
     /// <summary>
     /// Creates «Сейчас играет».
@@ -128,6 +129,15 @@ public sealed class NowPlayingView : Grid
         coverHost.VerticalAlignment = VerticalAlignment.Top;
         _layout.Place(coverHost, 0, 1);
         CoverHost = coverHost;
+        CollapseSwipe = new DownwardSwipe(this, e =>
+            e.Source is Visual source && source != _seek && !_seek.IsVisualAncestorOf(source) &&
+            _gestureExclusion?.Contains(e.GetPosition(TopLevel.GetTopLevel(this)).X,
+                e.GetPosition(TopLevel.GetTopLevel(this)).Y) != true);
+        CollapseSwipe.Started += () =>
+        {
+            CoverSwipe.Cancel();
+            _doubleTap.Reset();
+        };
 
         // Title with ♥, artist.
         _titleButton.Classes.AddRange(["flat", "text"]);
@@ -274,6 +284,8 @@ public sealed class NowPlayingView : Grid
     /// </summary>
     internal SwipeGesture CoverSwipe { get; }
 
+    internal DownwardSwipe CollapseSwipe { get; }
+
     /// <summary>
     /// Leaves the system gesture areas to the system: the cover swipe and the seek bar do not start there.
     /// </summary>
@@ -282,6 +294,7 @@ public sealed class NowPlayingView : Grid
     /// </param>
     public void SetGestureExclusion(IGestureExclusion? exclusion)
     {
+        _gestureExclusion = exclusion;
         CoverSwipe.Exclusion = exclusion;
         _seek.Exclusion = exclusion;
     }

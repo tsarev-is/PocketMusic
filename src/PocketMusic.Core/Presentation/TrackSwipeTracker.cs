@@ -35,8 +35,6 @@ public enum TrackSwipe
 /// </param>
 public sealed class TrackSwipeTracker(double threshold = 0.3, double? flingDpPerSecond = null)
 {
-    private const double DirectionSlop = 16;
-
     private enum Phase
     {
         Idle,
@@ -126,9 +124,10 @@ public sealed class TrackSwipeTracker(double threshold = 0.3, double? flingDpPer
         if (phase == Phase.Pending)
         {
             double dx = x - startX, dy = y - startY;
-            if (dx * dx + dy * dy >= DirectionSlop * DirectionSlop)
+            var direction = SwipeDirectionLock.Decide(dx, dy);
+            if (direction != SwipeDirection.Pending)
             {
-                phase = Math.Abs(dx) >= 2 * Math.Abs(dy) ? Phase.Horizontal : Phase.Rejected;
+                phase = direction == SwipeDirection.Horizontal ? Phase.Horizontal : Phase.Rejected;
             }
         }
 

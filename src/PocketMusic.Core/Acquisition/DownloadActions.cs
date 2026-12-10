@@ -73,6 +73,11 @@ public enum DownloadAction
     OtherSource,
 
     /// <summary>
+    /// Opens «Найти и скачать» after the source of a repair failed.
+    /// </summary>
+    FindAndDownload,
+
+    /// <summary>
     /// «Убрать» from the list.
     /// </summary>
     Remove,
@@ -224,6 +229,9 @@ public static class DownloadActions
     /// </returns>
     public static IReadOnlyList<DownloadAction> For(DownloadJob job, bool hasOtherCandidates = false, bool hasRetryableTracks = false, bool hasPartialEdition = false)
     {
+        if (job is { RepairFileId: not null, State: DownloadState.Failed,
+            Reason: DownloadReason.Unavailable or DownloadReason.NoMatchingCopy })
+            return [DownloadAction.FindAndDownload, DownloadAction.Remove, DownloadAction.Details];
         if (job is { Kind: DownloadKind.Track, Reason: DownloadReason.NoMatchingCopy, Discography: not null })
             return [];
         if (job is { Kind: DownloadKind.Album, State: DownloadState.Failed, Discography: { } album })
@@ -276,6 +284,10 @@ public static class DownloadActions
                 else if (job.Reason == DownloadReason.Blocked)
                 {
                     actions.Add(DownloadAction.OtherSource);
+                }
+                else if (job is { RepairFileId: not null, Reason: DownloadReason.ExtractorBroken })
+                {
+                    actions.Add(DownloadAction.Retry);
                 }
 
                 if (main != DownloadAction.Remove)

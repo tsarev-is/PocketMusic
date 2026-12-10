@@ -51,6 +51,10 @@ public sealed class PublishJournal : IPathReservations
         return _reserved.ContainsKey(path);
     }
 
+    internal bool TryReserveTemporary(string path) => _reserved.TryAdd(path, 0);
+
+    internal void ReleaseTemporary(string path) => _reserved.TryRemove(path, out _);
+
     /// <summary>
     /// Fills the set of reserved paths from the unfinished journal rows; the scanner and a new publication see them.
     /// </summary>
@@ -489,7 +493,8 @@ public sealed class PublishJournal : IPathReservations
             r.GetStringOrNull(15),
             r.GetStringOrNull(16))
         {
-            Hints = r.IsDBNull(17) && r.IsDBNull(18) && r.IsDBNull(19) && r.IsDBNull(20) && r.IsDBNull(23)
+            Hints = r.IsDBNull(17) && r.IsDBNull(18) && r.IsDBNull(19) && r.IsDBNull(20)
+                && r.IsDBNull(21) && r.IsDBNull(22) && r.IsDBNull(23)
                 ? null
                 : new TagHints(r.GetStringOrNull(17), r.GetStringOrNull(18), r.GetStringOrNull(19), r.GetInt32OrNull(20), r.GetInt32OrNull(21), r.GetStringOrNull(22))
                 {

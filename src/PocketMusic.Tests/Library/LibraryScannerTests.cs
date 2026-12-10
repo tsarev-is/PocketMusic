@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Scanning;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Text;
 
 namespace PocketMusic.Tests.Library;
@@ -76,6 +78,47 @@ public sealed class LibraryScannerTests
             Assert.That(File.Exists(path), Is.True);
             Assert.That(track.PlayablePath, Is.EqualTo(path));
         });
+    }
+
+    [Test]
+    public async Task AReplacementCommittedAfterListingKeepsTheTrackPublished()
+    {
+        var path = AudioFiles.Tagged(_library.Lib("A", "track.mp3"), title: "Track");
+        await _library.ScanAsync();
+        var original = (await _library.Queries.GetAllTracksAsync()).Single();
+        var replacementCommitted = false;
+        var files = new ListingSnapshotFileSystem(path, () =>
+        {
+            File.WriteAllBytes(path, [.. File.ReadAllBytes(path), 0]);
+            var stamp = new LocalFileSystem().GetStamp(path)!.Value;
+            _library.Writer.ExecuteAsync(c => c.Execute("""
+                UPDATE file SET size=@size,mtime=@mtime,sha256=@sha WHERE path=@path
+                """, ("@size", stamp.Size), ("@mtime", stamp.MtimeMs), ("@sha", new LocalFileSystem().ComputeSha256(path)),
+                ("@path", path))).GetAwaiter().GetResult();
+            replacementCommitted = true;
+        });
+        using var scanner = new LibraryScanner(_library.Writer, _library.Tags, _library.Storage, _library.Reservations,
+            _library.Reconciliation, _library.AppState, _library.Events, _library.Progress, _library.Thumbnails,
+            _library.Time, _library.Log.For<LibraryScanner>(), files);
+
+        await scanner.ScanAsync(ScanScope.Full);
+
+        Assert.That(replacementCommitted, Is.True);
+        Assert.That(_library.Count("SELECT COUNT(*) FROM file WHERE publish_state='published'"), Is.EqualTo(1));
+        Assert.That((await _library.Queries.GetAllTracksAsync()).Single().Id, Is.EqualTo(original.Id));
+        Assert.That(_library.Changes, Has.None.Matches<LibraryChange>(change => change.Kind == LibraryChangeKind.Missing));
+    }
+
+    private sealed class ListingSnapshotFileSystem(string path, Action afterListing) : LocalFileSystem
+    {
+        public override IReadOnlyList<StorageEntry> List(string folder)
+        {
+            var entries = base.List(folder);
+            if (folder != Path.GetDirectoryName(path)) return entries;
+            var snapshot = entries.Where(entry => entry.Path != path).ToList();
+            afterListing();
+            return snapshot;
+        }
     }
 
     [Test]

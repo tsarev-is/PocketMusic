@@ -14,6 +14,7 @@ public sealed partial class Reconciler : IStartupReconciliation
 {
     private readonly Backup.M3u8Exporter? _playlists;
     private readonly ReplacementJournal? _replacements;
+    private readonly Acquisition.DownloadFileReplacement? _downloadRepairs;
     private readonly Metadata.Enrichment.FileRewriter? _rewrites;
     private readonly PublishJournal _journal;
     private readonly Publisher _publisher;
@@ -41,10 +42,11 @@ public sealed partial class Reconciler : IStartupReconciliation
     /// <param name="logger">
     /// Log.
     /// </param>
-    public Reconciler(PublishJournal journal, Publisher publisher, IPublishFileSystem files, IStorageAccess storage, ILogger<Reconciler> logger, ReplacementJournal? replacements = null, Metadata.Enrichment.FileRewriter? rewrites = null, Backup.M3u8Exporter? playlists = null)
+    public Reconciler(PublishJournal journal, Publisher publisher, IPublishFileSystem files, IStorageAccess storage, ILogger<Reconciler> logger, ReplacementJournal? replacements = null, Metadata.Enrichment.FileRewriter? rewrites = null, Backup.M3u8Exporter? playlists = null, Acquisition.DownloadFileReplacement? downloadRepairs = null)
     {
         _playlists = playlists;
         _replacements = replacements;
+        _downloadRepairs = downloadRepairs;
         _rewrites = rewrites;
         _journal = journal;
         _publisher = publisher;
@@ -91,6 +93,8 @@ public sealed partial class Reconciler : IStartupReconciliation
             {
                 _logger.LogWarning(e, "Collection replacements will be retried.");
             }
+            if (_downloadRepairs is not null)
+                await _downloadRepairs.ReconcileAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 if (_playlists is not null)
@@ -196,9 +200,10 @@ public sealed partial class Reconciler : IStartupReconciliation
         var keep = (await _journal.GetUnfinishedAsync(cancellationToken).ConfigureAwait(false))
             .Select(j => j.PartPath)
             .ToHashSet(StringComparer.Ordinal);
+        if (_replacements is not null) keep.UnionWith(_replacements.PendingTemporaryPaths());
         foreach (var path in _files.EnumerateFiles(CollectionPaths.Library(_storage.CollectionRoot)))
         {
-            if (!IsPartName(Path.GetFileName(path)) || keep.Contains(path))
+            if (!IsPartName(Path.GetFileName(path)) || keep.Contains(path) || _journal.IsReserved(path))
             {
                 continue;
             }

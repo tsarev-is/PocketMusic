@@ -5,7 +5,7 @@ using PocketMusic.Core.Library.Tags;
 namespace PocketMusic.Core.Metadata.Enrichment;
 
 /// <summary>
-/// The tags of a file cannot be written: the container is one ATL does not write (WebM), or the write was refused. The file is left as
+/// The tags of a file cannot be written: writing tags is unsafe for the container (WebM), or the write was refused. The file is left as
 /// it is and retrying does not help.
 /// </summary>
 public sealed class TagsNotWritableException : Exception
@@ -31,7 +31,7 @@ public sealed class TagsNotWritableException : Exception
 public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSystem files)
 {
     /// <summary>
-    /// Tells whether tags can be written into a container: ATL reads WebM but does not write it.
+    /// Tells whether tags can be written into a container: editing WebM tags can corrupt seek references.
     /// </summary>
     /// <param name="container">
     /// The container of the file.
@@ -61,9 +61,11 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
         try
         {
             using var stream = files.OpenWrite(path, truncate: false);
-            var mime = ContainerSniffer.Sniff(stream).MimeType;
+            var sniff = ContainerSniffer.Sniff(stream);
+            if (!CanWrite(sniff.Container))
+                throw new TagsNotWritableException("The container cannot be written.");
             stream.Position = 0;
-            var track = new Track(stream, mime);
+            var track = new Track(stream, sniff.MimeType);
             if (edit.Title is { Length: > 0 } title)
             {
                 track.Title = title;

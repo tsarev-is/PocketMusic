@@ -276,6 +276,30 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         return result;
     }
 
+    internal async Task DiscardInvalidIndexAsync(long id, string staged)
+    {
+        var changed = await _writer.ExecuteAsync(c =>
+        {
+            if (Load(c, id) is not { State: DownloadState.Verifying } job || job.StagedFile != staged)
+                return false;
+
+            var stages = ReadStages(job.StageTimes);
+            var retry = stages.TryAdd(IndexRetryStage, Now);
+            return ApplyCore(c, id, retry ? DownloadTrigger.Recover : DownloadTrigger.Fail, DownloadReason.VerificationFailed,
+                j => j with
+                {
+                    StagedFile = null,
+                    BytesDone = 0,
+                    BytesTotal = null,
+                    Speed = null,
+                    FormatId = null,
+                    ErrorDetail = retry ? null : "container_index",
+                    StageTimes = JsonSerializer.Serialize(stages, DownloadJson.Default.DictionaryStringInt64),
+                }) is { Accepted: true };
+        }).ConfigureAwait(false);
+        if (changed) Changed?.Invoke();
+    }
+
     /// <summary>
     /// Applies a trigger to several jobs in one transaction; the jobs the trigger does not fit stay as they are.
     /// </summary>
@@ -605,11 +629,12 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
     private static string? ImportedTitle(SqliteConnection c, long track) =>
         c.Scalar<string>("SELECT coalesce(t.title_override,r.title) FROM track t JOIN recording r ON r.id=t.recording_id WHERE t.id=@id", ("@id", track));
 
-    private long Insert(SqliteConnection c, DownloadRequest request, long? parentId, Discography.DiscographyEdition? parentEdition = null)
+    private long Insert(SqliteConnection c, DownloadRequest request, long? parentId, Discography.DiscographyEdition? parentEdition = null,
+        DownloadRepairTarget? repair = null, long? repairTrackId = null)
     {
         var item = request.Item;
         var now = Now;
-        var importedTrack = ImportedItem(c, request, parentEdition);
+        var importedTrack = repair is null ? ImportedItem(c, request, parentEdition) : null;
         var title = importedTrack is { } existing ? ImportedTitle(c, existing) ?? item.Title : item.Title;
         var reason = importedTrack is null ? item.InitialReason : DownloadReason.AlreadyInCollection;
         if (reason == DownloadReason.AlreadyInCollection && importedTrack is null)
@@ -629,12 +654,12 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             VALUES (@parent, @kind, @target, @source, @sid, @url, @index, @title, @artist, @album, @state, @reason, @wifi, @duration,
                 @size, @quality, @track, @stages, @now, @now, @finished, @link, @candidates, @discography, @mbid)
             """,
-            ("@parent", parentId), ("@kind", KindName(importedTrack.HasValue ? DownloadKind.Track : request.Kind)), ("@target", item.TargetRef), ("@source", item.Source),
+            ("@parent", parentId), ("@kind", KindName(importedTrack.HasValue ? DownloadKind.Track : request.Kind)), ("@target", repair?.ToString() ?? item.TargetRef), ("@source", item.Source),
             ("@sid", item.SourceId), ("@url", item.Url), ("@index", item.Index), ("@title", title), ("@artist", item.Artist),
             ("@album", item.Album), ("@state", StateName(state)),
             ("@reason", reason == DownloadReason.None ? null : Snake(reason.ToString())),
             ("@wifi", request.WifiOnly), ("@duration", item.ExpectedDurationMs), ("@size", item.ExpectedSize), ("@quality", item.Quality),
-            ("@track", importedTrack), ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(state)] = now }, DownloadJson.Default.DictionaryStringInt64)),
+            ("@track", importedTrack ?? repairTrackId), ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(state)] = now }, DownloadJson.Default.DictionaryStringInt64)),
             ("@now", now), ("@finished", state is DownloadState.Imported or DownloadState.Failed ? now : null), ("@link", LinkJson(item.Link)),
             ("@candidates", request.Candidates is { Count: > 0 } offered ? DownloadCandidates.Write(offered) : null),
             ("@mbid", item.TargetRecordingMbid ?? item.Discography?.TrackDetails?.RecordingMbid), ("@discography", DiscographyJsonOf(item.Discography)));
@@ -671,13 +696,15 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         c.Execute(
             """
             INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, wifi_only,
-                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, stage_times, created_at, updated_at, link_json, discography_json, target_recording_mbid)
+                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, stage_times, created_at, updated_at,
+                link_json, discography_json, track_id, target_recording_mbid)
             SELECT parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, 'queued', wifi_only,
-                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, @stages, @now, @now, link_json, discography_json, target_recording_mbid
+                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, @stages, @now, @now,
+                link_json, discography_json, @track, target_recording_mbid
             FROM download_job WHERE id = @id
             """,
             ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(DownloadState.Queued)] = now }, DownloadJson.Default.DictionaryStringInt64)),
-            ("@now", now), ("@id", cancelled.Id));
+            ("@now", now), ("@track", cancelled.RepairFileId is not null ? cancelled.TrackId : null), ("@id", cancelled.Id));
     }
 
     private DownloadTransition? ApplyCore(SqliteConnection c, long id, DownloadTrigger trigger, DownloadReason reason,
@@ -714,7 +741,11 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             next = next with { Verified = true };
         }
 
-        next = Normalize(next with { StageTimes = Stamp(next.StageTimes, next.State) });
+        next = Normalize(next with
+        {
+            StageTimes = Stamp(next.StageTimes, next.State,
+                resetIndexRetry: trigger is DownloadTrigger.Retry or DownloadTrigger.RetryChild or DownloadTrigger.Chosen),
+        });
         Save(c, next);
         if (next.State == DownloadState.Imported && next.TrackId is { } track)
         {
@@ -722,10 +753,10 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 c.Execute("""
                     UPDATE file_analysis SET target_mbid=(SELECT target_recording_mbid FROM download_job WHERE id=@job),
                       lookup_requested=1,acoustid_state='none',retry_at=0
-                    WHERE file_id=coalesce((SELECT file_id FROM publish_job WHERE id=@publication),
+                    WHERE file_id=coalesce(@repair, (SELECT file_id FROM publish_job WHERE id=@publication),
                         (SELECT file_id FROM v_track_playable_file WHERE track_id=@track))
                       AND (SELECT target_recording_mbid FROM download_job WHERE id=@job) IS NOT NULL
-                    """, ("@job", next.Id), ("@track", track), ("@publication", next.PublishJobId));
+                    """, ("@job", next.Id), ("@track", track), ("@publication", next.PublishJobId), ("@repair", next.RepairFileId));
             if (next.ParentId is { } list && next.ItemIndex is { } index)
                 IncludeInPlaylist(c, list, index, track);
             if (trigger == DownloadTrigger.Published && next.Link is { } metadata)
@@ -773,14 +804,19 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         return job.StagedFile is null ? job with { Verified = false, StagedFrom = null } : job;
     }
 
-    private string Stamp(string? stages, DownloadState state)
+    private const string IndexRetryStage = "container_index_retry";
+
+    private string Stamp(string? stages, DownloadState state, bool resetIndexRetry = false)
     {
-        var map = string.IsNullOrEmpty(stages)
-            ? []
-            : JsonSerializer.Deserialize(stages, DownloadJson.Default.DictionaryStringInt64) ?? [];
+        var map = ReadStages(stages);
+        if (resetIndexRetry) map.Remove(IndexRetryStage);
         map[StateName(state)] = Now;
         return JsonSerializer.Serialize(map, DownloadJson.Default.DictionaryStringInt64);
     }
+
+    private static Dictionary<string, long> ReadStages(string? stages) => string.IsNullOrEmpty(stages)
+        ? []
+        : JsonSerializer.Deserialize(stages, DownloadJson.Default.DictionaryStringInt64) ?? [];
 
     /// <summary>
     /// A parent shows what its children do: the state is written in the same transaction as the change of a child.

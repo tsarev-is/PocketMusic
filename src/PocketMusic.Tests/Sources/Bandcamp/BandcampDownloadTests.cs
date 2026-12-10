@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
@@ -84,6 +85,62 @@ public sealed class BandcampDownloadTests
                 Is.EquivalentTo(new[] { OutboundOperation.Download, OutboundOperation.ArtistCatalog, OutboundOperation.SourceSearch }));
             Assert.That(entries.All(i => i.Ok), Is.True);
         });
+
+        Assert.That(await work.WebmCheck().NextAsync(null, 50, default), Is.Empty,
+            "Bandcamp's normal MP3 downloads do not need a WebM check");
+    }
+
+    [Test]
+    public async Task BandcampWebmRepairKeepsItsCatalogReferenceAndWifiPreference()
+    {
+        await using var work = await DownloadHarness.CreateAsync();
+        const string url = "https://artist-11.bandcamp.com/track/track-10101";
+        var originalJob = await work.Coordinator.EnqueueAsync(NetworkDownloads.Track(Copy("10101", "11", "101", url)));
+        var source = AudioFiles.Fixture(DownloadContainerTests.CuedWebm);
+        var damaged = Path.Combine(work.Safety.Directories.StagingDirectory, "older.webm");
+        Directory.CreateDirectory(work.Safety.Directories.StagingDirectory);
+        File.WriteAllBytes(damaged, [.. File.ReadAllBytes(source), 0]);
+        var published = await work.Safety.Publisher.PublishAsync(new PublishRequest(PublishKind.Download,
+            damaged, Staging: true, ProvenanceSourceId: "Bandcamp:10101", ProvenanceUrl: url));
+        Assert.That(published.Outcome, Is.EqualTo(PublishOutcome.Published));
+        await work.Store.ApplyAsync(originalJob, DownloadTrigger.Start);
+        await work.Store.ApplyAsync(originalJob, DownloadTrigger.Downloaded);
+        await work.Store.ApplyAsync(originalJob, DownloadTrigger.Verified);
+        await work.Store.ApplyAsync(originalJob, DownloadTrigger.Published,
+            update: j => j with { TrackId = published.TrackId, PublishJobId = published.JobId });
+
+        await work.Coordinator.SetBandcampWifiOnlyAsync(true);
+        work.Network.IsUnmetered = false;
+        var check = work.WebmCheck();
+        var file = (await check.NextAsync(null, 50, default)).Single();
+        await check.ProcessAsync(file, default);
+        var repair = (await work.Store.GetAllAsync()).Single(j => j.RepairFileId == file);
+        Assert.Multiple(() =>
+        {
+            Assert.That(repair.SourceId, Is.EqualTo("10101"));
+            Assert.That(repair.Link?.BandId, Is.EqualTo("11"));
+            Assert.That(repair.Link?.ReleaseId, Is.EqualTo("101"));
+            Assert.That(repair.State, Is.EqualTo(DownloadState.WaitingForNetwork));
+            Assert.That(repair.Reason, Is.EqualTo(DownloadReason.WifiRequired));
+        });
+
+        var fixture = new BandcampFixture(work);
+        var catalog = Read("release-paid").Replace("35.9999", "2.008", StringComparison.Ordinal);
+        fixture.Web.Json(Release("101"), catalog)
+            .Route(FakeWeb.Path("/stream_redirect"), _ => new(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(source)) });
+        UseBandcamp(work, fixture.Client());
+        work.Verifier.Probe = _ => new(true, 2008);
+        work.Network.IsUnmetered = true;
+        await work.Coordinator.RecheckAsync();
+        await work.RunAsync();
+
+        var repaired = await work.JobAsync(repair.Id);
+        Assert.That(repaired.State, Is.EqualTo(DownloadState.Imported),
+            $"{repaired.Reason}: {repaired.ErrorDetail} (expected {repaired.ExpectedDurationMs} ms)");
+        Assert.That(repaired.TrackId, Is.EqualTo(published.TrackId));
+        Assert.That(work.Files.Sha256(published.TargetPath!), Is.EqualTo(work.Files.Sha256(source)));
+        Assert.That((await fixture.Journal.ReadAsync()).Select(e => e.Operation),
+            Does.Contain(OutboundOperation.Download));
     }
 
     [Test]

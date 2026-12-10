@@ -294,16 +294,19 @@ public sealed record TagHints(string? Title, string? Artist, string? Album, int?
     /// <returns>
     /// The tags with the gaps filled.
     /// </returns>
-    public TagSnapshot Fill(TagSnapshot tags)
+    public TagSnapshot Fill(TagSnapshot tags) => Apply(tags, preferSource: false);
+
+    internal TagSnapshot Apply(TagSnapshot tags, bool preferSource)
     {
         if (Edition is not null)
             return Edition.ApplyTo(tags);
         return tags with
         {
-            Title = string.IsNullOrWhiteSpace(tags.Title) && !string.IsNullOrWhiteSpace(Title) ? Title : tags.Title,
-            Artists = tags.Artists.Count == 0 && !string.IsNullOrWhiteSpace(Artist) ? [Artist] : tags.Artists,
-            Album = string.IsNullOrWhiteSpace(tags.Album) && !string.IsNullOrWhiteSpace(Album) ? Album : tags.Album,
-            TrackNumber = tags.TrackNumber ?? TrackNumber,
+            Title = (preferSource || string.IsNullOrWhiteSpace(tags.Title)) && !string.IsNullOrWhiteSpace(Title) ? Title : tags.Title,
+            Artists = (preferSource || tags.Artists.Count == 0) && !string.IsNullOrWhiteSpace(Artist) ? [Artist] : tags.Artists,
+            Album = (preferSource || string.IsNullOrWhiteSpace(tags.Album)) && !string.IsNullOrWhiteSpace(Album) ? Album : tags.Album,
+            TrackNumber = preferSource ? TrackNumber ?? tags.TrackNumber : tags.TrackNumber ?? TrackNumber,
+            Date = tags.Date ?? (Year is > 0 and <= 9999 ? Year.Value.ToString("D4", System.Globalization.CultureInfo.InvariantCulture) : null),
             Year = tags.Year ?? Year,
             AlbumArtist = tags.AlbumArtist ?? AlbumArtist,
         };

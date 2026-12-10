@@ -144,7 +144,7 @@ public sealed class Publisher
             if (request.Hints is { } hints)
             {
                 // A file that could not be tagged still gets the artist and title its origin knows.
-                tags = hints.Fill(tags);
+                tags = hints.Apply(tags, preferSource: sniff.Container == ContainerKind.WebM);
             }
 
             sha256 = _files.ComputeSha256(request.SourcePath);
@@ -563,7 +563,7 @@ public sealed class Publisher
             tags = _tags.Read(job.TargetPath, sniff);
             if (job.Hints is { } hints)
             {
-                tags = hints.Fill(tags);
+                tags = hints.Apply(tags, preferSource: sniff.Container == ContainerKind.WebM);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

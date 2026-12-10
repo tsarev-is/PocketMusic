@@ -28,22 +28,33 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
             return new Dictionary<long, PlaybackTrack>();
 
         var (list, parameters) = Sql.InList(trackIds);
-        return Read(connection => connection.Query("""
+        return Read(connection =>
+        {
+            // Playback can read a release 0.3.0 catalogue before or just after the folder grant, while migration is pending.
+            var hasAnalysis = MigrationRunner.GetVersion(connection) >= 21;
+            var gain = hasAnalysis
+                ? """
+                  coalesce(f.rg_track_gain,a.rg_track_gain_calc), coalesce(f.rg_track_peak,a.true_peak),
+                  coalesce(f.rg_album_gain,r.rg_album_gain_calc), coalesce(f.rg_album_peak,r.rg_album_peak_calc)
+                  """
+                : "f.rg_track_gain, f.rg_track_peak, f.rg_album_gain, f.rg_album_peak";
+            var analysisJoin = hasAnalysis ? "LEFT JOIN file_analysis a ON a.file_id=f.id AND a.state='done'" : "";
+            return connection.Query($"""
             SELECT t.id, coalesce(t.title_override, rec.title), f.path, r.id,
                 (SELECT group_concat(name, ', ') FROM (
                     SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
                     WHERE ra.recording_id = t.recording_id ORDER BY ra.position)),
                 r.title, art.sha256, coalesce(f.duration_ms, rec.duration_ms),
-                coalesce(f.rg_track_gain,a.rg_track_gain_calc), coalesce(f.rg_track_peak,a.true_peak),
-                coalesce(f.rg_album_gain,r.rg_album_gain_calc), coalesce(f.rg_album_peak,r.rg_album_peak_calc),
-                t.recording_id
+                {gain}, t.recording_id,
+                f.container IS 'webm' AND EXISTS (
+                    SELECT 1 FROM provenance p WHERE p.file_id = f.id AND p.source = 'download')
             FROM track t
             JOIN recording rec ON rec.id = t.recording_id
             LEFT JOIN release r ON r.id = t.release_id
             LEFT JOIN file f ON f.id = (
                 SELECT p.file_id FROM v_track_playable_file p WHERE p.track_id = t.id
             )
-            LEFT JOIN file_analysis a ON a.file_id=f.id AND a.state='done'
+            {analysisJoin}
             LEFT JOIN artwork art ON art.id = coalesce(r.artwork_id, f.folder_artwork_id, f.artwork_id)
             WHERE t.id IN
             """ + list, reader => new PlaybackTrack(reader.GetInt64(0), reader.GetString(1),
@@ -51,8 +62,9 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
                 reader.GetStringOrNull(5), reader.GetStringOrNull(6), reader.GetInt64OrNull(7),
                 new(reader.GetDoubleOrNull(8), reader.GetDoubleOrNull(9),
                     reader.GetDoubleOrNull(10), reader.GetDoubleOrNull(11)),
-                reader.GetInt64(12)), parameters)
-            .ToDictionary(track => track.TrackId));
+                reader.GetInt64(12)) { IsDownloadedWebm = reader.GetBoolean(13) }, parameters)
+                .ToDictionary(track => track.TrackId);
+        });
     }
 
     public bool FileExists(string path) => files.FileExists(path);

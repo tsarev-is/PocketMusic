@@ -45,6 +45,11 @@ public sealed class PlaybackMessagePresenter : IDisposable
         {
             OnMessage(new PlaybackMessage(PlaybackMessageKind.QueueFilesMissing));
         }
+        else if (_session.State.Queue.Current is { } current &&
+                 _session.State.Unavailable.GetValueOrDefault(current.EntryId) == PlaybackIssue.DecodeFailed)
+        {
+            OnMessage(new PlaybackMessage(PlaybackMessageKind.DecodeFailed, _session.Current?.Title, current.TrackId));
+        }
     }
 
     /// <inheritdoc />

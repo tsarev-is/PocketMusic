@@ -5,4 +5,10 @@ namespace PocketMusic.Core.Playback;
 /// </summary>
 public sealed record PlaybackTrack(long TrackId, string Title, string? Path,
     long? ReleaseId = null, string? Artist = null, string? Album = null, string? ArtworkHash = null,
-    long? DurationMs = null, ReplayGainTags? Gain = null, long RecordingId = 0);
+    long? DurationMs = null, ReplayGainTags? Gain = null, long RecordingId = 0)
+{
+    /// <summary>
+    /// Gets whether the file is a downloaded WebM that can be replaced by download repair.
+    /// </summary>
+    public bool IsDownloadedWebm { get; init; }
+}

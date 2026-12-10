@@ -53,6 +53,8 @@ public sealed class PlaybackStorageTests
     [TestCase(10, false)]
     [TestCase(10, true)]
     [TestCase(2, false)]
+    [TestCase(19, false)]
+    [TestCase(21, false)]
     public async Task UpgradePreviewReadsLastCommittedTrackWithoutMigrating(int version, bool interruptedRestore)
     {
         var folder = Directory.CreateTempSubdirectory("playback-upgrade-").FullName;
@@ -63,11 +65,23 @@ public sealed class PlaybackStorageTests
             var database = new LibraryDatabase(live);
             File.Copy(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "db", "library-v1.db"), original);
             long track;
+            string path;
             using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = original, Pooling = false }.ToString()))
             {
                 connection.Open();
                 await new MigrationRunner(MigrationRunner.LoadEmbedded().Where(m => m.Version <= version)).ApplyAsync(connection, default);
                 track = connection.Scalar<long>("SELECT id FROM track ORDER BY id LIMIT 1");
+                var file = connection.Scalar<long>("SELECT file_id FROM v_track_playable_file WHERE track_id=@track", ("@track", track));
+                path = connection.Scalar<string>("SELECT path FROM file WHERE id=@file", ("@file", file))!;
+                connection.Execute("""
+                    UPDATE file SET container='webm',codec='opus',rg_track_gain=NULL,rg_track_peak=NULL,
+                        rg_album_gain=-7.2,rg_album_peak=.9 WHERE id=@file;
+                    INSERT INTO provenance(file_id,source,fetched_at) VALUES(@file,'download',0)
+                    """, ("@file", file));
+                if (version >= 21)
+                    connection.Execute("""
+                        UPDATE file_analysis SET state='done',rg_track_gain_calc=-3,true_peak=.5 WHERE file_id=@file
+                        """, ("@file", file));
                 connection.Execute("INSERT INTO queue_entry(entry_id,seq,track_id,part,source_index) VALUES (9,0,@id,'source',0)", ("@id", track));
                 connection.Execute("""
                     INSERT INTO playback_state(id,current_entry_id,position_ms,shuffle,shuffle_seed,repeat_mode,updated_at)
@@ -83,6 +97,19 @@ public sealed class PlaybackStorageTests
             var snapshot = await store.ReadAsync().WaitAsync(TimeSpan.FromSeconds(5));
             Assert.That(snapshot.Queue.Current?.TrackId, Is.EqualTo(track));
             Assert.That(snapshot.PositionMs, Is.EqualTo(4532));
+            var catalogue = new LibraryPlaybackCatalogue(database, access, null!, new Core.Platform.LocalFileSystem());
+            var preview = catalogue.GetTracks([track])[track];
+            Assert.That(preview.Path, Is.EqualTo(path));
+            Assert.That(preview.IsDownloadedWebm, Is.True);
+            Assert.That(preview.Gain, Is.EqualTo(version >= 21
+                ? new ReplayGainTags(-3, .5, -7.2, .9)
+                : new ReplayGainTags(null, null, -7.2, .9)));
+            if (!interruptedRestore)
+            {
+                access.AwaitingUpgradeGrant = false;
+                access.HasCollectionAccess = true;
+                Assert.That(catalogue.GetTracks([track])[track], Is.EqualTo(preview));
+            }
             Assert.That(writer.Ready.IsCompleted, Is.False);
             Assert.That(File.ReadAllBytes(original), Is.EqualTo(before));
             if (interruptedRestore) Assert.That(File.Exists(live), Is.False);

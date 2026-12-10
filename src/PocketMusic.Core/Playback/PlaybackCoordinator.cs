@@ -31,6 +31,7 @@ public sealed partial class PlaybackCoordinator
     private PlaybackWindow _window = PlaybackWindow.Empty;
     private PlaybackQueue _queue = PlaybackQueue.Empty;
     private ImmutableDictionary<long, PlaybackIssue> _issues = ImmutableDictionary<long, PlaybackIssue>.Empty;
+    private (long EntryId, string Path, long PositionMs)? _repairBlocked;
     private IReadOnlyDictionary<long, LoudnessInfo> _gains = new Dictionary<long, LoudnessInfo>();
     private const int MaxUndoable = 8;
     private UndoRecord? _undo;
@@ -128,6 +129,7 @@ public sealed partial class PlaybackCoordinator
         _position = snapshot.PositionMs;
         _ended = snapshot.Ended;
         _allMissing = false;
+        _repairBlocked = null;
         _queueHasSounded = false;
         _reportedSeeks.Clear();
         PrimeWindow();
@@ -164,6 +166,9 @@ public sealed partial class PlaybackCoordinator
             return PlaybackWindow.Empty;
 
         var old = _queue.Current;
+        if (_repairBlocked?.EntryId == old.EntryId)
+            return PlaybackWindow.Empty;
+
         PrimeWindow();
         if (Resolve(old) is null)
         {
@@ -480,6 +485,13 @@ public sealed partial class PlaybackCoordinator
         if (!_catalogue.CanReadFiles && _window.Items.IsEmpty)
             return;
 
+        if (_repairBlocked?.EntryId == _queue.Current.EntryId)
+        {
+            _reported.Remove(_queue.Current.EntryId);
+            Report(_queue.Current);
+            return;
+        }
+
         if (_advanceOnPlay)
         {
             _advanceOnPlay = false;
@@ -760,7 +772,7 @@ public sealed partial class PlaybackCoordinator
         }
 
         OnMediaTransition();
-        if (_queue.Current is null || _ended || _advanceOnPlay)
+        if (_queue.Current is null || _ended || _advanceOnPlay || _repairBlocked?.EntryId == _queue.Current.EntryId)
             return;
 
         if (_timer.Choice == SleepChoice.EndOfTrack)
@@ -819,8 +831,20 @@ public sealed partial class PlaybackCoordinator
         Mark(entry, issue);
         if (index == _queue.CurrentIndex)
         {
-            Report(entry);
-            StartCurrent(0, play);
+            if (issue == PlaybackIssue.DecodeFailed && _tracks.GetValueOrDefault(entry.TrackId) is
+                { IsDownloadedWebm: true, Path: { } path })
+            {
+                var position = PositionMs;
+                var checkpoint = position > 0 ? position : _position;
+                _repairBlocked = (entry.EntryId, path, checkpoint);
+                HoldForRepair(checkpoint);
+                Report(entry);
+            }
+            else
+            {
+                Report(entry);
+                StartCurrent(0, play);
+            }
             Save();
         }
         else
@@ -864,6 +888,12 @@ public sealed partial class PlaybackCoordinator
         {
             if (change.Kind is LibraryChangeKind.Added or LibraryChangeKind.Updated or LibraryChangeKind.Restored)
             {
+                if (_repairBlocked is { } blocked && blocked.EntryId == entry.EntryId)
+                {
+                    if (blocked.Path != change.ReplacedPath)
+                        continue;
+                    _repairBlocked = null;
+                }
                 _issues = _issues.Remove(entry.EntryId);
                 _reported.Remove(entry.EntryId);
             }
@@ -873,8 +903,8 @@ public sealed partial class PlaybackCoordinator
             }
         }
 
-        // Let the already-open stream finish even if its catalogue row or file changed.
-        RefreshWindow();
+        // Metadata changes keep the native stream. A repaired copy must reopen with the new bytes at the same position.
+        RefreshWindow(change.ReplacedPath);
         if (_queue != before)
             Save(writeQueue: true);
         Publish();
@@ -897,7 +927,9 @@ public sealed partial class PlaybackCoordinator
         _tracks.Clear();
         _fileAvailability.Clear();
         _excludedTracks = null;
-        _issues = _issues.Clear();
+        _issues = _repairBlocked is { } blocked
+            ? ImmutableDictionary<long, PlaybackIssue>.Empty.Add(blocked.EntryId, PlaybackIssue.DecodeFailed)
+            : _issues.Clear();
         _reported.Clear();
         _allMissing = false;
         if (_pausedForAccess)
@@ -1014,6 +1046,12 @@ public sealed partial class PlaybackCoordinator
             return;
         }
 
+        if (_repairBlocked?.EntryId == _queue.Current.EntryId)
+        {
+            Report(_queue.Current);
+            return;
+        }
+
         if (_issues.ContainsKey(_queue.Current.EntryId) || automatic && Resolve(_queue.Current) is null)
         {
             Report(_queue.Current);
@@ -1038,6 +1076,13 @@ public sealed partial class PlaybackCoordinator
 
     private void StartCurrent(long position, bool play)
     {
+        if (_queue.Current is { } currentEntry && _repairBlocked is { } blocked && blocked.EntryId == currentEntry.EntryId)
+        {
+            HoldForRepair(blocked.PositionMs);
+            Report(currentEntry);
+            return;
+        }
+
         _ended = false;
         _advanceOnPlay = false;
         _allMissing = false;
@@ -1089,6 +1134,15 @@ public sealed partial class PlaybackCoordinator
         UpdateTimer();
     }
 
+    private void HoldForRepair(long position)
+    {
+        _position = position;
+        _player.Pause();
+        Install(PlaybackWindow.Empty, 0, reset: true);
+        SyncJournalPlaybackState(measuredPositionMs: position);
+        UpdateTimer();
+    }
+
     private void SyncJournalPlaybackState(PauseReason? pauseReason = null, long? measuredPositionMs = null)
     {
         if (_player.IsPlaying && CurrentPlayerItem() is { } live && _queue.Current is { } current && live.Entry.EntryId == current.EntryId)
@@ -1129,23 +1183,24 @@ public sealed partial class PlaybackCoordinator
         }
     }
 
-    private void RefreshWindow()
+    private void RefreshWindow(string? replacedPath = null)
     {
         if (_preview is not null || !_catalogue.CanReadFiles || _queue.Current is null)
             return;
         PrimeWindow();
         // Keep the exact current MediaItem so a catalogue change cannot replace the playing stream.
         var current = CurrentPlayerItem();
-        var next = PlaybackWindow.Create(_queue, entry => current?.Entry.EntryId == entry.EntryId ? current.Track : Resolve(entry));
+        var next = PlaybackWindow.Create(_queue, entry => current?.Entry.EntryId == entry.EntryId && current.Track.Path != replacedPath
+            ? current.Track : Resolve(entry));
         if (!next.Items.IsEmpty)
-            Install(next, PositionMs, reset: false);
+            Install(next, PositionMs, reset: false, replacedPath);
     }
 
-    private void Install(PlaybackWindow next, long position, bool reset)
+    private void Install(PlaybackWindow next, long position, bool reset, string? replacedPath = null)
     {
         var oldCount = _window.Items.Length;
         var oldCurrent = _player.CurrentIndex;
-        var edit = reset ? null : next.PortEdits(_window, oldCurrent);
+        var edit = reset ? null : next.PortEdits(_window, oldCurrent, replacedPath);
         // Keep the gain of the stream and its buffered successor when their native items survive the edit.
         var retainThrough = edit is null ? -1 : next.CurrentIndex + (edit.RemoveAfter > oldCurrent + 1 ? 1 : 0);
         PlanGains(next, retainThrough);

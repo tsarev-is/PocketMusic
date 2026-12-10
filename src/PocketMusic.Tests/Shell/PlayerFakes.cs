@@ -141,6 +141,8 @@ internal sealed class CoordinatorPlayback : IPlaybackService
 
         public HashSet<long> Missing { get; } = [];
 
+        public HashSet<long> DownloadedWebm { get; } = [];
+
         public bool CanReadFiles => true;
 
         public IReadOnlySet<long> ExcludedTracks() => new HashSet<long>();
@@ -149,7 +151,8 @@ internal sealed class CoordinatorPlayback : IPlaybackService
             trackIds.Distinct().ToDictionary(id => id, Track);
 
         public PlaybackTrack Track(long id) => new(id, $"Трек {id}", id.ToString(), ReleaseId: Releases.GetValueOrDefault(id, 7),
-            Artist: "Исполнитель", Album: "Альбом", ArtworkHash: WithArtwork ? "art" + id : null, DurationMs: 240_000);
+            Artist: "Исполнитель", Album: "Альбом", ArtworkHash: WithArtwork ? "art" + id : null, DurationMs: 240_000)
+            { IsDownloadedWebm = DownloadedWebm.Contains(id) };
 
         public bool FileExists(string path) => !Missing.Contains(long.Parse(path));
 

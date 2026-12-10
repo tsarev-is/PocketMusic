@@ -47,6 +47,7 @@ public sealed class HostRequestSpacing : DelegatingHandler
     /// <inheritdoc />
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        Task<HttpResponseMessage> response;
         if (request.RequestUri is { Host: var host } && (host == _host || host.EndsWith("." + _host, StringComparison.Ordinal)))
         {
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -61,15 +62,27 @@ public sealed class HostRequestSpacing : DelegatingHandler
                     }
                 }
 
-                _last = _time.GetTimestamp();
+                // Include synchronous transport work in the handoff, without holding the gate for the response.
+                try
+                {
+                    response = base.SendAsync(request, cancellationToken);
+                }
+                finally
+                {
+                    _last = _time.GetTimestamp();
+                }
             }
             finally
             {
                 _gate.Release();
             }
         }
+        else
+        {
+            response = base.SendAsync(request, cancellationToken);
+        }
 
-        return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        return await response.ConfigureAwait(false);
     }
 
     /// <inheritdoc />

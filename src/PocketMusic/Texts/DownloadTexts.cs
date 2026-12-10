@@ -164,6 +164,7 @@ public static class DownloadTexts
         DownloadAction.RetryAlbum => "Повторить альбом",
         DownloadAction.DownloadMissingTracks => "Скачать недостающие треки",
         DownloadAction.OtherSource => "Другой источник",
+        DownloadAction.FindAndDownload => FindAndDownload,
         DownloadAction.Remove => "Убрать",
         DownloadAction.UpdateExtractor => "Обновить yt-dlp",
         DownloadAction.DownloadAgain => "Скачать снова",
@@ -202,7 +203,8 @@ public static class DownloadTexts
     /// The text.
     /// </returns>
     public static string SourceLine(DownloadJob job) =>
-        (job.Quality is { Length: > 0 } quality ? SourceLabel(job.Source) + " · " + quality : SourceLabel(job.Source))
+        (job.RepairFileId is not null ? "Исправление файла · " : "")
+        + (job.Quality is { Length: > 0 } quality ? SourceLabel(job.Source) + " · " + quality : SourceLabel(job.Source))
         + (job.Link?.EditionMismatch == true ? " · Расхождение с изданием" : "");
 
     /// <summary>
@@ -253,6 +255,9 @@ public static class DownloadTexts
     /// </returns>
     public static string Status(DownloadJob job, DownloadProgress? progress = null) => job.State switch
     {
+        DownloadState.Failed when job is { RepairFileId: not null, Reason: DownloadReason.Unavailable } => "Источник недоступен",
+        DownloadState.Failed when job is { RepairFileId: not null, ErrorDetail: "source_changed" } => "Файл изменился в коллекции",
+        DownloadState.Publishing when job.RepairFileId is not null => "Заменяем файл",
         DownloadState.Failed when job.ErrorDetail == "album_format_mismatch" => "Формат трека отличается от формата альбома",
         _ when job is { Kind: DownloadKind.Discography, Discography: not null, State: DownloadState.Failed or DownloadState.Imported }
             && progress is { } result => $"Скачано {result.AlbumsDone} из {result.Albums}" +
@@ -477,7 +482,7 @@ public static class DownloadTexts
             _ => "Трек",
         };
         var status = job.State == DownloadState.Downloading && progress is null ? "скачивается" : Status(job, progress).TrimEnd('.');
-        return kind + " „" + job.Title + "“, " + status;
+        return (job.RepairFileId is not null ? "Исправление файла, " : "") + kind + " „" + job.Title + "“, " + status;
     }
 
     /// <summary>
@@ -597,6 +602,7 @@ public static class DownloadTexts
         "resolving" => "Ищем источник",
         "downloading" => "Скачивается",
         "verifying" => "Проверяем файл",
+        "container_index_retry" => "Скачиваем файл заново",
         "publishing" => "Добавляем в коллекцию",
         "imported" => "Готово",
         "paused" => "На паузе",

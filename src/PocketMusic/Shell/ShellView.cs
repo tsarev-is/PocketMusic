@@ -68,6 +68,7 @@ public sealed class ShellView : UserControl, IShellSurface
     private FolderStepView? _folders;
     private MiniPlayerView? _mini;
     private NowPlayingView? _nowPlaying;
+    private double _swipeExitOffset;
     private LyricsView? _lyrics;
     private IDisposable? _lyricsCover;
     private SnackbarHost? _snackbarHost;
@@ -329,6 +330,13 @@ public sealed class ShellView : UserControl, IShellSurface
         {
             _nowPlaying = new NowPlayingView(nowPlaying) { Snackbars = model.Snackbars, Clock = Clock };
             _nowPlaying.SetGestureExclusion(new GestureZone(this));
+            _nowPlaying.CollapseSwipe.Started += UpdateCovered;
+            _nowPlaying.CollapseSwipe.Returned += UpdateCovered;
+            _nowPlaying.CollapseSwipe.Committed += offset =>
+            {
+                _swipeExitOffset = offset;
+                model.CloseNowPlaying();
+            };
             _nowPlayingLayer.Children.Add(new ThemeVariantScope { RequestedThemeVariant = ThemeVariant.Dark, Child = _nowPlaying });
             _lyricsLayer.Children.Add(new ThemeVariantScope { Name = "LyricsScope", RequestedThemeVariant = ThemeVariant.Dark });
         }
@@ -837,7 +845,12 @@ public sealed class ShellView : UserControl, IShellSurface
         var open = model.IsNowPlayingOpen;
         var kind = !Ui.Animations ? TransitionKind.ReducedFade : open ? TransitionKind.ForwardSlide : TransitionKind.BackSlide;
         LastNowPlayingTransition = kind;
-        var duration = new PageTransition(kind).Duration;
+        var swipeOffset = _swipeExitOffset;
+        _swipeExitOffset = 0;
+        var duration = !open && swipeOffset > 0 && Ui.Animations
+            ? DownwardSwipe.ExitDuration : new PageTransition(kind).Duration;
+        if (open || swipeOffset == 0 || kind != TransitionKind.ReducedFade)
+            _nowPlaying?.CollapseSwipe.Reset();
         _coverTimer?.Stop();
         if (open)
         {
@@ -869,6 +882,7 @@ public sealed class ShellView : UserControl, IShellSurface
                 if (_model?.IsNowPlayingOpen == false)
                 {
                     _nowPlayingLayer.IsVisible = false;
+                    _nowPlaying?.CollapseSwipe.Reset();
                     _nowPlayingLayer.IsHitTestVisible = true;
                 }
             });
@@ -879,7 +893,7 @@ public sealed class ShellView : UserControl, IShellSurface
             }
             else
             {
-                MotionTimes.SlideY(_nowPlayingLayer, duration, 0, Bounds.Height);
+                MotionTimes.SlideY(_nowPlayingLayer, duration, swipeOffset, Bounds.Height);
             }
 
             Ui.Service<HostAppearance>()?.ApplyBars(ActualThemeVariant == ThemeVariant.Dark);
@@ -931,12 +945,12 @@ public sealed class ShellView : UserControl, IShellSurface
         var covered = model.IsContentCovered || model.AccessGate.Mode == AccessGateMode.FirstRun;
         var gated = model.IsTabContentGated;
         var nowPlaying = model.IsNowPlayingOpen && _coverTimer?.IsEnabled != true;
-        var under = model.IsNowPlayingOpen && _coverTimer?.IsEnabled != true;
+        var under = nowPlaying && _nowPlaying?.CollapseSwipe.IsMoving != true;
         _statusSlot.IsVisible = !covered && !gated && !under;
         HostStatus();
         _tabHost.IsVisible = !covered && !gated && !under;
-        _miniSlot.IsVisible = !covered && model.MiniPlayer?.IsVisible == true && !nowPlaying;
-        _tabBar.IsVisible = !covered && !nowPlaying;
+        _miniSlot.IsVisible = !covered && model.MiniPlayer?.IsVisible == true && !under;
+        _tabBar.IsVisible = !covered && !under;
         if (_importStatus is not null)
         {
             _importStatus.IsVisible = model.ImportStatus?.IsVisible == true;

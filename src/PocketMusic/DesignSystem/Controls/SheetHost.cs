@@ -136,14 +136,8 @@ public sealed class SheetHost : Grid
         sheet.UpdateLayout();
         var duration = Ui.Animations ? Motion.Motion.Medium : Motion.Motion.Reduced;
         Motion.Motion.Animate(shade, "Opacity", duration, 0, 1);
-        if (Ui.Animations) Slide(sheet, duration, true);
+        if (Ui.Animations) Motion.Motion.SlideY(sheet, duration, sheet.Bounds.Height, 0);
         else Motion.Motion.Animate(sheet, "Opacity", duration, 0, 1);
-    }
-
-    private static void Slide(BottomSheet target, TimeSpan duration, bool enter)
-    {
-        var height = (float)target.Bounds.Height;
-        Motion.Motion.SlideY(target, duration, enter ? height : 0, enter ? 0 : height);
     }
 
     private void Close() => TryCloseTop();
@@ -162,8 +156,10 @@ public sealed class SheetHost : Grid
         if (sheet == null || overlay == null) return false;
         var closing = overlay;
         var closedSheet = sheet;
-        var duration = Ui.Animations ? Motion.Motion.Exit : Motion.Motion.Reduced;
-        if (Ui.Animations) Slide(sheet, duration, false);
+        var offset = sheet.TakeDismissOffset();
+        var duration = !Ui.Animations ? Motion.Motion.Reduced : offset > 0 ? DownwardSwipe.ExitDuration : Motion.Motion.Exit;
+        if (Ui.Animations || offset == 0) sheet.Swipe.Reset();
+        if (Ui.Animations) Motion.Motion.SlideY(sheet, duration, offset, sheet.Bounds.Height);
         Motion.Motion.Animate(closing, "Opacity", duration, 1, 0);
         closing.IsHitTestVisible = false;
         closing.IsEnabled = false;
@@ -174,7 +170,11 @@ public sealed class SheetHost : Grid
         AutomationProperties.SetAccessibilityView(background, AccessibilityView.Default);
         UpdateAccessibleChildren();
         invoker?.Focus(); invoker = null;
-        Avalonia.Threading.DispatcherTimer.RunOnce(() => Children.Remove(closing), duration);
+        Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+        {
+            Children.Remove(closing);
+            closedSheet.Swipe.Reset();
+        }, duration);
         Closed?.Invoke(closedSheet);
         return true;
     }

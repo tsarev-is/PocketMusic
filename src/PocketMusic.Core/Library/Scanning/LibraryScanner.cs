@@ -122,6 +122,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     private readonly ScannerOptions _options;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly CollectionScanGate _collectionScanGate;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Lock _lock = new();
     private TaskCompletionSource<ScanResult>? _active;
@@ -144,9 +145,10 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         IThumbnailQueue thumbnails,
         TimeProvider time,
         ILogger<LibraryScanner> logger,
-        IPublishFileSystem files, ScannerOptions? options = null)
+        IPublishFileSystem files, ScannerOptions? options = null, CollectionScanGate? collectionScanGate = null)
     {
         _files = files;
+        _collectionScanGate = collectionScanGate ?? new();
         _writer = writer;
         _tags = tags;
         _storage = storage;
@@ -350,7 +352,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
 
         try
         {
-            var result = await Task.Run(() => RunOnceAsync(scope, cancellationToken), CancellationToken.None).ConfigureAwait(false);
+            var result = await Task.Run(() => _collectionScanGate.RunAsync(() => RunOnceAsync(scope, cancellationToken), cancellationToken), CancellationToken.None).ConfigureAwait(false);
             completion.TrySetResult(result);
             return result;
         }
@@ -659,12 +661,27 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                 return interrupted;
             }
 
-            var lost = disappeared.Where(f => !claimed.Contains(f.Id)).Select(f => f.Id).ToList();
+            var lost = disappeared.Where(f => !claimed.Contains(f.Id)).ToList();
             var goneSkips = skips.Keys.Where(p => !disk.ContainsKey(p) && !unlisted.Any(u => CollectionPaths.IsInside(p, u))).ToList();
             if (lost.Count > 0 || goneSkips.Count > 0)
             {
                 var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
-                var missingTracks = await _writer.ExecuteAsync(c => { EnsureAvailable(libraryRoot); return MarkMissing(c, lost, goneSkips, now); }, cancellationToken).ConfigureAwait(false);
+                var missingTracks = await _writer.ExecuteAsync(c =>
+                {
+                    EnsureAvailable(libraryRoot);
+                    // A publication can replace a document between this pass's directory listing and its commit.
+                    var lostIds = lost.Select(file => file.Id).ToList();
+                    if (lostIds.Count > 0)
+                    {
+                        var (list, parameters) = Sql.InList(lostIds);
+                        var current = c.Query($"SELECT id,path,size,mtime,sha256 FROM file WHERE id IN {list}",
+                            r => (Id: r.GetInt64(0), Path: r.GetString(1), Size: r.GetInt64(2), Mtime: r.GetInt64(3), Sha: r.GetStringOrNull(4)),
+                            parameters).ToHashSet();
+                        lostIds = lost.Where(file => current.Contains((file.Id, file.Path, file.Size, file.Mtime, file.Sha256)))
+                            .Select(file => file.Id).ToList();
+                    }
+                    return MarkMissing(c, lostIds, goneSkips, now);
+                }, cancellationToken).ConfigureAwait(false);
                 _events.Raise(new LibraryChange(missingTracks, LibraryChangeKind.Missing));
             }
 

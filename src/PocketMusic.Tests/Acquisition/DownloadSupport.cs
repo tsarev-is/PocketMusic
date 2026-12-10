@@ -181,6 +181,8 @@ internal sealed class FakeDownloadFiles : IDownloadFiles
         return TagWriter is { } writer ? writer(path, job) : _inner.WriteSourceTags(path, job);
     }
 
+    public Stream OpenRead(string path) => _inner.OpenRead(path);
+
     public string Sha256(string path) => _inner.Sha256(path);
 
     public long FileSize(string path) => _inner.FileSize(path);
@@ -280,10 +282,15 @@ internal sealed class DownloadHarness : IAsyncDisposable
     public void BuildRunner(Func<CancellationToken, Task>? startupGate = null, IDownloadEngine? engine = null)
     {
         Runner = new DownloadRunner(Store, engine ?? Engine, Verifier, Publishing, Library.Storage, Network, Files, Safety.Directories,
-            Library.Log.For<DownloadRunner>(), Fast, startupGate);
+            Library.Log.For<DownloadRunner>(), Fast, startupGate, replacement: RepairPublisher());
         Coordinator = new DownloadCoordinator(Store, Runner, Work, Network, Library.Storage, Files, Safety.Directories, Settings,
             Library.Log.For<DownloadCoordinator>());
     }
+
+    public DownloadFileReplacement RepairPublisher() => new(Library.Writer, Safety.Files, Library.Tags, Library.Events,
+        Library.MediaIndex, Store, Files, Safety.Directories, Safety.Journal, Library.ScanGate, Library.Log.For<DownloadFileReplacement>());
+
+    public DownloadedWebmCheck WebmCheck() => new(Library.Writer, Library.AppState, Safety.Files, Coordinator, Library.Events, Library.Log.For<DownloadedWebmCheck>());
 
     public static DownloadItem Item(string id, string title, int? index = null, string? album = null, long? durationMs = null) =>
         new("YouTubeMusic", id, "https://music.youtube.com/watch?v=" + id, title, "Кино", album, index, durationMs);

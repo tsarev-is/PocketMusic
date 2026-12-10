@@ -40,24 +40,27 @@ public sealed record PlaybackWindow(ImmutableArray<WindowItem> Items, int Curren
         return new(items.ToImmutable(), currentIndex);
     }
 
-    internal WindowEdit? PortEdits(PlaybackWindow old, int oldCurrent)
+    internal WindowEdit? PortEdits(PlaybackWindow old, int oldCurrent, string? replacedPath = null)
     {
         if (oldCurrent < 0 || oldCurrent >= old.Items.Length || CurrentIndex < 0 ||
-            !SameMedia(old.Items[oldCurrent], Items[CurrentIndex]))
+            !Retain(old.Items[oldCurrent], Items[CurrentIndex]))
             return null;
 
         var left = 0;
         while (oldCurrent - left > 0 && CurrentIndex - left > 0 &&
-            SameMedia(old.Items[oldCurrent - left - 1], Items[CurrentIndex - left - 1]))
+            Retain(old.Items[oldCurrent - left - 1], Items[CurrentIndex - left - 1]))
             left++;
 
         var right = 0;
         while (oldCurrent + right + 1 < old.Items.Length && CurrentIndex + right + 1 < Items.Length &&
-            SameMedia(old.Items[oldCurrent + right + 1], Items[CurrentIndex + right + 1]))
+            Retain(old.Items[oldCurrent + right + 1], Items[CurrentIndex + right + 1]))
             right++;
 
         return new(oldCurrent - left, oldCurrent + right + 1,
             Items[..(CurrentIndex - left)], Items[(CurrentIndex + right + 1)..]);
+
+        bool Retain(WindowItem previous, WindowItem next) =>
+            (replacedPath is null || previous.Track.Path != replacedPath) && SameMedia(previous, next);
     }
 
     internal static bool SameMedia(WindowItem a, WindowItem b)

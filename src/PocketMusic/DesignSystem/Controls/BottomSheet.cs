@@ -1,10 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
-using Avalonia.Interactivity;
+using Avalonia.Input.GestureRecognizers;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using PocketMusic.Core.Presentation;
 
 namespace PocketMusic.DesignSystem.Controls;
 
@@ -29,12 +31,20 @@ public sealed class BottomSheet : Border
     /// Raised when a downward sheet gesture requests dismissal.
     /// </summary>
     public event Action? DismissRequested;
-    private Point? dragStart;
+    internal DownwardSwipe Swipe { get; }
+    private double _dismissOffset;
+
+    internal double TakeDismissOffset()
+    {
+        var offset = _dismissOffset;
+        _dismissOffset = 0;
+        return offset;
+    }
 
     /// <summary>
     /// Leaves the current pointer sequence to the content: a drag inside the body that is not a swipe of the sheet.
     /// </summary>
-    public void CancelDismissGesture() => dragStart = null;
+    public void CancelDismissGesture() => Swipe.Cancel();
 
     /// <summary>
     /// Creates the sheet with a focusable heading and optional fixed footer.
@@ -59,24 +69,24 @@ public sealed class BottomSheet : Border
         Footer = footer;
         Child = layout;
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
-        AddHandler(PointerPressedEvent, (_, e) =>
+        Swipe = new DownwardSwipe(this, e =>
         {
-            bool inBody = e.Source is Visual v && (v == Body || Body.IsVisualAncestorOf(v));
-            bool inHeader = e.GetPosition(layout).Y <= header.Bounds.Bottom;
-            dragStart = inHeader || (inBody && Body.Offset.Y <= 0) ? e.GetPosition(this) : null;
-        }, RoutingStrategies.Tunnel);
-        AddHandler(PointerMovedEvent, (_, e) =>
+            var point = e.GetPosition(layout);
+            var inBody = e.Source is Visual v && (v == Body || Body.IsVisualAncestorOf(v));
+            return point.Y <= header.Bounds.Bottom || (inBody && Body.Offset.Y <= 0);
+        });
+        Swipe.Committed += offset =>
         {
-            if (dragStart is not { } start) return;
-            Vector offset = e.GetPosition(this) - start;
-            if (offset.Y < -8 || Math.Abs(offset.X) > 24) dragStart = null;
-            else if (offset.Y > 48 && offset.Y >= 2 * Math.Abs(offset.X))
-            {
-                dragStart = null;
-                e.Handled = true;
-                DismissRequested?.Invoke();
-            }
-        }, RoutingStrategies.Tunnel);
-        AddHandler(PointerReleasedEvent, (_, _) => dragStart = null, RoutingStrategies.Tunnel);
+            _dismissOffset = offset;
+            DismissRequested?.Invoke();
+        };
+
+        // Let the tunnel handler decide at 16 dp before the scroller captures a touch on the same move.
+        Body.TemplateApplied += (_, e) =>
+        {
+            if (e.NameScope.Find<ScrollContentPresenter>("PART_ContentPresenter") is not { } presenter) return;
+            foreach (var recognizer in presenter.GestureRecognizers.OfType<ScrollGestureRecognizer>())
+                recognizer.ScrollStartDistance = SwipeDirectionLock.Distance;
+        };
     }
 }

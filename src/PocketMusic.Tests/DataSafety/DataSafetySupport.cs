@@ -42,7 +42,13 @@ internal sealed class ThrowingCrashPoint : ICrashPoint
 /// </summary>
 internal sealed class FaultyFileSystem : IPublishFileSystem
 {
-    public FileStream OpenRead(string path) => File.OpenRead(path);
+    public Func<string, Exception?>? ReadFailure { get; set; }
+
+    public FileStream OpenRead(string path)
+    {
+        if (ReadFailure?.Invoke(path) is { } exception) throw exception;
+        return File.OpenRead(path);
+    }
     public FileStream OpenWrite(string path, bool truncate = true) => new LocalFileSystem().OpenWrite(path, truncate);
     public bool DirectoryExists(string path) => Directory.Exists(path);
     public IReadOnlyList<StorageEntry> List(string path) => new LocalFileSystem().List(path);

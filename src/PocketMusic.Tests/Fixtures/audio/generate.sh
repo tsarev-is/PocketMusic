@@ -56,6 +56,8 @@ ff -f lavfi -i "$(sine 1 22050)" -ac 1 -c:a wmav2 -b:a 32k -flags:a +bitexact "$
 
 # WebM with Opus: yt-dlp without ffmpeg writes no tags into it.
 ff -f lavfi -i "$(sine 1 48000)" -ac 1 -c:a libopus -b:a 16k -flags:a +bitexact -f webm "$out/webm-opus.webm"
+# Several short clusters give the download regression fixture a seek table.
+ff -f lavfi -i "$(sine 2 48000)" -ac 1 -c:a libopus -b:a 64k -flags:a +bitexact -cluster_time_limit 400 -map_metadata -1 "$out/download-cues.webm"
 
 "$python" - "$out" <<'PY'
 import os

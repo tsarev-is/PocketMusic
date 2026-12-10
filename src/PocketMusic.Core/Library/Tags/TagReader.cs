@@ -139,6 +139,8 @@ public sealed class TagReader
             stream.Position = 0;
         }
 
+        var webmDuration = sniff.Container == ContainerKind.WebM ? MatroskaIndex.DurationMs(stream) : null;
+        stream.Position = 0;
         Track track;
         try
         {
@@ -151,6 +153,11 @@ public sealed class TagReader
         }
 
         var technical = ReadTechnical(track, sniff);
+        if (webmDuration is { } duration)
+        {
+            // File size over segment duration is the average rate of the audio-only WebM, including container overhead.
+            technical = technical with { DurationMs = duration, Bitrate = MatroskaIndex.AverageBitrateKbps(stream.Length, duration) };
+        }
         if (id3 is { IsCorrupt: true })
         {
             _logger.LogWarning("{Code} Tags do not parse (damaged ID3v2 block): {Path}", LibraryCodes.TagsUnreadable, path);

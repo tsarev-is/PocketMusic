@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Platform;
 
@@ -60,6 +61,7 @@ public sealed class DownloadRunner
     private readonly IDownloadEnrichment? _enrichment;
     private readonly DiscographyCovers? _covers;
     private readonly TagWriter? _tags;
+    private readonly DownloadFileReplacement? _replacement;
     private readonly DownloadJobStore _store;
     private readonly IDownloadEngine _engine;
     private readonly IMediaVerifier _verifier;
@@ -119,11 +121,12 @@ public sealed class DownloadRunner
     public DownloadRunner(DownloadJobStore store, IDownloadEngine engine, IMediaVerifier verifier, IPublishRequests publish,
         IStorageAccess storage, INetworkStatus network, IDownloadFiles files, IAppDirectories directories, ILogger<DownloadRunner> logger,
         DownloadTuning? tuning = null, Func<CancellationToken, Task>? startupGate = null, IDownloadEnrichment? enrichment = null,
-        DiscographyCovers? covers = null, TagWriter? tags = null)
+        DiscographyCovers? covers = null, TagWriter? tags = null, DownloadFileReplacement? replacement = null)
     {
         _enrichment = enrichment;
         _covers = covers;
         _tags = tags;
+        _replacement = replacement;
         _store = store;
         _engine = engine;
         _verifier = verifier;
@@ -278,6 +281,18 @@ public sealed class DownloadRunner
     /// </returns>
     public async Task RecoverAsync(DownloadJob job, DownloadTrigger trigger, CancellationToken cancellationToken = default)
     {
+        if (job is { RepairFileId: not null, State: DownloadState.Publishing } && _startupGate is not null)
+        {
+            if (!_storage.HasCollectionAccess || !_storage.IsMounted)
+            {
+                await _store.ApplyAsync(job.Id, DownloadTrigger.WaitForUser, DownloadReason.FileAccessRequired).ConfigureAwait(false);
+                return;
+            }
+            await _startupGate(cancellationToken).ConfigureAwait(false);
+            if (await _store.GetAsync(job.Id).ConfigureAwait(false) is not { State: DownloadState.Publishing } current) return;
+            job = current;
+        }
+
         job = await CompleteMoveAsync(job).ConfigureAwait(false);
         if (job.StagedFile is { } staged && job.State is DownloadState.Verifying or DownloadState.Publishing)
         {
@@ -311,7 +326,7 @@ public sealed class DownloadRunner
             }
         }
 
-        if (job.StagedFile is { } file && !_files.FileExists(file) && job.ProvenanceId is { } provenance
+        if (job.RepairFileId is null && job.StagedFile is { } file && !_files.FileExists(file) && job.ProvenanceId is { } provenance
             && await _store.FindImportedTrackAsync(provenance).ConfigureAwait(false) is { } track)
         {
             await _store.ApplyAsync(job.Id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = track, StagedFile = null }).ConfigureAwait(false);
@@ -590,7 +605,8 @@ public sealed class DownloadRunner
                 continue;
             }
 
-            var existing = track.Discography is not null ? await _store.FindEditionTrackAsync(track).ConfigureAwait(false)
+            var existing = track.RepairFileId is not null ? null
+                : track.Discography is not null ? await _store.FindEditionTrackAsync(track).ConfigureAwait(false)
                 : track.ProvenanceId is { } provenance ? await _store.FindImportedTrackAsync(provenance).ConfigureAwait(false) : null;
             if (track.StagedFile is null && existing.HasValue)
             {
@@ -992,6 +1008,15 @@ public sealed class DownloadRunner
             return;
         }
 
+        // An older build may have corrupted a verified file while preparing it for publication.
+        if (!CheckStagedContainer(staged, job.RepairFileId is not null, token))
+        {
+            _logger.LogInformation("Track {Job} did not pass the seek index check.", id);
+            DeleteQuietly(TrackFolderOf(job));
+            await _store.DiscardInvalidIndexAsync(id, staged).ConfigureAwait(false);
+            return;
+        }
+
         if (!job.Verified)
         {
             var probe = await _verifier.ProbeAsync(staged, token).ConfigureAwait(false);
@@ -1026,6 +1051,12 @@ public sealed class DownloadRunner
         await PublishAsync(id).ConfigureAwait(false);
     }
 
+    private bool CheckStagedContainer(string staged, bool repair, CancellationToken token)
+    {
+        using var stream = _files.OpenRead(staged);
+        return MatroskaIndex.HasHeader(stream) ? MatroskaIndex.IsIntact(stream, token) : !repair;
+    }
+
     private async Task PublishAsync(long id)
     {
         if (await _store.GetAsync(id).ConfigureAwait(false) is not { StagedFile: { } staged } job)
@@ -1040,6 +1071,27 @@ public sealed class DownloadRunner
         }
 
         var folder = TrackFolderOf(job);
+        if (job.RepairFileId is not null)
+        {
+            var repair = await (_replacement ?? throw new InvalidOperationException("Download replacement is unavailable."))
+                .PublishAsync(job, staged).ConfigureAwait(false);
+            if (repair.IsSuccess)
+            {
+                await _store.ApplyAsync(id, DownloadTrigger.Published,
+                    update: j => j with { TrackId = repair.TrackId, StagedFile = null, Speed = null }).ConfigureAwait(false);
+                DeleteQuietly(folder);
+            }
+            else if (repair.ErrorCode == PublishCodes.NoSpace)
+            {
+                await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace).ConfigureAwait(false);
+            }
+            else
+            {
+                await _store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Other,
+                    j => j with { ErrorDetail = repair.ErrorCode }).ConfigureAwait(false);
+            }
+            return;
+        }
         if (job.Discography is not null && await _store.FindEditionTrackAsync(job).ConfigureAwait(false) is { } existing)
         {
             await _store.ApplyAsync(id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = existing, StagedFile = null }).ConfigureAwait(false);

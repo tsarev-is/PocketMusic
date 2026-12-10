@@ -188,6 +188,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<ILogger<ThumbnailCache>>(), sp.GetRequiredService<IPublishFileSystem>()));
         services.AddSingleton<IArtworkProvider>(sp => sp.GetRequiredService<ThumbnailCache>());
         services.AddSingleton<IThumbnailQueue>(sp => sp.GetRequiredService<ThumbnailCache>());
+        services.AddSingleton<CollectionScanGate>();
         services.AddSingleton<ILibraryScanner, LibraryScanner>();
         services.AddSingleton<ITrashPurger, TrashPurger>();
         services.AddSingleton<ILibraryCommands, LibraryCommands>();
@@ -400,6 +401,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<IThermalStatus, PocketMusic.Android.Downloads.AndroidThermalStatus>();
         services.AddSingleton<ISystemPanels, PocketMusic.Android.Downloads.AndroidSystemPanels>();
         services.AddSingleton<IBackgroundWork, PocketMusic.Android.Downloads.AndroidBackgroundWork>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.DownloadFileReplacement>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceWork, PocketMusic.Core.Acquisition.DownloadedWebmCheck>();
         services.AddSingleton(sp => new PocketMusic.Core.Acquisition.DownloadRunner(
             sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>(),
             sp.GetRequiredService<PocketMusic.Core.Acquisition.IDownloadEngine>(),
@@ -413,6 +416,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             enrichment: sp.GetService<PocketMusic.Core.Acquisition.IDownloadEnrichment>(),
             covers: sp.GetRequiredService<PocketMusic.Core.Acquisition.Discography.DiscographyCovers>(),
             tags: sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.TagWriter>(),
+            replacement: sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadFileReplacement>(),
             startupGate: token => WaitForDownloadStartupAsync(sp, token)));
         services.AddSingleton<PocketMusic.Core.Acquisition.DownloadCoordinator>();
         services.AddSingleton<PocketMusic.Core.Acquisition.MaintenanceBatches>();

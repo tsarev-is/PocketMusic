@@ -55,7 +55,13 @@ public enum LibraryChangeKind
 /// <param name="Kind">
 /// What happened to them.
 /// </param>
-public sealed record LibraryChange(IReadOnlyList<long> TrackIds, LibraryChangeKind Kind);
+public sealed record LibraryChange(IReadOnlyList<long> TrackIds, LibraryChangeKind Kind)
+{
+    /// <summary>
+    /// Gets the path whose bytes were replaced in place, so playback can reopen an already buffered copy.
+    /// </summary>
+    public string? ReplacedPath { get; init; }
+}
 
 /// <summary>
 /// Library change notifications, raised after the transaction commits (on a background thread).

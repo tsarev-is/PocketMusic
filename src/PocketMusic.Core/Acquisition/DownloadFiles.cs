@@ -1,6 +1,8 @@
 using ATL;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Layout;
+using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Metadata.Enrichment;
 
 namespace PocketMusic.Core.Acquisition;
 
@@ -82,6 +84,11 @@ public interface IDownloadFiles
     /// The new path.
     /// </param>
     void Move(string from, string to);
+
+    /// <summary>
+    /// Opens a downloaded file in private staging for verification.
+    /// </summary>
+    Stream OpenRead(string path);
 
     /// <summary>
     /// Writes the tags the source gave into a downloaded file, where the container allows it.
@@ -188,6 +195,9 @@ public sealed class LocalDownloadFiles(ILogger<LocalDownloadFiles> logger) : IDo
     }
 
     /// <inheritdoc />
+    public Stream OpenRead(string path) => File.OpenRead(path);
+
+    /// <inheritdoc />
     public string Sha256(string path)
     {
         using var stream = File.OpenRead(path);
@@ -206,7 +216,11 @@ public sealed class LocalDownloadFiles(ILogger<LocalDownloadFiles> logger) : IDo
     {
         try
         {
-            var track = new Track(path);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite);
+            var sniff = ContainerSniffer.Sniff(stream);
+            if (!TagWriter.CanWrite(sniff.Container)) return false;
+            stream.Position = 0;
+            var track = new Track(stream, sniff.MimeType);
             if (job.Link is not null || string.IsNullOrWhiteSpace(track.Title))
             {
                 track.Title = job.Title;

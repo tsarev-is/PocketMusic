@@ -321,4 +321,19 @@ public sealed class MiniPlayerViewTests
         Assert.That(session.Queue.Entries.Select(e => e.TrackId), Is.EqualTo(new long[] { 1, 2, 3 }), "the queue stays");
         Assert.That(snackbars.Current?.ActionLabel, Is.EqualTo("Пересканировать"));
     }
+
+    [AvaloniaTest]
+    public void TheScreenShowsTheDecodeErrorWhenPlaybackWasBlockedBeforeItOpened()
+    {
+        var playback = new CoordinatorPlayback(3);
+        playback.Catalogue.DownloadedWebm.Add(1);
+        playback.StartAlbum(play: false);
+        playback.Engine.OnPlayerError(PlaybackIssue.DecodeFailed, play: false);
+        using var session = new PlaybackSession(playback, new MemoryTrackInfo(playback.Catalogue), playback.Clock);
+        using var snackbars = new SnackbarQueue(playback.Clock, new DesignBehaviorTests.Timeout());
+        using var presenter = new PlaybackMessagePresenter(session, snackbars);
+
+        Assert.That(session.Queue.Current?.TrackId, Is.EqualTo(1));
+        Assert.That(snackbars.Current?.Text, Does.Contain("Не удалось воспроизвести"));
+    }
 }

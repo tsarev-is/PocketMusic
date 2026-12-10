@@ -91,6 +91,12 @@ public sealed class ReplacementJournal(string directory, ICrashPoint crash, ILog
         }
     }
 
+    internal IReadOnlyList<string> PendingTemporaryPaths()
+    {
+        lock (_gate)
+            return _records.Entries.Select(record => record.Value.Temporary).ToList();
+    }
+
     private bool Settle(IPublishFileSystem files, string journal, Entry entry)
     {
         var targetHash = files.FileExists(entry.Target) ? files.ComputeSha256(entry.Target) : null;

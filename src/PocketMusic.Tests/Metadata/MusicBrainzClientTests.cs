@@ -1,8 +1,10 @@
 using System.Net;
+using Microsoft.Extensions.Time.Testing;
 using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.MusicBrainz;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Networking;
 
 namespace PocketMusic.Tests.Metadata;
 
@@ -232,6 +234,41 @@ public sealed class MusicBrainzClientTests
         for (var i = 1; i < at.Count; i++)
         {
             Assert.That(at[i] - at[i - 1], Is.GreaterThanOrEqualTo(TimeSpan.FromSeconds(1)), $"requests {i - 1} and {i} at the network");
+        }
+    }
+
+    [TestCase("musicbrainz.org")]
+    [TestCase("api.acoustid.org")]
+    public async Task RequestSpacingStartsAtTheTransportHandoff(string host)
+    {
+        var clock = new HandoffClock();
+        using var client = new HttpClient(new HostRequestSpacing(new HandoffTransport(clock), TimeSpan.FromSeconds(1), clock, host));
+        using var first = await client.GetAsync($"https://{host}/first");
+        var second = client.GetAsync($"https://{host}/second");
+        var delay = clock.Delay;
+        clock.Advance(TimeSpan.FromSeconds(1));
+        using var response = await second.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.That(delay, Is.EqualTo(TimeSpan.FromSeconds(1)));
+    }
+
+    private sealed class HandoffClock : FakeTimeProvider
+    {
+        public TimeSpan Delay { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Delay = dueTime;
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
+    }
+
+    private sealed class HandoffTransport(FakeTimeProvider clock) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(50));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
         }
     }
 

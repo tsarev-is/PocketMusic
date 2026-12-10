@@ -235,6 +235,42 @@ public sealed class PlaybackCoordinatorTests
     }
 
     [Test]
+    public void DamagedDownloadHoldsTheRestoredQueueUntilTheReplacementCommits()
+    {
+        var earlier = new Setup(3);
+        earlier.Start(1);
+        var saved = new PlaybackSnapshot(earlier.Engine.State.Queue, 50_000, false);
+        var setup = new Setup(3);
+        setup.Catalogue.DownloadedWebm.Add(2);
+        setup.Engine.Restore(saved);
+        setup.Player.PositionMs = 0; // A decoder may reset its position while preparing the saved item.
+
+        setup.Engine.OnPlayerError(PlaybackIssue.DecodeFailed, play: false);
+        setup.Engine.OnMeasurementsChanged([2]);
+        setup.Engine.OnLibraryChange(new([2], LibraryChangeKind.Updated));
+        setup.Engine.RecheckFiles();
+        setup.Engine.Play();
+
+        Assert.That(setup.Engine.PrepareResumption().Items, Is.Empty);
+        Assert.That(setup.Engine.State.Queue, Is.EqualTo(saved.Queue));
+        Assert.That(setup.Engine.State.PositionMs, Is.EqualTo(saved.PositionMs));
+        Assert.That(setup.Engine.State.QueueFilesMissing, Is.False);
+        Assert.That(setup.Engine.State.Unavailable.Values, Is.EquivalentTo(new[] { PlaybackIssue.DecodeFailed }));
+        Assert.That(setup.Store.Last.PositionMs, Is.EqualTo(saved.PositionMs));
+        Assert.That(setup.Messages.Select(message => message.Kind), Is.EqualTo(
+            new[] { PlaybackMessageKind.DecodeFailed, PlaybackMessageKind.DecodeFailed }));
+
+        setup.Engine.OnLibraryChange(new([2], LibraryChangeKind.Updated) { ReplacedPath = "2" });
+        Assert.That(setup.Engine.State.Queue, Is.EqualTo(saved.Queue));
+        Assert.That(setup.Engine.State.Unavailable, Is.Empty);
+        Assert.That(setup.Player.PositionMs, Is.EqualTo(saved.PositionMs));
+        Assert.That(setup.Engine.State.IsPlaying, Is.False);
+
+        setup.Engine.Play();
+        Assert.That(setup.Engine.State.IsPlaying, Is.True);
+    }
+
+    [Test]
     public async Task RepeatAllStopsAfterOneFailedPassAndRescanReopensCurrent()
     {
         var setup = new Setup(4);
@@ -506,6 +542,41 @@ public sealed class PlaybackCoordinatorTests
         Assert.That(setup.Engine.State.Queue.Upcoming.Select(entry => entry.TrackId), Does.Not.Contain(2));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ReplacingTheCurrentFileReopensItAtTheSamePosition(bool playing)
+    {
+        var setup = new Setup(4);
+        setup.Start(1);
+        if (!playing) setup.Engine.Pause();
+        setup.Player.PositionMs = 3210;
+        var resets = setup.Player.Resets;
+        var queue = setup.Engine.State.Queue;
+
+        setup.Engine.OnLibraryChange(new([2], LibraryChangeKind.Updated) { ReplacedPath = "2" });
+
+        Assert.That(setup.Player.Resets, Is.EqualTo(resets + 1));
+        Assert.That(setup.Player.PositionMs, Is.EqualTo(3210));
+        Assert.That(setup.Player.WantsPlayback, Is.EqualTo(playing));
+        Assert.That(setup.Engine.State.Queue, Is.SameAs(queue));
+    }
+
+    [Test]
+    public void ReplacingTheBufferedSuccessorKeepsTheCurrentStream()
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        var resets = setup.Player.Resets;
+        var current = setup.Player.Items[0];
+        var successor = setup.Player.Items[1];
+
+        setup.Engine.OnLibraryChange(new([2], LibraryChangeKind.Updated) { ReplacedPath = "2" });
+
+        Assert.That(setup.Player.Resets, Is.EqualTo(resets));
+        Assert.That(setup.Player.Items[0], Is.SameAs(current));
+        Assert.That(setup.Player.Items[1], Is.Not.SameAs(successor));
+    }
+
     [Test]
     public void PausedFailedQueueWriteKeepsTickActiveUntilRetried()
     {
@@ -558,6 +629,7 @@ public sealed class PlaybackCoordinatorTests
     {
         public HashSet<long> Excluded { get; } = [];
         public HashSet<long> Missing { get; } = [];
+        public HashSet<long> DownloadedWebm { get; } = [];
         public bool CanReadFiles { get; set; } = true;
         public ReplayGainTags Gain { get; set; } = new(-3, .5, -7.2, .8);
         public Dictionary<long, long> Releases { get; } = [];
@@ -575,7 +647,8 @@ public sealed class PlaybackCoordinatorTests
         {
             TrackReads += trackIds.Count;
             return trackIds.ToDictionary(id => id, id => new PlaybackTrack(id, $"Track {id}", id.ToString(),
-                ReleaseId: Releases.GetValueOrDefault(id, 1), Gain: Gain));
+                ReleaseId: Releases.GetValueOrDefault(id, 1), Gain: Gain)
+                { IsDownloadedWebm = DownloadedWebm.Contains(id) });
         }
         public bool FileExists(string path)
         {

@@ -456,6 +456,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                     ChoiceRequested?.Invoke(row);
                     return;
                 case DownloadAction.OtherSource:
+                case DownloadAction.FindAndDownload:
                     FindMusic();
                     return;
                 case DownloadAction.Details:
