@@ -7,6 +7,22 @@ namespace PocketMusic.Core.Playback;
 public static class PreviewStreamPolicy
 {
     /// <summary>
+    /// Checks the address of a stream handled by the Bandcamp HTTP data source.
+    /// </summary>
+    public static bool IsBandcamp(string? address) => Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
+        Sources.Bandcamp.BandcampAddresses.IsMedia(uri);
+
+    /// <summary>
+    /// Maps a failed Bandcamp HTTP stream to the preview action it requires.
+    /// </summary>
+    public static PlaybackIssue BandcampHttpFailure(int status) => status switch
+    {
+        403 or 410 => PlaybackIssue.StreamExpired,
+        402 or 429 => PlaybackIssue.StreamRestricted,
+        _ => PlaybackIssue.DecodeFailed,
+    };
+
+    /// <summary>
     /// Checks an address.
     /// </summary>
     /// <param name="address">

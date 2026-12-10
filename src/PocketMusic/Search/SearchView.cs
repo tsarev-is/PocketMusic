@@ -578,7 +578,7 @@ public sealed partial class SearchView : Grid
             () => Run(() => _model.OpenAsync(SearchKind.Folder, folder)), Icons.Folder);
 
     private Control ObjectRow(string title, string subtitle, string phrase, string? cover, bool round, Action open, string? glyph = null,
-        string? networkCover = null)
+        string? networkCover = null, string? badge = null)
     {
         var art = Picture(title, cover, round ? 56 : 48, round ? 28 : 8, round, glyph);
         if (networkCover is not null)
@@ -588,7 +588,10 @@ public sealed partial class SearchView : Grid
 
         var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(16, 4) };
         face.Place(art, 0);
-        face.Place(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(title, "Headline", 2), Ui.Text(subtitle, "Subhead", 2) } }, 1);
+        var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(title, "Headline", 2), Ui.Text(subtitle, "Subhead", 2) } };
+        if (badge is not null)
+            labels.Children.Add(AlbumCard.SourceBadge(badge));
+        face.Place(labels, 1);
         var button = new ObjectButton(phrase) { Content = face, HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 56 };
         button.Click += (_, _) => open();
         return button;

@@ -2,6 +2,7 @@ using PocketMusic.Resources;
 using PocketMusic.Core.Analysis;
 using PocketMusic.Core.Metadata.AcoustId;
 using System.Globalization;
+using PocketMusic.Core.Sources;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Playback;
@@ -53,6 +54,7 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
     /// The source summary shown on the track card.
     /// </summary>
     public string Origin { get; init; } = DownloadTexts.ImportedFile;
+    internal string? OriginHost { get; init; }
     /// <summary>
     /// The verified HTTP or HTTPS address for the source action.
     /// </summary>
@@ -174,7 +176,20 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
 
         volume.Add(new(Strings.AnalysisMode, mode == LoudnessMode.Off ? Strings.AnalysisModeOff : Strings.AnalysisModeAuto));
         var info = new TrackInfo(file, format, volume);
+        if (details?.OriginId is { } origin && origin.StartsWith("BandcampArchive:", StringComparison.Ordinal) &&
+            Uri.TryCreate(details.OriginUrl, UriKind.Absolute, out var archivePage) && archivePage.Scheme is "http" or "https")
+        {
+            return info with { Origin = $"Bandcamp (архив) · {archivePage.IdnHost} · {origin["BandcampArchive:".Length..]}", SourceUri = archivePage, OriginHost = archivePage.IdnHost };
+        }
+
         if (details?.Provenance != "download") return info;
+        if (details.OriginId?.StartsWith(SourceIds.Bandcamp + ":", StringComparison.Ordinal) == true &&
+            Uri.TryCreate(details.OriginUrl, UriKind.Absolute, out var bandcampPage) && bandcampPage.Scheme == "https")
+        {
+            var day = DateTimeOffset.FromUnixTimeMilliseconds(details.FetchedAt ?? details.AddedAt).ToLocalTime().ToString("d MMMM", Russian);
+            var host = Uri.TryCreate(details.SourcePage, UriKind.Absolute, out var page) ? page.IdnHost : bandcampPage.IdnHost;
+            return info with { Origin = $"Bandcamp · {host} · {day} · поток · MP3 128", SourceUri = bandcampPage, OriginHost = host };
+        }
         var source = details.OriginId?.Split(':')[0];
         var official = details.Officiality switch
         {

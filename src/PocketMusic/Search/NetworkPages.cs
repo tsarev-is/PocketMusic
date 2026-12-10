@@ -22,7 +22,7 @@ namespace PocketMusic.Search;
 /// <param name="Thumbnail">
 /// The artist image shown by the search result.
 /// </param>
-public sealed record NetworkArtistRef(string BrowseId, string Name, string? Thumbnail = null) : NavRef;
+public sealed record NetworkArtistRef(string BrowseId, string Name, string? Thumbnail = null, string Source = "YouTubeMusic") : NavRef;
 
 /// <summary>
 /// The page of an album found in the network.
@@ -36,7 +36,7 @@ public sealed record NetworkArtistRef(string BrowseId, string Name, string? Thum
 /// <param name="Artist">
 /// The artist.
 /// </param>
-public sealed record NetworkAlbumRef(string BrowseId, string Title, string? Artist) : NavRef;
+public sealed record NetworkAlbumRef(string BrowseId, string Title, string? Artist, string Source = "YouTubeMusic", string? SourcePageId = null) : NavRef;
 
 /// <summary>
 /// Registers the pages of network artists and albums.

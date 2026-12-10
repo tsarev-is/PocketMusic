@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -437,7 +438,10 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
             switch (action)
             {
                 case DownloadAction.EnableSource:
-                    await _coordinator.SetYouTubeAsync(true);
+                    if (job.Source == SourceIds.Bandcamp)
+                        await _coordinator.SetBandcampAsync(true);
+                    else
+                        await _coordinator.SetYouTubeAsync(true);
                     break;
                 case DownloadAction.FindArtist:
                     FindAndDownloadRequested?.Invoke(this, new ChannelLookupEventArgs(job.Artist));

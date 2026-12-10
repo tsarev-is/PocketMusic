@@ -262,6 +262,14 @@ public enum DownloadReason
     /// The owner disabled the source.
     /// </summary>
     SourceDisabled,
+    /// <summary>
+    /// Only available with a Bandcamp purchase.
+    /// </summary>
+    PurchaseRequired,
+    /// <summary>
+    /// The source returned an unreadable API response.
+    /// </summary>
+    ResponseBroken,
 }
 
 /// <summary>

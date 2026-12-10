@@ -63,7 +63,7 @@ public sealed partial class YouTubeArtwork(OutboundHttpClientFactory clients, IL
     public async Task<byte[]?> LoadAsync(OutboundIntent? intent, string url, int sizePx, CancellationToken token)
     {
         if (intent is not null && (!Uri.TryCreate(url, UriKind.Absolute, out var address) ||
-            OutboundRegistry.HttpProvider(intent.Operation, address, HttpMethod.Get, redirect: false) != OutboundProvider.YouTubeMusic))
+            OutboundRegistry.HttpProvider(intent.Operation, address, HttpMethod.Get, redirect: false) is not (OutboundProvider.YouTubeMusic or OutboundProvider.Bandcamp)))
             return null;
 
         var key = Sized(url, sizePx);

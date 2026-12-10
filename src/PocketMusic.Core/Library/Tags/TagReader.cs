@@ -252,6 +252,7 @@ public sealed class TagReader
         return technical with
         {
             Title = fields["TIT2"],
+            Comment = Clean(track.Comment),
             Artists = Split(fields["TPE1"]),
             Album = fields["TALB"],
             Label = Clean(track.Publisher) ?? Extra("label", "publisher", "tpub"),

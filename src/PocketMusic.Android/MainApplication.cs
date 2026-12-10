@@ -385,6 +385,11 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeHealth>();
         services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeAlbums>();
         services.AddSingleton<PocketMusic.Core.Sources.ISource, PocketMusic.Core.Sources.YouTube.YouTubeSource>();
+        services.AddSingleton<PocketMusic.Core.Sources.Bandcamp.BandcampClient>();
+        services.AddSingleton<Com.Pocketmusic.Playback.PlaybackSources.IPreviewFactory, PocketMusic.Android.Sources.Bandcamp.BandcampPreviewFactory>();
+        services.AddSingleton<PocketMusic.Core.Sources.Bandcamp.BandcampDiscography>();
+        services.AddSingleton<PocketMusic.Core.Sources.ISource, PocketMusic.Core.Sources.Bandcamp.BandcampSource>();
+        services.AddSingleton<PocketMusic.Core.Sources.ISearchSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.Bandcamp.BandcampClient>());
         services.AddSingleton<PocketMusic.Downloads.ILinkIntake, PocketMusic.Downloads.LinkIntake>();
         services.AddSingleton<PocketMusic.Core.Acquisition.DownloadJobStore>();
         services.AddSingleton<PocketMusic.Core.Extractor.IExtractorVersionReferences>(sp => sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>());
@@ -438,7 +443,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Acquisition.WishlistOwnership>();
         services.AddSingleton<PocketMusic.Core.Acquisition.NetworkTrackDownloads>();
         services.AddSingleton<PocketMusic.Downloads.IWishlistSink, PocketMusic.Downloads.WishlistSink>();
-        services.AddSingleton<PocketMusic.Core.Preview.IPreviewStreamResolver, PocketMusic.Core.Sources.YouTube.YouTubeStreamResolver>();
+        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeStreamResolver>();
+        services.AddSingleton<PocketMusic.Core.Preview.IPreviewStreamResolver, PocketMusic.Core.Sources.Bandcamp.SourcePreviewResolver>();
         services.AddSingleton<PocketMusic.Core.Playback.IPreviewMarker, PocketMusic.Core.Playback.PreviewMarkerStore>();
         services.AddSingleton<PocketMusic.Core.Playback.IPreviewPlayback>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
         services.AddSingleton<PocketMusic.Core.Preview.PreviewController>();

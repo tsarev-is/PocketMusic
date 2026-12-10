@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -16,7 +17,7 @@ public sealed class NetworkTrackRow : Grid
     private readonly TrackCard _card;
     private readonly NetworkSearchActions? _actions;
     private readonly DownloadButton _button = new();
-    private readonly TextBlock _status = Ui.Text("", "Caption");
+    private readonly TextBlock _status = Ui.Paragraph("", "Caption");
     private readonly Action<TrackCard> _open;
     private readonly Action<TrackCard, NetworkDownloadState> _act;
 
@@ -56,7 +57,7 @@ public sealed class NetworkTrackRow : Grid
         titleLine.Place(title, 0);
         titleLine.Place(labels, 1);
         var artist = card.Primary.Artists.Count > 0 ? string.Join(", ", card.Primary.Artists) : "";
-        var line = string.Join(" · ", new[] { artist, card.Primary.Raw.Album ?? "" }.Where(p => p.Length > 0));
+        var line = string.Join(" · ", new[] { artist, card.Primary.Raw.Album ?? "", card.Primary.Raw.Source == SourceIds.Bandcamp ? SourceIds.Bandcamp : "" }.Where(p => p.Length > 0));
 
         // The officiality is a compact label at the head of the second line: on a narrow screen it would take the place of the title.
         var sourceLine = new Grid { ColumnDefinitions = new("Auto,*") };
@@ -77,10 +78,10 @@ public sealed class NetworkTrackRow : Grid
             marks.Children.Add(Ui.Text(OnlineSearchTexts.CopiesCaption(card.Alternatives.Count), "Caption"));
         if (card.HasBetterCopy)
             marks.Children.Add(Ui.Text(OnlineSearchTexts.BetterCopy, "Caption"));
-        if (!card.DurationChecked)
-            marks.Children.Add(Ui.Text(OnlineSearchTexts.DurationUnchecked, "Caption"));
         marks.IsVisible = marks.Children.Count > 0;
         texts.Children.Add(marks);
+        if (!card.DurationChecked)
+            texts.Children.Add(Ui.Paragraph(OnlineSearchTexts.DurationUnchecked, "Caption"));
         texts.Children.Add(_status);
         _status.IsVisible = false;
 
@@ -147,8 +148,10 @@ public sealed class NetworkTrackRow : Grid
             _ => DownloadButtonState.Download,
         }, state.Progress, title);
         var preparing = _actions?.PendingPreview == _card.Primary.Ref || _card.Alternatives.Any(a => a.Ref == _actions?.PendingPreview);
-        _status.IsVisible = preparing;
-        _status.Text = preparing ? OnlineSearchTexts.PreparingPreview : "";
+        var closed = _card.Primary.Raw.StreamAvailable == false;
+        _button.IsVisible = !closed || state.Phase == NetworkPhase.Done;
+        _status.IsVisible = preparing || closed;
+        _status.Text = closed ? OnlineSearchTexts.BandcampPurchase : preparing ? OnlineSearchTexts.PreparingPreview : "";
     }
 
     private static Control Badge(string text)

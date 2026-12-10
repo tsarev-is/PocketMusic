@@ -277,9 +277,9 @@ internal sealed class DownloadHarness : IAsyncDisposable
     /// <summary>
     /// A new executor and coordinator over the same database and disk, as after the process was killed.
     /// </summary>
-    public void BuildRunner(Func<CancellationToken, Task>? startupGate = null)
+    public void BuildRunner(Func<CancellationToken, Task>? startupGate = null, IDownloadEngine? engine = null)
     {
-        Runner = new DownloadRunner(Store, Engine, Verifier, Publishing, Library.Storage, Network, Files, Safety.Directories,
+        Runner = new DownloadRunner(Store, engine ?? Engine, Verifier, Publishing, Library.Storage, Network, Files, Safety.Directories,
             Library.Log.For<DownloadRunner>(), Fast, startupGate);
         Coordinator = new DownloadCoordinator(Store, Runner, Work, Network, Library.Storage, Files, Safety.Directories, Settings,
             Library.Log.For<DownloadCoordinator>());

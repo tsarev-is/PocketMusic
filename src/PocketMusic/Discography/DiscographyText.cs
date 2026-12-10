@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Text;
@@ -43,6 +44,7 @@ internal static class DiscographyText
             $"{partial.Tracks.Count} из {partial.Total}",
         { State: DownloadState.Failed, Discography.Handled: false } => "ошибка · ещё раз",
         _ when row.Presence is { Tracks.Count: > 0 } presence => $"{presence.Tracks.Count} из {presence.Total}",
+        _ when row.Release.Source == SourceIds.Bandcamp => "нет",
         _ => "",
     };
 
@@ -51,7 +53,8 @@ internal static class DiscographyText
 
     private static string SourceName(string source) => source == "YouTubeMusic" ? OnlineSearchTexts.SourceName : source;
 
-    private static string Format(AlbumCandidate candidate) => candidate.Copy.Format is { } format
-        ? (format.BitrateKbps is { } rate ? $"{format.Codec} {rate}" : format.Codec)
-        : DiscographyMatching.NominalFormat;
+    private static string Format(AlbumCandidate candidate) => candidate.Copy.Source == SourceIds.Bandcamp ? "MP3 128" :
+        candidate.Copy.Format is { } format
+            ? (format.BitrateKbps is { } rate ? $"{format.Codec} {rate}" : format.Codec)
+            : DiscographyMatching.NominalFormat;
 }

@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources;
 using System.Text.RegularExpressions;
 
 namespace PocketMusic.Core.Acquisition;
@@ -122,7 +123,7 @@ public static partial class DownloadLinks
         var host = uri.IdnHost;
         bool Domain(string domain) => host == domain || host.EndsWith("." + domain, StringComparison.Ordinal);
         var path = uri.AbsolutePath.Trim('/').Split('/');
-        if (Domain("bandcamp.com")) return new(url, "Bandcamp", LinkType.Bandcamp);
+        if (Domain("bandcamp.com")) return new(url, SourceIds.Bandcamp, LinkType.Bandcamp);
         if (Domain("soundcloud.com"))
         {
             if (host is "soundcloud.com" or "www.soundcloud.com" or "m.soundcloud.com" &&
@@ -186,4 +187,4 @@ public static partial class DownloadLinks
 /// </param>
 public sealed record LinkMetadata(LinkType Type, string? AlbumArtist = null, int? Year = null, int? TrackNumber = null,
     string? Officiality = null, bool EditionMismatch = false, string? Container = null, double? Bitrate = null,
-    int? Available = null, int? Total = null, bool Matched = false);
+    int? Available = null, int? Total = null, bool Matched = false, string? BandId = null, string? ReleaseId = null, string? SourcePage = null);

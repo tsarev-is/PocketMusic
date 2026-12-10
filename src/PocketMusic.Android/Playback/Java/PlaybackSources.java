@@ -19,13 +19,44 @@ public final class PlaybackSources {
         Uri resolve(Uri direct);
     }
 
-    public static DefaultMediaSourceFactory create(Context context, Resolver resolver) {
+    public interface PreviewFactory {
+        PreviewReader createFor(Uri uri);
+    }
+
+    public interface PreviewReader {
+        long open(String uri, long position, long length) throws IOException;
+        int read(byte[] buffer, int offset, int length) throws IOException;
+        void close();
+    }
+
+    public static final class PreviewHttpException extends IOException {
+        public final int status;
+
+        public PreviewHttpException(int status) {
+            super("Bandcamp preview HTTP " + status);
+            this.status = status;
+        }
+    }
+
+    public static DefaultMediaSourceFactory create(Context context, Resolver resolver, PreviewFactory previews) {
         DefaultDataSource.Factory upstream = new DefaultDataSource.Factory(context);
         return new DefaultMediaSourceFactory(() -> new DataSource() {
             private final DataSource source = upstream.createDataSource();
+            private PreviewReader preview;
+            private Uri previewUri;
 
             @Override
             public long open(DataSpec spec) throws IOException {
+                preview = previews.createFor(spec.uri);
+                if (preview != null) {
+                    previewUri = spec.uri;
+                    long size = preview.open(spec.uri.toString(), spec.position, spec.length);
+                    if (size < -1) {
+                        close();
+                        throw new PreviewHttpException((int)-size);
+                    }
+                    return size;
+                }
                 try {
                     return source.open(spec);
                 } catch (IOException failure) {
@@ -37,11 +68,20 @@ public final class PlaybackSources {
             }
 
             @Override public int read(byte[] buffer, int offset, int length) throws IOException {
-                return source.read(buffer, offset, length);
+                if (length == 0) return 0;
+                return preview != null ? preview.read(buffer, offset, length) : source.read(buffer, offset, length);
             }
-            @Override public void close() throws IOException { source.close(); }
-            @Override public Uri getUri() { return source.getUri(); }
-            @Override public Map<String, List<String>> getResponseHeaders() { return source.getResponseHeaders(); }
+            @Override public void close() throws IOException {
+                if (preview != null) {
+                    preview.close();
+                    preview = null;
+                    previewUri = null;
+                } else {
+                    source.close();
+                }
+            }
+            @Override public Uri getUri() { return preview != null ? previewUri : source.getUri(); }
+            @Override public Map<String, List<String>> getResponseHeaders() { return preview != null ? java.util.Collections.emptyMap() : source.getResponseHeaders(); }
             @Override public void addTransferListener(TransferListener listener) { source.addTransferListener(listener); }
         });
     }

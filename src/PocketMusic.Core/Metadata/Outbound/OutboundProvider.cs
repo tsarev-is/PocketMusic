@@ -41,6 +41,11 @@ public enum OutboundProvider
     GitHub,
 
     /// <summary>
+    /// Bandcamp search, catalogs and selected audio.
+    /// </summary>
+    Bandcamp,
+
+    /// <summary>
     /// AcoustID recording verification.
     /// </summary>
     AcoustID,

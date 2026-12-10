@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -131,7 +132,8 @@ internal sealed class DiscographySection : StackPanel
         {
             var bounds = card.TranslatePoint(default, scroll) is { } origin ? new Rect(origin, card.Bounds.Size) : default;
             card.KeepCoverDecoded(bounds.Height > 0 && imageWindow.Intersects(bounds));
-            if (card.Row is { Release.IsMusicBrainz: true, Cover: null } row && bounds.Height > 0 && viewport.Intersects(bounds))
+            if (card.Row is { Cover: null } row && (row.Release.IsMusicBrainz || row.Release.ArtworkUrl is not null) &&
+                bounds.Height > 0 && viewport.Intersects(bounds))
                 _ = _model.LoadVisibleCoverAsync(row.Release.Id);
         }
     }
@@ -179,9 +181,17 @@ internal sealed class DiscographySection : StackPanel
             Children.Add(new Skeleton { Name = "DiscographyLoading" });
             Children.Add(new Skeleton());
         }
+        if (_model.MissingPage)
+        {
+            Children.Add(NetworkPageParts.Notice("BandcampPageMissing", Icons.CloudOff, OnlineSearchTexts.BandcampPageMissing,
+                OnlineSearchTexts.BandcampPageMoved, OnlineSearchTexts.BackToSearch, () => _pages.Shell?.HandleBack()));
+            return;
+        }
         if (_model.Failed)
         {
-            Children.Add(Ui.Text(_model.Disabled ? "Источник отключён" : "Нет сети", "Subhead"));
+            var message = _model.Disabled ? "Источник отключён" : _model.CatalogFailure is { } failure
+                ? OnlineSearchTexts.BandcampFailure(failure) : "Нет сети";
+            Children.Add(Ui.Paragraph(message, "Subhead"));
             Children.Add(Ui.Button(DiscographyText.Retry, () => _ = _model.LoadAsync(), "text"));
         }
         if (_model.Catalog is not { } catalog)
@@ -192,7 +202,11 @@ internal sealed class DiscographySection : StackPanel
             return;
         }
         if (catalog.YouTube)
-            Children.Add(Ui.Text("Каталог по YouTube Music, может быть неполным", "Subhead"));
+            Children.Add(Ui.Text(catalog.Releases.All(r => r.Source != SourceIds.Bandcamp)
+                ? "Каталог по YouTube Music, может быть неполным"
+                : catalog.Releases.All(r => r.Source == SourceIds.Bandcamp)
+                    ? "Каталог Bandcamp"
+                    : "Каталоги Bandcamp и YouTube Music", "Subhead"));
         if (catalog.Total > catalog.Releases.Count)
         {
             var count = $"Загружено {catalog.Releases.Count} из {catalog.Total}";
@@ -205,12 +219,12 @@ internal sealed class DiscographySection : StackPanel
             return;
         }
 
-        if (!catalog.YouTube)
+        if (!catalog.YouTube && catalog.Source != SourceIds.Bandcamp)
             AddFilters();
         if (_model.LoadingPresence)
             Children.Add(new Skeleton { Name = "DiscographyPresenceLoading", MinHeight = 32 });
         var actions = new WrapPanel();
-        if (!catalog.YouTube && !_model.Selecting)
+        if (!catalog.YouTube && catalog.Source != SourceIds.Bandcamp && !_model.Selecting)
         {
             _downloadMissing = Ui.Button("Скачать все недостающие альбомы", () => _ = _model.SelectAllAsync(true, true), "primary");
             _downloadMissing.IsVisible = _model.HasMissingAlbums;
@@ -218,7 +232,7 @@ internal sealed class DiscographySection : StackPanel
         }
         if (_model.Selecting)
         {
-            if (catalog.YouTube)
+            if (catalog.YouTube || catalog.Source == SourceIds.Bandcamp)
                 actions.Children.Add(Ui.Button("Выбрать всё", () => _ = _model.SelectAllAsync(false, false, _model.Shown), "secondary"));
             else
                 actions.Children.Add(Ui.Button("Выбрать недостающее", () => _ = _model.SelectAllAsync(false, true), "secondary"));
@@ -228,9 +242,11 @@ internal sealed class DiscographySection : StackPanel
             actions.Children.Add(Ui.Button("Выбрать", _model.EnterSelection, "secondary"));
         Children.Add(actions);
 
-        if (catalog.YouTube)
+        if (catalog.YouTube || catalog.Source == SourceIds.Bandcamp)
         {
-            AddCards(_model.Shown);
+            var mixed = catalog.Releases.Any(r => r.Source == SourceIds.Bandcamp) &&
+                catalog.Releases.Any(r => r.Source != SourceIds.Bandcamp);
+            AddCards(_model.Shown, showSource: mixed);
             return;
         }
         var shown = _model.Shown;
@@ -248,12 +264,12 @@ internal sealed class DiscographySection : StackPanel
         }
     }
 
-    private void AddCards(IReadOnlyList<DiscographyRow> rows)
+    private void AddCards(IReadOnlyList<DiscographyRow> rows, bool showSource = false)
     {
         var cards = new AdaptiveGridPanel { Name = "DiscographyReleases" };
         foreach (var row in rows)
         {
-            var card = new AlbumCard(this, row);
+            var card = new AlbumCard(this, row, showSource);
             _cards[row.Release.Id] = card;
             cards.Children.Add(card);
         }
@@ -312,7 +328,7 @@ internal sealed class DiscographySection : StackPanel
         internal DiscographyRow Row { get; private set; }
         internal void KeepCoverDecoded(bool decode) => _cover.SetDecode(decode);
 
-        internal AlbumCard(DiscographySection section, DiscographyRow row)
+        internal AlbumCard(DiscographySection section, DiscographyRow row, bool showSource)
         {
             _section = section;
             Row = row;
@@ -321,6 +337,10 @@ internal sealed class DiscographySection : StackPanel
                 Spacing = 4, Margin = new Thickness(0, 4),
                 Children = { new Grid { Children = { _cover.Art, _progress } }, Ui.Text(row.Release.Title, "Headline", 2) },
             };
+            if (showSource)
+                content.Children.Add(Ui.Text(row.Release.Source == SourceIds.Bandcamp ? SourceIds.Bandcamp : "YouTube Music", "Caption"));
+            if (row.Release.Artist is { } artist)
+                content.Children.Add(Ui.Text(artist, "Subhead", 2));
             if (row.Release.Date is { Length: >= 4 } date)
                 content.Children.Add(Ui.Text(date[..4], "Caption"));
             content.Children.Add(_mark);

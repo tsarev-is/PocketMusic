@@ -136,7 +136,7 @@ internal static class PlayerSheets
             Section(ShellTexts.FormatSection, info.Format);
             ActionButton(Strings.AnalysisRecheck, info.CheckAgain);
             Section(ShellTexts.LoudnessSection, info.Loudness);
-            Section(DownloadTexts.OriginHeading, [new(DownloadTexts.Source, info.Origin)]);
+            Section(DownloadTexts.OriginHeading, [new(DownloadTexts.Source, info.Origin)], info.OriginHost);
             if (info.SourceUri is { } uri)
             {
                 var open = new Button { Content = DownloadTexts.OpenSource, Name = "OpenTrackSource" };
@@ -159,7 +159,7 @@ internal static class PlayerSheets
 
         }
 
-        private void Section(string title, IReadOnlyList<TrackInfoLine> lines)
+        private void Section(string title, IReadOnlyList<TrackInfoLine> lines, string? sourceHost = null)
         {
             if (lines.Count == 0)
             {
@@ -177,10 +177,21 @@ internal static class PlayerSheets
                 var label = Ui.Text(line.Label, "Body", 3);
                 label.Role(TextBlock.ForegroundProperty, "Text.Secondary");
                 label.VerticalAlignment = VerticalAlignment.Top;
-                var value = Ui.Text(line.Value, "Body", 4);
-                value.VerticalAlignment = VerticalAlignment.Top;
                 row.Place(label, 0);
-                row.Place(value, 1);
+                if (sourceHost is not null)
+                {
+                    var value = Ui.Paragraph(line.Value.Replace(" · " + sourceHost + " · ", "\n" + sourceHost + "\n", StringComparison.Ordinal));
+                    value.Name = "BandcampTrackOrigin";
+                    row.RowDefinitions = new RowDefinitions("Auto,Auto");
+                    row.Place(value, 0, 1);
+                    Grid.SetColumnSpan(value, 2);
+                }
+                else
+                {
+                    var value = Ui.Text(line.Value, "Body", 4);
+                    value.VerticalAlignment = VerticalAlignment.Top;
+                    row.Place(value, 1);
+                }
                 AutomationProperties.SetName(row, line.Label + ": " + line.Value);
                 Children.Add(row);
             }

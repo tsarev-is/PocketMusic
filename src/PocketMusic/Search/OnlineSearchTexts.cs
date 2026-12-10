@@ -63,6 +63,7 @@ public static class OnlineSearchTexts
     /// The state of a search that is running without results yet.
     /// </summary>
     public const string Searching = "Ищем в YouTube Music…";
+    internal const string SearchingSources = "Ищем в источниках…";
 
     /// <summary>
     /// The title of a search without results.
@@ -163,6 +164,20 @@ public static class OnlineSearchTexts
     /// The name of the source on a card.
     /// </summary>
     public const string SourceName = "YouTube Music";
+
+    internal const string BandcampPurchase = "Только при покупке на Bandcamp";
+    internal const string OpenBandcamp = "Открыть на Bandcamp";
+    internal const string BandcampFree = "Бесплатно на Bandcamp: скачайте архив в нужном формате в браузере и поделитесь им с PocketMusic";
+    internal const string BandcampLimited = "Bandcamp ограничил прослушивание этого релиза";
+    internal const string BandcampPageMissing = "Страница Bandcamp не найдена";
+    internal const string BandcampPageMoved = "Она удалена или переименована";
+    internal const string BackToSearch = "Назад к поиску";
+    internal const string SourcesDidNotRespond = "Источники не ответили";
+    internal const string SourcesFailed = "Поиск в источниках не удался";
+    internal const string BandcampUnreachable = "Bandcamp не ответил";
+    internal const string BandcampBlocked = "Bandcamp недоступен из текущей сети. Попробуйте позже или выберите другой источник";
+    internal const string BandcampBroken = "Bandcamp: не удалось прочитать ответ. Попробуйте позже или обновите приложение";
+    internal static string SourceLabel(string source) => source == "YouTubeMusic" ? SourceName : source;
 
     /// <summary>
     /// The caption of a copy that is a song of the source or of an official channel.
@@ -402,6 +417,8 @@ public static class OnlineSearchTexts
         SourceStatus.Failed => state.Failure switch
         {
             SourceFailure.Disabled => StatusDisabled,
+            SourceFailure.Unreachable when state.Name == SourceIds.Bandcamp => "не ответил",
+            SourceFailure.Broken when state.Name == SourceIds.Bandcamp => StatusUnreachable,
             SourceFailure.Broken => StatusBroken,
             _ => StatusUnreachable,
         },
@@ -417,7 +434,7 @@ public static class OnlineSearchTexts
     /// <returns>
     /// «Opus 160», or an empty string when the quality is not known.
     /// </returns>
-    public static string QualityCaption(AudioFormat? format) => format is null ? "" : format.BitrateKbps is { } kbps ? $"{format.Codec} {kbps}" : format.Codec;
+    public static string QualityCaption(AudioFormat? format) => format is null ? "" : format.BitrateKbps is { } kbps ? $"{(format.Codec == "mp3" ? "MP3" : format.Codec)} {kbps}" : format.Codec;
 
     /// <summary>
     /// Gets the line of a source under the results.
@@ -433,11 +450,20 @@ public static class OnlineSearchTexts
     {
         SourceStatus.Failed => state.Failure switch
         {
+            { } failure when state.Name == SourceIds.Bandcamp => BandcampFailure(failure),
             SourceFailure.Disabled => Disabled,
             SourceFailure.Broken => Broken,
             _ => Unreachable,
         },
         _ => "",
+    };
+
+    internal static string BandcampFailure(SourceFailure failure) => failure switch
+    {
+        SourceFailure.Blocked => BandcampBlocked,
+        SourceFailure.Broken => BandcampBroken,
+        SourceFailure.Disabled => Disabled,
+        _ => BandcampUnreachable,
     };
 
     /// <summary>
@@ -486,10 +512,12 @@ public static class OnlineSearchTexts
     /// </returns>
     public static string SpeakTrack(TrackCard card)
     {
-        var parts = new List<string> { card.Primary.Title, card.Primary.Artists.FirstOrDefault() ?? "", SourceName, OfficialityCaption(card.Primary.Raw.Officiality) };
+        var parts = new List<string> { card.Primary.Title, card.Primary.Artists.FirstOrDefault() ?? "", SourceLabel(card.Primary.Raw.Source), OfficialityCaption(card.Primary.Raw.Officiality) };
         if (QualityCaption(card.Primary.Raw.Format) is { Length: > 0 } quality)
             parts.Add(quality);
         parts.AddRange(Badges(card.Version).Select(Spoken));
+        if (card.Primary.Raw.StreamAvailable == false)
+            parts.Add(BandcampPurchase);
         if (card.Owned.State != OwnedState.No)
             parts.Add(Owned);
         if (!card.DurationChecked)

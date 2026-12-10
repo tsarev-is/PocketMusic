@@ -55,9 +55,14 @@ public sealed class OutboundIntent
     public static OutboundIntent FindSelectedCopies => new(OutboundOperation.CopyLookup);
 
     /// <summary>
-    /// A user-selected download or preview with its original network constraint.
+    /// A user-selected download with its original network constraint.
     /// </summary>
     public static OutboundIntent SelectedDownload(bool wifiOnly) => new(OutboundOperation.Download, wifiOnly);
+
+    /// <summary>
+    /// A preview the owner explicitly started.
+    /// </summary>
+    public static OutboundIntent SelectedPreview => new(OutboundOperation.Preview);
 
     /// <summary>
     /// Metadata enrichment for an imported file.

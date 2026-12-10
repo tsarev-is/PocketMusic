@@ -24,11 +24,12 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
     }
 
     internal async Task<T> SendAsync<T>(OutboundIntent intent, OutboundProvider provider, Func<Task<T>> send,
-        Func<T, bool> succeeded, CancellationToken token, CancellationToken ownerCancellation = default)
+        Func<T, bool> succeeded, CancellationToken token, CancellationToken ownerCancellation = default,
+        bool optional = false, bool completesRun = false)
     {
         CheckPreferences(intent, provider);
         // Commit before dispatch so a killed process or failed transport still leaves an audit record.
-        var id = await journal.BeginAsync(intent, provider, blocked: false, token).ConfigureAwait(false);
+        var id = await journal.BeginAsync(intent, provider, blocked: false, token, optional).ConfigureAwait(false);
         try
         {
             token.ThrowIfCancellationRequested();
@@ -36,7 +37,7 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
         }
         catch
         {
-            await journal.DiscardAsync(id).ConfigureAwait(false);
+            await journal.DiscardAsync(id, optional).ConfigureAwait(false);
             throw;
         }
 
@@ -47,15 +48,15 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
         }
         catch (OperationCanceledException) when (ownerCancellation.IsCancellationRequested)
         {
-            await journal.CancelAsync(id).ConfigureAwait(false);
+            if (!optional) await journal.CancelAsync(id).ConfigureAwait(false);
             throw;
         }
 
-        if (succeeded(result))
+        if (!optional && succeeded(result))
         {
             try
             {
-                await journal.SucceedAsync(id).ConfigureAwait(false);
+                await journal.SucceedAsync(id, completesRun).ConfigureAwait(false);
             }
             catch (Exception exception)
             {

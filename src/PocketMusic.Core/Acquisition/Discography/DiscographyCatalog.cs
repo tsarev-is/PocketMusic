@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Metadata;
@@ -5,6 +6,7 @@ using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Metadata.MusicBrainz;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Sources.YouTube;
+using PocketMusic.Core.Sources.Bandcamp;
 using PocketMusic.Core.Text;
 
 namespace PocketMusic.Core.Acquisition.Discography;
@@ -13,12 +15,18 @@ namespace PocketMusic.Core.Acquisition.Discography;
 /// Loads a catalog only for an opened artist, and editions for opened or selected releases.
 /// </summary>
 public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient musicBrainz, CoverArtClient covers,
-    YouTubeDiscography youtube, YouTubeAlbums albums, MetadataCache cache, ILogger<DiscographyCatalog> logger, YouTubeArtistPage? artistPage = null)
+    YouTubeDiscography youtube, YouTubeAlbums albums, MetadataCache cache, ILogger<DiscographyCatalog> logger, YouTubeArtistPage? artistPage = null, BandcampDiscography? bandcamp = null)
 {
     private const string ChannelProvider = "youtube-discography";
 
     public async Task<ArtistCatalog> OpenAsync(DiscographyArtist artist, DiscographyOptions options, bool chooseAgain, CancellationToken token, ArtistPage? network = null)
     {
+        if (bandcamp is not null && artist.Source == SourceIds.Bandcamp && artist.NetworkId is { } page)
+        {
+            var releases = await bandcamp.CatalogAsync(page, token).ConfigureAwait(false);
+            return new(null, releases, releases.Count, [], Source: SourceIds.Bandcamp);
+        }
+
         var mbid = chooseAgain ? null : options.ArtistMbid;
         if (mbid is null && (chooseAgain || !options.UseYouTube))
         {
@@ -40,8 +48,21 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
 
         if (mbid is null)
         {
-            var releases = await ChannelAsync(artist.Name, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false);
-            var channel = releases.DistinctBy(r => DiscographyMatching.AlbumKey(r.Title)).ToList();
+            var channelTask = ChannelAsync(artist.Name, OutboundIntent.ArtistDiscography, token);
+            var bandcampTask = artist.NetworkId is null
+                ? FindBandcampAsync(artist.Name, token) : Task.FromResult<IReadOnlyList<CatalogRelease>>([]);
+
+            try { await Task.WhenAll(channelTask, bandcampTask).ConfigureAwait(false); }
+            catch (Exception ex) when (channelTask.IsFaulted && bandcampTask.IsCompletedSuccessfully &&
+                bandcampTask.Result.Count > 0 && DiscographyDownloads.IsSourceFailure(ex))
+            {
+                logger.LogInformation("The YouTube discography could not be opened ({Error}).", ex.GetType().Name);
+            }
+
+            // Keep each source's edition until the shared copy chooser can compare their tracklists.
+            IReadOnlyList<CatalogRelease> youtubeReleases = channelTask.IsCompletedSuccessfully ? channelTask.Result : [];
+            var channel = youtubeReleases.DistinctBy(r => DiscographyMatching.AlbumKey(r.Title))
+                .Concat(bandcampTask.Result.DistinctBy(r => (DiscographyMatching.AlbumKey(r.Title), r.SourceType))).ToList();
             return new(null, channel, channel.Count, [], YouTube: true);
         }
         var result = await musicBrainz.BrowseDiscographyAsync(mbid, options.IncludeUnofficial, token).ConfigureAwait(false);
@@ -52,13 +73,31 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
             official?.Contains(g.Id) ?? true, g.PrimaryType)).ToList(), result.Total, [], Capped: result.Capped);
     }
 
+    private async Task<IReadOnlyList<CatalogRelease>> FindBandcampAsync(string artist, CancellationToken token)
+    {
+        if (bandcamp is null)
+            return [];
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromSeconds(2));
+        try { return await bandcamp.FindArtistAsync(artist, limit.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return [];
+        }
+        catch (Exception ex) when (DiscographyDownloads.IsSourceFailure(ex))
+        {
+            logger.LogInformation("The Bandcamp discography could not be opened ({Error}).", ex.GetType().Name);
+            return [];
+        }
+    }
+
     public string? CachedBatchPicture(string? artistId, IEnumerable<string> groups) =>
         (artistId is null ? null : covers.CachedArtistPicture(artistId)) ??
         groups.Select(covers.CachedGroupCover).FirstOrDefault(path => path is not null);
 
     public async Task<ArtistPage?> ArtistPageAsync(DiscographyArtist artist, CancellationToken token)
     {
-        if (artistPage is null || artist.NetworkId is not { } id)
+        if (artist.Source == SourceIds.Bandcamp || artistPage is null || artist.NetworkId is not { } id)
             return null;
         try { return await artistPage.OpenAsync(id, token).ConfigureAwait(false); }
         catch (Exception ex) when (DiscographyDownloads.IsSourceFailure(ex))
@@ -72,7 +111,7 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     {
         if (artist.NetworkId is not { } id || !Uri.TryCreate(page?.ImageUrl ?? artist.NetworkImage, UriKind.Absolute, out var address))
             return null;
-        try { return await covers.GetOpenedAlbumArtAsync(id, address, token).ConfigureAwait(false); }
+        try { return await covers.GetOpenedAlbumArtAsync(artist.Source == SourceIds.Bandcamp ? artist.Key : id, address, token).ConfigureAwait(false); }
         catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException or OutboundBlockedException)
         {
             logger.LogDebug("The artist picture was unavailable ({Error}).", ex.GetType().Name);
@@ -125,6 +164,8 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         }
         if (!fetch)
             return [];
+        if (release.Source == SourceIds.Bandcamp)
+            return bandcamp is not null && await bandcamp.EditionAsync(release, token).ConfigureAwait(false) is { } selected ? [selected] : [];
         var fromChannel = release.Id.StartsWith("OLAK5uy", StringComparison.Ordinal);
         var album = await albums.OpenAsync(release.Id, token).ConfigureAwait(false);
         if (album is { Tracks.Count: > 0 })
@@ -171,6 +212,20 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
             logger.LogDebug("The album cover was unavailable ({Error}).", ex.GetType().Name);
         }
         return null;
+    }
+
+    public async Task<string?> ReleaseCoverAsync(CatalogRelease release, CancellationToken token)
+    {
+        if (release.IsMusicBrainz)
+            return await CoverAsync(release.Id, token).ConfigureAwait(false);
+        if (!Uri.TryCreate(release.ArtworkUrl, UriKind.Absolute, out var url))
+            return null;
+        try { return await covers.GetOpenedAlbumArtAsync(release.Id, url, token).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException or OutboundBlockedException)
+        {
+            logger.LogDebug("The release cover could not be opened ({Error}).", ex.GetType().Name);
+            return null;
+        }
     }
 
     public async Task<string?> CoverAsync(string group, CancellationToken token)

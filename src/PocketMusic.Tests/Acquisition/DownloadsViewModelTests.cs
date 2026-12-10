@@ -67,6 +67,27 @@ public sealed class DownloadsViewModelTests
     }
 
     [AvaloniaTest]
+    public async Task SharingBandcampTextOffersFindAndDownloadWithoutCreatingAJob()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        await using var shell = ShellHarness.Create();
+        using var services = new ServiceCollection().AddSingleton(shell.Shell).BuildServiceProvider();
+        using var messages = new DesignSystem.SnackbarQueue(h.Library.Time, new DesignBehaviorTests.Timeout());
+
+        await new Downloads.LinkIntake(h.Coordinator, messages, services).ReceiveAsync("https://example.bandcamp.com/album/synthetic");
+        ShellHarness.PumpUntil(() => messages.Current is not null);
+        var snackbar = messages.Current!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(snackbar.Text, Is.EqualTo(DownloadTexts.Reason(DownloadReason.Bandcamp)));
+            Assert.That(snackbar.ActionLabel, Is.EqualTo(PocketMusic.Search.OnlineSearchTexts.ModeFindAndDownload));
+        });
+        Assert.That(await h.Store.GetAllAsync(), Is.Empty);
+        messages.Activate(snackbar);
+        Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Search));
+    }
+
+    [AvaloniaTest]
     public async Task SharingTwoCollectedTracksAfterClearingHistoryOpensBothWithoutNewJobs()
     {
         await using var h = await DownloadHarness.CreateAsync();

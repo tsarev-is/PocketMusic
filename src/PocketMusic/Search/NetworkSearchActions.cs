@@ -131,6 +131,7 @@ public sealed class NetworkSearchActions : IDisposable
         _downloads.Store.Changed += OnStoreChanged;
         _preview.PendingChanged += OnPreviewChanged;
         _preview.Unavailable += OnUnavailable;
+        _preview.BandcampRestricted += OnBandcampRestricted;
     }
 
     /// <summary>
@@ -150,7 +151,7 @@ public sealed class NetworkSearchActions : IDisposable
     /// The copy.
     /// </param>
     /// <returns><see langword="true"/> when its source gives a stream.</returns>
-    public bool CanPreview(NormalizedCopy copy) => _search.CanPreview(copy.Raw.Source);
+    public bool CanPreview(NormalizedCopy copy) => copy.Raw.StreamAvailable != false && _search.CanPreview(copy.Raw.Source);
 
     /// <summary>
     /// Gets the state of the button of a card from the jobs started by this screen.
@@ -228,13 +229,16 @@ public sealed class NetworkSearchActions : IDisposable
     /// </returns>
     public async Task DownloadAsync(NormalizedCopy copy)
     {
-        if (!_downloads.YouTubeEnabled)
+        if (copy.Raw.StreamAvailable == false)
+            return;
+
+        if (copy.Raw.Source == SourceIds.Bandcamp ? !_downloads.BandcampEnabled : !_downloads.YouTubeEnabled)
         {
             _messages.Show(new SnackbarMessage(OnlineSearchTexts.SourceOff));
             return;
         }
 
-        var id = _trackDownloads is null ? await _downloads.EnqueueAsync(NetworkDownloads.Track(copy)).ConfigureAwait(true)
+        var id = _trackDownloads is null || copy.Raw.Source == SourceIds.Bandcamp ? await _downloads.EnqueueAsync(NetworkDownloads.Track(copy)).ConfigureAwait(true)
             : await _trackDownloads.DownloadAsync(copy).ConfigureAwait(true);
         _jobs[copy.Ref] = id;
         if (await _downloads.Store.GetAsync(id).ConfigureAwait(true) is { } job)
@@ -252,7 +256,13 @@ public sealed class NetworkSearchActions : IDisposable
     /// <returns>
     /// A task that completes when the preview started or gave up.
     /// </returns>
-    public Task PreviewAsync(NormalizedCopy copy) => _preview.StartAsync(copy);
+    public Task PreviewAsync(NormalizedCopy copy) => CanPreview(copy) ? _preview.StartAsync(copy) : Task.CompletedTask;
+
+    internal void OpenBandcamp(string? url)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var address) && address.Scheme == "https")
+            _services.GetService<ISourceLinkLauncher>()?.Open(address);
+    }
 
     /// <summary>
     /// Puts the copy into the wishlist.
@@ -292,6 +302,7 @@ public sealed class NetworkSearchActions : IDisposable
         _downloads.Store.Changed -= OnStoreChanged;
         _preview.PendingChanged -= OnPreviewChanged;
         _preview.Unavailable -= OnUnavailable;
+        _preview.BandcampRestricted -= OnBandcampRestricted;
     }
 
     private static NetworkDownloadState StateOf(DownloadJob job) => job.State switch
@@ -355,6 +366,9 @@ public sealed class NetworkSearchActions : IDisposable
     }
 
     private void OnPreviewChanged() => UiThread.Run(() => StatesChanged?.Invoke());
+
+    private void OnBandcampRestricted(string? url) => UiThread.Run(() => _messages.Show(new SnackbarMessage(OnlineSearchTexts.BandcampLimited,
+        ActionLabel: url is null ? null : OnlineSearchTexts.OpenBandcamp, Action: url is null ? null : () => OpenBandcamp(url))));
 
     private void OnUnavailable() => UiThread.Run(() => _messages.Show(new SnackbarMessage(OnlineSearchTexts.PreviewUnavailable)));
 }

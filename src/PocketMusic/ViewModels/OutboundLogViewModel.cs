@@ -91,6 +91,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.ArtistCatalog => Strings.PrivacyArtistCatalog,
             OutboundOperation.CopyLookup => Strings.PrivacyCopyLookup,
             OutboundOperation.Download => Strings.PrivacyDownload,
+            OutboundOperation.Preview => "Предпрослушивание",
             OutboundOperation.FileEnrichment => Strings.PrivacyFileEnrichment,
             OutboundOperation.ExtractorUpdate => Strings.PrivacyExtractorUpdate,
             _ => Strings.PrivacyUnknownOperation,
@@ -103,6 +104,15 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             null => Strings.PrivacyUnknownProvider,
             _ => entry.Provider.ToString(),
         };
+        if (entry.Provider == OutboundProvider.Bandcamp)
+            operation = entry.Operation switch
+            {
+                OutboundOperation.SourceSearch => "Bandcamp: поиск",
+                OutboundOperation.ArtistCatalog => "Bandcamp: каталог",
+                OutboundOperation.Download => "Bandcamp: загрузка",
+                OutboundOperation.Preview => "Bandcamp: предпрослушивание",
+                _ => operation,
+            };
         var result = entry.Blocked ? Strings.PrivacyBlocked : entry.Cancelled ? Strings.PrivacyCancelled : entry.Ok ? Strings.PrivacySuccess : Strings.PrivacyFailed;
         return new OutboundLogRow(operation, $"{provider} · {local.ToString("HH:mm", Russian)} · {result}");
     }

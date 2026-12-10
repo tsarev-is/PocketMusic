@@ -27,10 +27,10 @@ public enum ReleaseTypes
     Other = 1024,
 }
 
-public sealed record DiscographyArtist(string Name, long? LocalId = null, string? NetworkId = null, string? NetworkImage = null)
+public sealed record DiscographyArtist(string Name, long? LocalId = null, string? NetworkId = null, string? NetworkImage = null, string Source = "YouTubeMusic")
 {
     internal string Key => LocalId is { } id ? "artist:" + id :
-        NetworkId is { Length: > 0 } source ? "YouTubeMusic:" + source : "name:" + NameNormalizer.Normalize(Name);
+        NetworkId is { Length: > 0 } source ? Source + ":" + source : "name:" + NameNormalizer.Normalize(Name);
 }
 
 public sealed record ArtistChoice(MbArtist Artist, IReadOnlyList<string> Covers);
@@ -38,22 +38,39 @@ public sealed record ArtistChoice(MbArtist Artist, IReadOnlyList<string> Covers)
 public sealed record CatalogRelease(string Id, string Title, ReleaseTypes Types, string? Date = null, bool Official = true, string? PrimaryType = null)
 {
     public bool IsMusicBrainz => Types != ReleaseTypes.None;
+    public string? Source { get; init; }
+    public string? SourceId { get; init; }
+    public string? SourcePageId { get; init; }
+    public string? SourceType { get; init; }
+    public string? Artist { get; init; }
+    public string? ArtworkUrl { get; init; }
 }
 
 public sealed record DiscographyOptions(string? ArtistMbid = null, bool ByName = false, bool IncludeUnofficial = false,
     ReleaseTypes Types = ReleaseTypes.Album | ReleaseTypes.Ep, bool UseYouTube = false);
 
 public sealed record ArtistCatalog(string? ArtistMbid, IReadOnlyList<CatalogRelease> Releases, int Total,
-    IReadOnlyList<ArtistChoice> Choices, bool YouTube = false, bool Capped = false);
+    IReadOnlyList<ArtistChoice> Choices, bool YouTube = false, bool Capped = false, string? Source = null);
 
 public sealed record DiscographyTrack(int Position, int Disc, int Number, string Title, long? DurationMs,
-    string? RecordingMbid = null, string? VideoId = null, string? Artist = null, string? ArtistMbid = null, long? RecordingDurationMs = null, IReadOnlyList<long>? RelatedDurationsMs = null);
+    string? RecordingMbid = null, string? VideoId = null, string? Artist = null, string? ArtistMbid = null, long? RecordingDurationMs = null, IReadOnlyList<long>? RelatedDurationsMs = null)
+{
+    public string? SourceUrl { get; init; }
+    public bool? StreamAvailable { get; init; }
+}
 
 public sealed record DiscographyEdition(string Id, string GroupId, string Title, string Artist, string? Date,
     string? Country, bool Official, IReadOnlyList<DiscographyTrack> Tracks, string? ArtistMbid = null,
     ReleaseTypes Types = ReleaseTypes.None, string? CoverUrl = null, int DiscCount = 1, IReadOnlyList<string>? RelatedMbids = null, string? PrimaryType = null)
 {
     public bool IsMusicBrainz => Types != ReleaseTypes.None;
+    public string Source { get; init; } = "YouTubeMusic";
+    public string? SourcePageId { get; init; }
+    public string? SourceType { get; init; }
+    public string? SourceId { get; init; }
+    public string? SourceUrl { get; init; }
+    public bool FreeArchive { get; init; }
+
     public int? Year => Date is { Length: >= 4 } && int.TryParse(Date.AsSpan(0, 4), out var year) ? year : null;
 }
 
@@ -149,7 +166,7 @@ public static partial class DiscographyMatching
         {
             var known = albums.SelectMany(a => a.Tracks).FirstOrDefault(t => !used.Contains(t.Id) &&
                 (target.RecordingMbid is { Length: > 0 } mbid && t.RecordingMbid == mbid ||
-                 target.VideoId is { } video && t.Provenance == "YouTubeMusic:" + video));
+                 target.VideoId is { } video && t.Provenance == edition.Source + ":" + video));
             if (known is null)
                 known = candidates.Where(a => edition.IsMusicBrainz || AlbumKey(a.Artist) == AlbumKey(edition.Artist))
                     .SelectMany(a => a.Tracks).FirstOrDefault(t => !used.Contains(t.Id) &&

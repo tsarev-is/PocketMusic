@@ -144,6 +144,20 @@ public sealed class ImportTypeDetector
         return TagFacts.TryRead(_tags, path);
     }
 
+    internal Uri? BandcampPageOf(string path)
+    {
+        try
+        {
+            var sniff = _tags.Sniff(path);
+            return sniff.Status == SniffStatus.Supported
+                ? Sources.Bandcamp.BandcampAddresses.ArchivePage(_tags.Read(path, sniff, withArtwork: false).Comment) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Whether a file that has no known signature still claims to be audio by its name; a name without a meaning (<c>.bin</c> from a
     /// messenger) claims nothing and counts as a candidate, because the sender may have lost the real name.

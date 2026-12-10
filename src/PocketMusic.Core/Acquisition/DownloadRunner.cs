@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources;
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition.Discography;
@@ -717,7 +718,7 @@ public sealed class DownloadRunner
                                 : j.Link is { Matched: true } ? j.Artist ?? started.Artist : started.Artist ?? j.Artist,
                             Album = j.Link is { Matched: true } ? j.Album ?? started.Album
                                 : j.Link?.AlbumArtist is not null ? j.Album ?? started.Album : started.Album ?? j.Album,
-                            Url = j.Url ?? started.Url,
+                            Url = j.Source == SourceIds.Bandcamp ? started.Url ?? j.Url : j.Url ?? started.Url,
                             Link = j.Link is not null && started.Metadata is { } metadata ? metadata with
                             {
                                 AlbumArtist = j.Link?.AlbumArtist ?? metadata.AlbumArtist,
@@ -725,6 +726,7 @@ public sealed class DownloadRunner
                                 TrackNumber = j.Link?.TrackNumber ?? metadata.TrackNumber,
                                 EditionMismatch = j.Link?.EditionMismatch ?? false,
                                 Matched = j.Link?.Matched ?? false,
+                                SourcePage = j.Link?.SourcePage ?? metadata.SourcePage,
                             } : j.Link,
                             FormatId = started.FormatId,
                             Quality = started.Quality ?? j.Quality,
@@ -825,6 +827,9 @@ public sealed class DownloadRunner
 
     private async Task<string> VersionOfAsync(DownloadUnit unit, CancellationToken token)
     {
+        if (unit.Owner.Source == SourceIds.Bandcamp)
+            return "bandcamp-http";
+
         // A job keeps the version of the extractor it started with, also after a pause or a new process (the extractor runtime:
         // a version activated later applies to jobs started after it). The planner puts only tracks of one version together.
         if (unit.Tracks.Select(t => t.EngineVersion).Distinct().ToList() is [{ } held])
@@ -931,6 +936,8 @@ public sealed class DownloadRunner
                     EngineError.Live => DownloadReason.Live,
                     EngineError.FormatUnsupported => DownloadReason.FormatUnsupported,
                     EngineError.Protected => DownloadReason.Protected,
+                    EngineError.PurchaseRequired => DownloadReason.PurchaseRequired,
+                    EngineError.ResponseBroken => DownloadReason.ResponseBroken,
                     _ => DownloadReason.ExtractorBroken,
                 };
                 await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, final, detail).ConfigureAwait(false);

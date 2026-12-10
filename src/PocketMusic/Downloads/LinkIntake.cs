@@ -35,13 +35,23 @@ public sealed class LinkIntake(DownloadCoordinator downloads, SnackbarQueue mess
             return;
         }
 
+        var supported = links.Where(link => link.Type != LinkType.Bandcamp).ToArray();
+        if (supported.Length < links.Count)
+        {
+            Dispatcher.UIThread.Post(() => messages.Show(new(DownloadTexts.Reason(DownloadReason.Bandcamp),
+                ActionLabel: Search.OnlineSearchTexts.ModeFindAndDownload,
+                Action: () => services.GetRequiredService<ShellViewModel>().OpenFindAndDownload())));
+        }
+        if (supported.Length == 0)
+            return;
+
         var collected = new List<long>();
-        foreach (var link in links)
+        foreach (var link in supported)
         {
             if (await downloads.ReceiveLinkAsync(link).ConfigureAwait(false) is { } existing)
                 collected.Add(existing);
         }
-        var alreadyCollected = collected.Count == links.Count;
+        var alreadyCollected = collected.Count == supported.Length;
         var tracks = collected.Distinct().ToArray();
         var release = alreadyCollected && tracks.Length == 1
             ? await downloads.Store.ReleaseOfAsync(tracks[0]).ConfigureAwait(false) : null;

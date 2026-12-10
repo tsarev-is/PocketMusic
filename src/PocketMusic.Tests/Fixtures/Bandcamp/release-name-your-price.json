@@ -1,0 +1,48 @@
+{
+  "type": "a",
+  "release_date": 1510876800,
+  "free_download": false,
+  "has_digital_download": true,
+  "is_set_price": false,
+  "price": 0.0,
+  "is_preorder": false,
+  "id": 104,
+  "title": "Open Circuit",
+  "band": {
+    "band_id": 13,
+    "name": "Amber Circuit"
+  },
+  "tralbum_artist": "Amber Circuit",
+  "album_id": 104,
+  "album_title": "Open Circuit",
+  "bandcamp_url": "https://artist-13.bandcamp.com/album/release-104",
+  "art_id": 2104,
+  "tracks": [
+    {
+      "is_streamable": true,
+      "duration": 644.256,
+      "track_id": 10401,
+      "title": "Track 1",
+      "band_name": "Amber Circuit",
+      "album_id": 104,
+      "track_num": 1,
+      "track_url": "https://artist-13.bandcamp.com/track/track-10401",
+      "streaming_url": {
+        "mp3-128": "https://bandcamp.com/stream_redirect?enc=mp3-128&track_id=10401&ts=100&t=example"
+      }
+    },
+    {
+      "is_streamable": true,
+      "duration": 212.966,
+      "track_id": 10402,
+      "title": "Track 2",
+      "band_name": "Amber Circuit",
+      "album_id": 104,
+      "track_num": 2,
+      "track_url": "https://artist-13.bandcamp.com/track/track-10402",
+      "streaming_url": {
+        "mp3-128": "https://bandcamp.com/stream_redirect?enc=mp3-128&track_id=10402&ts=100&t=example"
+      }
+    }
+  ]
+}

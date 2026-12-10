@@ -205,6 +205,14 @@ public sealed class TrackRow : TemplatedControl
         internal void Refresh() => InvalidateChildren();
     }
 
+    internal void WrapTitle()
+    {
+        layout.Height = double.NaN;
+        title.MaxLines = 0;
+        title.TextWrapping = TextWrapping.Wrap;
+        title.TextTrimming = TextTrimming.None;
+    }
+
     private void Refresh()
     {
         var model = Model;

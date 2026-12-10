@@ -1,0 +1,12 @@
+namespace PocketMusic.Core.Sources;
+
+/// <summary>
+/// Identifiers shared by source adapters and persisted records.
+/// </summary>
+public static class SourceIds
+{
+    /// <summary>
+    /// The Bandcamp source identifier.
+    /// </summary>
+    public const string Bandcamp = "Bandcamp";
+}

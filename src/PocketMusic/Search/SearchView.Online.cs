@@ -89,7 +89,7 @@ public sealed partial class SearchView
                 break;
             case OnlineScreenState.Searching:
                 // The skeletons have the shape of the rows that come: the cover, two lines and the length.
-                var waiting = Ui.Text(OnlineSearchTexts.Searching, "Subhead");
+                var waiting = Ui.Text(_model.Online?.Sources.Any(s => s.Name == SourceIds.Bandcamp) == true ? OnlineSearchTexts.SearchingSources : OnlineSearchTexts.Searching, "Subhead");
                 waiting.Name = "OnlineSearching";
                 waiting.Margin = new Thickness(16, 16, 16, 4);
                 AutomationProperties.SetLiveSetting(waiting, AutomationLiveSetting.Polite);
@@ -104,18 +104,42 @@ public sealed partial class SearchView
                 _content.Children.Add(Notice("OnlineNothingFound", Icons.Search, OnlineSearchTexts.NothingFoundTitle, OnlineSearchTexts.NothingFoundText));
                 break;
             case OnlineScreenState.Unreachable:
-                _content.Children.Add(Notice("OnlineUnreachable", Icons.CloudOff, OnlineSearchTexts.Unreachable, "", OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
+                _content.Children.Add(Notice("OnlineUnreachable", Icons.CloudOff,
+                    FailureHeading(_model.Online, OnlineSearchTexts.Unreachable, OnlineSearchTexts.SourcesDidNotRespond), "", OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
                 break;
             case OnlineScreenState.Disabled:
                 _content.Children.Add(Notice("OnlineDisabled", Icons.Block, OnlineSearchTexts.Disabled, ""));
                 break;
             case OnlineScreenState.Broken:
-                _content.Children.Add(Notice("OnlineBroken", Icons.Error, OnlineSearchTexts.Broken, "", OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
+                _content.Children.Add(Notice("OnlineBroken", Icons.Error,
+                    FailureHeading(_model.Online, OnlineSearchTexts.Broken, OnlineSearchTexts.SourcesFailed), "", OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
                 break;
             default:
                 BuildOnlineResults(_model.Online!);
                 break;
         }
+
+        if (_model.OnlineState is OnlineScreenState.NothingFound or OnlineScreenState.Unreachable or OnlineScreenState.Broken &&
+            _model.Online is { } empty && empty.Sources.Any(s => s.Name == SourceIds.Bandcamp))
+        {
+            _content.Children.Add(OnlineStatusRow(empty.Sources));
+            if (empty.Sources.Count > 1)
+            {
+                foreach (var source in empty.Sources.Where(s => s.Name == SourceIds.Bandcamp && s.Status == SourceStatus.Failed))
+                {
+                    var detail = Ui.Paragraph(OnlineSearchTexts.SourceLine(source), "Subhead");
+                    detail.Margin = new Thickness(16, 4);
+                    _content.Children.Add(detail);
+                }
+            }
+        }
+    }
+
+    private static string FailureHeading(OnlineResults? snapshot, string fallback, string multiple)
+    {
+        if (snapshot?.Sources.Any(s => s.Name == SourceIds.Bandcamp) != true)
+            return fallback;
+        return snapshot.Sources.Count == 1 ? OnlineSearchTexts.SourceLine(snapshot.Sources[0]) : multiple;
     }
 
     private static Control Notice(string name, string glyph, string title, string text, string? action = null, Action? click = null)
@@ -188,7 +212,7 @@ public sealed partial class SearchView
         {
             var shown = all ? results.Artists.Take(OnlineArtistsInAll).ToList() : results.Artists;
             desired.Add(OnlineSection(OnlineSearchTexts.Artists, shown.Select(card =>
-                Keep(used, "artist:" + card.Raw.Id, $"{card.Raw.Title}|{card.Owned.State}", () => OnlineArtistRow(card))),
+                Keep(used, "artist:" + card.Raw.Ref, $"{card.Raw.Title}|{card.Owned.State}", () => OnlineArtistRow(card))),
                 SearchChip.Artists, all && results.Artists.Count > shown.Count));
         }
 
@@ -202,7 +226,7 @@ public sealed partial class SearchView
             else
             {
                 desired.Add(OnlineSection(OnlineSearchTexts.Albums, results.Albums.Select(card =>
-                    Keep(used, "album:" + card.Raw.Id, AlbumVersion(card), () => OnlineAlbumRow(card))), SearchChip.Albums, false));
+                    Keep(used, "album:" + card.Raw.Ref, AlbumVersion(card), () => OnlineAlbumRow(card))), SearchChip.Albums, false));
             }
         }
 
@@ -246,7 +270,7 @@ public sealed partial class SearchView
 
     private static Control OnlineStatusRow(IReadOnlyList<SourceState> sources)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Margin = new Thickness(16, 0), Name = "OnlineSourceStatus" };
+        var row = new WrapPanel { Margin = new Thickness(16, 0), Name = "OnlineSourceStatus" };
         foreach (var source in sources)
         {
             var glyph = source.Status switch
@@ -257,8 +281,10 @@ public sealed partial class SearchView
             };
             var icon = new PmIcon { Text = glyph, FontSize = 16 };
             icon.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-            var text = Ui.Text(OnlineSearchTexts.StatusLine(source), "Subhead");
-            row.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { icon, text } });
+            var item = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 6, Margin = new Thickness(0, 0, 12, 4) };
+            item.Place(icon, 0);
+            item.Place(Ui.Paragraph(OnlineSearchTexts.StatusLine(source), "Subhead"), 1);
+            row.Children.Add(item);
         }
 
         AutomationProperties.SetLiveSetting(row, AutomationLiveSetting.Polite);
@@ -281,7 +307,7 @@ public sealed partial class SearchView
         }
 
         SyncChildren(_onlineShelfCards!, albums.Select(card =>
-            Keep(used, "albumcard:" + card.Raw.Id, AlbumVersion(card), () => OnlineAlbumTile(card))).ToList());
+            Keep(used, "albumcard:" + card.Raw.Ref, AlbumVersion(card), () => OnlineAlbumTile(card))).ToList());
         return _onlineShelf;
     }
 
@@ -292,9 +318,11 @@ public sealed partial class SearchView
     {
         var raw = card.Raw;
         var tile = new PocketMusic.DesignSystem.Controls.AlbumCard(raw.Title, AlbumLine(card), DateTimeOffset.MinValue, TimeProvider.System);
+        if (raw.Source == SourceIds.Bandcamp)
+            tile.AddBadge(SourceIds.Bandcamp);
         AutomationProperties.SetName(tile, AlbumPhrase(card));
         LoadNetworkCover(tile, raw.ThumbnailUrl, 144, image => tile.Cover.Source = image);
-        tile.Click += (_, _) => _model.Host.Open(new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault()));
+        tile.Click += (_, _) => _model.Host.Open(new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault(), raw.Source, raw.ArtistId));
         return tile;
     }
 
@@ -303,7 +331,8 @@ public sealed partial class SearchView
             .Where(p => p.Length > 0));
 
     private static string AlbumPhrase(OnlineAlbumCard card) =>
-        SearchTexts.SpeakAlbum(card.Raw.Title, card.Raw.Artists.FirstOrDefault() ?? "") + (card.Owned.State == OwnedState.No ? "" : ", " + OnlineSearchTexts.OwnedLine(card.Owned));
+        SearchTexts.SpeakAlbum(card.Raw.Title, card.Raw.Artists.FirstOrDefault() ?? "") + ", " + OnlineSearchTexts.SourceLabel(card.Raw.Source)
+            + (card.Owned.State == OwnedState.No ? "" : ", " + OnlineSearchTexts.OwnedLine(card.Owned));
 
     // Covers of the network load while the row is on screen, from the memory of the screen or through the search that was started;
     // a row asks for the size it shows, and the picture is released when the row leaves.
@@ -474,16 +503,23 @@ public sealed partial class SearchView
     private Control OnlineArtistRow(OnlineArtistCard card)
     {
         var raw = card.Raw;
-        var mark = card.Owned.State == OwnedState.No ? "YouTube Music" : OnlineSearchTexts.OwnedArtist;
-        var phrase = SearchTexts.SpeakArtist(raw.Title) + (card.Owned.State == OwnedState.No ? "" : ", " + OnlineSearchTexts.OwnedArtist);
-        return ObjectRow(raw.Title, mark, phrase, null, true, () => _model.Host.Open(new NetworkArtistRef(raw.Id, raw.Title, raw.ThumbnailUrl)), networkCover: raw.ThumbnailUrl);
+        var source = OnlineSearchTexts.SourceLabel(raw.Source);
+        var mark = raw.IsLabel ? $"Лейбл · {source}" : source;
+        var phrase = (raw.IsLabel ? $"Лейбл {raw.Title}" : SearchTexts.SpeakArtist(raw.Title)) + ", " + source;
+        if (card.Owned.State != OwnedState.No)
+        {
+            mark += " · " + OnlineSearchTexts.OwnedArtist;
+            phrase += ", " + OnlineSearchTexts.OwnedArtist;
+        }
+        return ObjectRow(raw.Title, mark, phrase, null, true, () => _model.Host.Open(new NetworkArtistRef(raw.Id, raw.Title, raw.ThumbnailUrl, raw.Source)), networkCover: raw.ThumbnailUrl);
     }
 
     private Control OnlineAlbumRow(OnlineAlbumCard card)
     {
         var raw = card.Raw;
         return ObjectRow(raw.Title, AlbumLine(card), AlbumPhrase(card), null, false,
-            () => _model.Host.Open(new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault())), networkCover: raw.ThumbnailUrl);
+            () => _model.Host.Open(new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault(), raw.Source, raw.ArtistId)), networkCover: raw.ThumbnailUrl,
+            badge: raw.Source == SourceIds.Bandcamp ? SourceIds.Bandcamp : null);
     }
 
     // The button at the end of a card acts on the primary copy that the card shows at this moment.
@@ -537,7 +573,12 @@ public sealed partial class SearchView
             {
                 Run(() => network!.DownloadAsync(copy));
                 return null;
-            }, network is not null && !owned),
+            }, network is not null && !owned && copy.Raw.StreamAvailable != false),
+            new(OnlineSearchTexts.OpenBandcamp, Icons.ChevronRight, () =>
+            {
+                network?.OpenBandcamp(copy.Raw.ReleaseUrl ?? copy.Raw.Url);
+                return null;
+            }, copy.Raw.StreamAvailable == false && copy.Raw.Url is not null),
             new(OnlineSearchTexts.Preview, Icons.PlayArrow, () =>
             {
                 Run(() => network!.PreviewAsync(copy));
@@ -555,7 +596,7 @@ public sealed partial class SearchView
             }, card.Alternatives.Count > 0 && ReferenceEquals(copy, card.Primary)),
             new(OnlineSearchTexts.ToArtist, Icons.Person, () =>
             {
-                _model.Host.Open(new NetworkArtistRef(copy.Raw.ArtistId!, artist ?? ""));
+                _model.Host.Open(new NetworkArtistRef(copy.Raw.ArtistId!, artist ?? "", Source: copy.Raw.Source));
                 return null;
             }, copy.Raw.ArtistId is not null),
             // A channel upload or a reserve result has no page of the artist; the name that was recovered goes to the explicit search.
@@ -565,7 +606,7 @@ public sealed partial class SearchView
                 return null;
             }, copy.Raw.ArtistId is null && !string.IsNullOrWhiteSpace(artist)),
         };
-        host.Show(ActionMenu.Create(copy.Title, string.Join(" · ", new[] { "YouTube Music", artist ?? "" }.Where(p => p.Length > 0)), null, [actions], host, messages));
+        host.Show(ActionMenu.Create(copy.Title, string.Join(" · ", new[] { OnlineSearchTexts.SourceLabel(copy.Raw.Source), artist ?? "", copy.Raw.StreamAvailable == false ? OnlineSearchTexts.BandcampPurchase : "" }.Where(p => p.Length > 0)), null, [actions], host, messages));
     }
 
     private void ShowCopies(TrackCard card)

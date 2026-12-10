@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.DataSafety.Backup;
@@ -21,6 +22,7 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     IBackupService backups, ISettingsRestore restore, INavigator navigator, ISettingsDiagnostics diagnostics,
     InstalledVersion version, SnackbarQueue messages, LibraryEvents library, TimeProvider clock,
     ILogger<SettingsViewModel> logger, Core.Acquisition.DownloadCoordinator? downloads = null, Core.Sources.YouTube.YouTubeHealth? health = null,
+    Core.Sources.Bandcamp.BandcampClient? bandcamp = null, Core.Preview.PreviewController? preview = null, INetworkStatus? network = null,
     Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null) : ObservableObject
 {
     /// <summary>
@@ -46,6 +48,29 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         }
         return new(0, 0, 0, false);
     }
+
+    internal bool BandcampEnabled => downloads?.BandcampEnabled ?? true;
+    internal bool BandcampWifiOnly => downloads?.BandcampWifiOnly ?? false;
+    internal async Task ToggleBandcampAsync()
+    {
+        if (downloads is null)
+            return;
+        var enabled = !BandcampEnabled;
+        await downloads.SetBandcampAsync(enabled).ConfigureAwait(true);
+        if (!enabled && preview is { } activePreview && (activePreview.Current?.Raw.Source == SourceIds.Bandcamp ||
+            activePreview.PendingRef?.StartsWith(SourceIds.Bandcamp + ":", StringComparison.Ordinal) == true))
+            await activePreview.CloseAsync().ConfigureAwait(true);
+    }
+    internal Task ToggleBandcampWifiAsync() => BandcampEnabled
+        ? downloads?.SetBandcampWifiOnlyAsync(!BandcampWifiOnly) ?? Task.CompletedTask : Task.CompletedTask;
+
+    internal string? BandcampStatus => !BandcampEnabled ? null : network?.IsConnected == false ? "Нет сети" : bandcamp?.Failure switch
+    {
+        SourceFailure.Blocked => "Недоступен из текущей сети",
+        SourceFailure.Unreachable => "Не отвечает",
+        SourceFailure.Broken => "Ошибка ответа",
+        _ => bandcamp?.HasOutcome == true ? "Работает" : "Операций пока не было",
+    };
 
     /// <summary>
     /// Whether background collection analysis requires external power.
@@ -168,6 +193,8 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         restore.Restored += OnRestored;
         access.Changed += OnAccessChanged;
         library.Changed += OnLibraryChanged;
+        if (bandcamp is not null) bandcamp.HealthChanged += OnBandcampHealthChanged;
+        if (network is not null) network.Changed += OnBandcampNetworkChanged;
         library.AnalysisChanged += OnAnalysisChanged;
         _ = RefreshUsageAsync();
         _ = RefreshProgressAsync();
@@ -187,8 +214,14 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         restore.Restored -= OnRestored;
         access.Changed -= OnAccessChanged;
         library.Changed -= OnLibraryChanged;
+        if (bandcamp is not null) bandcamp.HealthChanged -= OnBandcampHealthChanged;
+        if (network is not null) network.Changed -= OnBandcampNetworkChanged;
         library.AnalysisChanged -= OnAnalysisChanged;
     }
+
+    private void OnBandcampNetworkChanged(object? sender, EventArgs args) => OnBandcampHealthChanged();
+
+    private void OnBandcampHealthChanged() => UiThread.Run(() => OnPropertyChanged(nameof(BandcampStatus)));
 
     /// <summary>
     /// Applies and saves a preference.

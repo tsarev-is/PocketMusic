@@ -48,6 +48,22 @@ public sealed class AlbumCard : MediaCard
         SetWide(false);
     }
 
+    internal void AddBadge(string text) => ((StackPanel)layout.Children[1]).Children.Add(SourceBadge(text));
+
+    internal static Control SourceBadge(string text)
+    {
+        var badge = new Border
+        {
+            Child = Ui.Text(text, "Caption"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            CornerRadius = new(4),
+            Padding = new(6, 1),
+        };
+        badge.Role(Border.BackgroundProperty, "Surface2");
+        AutomationProperties.SetAccessibilityView(badge, AccessibilityView.Raw);
+        return badge;
+    }
+
     internal void UseLargeTypeRow()
     {
         SetWide(true);

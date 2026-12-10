@@ -10,5 +10,7 @@ public enum PlaybackMessageKind
     // The address of the preview stream stopped answering (HTTP 403 or expiry): the caller may resolve it once more.
     PreviewStreamExpired,
     // The preview cannot play: the queue before it is restored.
-    PreviewFailed
+    PreviewFailed,
+    // The source denied the selected preview.
+    PreviewRestricted
 }

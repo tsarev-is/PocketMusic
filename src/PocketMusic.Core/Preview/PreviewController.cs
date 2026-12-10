@@ -1,3 +1,5 @@
+using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.Bandcamp;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Search.Online;
@@ -51,6 +53,7 @@ public sealed class PreviewController : IDisposable
     private readonly Queue<string> _order = new();
     private int _session;
     private int _retriedSession = -1;
+    private int? _renewingSession;
 
     /// <summary>
     /// Creates the controller and listens to the notices of the playback.
@@ -85,6 +88,11 @@ public sealed class PreviewController : IDisposable
     public event Action? Unavailable;
 
     /// <summary>
+    /// Raised when Bandcamp refuses a preview, with the public page the owner can open.
+    /// </summary>
+    public event Action<string?>? BandcampRestricted;
+
+    /// <summary>
     /// Resolves the stream of a copy and starts the preview. The music that plays goes on until the stream is ready.
     /// </summary>
     /// <param name="copy">
@@ -113,7 +121,10 @@ public sealed class PreviewController : IDisposable
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _logger.LogWarning(ex, "PREVIEW-RESOLVE The stream of {Copy} could not be resolved.", copy.Ref);
-            Unavailable?.Invoke();
+            if (ex is BandcampPreviewRestrictedException)
+                BandcampRestricted?.Invoke(copy.Raw.ReleaseUrl ?? copy.Raw.Url);
+            else
+                Unavailable?.Invoke();
         }
         finally
         {
@@ -160,6 +171,9 @@ public sealed class PreviewController : IDisposable
             case PlaybackMessageKind.PreviewStreamExpired:
                 _ = RenewAsync();
                 break;
+            case PlaybackMessageKind.PreviewRestricted:
+                BandcampRestricted?.Invoke(Current?.Raw.ReleaseUrl ?? Current?.Raw.Url);
+                break;
             case PlaybackMessageKind.PreviewFailed:
                 Unavailable?.Invoke();
                 break;
@@ -183,6 +197,9 @@ public sealed class PreviewController : IDisposable
         if (_playback.State.Preview is not { } playing || !_copies.TryGetValue(playing.Ref, out var copy))
             return;
         var session = _session;
+        if (_renewingSession == session)
+            return;
+        _renewingSession = session;
         try
         {
             if (_retriedSession == session)
@@ -200,7 +217,15 @@ public sealed class PreviewController : IDisposable
                 return;
             _logger.LogWarning(ex, "PREVIEW-RENEW The stream of {Copy} could not be renewed; the queue is restored.", copy.Ref);
             await _preview.EndPreview(restore: true).ConfigureAwait(true);
-            Unavailable?.Invoke();
+            if (copy.Raw.Source == SourceIds.Bandcamp && ex is not PocketMusic.Core.Sources.SourceSearchException)
+                BandcampRestricted?.Invoke(copy.Raw.ReleaseUrl ?? copy.Raw.Url);
+            else
+                Unavailable?.Invoke();
+        }
+        finally
+        {
+            if (_renewingSession == session)
+                _renewingSession = null;
         }
     }
 }

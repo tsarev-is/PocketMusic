@@ -84,7 +84,7 @@ public sealed class ZipExtractor
 
     private static readonly string[] AudioExtensions = [".mp3", ".m4a", ".aac", ".flac", ".ogg", ".oga", ".opus", ".webm", ".mp4"];
 
-    private static readonly string[] AudioLikeExtensions = [.. AudioExtensions, ".wma", ".wav", ".aiff", ".aif", ".ape", ".wv", ".mka", ".mpc"];
+    private static readonly string[] AudioLikeExtensions = [.. AudioExtensions, ".wma", ".wav", ".aiff", ".aif", ".alac", ".ape", ".wv", ".mka", ".mpc"];
 
     private readonly ImportTypeDetector _detector;
     private readonly IPublishFileSystem _files;

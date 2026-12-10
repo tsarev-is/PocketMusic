@@ -20,6 +20,24 @@ namespace PocketMusic.Tests.Privacy;
 
 public sealed class PrivacyScreenTests
 {
+    [Test]
+    public async Task JournalLabelsEachBandcampOperationAndDistinguishesPreviewFromDownload()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var journal = new OutboundJournal(library.Writer, library.Time);
+        var operations = new[] { OutboundOperation.SourceSearch, OutboundOperation.ArtistCatalog, OutboundOperation.Download, OutboundOperation.Preview };
+        foreach (var operation in operations)
+            await journal.SucceedAsync(await journal.BeginAsync(new OutboundIntent(operation), OutboundProvider.Bandcamp, false, default));
+        var model = new OutboundLogViewModel(journal, library.Time, library.Log.For<OutboundLogViewModel>());
+
+        await model.RefreshCommand.ExecuteAsync(null);
+
+        Assert.That(model.Rows.Skip(1).Select(row => row.Text), Is.EquivalentTo(new[]
+        {
+            "Bandcamp: поиск", "Bandcamp: каталог", "Bandcamp: загрузка", "Bandcamp: предпрослушивание",
+        }));
+    }
+
     [AvaloniaTest]
     public async Task JournalShowsEmptyStateThenGroupsResultsByLocalDay()
     {

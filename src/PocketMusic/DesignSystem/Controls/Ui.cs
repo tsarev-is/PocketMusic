@@ -28,6 +28,14 @@ internal static class Ui
         return label;
     }
 
+    internal static TextBlock Paragraph(string text, string style = "Body")
+    {
+        var label = Text(text, style, 0);
+        label.TextWrapping = TextWrapping.Wrap;
+        label.TextTrimming = TextTrimming.None;
+        return label;
+    }
+
     internal static Button Button(string label, Action click, string style = "text")
     {
         var button = new Button { Content = label };

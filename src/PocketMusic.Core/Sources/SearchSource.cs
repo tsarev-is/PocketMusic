@@ -112,6 +112,36 @@ public sealed record RawResult(
     public string? ThumbnailUrl { get; init; }
 
     /// <summary>
+    /// The public link to this item.
+    /// </summary>
+    public string? Url { get; init; }
+
+    /// <summary>
+    /// The public page of the artist or label that supplied the item.
+    /// </summary>
+    public string? SourcePage { get; init; }
+
+    /// <summary>
+    /// The public page of the release that contains the track.
+    /// </summary>
+    public string? ReleaseUrl { get; init; }
+
+    /// <summary>
+    /// Whether an artist result represents a label.
+    /// </summary>
+    public bool IsLabel { get; init; }
+
+    /// <summary>
+    /// Whether the source offers a stream, or null until availability is known.
+    /// </summary>
+    public bool? StreamAvailable { get; init; }
+
+    /// <summary>
+    /// The number of tracks on the release, when known.
+    /// </summary>
+    public int? TrackCount { get; init; }
+
+    /// <summary>
     /// The reference that identifies the copy: <c>Source:Id</c>.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -137,6 +167,11 @@ public enum SourceFailure
     /// The service answered in a form the adapter does not understand.
     /// </summary>
     Broken,
+
+    /// <summary>
+    /// The service refused requests from the current network.
+    /// </summary>
+    Blocked,
 }
 
 /// <summary>

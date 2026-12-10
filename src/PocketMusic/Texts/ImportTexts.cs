@@ -243,6 +243,8 @@ public static class ImportTexts
     /// </returns>
     public static string RowText(ImportRow row)
     {
+        if (row.ArchiveFormatHint)
+            return Reason(row.Reason, row.Detail) + "\nСкачайте архив заново в MP3 320 или FLAC — на Bandcamp формат выбирается при скачивании";
         return row.State switch
         {
             ImportItemState.Receiving or ImportItemState.Staged => "В очереди",

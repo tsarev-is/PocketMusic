@@ -59,14 +59,14 @@ public sealed class PreviewStreamPolicyTests
         Assert.That(PreviewStreamPolicy.IsAllowed(address), Is.EqualTo(allowed));
 
     [Test]
-    public async Task Resolve_RunsYtDlpUnderTheDownloadIntentAndChecksTheAddressWithOneByte()
+    public async Task Resolve_RunsYtDlpUnderThePreviewIntentAndChecksTheAddressWithOneByte()
     {
         _web.Route(u => u.Host.EndsWith(".googlevideo.com", StringComparison.Ordinal), _ => new HttpResponseMessage(HttpStatusCode.PartialContent));
 
         var item = await _resolver.ResolveAsync(Copy(), CancellationToken.None);
 
         Assert.That(item.StreamUrl, Is.EqualTo(First));
-        Assert.That(_runtime.Calls.Single().Operation, Is.EqualTo(OutboundOperation.Download));
+        Assert.That(_runtime.Calls.Single().Operation, Is.EqualTo(OutboundOperation.Preview));
         Assert.That(_runtime.Calls.Single().Args, Does.Contain("https://music.youtube.com/watch?v=9RfVp-GhKfs"));
         Assert.That(_web.Requests.Select(r => r.Uri.AbsoluteUri), Is.EqualTo(new[] { First }));
     }

@@ -37,6 +37,11 @@ public sealed record TagSnapshot
     public string? Title { get; init; }
 
     /// <summary>
+    /// Comment stored in the audio tags.
+    /// </summary>
+    public string? Comment { get; init; }
+
+    /// <summary>
     /// Track artists, one entry per value of the artist field.
     /// </summary>
     public IReadOnlyList<string> Artists { get; init; } = [];

@@ -829,13 +829,24 @@ public sealed class ImportService : IDisposable
         }
         else
         {
+            string? archiveName = null;
+            Uri? bandcampPage = null;
+            if (batch.Origin == ImportOrigin.Share && item.ParentId is { } parent &&
+                await _store.GetItemAsync(parent).ConfigureAwait(false) is { Kind: ImportKind.Zip } archive)
+            {
+                archiveName = archive.DisplayName;
+                bandcampPage = _detector.BandcampPageOf(item.SourcePath);
+            }
+
             result = await _publishing.PublishAsync(
                 new PublishRequest(
                     batch.Origin == ImportOrigin.Picker && InInbox(item.SourceRef) ? PublishKind.Inbox : KindOf(batch.Origin),
                     item.SourcePath,
                     Staging: item.StagingPath is not null,
                     RemoveSourceAfterPublish: _phone is null && batch.Origin == ImportOrigin.FirstRunMove,
-                    ProvenanceSourceId: InInbox(item.SourceRef) ? Path.GetDirectoryName(item.SourceRef) : null,
+                    ProvenanceSourceId: bandcampPage is not null ? "BandcampArchive:" + archiveName :
+                        InInbox(item.SourceRef) ? Path.GetDirectoryName(item.SourceRef) : null,
+                    ProvenanceUrl: bandcampPage?.AbsoluteUri,
                     BatchPeers: await PeersAsync(item, batch, cancellationToken).ConfigureAwait(false)),
                 cancellationToken).ConfigureAwait(false);
         }

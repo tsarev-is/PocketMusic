@@ -36,6 +36,11 @@ public enum OutboundOperation
     ExtractorUpdate,
 
     /// <summary>
+    /// Resolve or stream a preview the owner selected.
+    /// </summary>
+    Preview,
+
+    /// <summary>
     /// Look up a file fingerprint and duration.
     /// </summary>
     AcoustIdLookup,

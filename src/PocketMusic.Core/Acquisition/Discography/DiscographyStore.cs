@@ -96,7 +96,7 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
         INSERT OR IGNORE INTO release_group(mbid,title) VALUES(@group,@title)
         """, ("@group", edition.GroupId), ("@title", edition.Title));
 
-    public async Task<IReadOnlyList<OwnedAlbum>> CollectionAsync(string artist, string? mbid = null, string? group = null)
+    public async Task<IReadOnlyList<OwnedAlbum>> CollectionAsync(string artist, string? mbid = null, string? group = null, IReadOnlyList<string>? additionalArtists = null)
     {
         await writer.Ready.ConfigureAwait(false);
         return await writer.Database.ReadAsync(c =>
@@ -111,13 +111,15 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
                 JOIN recording r ON r.id=t.recording_id
                 LEFT JOIN release_group g ON g.id=al.release_group_id
                 JOIN track_file tf ON tf.track_id=t.id JOIN file f ON f.id=tf.file_id
-                WHERE (a.name_norm=@name OR a.mbid=@mbid OR g.mbid=@group)
+                WHERE (a.name_norm=@name OR a.mbid=@mbid OR g.mbid=@group OR a.name_norm IN (SELECT value FROM json_each(@artists)))
                       AND t.state='active' AND f.publish_state='published'
                 ORDER BY tf.is_primary DESC, f.bitrate DESC, t.id, f.id
                 """, r => (Id: r.GetInt64(0), Artist: r.GetString(1), Title: r.GetString(2), Release: r.GetStringOrNull(3), Group: r.GetStringOrNull(4),
                 Track: new OwnedTrack(r.GetInt64(5), r.GetString(6), r.GetInt64OrNull(7), r.GetStringOrNull(8),
                     Format(r.GetString(9), r.GetInt32OrNull(10)), r.GetStringOrNull(11))),
-                ("@name", Text.NameNormalizer.Normalize(artist)), ("@mbid", mbid), ("@group", group));
+                ("@name", Text.NameNormalizer.Normalize(artist)), ("@mbid", mbid), ("@group", group),
+                ("@artists", additionalArtists is null ? null : System.Text.Json.JsonSerializer.Serialize(
+                    additionalArtists.Select(Text.NameNormalizer.Normalize).Distinct().ToList(), DiscographyJson.Default.IReadOnlyListString)));
             return rows.GroupBy(r => (r.Id, r.Artist, r.Title, r.Release, r.Group))
                 .Select(g => new OwnedAlbum(g.Key.Id, g.Key.Artist, g.Key.Title, g.Key.Release, g.Key.Group,
                     g.Select(r => r.Track).DistinctBy(t => t.Id).ToList())).ToList();

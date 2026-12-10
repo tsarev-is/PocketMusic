@@ -171,7 +171,7 @@ public static class DownloadActions
     /// </summary>
     public static bool IsFinalReason(DownloadReason reason) => reason is DownloadReason.Protected or DownloadReason.Private or
         DownloadReason.AgeRestricted or DownloadReason.Unsupported or DownloadReason.FormatUnsupported or DownloadReason.Bandcamp or
-        DownloadReason.Channel or DownloadReason.EmptyPlaylist or DownloadReason.NoAudio or DownloadReason.MuxedOnly;
+        DownloadReason.Channel or DownloadReason.EmptyPlaylist or DownloadReason.NoAudio or DownloadReason.MuxedOnly or DownloadReason.PurchaseRequired;
 
     /// <summary>
     /// The main action of a reason.
@@ -204,8 +204,9 @@ public static class DownloadActions
         DownloadReason.SourceDisabled => DownloadAction.EnableSource,
         DownloadReason.Channel => DownloadAction.FindArtist,
         DownloadReason.Private or DownloadReason.AgeRestricted or DownloadReason.Unsupported or DownloadReason.FormatUnsupported
-            or DownloadReason.NoAudio or DownloadReason.MuxedOnly or DownloadReason.Bandcamp or DownloadReason.EmptyPlaylist => DownloadAction.Remove,
-        DownloadReason.Other => DownloadAction.Retry,
+            or DownloadReason.NoAudio or DownloadReason.MuxedOnly or DownloadReason.Bandcamp or DownloadReason.EmptyPlaylist
+            or DownloadReason.PurchaseRequired => DownloadAction.Remove,
+        DownloadReason.Other or DownloadReason.ResponseBroken => DownloadAction.Retry,
         _ => null,
     };
 

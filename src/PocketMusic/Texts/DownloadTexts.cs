@@ -1,6 +1,8 @@
+using PocketMusic.Core.Sources;
 using System.Globalization;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Text;
+using PocketMusic.Search;
 
 namespace PocketMusic.Texts;
 
@@ -299,6 +301,7 @@ public static class DownloadTexts
     public static string Reason(DownloadReason reason, string? source = null) => reason switch
     {
         DownloadReason.WifiRequired => "Ждёт Wi-Fi",
+        DownloadReason.NoNetwork when source == SourceIds.Bandcamp => "Ждёт сети",
         DownloadReason.NoNetwork => "Нет сети",
         DownloadReason.LowSpace => "Мало места",
         DownloadReason.SignInRequired => "Нужен вход",
@@ -314,10 +317,14 @@ public static class DownloadTexts
         DownloadReason.Lost => "Файл потерян при импорте",
         DownloadReason.NoMatchingCopy => "Подходящей копии нет",
         DownloadReason.AlreadyInCollection => AlreadyCollected,
+        DownloadReason.SourceDisabled when source == SourceIds.Bandcamp => "Источник Bandcamp выключен",
         DownloadReason.SourceDisabled => "Источник YouTube выключен",
+        DownloadReason.PurchaseRequired => "Только при покупке на Bandcamp",
+        DownloadReason.ResponseBroken when source == SourceIds.Bandcamp => OnlineSearchTexts.BandcampBroken,
+        DownloadReason.ResponseBroken => "Не удалось прочитать ответ источника. Попробуйте позже или обновите приложение",
         DownloadReason.Channel => "Ссылка на канал — скачать канал нельзя",
         DownloadReason.Unsupported => "Ссылка не поддерживается",
-        DownloadReason.Bandcamp => "Bandcamp пока не поддерживается",
+        DownloadReason.Bandcamp => "Найдите трек или альбом в Bandcamp через «Найти и скачать»",
         DownloadReason.EmptyPlaylist => "Ни один элемент плейлиста не доступен",
         DownloadReason.AgeRestricted => "Недоступно: ограничено по возрасту",
         DownloadReason.Private => "Недоступно: удалено или приватно",

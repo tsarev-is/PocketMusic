@@ -133,7 +133,7 @@ public sealed class OnlineSearch(
     /// <returns>
     /// <see langword="true"/> when the source is known and previews its copies.
     /// </returns>
-    public bool CanPreview(string sourceId) => _sources.Any(s => s.CanPreview && s.Id == sourceId);
+    public bool CanPreview(string sourceId) => _sources.Any(s => s.IsEnabled && s.CanPreview && s.Id == sourceId);
 
     /// <summary>
     /// Runs one search. The first snapshot says that the sources are asked; every answer gives the next one.
@@ -157,7 +157,7 @@ public sealed class OnlineSearch(
         var found = new Dictionary<string, int>(StringComparer.Ordinal);
         var running = 0;
         var channel = Channel.CreateUnbounded<Signal>();
-        foreach (var source in _sources)
+        foreach (var source in _sources.Where(s => s.IsEnabled || s.Provider != OutboundProvider.Bandcamp))
         {
             builder.SetSource(source.IsEnabled
                 ? new SourceState(source.DisplayName, SourceStatus.Searching, null, 0)

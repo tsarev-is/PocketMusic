@@ -1,3 +1,5 @@
+using PocketMusic.Core.Sources.Bandcamp;
+
 namespace PocketMusic.Core.Metadata.Outbound;
 
 internal static class OutboundRegistry
@@ -16,6 +18,29 @@ internal static class OutboundRegistry
                 return OutboundProvider.YouTubeMusic;
             if (path == "/youtubei/v1/search" && operation is OutboundOperation.SourceSearch or OutboundOperation.CopyLookup ||
                 path == "/youtubei/v1/browse" && operation == OutboundOperation.ArtistCatalog)
+                return OutboundProvider.YouTubeMusic;
+        }
+
+        if (uri.IdnHost == "bandcamp.com" && !redirect)
+        {
+            if (method == HttpMethod.Post && uri.Query.Length == 0 && path == BandcampAddresses.Search &&
+                operation is OutboundOperation.SourceSearch or OutboundOperation.ArtistCatalog)
+                return OutboundProvider.Bandcamp;
+            if (method == HttpMethod.Get && (path == BandcampAddresses.Band && operation == OutboundOperation.ArtistCatalog ||
+                path == BandcampAddresses.Release && operation is OutboundOperation.SourceSearch or OutboundOperation.ArtistCatalog or OutboundOperation.Download))
+                return OutboundProvider.Bandcamp;
+        }
+
+        if (method == HttpMethod.Get &&
+            (operation == OutboundOperation.Download && BandcampAddresses.IsMedia(uri) ||
+             operation is OutboundOperation.SourceSearch or OutboundOperation.ArtistCatalog && BandcampAddresses.IsArtwork(uri)))
+            return OutboundProvider.Bandcamp;
+
+        if (operation == OutboundOperation.Preview && method == HttpMethod.Get)
+        {
+            if (BandcampAddresses.IsMedia(uri) || !redirect && uri.IdnHost == "bandcamp.com" && path == BandcampAddresses.Release)
+                return OutboundProvider.Bandcamp;
+            if (uri.IdnHost.EndsWith(".googlevideo.com", StringComparison.Ordinal))
                 return OutboundProvider.YouTubeMusic;
         }
 
@@ -73,6 +98,7 @@ internal static class OutboundRegistry
         OutboundOperation.SourceSearch or OutboundOperation.CopyLookup => provider == OutboundProvider.YouTubeMusic,
         OutboundOperation.ArtistCatalog =>
             provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,
+        OutboundOperation.Preview => provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,
         OutboundOperation.Download => provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic
             or OutboundProvider.SoundCloud or OutboundProvider.ExtractorSite,
         _ => false,

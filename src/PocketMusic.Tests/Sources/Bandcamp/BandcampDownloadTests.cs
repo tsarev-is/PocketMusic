@@ -1,0 +1,229 @@
+using System.Net;
+using System.Net.Http.Headers;
+using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Playback;
+using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.Bandcamp;
+using PocketMusic.Player;
+using PocketMusic.Tests.Acquisition;
+using PocketMusic.Tests.Discography;
+using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Metadata;
+using PocketMusic.Tests.Shell;
+using static PocketMusic.Tests.Sources.Bandcamp.BandcampFixture;
+
+namespace PocketMusic.Tests.Sources.Bandcamp;
+
+public sealed class BandcampDownloadTests
+{
+    [Test]
+    public async Task PurchaseOnlyTracksStayOutOfTheAlbumAndProvenanceDeduplicatesByTrackId()
+    {
+        await using var work = await DownloadHarness.CreateAsync();
+        var fixture = new BandcampFixture(work);
+        fixture.Web.Json(FakeWeb.Path(BandcampAddresses.Search), Read("search-empty"))
+            .Json(Release("103"), Read("release-purchase-only"));
+        var client = fixture.Client();
+        var catalog = new BandcampDiscography(client);
+        var edition = (await catalog.EditionAsync(new("Bandcamp:a:103", "Lunar Recordings", ReleaseTypes.None)
+        {
+            Source = "Bandcamp", SourceId = "103", SourcePageId = "12", SourceType = "a",
+        }, CancellationToken.None))!;
+        var playable = edition.Tracks.Single(t => t.StreamAvailable == true);
+        var bytes = Mp3(work, "without Bandcamp tags");
+        fixture.Web.Route(FakeWeb.Path("/stream_redirect"), _ => new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+        UseBandcamp(work, client);
+        work.Verifier.Probe = _ => new(true, playable.DurationMs);
+        await Collect(client.SearchAsync("private query", SearchIntent(), CancellationToken.None));
+
+        var candidates = BandcampDiscography.Candidates(edition);
+        var album = await work.Coordinator.EnqueueAsync(DiscographyDownloads.Request(new(edition, new(new Dictionary<int, OwnedTrack>(), 9), candidates), false));
+        await work.RunAsync();
+
+        var child = (await work.ChildrenAsync(album)).Single();
+        Assert.That(child.State, Is.EqualTo(DownloadState.Imported), child.ErrorDetail);
+        var details = (await new ShellQueries(work.Library.Database).GetTrackDetailsAsync(child.TrackId!.Value))!;
+        var origin = TrackInfo.Build(details, null, LoudnessMode.Off);
+        var tags = work.Library.Tags.Read(details.Path, work.Library.Tags.Sniff(details.Path));
+        var releaseId = await work.Library.Database.ReadAsync(c =>
+            c.Scalar<string>("SELECT json_extract(verification_json,'$.releaseId') FROM provenance WHERE source_id=@id", ("@id", child.ProvenanceId)));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(child.Source, Is.EqualTo("Bandcamp"));
+            Assert.That(child.Quality, Is.EqualTo("MP3 128"));
+            Assert.That(candidates.Single().Total, Is.EqualTo(9));
+            Assert.That(candidates.Single().Matches, Has.Count.EqualTo(1));
+            Assert.That(details.OriginId, Is.EqualTo("Bandcamp:" + playable.VideoId));
+            Assert.That(details.SourcePage, Is.EqualTo("https://artist-12.bandcamp.com"));
+            Assert.That(releaseId, Is.EqualTo("103"));
+            Assert.That(origin.Origin, Does.Contain("Bandcamp · artist-12.bandcamp.com").And.Contain("поток · MP3 128"));
+            Assert.That(origin.SourceUri?.AbsoluteUri, Is.EqualTo(playable.SourceUrl));
+            Assert.That(tags.Album, Is.EqualTo(edition.Title));
+            Assert.That(tags.Title, Is.EqualTo(playable.Title));
+        });
+
+        var before = fixture.Web.Requests.Count;
+        var again = await work.Coordinator.EnqueueAsync(NetworkDownloads.Track(Copy(playable.VideoId!, "12", "103", playable.SourceUrl!)));
+        await work.RunAsync();
+        var reused = await work.JobAsync(again);
+        var playback = new CoordinatorPlayback(3);
+        playback.StartAlbum();
+        var entries = await fixture.Journal.ReadAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(reused.TrackId, Is.EqualTo(child.TrackId));
+            Assert.That(fixture.Web.Requests, Has.Count.EqualTo(before));
+            Assert.That(work.Library.Count("SELECT COUNT(*) FROM file"), Is.EqualTo(1));
+            Assert.That(entries.Where(i => i.Provider == OutboundProvider.Bandcamp).Select(i => i.Operation),
+                Is.EquivalentTo(new[] { OutboundOperation.Download, OutboundOperation.ArtistCatalog, OutboundOperation.SourceSearch }));
+            Assert.That(entries.All(i => i.Ok), Is.True);
+        });
+    }
+
+    [Test]
+    public async Task AllAvailableTracksPublishToOneAlbum()
+    {
+        await using var work = await DownloadHarness.CreateAsync();
+        var fixture = new BandcampFixture(work);
+        fixture.Web.Json(Release("101"), Read("release-paid"));
+        var client = fixture.Client();
+        UseBandcamp(work, client);
+        var catalog = new BandcampDiscography(client);
+        var edition = (await catalog.EditionAsync(new("Bandcamp:a:101", "Signal Atlas", ReleaseTypes.None)
+        {
+            Source = "Bandcamp", SourceId = "101", SourcePageId = "11", SourceType = "a",
+        }, CancellationToken.None))!;
+        var firstAudio = Mp3(work, "Stream one");
+        var secondAudio = Mp3(work, "Stream two");
+        fixture.Web.Route(FakeWeb.Path("/stream_redirect"), request => new(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(request.RequestUri!.Query.Contains("track_id=10101", StringComparison.Ordinal) ? firstAudio : secondAudio),
+        });
+        var durations = edition.Tracks.ToDictionary(t => t.VideoId!, t => t.DurationMs);
+        work.Verifier.Probe = path => new(true, durations[Path.GetFileName(path).Split('.')[0]]);
+        var album = await work.Coordinator.EnqueueAsync(DiscographyDownloads.Request(
+            new(edition, new(new Dictionary<int, OwnedTrack>(), 2), BandcampDiscography.Candidates(edition)), false));
+
+        await work.RunAsync();
+
+        var children = await work.ChildrenAsync(album);
+        var releases = work.Library.Count("SELECT COUNT(DISTINCT release_id) FROM track");
+        Assert.Multiple(() =>
+        {
+            Assert.That(children, Has.Count.EqualTo(2));
+            Assert.That(children.All(t => t.State == DownloadState.Imported), Is.True);
+            Assert.That(releases, Is.EqualTo(1));
+            Assert.That(work.Library.Count("SELECT COUNT(*) FROM track"), Is.EqualTo(2));
+        });
+    }
+
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public async Task InterruptedTransferWaitsAndResumesWithRangeAcrossTheCdnRedirect(bool wifiOnly, bool supportsRange)
+    {
+        await using var work = await DownloadHarness.CreateAsync();
+        var fixture = new BandcampFixture(work);
+        fixture.Web.Json(Release("101"), Read("release-paid"));
+        var client = fixture.Client();
+        UseBandcamp(work, client);
+        var audio = Mp3(work, "transfer");
+        var partial = audio.Length / 2;
+        long? range = null;
+        var requests = 0;
+        fixture.Web.Route(FakeWeb.Path("/stream_redirect"), _ =>
+            new(HttpStatusCode.Found) { Headers = { Location = new Uri("https://t4.bcbits.com/stream/abc/mp3-128/10101") } });
+        fixture.Web.Route(u => u.IdnHost == "t4.bcbits.com", request =>
+        {
+            if (++requests == 1)
+            {
+                return new(HttpStatusCode.OK)
+                {
+                    Content = new StreamContent(new ConnectionLost(audio[..partial], () =>
+                    {
+                        if (wifiOnly) work.Network.IsUnmetered = false;
+                        else work.Network.IsConnected = false;
+                        work.Network.Raise();
+                    })) { Headers = { ContentLength = audio.Length } },
+                };
+            }
+
+            range = request.Headers.Range?.Ranges.Single().From;
+            if (!supportsRange)
+                return new(HttpStatusCode.OK) { Content = new ByteArrayContent(audio) };
+            return new(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent(audio[partial..]) { Headers = { ContentRange = new ContentRangeHeaderValue(partial, audio.Length - 1, audio.Length) } },
+            };
+        });
+        if (wifiOnly)
+            await work.Coordinator.SetBandcampWifiOnlyAsync(true);
+        var id = await work.Coordinator.EnqueueAsync(NetworkDownloads.Track(Copy("10101", "11", "101", "https://artist-11.bandcamp.com/track/track-10101")));
+        work.Verifier.Probe = _ => new(true, 36_000);
+
+        await work.RunAsync();
+        var stopped = await work.JobAsync(id);
+        Assert.Multiple(() =>
+        {
+            Assert.That(stopped.State, Is.EqualTo(DownloadState.WaitingForNetwork), stopped.ErrorDetail);
+            Assert.That(stopped.Reason, Is.EqualTo(wifiOnly ? DownloadReason.WifiRequired : DownloadReason.NoNetwork));
+            Assert.That(stopped.BytesDone, Is.EqualTo(partial));
+        });
+
+        work.Network.IsConnected = work.Network.IsUnmetered = true;
+        await work.Coordinator.ScheduleAsync();
+        await work.RunAsync();
+
+        var imported = await work.JobAsync(id);
+        Assert.Multiple(() =>
+        {
+            Assert.That(range, Is.EqualTo(partial));
+            Assert.That(imported.State, Is.EqualTo(DownloadState.Imported), imported.ErrorDetail);
+            Assert.That(work.Library.Count("SELECT COUNT(*) FROM file"), Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task MediaRedirectToAnotherHostIsBlocked()
+    {
+        await using var work = await DownloadHarness.CreateAsync();
+        var fixture = new BandcampFixture(work);
+        fixture.Web.Route(FakeWeb.Path("/stream_redirect"), _ =>
+            new(HttpStatusCode.Found) { Headers = { Location = new Uri("https://example.com/audio") } });
+        Assert.ThrowsAsync<OutboundBlockedException>(() => fixture.Client().OpenMediaAsync(
+            "https://bandcamp.com/stream_redirect?enc=mp3-128&track_id=10101", 0, null,
+            OutboundIntent.SelectedDownload(false), CancellationToken.None));
+        Assert.That(fixture.Web.Requests, Has.Count.EqualTo(1));
+    }
+
+    private static NormalizedCopy Copy(string id, string band, string album, string url) =>
+        ResultNormalizer.Normalize(new(RawKind.Track, "Bandcamp", id, "Track 1", ["Atlas Field"], "Signal Atlas", null, 1)
+        {
+            ArtistId = band, AlbumId = album, Url = url, StreamAvailable = true,
+        });
+
+    private static void UseBandcamp(DownloadHarness work, BandcampClient client) => work.BuildRunner(engine:
+        new YtDlpDownloadEngine(new DiscographyRig.CatalogRuntime(), work.Library.Log.For<YtDlpDownloadEngine>(),
+            [new BandcampSource(client, work.Files)]));
+
+    private static byte[] Mp3(DownloadHarness work, string title) =>
+        File.ReadAllBytes(AudioFiles.Tagged(Path.Combine(work.Library.Root, "media.mp3"), title, "Artist", "Album"));
+
+    private sealed class ConnectionLost(byte[] head, Action disconnect) : MemoryStream(head)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            if (Position < Length)
+                return await base.ReadAsync(buffer, token);
+            disconnect();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return 0;
+        }
+    }
+}

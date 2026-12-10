@@ -376,6 +376,59 @@ public sealed class OnlineSearchViewTests
         Assert.That(broken.HasText(OnlineSearchTexts.Broken), Is.True);
     }
 
+    [AvaloniaTest]
+    public async Task BandcampAndYouTubeFailuresShareAHeadingAndInsetSourceDetails()
+    {
+        var bandcamp = new FakeSource { Id = SourceIds.Bandcamp, DisplayName = SourceIds.Bandcamp, Failure = SourceFailure.Unreachable };
+        await using var s = new Setup(src => src.Failure = SourceFailure.Unreachable, extra: bandcamp);
+        await s.Model.SubmitAsyncWith("radiohead");
+        s.Until(() => s.Model.OnlineState == OnlineScreenState.Unreachable);
+        var status = s.Find<WrapPanel>("OnlineSourceStatus")!;
+        var detail = s.View.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == OnlineSearchTexts.BandcampUnreachable);
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.HasText(OnlineSearchTexts.SourcesDidNotRespond), Is.True);
+            Assert.That(s.HasText(OnlineSearchTexts.Unreachable), Is.False);
+            Assert.That(s.HasText("Bandcamp · не ответил"), Is.True);
+            Assert.That(status.Margin.Left, Is.EqualTo(16));
+            Assert.That(detail.Margin.Left, Is.EqualTo(16));
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task BandcampBadgesAndSourceNamesDistinguishTheSameAlbumArtistAndLabels()
+    {
+        var bandcamp = new FakeSource
+        {
+            Id = SourceIds.Bandcamp, DisplayName = SourceIds.Bandcamp,
+            Results = _ =>
+            [
+                Raws.Album("11", "OK Computer", "Radiohead") with { Source = SourceIds.Bandcamp },
+                Raws.Artist("12", "Radiohead") with { Source = SourceIds.Bandcamp },
+                Raws.Artist("13", "Example Label") with { Source = SourceIds.Bandcamp, IsLabel = true },
+            ],
+        };
+        await using var s = new Setup(src => src.Results = Found, extra: bandcamp);
+        await s.Model.SubmitAsyncWith("radiohead");
+        s.Until(() => s.Model.Online?.Sources.All(source => source.Status == SourceStatus.Done) == true);
+        var tiles = s.View.GetVisualDescendants().OfType<PocketMusic.DesignSystem.Controls.AlbumCard>().ToArray();
+        Assert.That(tiles.Select(AutomationProperties.GetName), Is.EquivalentTo(new[]
+        {
+            SearchTexts.SpeakAlbum("OK Computer", "Radiohead") + ", Bandcamp",
+            SearchTexts.SpeakAlbum("OK Computer", "Radiohead") + ", YouTube Music",
+        }));
+        var tile = tiles.Single(card => AutomationProperties.GetName(card)!.EndsWith("Bandcamp", StringComparison.Ordinal));
+        Assert.That(tile.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == SourceIds.Bandcamp), Is.True);
+
+        await s.Model.SelectChipAsync(PocketMusic.Core.Search.SearchChip.Artists);
+        s.Rig.Harness.Pump();
+        var names = s.View.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)
+            .Select(AutomationProperties.GetName).ToArray();
+        Assert.That(names, Does.Contain(SearchTexts.SpeakArtist("Radiohead") + ", Bandcamp"));
+        Assert.That(names, Does.Contain(SearchTexts.SpeakArtist("Radiohead") + ", YouTube Music"));
+        Assert.That(names, Does.Contain("Лейбл Example Label, Bandcamp"));
+    }
+
     // Saved state
 
     [AvaloniaTest]

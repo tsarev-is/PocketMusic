@@ -29,6 +29,11 @@ namespace PocketMusic.Core.Library.Import;
 public sealed record ImportRow(long ItemId, string Name, ImportItemState State, string? Reason, string? Detail, long? TrackId, bool HasStaging = true)
 {
     /// <summary>
+    /// Whether this archive contains only unsupported audio.
+    /// </summary>
+    public bool ArchiveFormatHint { get; init; }
+
+    /// <summary>
     /// Whether the line can be tried again («Повторить»): the file failed for lack of space and its copy is still here. A file
     /// that could not even be received has to be sent again.
     /// </summary>
@@ -203,10 +208,24 @@ public sealed class ImportProgressService : IDisposable
     public static ImportSnapshot Build(IReadOnlyList<ImportItem> items, IReadOnlyList<ImportBatch> batches)
     {
         var running = batches.Where(b => items.Any(i => i.BatchId == b.Id && !i.IsTerminal)).ToList();
-        var rows = items
-            .Where(i => !(i.Kind == ImportKind.Zip && i.State == ImportItemState.Done) && !(i.Kind == ImportKind.Image && i.State == ImportItemState.Done))
-            .Select(i => new ImportRow(i.Id, i.DisplayName, i.State, i.Reason, i.Detail, i.TrackId, i.StagingPath is not null))
-            .ToList();
+        var shares = batches.Where(b => b.Origin == ImportOrigin.Share).Select(b => b.Id).ToHashSet();
+        var children = items.ToLookup(i => i.ParentId);
+        var rows = new List<ImportRow>();
+        foreach (var item in items)
+        {
+            if (item.Kind == ImportKind.Image && item.State == ImportItemState.Done)
+                continue;
+            if (item.Kind == ImportKind.Zip && item.State == ImportItemState.Done)
+            {
+                if (shares.Contains(item.BatchId) && NeedsArchiveFormatHint(children[item.Id]))
+                    rows.Add(new(item.Id, item.DisplayName, ImportItemState.Skipped, ImportReasons.UnsupportedFormat, null, null)
+                    {
+                        ArchiveFormatHint = true,
+                    });
+                continue;
+            }
+            rows.Add(new(item.Id, item.DisplayName, item.State, item.Reason, item.Detail, item.TrackId, item.StagingPath is not null));
+        }
         return new ImportSnapshot(
             running.Count > 0,
             // A file the owner chose that was skipped (an unsupported format) is dealt with too: it is counted in the total.
@@ -215,6 +234,12 @@ public sealed class ImportProgressService : IDisposable
             batches.Sum(b => Math.Max(0, b.Failed - b.ErrorsSeen)),
             items.Count(i => i.State == ImportItemState.WaitingAccess),
             rows);
+    }
+
+    private static bool NeedsArchiveFormatHint(IEnumerable<ImportItem> items)
+    {
+        var relevant = items.Where(i => i.Kind != ImportKind.Image && i.Reason != ImportReasons.NotAudio).ToList();
+        return relevant.Count > 0 && relevant.All(i => i.State == ImportItemState.Skipped && i.Reason == ImportReasons.UnsupportedFormat);
     }
 
     private void OnStoreChanged(object? sender, EventArgs e)

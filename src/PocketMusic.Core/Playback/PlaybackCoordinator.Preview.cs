@@ -152,7 +152,7 @@ public sealed partial class PlaybackCoordinator
             return;
         }
 
-        Notify(PlaybackMessageKind.PreviewFailed);
+        Notify(issue == PlaybackIssue.StreamRestricted ? PlaybackMessageKind.PreviewRestricted : PlaybackMessageKind.PreviewFailed);
         EndPreview(restore: true);
     }
 

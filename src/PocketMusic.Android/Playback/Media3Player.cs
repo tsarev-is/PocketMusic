@@ -65,13 +65,6 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
 
     public void PlayPreview(PreviewItem item, long positionMs)
     {
-        // The stream is played from the network and never kept: a source of its own, with the headers that the address needs, no cache.
-        using var factory = new DefaultHttpDataSource.Factory();
-        factory.SetAllowCrossProtocolRedirects(false);
-        if (item.Headers.TryGetValue("User-Agent", out var agent))
-            factory.SetUserAgent(agent);
-        factory.SetDefaultRequestProperties(item.Headers.Where(h => !h.Key.Equals("User-Agent", StringComparison.OrdinalIgnoreCase))
-            .ToDictionary(h => h.Key, h => h.Value));
         using var metadata = new MediaMetadata.Builder()
             .SetTitle(item.Title)!
             .SetArtist(item.Artist)!
@@ -84,9 +77,23 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
             .SetUri(item.StreamUrl)!
             .SetMediaMetadata(metadata)!
             .Build()!;
-        using var sourceFactory = new ProgressiveMediaSource.Factory(factory);
         player.RepeatMode = BasePlayer.InterfaceConsts.RepeatModeOff;
-        player.SetMediaSource(sourceFactory.CreateMediaSource(mediaItem)!, positionMs);
+        if (PreviewStreamPolicy.IsBandcamp(item.StreamUrl))
+        {
+            player.SetMediaItem(mediaItem, positionMs);
+        }
+        else
+        {
+            // The stream is played from the network and never kept: a source of its own, with the headers that the address needs, no cache.
+            using var factory = new DefaultHttpDataSource.Factory();
+            factory.SetAllowCrossProtocolRedirects(false);
+            if (item.Headers.TryGetValue("User-Agent", out var agent))
+                factory.SetUserAgent(agent);
+            factory.SetDefaultRequestProperties(item.Headers.Where(h => !h.Key.Equals("User-Agent", StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(h => h.Key, h => h.Value));
+            using var sourceFactory = new ProgressiveMediaSource.Factory(factory);
+            player.SetMediaSource(sourceFactory.CreateMediaSource(mediaItem)!, positionMs);
+        }
         player.Prepare();
         player.Play();
     }

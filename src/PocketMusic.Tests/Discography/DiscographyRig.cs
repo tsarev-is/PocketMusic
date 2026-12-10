@@ -19,7 +19,7 @@ namespace PocketMusic.Tests.Discography;
 
 internal sealed class DiscographyRig : IAsyncDisposable
 {
-    internal DiscographyRig(DownloadHarness work)
+    internal DiscographyRig(DownloadHarness work, PocketMusic.Core.Sources.Bandcamp.BandcampDiscography? bandcamp = null)
     {
         Work = work;
         Metadata = MetadataRig.Over(work.Library);
@@ -31,7 +31,7 @@ internal sealed class DiscographyRig : IAsyncDisposable
         Search = new(client, fallback, Metadata.Services, work.Library.Log.For<YouTubeMusicSearch>());
         YouTube = new(Runtime, work.Safety.Directories, Search, youTubeAlbums, Metadata.Cache, work.Library.Time, work.Library.Log.For<YouTubeDiscography>());
         Store = new(work.Library.Writer, work.Library.Events, Metadata.Rewriter);
-        Catalog = new(Store, Metadata.Client, Metadata.Covers, YouTube, youTubeAlbums, Metadata.Cache, work.Library.Log.For<DiscographyCatalog>(), new YouTubeArtistPage(client, work.Library.Log.For<YouTubeArtistPage>()));
+        Catalog = new(Store, Metadata.Client, Metadata.Covers, YouTube, youTubeAlbums, Metadata.Cache, work.Library.Log.For<DiscographyCatalog>(), new YouTubeArtistPage(client, work.Library.Log.For<YouTubeArtistPage>()), bandcamp);
         Downloads = new(Store, Catalog, YouTube, Search, work.Coordinator, work.Files, work.Library.Storage,
             work.Safety.Directories, work.Library.Log.For<DiscographyDownloads>());
         Wishlist = new(work.Library.Writer, work.Library.Time);

@@ -177,6 +177,14 @@ public enum EngineError
     /// The owner disabled the source.
     /// </summary>
     SourceDisabled,
+    /// <summary>
+    /// Bandcamp offers the track only with purchase.
+    /// </summary>
+    PurchaseRequired,
+    /// <summary>
+    /// A source's direct API response could not be read.
+    /// </summary>
+    ResponseBroken,
 }
 
 /// <summary>

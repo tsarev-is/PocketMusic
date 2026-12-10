@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -30,16 +31,28 @@ public sealed class DiscographyPages(IServiceProvider services)
     internal DiscographyDownloads Downloads => services.GetRequiredService<DiscographyDownloads>();
     internal DownloadJobStore Jobs => services.GetRequiredService<DownloadJobStore>();
 
-    internal DiscographyViewModel Artist(DiscographyArtist artist) => new(artist, Store, Catalog, Downloads, Jobs, Logger<DiscographyViewModel>());
+    internal DiscographyViewModel Artist(DiscographyArtist artist) => new(artist, Store, Catalog, Downloads, Jobs, Logger<DiscographyViewModel>(),
+        services.GetService<Core.Platform.INetworkStatus>());
+
+    internal void OpenSource(string? url)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var address) && address.Scheme is "http" or "https")
+            services.GetService<Core.Platform.ISourceLinkLauncher>()?.Open(address);
+    }
+
+    internal NetworkSearchActions? Network => services.GetService<NetworkSearchActions>();
 
     internal ILogger<T> Logger<T>() => services.GetRequiredService<ILogger<T>>();
 
     internal void Register(PageRegistry pages)
     {
         pages.Register<DiscographyAlbumRef>(target => target, context => Album((DiscographyAlbumRef)context));
-        pages.Register<NetworkArtistRef>(target => Artist(new(target.Name, NetworkId: target.BrowseId, NetworkImage: target.Thumbnail)), context => ArtistPage((DiscographyViewModel)context));
+        pages.Register<NetworkArtistRef>(target => Artist(new(target.Name, NetworkId: target.BrowseId, NetworkImage: target.Thumbnail, Source: target.Source)), context => ArtistPage((DiscographyViewModel)context));
         pages.Register<NetworkAlbumRef>(target => new DiscographyAlbumRef(new(target.Artist ?? ""),
-            new CatalogRelease(target.BrowseId, target.Title, ReleaseTypes.None), null), context => Album((DiscographyAlbumRef)context));
+            target.Source == SourceIds.Bandcamp
+                ? new CatalogRelease(Core.Sources.Bandcamp.BandcampDiscography.Key("a", target.BrowseId), target.Title, ReleaseTypes.None)
+                    { Source = target.Source, SourceId = target.BrowseId, SourcePageId = target.SourcePageId, SourceType = "a", Artist = target.Artist }
+                : new CatalogRelease(target.BrowseId, target.Title, ReleaseTypes.None), null), context => Album((DiscographyAlbumRef)context));
     }
 
     private Control Album(DiscographyAlbumRef target) => new DiscographyAlbumView(new(target, this), this);
@@ -143,7 +156,7 @@ public sealed class DiscographyPages(IServiceProvider services)
     internal void RememberNetworkTracks(DiscographyEdition edition)
     {
         if (!edition.IsMusicBrainz && services.GetService<AlbumTotals>() is { } totals)
-            totals.Set("YouTubeMusic:" + edition.Id, [.. edition.Tracks.Select(t => new EditionTrackKey(t.Title, t.DurationMs))]);
+            totals.Set(edition.Source + ":" + (edition.SourceId ?? edition.Id), [.. edition.Tracks.Select(t => new EditionTrackKey(t.Title, t.DurationMs))]);
     }
 
     internal async Task WishAsync(DownloadJob album)

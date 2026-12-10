@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources;
 using PocketMusic.Texts;
 using System.ComponentModel;
 using Avalonia;
@@ -126,7 +127,29 @@ public sealed class SettingsView : UserControl
         });
         youtube.Name = "YouTubeSource";
         youtube.IsOn = model.YouTubeEnabled;
-        var sources = Group(Strings.SettingsSources, youtube, update, Link(Strings.ExtractorTitle, new SettingsExtractorRef()));
+        SettingsRow bandcamp = null!;
+        SettingsRow bandcampWifi = null!;
+        void RefreshBandcamp()
+        {
+            bandcamp.IsOn = model.BandcampEnabled;
+            bandcamp.Description = model.BandcampStatus;
+            bandcampWifi.IsOn = model.BandcampWifiOnly;
+            bandcampWifi.IsEnabled = model.BandcampEnabled;
+        }
+        bandcamp = Toggle(SourceIds.Bandcamp, async () =>
+        {
+            await model.ToggleBandcampAsync();
+            RefreshBandcamp();
+        });
+        bandcamp.Name = "BandcampSource";
+        bandcampWifi = Toggle("Только по Wi-Fi · Bandcamp", async () =>
+        {
+            await model.ToggleBandcampWifiAsync();
+            RefreshBandcamp();
+        });
+        bandcampWifi.Name = "BandcampWifiOnly";
+        RefreshBandcamp();
+        var sources = Group(Strings.SettingsSources, youtube, bandcamp, bandcampWifi, update, Link(Strings.ExtractorTitle, new SettingsExtractorRef()));
         async Task RefreshSource()
         {
             var health = await model.YouTubeHealthAsync();
@@ -145,8 +168,10 @@ public sealed class SettingsView : UserControl
         AttachedToVisualTree += (_, _) =>
         {
             _model.PropertyChanged += ModelChanged;
+            _model.PropertyChanged += BandcampChanged;
             _model.StartObserving();
             _ = RefreshSource();
+            RefreshBandcamp();
             UpdatePreferences();
             UpdateStorage();
             UpdateBackup();
@@ -158,8 +183,15 @@ public sealed class SettingsView : UserControl
         DetachedFromVisualTree += (_, _) =>
         {
             _model.PropertyChanged -= ModelChanged;
+            _model.PropertyChanged -= BandcampChanged;
             _model.StopObserving();
         };
+
+        void BandcampChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(SettingsViewModel.BandcampStatus))
+                RefreshBandcamp();
+        }
     }
 
     private void ModelChanged(object? sender, PropertyChangedEventArgs e)

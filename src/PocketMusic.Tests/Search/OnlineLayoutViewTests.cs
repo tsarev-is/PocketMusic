@@ -159,7 +159,7 @@ public sealed class OnlineLayoutViewTests
         Assert.Multiple(() =>
         {
             Assert.That(found, Is.GreaterThan(0));
-            Assert.That(s.All<StackPanel>().Any(p => p.Name == "OnlineSourceStatus"), Is.True);
+            Assert.That(s.All<WrapPanel>().Any(p => p.Name == "OnlineSourceStatus"), Is.True);
             Assert.That(s.HasText($"YouTube Music · {found}"), Is.True);
         });
     }
@@ -197,6 +197,22 @@ public sealed class OnlineLayoutViewTests
         });
         s.Source.Gate!.SetResult();
         await search;
+    }
+
+    [AvaloniaTest]
+    public async Task UncheckedDurationWrapsInTheAvailableTrackWidth()
+    {
+        await using var s = new Scene(src => src.Results = _ => [Raws.Track("vid00000001", "Unknown length", "Portishead", durationMs: null)]);
+        await s.SearchAsync();
+        var row = s.All<NetworkTrackRow>().Single();
+        var duration = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == OnlineSearchTexts.DurationUnchecked);
+        duration.Measure(new Avalonia.Size(90, double.PositiveInfinity));
+        Assert.Multiple(() =>
+        {
+            Assert.That(duration.TextWrapping, Is.EqualTo(Avalonia.Media.TextWrapping.Wrap));
+            Assert.That(duration.TextTrimming, Is.EqualTo(Avalonia.Media.TextTrimming.None));
+            Assert.That(duration.TextLayout.TextLines, Has.Count.GreaterThan(1));
+        });
     }
 
     // The rows

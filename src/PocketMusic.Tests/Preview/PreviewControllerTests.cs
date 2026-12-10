@@ -140,6 +140,53 @@ public sealed class PreviewControllerTests
     }
 
     [Test]
+    public async Task BandcampExpiryRenewsTheRealStreamAtTheSamePositionAndReportsASecondRejection()
+    {
+        await using var work = await PocketMusic.Tests.Acquisition.DownloadHarness.CreateAsync();
+        var setup = new PocketMusic.Tests.Sources.Bandcamp.BandcampFixture(work);
+        var resolveCalls = 0;
+        setup.Web.Route(PocketMusic.Tests.Sources.Bandcamp.BandcampFixture.Release("101"), _ =>
+            PocketMusic.Tests.Metadata.FakeWeb.JsonAnswer(
+                PocketMusic.Tests.Sources.Bandcamp.BandcampFixture.Read("release-paid")
+                    .Replace("ts=100", "ts=" + ++resolveCalls, StringComparison.Ordinal)));
+        var runtime = new PocketMusic.Tests.Discography.DiscographyRig.CatalogRuntime();
+        var boundary = new PocketMusic.Core.Metadata.Outbound.OutboundBoundary(setup.Journal, setup.Services, () => true,
+            work.Library.Log.For<PocketMusic.Core.Metadata.Outbound.OutboundBoundary>());
+        var youtube = new PocketMusic.Core.Sources.YouTube.YouTubeStreamResolver(runtime, work.Safety.Directories,
+            new PocketMusic.Core.Networking.OutboundHttpClientFactory(boundary));
+        using var controller = new PreviewController(_playback, _preview,
+            new PocketMusic.Core.Sources.Bandcamp.SourcePreviewResolver(youtube, setup.Client()), NullLogger<PreviewController>.Instance);
+        const string page = "https://artist-11.bandcamp.com/track/track-10101";
+        var copy = ResultNormalizer.Normalize(Raws.Track("10101", "Track 1", "Atlas Field") with
+            { Source = "Bandcamp", ArtistId = "11", AlbumId = "101", Url = page });
+        var restricted = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        controller.BandcampRestricted += address => restricted.TrySetResult(address);
+        _playback.StartAlbum();
+        var entry = _playback.State.Queue.Current;
+        await controller.StartAsync(copy);
+        var stream = _playback.Player.Preview!.StreamUrl;
+        _playback.Player.PositionMs = 10_000;
+
+        _playback.Raise(new PlaybackMessage(PlaybackMessageKind.PreviewStreamExpired));
+        await _preview.Replaced.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Multiple(() =>
+        {
+            Assert.That(_playback.Player.Preview!.StreamUrl, Is.Not.EqualTo(stream));
+            Assert.That(_playback.Player.PositionMs, Is.EqualTo(10_000));
+            Assert.That(resolveCalls, Is.EqualTo(2));
+        });
+
+        _playback.Raise(new PlaybackMessage(PlaybackMessageKind.PreviewStreamExpired));
+        var address = await restricted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Multiple(() =>
+        {
+            Assert.That(address, Is.EqualTo(page));
+            Assert.That(_playback.State.Preview, Is.Null);
+            Assert.That(_playback.State.Queue.Current, Is.EqualTo(entry));
+        });
+    }
+
+    [Test]
     public async Task Close_LeavesThePreviewAndRestores()
     {
         await _controller.StartAsync(Copy());

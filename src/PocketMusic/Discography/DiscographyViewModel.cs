@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
@@ -20,7 +21,7 @@ internal sealed record DiscographyRow(CatalogRelease Release, DiscographyEdition
 }
 
 internal sealed class DiscographyViewModel(DiscographyArtist artist, DiscographyStore store, DiscographyCatalog catalog,
-    DiscographyDownloads downloads, DownloadJobStore jobs, ILogger<DiscographyViewModel> logger) : ObservableObject
+    DiscographyDownloads downloads, DownloadJobStore jobs, ILogger<DiscographyViewModel> logger, INetworkStatus? network = null) : ObservableObject
 {
     private CancellationTokenSource? _load;
     private CancellationTokenSource? _page;
@@ -47,13 +48,15 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
     internal bool Failed { get; private set; }
     internal bool LoadingPresence { get; private set; }
     internal bool Disabled { get; private set; }
+    internal SourceFailure? CatalogFailure { get; private set; }
+    internal bool MissingPage { get; private set; }
     internal bool Selecting { get; private set; }
     internal bool Estimating { get; private set; }
     internal IReadOnlyList<DiscographyRow> Selected => Rows.Where(r => _selected.Contains(r.Release.Id)).ToList();
     internal IReadOnlyList<DiscographyRow> Shown => (Options.ByName
             ? Rows.OrderBy(r => r.Release.Title, StringComparer.CurrentCultureIgnoreCase)
             : Rows.OrderBy(r => DiscographyMatching.DateSortKey(r.Release.Date), StringComparer.Ordinal).ThenBy(r => r.Release.Title, StringComparer.CurrentCultureIgnoreCase))
-        .Where(r => Catalog?.YouTube == true || (Options.Types & r.Release.Types) != 0).ToList();
+        .Where(r => Catalog?.YouTube == true || Catalog?.Source == SourceIds.Bandcamp || (Options.Types & r.Release.Types) != 0).ToList();
     internal bool HasMissingAlbums => !LoadingPresence && Catalog?.YouTube == false && Rows.Any(CanAutoSelect);
     internal long Free => downloads.FreeSpace;
     internal bool IsSelected(DiscographyRow row) => _selected.Contains(row.Release.Id);
@@ -90,6 +93,8 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
         Loading = true;
         Failed = false;
         Disabled = false;
+        CatalogFailure = null;
+        MissingPage = false;
         Changed();
         try
         {
@@ -128,7 +133,10 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
         {
             logger.LogInformation("The discography could not be loaded ({Error}).", ex.GetType().Name);
             Failed = true;
-            Disabled = ex is OutboundServiceDisabledException;
+            Disabled = ex is OutboundServiceDisabledException or SourceSearchException { Failure: SourceFailure.Disabled };
+            if (artist.Source == SourceIds.Bandcamp && network?.IsConnected != false && ex is SourceSearchException source)
+                CatalogFailure = source.Failure;
+            MissingPage = ex is PocketMusic.Core.Sources.Bandcamp.BandcampPageNotFoundException;
         }
         finally
         {
@@ -147,7 +155,8 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
         bool refreshSelection = false, string? changedGroup = null) =>
         RefreshAsync(async ct =>
         {
-            var owned = await store.CollectionAsync(artist.Name, Catalog?.ArtistMbid ?? Options.ArtistMbid);
+            var owned = await store.CollectionAsync(artist.Name, Catalog?.ArtistMbid ?? Options.ArtistMbid,
+                additionalArtists: Catalog?.Source == SourceIds.Bandcamp ? Rows.Select(r => r.Release.Artist).OfType<string>().Distinct().ToList() : null);
             var groups = owned.Select(a => a.GroupMbid).ToHashSet(StringComparer.Ordinal);
             var titles = owned.Select(a => DiscographyMatching.AlbumKey(a.Title)).ToHashSet(StringComparer.Ordinal);
             var recordings = owned.SelectMany(a => a.Tracks).Select(t => DiscographyMatching.AlbumKey(t.Title)).ToHashSet(StringComparer.Ordinal);
@@ -159,7 +168,7 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
                 var edition = row.Edition;
                 var title = DiscographyMatching.AlbumKey(release.Title);
                 var associated = groups.Contains(release.Id) || titles.Contains(title) ||
-                    release.Types == ReleaseTypes.Single && recordings.Contains(title);
+                    (release.Types == ReleaseTypes.Single || release.SourceType == "t") && recordings.Contains(title);
                 var changed = release.Id == changedGroup || refreshSelection && edition?.IsMusicBrainz == true &&
                     await store.SelectedEditionAsync(release.Id) is { } selected && selected != edition.Id;
                 if (changed || edition is null && (hydrate && associated || _editionChecks.Add(release.Id)))
@@ -245,7 +254,8 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
             await _coverSlots.WaitAsync(token);
             try
             {
-                var cover = await catalog.CoverAsync(group, token);
+                var release = Rows.FirstOrDefault(r => r.Release.Id == group)?.Release;
+                var cover = release is null ? null : await catalog.ReleaseCoverAsync(release, token);
                 token.ThrowIfCancellationRequested();
                 if (cover is not null)
                     UpdateRows(row => row.Release.Id == group ? row with { Cover = cover } : row);

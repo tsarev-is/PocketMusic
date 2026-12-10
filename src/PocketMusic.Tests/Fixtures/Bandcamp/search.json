@@ -1,0 +1,48 @@
+{
+  "auto": {
+    "results": [
+      {
+        "type": "b",
+        "is_label": false,
+        "id": 11,
+        "name": "Atlas Field",
+        "item_url_root": "https://artist-11.bandcamp.com",
+        "img": "https://f4.bcbits.com/img/0000000011_23.jpg",
+        "img_id": 11
+      },
+      {
+        "type": "a",
+        "id": 101,
+        "name": "Signal Atlas",
+        "item_url_root": "https://artist-11.bandcamp.com",
+        "img": "https://f4.bcbits.com/img/0000000101_3.jpg",
+        "band_id": 11,
+        "band_name": "Atlas Field",
+        "item_url_path": "https://artist-11.bandcamp.com/album/101",
+        "art_id": 101
+      },
+      {
+        "type": "t",
+        "id": 10201,
+        "name": "Track 1",
+        "item_url_root": "https://artist-11.bandcamp.com",
+        "img": "https://f4.bcbits.com/img/a0000010201_3.jpg",
+        "band_id": 11,
+        "band_name": "Atlas Field",
+        "item_url_path": "https://artist-11.bandcamp.com/track/10201",
+        "album_id": 102,
+        "album_name": "Second Signal",
+        "art_id": 10201
+      },
+      {
+        "type": "b",
+        "is_label": true,
+        "id": 15,
+        "name": "Example Label",
+        "item_url_root": "https://label-15.bandcamp.com",
+        "img": "https://f4.bcbits.com/img/0000000015_23.jpg",
+        "img_id": 15
+      }
+    ]
+  }
+}

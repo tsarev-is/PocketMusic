@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -731,10 +732,13 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 c.Execute("""
                     UPDATE provenance SET original_format=@format, original_codec=@codec, original_bitrate=@abr,
                         officiality=@official, engine_version=@engine,
-                        verification_json=json_set(coalesce(verification_json,'{}'),'$.quality',@quality)
+                        verification_json=CASE WHEN @page IS NULL AND @release IS NULL
+                            THEN json_set(coalesce(verification_json,'{}'),'$.quality',@quality)
+                            ELSE json_set(coalesce(verification_json,'{}'),'$.quality',@quality,'$.releaseId',@release,'$.sourcePage',@page) END
                     WHERE source='download' AND source_id=@sid AND file_id=(SELECT file_id FROM publish_job WHERE id=@publication)
                     """, ("@format", metadata.Container), ("@codec", next.Quality?.Split(' ')[0]), ("@abr", metadata.Bitrate), ("@quality", next.Quality),
-                    ("@official", metadata.Officiality), ("@engine", next.EngineVersion), ("@sid", next.ProvenanceId), ("@publication", next.PublishJobId));
+                    ("@official", metadata.Officiality), ("@release", metadata.ReleaseId ?? (next.Source == SourceIds.Bandcamp ? next.SourceId : null)),
+                    ("@page", metadata.SourcePage), ("@engine", next.EngineVersion), ("@sid", next.ProvenanceId), ("@publication", next.PublishJobId));
         }
         if (next.ParentId is { } parent)
         {

@@ -93,7 +93,8 @@ public sealed class PlaybackService : PlaybackLibraryService
 #endif
         using var builder = new ExoPlayerBuilder(this, factory);
         var documents = services.GetRequiredService<Storage.AndroidPublishFileSystem>();
-        using var sources = PlaybackSources.Create(this, new DocumentResolver(documents));
+        using var sources = PlaybackSources.Create(this, new DocumentResolver(documents),
+            services.GetRequiredService<PlaybackSources.IPreviewFactory>());
         builder.SetMediaSourceFactory(sources!);
         _player = builder.Build()!;
         using var attributes = new AudioAttributes.Builder().SetUsage(C.UsageMedia)!
@@ -111,7 +112,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             _store, AndroidElapsedClock.Instance, services.GetRequiredService<ILogger<PlaybackCoordinator>>(), mode, preamp,
             _journal, _resumePoints, _previewMarker)
         {
-            PreviewAddressPolicy = PreviewStreamPolicy.IsAllowed,
+            PreviewAddressPolicy = address => PreviewStreamPolicy.IsAllowed(address) || PreviewStreamPolicy.IsBandcamp(address),
         };
 
         _commands = new(this);
@@ -708,7 +709,12 @@ public sealed class PlaybackService : PlaybackLibraryService
 
             var issue = error.ErrorCode is PlaybackException.ErrorCodeIoFileNotFound or PlaybackException.ErrorCodeIoNoPermission
                 ? PlaybackIssue.FileMissing : PlaybackIssue.DecodeFailed;
-            var badStatus = error.ErrorCode == PlaybackException.ErrorCodeIoBadHttpStatus;
+            var previewIssue = error.Cause switch
+            {
+                PlaybackSources.PreviewHttpException bandcamp => PreviewStreamPolicy.BandcampHttpFailure(bandcamp.Status),
+                _ when error.ErrorCode == PlaybackException.ErrorCodeIoBadHttpStatus => PlaybackIssue.StreamExpired,
+                _ => issue,
+            };
             var id = EntryForError(error);
             var play = service._player.PlayWhenReady;
             service._log.LogWarning("Media3 playback error {Code}, entry {Entry}", error.ErrorCode, id);
@@ -716,7 +722,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             {
                 // The address of a preview stream that expired answers with a bad HTTP status (403): it may be resolved once more.
                 if (error.Equals(service._player.PlayerError))
-                    service._engine.OnPlayerError(badStatus && service._engine.IsPreviewing ? PlaybackIssue.StreamExpired : issue, id, play);
+                    service._engine.OnPlayerError(service._engine.IsPreviewing ? previewIssue : issue, id, play);
             });
         }
 

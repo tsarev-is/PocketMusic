@@ -9,6 +9,7 @@ using PocketMusic.Core.Platform;
 using PocketMusic.Core.Preview;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.Bandcamp;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Search;
 using PocketMusic.Tests.Acquisition;
@@ -29,12 +30,17 @@ public sealed class OnlineRowViewTests
     {
         private readonly NoPreviewPlayback _previewPlayback = new();
         private readonly IServiceProvider? _previousServices = App.Services;
+        private readonly ServiceProvider _actionServices;
+        private readonly ServiceProvider _snackbarServices;
 
-        public Scene(DownloadHarness downloads, Action<TempLibrary>? arrange = null)
+        public Scene(DownloadHarness downloads, Action<TempLibrary>? arrange = null, string sourceId = "YouTubeMusic",
+            IPreviewStreamResolver? resolver = null, ISourceLinkLauncher? browser = null)
         {
             Downloads = downloads;
             Source = new FakeSource
             {
+                Id = sourceId,
+                DisplayName = sourceId == SourceIds.Bandcamp ? SourceIds.Bandcamp : "YouTube Music",
                 Results = _ =>
                 [
                     Raws.Artist("UCradiohead", "Radiohead"),
@@ -42,28 +48,27 @@ public sealed class OnlineRowViewTests
                     Raws.Track("vid00000003", "Creep", "Radiohead", durationMs: 239_000, officiality: 0.2),
                 ],
             };
+            var services = new ServiceCollection();
+            if (browser is not null)
+                services.AddSingleton(browser);
+            _actionServices = services.BuildServiceProvider();
             Settings = new MemorySettings();
             Settings.Set(SearchViewModel.ModeKey, "FindAndDownload");
             // Set below, once the shell exists.
             Rig = SearchRig.Start(golden: false, arrange: arrange, online: library => OnlineRig.Create(library, Source), settings: Settings,
                 network: h =>
                 {
-                    Preview = new PreviewController(h.Playback, _previewPlayback, new Resolver(), NullLogger<PreviewController>.Instance);
+                    Preview = new PreviewController(h.Playback, _previewPlayback, resolver ?? new Resolver(), NullLogger<PreviewController>.Instance);
                     Wishlist = new WishlistStore(h.Library.Writer, h.Library.Time);
                     return Actions = new NetworkSearchActions(downloads.Coordinator, Preview, Wishlist, OnlineRig.Create(h.Library, Source), h.Snackbars,
-                        new ServiceCollection().BuildServiceProvider(), h.Library.Time);
+                        _actionServices, h.Library.Time);
                 });
-            ProvideSnackbars();
+            // The sheets of the screen take the snackbars from the services of the app.
+            _snackbarServices = new ServiceCollection().AddSingleton(Rig.Harness.Snackbars).BuildServiceProvider();
+            App.Services = new Layered(_snackbarServices, _previousServices);
         }
 
         public DownloadHarness Downloads { get; }
-
-        // The sheets of the screen take the snackbars from the services of the app.
-        private void ProvideSnackbars()
-        {
-            var own = new ServiceCollection().AddSingleton(Rig.Harness.Snackbars).BuildServiceProvider();
-            App.Services = new Layered(own, _previousServices);
-        }
 
         public FakeSource Source { get; }
 
@@ -123,7 +128,10 @@ public sealed class OnlineRowViewTests
         {
             App.Services = _previousServices;
             await Rig.Harness.DisposeAsync();
+            Actions.Dispose();
             Preview.Dispose();
+            await _snackbarServices.DisposeAsync();
+            await _actionServices.DisposeAsync();
         }
     }
 
@@ -174,6 +182,73 @@ public sealed class OnlineRowViewTests
         Assert.That(scene.MenuButton(OnlineSearchTexts.ToArtist), Is.Not.Null);
         Assert.That(scene.MenuButton($"{OnlineSearchTexts.OtherCopiesTitle} (1)"), Is.Not.Null, "the second upload of the same recording is an alternative");
         Assert.That(scene.Rig.Harness.Playback.Calls, Has.Count.EqualTo(calls), "the tap on the row did not touch the playback");
+    }
+
+    [AvaloniaTest]
+    public async Task BandcampPurchaseOnlyMenuOffersTheBrowserInsteadOfDownloadOrPreview()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        var browser = new BandcampBrowser();
+        await using var scene = new Scene(downloads, sourceId: SourceIds.Bandcamp, browser: browser);
+        scene.Source.Results = _ => [BandcampTrack(available: false)];
+        await scene.SearchAsync();
+
+        scene.OpenMenu("vid00000001");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(scene.MenuButton(OnlineSearchTexts.Download), Is.Null);
+            Assert.That(scene.MenuButton(OnlineSearchTexts.Preview), Is.Null);
+            Assert.That(scene.MenuButton(OnlineSearchTexts.OpenBandcamp), Is.Not.Null);
+        });
+        scene.Choose(OnlineSearchTexts.OpenBandcamp);
+        Assert.That(browser.Opened.Single().AbsoluteUri, Is.EqualTo(BandcampReleaseUrl));
+    }
+
+    [AvaloniaTest]
+    public async Task BandcampRestrictedPreviewSnackbarOpensTheReleaseAndKeepsTheQueue()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        var browser = new BandcampBrowser();
+        await using var scene = new Scene(downloads, sourceId: SourceIds.Bandcamp, resolver: new RestrictedPreview(), browser: browser);
+        scene.Source.Results = _ => [BandcampTrack(available: true)];
+        await scene.SearchAsync();
+        scene.Rig.Harness.StartAlbum();
+        var playing = scene.Rig.Harness.Playback.State.Queue;
+
+        scene.OpenMenu("vid00000001");
+        scene.Choose(OnlineSearchTexts.Preview);
+        scene.Until(() => scene.Rig.Harness.Snackbars.Current?.Text == OnlineSearchTexts.BandcampLimited);
+
+        var notice = scene.Rig.Harness.Snackbars.Current!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(notice.ActionLabel, Is.EqualTo(OnlineSearchTexts.OpenBandcamp));
+            Assert.That(scene.PreviewCalls, Is.Empty);
+            Assert.That(scene.Rig.Harness.Playback.State.Queue, Is.EqualTo(playing));
+        });
+        notice.Action!.Invoke();
+        Assert.That(browser.Opened.Single().AbsoluteUri, Is.EqualTo(BandcampReleaseUrl));
+    }
+
+    private const string BandcampReleaseUrl = "https://atlas-field.bandcamp.com/album/signal-atlas";
+
+    private static RawResult BandcampTrack(bool available) => Raws.Track("vid00000001", "Creep", "Radiohead") with
+    {
+        Source = SourceIds.Bandcamp, Url = "https://atlas-field.bandcamp.com/track/creep", ReleaseUrl = BandcampReleaseUrl,
+        StreamAvailable = available,
+    };
+
+    private sealed class RestrictedPreview : IPreviewStreamResolver
+    {
+        public Task<PreviewItem> ResolveAsync(NormalizedCopy copy, CancellationToken token) =>
+            Task.FromException<PreviewItem>(new BandcampPreviewRestrictedException());
+    }
+
+    private sealed class BandcampBrowser : ISourceLinkLauncher
+    {
+        internal List<Uri> Opened { get; } = [];
+        public void Open(Uri address) => Opened.Add(address);
     }
 
     [AvaloniaTest]

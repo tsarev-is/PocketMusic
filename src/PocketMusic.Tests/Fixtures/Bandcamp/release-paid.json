@@ -1,0 +1,48 @@
+{
+  "type": "a",
+  "release_date": 1780012800,
+  "free_download": false,
+  "has_digital_download": true,
+  "is_set_price": false,
+  "price": 11.0,
+  "is_preorder": false,
+  "id": 101,
+  "title": "Signal Atlas",
+  "band": {
+    "band_id": 11,
+    "name": "Atlas Field"
+  },
+  "tralbum_artist": "Atlas Field",
+  "album_id": 101,
+  "album_title": "Signal Atlas",
+  "bandcamp_url": "https://artist-11.bandcamp.com/album/release-101",
+  "art_id": 2101,
+  "tracks": [
+    {
+      "is_streamable": true,
+      "duration": 35.9999,
+      "track_id": 10101,
+      "title": "Track 1",
+      "band_name": "Atlas Field",
+      "album_id": 101,
+      "track_num": 1,
+      "track_url": "https://artist-11.bandcamp.com/track/track-10101",
+      "streaming_url": {
+        "mp3-128": "https://bandcamp.com/stream_redirect?enc=mp3-128&track_id=10101&ts=100&t=example"
+      }
+    },
+    {
+      "is_streamable": true,
+      "duration": 304.499,
+      "track_id": 10102,
+      "title": "Track 2",
+      "band_name": "Atlas Field",
+      "album_id": 101,
+      "track_num": 2,
+      "track_url": "https://artist-11.bandcamp.com/track/track-10102",
+      "streaming_url": {
+        "mp3-128": "https://bandcamp.com/stream_redirect?enc=mp3-128&track_id=10102&ts=100&t=example"
+      }
+    }
+  ]
+}

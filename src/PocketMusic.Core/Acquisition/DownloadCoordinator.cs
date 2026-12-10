@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
 
@@ -14,6 +15,7 @@ public sealed class DownloadCoordinator
     /// The setting «Только по Wi-Fi» of the header of «Загрузки».
     /// </summary>
     public const string WifiOnlyKey = "downloads.wifi-only";
+    private const string BandcampWifiOnlyKey = "source.bandcamp.wifi-only";
 
     private readonly DownloadJobStore _store;
     private readonly DownloadRunner _runner;
@@ -92,11 +94,29 @@ public sealed class DownloadCoordinator
     /// <summary>
     /// Applies the shared source preference and updates affected jobs.
     /// </summary>
-    public async Task SetYouTubeAsync(bool enabled)
+    public Task SetYouTubeAsync(bool enabled) => SetSourceAsync(Metadata.Outbound.OutboundProvider.YouTube, enabled);
+
+    /// <summary>
+    /// Whether Bandcamp is enabled.
+    /// </summary>
+    public bool BandcampEnabled => _sources.IsEnabled(Metadata.Outbound.OutboundProvider.Bandcamp);
+
+    /// <summary>
+    /// Whether Bandcamp transfers require Wi-Fi.
+    /// </summary>
+    public bool BandcampWifiOnly => _settings.Get(BandcampWifiOnlyKey) == "on";
+
+    /// <summary>
+    /// Changes the Bandcamp preference and updates waiting jobs.
+    /// </summary>
+    public Task SetBandcampAsync(bool enabled) => SetSourceAsync(Metadata.Outbound.OutboundProvider.Bandcamp, enabled);
+
+    private async Task SetSourceAsync(Metadata.Outbound.OutboundProvider provider, bool enabled)
     {
-        _sources.SetEnabled(Metadata.Outbound.OutboundProvider.YouTube, enabled);
+        _sources.SetEnabled(provider, enabled);
         var jobs = (await _store.GetAllAsync().ConfigureAwait(false))
-            .Where(j => j.IsWorkItem && j.Source is "YouTube" or "YouTubeMusic").ToList();
+            .Where(j => j.IsWorkItem && (provider == Metadata.Outbound.OutboundProvider.Bandcamp
+                ? j.Source == SourceIds.Bandcamp : j.Source is "YouTube" or "YouTubeMusic")).ToList();
         if (enabled)
             await _store.ApplyManyAsync(jobs.Where(j => j.Reason == DownloadReason.SourceDisabled).Select(j => j.Id), DownloadTrigger.Unblock).ConfigureAwait(false);
         else
@@ -120,9 +140,22 @@ public sealed class DownloadCoordinator
     /// </returns>
     public async Task<long> EnqueueAsync(DownloadRequest request)
     {
+        request = WithBandcampPreferences(request);
         var (id, _) = await _store.EnqueueAsync(request with { WifiOnly = request.WifiOnly || request.Item.Discography is null && WifiOnly }).ConfigureAwait(false);
         await ScheduleAsync().ConfigureAwait(false);
         return id;
+    }
+
+    private DownloadRequest WithBandcampPreferences(DownloadRequest request)
+    {
+        if (request.Children is { Count: > 0 } children)
+            request = request with { Children = children.Select(WithBandcampPreferences).ToList() };
+        if (request.Item.Source != SourceIds.Bandcamp)
+            return request;
+        var item = request.Item;
+        if (!BandcampEnabled && item.InitialReason == DownloadReason.None && request.Kind == DownloadKind.Track)
+            item = item with { InitialReason = DownloadReason.SourceDisabled };
+        return request with { Item = item, WifiOnly = request.WifiOnly || BandcampWifiOnly || WifiOnly };
     }
 
     /// <summary>
@@ -388,25 +421,37 @@ public sealed class DownloadCoordinator
     public async Task SetWifiOnlyAsync(bool on)
     {
         _settings.Set(WifiOnlyKey, on ? "on" : "off");
-        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => DownloadStateMachine.IsUnfinished(j.State)).ToList();
+        await RefreshWifiAsync(bandcampOnly: false).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Changes the network condition of unfinished Bandcamp transfers.
+    /// </summary>
+    public async Task SetBandcampWifiOnlyAsync(bool on)
+    {
+        _settings.Set(BandcampWifiOnlyKey, on ? "on" : "off");
+        await RefreshWifiAsync(bandcampOnly: true).ConfigureAwait(false);
+    }
+
+    private async Task RefreshWifiAsync(bool bandcampOnly)
+    {
+        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => DownloadStateMachine.IsUnfinished(j.State) && (!bandcampOnly || j.Source == SourceIds.Bandcamp)).ToList();
+        bool RequiresWifi(DownloadJob job) => WifiOnly || job.Source == SourceIds.Bandcamp && BandcampWifiOnly;
         foreach (var job in jobs)
         {
-            await _store.UpdateAsync(job.Id, j => j with { WifiOnly = on }, notify: false).ConfigureAwait(false);
+            await _store.UpdateAsync(job.Id, j => j with { WifiOnly = RequiresWifi(j) }, notify: false).ConfigureAwait(false);
         }
 
-        if (on && !_network.IsUnmetered)
+        if (!_network.IsUnmetered)
         {
             var waiting = await _store.ApplyManyAsync(
-                jobs.Where(j => j.IsWorkItem && j.StagedFile is null
+                jobs.Where(j => RequiresWifi(j) && j.IsWorkItem && j.StagedFile is null
                     && j.State is DownloadState.Queued or DownloadState.Resolving or DownloadState.Downloading).Select(j => j.Id),
                 DownloadTrigger.WaitForNetwork, _network.IsConnected ? DownloadReason.WifiRequired : DownloadReason.NoNetwork).ConfigureAwait(false);
             _runner.Replan(waiting.Select(j => j.Id).ToList());
         }
-        else if (!on)
-        {
-            await _store.ApplyManyAsync(jobs.Where(j => j.Reason == DownloadReason.WifiRequired).Select(j => j.Id), DownloadTrigger.NetworkBack)
-                .ConfigureAwait(false);
-        }
+        await _store.ApplyManyAsync(jobs.Where(j => !RequiresWifi(j) && j.Reason == DownloadReason.WifiRequired).Select(j => j.Id),
+            DownloadTrigger.NetworkBack).ConfigureAwait(false);
 
         await ScheduleAsync().ConfigureAwait(false);
     }
@@ -482,7 +527,7 @@ public sealed class DownloadCoordinator
             {
                 DownloadReason.FileAccessRequired => _storage.HasCollectionAccess,
                 DownloadReason.LowSpace => HasSpaceFor(job),
-                DownloadReason.SourceDisabled => YouTubeEnabled,
+                DownloadReason.SourceDisabled => job.Source == SourceIds.Bandcamp ? BandcampEnabled : YouTubeEnabled,
                 _ => false,
             };
             if (free)

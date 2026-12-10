@@ -8,6 +8,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Sources;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Core.Presentation;
@@ -29,6 +31,7 @@ internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, Discogra
     internal DownloadJob? Job { get; private set; }
     internal bool Loading { get; private set; } = true;
     internal bool Failed { get; private set; }
+    internal bool MissingPage { get; private set; }
 
     internal async Task LoadAsync()
     {
@@ -37,6 +40,7 @@ internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, Discogra
         var token = operation.Token;
         Loading = true;
         Failed = false;
+        MissingPage = false;
         OnPropertyChanged(string.Empty);
         try
         {
@@ -63,6 +67,7 @@ internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, Discogra
         {
             pages.Logger<DiscographyAlbumModel>().LogInformation("The album could not be opened ({Error}).", ex.GetType().Name);
             Failed = true;
+            MissingPage = ex is Core.Sources.Bandcamp.BandcampPageNotFoundException;
         }
         finally
         {
@@ -195,6 +200,12 @@ internal sealed class DiscographyAlbumView : Grid
             _body.Children.Add(new Skeleton());
             return;
         }
+        if (_model.MissingPage)
+        {
+            _body.Children.Add(NetworkPageParts.Notice("BandcampPageMissing", Icons.CloudOff, OnlineSearchTexts.BandcampPageMissing,
+                OnlineSearchTexts.BandcampPageMoved, OnlineSearchTexts.BackToSearch, () => _pages.Shell?.HandleBack()));
+            return;
+        }
         if (_model.Failed || _model.Edition is not { } edition || _model.Presence is not { } presence)
         {
             _body.Children.Add(NetworkPageParts.Notice("EditionUnavailable", Icons.CloudOff, "Не удалось загрузить издание", "",
@@ -206,6 +217,19 @@ internal sealed class DiscographyAlbumView : Grid
             RuPlural.Track.Count(edition.Tracks.Count), RuDuration.Total(TimeSpan.FromMilliseconds(edition.Tracks.Sum(t => t.DurationMs ?? 0))) }
             .Where(s => s is not null))}";
         AlbumHeading.Add(_body, DiscographySection.Picture(_model.Cover, 220), edition.Title, edition.Artist, metadata, null);
+        if (edition.Source == SourceIds.Bandcamp)
+        {
+            var available = edition.Tracks.Count(track => track.StreamAvailable == true);
+            _body.Children.Add(Ui.Text($"Bandcamp · MP3 128 · {available}/{edition.Tracks.Count}", "Subhead"));
+            if (edition.FreeArchive)
+                _body.Children.Add(Ui.Paragraph(OnlineSearchTexts.BandcampFree));
+            if ((edition.FreeArchive || available < edition.Tracks.Count) && edition.SourceUrl is { } address)
+            {
+                var open = Ui.Button(OnlineSearchTexts.OpenBandcamp, () => _pages.OpenSource(address), "secondary");
+                open.Name = "OpenBandcamp";
+                _body.Children.Add(open);
+            }
+        }
         if (_model.Editions.Count > 1)
             _body.Children.Add(Ui.Button("Изменить", ShowEditions, "secondary"));
         if (presence.Review is { } review)
@@ -219,9 +243,9 @@ internal sealed class DiscographyAlbumView : Grid
         }
 
         _body.Children.Add(_jobStatus);
-        if (!presence.Complete)
+        var missing = edition.Tracks.Count(t => t.StreamAvailable != false && !presence.Tracks.ContainsKey(t.Position));
+        if (missing > 0)
         {
-            var missing = edition.Tracks.Count - presence.Tracks.Count;
             var text = presence.Review is not null ? "Скачать это издание" : presence.Tracks.Count == 0 ? "Скачать альбом" : $"Скачать недостающие треки ({missing})";
             _download = Ui.Button(text, () =>
             {
@@ -243,17 +267,50 @@ internal sealed class DiscographyAlbumView : Grid
             foreach (var track in disc)
             {
                 var owned = presence.Tracks.ContainsKey(track.Position);
-                var mark = owned ? "есть" : "нет";
+                var closed = track.StreamAvailable == false;
+                var mark = closed ? OnlineSearchTexts.BandcampPurchase : owned ? "есть" : "нет";
                 var row = new TrackRow
                 {
                     Name = $"EditionTrack.{track.Position}",
                     Model = new(track.Title, track.Artist ?? edition.Artist, edition.Title, TimeSpan.FromMilliseconds(track.DurationMs ?? 0),
-                        RowVariant.Album, AlbumArtist: edition.Artist, Number: track.Number, Badges: [mark]),
+                        RowVariant.Album, AlbumArtist: edition.Artist, Number: track.Number, Badges: closed ? [] : [mark]),
                     IsHitTestVisible = false,
                     ShowActions = false,
                 };
                 AutomationProperties.SetName(row, $"{track.Title} · {mark}");
-                _body.Children.Add(row);
+                if (closed)
+                {
+                    row.WrapTitle();
+                    row.Opacity = 0.6;
+                    _body.Children.Add(row);
+                    var reason = Ui.Paragraph(mark, "Subhead");
+                    reason.Margin = new Thickness(32, 0, 0, 0);
+                    AutomationProperties.SetAccessibilityView(reason, AccessibilityView.Raw);
+                    _body.Children.Add(reason);
+                    if ((edition.SourceUrl ?? track.SourceUrl) is { } closedAddress)
+                        _body.Children.Add(Ui.Button(OnlineSearchTexts.OpenBandcamp, () => _pages.OpenSource(closedAddress), "text"));
+                }
+                else if (edition.Source == SourceIds.Bandcamp && track.VideoId is { } trackId)
+                {
+                    var copy = ResultNormalizer.Normalize(new RawResult(RawKind.Track, edition.Source, trackId, track.Title,
+                        [track.Artist ?? edition.Artist], edition.Title, track.DurationMs, 1)
+                    {
+                        ArtistId = edition.SourcePageId, AlbumId = edition.SourceType == "a" ? edition.SourceId : null,
+                        Url = track.SourceUrl, ReleaseUrl = edition.SourceUrl, StreamAvailable = true, Format = new("mp3", 128),
+                    });
+                    var actions = new WrapPanel();
+                    if (_pages.Network is { } network)
+                    {
+                        if (network.CanPreview(copy))
+                            actions.Children.Add(Ui.Button(OnlineSearchTexts.Preview, () => _ = network.PreviewAsync(copy), "text"));
+                        if (!owned)
+                            actions.Children.Add(Ui.Button(OnlineSearchTexts.Download, () => _ = network.DownloadAsync(copy), "text"));
+                    }
+                    _body.Children.Add(row);
+                    _body.Children.Add(actions);
+                }
+                else
+                    _body.Children.Add(row);
             }
         }
     }

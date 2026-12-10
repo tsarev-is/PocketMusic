@@ -80,10 +80,17 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
                         redirected.Headers.UserAgent.ParseAdd(request.Headers.UserAgent.ToString());
                     else
                         redirected.Headers.UserAgent.ParseAdd("PocketMusic/1");
+                    if (provider == OutboundProvider.Bandcamp && intent.Operation is OutboundOperation.Download or OutboundOperation.Preview)
+                        redirected.Headers.Range = request.Headers.Range;
                 }
+                // The Bandcamp search POST determines the search outcome. Enrichment and image GETs
+                // still count as outbound attempts, and denied requests still mark the run as blocked.
+                var bandcampSearch = provider == OutboundProvider.Bandcamp && intent.Operation == OutboundOperation.SourceSearch;
+                var primarySearch = bandcampSearch && request.Method == HttpMethod.Post;
                 var response = await boundary.SendAsync(intent, provider.Value,
                     () => SendHopAsync(redirected ?? request, request, token), r => r.IsSuccessStatusCode || IsRedirect(r) ||
-                        provider == OutboundProvider.CoverArtArchive && r.StatusCode == HttpStatusCode.NotFound, token, ownerCancellation)
+                        provider == OutboundProvider.CoverArtArchive && r.StatusCode == HttpStatusCode.NotFound, token, ownerCancellation,
+                    optional: bandcampSearch && !primarySearch, completesRun: primarySearch)
                     .ConfigureAwait(false);
                 if (!IsRedirect(response))
                 {

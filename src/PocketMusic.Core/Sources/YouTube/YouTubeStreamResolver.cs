@@ -84,11 +84,12 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
         var staging = Path.Combine(directories.StagingDirectory, "preview");
         Directory.CreateDirectory(staging);
         var provider = copy.Raw.Source == "YouTube" ? OutboundProvider.YouTube : OutboundProvider.YouTubeMusic;
-        await foreach (var line in runtime.RunAsync(OutboundIntent.SelectedDownload(false), provider, Arguments(NetworkDownloads.UrlOf(copy.Raw)), staging,
+        var intent = OutboundIntent.SelectedPreview;
+        await foreach (var line in runtime.RunAsync(intent, provider, Arguments(NetworkDownloads.UrlOf(copy.Raw)), staging,
             runtime.ActiveVersion.Id, token).ConfigureAwait(false))
         {
             if (line.Stream == ExtractorStream.Stdout && line.Text.StartsWith('{') && Parse(line.Text, copy) is { } item)
-                return await VerifyAsync(item, token).ConfigureAwait(false);
+                return await VerifyAsync(item, intent, token).ConfigureAwait(false);
         }
 
         throw new InvalidOperationException("yt-dlp printed no stream address.");
@@ -96,13 +97,13 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
 
     // The player opens the address itself, so the address is first fetched (one byte) through the outbound boundary: the registry
     // allows the media servers only, follows a redirect only inside them, and the player then gets the address that answered.
-    private async Task<PreviewItem> VerifyAsync(PreviewItem item, CancellationToken token)
+    private async Task<PreviewItem> VerifyAsync(PreviewItem item, OutboundIntent intent, CancellationToken token)
     {
         using var client = decorate is null ? http.CreateClient() : http.CreateClient(decorate);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         using var request = new HttpRequestMessage(HttpMethod.Get, item.StreamUrl);
-        request.Options.Set(OutboundHttpClientFactory.Operation, OutboundIntent.SelectedDownload(false));
+        request.Options.Set(OutboundHttpClientFactory.Operation, intent);
         foreach (var header in item.Headers)
         {
             if (header.Key is not ("Host" or "Range" or "Cookie" or "Authorization"))

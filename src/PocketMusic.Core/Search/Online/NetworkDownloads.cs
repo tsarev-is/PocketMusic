@@ -20,9 +20,9 @@ public static class NetworkDownloads
     /// <returns>
     /// The address that the extractor opens.
     /// </returns>
-    public static string UrlOf(RawResult copy) => copy.Kind == RawKind.Track
+    public static string UrlOf(RawResult copy) => copy.Url ?? (copy.Kind == RawKind.Track
         ? "https://music.youtube.com/watch?v=" + Uri.EscapeDataString(copy.Id)
-        : "https://music.youtube.com/browse/" + Uri.EscapeDataString(copy.Id);
+        : "https://music.youtube.com/browse/" + Uri.EscapeDataString(copy.Id));
 
     /// <summary>
     /// Makes the request that downloads one copy.
@@ -39,11 +39,12 @@ public static class NetworkDownloads
         return new DownloadRequest(
             DownloadKind.Track,
             new DownloadItem(raw.Source, raw.Id, UrlOf(raw), copy.Title, copy.Artists.Count > 0 ? string.Join(", ", copy.Artists) : null, raw.Album,
-                ExpectedDurationMs: raw.DurationMs)
+                ExpectedDurationMs: raw.DurationMs, Quality: raw.Source == SourceIds.Bandcamp ? "MP3 128" : null)
             {
                 TargetRecordingMbid = copy.Mbid,
                 Link = new LinkMetadata(LinkType.Track, Officiality: raw.Officiality >= 1 ? "music_track" : raw.Officiality >= 0.8 ? "official_channel" : "video",
-                    Matched: true),
+                    Matched: raw.Source != SourceIds.Bandcamp, BandId: raw.Source == SourceIds.Bandcamp ? raw.ArtistId : null,
+                    ReleaseId: raw.Source == SourceIds.Bandcamp ? raw.AlbumId : null, SourcePage: raw.SourcePage),
             });
     }
 

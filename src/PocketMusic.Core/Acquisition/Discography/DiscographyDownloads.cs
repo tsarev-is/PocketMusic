@@ -6,6 +6,7 @@ using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.YouTube;
+using PocketMusic.Core.Sources.Bandcamp;
 
 namespace PocketMusic.Core.Acquisition.Discography;
 
@@ -57,10 +58,11 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         foreach (var (edition, _) in selections.DistinctBy(s => s.Edition.Id))
         {
             token.ThrowIfCancellationRequested();
-            albums[edition.Id] = new(edition, await PresenceAsync(edition).ConfigureAwait(false), []);
+            albums[edition.Id] = new(edition, await PresenceAsync(edition).ConfigureAwait(false),
+                edition.Source == SourceIds.Bandcamp ? BandcampDiscography.Candidates(edition) : []);
         }
 
-        var missing = selections.Where(s => !albums[s.Edition.Id].Presence.Complete).ToList();
+        var missing = selections.Where(s => s.Edition.Source != SourceIds.Bandcamp && !albums[s.Edition.Id].Presence.Complete).ToList();
         if (missing.Count == 0)
             return albums;
 
@@ -101,7 +103,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
 
     public async Task<PreparedAlbum> PrepareAsync(DiscographyEdition edition, bool missingSingles, CancellationToken token)
     {
-        if (!missingSingles)
+        if (!missingSingles || edition.Source == SourceIds.Bandcamp)
             return (await PrepareBatchAsync(edition.Artist, [(edition, edition.Title)], token).ConfigureAwait(false))[edition.Id];
 
         var presence = await PresenceAsync(edition).ConfigureAwait(false);
@@ -201,6 +203,9 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
 
     internal static DownloadRequest Request(PreparedAlbum album, bool wifiOnly)
     {
+        if (album.Edition.Source == SourceIds.Bandcamp)
+            return BandcampDiscography.Download(album, wifiOnly);
+
         var edition = album.Edition with { CoverUrl = null };
         var copy = album.Candidate;
         var job = new DiscographyJob(edition, Candidates: album.Candidates, CandidateIndex: album.Selected, EstimatedBytes: album.Estimate,
