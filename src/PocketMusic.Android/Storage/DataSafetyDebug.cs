@@ -56,7 +56,7 @@ internal static class DataSafetyDebug
                 }
                 break;
             case "rename-probe":
-                RenameProbe(argument);
+                RenameProbe(Path.Combine(services.GetRequiredService<IAppDirectories>().WorkDirectory, "rename-probe"));
                 break;
             case "kdf":
                 KdfTiming();
@@ -226,7 +226,7 @@ internal static class DataSafetyDebug
         var folder = Path.Combine(directories.StagingDirectory, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var staged = Path.Combine(folder, Path.GetFileName(parts[0]));
-        File.Copy(parts[0], staged);
+        services.GetRequiredService<IPublishFileSystem>().Copy(parts[0], staged, null, CancellationToken.None);
         Log.Info(Tag, $"stage: staged {staged} ({new FileInfo(staged).Length} bytes)");
         if (parts.Length > 1 && int.TryParse(parts[1], out var seconds))
         {

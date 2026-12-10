@@ -199,7 +199,7 @@ public sealed partial class BackupServiceTests
         // The old private part still opens with the old password.
         var restored = Path.Combine(fixture.Data.Directories.WorkDirectory, "old.db");
         Directory.CreateDirectory(fixture.Data.Directories.WorkDirectory);
-        PartBuilder.ReadPrivatePart(entries[1].Private!.Path, restored, h => PasswordWrap.Unwrap(h.Wrap!, "correct horse", new BclAeadCipher()), new BclAeadCipher());
+        PartBuilder.ReadPrivatePart(entries[1].Private!.Path, restored, h => PasswordWrap.Unwrap(h.Wrap!, "correct horse", new BclAeadCipher()), new BclAeadCipher(), new Core.Platform.LocalFileSystem());
         Assert.That(BackupFixture.Count(restored, "SELECT COUNT(*) FROM play_event"), Is.EqualTo(2));
         Assert.That(first.IsGoodPair, Is.True);
     }
@@ -271,7 +271,7 @@ public sealed partial class BackupServiceTests
         await fixture.Service.RunNowAsync();
         var before = Directory.GetFiles(fixture.BackupDirectory).Order().ToList();
         fixture.Data.Library.Time.Advance(TimeSpan.FromDays(1));
-        fixture.Data.Library.Storage.HasAllFilesAccess = false;
+        fixture.Data.Library.Storage.HasCollectionAccess = false;
 
         var result = await fixture.Service.RunNowAsync();
 
@@ -335,7 +335,7 @@ public sealed partial class BackupServiceTests
         fixture.Data.Library.Time.Advance(TimeSpan.FromHours(2));
         Assert.That(await fixture.Service.NeedsCatchUpAsync(), Is.True);
 
-        fixture.Data.Library.Storage.HasAllFilesAccess = false;
+        fixture.Data.Library.Storage.HasCollectionAccess = false;
         Assert.That(await fixture.Service.NeedsCatchUpAsync(), Is.False, "nothing can be written without access");
     }
 

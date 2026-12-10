@@ -136,6 +136,9 @@ public class MaintenanceJobService : JobService
             var status = await BackupJobPolicy.WaitForOutcomeAsync(collection, StartTimeout, cancellationToken).ConfigureAwait(false);
             if (BackupJobPolicy.ShouldRun(status))
             {
+                if (services.GetRequiredService<PocketMusic.Core.Platform.IStorageAccess>().AwaitingUpgradeGrant) return true;
+                if (status == CollectionStatus.Ready)
+                    await services.GetRequiredService<PocketMusic.Core.DataSafety.Reconciliation.Reconciler>().Completion.WaitAsync(cancellationToken).ConfigureAwait(false);
                 // Without access the service itself records «no access» for both parts instead of the job exiting silently.
                 var result = await services.GetRequiredService<BackupService>().RunNowAsync(null, cancellationToken).ConfigureAwait(false);
                 return !result.Open.Written && result.Open.ErrorCode is BackupCodes.IoError or BackupCodes.NoSpace;

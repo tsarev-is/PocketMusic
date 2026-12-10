@@ -105,7 +105,7 @@ public sealed record TagFacts(
     {
         try
         {
-            var sniff = ContainerSniffer.Sniff(path);
+            var sniff = reader.Sniff(path);
             switch (sniff.Status)
             {
                 case SniffStatus.Supported:

@@ -15,7 +15,7 @@ public sealed class ImportTypeTests
     {
         _folder = Path.Combine(Path.GetTempPath(), "pocketmusic-type-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_folder);
-        _detector = new ImportTypeDetector(new TagReader(NullLogger<TagReader>.Instance), NullLogger<ImportTypeDetector>.Instance);
+        _detector = new ImportTypeDetector(new TagReader(NullLogger<TagReader>.Instance, new Core.Platform.LocalFileSystem()), NullLogger<ImportTypeDetector>.Instance);
     }
 
     [TearDown]

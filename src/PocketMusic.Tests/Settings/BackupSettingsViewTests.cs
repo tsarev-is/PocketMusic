@@ -30,7 +30,7 @@ public sealed class BackupSettingsViewTests
         {
             Assert.That(Row(page, "Библиотека и плейлисты").Description, Is.EqualTo("Ещё не было"));
             Assert.That(Row(page, "История и профиль").Description, Is.EqualTo("Ещё не было"));
-            Assert.That(Row(page, "Папка копий").Value, Is.EqualTo("Music/PocketMusic/.backup"));
+            Assert.That(Row(page, "Папка копий").Value, Is.EqualTo("Music/\u2060PocketMusic/.backup"));
             Assert.That(Row(page, "Сделать сейчас").IsEnabled, Is.True);
             Assert.That(Row(page, "Версия").Value, Is.EqualTo("0.2.0 (200)"));
 
@@ -162,7 +162,7 @@ public sealed class BackupSettingsViewTests
         try
         {
             Click((Button)Row(page, "Восстановить").FocusTarget);
-            Assert.That(fixture.Messages.Current?.Text, Is.EqualTo("Копий не найдено в Music/PocketMusic/.backup"));
+            Assert.That(fixture.Messages.Current?.Text, Is.EqualTo("Копий не найдено в Music/\u2060PocketMusic/.backup"));
             fixture.Restore.HasSnapshots = true;
             Click((Button)Row(page, "Восстановить").FocusTarget);
             Assert.That(fixture.Restore.Opens, Is.EqualTo(2));

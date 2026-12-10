@@ -43,7 +43,7 @@ public sealed class ShellPathTests
         Assert.That(shell.Get<Border>("TabBar").IsVisible, Is.False);
 
         // The owner comes back from the system screen with the access granted.
-        shell.Library.Storage.HasAllFilesAccess = true;
+        shell.Library.Storage.HasCollectionAccess = true;
         shell.Library.Storage.RaiseChanged();
         shell.Status.Set(Core.Library.CollectionStatus.Ready);
         ShellHarness.PumpUntil(() => shell.Gate.Mode == AccessGateMode.Hidden);

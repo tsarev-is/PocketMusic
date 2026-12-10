@@ -134,7 +134,7 @@ public sealed class Publisher
         SniffResult sniff;
         try
         {
-            sniff = ContainerSniffer.Sniff(request.SourcePath);
+            sniff = _tags.Sniff(request.SourcePath);
             if (sniff.Status != SniffStatus.Supported)
             {
                 return new PublishResult(PublishOutcome.Failed, ErrorCode: sniff.Status == SniffStatus.Unsupported ? PublishCodes.Unsupported : PublishCodes.Unreadable);
@@ -559,7 +559,7 @@ public sealed class Publisher
         try
         {
             stamp = _files.GetStamp(job.TargetPath) ?? throw new FileNotFoundException("The final file is gone.", job.TargetPath);
-            sniff = ContainerSniffer.Sniff(job.TargetPath);
+            sniff = _tags.Sniff(job.TargetPath);
             tags = _tags.Read(job.TargetPath, sniff);
             if (job.Hints is { } hints)
             {

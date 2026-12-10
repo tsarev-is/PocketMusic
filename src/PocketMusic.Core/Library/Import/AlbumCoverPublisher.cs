@@ -129,13 +129,13 @@ public sealed class AlbumCoverPublisher
         string sha256;
         try
         {
-            if (new FileInfo(cover.Path).Length > MaxCoverBytes)
+            if (_files.GetStamp(cover.Path)?.Size > MaxCoverBytes)
             {
-                _logger.LogWarning("{Code} The cover of the archive is too big ({Bytes} bytes): {Name}", LibraryCodes.ArtworkBad, new FileInfo(cover.Path).Length, cover.Name);
+                _logger.LogWarning("{Code} The cover of the archive is too big ({Bytes} bytes): {Name}", LibraryCodes.ArtworkBad, _files.GetStamp(cover.Path)?.Size, cover.Name);
                 return 0;
             }
 
-            using (var stream = new FileStream(cover.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024))
+            using (var stream = _files.OpenRead(cover.Path))
             {
                 bytes = new byte[(int)Math.Min(stream.Length, ProbeBytes)];
                 await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);

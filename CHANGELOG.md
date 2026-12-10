@@ -20,6 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Changed
 
+- Pocket Music asks for its own folder only instead of all-files access.
+
 - Four tabs in the bottom bar: «Загрузки» follows «Библиотека».
 
 ### Fixed

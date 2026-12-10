@@ -346,7 +346,7 @@ internal sealed class MetadataRig : IAsyncDisposable
     public void Build(ICrashPoint? crash)
     {
         Store = new EnrichmentStore(Library.Writer, Library.Time, Cache);
-        Rewriter = new FileRewriter(Library.Writer, Files, Library.Tags, new TagWriter(Library.Log.For<TagWriter>()), Library.MediaIndex, Library.Events, Library.Storage,
+        Rewriter = new FileRewriter(Library.Writer, Files, Library.Tags, new TagWriter(Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()), Library.MediaIndex, Library.Events, Library.Storage,
             crash ?? new NoCrashPoint(), Playing, Library.Time, Library.Log.For<FileRewriter>());
         var publisher = new AlbumCoverPublisher(Library.Writer, Files, Library.Thumbnails, Library.Events, Library.Log.For<AlbumCoverPublisher>());
         Engine = new EnrichmentEngine(Store, Identifier, Rewriter, Covers, publisher, Library.Writer, Services, Library.Tags, Tuning, Library.Time, Library.Log.For<EnrichmentEngine>());

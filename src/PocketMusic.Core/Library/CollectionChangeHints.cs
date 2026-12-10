@@ -88,7 +88,7 @@ public sealed class CollectionChangeHints : IDisposable
     public void OnEvent(string path, CollectionEventKind kind, bool isDirectory)
     {
         var name = Path.GetFileName(path);
-        if (name.StartsWith('.') || (name.StartsWith("~syncthing~", StringComparison.Ordinal) && name.EndsWith(".tmp", StringComparison.Ordinal)))
+        if (IsTemporaryName(name))
         {
             return;
         }
@@ -147,6 +147,8 @@ public sealed class CollectionChangeHints : IDisposable
     {
         _timer.Dispose();
     }
+
+    internal static bool IsTemporaryName(string name) => name.StartsWith('.') || (name.StartsWith("~syncthing~", StringComparison.Ordinal) && name.EndsWith(".tmp", StringComparison.Ordinal));
 
     private static bool HasHiddenComponent(string path, string library)
     {

@@ -402,7 +402,7 @@ public sealed class ContinueTests
             rig.ResumeStore,
             _library.Events,
             rig.Playlists,
-            new LibraryPlaybackCatalogue(_library.Database, _library.Storage, _library.Scanner),
+            new LibraryPlaybackCatalogue(_library.Database, _library.Storage, _library.Scanner, new Core.Platform.LocalFileSystem()),
             affineTransport,
             NullLogger<ContinueService>.Instance,
             _library.Storage);
@@ -441,7 +441,7 @@ public sealed class ContinueTests
         rig.Continue.Changed += OnChanged;
 
         // Revoke all-files access -> Changed fires with empty feed and ResumeAsync returns false without installing an empty window!
-        _library.Storage.HasAllFilesAccess = false;
+        _library.Storage.HasCollectionAccess = false;
         _library.Storage.RaiseChanged();
         var revokedItems = await changedWaiter.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var resumeWhileRevoked = await rig.Continue.ResumeAsync(new ContinueObjectRef(ResumeObjectType.Album, album.ReleaseId));
@@ -458,7 +458,7 @@ public sealed class ContinueTests
         var restoredWaiter = new TaskCompletionSource<IReadOnlyList<ContinueItem>>(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Continue.Changed += (_, items) => restoredWaiter.TrySetResult(items);
 
-        _library.Storage.HasAllFilesAccess = true;
+        _library.Storage.HasCollectionAccess = true;
         _library.Storage.RaiseChanged();
         var restoredItems = await restoredWaiter.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var resumeAfterRestore = await rig.Continue.ResumeAsync(new ContinueObjectRef(ResumeObjectType.Album, album.ReleaseId));
@@ -639,7 +639,7 @@ public sealed class ContinueTests
         var playlists = new InMemoryPlaylistSource();
         var resumeStore = new ResumePointStore(resumeRepo, _library.Time, NullLogger<ResumePointStore>.Instance, _library.Database, playlists);
         var snapshotStore = new PlaybackSnapshotStore(_library.Writer, _library.Time, NullLogger<PlaybackSnapshotStore>.Instance);
-        var catalogue = new LibraryPlaybackCatalogue(_library.Database, _library.Storage, _library.Scanner);
+        var catalogue = new LibraryPlaybackCatalogue(_library.Database, _library.Storage, _library.Scanner, new Core.Platform.LocalFileSystem());
         var player = new FakePlayer();
         var coordinator = new PlaybackCoordinator(
             player,

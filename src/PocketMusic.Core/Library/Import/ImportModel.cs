@@ -298,4 +298,7 @@ public sealed record ImportBatch(long Id, ImportOrigin Origin, long CreatedAt, i
 /// <param name="Size">
 /// Size when the sender reports it.
 /// </param>
-public sealed record ImportSource(string Reference, string DisplayName, long? Size = null);
+public sealed record ImportSource(string Reference, string DisplayName, long? Size = null)
+{
+    internal long? InboxModified { get; init; }
+}

@@ -84,9 +84,11 @@ public static class FolderSpace
     /// <returns>
     /// What is needed, what is free, and whether moving would fit when copying does not.
     /// </returns>
-    public static FolderSpaceEstimate Estimate(IReadOnlyList<FolderChoice> choices, long freeBytes)
+    public static FolderSpaceEstimate Estimate(IReadOnlyList<FolderChoice> choices, long freeBytes, bool batchDelete = false)
     {
         var reserve = Reserve(freeBytes);
+        if (batchDelete)
+            return new FolderSpaceEstimate(choices.Where(c => c.Action != FolderAction.None).Sum(c => c.Folder.TotalBytes) + reserve, freeBytes, false);
         var copyBytes = choices.Where(c => c.Action == FolderAction.Copy).Sum(c => c.Folder.TotalBytes);
         var largestMove = choices.Where(c => c.Action == FolderAction.Move).Select(c => c.Folder.LargestBytes).DefaultIfEmpty(0).Max();
         var needed = copyBytes + largestMove + reserve;

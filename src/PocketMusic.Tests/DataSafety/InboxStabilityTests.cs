@@ -101,6 +101,29 @@ public sealed class InboxStabilityTests
         });
     }
 
+    [Test]
+    public void InitialProviderErrorRetriesAndSettledFailureStopsPolling()
+    {
+        var files = new FlakyStamps();
+        using var tracker = new InboxStabilityTracker(_requests, files, _time, NullLogger<InboxStabilityTracker>.Instance);
+        Assert.DoesNotThrow(() => tracker.OnInboxFile(_file));
+        _requests.Result = new PublishResult(PublishOutcome.Failed);
+        _time.Advance(InboxStabilityTracker.PollInterval);
+        _time.Advance(InboxStabilityTracker.QuietPeriod);
+        Assert.That(_requests.Received, Has.Count.EqualTo(1));
+        var reads = files.Reads;
+        _time.Advance(InboxStabilityTracker.QuietPeriod);
+        Assert.That(files.Reads, Is.EqualTo(reads));
+    }
+
+    private sealed class FlakyStamps : LocalFileSystem
+    {
+        public int Reads { get; private set; }
+
+        public override FileStamp? GetStamp(string path) =>
+            ++Reads == 1 ? throw new IOException("Provider unavailable.") : base.GetStamp(path);
+    }
+
     private sealed class RecordingRequests : IPublishRequests
     {
         public List<PublishRequest> Received { get; } = [];

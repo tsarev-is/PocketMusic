@@ -199,7 +199,7 @@ public sealed class ReconcilerTests
 
         var scanner = new LibraryScanner(
             _fx.Library.Writer, _fx.Library.Tags, _fx.Library.Storage, _fx.Journal, _fx.Reconciler, _fx.Library.AppState, _fx.Library.Events,
-            _fx.Library.Progress, _fx.Library.Thumbnails, _fx.Library.Time, _fx.Library.Log.For<LibraryScanner>());
+            _fx.Library.Progress, _fx.Library.Thumbnails, _fx.Library.Time, _fx.Library.Log.For<LibraryScanner>(), new Core.Platform.LocalFileSystem());
         await scanner.ScanAsync(ScanScope.Full);
 
         Assert.That(_fx.TrackCount(), Is.EqualTo(1));
@@ -217,12 +217,21 @@ public sealed class ReconcilerTests
         // The reconciliation of this process has not run yet: the renamed file is reserved by its journal row.
         var scanner = new LibraryScanner(
             _fx.Library.Writer, _fx.Library.Tags, _fx.Library.Storage, _fx.Journal, new FakeReconciliation(), _fx.Library.AppState, _fx.Library.Events,
-            _fx.Library.Progress, _fx.Library.Thumbnails, _fx.Library.Time, _fx.Library.Log.For<LibraryScanner>());
+            _fx.Library.Progress, _fx.Library.Thumbnails, _fx.Library.Time, _fx.Library.Log.For<LibraryScanner>(), new Core.Platform.LocalFileSystem());
 
         await scanner.ScanAsync(ScanScope.Full);
 
         Assert.That(_fx.TrackCount(), Is.Zero, "only the publication creates the track");
         scanner.Dispose();
+    }
+
+    [Test]
+    public async Task UnavailablePartSweepStillReleasesThePublicationQueue()
+    {
+        _fx.Files.ListingUnavailable = true;
+        await _fx.Reconciler.ReconcileAsync(default);
+        Assert.That(_fx.Reconciler.IsComplete, Is.True);
+        Assert.That((await _fx.Publisher.PublishAsync(_fx.Share(_fx.Stage("After recovery")))).IsSuccess, Is.True);
     }
 
     [Test]
@@ -263,7 +272,7 @@ public sealed class ReconcilerTests
         _fx.Restart(new ThrowingCrashPoint(CrashSteps.Copied));
         Assert.ThrowsAsync<SimulatedCrash>(() => _fx.Publisher.PublishAsync(_fx.Share(source)));
         _fx.Restart();
-        _fx.Library.Storage.HasAllFilesAccess = false;
+        _fx.Library.Storage.HasCollectionAccess = false;
 
         await _fx.Reconciler.ReconcileAsync(CancellationToken.None);
 
@@ -273,7 +282,7 @@ public sealed class ReconcilerTests
             Assert.That(_fx.JobCount("copied"), Is.EqualTo(1));
         });
 
-        _fx.Library.Storage.HasAllFilesAccess = true;
+        _fx.Library.Storage.HasCollectionAccess = true;
         await _fx.Reconciler.ReconcileAsync(CancellationToken.None);
         Assert.That(_fx.TrackCount(), Is.EqualTo(1));
     }

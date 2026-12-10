@@ -35,8 +35,8 @@ public sealed class TagWriterTests
         var path = AudioFiles.Copy(fixture, Path.Combine(Path.GetTempPath(), "pm-tagw-" + Guid.NewGuid().ToString("N"), fixture));
         try
         {
-            new TagWriter(NullLogger<TagWriter>.Instance).Write(path, Edit);
-            var tags = new TagReader(NullLogger<TagReader>.Instance).Read(path, ContainerSniffer.Sniff(path));
+            new TagWriter(NullLogger<TagWriter>.Instance, new Core.Platform.LocalFileSystem()).Write(path, Edit);
+            var tags = new TagReader(NullLogger<TagReader>.Instance, new Core.Platform.LocalFileSystem()).Read(path, ContainerSniffer.Sniff(path));
             Assert.Multiple(() =>
             {
                 Assert.That(tags.Title, Is.EqualTo("Paranoid Android"));

@@ -63,6 +63,12 @@ public sealed class PlaybackService : PlaybackLibraryService
     private PlaybackState? _debugState;
 #endif
 
+    private sealed class DocumentResolver(Storage.AndroidPublishFileSystem documents) : Java.Lang.Object, PlaybackSources.IResolver
+    {
+        public global::Android.Net.Uri? Resolve(global::Android.Net.Uri? direct) =>
+            direct is null ? null : documents.ResolvePlaybackUri(direct);
+    }
+
     public override void OnCreate()
     {
         base.OnCreate();
@@ -70,7 +76,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _log = services.GetRequiredService<ILogger<PlaybackService>>();
         _library = services.GetRequiredService<LibraryEvents>();
         _access = services.GetRequiredService<IStorageAccess>();
-        _readable = _access.HasAllFilesAccess && _access.IsMounted;
+        _readable = _access.HasCollectionAccess && _access.IsMounted;
         _stream = services.GetRequiredService<PlaybackSessionState>();
         _journal = services.GetRequiredService<ListeningJournal>();
         _resumePoints = services.GetRequiredService<ResumePointStore>();
@@ -86,6 +92,9 @@ public sealed class PlaybackService : PlaybackLibraryService
         using var factory = new PlaybackRenderersFactory(this, _gain, null);
 #endif
         using var builder = new ExoPlayerBuilder(this, factory);
+        var documents = services.GetRequiredService<Storage.AndroidPublishFileSystem>();
+        using var sources = PlaybackSources.Create(this, new DocumentResolver(documents));
+        builder.SetMediaSourceFactory(sources!);
         _player = builder.Build()!;
         using var attributes = new AudioAttributes.Builder().SetUsage(C.UsageMedia)!
             .SetContentType(C.AudioContentTypeMusic)!.Build();
@@ -94,7 +103,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _player.SetWakeMode(C.WakeModeLocal);
         _player.ShuffleModeEnabled = false;
 
-        _adapter = new(_player, _gain, services.GetRequiredService<ThumbnailCache>(), MakePlaceholder());
+        _adapter = new(_player, _gain, services.GetRequiredService<ThumbnailCache>(), MakePlaceholder(), documents.MediaUri);
         var settings = services.GetRequiredService<ISettingsStore>();
         var mode = settings.Get(SettingsKeys.LoudnessMode);
         var preamp = (double)settings.Get(SettingsKeys.Preamp);
@@ -429,7 +438,7 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     private void CheckAccess()
     {
-        var available = _access.HasAllFilesAccess && _access.IsMounted;
+        var available = _access.HasCollectionAccess && _access.IsMounted;
         if (available && !_readable && _restored)
         {
             _adapter.InvalidateArtwork();
@@ -525,7 +534,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     {
         try
         {
-            await _journal.RecoverAsync().ConfigureAwait(false);
+            if (!_access.AwaitingUpgradeGrant) await _journal.RecoverAsync().ConfigureAwait(false);
             // A process that ended during a preview left the queue from before it in the saved state (nothing is written while a
             // preview plays): the queue is restored paused and the marker is deleted.
             if (_previewMarker is not null)

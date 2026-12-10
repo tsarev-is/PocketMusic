@@ -78,7 +78,9 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     /// <summary>
     /// Whether the shared collection is readable.
     /// </summary>
-    public bool HasAccess => access.HasAllFilesAccess && access.IsMounted;
+    public bool HasAudioPermission => access.HasAudioPermission;
+
+    public bool HasAccess => access.HasCollectionAccess && access.IsMounted;
     /// <summary>
     /// The installed app version for display.
     /// </summary>

@@ -42,6 +42,11 @@ internal sealed class ThrowingCrashPoint : ICrashPoint
 /// </summary>
 internal sealed class FaultyFileSystem : IPublishFileSystem
 {
+    public FileStream OpenRead(string path) => File.OpenRead(path);
+    public FileStream OpenWrite(string path, bool truncate = true) => new LocalFileSystem().OpenWrite(path, truncate);
+    public bool DirectoryExists(string path) => Directory.Exists(path);
+    public IReadOnlyList<StorageEntry> List(string path) => new LocalFileSystem().List(path);
+
     private readonly LocalFileSystem _inner = new();
 
     public long? FreeSpace { get; set; }
@@ -57,6 +62,8 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
     public bool CrashMidCopy { get; set; }
 
     public HashSet<string> Undeletable { get; } = new(StringComparer.Ordinal);
+
+    public ReplacementJournal? Replacements { get; set; }
 
     public Action<string, string>? BeforeMove { get; set; }
 
@@ -84,8 +91,11 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
         _inner.CreateDirectory(path);
     }
 
+    public System.Collections.Concurrent.ConcurrentQueue<string> Hashed { get; } = new();
+
     public string ComputeSha256(string path)
     {
+        Hashed.Enqueue(path);
         return _inner.ComputeSha256(path);
     }
 
@@ -120,7 +130,16 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
     public void Replace(string from, string to)
     {
         BeforeMove?.Invoke(from, to);
-        File.Move(from, to, overwrite: true);
+        if (Replacements is null) File.Move(from, to, overwrite: true);
+        else Replacements.Replace(this, from, to);
+        AfterMove?.Invoke(from, to);
+    }
+
+    public void Replace(string from, string to, string verifiedHash, string originalHash)
+    {
+        if (Replacements is null) { Replace(from, to); return; }
+        BeforeMove?.Invoke(from, to);
+        Replacements.Replace(this, from, to, verifiedHash, originalHash);
         AfterMove?.Invoke(from, to);
     }
 
@@ -139,8 +158,10 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
         _inner.DeleteDirectoryIfEmpty(path);
     }
 
+    public bool ListingUnavailable { get; set; }
     public IEnumerable<string> EnumerateFiles(string folder)
     {
+        if (ListingUnavailable) throw new IOException("Listing unavailable.");
         return _inner.EnumerateFiles(folder);
     }
 }
@@ -180,9 +201,9 @@ internal sealed class DataSafetyFixture : IAsyncDisposable
     /// <summary>
     /// Builds the journal, the publisher and the reconciliation anew over the same database and disk.
     /// </summary>
-    public void Restart(ICrashPoint? crash = null)
+    public void Restart(ICrashPoint? crash = null, Core.Metadata.Enrichment.FileRewriter? rewrites = null)
     {
-        Build(crash);
+        Build(crash, rewrites);
     }
 
     /// <summary>
@@ -227,13 +248,13 @@ internal sealed class DataSafetyFixture : IAsyncDisposable
         return Library.DisposeAsync();
     }
 
-    private void Build(ICrashPoint? crash)
+    private void Build(ICrashPoint? crash, Core.Metadata.Enrichment.FileRewriter? rewrites = null)
     {
         Files = new FaultyFileSystem();
         Journal = new PublishJournal(Library.Writer, Files, Library.Time);
         Publisher = new Publisher(
             Journal, Library.Writer, Files, Library.Tags, Library.MediaIndex, Library.Thumbnails, Library.Events, Library.Storage,
             Directories, crash ?? new NoCrashPoint(), Library.Time, Library.Log.For<Publisher>());
-        Reconciler = new Reconciler(Journal, Publisher, Files, Library.Storage, Library.Log.For<Reconciler>());
+        Reconciler = new Reconciler(Journal, Publisher, Files, Library.Storage, Library.Log.For<Reconciler>(), rewrites: rewrites);
     }
 }

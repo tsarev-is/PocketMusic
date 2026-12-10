@@ -60,7 +60,7 @@ public sealed class BackupProbe : IBackupProbe
     /// <inheritdoc />
     public RestoreOffer? Latest()
     {
-        if (!_storage.HasAllFilesAccess || !_storage.IsMounted)
+        if (!_storage.HasCollectionAccess || !_storage.IsMounted)
         {
             return null;
         }
@@ -161,7 +161,7 @@ public sealed class RestoreService
             int found;
             try
             {
-                PartBuilder.ReadOpenPart(open.Path, temporary);
+                PartBuilder.ReadOpenPart(open.Path, temporary, _files);
                 using var connection = PartBuilder.Open(temporary, create: false);
                 var libraryRoot = CollectionPaths.Library(_storage.CollectionRoot);
                 found = connection.Query("SELECT path FROM file", r => r.GetString(0))

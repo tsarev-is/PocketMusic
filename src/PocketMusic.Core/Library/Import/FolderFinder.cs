@@ -54,10 +54,16 @@ public sealed class FolderFinder
 {
     private static readonly string[] Extensions = [".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".webm"];
 
+    private readonly IPhoneMusic? _phone;
     private readonly IStorageAccess _storage;
     private readonly ILogger<FolderFinder> _logger;
     private readonly LibraryDatabase? _library;
     private Dictionary<long, HashSet<string>> _known = [];
+
+    public bool UsesBatchDelete => _phone is not null;
+    public bool NeedsReadPermission => _phone is not null && !_storage.HasAudioPermission;
+
+    public Task<bool> RequestReadAsync() => _phone?.RequestReadAsync() ?? Task.FromResult(true);
 
     /// <summary>
     /// Creates the finder.
@@ -72,8 +78,9 @@ public sealed class FolderFinder
     /// The library database: a file whose bytes are already published is not offered again, so a second search after a copy finds
     /// only what is new.
     /// </param>
-    public FolderFinder(IStorageAccess storage, ILogger<FolderFinder> logger, LibraryDatabase? library = null)
+    public FolderFinder(IStorageAccess storage, ILogger<FolderFinder> logger, LibraryDatabase? library = null, IPhoneMusic? phone = null)
     {
+        _phone = phone;
         _storage = storage;
         _logger = logger;
         _library = library;
@@ -146,6 +153,19 @@ public sealed class FolderFinder
         var root = Root.TrimEnd(Path.DirectorySeparatorChar);
         var collection = _storage.CollectionRoot.TrimEnd(Path.DirectorySeparatorChar);
         _known = LoadPublished();
+        if (_phone is not null)
+        {
+            var found = _phone.Query(cancellationToken)
+                .Where(f => !Path.GetRelativePath(root, f.Path).StartsWith("Android/", StringComparison.OrdinalIgnoreCase)
+                    && !CollectionPaths.IsInside(f.Path, collection) && f.Size > 0 && HasAudioExtension(f.Path)
+                    && !f.Path.EndsWith(".webm", StringComparison.OrdinalIgnoreCase)
+                    && !Path.GetRelativePath(root, f.Path).Split(Path.DirectorySeparatorChar).Any(n => n.StartsWith('.'))
+                    && !IsPublished(f.Path, f.Size));
+            foreach (var group in found.GroupBy(f => Path.GetDirectoryName(f.Path)!).OrderBy(g => g.Key, StringComparer.Ordinal))
+                onFound(new FoundFolder(group.Key, Path.GetRelativePath(root, group.Key), group.OrderBy(f => f.Path, StringComparer.Ordinal).ToList()));
+            return;
+        }
+
         foreach (var top in Subdirectories(root, collection))
         {
             cancellationToken.ThrowIfCancellationRequested();

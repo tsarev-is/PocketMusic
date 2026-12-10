@@ -179,7 +179,7 @@ public sealed class StartupSafetyTests
             library.Reconciliation,
             library.Storage,
             library.AppState,
-            new CollectionFolders(library.Storage, library.Log.For<CollectionFolders>()),
+            new CollectionFolders(library.Storage, library.Log.For<CollectionFolders>(), new Core.Platform.LocalFileSystem()),
             library.Scanner,
             library.Purger,
             library.Log.For<LibraryStartup>(),

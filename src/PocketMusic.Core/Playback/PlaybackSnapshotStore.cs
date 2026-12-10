@@ -9,57 +9,69 @@ namespace PocketMusic.Core.Playback;
 /// Stores playback checkpoints in SQLite through the single library writer.
 /// </summary>
 public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider clock,
-    ILogger<PlaybackSnapshotStore> logger) : IPlaybackSnapshotStore
+    ILogger<PlaybackSnapshotStore> logger, Platform.IStorageAccess? storage = null) : IPlaybackSnapshotStore
 {
     /// <inheritdoc />
     public async Task<PlaybackSnapshot> ReadAsync()
     {
-        await writer.Ready.ConfigureAwait(false);
-        return await writer.Database.ReadAsync(connection =>
-        {
-            var state = connection.Query(
-                "SELECT current_entry_id, position_ms, shuffle, shuffle_seed, repeat_mode, source_type, source_id, source_title, ended, stop_after_current, user_selected_entry_id FROM playback_state WHERE id = 1",
-                r => (Current: r.GetInt64OrNull(0), Position: r.GetInt64(1), Shuffle: r.GetBoolean(2), Seed: r.GetInt32(3),
-                    Repeat: (RepeatMode)r.GetInt32(4),
-                    Source: r.IsDBNull(5) ? null : new QueueSource(r.GetString(5), r.GetStringOrNull(6), r.GetStringOrNull(7)),
-                    Ended: r.GetBoolean(8), Stop: r.GetBoolean(9), UserSelected: r.GetInt64OrNull(10)));
-
-            if (state.Count == 0)
-                return PlaybackSnapshot.Empty;
-
-            var row = state[0];
-            var entries = connection.Query(
-                "SELECT entry_id, track_id, part, source_index, origin_surface_type, origin_surface_id, origin_initiated_by FROM queue_entry ORDER BY seq",
-                r => new QueueEntry(
-                    r.GetInt64(0),
-                    r.GetInt64(1),
-                    r.GetString(2) == "manual" ? QueuePart.Manual : QueuePart.Source,
-                    r.GetInt32(3),
-                    new QueueOrigin(r.GetString(4), r.GetStringOrNull(5), PlaybackInitiatorCodes.Parse(r.GetString(6))))).ToImmutableArray();
-
-            var index = row.Current is { } current ? entries.FindIndex(current) : -1;
-            var resolvedIndex = entries.IsEmpty ? -1 : Math.Max(0, index);
-            var userSelected = index >= 0 && row.UserSelected == entries[index].EntryId ? row.UserSelected : null;
-            return new(new PlaybackQueue
+        if (storage?.AwaitingUpgradeGrant == true)
+            return await Task.Run(() => UpgradePlaybackPreview.Read(writer.Database, connection =>
             {
-                Entries = entries,
-                CurrentIndex = resolvedIndex,
-                LastEntryId = entries.Select(entry => entry.EntryId).DefaultIfEmpty().Max(),
-                Shuffle = row.Shuffle,
-                ShuffleSeed = row.Seed,
-                Repeat = row.Repeat,
-                Source = row.Source,
-                StopAfterCurrent = row.Stop,
-                UserSelectedEntryId = userSelected
-            }, index >= 0 ? row.Position : 0, index >= 0 && row.Ended);
-        }).ConfigureAwait(false);
+                var version = MigrationRunner.GetVersion(connection);
+                return version < 2 ? PlaybackSnapshot.Empty : ReadSnapshot(connection, version < 5);
+            })).ConfigureAwait(false);
+
+        await writer.Ready.ConfigureAwait(false);
+        return await writer.Database.ReadAsync(connection => ReadSnapshot(connection, false)).ConfigureAwait(false);
+    }
+
+    private static PlaybackSnapshot ReadSnapshot(SqliteConnection connection, bool beforeListeningJournal)
+    {
+        var selected = beforeListeningJournal ? "NULL" : "user_selected_entry_id";
+        var origin = beforeListeningJournal ? "'tracks', NULL, 'auto'" : "origin_surface_type, origin_surface_id, origin_initiated_by";
+        var state = connection.Query(
+            $"SELECT current_entry_id, position_ms, shuffle, shuffle_seed, repeat_mode, source_type, source_id, source_title, ended, stop_after_current, {selected} FROM playback_state WHERE id = 1",
+            r => (Current: r.GetInt64OrNull(0), Position: r.GetInt64(1), Shuffle: r.GetBoolean(2), Seed: r.GetInt32(3),
+                Repeat: (RepeatMode)r.GetInt32(4),
+                Source: r.IsDBNull(5) ? null : new QueueSource(r.GetString(5), r.GetStringOrNull(6), r.GetStringOrNull(7)),
+                Ended: r.GetBoolean(8), Stop: r.GetBoolean(9), UserSelected: r.GetInt64OrNull(10)));
+
+        if (state.Count == 0)
+            return PlaybackSnapshot.Empty;
+
+        var row = state[0];
+        var entries = connection.Query(
+            $"SELECT entry_id, track_id, part, source_index, {origin} FROM queue_entry ORDER BY seq",
+            r => new QueueEntry(
+                r.GetInt64(0),
+                r.GetInt64(1),
+                r.GetString(2) == "manual" ? QueuePart.Manual : QueuePart.Source,
+                r.GetInt32(3),
+                new QueueOrigin(r.GetString(4), r.GetStringOrNull(5), PlaybackInitiatorCodes.Parse(r.GetString(6))))).ToImmutableArray();
+
+        var index = row.Current is { } current ? entries.FindIndex(current) : -1;
+        var resolvedIndex = entries.IsEmpty ? -1 : Math.Max(0, index);
+        var userSelected = index >= 0 && row.UserSelected == entries[index].EntryId ? row.UserSelected : null;
+        return new(new PlaybackQueue
+        {
+            Entries = entries,
+            CurrentIndex = resolvedIndex,
+            LastEntryId = entries.Select(entry => entry.EntryId).DefaultIfEmpty().Max(),
+            Shuffle = row.Shuffle,
+            ShuffleSeed = row.Seed,
+            Repeat = row.Repeat,
+            Source = row.Source,
+            StopAfterCurrent = row.Stop,
+            UserSelectedEntryId = userSelected
+        }, index >= 0 ? row.Position : 0, index >= 0 && row.Ended);
     }
 
     /// <inheritdoc />
-    public Task SaveAsync(PlaybackSnapshot snapshot, bool writeQueue)
+    public async Task SaveAsync(PlaybackSnapshot snapshot, bool writeQueue)
     {
+        await writer.Ready.ConfigureAwait(false);
         var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
-        return writer.ExecuteAsync(connection =>
+        await writer.ExecuteAsync(connection =>
         {
             var start = clock.GetTimestamp();
             var queue = snapshot.Queue;

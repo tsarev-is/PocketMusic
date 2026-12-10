@@ -50,6 +50,46 @@ public sealed class PlaybackStorageTests
         }
     }
 
+    [TestCase(10, false)]
+    [TestCase(10, true)]
+    [TestCase(2, false)]
+    public async Task UpgradePreviewReadsLastCommittedTrackWithoutMigrating(int version, bool interruptedRestore)
+    {
+        var folder = Directory.CreateTempSubdirectory("playback-upgrade-").FullName;
+        try
+        {
+            var live = Path.Combine(folder, "library.db");
+            var original = interruptedRestore ? Path.Combine(folder, Core.DataSafety.Restore.RestoreSwitcher.BeforeRestoreName) : live;
+            var database = new LibraryDatabase(live);
+            File.Copy(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "db", "library-v1.db"), original);
+            long track;
+            using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = original, Pooling = false }.ToString()))
+            {
+                connection.Open();
+                await new MigrationRunner(MigrationRunner.LoadEmbedded().Where(m => m.Version <= version)).ApplyAsync(connection, default);
+                track = connection.Scalar<long>("SELECT id FROM track ORDER BY id LIMIT 1");
+                connection.Execute("INSERT INTO queue_entry(entry_id,seq,track_id,part,source_index) VALUES (9,0,@id,'source',0)", ("@id", track));
+                connection.Execute("""
+                    INSERT INTO playback_state(id,current_entry_id,position_ms,shuffle,shuffle_seed,repeat_mode,updated_at)
+                    VALUES (1,9,4532,0,0,0,0)
+                    """);
+            }
+            if (interruptedRestore)
+                File.WriteAllText(Path.Combine(folder, Core.DataSafety.Restore.RestoreSwitcher.StateFileName), "switching");
+            var before = File.ReadAllBytes(original);
+            await using var writer = new LibraryDbWriter(database, NullLogger<LibraryDbWriter>.Instance);
+            var access = new FakeStorageAccess(folder) { AwaitingUpgradeGrant = true, HasCollectionAccess = false };
+            var store = new PlaybackSnapshotStore(writer, TimeProvider.System, NullLogger<PlaybackSnapshotStore>.Instance, access);
+            var snapshot = await store.ReadAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(snapshot.Queue.Current?.TrackId, Is.EqualTo(track));
+            Assert.That(snapshot.PositionMs, Is.EqualTo(4532));
+            Assert.That(writer.Ready.IsCompleted, Is.False);
+            Assert.That(File.ReadAllBytes(original), Is.EqualTo(before));
+            if (interruptedRestore) Assert.That(File.Exists(live), Is.False);
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
     [Test]
     public async Task TwentyThousandEntriesAndPositionUpdatesRoundTripThroughSingleWriter()
     {
@@ -108,7 +148,7 @@ public sealed class PlaybackStorageTests
             RgTrackGain = -3, RgTrackPeak = .5, RgAlbumGain = -7.2, RgAlbumPeak = .9
         });
         var id = (await library.Queries.GetAllTracksAsync()).Single().Id;
-        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner);
+        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner, new Core.Platform.LocalFileSystem());
         var track = catalogue.GetTracks([id])[id];
         Assert.Multiple(() =>
         {

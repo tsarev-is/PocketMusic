@@ -28,7 +28,7 @@ public sealed class ImportAccessTests
     [Test]
     public async Task Share_BeforeAccessIsGiven_WaitsInStagingAndIsImportedAfterTheGrant()
     {
-        _fx.Library.Storage.HasAllFilesAccess = false;
+        _fx.Library.Storage.HasCollectionAccess = false;
 
         await _fx.ShareAsync(Twenty().Take(3).ToArray());
 
@@ -41,7 +41,7 @@ public sealed class ImportAccessTests
             Assert.That(_fx.Data.LibraryFiles(), Is.Empty);
         });
 
-        _fx.Library.Storage.HasAllFilesAccess = true;
+        _fx.Library.Storage.HasCollectionAccess = true;
         _fx.Library.Storage.RaiseChanged();
         await _fx.Service.WaitIdleAsync();
 
@@ -56,7 +56,7 @@ public sealed class ImportAccessTests
     [Test]
     public async Task Share_AfterARebootBeforeTheGrant_TheWaitingFilesAndTheCounterAreTheSame()
     {
-        _fx.Library.Storage.HasAllFilesAccess = false;
+        _fx.Library.Storage.HasCollectionAccess = false;
         await _fx.ShareAsync(Twenty().Take(3).ToArray());
 
         _fx.Restart();
@@ -80,7 +80,7 @@ public sealed class ImportAccessTests
             if (++published == 8)
             {
                 // The owner takes the access away while the eighth file is on its way.
-                _fx.Library.Storage.HasAllFilesAccess = false;
+                _fx.Library.Storage.HasCollectionAccess = false;
             }
         };
 
@@ -107,7 +107,7 @@ public sealed class ImportAccessTests
         });
 
         _fx.Publishing.BeforePublish = null;
-        _fx.Library.Storage.HasAllFilesAccess = true;
+        _fx.Library.Storage.HasCollectionAccess = true;
         _fx.Library.Storage.RaiseChanged();
         await _fx.Service.WaitIdleAsync();
 
@@ -124,7 +124,7 @@ public sealed class ImportAccessTests
     public async Task Access_RevokedUnderTheCopy_PutsTheFileBackToWaitingAndPublishesItWhenAccessIsBack()
     {
         _fx.Data.Files.CopyFailure = new UnauthorizedAccessException("EACCES");
-        _fx.Publishing.BeforePublish = _ => _fx.Library.Storage.HasAllFilesAccess = false;
+        _fx.Publishing.BeforePublish = _ => _fx.Library.Storage.HasCollectionAccess = false;
 
         await _fx.ShareAsync(Twenty().Take(3).ToArray());
 
@@ -139,7 +139,7 @@ public sealed class ImportAccessTests
 
         _fx.Data.Files.CopyFailure = null;
         _fx.Publishing.BeforePublish = null;
-        _fx.Library.Storage.HasAllFilesAccess = true;
+        _fx.Library.Storage.HasCollectionAccess = true;
         _fx.Library.Storage.RaiseChanged();
         await _fx.Service.WaitIdleAsync();
 

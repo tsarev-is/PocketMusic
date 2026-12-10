@@ -112,10 +112,12 @@ internal sealed class DirectPublishing : IImportPublishing
 /// </summary>
 internal sealed class ImportFixture : IAsyncDisposable
 {
+    private readonly IPhoneMusic? _phone;
     private readonly ZipLimits? _limits;
 
-    private ImportFixture(DataSafetyFixture data, ZipLimits? limits)
+    private ImportFixture(DataSafetyFixture data, ZipLimits? limits, IPhoneMusic? phone)
     {
+        _phone = phone;
         Data = data;
         _limits = limits;
         Build();
@@ -141,19 +143,19 @@ internal sealed class ImportFixture : IAsyncDisposable
 
     public List<ImportSummary> Summaries { get; } = [];
 
-    public static async Task<ImportFixture> CreateAsync(ZipLimits? limits = null)
+    public static async Task<ImportFixture> CreateAsync(ZipLimits? limits = null, IPhoneMusic? phone = null)
     {
-        return new ImportFixture(await DataSafetyFixture.CreateAsync(), limits);
+        return new ImportFixture(await DataSafetyFixture.CreateAsync(), limits, phone);
     }
 
     /// <summary>
     /// The process is killed and started again: the publication protocol and the import are built anew over the same disk and database.
     /// </summary>
-    public void Restart()
+    public void Restart(Core.Metadata.Enrichment.FileRewriter? rewrites = null)
     {
         Service.Dispose();
         Progress.Dispose();
-        Data.Restart();
+        Data.Restart(rewrites: rewrites);
         Build();
     }
 
@@ -218,7 +220,8 @@ internal sealed class ImportFixture : IAsyncDisposable
         var covers = new AlbumCoverPublisher(Library.Writer, Data.Files, Library.Thumbnails, Library.Events, Library.Log.For<AlbumCoverPublisher>());
         Publishing = new DirectPublishing(() => Data.Publisher);
         Service = new ImportService(
-            Store, Intake, Detector, zip, Publishing, covers, Library.Storage, Data.Reconciler, Data.Files, Data.Directories, Library.Log.For<ImportService>());
+            Store, Intake, Detector, zip, Publishing, covers, Library.Storage, Data.Reconciler, Data.Files, Data.Directories, Library.Log.For<ImportService>(), _phone,
+            new DeferredShares(Data.Directories, Streams, new LocalStagingWriter()));
         Progress = new ImportProgressService(Store, Library.Time, Library.Log.For<ImportProgressService>());
         Service.BatchFinished += (_, summary) =>
         {

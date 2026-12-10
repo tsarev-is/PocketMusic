@@ -38,12 +38,12 @@ public sealed class ManifestTests
     }
 
     [Test]
-    public void Manifest_RequestsAllFilesAccessForTheCollection()
+    public void Manifest_RequestsAudioForPhoneSearch()
     {
         var permissions = Manifest().Root!.Elements().Where(e => e.Name.LocalName == "uses-permission")
             .Select(e => e.Attribute(Android + "name")?.Value);
 
-        Assert.That(permissions, Does.Contain("android.permission.MANAGE_EXTERNAL_STORAGE"));
+        Assert.That(permissions, Does.Contain("android.permission.READ_MEDIA_AUDIO"));
     }
 
     [Test]
@@ -63,7 +63,7 @@ public sealed class ManifestTests
         var android = Directory.EnumerateFiles(RepositoryPaths.File("src", "PocketMusic.Android"), "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains("/obj/", StringComparison.Ordinal) && !f.Contains("/bin/", StringComparison.Ordinal))
             .Where(f => File.ReadAllText(f).Contains(".RequestPermissions(", StringComparison.Ordinal)).Select(Path.GetFileName).Order().ToList();
-        Assert.That(android, Is.EqualTo(new[] { "AndroidBackgroundWork.cs", "AndroidSpeechInput.cs" }));
+        Assert.That(android, Is.EqualTo(new[] { "AndroidBackgroundWork.cs", "AndroidPhoneMusic.cs", "AndroidSpeechInput.cs" }));
         var downloads = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "Downloads", "AndroidBackgroundWork.cs"));
         Assert.That(downloads, Does.Contain(".RequestPermissions([Manifest.Permission.PostNotifications]").And.Not.Contain("RecordAudio"));
         var speech = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "Search", "AndroidSpeechInput.cs"));

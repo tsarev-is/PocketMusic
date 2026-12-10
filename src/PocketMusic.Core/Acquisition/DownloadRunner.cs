@@ -285,7 +285,7 @@ public sealed class DownloadRunner
             // the publication journal until reconciliation has finished moving and importing it.
             if (publication is { State: PublishState.Copying or PublishState.Copied or PublishState.Renamed } && _startupGate is not null)
             {
-                if (!_storage.HasAllFilesAccess || !_storage.IsMounted)
+                if (!_storage.HasCollectionAccess || !_storage.IsMounted)
                 {
                     await _store.ApplyAsync(job.Id, DownloadTrigger.WaitForUser, DownloadReason.FileAccessRequired).ConfigureAwait(false);
                     return;
@@ -1026,7 +1026,7 @@ public sealed class DownloadRunner
             return;
         }
 
-        if (!_storage.HasAllFilesAccess)
+        if (!_storage.HasCollectionAccess)
         {
             await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.FileAccessRequired).ConfigureAwait(false);
             return;

@@ -43,6 +43,22 @@ public sealed class FolderStepViewTests
     }
 
     [AvaloniaTest]
+    public void DecliningPhoneSearchLeavesThePickerAndSkipAvailable()
+    {
+        var phone = new PhoneMusicStub { Granted = false };
+        var (step, view, _) = Show(phone);
+        PumpUntil(() => step.AwaitingSearch && step.IsVisible);
+        Assert.That(phone.Requests, Is.Zero);
+        Assert.That(view.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && Equals(b.Content, "Найти музыку на телефоне")), Is.True);
+        step.FindMusicCommand.Execute(null);
+        PumpUntil(() => step.ReadDenied);
+        Assert.That(phone.Requests, Is.EqualTo(1));
+        Assert.That(step.IsVisible, Is.True);
+        Assert.That(view.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && Equals(b.Content, "Добавить файлы")), Is.True);
+        Assert.That(view.FindControl<Button>("SkipButton")!.IsEffectivelyVisible, Is.True);
+    }
+
+    [AvaloniaTest]
     public void FirstRun_SearchesThenListsTheFoldersWithCountsAndChoices()
     {
         Put("Download/Music", 3);
@@ -406,9 +422,9 @@ public sealed class FolderStepViewTests
         });
     }
 
-    private (FolderStepViewModel Step, FolderStepView View, List<(bool Visible, bool Searching)> Shown) Show()
+    private (FolderStepViewModel Step, FolderStepView View, List<(bool Visible, bool Searching)> Shown) Show(IPhoneMusic? phone = null)
     {
-        var step = NewStep();
+        var step = NewStep(phone);
         var shown = new List<(bool, bool)>();
         step.PropertyChanged += (_, e) => Seen(step, e, shown);
         var view = new FolderStepView { DataContext = step };
@@ -426,12 +442,12 @@ public sealed class FolderStepViewTests
         }
     }
 
-    private FolderStepViewModel NewStep()
+    private FolderStepViewModel NewStep(IPhoneMusic? phone = null)
     {
         return new FolderStepViewModel(
             _status,
             _fx.Library.AppState,
-            new FolderFinder(new FakeStorageAccess(Path.Combine(_phone, "Music", "PocketMusic")), NullLogger<FolderFinder>.Instance, _fx.Library.Database),
+            new FolderFinder(new FakeStorageAccess(Path.Combine(_phone, "Music", "PocketMusic")), NullLogger<FolderFinder>.Instance, _fx.Library.Database, phone),
             _fx.Service,
             _fx.Library.Storage,
             _fx.Data.Files,

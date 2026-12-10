@@ -518,7 +518,7 @@ public sealed class ShellViewTests
         shell.Navigator.Open(new AlbumRef(3));
         Settle(shell);
 
-        shell.Library.Storage.HasAllFilesAccess = false;
+        shell.Library.Storage.HasCollectionAccess = false;
         shell.Status.Set(PocketMusic.Core.Library.CollectionStatus.WaitingForAccess);
         shell.Library.Storage.RaiseChanged();
         ShellHarness.PumpUntil(() => shell.Shell.IsTabContentGated);
@@ -529,7 +529,7 @@ public sealed class ShellViewTests
         Assert.That(shell.Playback.Player.IsPlaying, Is.True);
         Assert.That(shell.Shell.HandleBack(), Is.True, "back on a gated tab goes to «Главная»");
 
-        shell.Library.Storage.HasAllFilesAccess = true;
+        shell.Library.Storage.HasCollectionAccess = true;
         shell.Status.Set(PocketMusic.Core.Library.CollectionStatus.Ready);
         shell.Library.Storage.RaiseChanged();
         ShellHarness.PumpUntil(() => !shell.Shell.IsTabContentGated);

@@ -36,7 +36,7 @@ public sealed class LyricsIndexerTests
         await _library.ScanAsync();
 
         var repository = new LyricsRepository(_library.Database);
-        using var indexer = new LyricsIndexer(_library.Writer, new PocketMusic.Core.Library.LibraryEvents(), new LyricsTagReader(NullLogger<LyricsTagReader>.Instance),
+        using var indexer = new LyricsIndexer(_library.Writer, new PocketMusic.Core.Library.LibraryEvents(), new LyricsTagReader(NullLogger<LyricsTagReader>.Instance, new Core.Platform.LocalFileSystem()),
             repository, _library.Time, NullLogger<LyricsIndexer>.Instance);
         var notified = 0;
         repository.Changed += (_, _) => notified++;
@@ -71,7 +71,7 @@ public sealed class LyricsIndexerTests
         await _library.ScanAsync();
         var repository = new LyricsRepository(_library.Database);
         using var indexer = new LyricsIndexer(_library.Writer, new PocketMusic.Core.Library.LibraryEvents(),
-            new LyricsTagReader(NullLogger<LyricsTagReader>.Instance), repository, _library.Time, NullLogger<LyricsIndexer>.Instance);
+            new LyricsTagReader(NullLogger<LyricsTagReader>.Instance, new Core.Platform.LocalFileSystem()), repository, _library.Time, NullLogger<LyricsIndexer>.Instance);
         await indexer.RunAsync();
         Assert.That(_library.Count("SELECT count(*) FROM lyrics"), Is.EqualTo(1));
         var original = await File.ReadAllBytesAsync(mp3);

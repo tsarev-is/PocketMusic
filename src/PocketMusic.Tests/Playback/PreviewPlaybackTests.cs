@@ -257,7 +257,7 @@ public sealed class PreviewPlaybackTests
         await journal.RecoverAsync();
         var player = new PreviewPlayer();
         var marker = new PreviewMarkerStore(library.Writer, library.Time);
-        var engine = new PlaybackCoordinator(player, new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner), null,
+        var engine = new PlaybackCoordinator(player, new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner, new Core.Platform.LocalFileSystem()), null,
             new PlaybackSnapshotStore(library.Writer, library.Time, NullLogger<PlaybackSnapshotStore>.Instance), library.Time,
             NullLogger<PlaybackCoordinator>.Instance, journal: journal, previewMarker: marker);
         engine.PlayContext(new(new("album"), ids, 0));

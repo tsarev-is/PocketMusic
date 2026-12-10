@@ -78,7 +78,7 @@ public sealed class SnapshotCatalog
                 continue;
             }
 
-            var status = PartFile.Check(path, out var header);
+            var status = PartFile.Check(path, out var header, _files);
             if (status == PartStatus.Ok && header is not null && header.UserVersion > SupportedSchema)
             {
                 status = PartStatus.NewerVersion;
@@ -119,7 +119,7 @@ public sealed class SnapshotCatalog
     /// A private part is whole only when it is the one the open part recorded: the open part holds its SHA-256, so a part with
     /// a changed byte, which the block lengths alone do not show, does not count as a pair without needing a key.
     /// </summary>
-    private static PartInfo? CheckAgainstOpen(PartInfo? open, PartInfo? priv)
+    private PartInfo? CheckAgainstOpen(PartInfo? open, PartInfo? priv)
     {
         if (priv is not { IsOk: true } || open?.Header?.PrivateSha256 is not { } expected)
         {
@@ -128,7 +128,7 @@ public sealed class SnapshotCatalog
 
         try
         {
-            using var stream = new FileStream(priv.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024);
+            using var stream = _files.OpenRead(priv.Path);
             var actual = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
             return actual == expected ? priv : priv with { Status = PartStatus.Corrupt };
         }

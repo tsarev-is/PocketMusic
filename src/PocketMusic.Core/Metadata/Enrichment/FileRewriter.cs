@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Indexing;
@@ -260,7 +261,7 @@ public sealed class FileRewriter
             return null;
 
         var row = rows[0];
-        var sniff = ContainerSniffer.Sniff(row.Path);
+        var sniff = _reader.Sniff(row.Path);
         var tags = _reader.Read(row.Path, sniff);
         var request = new IndexRequest(new FileFacts(row.Path, row.Size, row.Mtime, sniff, row.Folder),
             edit.ApplyTo(tags), row.Sha, Provenance.LocalScan);
@@ -379,10 +380,12 @@ public sealed class FileRewriter
             }
         }
 
-        return true;
+        return open.Count == 0 || await _writer.Database.ReadAsync(c =>
+            c.Scalar<long>("SELECT COUNT(*) FROM enrichment_item WHERE write_state IN ('copying', 'swapped')") == 0,
+            cancellationToken).ConfigureAwait(false);
     }
 
-    private bool StorageReady => _storage.HasAllFilesAccess && _storage.IsMounted;
+    private bool StorageReady => _storage.HasCollectionAccess && _storage.IsMounted;
 
     private async Task<RewriteResult> RewriteAsync(Job job, CancellationToken cancellationToken)
     {
@@ -396,7 +399,7 @@ public sealed class FileRewriter
                 return RewriteResult.Deferred;
             }
 
-            var sniff = ContainerSniffer.Sniff(job.Path);
+            var sniff = _reader.Sniff(job.Path);
             if (!TagWriter.CanWrite(sniff.Container))
             {
                 // The library keeps the identification; the file keeps its tags, as nothing can be written into it.
@@ -422,12 +425,14 @@ public sealed class FileRewriter
         var part = HiddenName(target, PartSuffix);
         await SaveJournalAsync(job.FileId, "copying", target, part, null, null, null).ConfigureAwait(false);
         _crash.Reach(CrashPlanned);
+        FileStamp originalStamp;
         string originalSha;
         string copySha;
         try
         {
             _files.CreateDirectory(Path.GetDirectoryName(target)!);
             _files.Delete(part);
+            originalStamp = _files.GetStamp(job.Path) ?? throw new FileNotFoundException(null, job.Path);
             _files.Copy(job.Path, part, null, cancellationToken);
             originalSha = _files.ComputeSha256(job.Path);
             if (_files.ComputeSha256(part) != originalSha)
@@ -436,7 +441,7 @@ public sealed class FileRewriter
             }
 
             _tagWriter.Write(part, edit, job.Path);
-            var back = _reader.Read(part, ContainerSniffer.Sniff(part));
+            var back = _reader.Read(part, _reader.Sniff(part));
             if (!edit.IsAlreadyIn(back) || back.ProblemCode is not null || back.ReadInterrupted)
             {
                 throw new IOException("The copy does not carry the new tags.");
@@ -445,6 +450,13 @@ public sealed class FileRewriter
             copySha = _files.ComputeSha256(part);
             await SaveJournalAsync(job.FileId, "copying", target, part, null, copySha, originalSha).ConfigureAwait(false);
             _crash.Reach(CrashCopied);
+        }
+        catch (DocumentNameRejectedException exception)
+        {
+            _logger.LogWarning(exception, "MD-001 The provider cannot preserve the tag rewrite filename.");
+            DeleteQuietly(part);
+            await ClearAsync(job.FileId).ConfigureAwait(false);
+            return RewriteResult.Unwritable;
         }
         catch (TagsNotWritableException)
         {
@@ -476,14 +488,20 @@ public sealed class FileRewriter
 
         try
         {
-            // The old file is what goes away at the end, when the copy takes another path; in the same path the copy replaces it in
-            // a single rename, so that the path is never empty. The journal knows everything before anything moves.
+            // Record both hashes before moving anything. The storage adapter journals the delete
+            // and rename separately when the document provider cannot replace an existing name.
             var samePath = target == job.Path;
             await SaveJournalAsync(job.FileId, "swapped", target, part, samePath ? null : job.Path, copySha, originalSha).ConfigureAwait(false);
             _crash.Reach(CrashSwapped);
+            if (_files.GetStamp(job.Path) != originalStamp)
+            {
+                DeleteQuietly(part);
+                await SaveJournalAsync(job.FileId, "pending", null, null, null, null, null).ConfigureAwait(false);
+                return RewriteResult.Deferred;
+            }
             if (samePath)
             {
-                _files.Replace(part, target);
+                _files.Replace(part, target, copySha, originalSha);
             }
             else
             {
@@ -545,11 +563,30 @@ public sealed class FileRewriter
                         return;
                     }
 
+                    if (job.Old is null && job.Part is not null && !_files.FileExists(job.Part) && job.JournalSha is not null
+                        && _files.FileExists(target) && _files.ComputeSha256(target) != job.OldSha)
+                    {
+                        // A complete replacement may have been rescued under a suffix. Never apply the old edit to a foreign file.
+                        var verified = _files.List(Path.GetDirectoryName(target)!).FirstOrDefault(entry =>
+                            !entry.IsDirectory && DocumentRenameJournal.IsSuffixed(entry.Path, target)
+                            && _files.ComputeSha256(entry.Path) == job.JournalSha);
+                        if (verified is null) await ClearAsync(job.FileId).ConfigureAwait(false);
+                        else
+                        {
+                            await SaveJournalAsync(job.FileId, "swapped", verified.Path, job.Part, null, job.JournalSha, job.OldSha).ConfigureAwait(false);
+                            await CompleteAsync(job with { Target = verified.Path }, cancellationToken).ConfigureAwait(false);
+                        }
+                        return;
+                    }
+
                     if (job.Part is not null && job.JournalSha is not null && _files.FileExists(job.Part) && _files.ComputeSha256(job.Part) == job.JournalSha)
                     {
                         if (job.Old is null)
                         {
-                            _files.Replace(job.Part, target);
+                            var originalHash = _files.FileExists(target) ? _files.ComputeSha256(target) : string.Empty;
+                            if (originalHash.Length > 0 && job.OldSha is not null && originalHash != job.OldSha)
+                                throw new IOException("The original changed during the rewrite.");
+                            _files.Replace(job.Part, target, job.JournalSha, originalHash);
                         }
                         else if (!_files.FileExists(target))
                         {
@@ -566,6 +603,7 @@ public sealed class FileRewriter
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
+                    if (!_files.FileExists(job.Path)) throw;
                     _logger.LogInformation("The copy could not be placed ({ErrorType}); the original stays and the write is tried again later.", exception.GetType().Name);
                 }
             }
@@ -596,7 +634,7 @@ public sealed class FileRewriter
     {
         var target = job.Target ?? job.Path;
         var stamp = _files.GetStamp(target) ?? throw new FileNotFoundException("The rewritten file is gone.", target);
-        var sniff = ContainerSniffer.Sniff(target);
+        var sniff = _reader.Sniff(target);
         var tags = _reader.Read(target, sniff);
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var folder = await _writer.Database.ReadAsync(c => c.Query(

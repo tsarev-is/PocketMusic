@@ -5,6 +5,28 @@ namespace PocketMusic.Tests.DataSafety;
 
 public sealed class M3u8Tests
 {
+    [TestCase("replace-ready")]
+    [TestCase("replace-deleted")]
+    [TestCase("original-removed")]
+    [TestCase("replace-renamed")]
+    public async Task RestartFinishesAnInterruptedPlaylistExport(string step)
+    {
+        await using var fixture = await BackupFixture.CreateAsync(tracks: 3);
+        var library = fixture.Data.Library;
+        var files = fixture.Data.Files;
+        await fixture.Playlists.ExportAsync(library.CollectionRoot);
+        var path = Path.Combine(fixture.PlaylistsDirectory, "Дорога.m3u8");
+        var expected = File.ReadAllText(path);
+        File.WriteAllText(path, "old playlist");
+        files.Replacements = new Core.DataSafety.Publishing.ReplacementJournal(library.Root, new ThrowingCrashPoint(step));
+        Assert.ThrowsAsync<SimulatedCrash>(() => fixture.Playlists.ExportAsync(library.CollectionRoot));
+        files.Replacements = new Core.DataSafety.Publishing.ReplacementJournal(library.Root, new Core.Platform.NoCrashPoint());
+        var recovered = files.Replacements.Recover(files);
+        await fixture.Playlists.RecoverAsync(library.CollectionRoot, recovered);
+        Assert.That(File.ReadAllText(path), Is.EqualTo(expected));
+        Assert.That(files.EnumerateFiles(fixture.PlaylistsDirectory).Any(f => f.EndsWith(".tmp")), Is.False);
+    }
+
     [Test]
     public async Task Export_WritesOneFilePerOwnerPlaylistInPlaylistOrderWithRelativePathsThatResolve()
     {

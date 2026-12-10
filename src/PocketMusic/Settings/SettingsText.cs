@@ -7,7 +7,7 @@ namespace PocketMusic.Settings;
 
 internal static class SettingsText
 {
-    internal const string CollectionFolder = "Music/PocketMusic";
+    internal const string CollectionFolder = "Music/\u2060PocketMusic";
     internal const string BackupFolder = CollectionFolder + "/.backup";
 
     private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");

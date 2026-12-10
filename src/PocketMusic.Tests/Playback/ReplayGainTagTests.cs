@@ -45,6 +45,6 @@ public sealed class ReplayGainTagTests
     {
         var path = Path.Combine(TestContext.CurrentContext.TestDirectory, "Resources", "ReplayGain", name);
         var format = ContainerSniffer.Sniff(path);
-        return new TagReader(NullLogger<TagReader>.Instance).Read(path, format);
+        return new TagReader(NullLogger<TagReader>.Instance, new Core.Platform.LocalFileSystem()).Read(path, format);
     }
 }

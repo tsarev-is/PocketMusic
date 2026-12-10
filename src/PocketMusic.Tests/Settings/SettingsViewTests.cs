@@ -55,6 +55,25 @@ public sealed class SettingsViewTests
     }
 
     [AvaloniaTest]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task FolderAccessExplainsBothGrants(bool audio)
+    {
+        await using var shell = ShellHarness.Create();
+        shell.Library.Storage.HasAudioPermission = audio;
+        using var settings = new SettingsViewFixture(shell.Navigator, shell.Library.Storage);
+        using var services = Register(shell, settings, new RecordingLibraryCommands());
+        shell.Click("SettingsButton");
+        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var row = Row(page, "Доступ");
+        Assert.That(row.Value, Is.EqualTo("Только папка Music/\u2060PocketMusic"));
+        shell.Click((Button)row.FocusTarget);
+        var text = string.Join(" ", VisibleText(shell.View).Select(t => t.Text));
+        Assert.That(text, Does.Contain("Очистить данные").And.Contain("Файлы коллекции останутся"));
+        Assert.That(text, Does.Contain(audio ? "Отозвать доступ" : "не выдан"));
+    }
+
+    [AvaloniaTest]
     public async Task HomeGearOpensSettingsAndBackFromSubpagesRestoresTheScroll()
     {
         await using var shell = ShellHarness.Create();
@@ -148,8 +167,8 @@ public sealed class SettingsViewTests
         {
             foreach (var (label, value, heading) in new[]
             {
-                ("Папка коллекции", "Music/PocketMusic", "Хранилище и место"),
-                ("Папка копий", "Music/PocketMusic/.backup", "Резервные копии"),
+                ("Папка коллекции", "Music/\u2060PocketMusic", "Хранилище и место"),
+                ("Папка копий", "Music/\u2060PocketMusic/.backup", "Резервные копии"),
             })
             {
                 var sectionTitle = VisibleText(page).Single(text => text.Text == heading);
@@ -293,7 +312,7 @@ public sealed class SettingsViewTests
             Assert.That(Row(view, "Кэш").Value, Is.EqualTo("0 Б"));
             Assert.That(fixture.Messages.Current?.Text, Is.EqualTo("Кэш очищен · освобождено 312 МБ"));
 
-            fixture.Access.HasAllFilesAccess = false;
+            fixture.Access.HasCollectionAccess = false;
             fixture.Access.RaiseChanged();
             Assert.That(Row(view, "Коллекция").Value, Is.EqualTo("Нет доступа к файлам"));
             Click(ButtonNamed(view, "Дать доступ"));
@@ -348,7 +367,7 @@ public sealed class SettingsViewTests
         shell.Pump();
         Assert.That(Scroller((SettingsView)shell.Shell.SelectedTab.Stack.Top.View!).Offset.Y, Is.EqualTo(offset).Within(1));
         page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
-        shell.Library.Storage.HasAllFilesAccess = false;
+        shell.Library.Storage.HasCollectionAccess = false;
         shell.Status.Set(CollectionStatus.WaitingForAccess);
         shell.Library.Storage.RaiseChanged();
         Click((Button)Row(page, "Найти музыку на телефоне").FocusTarget);
@@ -361,7 +380,7 @@ public sealed class SettingsViewTests
         for (var index = 1; index <= 30; index++)
             File.WriteAllBytes(Path.Combine(folder, $"track-{index:00}.mp3"), import.Mp3($"Track {index:00}", trackNo: index));
 
-        shell.Library.Storage.HasAllFilesAccess = true;
+        shell.Library.Storage.HasCollectionAccess = true;
         shell.Status.Set(CollectionStatus.Ready);
         shell.Library.Storage.RaiseChanged();
         folders = ((FolderSearchViewModel)shell.Shell.SelectedTab.Stack.Top.ViewModel).Folders;

@@ -100,6 +100,9 @@ public sealed class QueueImportPublishing : IImportPublishing
 /// <param name="ReleaseIds">
 /// The editions of the new tracks, without repeats.
 /// </param>
+/// <param name="OriginalsKept">
+/// A move left one or more original files in place.
+/// </param>
 public sealed record ImportSummary(
     long BatchId,
     ImportOrigin Origin,
@@ -108,7 +111,8 @@ public sealed record ImportSummary(
     int Failed,
     int Skipped,
     IReadOnlyList<long> TrackIds,
-    IReadOnlyList<long> ReleaseIds);
+    IReadOnlyList<long> ReleaseIds,
+    bool OriginalsKept = false);
 
 /// <summary>
 /// The import queue: takes files from «Поделиться», «Добавить файлы» and the folders of the first-run step, recognises them, unpacks
@@ -129,6 +133,8 @@ public sealed class ImportService : IDisposable
     private readonly AlbumCoverPublisher _covers;
     private readonly IStorageAccess _storage;
     private readonly IStartupReconciliation _reconciliation;
+    private readonly DeferredShares? _deferredShares;
+    private readonly IPhoneMusic? _phone;
     private readonly IPublishFileSystem _files;
     private readonly IAppDirectories _directories;
     private readonly ILogger<ImportService> _logger;
@@ -197,8 +203,10 @@ public sealed class ImportService : IDisposable
         IStartupReconciliation reconciliation,
         IPublishFileSystem files,
         IAppDirectories directories,
-        ILogger<ImportService> logger)
+        ILogger<ImportService> logger, IPhoneMusic? phone = null, DeferredShares? deferredShares = null)
     {
+        _phone = phone;
+        _deferredShares = deferredShares;
         _store = store;
         _intake = intake;
         _detector = detector;
@@ -217,6 +225,26 @@ public sealed class ImportService : IDisposable
     /// Raised (on any thread) once when a batch has ended; the summary snackbar follows from it.
     /// </summary>
     public event EventHandler<ImportSummary>? BatchFinished;
+
+    internal async Task ReceiveInboxAsync(IReadOnlyList<(string Path, FileStamp Stamp)> entries)
+    {
+        await EnterReceiveAsync().ConfigureAwait(false);
+        try
+        {
+            var sources = new List<ImportSource>();
+            foreach (var (path, stamp) in entries)
+            {
+                if (await _store.AlreadyReceivedInboxAsync(path, stamp).ConfigureAwait(false)) continue;
+                var type = _detector.Detect(path);
+                if (!type.IsUsable) continue;
+                sources.Add(new ImportSource(path, Path.GetFileName(path), stamp.Size) { InboxModified = stamp.MtimeMs });
+            }
+            if (sources.Count == 0) return;
+            await _intake.ReceiveAsync(ImportOrigin.Picker, sources).ConfigureAwait(false);
+            Kick();
+        }
+        finally { LeaveReceive(); }
+    }
 
     /// <summary>
     /// Takes files from the system «Поделиться» or the picker: copies them into staging at once, then queues them.
@@ -238,6 +266,12 @@ public sealed class ImportService : IDisposable
         await EnterReceiveAsync().ConfigureAwait(false);
         try
         {
+            if (origin == ImportOrigin.Share && _storage.AwaitingUpgradeGrant && _deferredShares is not null)
+            {
+                await _deferredShares.SaveAsync(sources, cancellationToken).ConfigureAwait(false);
+                if (!_storage.AwaitingUpgradeGrant) Kick();
+                return 0;
+            }
             var result = await _intake.ReceiveAsync(origin, sources, cancellationToken).ConfigureAwait(false);
             if (result.BatchId != 0)
             {
@@ -512,7 +546,7 @@ public sealed class ImportService : IDisposable
 
     private void OnStorageChanged(object? sender, EventArgs e)
     {
-        if (_storage.HasAllFilesAccess && _storage.IsMounted)
+        if (_storage.HasCollectionAccess && _storage.IsMounted)
         {
             Kick();
         }
@@ -563,7 +597,7 @@ public sealed class ImportService : IDisposable
 
     private bool LostAccess()
     {
-        return !_storage.HasAllFilesAccess || !_storage.IsMounted;
+        return !_storage.HasCollectionAccess || !_storage.IsMounted;
     }
 
     private async Task DrainAsync()
@@ -580,6 +614,9 @@ public sealed class ImportService : IDisposable
             return;
         }
 
+        if (_deferredShares is not null)
+            await _deferredShares.DrainAsync(_intake, _store).ConfigureAwait(false);
+
         bool resolve;
         lock (_gate)
         {
@@ -594,7 +631,7 @@ public sealed class ImportService : IDisposable
 
         while (!token.IsCancellationRequested && !IsPaused())
         {
-            if (!_storage.HasAllFilesAccess || !_storage.IsMounted)
+            if (!_storage.HasCollectionAccess || !_storage.IsMounted)
             {
                 // Revoked in the middle of the queue: what was published stays, the rest waits; nothing else is touched.
                 await _store.MarkWaitingAccessAsync().ConfigureAwait(false);
@@ -617,7 +654,7 @@ public sealed class ImportService : IDisposable
 
     private async Task<bool> IsReadyAsync(CancellationToken cancellationToken)
     {
-        if (!_storage.HasAllFilesAccess || !_storage.IsMounted)
+        if (!_storage.HasCollectionAccess || !_storage.IsMounted)
         {
             return false;
         }
@@ -656,6 +693,9 @@ public sealed class ImportService : IDisposable
             var siblings = await _store.GetItemsAsync(item.BatchId).ConfigureAwait(false);
             if (!siblings.Any(s => s.ParentId == item.ParentId && s.Kind != ImportKind.Image && !s.IsTerminal))
             {
+                if (item.ParentId is null && InInbox(item.SourceRef)
+                    && await _store.InboxHasPendingTracksAsync(Path.GetDirectoryName(item.SourceRef)!).ConfigureAwait(false))
+                    continue;
                 return item;
             }
         }
@@ -709,6 +749,11 @@ public sealed class ImportService : IDisposable
             if (item.Kind == ImportKind.Other)
             {
                 var type = _detector.Detect(item.SourcePath);
+                if (type.Kind == ImportKind.Image && batch.Origin == ImportOrigin.Picker && InInbox(item.SourceRef))
+                {
+                    await _store.SetKindAsync(item.Id, ImportKind.Image).ConfigureAwait(false);
+                    return;
+                }
                 if (type.Kind is not (ImportKind.Audio or ImportKind.Zip))
                 {
                     var reason = type.Reason ?? ImportReasons.UnsupportedFormat;
@@ -786,10 +831,11 @@ public sealed class ImportService : IDisposable
         {
             result = await _publishing.PublishAsync(
                 new PublishRequest(
-                    KindOf(batch.Origin),
+                    batch.Origin == ImportOrigin.Picker && InInbox(item.SourceRef) ? PublishKind.Inbox : KindOf(batch.Origin),
                     item.SourcePath,
                     Staging: item.StagingPath is not null,
-                    RemoveSourceAfterPublish: batch.Origin == ImportOrigin.FirstRunMove,
+                    RemoveSourceAfterPublish: _phone is null && batch.Origin == ImportOrigin.FirstRunMove,
+                    ProvenanceSourceId: InInbox(item.SourceRef) ? Path.GetDirectoryName(item.SourceRef) : null,
                     BatchPeers: await PeersAsync(item, batch, cancellationToken).ConfigureAwait(false)),
                 cancellationToken).ConfigureAwait(false);
         }
@@ -949,8 +995,23 @@ public sealed class ImportService : IDisposable
             .ToList();
         try
         {
-            await _covers.PublishAsync(images.Select(i => new CoverCandidate(i.DisplayName, i.StagingPath!, i.Size ?? 0)).ToList(), tracks, cancellationToken)
+            var inbox = item.ParentId is null && InInbox(item.SourceRef);
+            if (inbox)
+            {
+                images = [item];
+                var sourceFolder = Path.GetDirectoryName(item.SourceRef)!;
+                var relative = Path.GetRelativePath(CollectionPaths.Inbox(_storage.CollectionRoot), sourceFolder);
+                var collectionFolder = Path.GetFullPath(Path.Combine(CollectionPaths.Library(_storage.CollectionRoot), relative));
+                tracks = await _store.InboxTracksAsync(sourceFolder, collectionFolder).ConfigureAwait(false);
+            }
+            var published = await _covers.PublishAsync(images.Select(i => new CoverCandidate(i.DisplayName, i.StagingPath!, i.Size ?? 0)).ToList(), tracks, cancellationToken)
                 .ConfigureAwait(false);
+            if (inbox && published == 0)
+            {
+                await _store.SetStateAsync(item.Id, ImportItemState.Skipped, ImportReasons.UnsupportedFormat, clearStaging: true).ConfigureAwait(false);
+                DeleteStaging(item);
+                return;
+            }
         }
         catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
         {
@@ -1072,6 +1133,58 @@ public sealed class ImportService : IDisposable
         }
     }
 
+    private bool InInbox(string reference) => Path.IsPathFullyQualified(reference) &&
+        CollectionPaths.IsInside(Path.GetFullPath(reference), CollectionPaths.Inbox(_storage.CollectionRoot));
+
+    private async Task CleanInboxAsync(IReadOnlyList<ImportItem> items)
+    {
+        foreach (var item in items.Where(i => i.ParentId is null && InInbox(i.SourceRef) &&
+                     i.State is ImportItemState.Done or ImportItemState.AlreadyInLibrary))
+        {
+            if (item.Kind == ImportKind.Zip)
+            {
+                var entries = items.Where(child => child.ParentId == item.Id).ToList();
+                if (!entries.Any(child => child.TrackId.HasValue) ||
+                    entries.Any(child => child.State is not (ImportItemState.Done or ImportItemState.AlreadyInLibrary))) continue;
+            }
+            if (item.Sha256 is not null && _files.FileExists(item.SourceRef) && _files.ComputeSha256(item.SourceRef) == item.Sha256)
+                _files.Delete(item.SourceRef);
+        }
+    }
+
+    private async Task<bool> FinishMoveAsync(long batchId, IReadOnlyList<ImportItem> items)
+    {
+        var completed = items.Where(i => i.ParentId is null && i.State is ImportItemState.Done or ImportItemState.AlreadyInLibrary).ToList();
+        var unpublished = items.Where(i => i.ParentId is null && i.State is ImportItemState.Failed or ImportItemState.Skipped).ToList();
+        if (unpublished.Count > 0) await _store.MarkOriginalsKeptAsync(unpublished).ConfigureAwait(false);
+        if (completed.Count == 0) return true;
+
+        var hashes = await _store.PublishedHashesAsync(batchId).ConfigureAwait(false);
+        var originals = new List<ImportItem>();
+        var kept = new List<ImportItem>();
+        foreach (var item in completed.Where(i => i.Reason != ImportReasons.SourceNotRemoved))
+        {
+            try
+            {
+                if (!_files.FileExists(item.SourceRef)) continue;
+                if (hashes.TryGetValue(item.Id, out var hash) && _files.ComputeSha256(item.SourceRef) == hash)
+                    originals.Add(item);
+                else
+                    kept.Add(item);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                kept.Add(item);
+            }
+        }
+        if (kept.Count > 0) await _store.MarkOriginalsKeptAsync(kept).ConfigureAwait(false);
+        if (originals.Count == 0) return true;
+        var answer = await _phone!.DeleteAsync(originals.Select(i => i.SourceRef).ToList()).ConfigureAwait(false);
+        if (answer is null) return false;
+        if (answer.Count > 0) await _store.MarkOriginalsKeptAsync(originals.Where(i => answer.Contains(i.SourceRef))).ConfigureAwait(false);
+        return true;
+    }
+
     private async Task FinishBatchesAsync()
     {
         foreach (var batch in await _store.GetBatchesAsync().ConfigureAwait(false))
@@ -1082,6 +1195,13 @@ public sealed class ImportService : IDisposable
             }
 
             var items = await _store.GetItemsAsync(batch.Id).ConfigureAwait(false);
+            if (batch.Origin == ImportOrigin.Picker) await CleanInboxAsync(items).ConfigureAwait(false);
+            if (_phone is not null && batch.Origin == ImportOrigin.FirstRunMove)
+            {
+                if (!await FinishMoveAsync(batch.Id, items).ConfigureAwait(false)) continue;
+                // The system decision updates the per-file reasons after publication.
+                items = await _store.GetItemsAsync(batch.Id).ConfigureAwait(false);
+            }
             var tracks = await _store.GetBatchTracksAsync(batch.Id).ConfigureAwait(false);
             var counted = items.Where(i => i.Kind != ImportKind.Image && i.Kind != ImportKind.Zip).ToList();
             var added = counted.Where(i => i.State == ImportItemState.Done).Select(i => i.TrackId).Where(t => t is not null).Distinct().Count();
@@ -1093,7 +1213,8 @@ public sealed class ImportService : IDisposable
                 items.Count(i => i.State == ImportItemState.Failed),
                 items.Count(i => i.State == ImportItemState.Skipped),
                 counted.Where(i => i.State == ImportItemState.Done && i.TrackId is not null).Select(i => i.TrackId!.Value).Distinct().ToList(),
-                tracks.Where(t => counted.Any(i => i.State == ImportItemState.Done && i.TrackId == t.TrackId)).Select(t => t.ReleaseId).OfType<long>().Distinct().ToList());
+                tracks.Where(t => counted.Any(i => i.State == ImportItemState.Done && i.TrackId == t.TrackId)).Select(t => t.ReleaseId).OfType<long>().Distinct().ToList(),
+                items.Any(i => i.Reason == ImportReasons.SourceNotRemoved || i.Detail == ImportReasons.SourceNotRemoved));
             await _store.MarkSummarizedAsync(batch.Id).ConfigureAwait(false);
             TrimEmptyFolders(_intake.BatchFolder(batch.Id));
             if (summary.Added + summary.AlreadyInLibrary + summary.Failed + summary.Skipped > 0)
@@ -1155,7 +1276,7 @@ public sealed class ImportService : IDisposable
             {
                 string sha256;
                 long size;
-                using (var stream = new FileStream(finished, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024))
+                using (var stream = _files.OpenRead(finished))
                 {
                     sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream).ConfigureAwait(false));
                     size = stream.Length;

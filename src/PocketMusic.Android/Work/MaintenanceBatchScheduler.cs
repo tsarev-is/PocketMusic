@@ -118,7 +118,10 @@ internal sealed class MaintenanceBatchScheduler(Context context, IServiceProvide
             _skipped.Remove(work.Name);
         }
 
-        var outcome = await services.GetRequiredService<MaintenanceBatches>().RunAsync(work, cancellationToken).ConfigureAwait(false);
+        var storage = services.GetRequiredService<PocketMusic.Core.Platform.IStorageAccess>();
+        var recovery = services.GetRequiredService<PocketMusic.Core.DataSafety.Reconciliation.Reconciler>().Completion;
+        var outcome = await services.GetRequiredService<MaintenanceBatches>().RunAfterRecoveryAsync(work, storage, recovery, cancellationToken).ConfigureAwait(false);
+        if (!storage.HasCollectionAccess) return false;
         lock (_gate)
         {
             return outcome == MaintenanceOutcome.Deferred || _skipped.Remove(work.Name);

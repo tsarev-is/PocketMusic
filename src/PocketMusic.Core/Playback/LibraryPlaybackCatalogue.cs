@@ -7,12 +7,15 @@ namespace PocketMusic.Core.Playback;
 /// <summary>
 /// Reads playable library files, metadata and visibility from the library database.
 /// </summary>
-public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageAccess access, ILibraryScanner scanner)
+public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageAccess access, ILibraryScanner scanner, IPublishFileSystem files)
     : IPlaybackCatalogue
 {
-    public bool CanReadFiles => access.HasAllFilesAccess && access.IsMounted;
+    private T Read<T>(Func<Microsoft.Data.Sqlite.SqliteConnection, T> read) =>
+        access.AwaitingUpgradeGrant ? UpgradePlaybackPreview.Read(database, read) : database.Read(read);
 
-    public IReadOnlySet<long> ExcludedTracks() => database.Read(connection => connection.Query("""
+    public bool CanReadFiles => access.HasCollectionAccess && access.IsMounted;
+
+    public IReadOnlySet<long> ExcludedTracks() => Read(connection => connection.Query("""
         SELECT t.id FROM track t
         LEFT JOIN release r ON r.id = t.release_id
         WHERE t.state <> 'active' OR t.hidden_at IS NOT NULL OR r.hidden_at IS NOT NULL
@@ -24,7 +27,7 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
             return new Dictionary<long, PlaybackTrack>();
 
         var (list, parameters) = Sql.InList(trackIds);
-        return database.Read(connection => connection.Query("""
+        return Read(connection => connection.Query("""
             SELECT t.id, coalesce(t.title_override, rec.title), f.path, r.id,
                 (SELECT group_concat(name, ', ') FROM (
                     SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
@@ -49,7 +52,7 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
             .ToDictionary(track => track.TrackId));
     }
 
-    public bool FileExists(string path) => File.Exists(path);
+    public bool FileExists(string path) => files.FileExists(path);
 
     public async Task RescanAsync() => await scanner.RequestScanAsync(ScanScope.Full).ConfigureAwait(false);
 }

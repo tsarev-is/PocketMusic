@@ -41,6 +41,14 @@ public sealed class ImportSummaryPresenter : IDisposable
     /// </returns>
     public SnackbarMessage? Message(ImportSummary summary)
     {
+        if (summary.OriginalsKept)
+        {
+            return new SnackbarMessage(
+                ImportTexts.Summary(summary.Added, summary.Failed, summary.Skipped) + ". " + ImportTexts.Reason(ImportReasons.SourceNotRemoved, null),
+                ActionLabel: ImportTexts.Details,
+                Action: () => _ = _sheet.OpenAsync());
+        }
+
         if (summary.Added == 0 && summary.Failed == 0 && summary.Skipped == 0)
         {
             return summary.AlreadyInLibrary > 0 ? new SnackbarMessage(ImportTexts.AllAlreadyInLibrary) : null;

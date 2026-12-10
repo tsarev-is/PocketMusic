@@ -62,7 +62,7 @@ public sealed class ImportTypeDetector
         byte[] head;
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096);
+            using var stream = _tags.OpenFile(path);
             head = new byte[16];
             var read = stream.Read(head, 0, head.Length);
             Array.Resize(ref head, read);
@@ -83,7 +83,7 @@ public sealed class ImportTypeDetector
             return image;
         }
 
-        var sniff = ContainerSniffer.Sniff(path);
+        var sniff = _tags.Sniff(path);
         switch (sniff.Status)
         {
             case SniffStatus.Supported:

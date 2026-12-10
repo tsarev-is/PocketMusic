@@ -63,6 +63,28 @@ public sealed class CollectionLifecycleTests
     }
 
     [Test]
+    public async Task UpgradeWaitsForGrantBeforeMigrationsAndReconcilesBeforeScan()
+    {
+        _storage.AwaitingUpgradeGrant = true;
+        _storage.HasCollectionAccess = false;
+        using var startup = CreateStartup(out _);
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        startup.StatusChanged += (_, _) =>
+        {
+            if (startup.Status == CollectionStatus.WaitingForAccess) waiting.TrySetResult();
+        };
+        var boot = startup.StartAsync();
+        await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(_calls, Is.Empty);
+        Assert.That(_writer.Ready.IsCompleted, Is.False);
+        _storage.AwaitingUpgradeGrant = false;
+        _storage.HasCollectionAccess = true;
+        _storage.RaiseChanged();
+        await boot;
+        Assert.That(_calls, Is.EqualTo(new[] { "migrate", "reconcile", "scan:full", "purge" }));
+    }
+
+    [Test]
     public async Task JournalPurgeFailureStillStartsCollection()
     {
         await _writer.MigrateAsync(new MigrationRunner());
@@ -87,7 +109,7 @@ public sealed class CollectionLifecycleTests
     [Test]
     public async Task Start_WithoutAccess_NeitherScansNorPurgesNorCreatesFolders()
     {
-        _storage.HasAllFilesAccess = false;
+        _storage.HasCollectionAccess = false;
         using var startup = CreateStartup(out var appState);
 
         await startup.StartAsync();
@@ -119,13 +141,13 @@ public sealed class CollectionLifecycleTests
     [Test]
     public async Task AccessGrantedLater_ContinuesWithScanAndPurge()
     {
-        _storage.HasAllFilesAccess = false;
+        _storage.HasCollectionAccess = false;
         using var startup = CreateStartup(out _);
         await startup.StartAsync();
         var ready = new TaskCompletionSource();
         _purgeDone = ready;
 
-        _storage.HasAllFilesAccess = true;
+        _storage.HasCollectionAccess = true;
         _storage.RaiseChanged();
         await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
@@ -154,14 +176,14 @@ public sealed class CollectionLifecycleTests
         using var startup = CreateStartup(out _);
         await startup.StartAsync();
 
-        _storage.HasAllFilesAccess = false;
+        _storage.HasCollectionAccess = false;
         _storage.RaiseChanged();
         await WaitForAsync(() => startup.Status == CollectionStatus.WaitingForAccess);
         var scansWithoutAccess = _calls.Count(c => c == "scan:full");
 
         var ready = new TaskCompletionSource();
         _purgeDone = ready;
-        _storage.HasAllFilesAccess = true;
+        _storage.HasCollectionAccess = true;
         _storage.RaiseChanged();
         await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
@@ -213,7 +235,7 @@ public sealed class CollectionLifecycleTests
         File.WriteAllBytes(song, [1, 2, 3]);
         var mtime = File.GetLastWriteTimeUtc(song);
 
-        var created = new CollectionFolders(_storage, _log.For<CollectionFolders>()).TryEnsure();
+        var created = new CollectionFolders(_storage, _log.For<CollectionFolders>(), new Core.Platform.LocalFileSystem()).TryEnsure();
 
         Assert.Multiple(() =>
         {
@@ -414,7 +436,7 @@ public sealed class CollectionLifecycleTests
             new RecordingReconciliation(_calls),
             _storage,
             appState,
-            new CollectionFolders(_storage, _log.For<CollectionFolders>()),
+            new CollectionFolders(_storage, _log.For<CollectionFolders>(), new Core.Platform.LocalFileSystem()),
             new RecordingScanner(_calls),
             new RecordingPurger(_calls, () => _purgeDone?.TrySetResult()),
             _log.For<LibraryStartup>(), outboundJournal: journal);

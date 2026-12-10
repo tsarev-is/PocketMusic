@@ -231,12 +231,12 @@ public sealed class TrackStateTests
         await _library.Commands.TrashTracksAsync(ids);
         _library.Time.Advance(TimeSpan.FromDays(31));
 
-        _library.Storage.HasAllFilesAccess = false;
+        _library.Storage.HasCollectionAccess = false;
         var blocked = await _library.Purger.PurgeExpiredAsync();
         var stillThere = File.Exists(paths[0]);
         var state = (await _library.Queries.GetTrackAsync(ids[0]))!.State;
 
-        _library.Storage.HasAllFilesAccess = true;
+        _library.Storage.HasCollectionAccess = true;
         var done = await _library.Purger.PurgeExpiredAsync();
 
         Assert.Multiple(() =>

@@ -157,11 +157,11 @@ public static class ContainerSniffer
     /// <returns>
     /// The result; I/O errors give <see cref="SniffStatus.Unreadable"/>.
     /// </returns>
-    public static SniffResult Sniff(string path)
+    public static SniffResult Sniff(string path, Func<string, Stream>? open = null)
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096);
+            using var stream = open?.Invoke(path) ?? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096);
             return Sniff(stream);
         }
         catch (IOException exception)

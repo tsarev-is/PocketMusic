@@ -12,10 +12,84 @@ namespace PocketMusic.Core.Platform;
 public readonly record struct FileStamp(long Size, long MtimeMs);
 
 /// <summary>
+/// A child path and its attributes returned together by a directory listing.
+/// </summary>
+/// <param name="Path">
+/// Absolute child path.
+/// </param>
+/// <param name="IsDirectory">
+/// Whether the child is a directory.
+/// </param>
+/// <param name="Stamp">
+/// Size and modification time reported by storage.
+/// </param>
+public sealed record StorageEntry(string Path, bool IsDirectory, FileStamp Stamp);
+
+/// <summary>
 /// File operations of the publication protocol; the fakes of the tests inject failures at chosen steps.
 /// </summary>
 public interface IPublishFileSystem
 {
+    /// <summary>
+    /// Settles any provider rename interrupted before its returned name was checked.
+    /// </summary>
+    void RecoverRename() { }
+
+    /// <summary>
+    /// Starts a directory ID cache scoped to one scan. Dispose it at the end of the pass.
+    /// </summary>
+    /// <returns>
+    /// A disposable read scope, or null for a file system without a per-pass cache.
+    /// </returns>
+    IDisposable? BeginReadPass() => null;
+
+    /// <summary>
+    /// Opens a seekable input stream for a storage path.
+    /// </summary>
+    /// <param name="path">
+    /// Absolute path to read.
+    /// </param>
+    /// <returns>
+    /// A seekable stream owned by the caller.
+    /// </returns>
+    FileStream OpenRead(string path);
+
+    /// <summary>
+    /// Opens a seekable writable stream. Truncation creates an empty file, otherwise the file must exist.
+    /// </summary>
+    /// <param name="path">
+    /// Absolute path to write.
+    /// </param>
+    /// <param name="truncate">
+    /// Whether to create or truncate the file.
+    /// </param>
+    /// <returns>
+    /// A seekable writable stream owned by the caller.
+    /// </returns>
+    FileStream OpenWrite(string path, bool truncate = true);
+
+    /// <summary>
+    /// Lists immediate children with the size and modification time supplied by the file system.
+    /// </summary>
+    /// <param name="folder">
+    /// Directory to list.
+    /// </param>
+    /// <returns>
+    /// The immediate children of the directory.
+    /// </returns>
+    IReadOnlyList<StorageEntry> List(string folder);
+
+    /// <summary>
+    /// Checks whether the path identifies an existing directory.
+    /// </summary>
+    /// <param name="path">
+    /// Absolute path to check.
+    /// </param>
+    /// <returns>
+    /// True if the directory exists.
+    /// </returns>
+    bool DirectoryExists(string path);
+
     /// <summary>
     /// Whether a file exists.
     /// </summary>
@@ -97,7 +171,7 @@ public interface IPublishFileSystem
     void Move(string from, string to);
 
     /// <summary>
-    /// Renames a file over an existing one in a single step, so that the target path is never empty.
+    /// Publishes a verified replacement. The host provides atomic replacement or a recoverable journal.
     /// </summary>
     /// <param name="from">
     /// Absolute path of the file.
@@ -106,6 +180,11 @@ public interface IPublishFileSystem
     /// Absolute path of the file that is replaced (or created when it is not there).
     /// </param>
     void Replace(string from, string to);
+
+    /// <summary>
+    /// Replaces a file whose temporary and original contents have already been verified by the caller.
+    /// </summary>
+    void Replace(string from, string to, string verifiedHash, string originalHash) => Replace(from, to);
 
     /// <summary>
     /// Deletes a file; a missing file is not an error.
@@ -135,6 +214,17 @@ public interface IPublishFileSystem
     IEnumerable<string> EnumerateFiles(string folder);
 }
 
+public static class StorageReads
+{
+    public static byte[] ReadBytes(this IPublishFileSystem files, string path)
+    {
+        using var stream = files.OpenRead(path);
+        var bytes = new byte[checked((int)stream.Length)];
+        stream.ReadExactly(bytes);
+        return bytes;
+    }
+}
+
 /// <summary>
 /// Plain .NET implementation of <see cref="IPublishFileSystem"/> (<c>FileStream.Flush(true)</c>, <c>File.Move</c>).
 /// </summary>
@@ -142,14 +232,33 @@ public class LocalFileSystem : IPublishFileSystem
 {
     private const int BufferSize = 1024 * 1024;
 
+    public virtual void RecoverRename() { }
+
+    public virtual IDisposable? BeginReadPass() => null;
+
+    public virtual FileStream OpenRead(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+    public virtual FileStream OpenWrite(string path, bool truncate = true) =>
+        new(path, truncate ? FileMode.Create : FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+    public virtual bool DirectoryExists(string path) => Directory.Exists(path);
+
+    public virtual IReadOnlyList<StorageEntry> List(string folder) =>
+        new DirectoryInfo(folder).EnumerateFileSystemInfos()
+            .Where(item => item.LinkTarget is null)
+            .Select(item => new StorageEntry(item.FullName, item is DirectoryInfo,
+                new FileStamp(item is FileInfo file ? file.Length : 0, new DateTimeOffset(item.LastWriteTimeUtc).ToUnixTimeMilliseconds())))
+            .ToList();
+
     /// <inheritdoc />
-    public bool FileExists(string path)
+    public virtual bool FileExists(string path)
     {
         return File.Exists(path);
     }
 
     /// <inheritdoc />
-    public FileStamp? GetStamp(string path)
+    public virtual FileStamp? GetStamp(string path)
     {
         var info = new FileInfo(path);
         return info.Exists
@@ -170,7 +279,7 @@ public class LocalFileSystem : IPublishFileSystem
     }
 
     /// <inheritdoc />
-    public void CreateDirectory(string path)
+    public virtual void CreateDirectory(string path)
     {
         Directory.CreateDirectory(path);
     }
@@ -178,15 +287,15 @@ public class LocalFileSystem : IPublishFileSystem
     /// <inheritdoc />
     public string ComputeSha256(string path)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, BufferSize);
+        using var stream = OpenRead(path);
         return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
     }
 
     /// <inheritdoc />
     public virtual void Copy(string source, string destination, Action<long>? onChunk, CancellationToken cancellationToken)
     {
-        using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, BufferSize);
-        using var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize);
+        using var input = OpenRead(source);
+        using var output = OpenWrite(destination);
         var buffer = new byte[BufferSize];
         long written = 0;
         int read;
@@ -208,13 +317,16 @@ public class LocalFileSystem : IPublishFileSystem
     }
 
     /// <inheritdoc />
+    public virtual void Replace(string from, string to, string verifiedHash, string originalHash) => Replace(from, to);
+
+    /// <inheritdoc />
     public virtual void Replace(string from, string to)
     {
         File.Move(from, to, overwrite: true);
     }
 
     /// <inheritdoc />
-    public void Delete(string path)
+    public virtual void Delete(string path)
     {
         try
         {
@@ -227,7 +339,7 @@ public class LocalFileSystem : IPublishFileSystem
     }
 
     /// <inheritdoc />
-    public void DeleteDirectoryIfEmpty(string path)
+    public virtual void DeleteDirectoryIfEmpty(string path)
     {
         if (Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any())
         {
@@ -236,7 +348,7 @@ public class LocalFileSystem : IPublishFileSystem
     }
 
     /// <inheritdoc />
-    public IEnumerable<string> EnumerateFiles(string folder)
+    public virtual IEnumerable<string> EnumerateFiles(string folder)
     {
         return Directory.Exists(folder)
             ? Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)

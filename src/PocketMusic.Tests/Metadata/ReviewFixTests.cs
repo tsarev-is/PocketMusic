@@ -455,7 +455,7 @@ public sealed class ReviewFixTests
         _rig.Network.WithKarmaPolice(_rig.DurationOf(path));
         var other = "9f000000-0000-4000-8000-000000000002";
         _rig.Network.Json(u => u.AbsolutePath == "/ws/2/release/" + other, ReleaseOf(other, ("Paranoid Android", Rec(3), 1)));
-        new TagWriter(_rig.Library.Log.For<TagWriter>()).Write(path, new TagEdit { RecordingMbid = MusicBrainzAnswers.KarmaPoliceRecording, ReleaseMbid = other });
+        new TagWriter(_rig.Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()).Write(path, new TagEdit { RecordingMbid = MusicBrainzAnswers.KarmaPoliceRecording, ReleaseMbid = other });
         var before = _rig.TagsOf(path).Digest();
 
         await _rig.Engine.EnrichAsync(fileId, default);
@@ -473,7 +473,7 @@ public sealed class ReviewFixTests
         _rig.Network.WithKarmaPolice(_rig.DurationOf(path));
         var wrong = "9f000000-0000-4000-8000-000000000003";
         _rig.Network.Json(u => u.AbsolutePath == "/ws/2/recording/" + wrong, "{\"id\":\"" + wrong + "\",\"title\":\"Fake Plastic Trees\",\"length\":290000," + Credit + ",\"releases\":[]}");
-        new TagWriter(_rig.Library.Log.For<TagWriter>()).Write(path, new TagEdit { RecordingMbid = wrong });
+        new TagWriter(_rig.Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()).Write(path, new TagEdit { RecordingMbid = wrong });
 
         await _rig.Engine.EnrichAsync(fileId, default);
 

@@ -24,6 +24,16 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
     private readonly IPublishFileSystem _files;
     private readonly ILogger<FolderStepViewModel> _logger;
     private CancellationTokenSource? _search;
+    private readonly IImportPicker? _picker;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowNothingFound), nameof(ShowDone))]
+    private bool _readDenied;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowNothingFound))]
+    private bool _awaitingSearch;
+
     private bool _firstRunChecked;
 
     [ObservableProperty]
@@ -59,10 +69,11 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
         IStorageAccess storage,
         IPublishFileSystem files,
         ILogger<FolderStepViewModel> logger,
-        bool watchFirstRun = true)
+        bool watchFirstRun = true, IImportPicker? picker = null)
     {
         _status = status;
         _appState = appState;
+        _picker = picker;
         _finder = finder;
         _import = import;
         _storage = storage;
@@ -74,6 +85,21 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
             OnStatusChanged(this, EventArgs.Empty);
         }
     }
+
+    /// <summary>
+    /// Explanation shown after audio access is denied.
+    /// </summary>
+    public string SearchDeniedText => Resources.Strings.ScopedSearchDenied;
+
+    /// <summary>
+    /// Label for opening the system file picker.
+    /// </summary>
+    public string AddFilesText => Resources.Strings.LibAddFiles;
+
+    /// <summary>
+    /// Label for starting phone music discovery.
+    /// </summary>
+    public string FindMusicText => ImportTexts.FindMusic;
 
     /// <summary>
     /// The folders found so far.
@@ -118,7 +144,7 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Whether the search ended and found nothing; the first run leaves the step by itself then.
     /// </summary>
-    public bool ShowNothingFound => IsVisible && !IsSearching && Folders.Count == 0;
+    public bool ShowNothingFound => IsVisible && !AwaitingSearch && !IsSearching && !ReadDenied && Folders.Count == 0;
 
     /// <summary>
     /// Whether «Готово» is shown: the rescan found nothing.
@@ -177,6 +203,16 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
         _status.StatusChanged -= OnStatusChanged;
         _search?.Cancel();
         _search?.Dispose();
+    }
+
+    [RelayCommand]
+    private async Task PickFilesAsync()
+    {
+        if (_picker is null) return;
+        var picked = await _picker.PickAsync();
+        if (picked.Count == 0) return;
+        await _import.ReceiveAsync(ImportOrigin.Picker, picked.Select(p => new ImportSource(p.Reference, p.DisplayName, p.Size)).ToList());
+        await FinishAsync();
     }
 
     [RelayCommand]
@@ -245,19 +281,39 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
         _search?.Cancel();
         _search?.Dispose();
         _search = new CancellationTokenSource();
+        ReadDenied = false;
         Folders.Clear();
         SpaceWarning = string.Empty;
         CanStart = false;
-        IsSearching = true;
+        AwaitingSearch = !IsRescan && _finder.NeedsReadPermission;
+        IsSearching = !AwaitingSearch;
         IsVisible = true;
-        var token = _search.Token;
-        _ = SearchAsync(token);
+        if (!AwaitingSearch) _ = SearchAsync(_search.Token);
+    }
+
+    [RelayCommand]
+    private void FindMusic()
+    {
+        if (!AwaitingSearch || _search is null) return;
+        AwaitingSearch = false;
+        IsSearching = true;
+        _ = SearchAsync(_search.Token);
     }
 
     private async Task SearchAsync(CancellationToken token)
     {
         try
         {
+            if (!await _finder.RequestReadAsync().WaitAsync(token).ConfigureAwait(false))
+            {
+                UiThread.Post(() =>
+                {
+                    if (token.IsCancellationRequested) return;
+                    ReadDenied = true;
+                    IsSearching = false;
+                });
+                return;
+            }
             // Files that are being imported at this moment (a share that opened the app) are counted when they are in the
             // collection, not before: the search waits for the queue.
             await _import.WaitIdleAsync().WaitAsync(token).ConfigureAwait(false);
@@ -317,7 +373,7 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var estimate = FolderSpace.Estimate(choices, _files.GetFreeSpace(_storage.CollectionRoot));
+        var estimate = FolderSpace.Estimate(choices, _files.GetFreeSpace(_storage.CollectionRoot), _finder.UsesBatchDelete);
         SpaceWarning = ImportTexts.SpaceWarning(estimate);
         CanStart = estimate.Fits;
     }

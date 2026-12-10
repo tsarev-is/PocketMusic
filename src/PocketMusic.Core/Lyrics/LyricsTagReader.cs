@@ -10,7 +10,7 @@ namespace PocketMusic.Core.Lyrics;
 /// Reads only the lyrics fields of a file: SYLT/USLT in ID3, <c>LYRICS</c> in Vorbis comments, <c>©lyr</c> in MP4. An LRC text kept
 /// in an unsynchronized field counts as synchronized.
 /// </summary>
-public sealed class LyricsTagReader(ILogger<LyricsTagReader> logger)
+public sealed class LyricsTagReader(ILogger<LyricsTagReader> logger, Platform.IPublishFileSystem files)
 {
     /// <summary>
     /// Reads the lyrics of a file.
@@ -36,7 +36,8 @@ public sealed class LyricsTagReader(ILogger<LyricsTagReader> logger)
     {
         try
         {
-            var sniff = ContainerSniffer.Sniff(path);
+            using var stream = files.OpenRead(path);
+            var sniff = ContainerSniffer.Sniff(stream);
             if (sniff.Status == SniffStatus.Unreadable)
             {
                 logger.LogDebug("Lyrics of {Path} could not be read: {Reason}.", path, sniff.Reason);
@@ -48,7 +49,7 @@ public sealed class LyricsTagReader(ILogger<LyricsTagReader> logger)
                 return LyricsRead.None;
             }
 
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024);
+            stream.Position = 0;
             var track = new Track(stream, sniff.MimeType);
             string? plain = null, synced = null;
             foreach (var info in track.Lyrics ?? [])

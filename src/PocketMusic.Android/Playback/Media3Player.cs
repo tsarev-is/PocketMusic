@@ -11,7 +11,7 @@ using Uri = Android.Net.Uri;
 namespace PocketMusic.Android.Playback;
 
 internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor gain,
-    ThumbnailCache artwork, Uri placeholder) : IPlaybackPlayer, IPreviewPlayer
+    ThumbnailCache artwork, Uri placeholder, Func<string, Uri> mediaUri) : IPlaybackPlayer, IPreviewPlayer
 {
     private readonly Dictionary<string, (Uri? Uri, long RetryAt)> _artworkUris = new(StringComparer.Ordinal);
 
@@ -109,7 +109,7 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
             .Build()!;
         return new MediaItem.Builder()
             .SetMediaId(track.TrackId.ToString(System.Globalization.CultureInfo.InvariantCulture))!
-            .SetUri(Uri.FromFile(new Java.IO.File(track.Path!)))!
+            .SetUri(mediaUri(track.Path!))!
             .SetMediaMetadata(metadata)!
             .Build()!;
     }

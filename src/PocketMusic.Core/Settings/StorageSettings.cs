@@ -59,7 +59,7 @@ public sealed class StorageSettings(LibraryDbWriter writer, IStorageAccess acces
     public async Task<StorageUsage> ReadUsageAsync()
     {
         await writer.Ready.ConfigureAwait(false);
-        var readable = access.HasAllFilesAccess && access.IsMounted;
+        var readable = access.HasCollectionAccess && access.IsMounted;
         var trashBytes = await trash.GetTrashSizeAsync().ConfigureAwait(false);
         return await writer.Database.ReadAsync(connection => new StorageUsage(
             readable,

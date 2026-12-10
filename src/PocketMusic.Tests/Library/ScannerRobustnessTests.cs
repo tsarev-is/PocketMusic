@@ -34,7 +34,7 @@ public sealed class ScannerRobustnessTests
         {
             if (state.Phase == ScanPhase.Reading)
             {
-                _library.Storage.HasAllFilesAccess = false;
+                _library.Storage.HasCollectionAccess = false;
             }
         };
 

@@ -41,7 +41,7 @@ public sealed class StorageSettingsTests
         var trashed = await storage.ReadItemsAsync(trash: true);
         Assert.That(trashed.Tracks.Single().TrashedAt, Is.EqualTo(library.Time.GetUtcNow()));
         Assert.That((await storage.ReadUsageAsync()).TrashBytes, Is.EqualTo(42_100_000_000L));
-        library.Storage.HasAllFilesAccess = false;
+        library.Storage.HasCollectionAccess = false;
         Assert.That((await storage.ReadUsageAsync()).HasAccess, Is.False);
     }
 

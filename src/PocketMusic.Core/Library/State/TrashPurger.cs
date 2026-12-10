@@ -89,6 +89,7 @@ public sealed class TrashPurger : ITrashPurger
     /// </summary>
     public static readonly TimeSpan Interval = TimeSpan.FromHours(24);
 
+    private readonly IPublishFileSystem _files;
     private readonly LibraryDbWriter _writer;
     private readonly IStorageAccess _storage;
     private readonly IMediaIndexNotifier _mediaIndex;
@@ -97,8 +98,9 @@ public sealed class TrashPurger : ITrashPurger
     private readonly ILogger<TrashPurger> _logger;
     private readonly SemaphoreSlim _lock = new(1, 1);
 
-    public TrashPurger(LibraryDbWriter writer, IStorageAccess storage, IMediaIndexNotifier mediaIndex, LibraryEvents events, TimeProvider time, ILogger<TrashPurger> logger)
+    public TrashPurger(LibraryDbWriter writer, IStorageAccess storage, IMediaIndexNotifier mediaIndex, LibraryEvents events, TimeProvider time, ILogger<TrashPurger> logger, IPublishFileSystem files)
     {
+        _files = files;
         _writer = writer;
         _storage = storage;
         _mediaIndex = mediaIndex;
@@ -184,7 +186,7 @@ public sealed class TrashPurger : ITrashPurger
             return new PurgeResult(0, 0, 0, false);
         }
 
-        if (!_storage.HasAllFilesAccess || !_storage.IsMounted)
+        if (!_storage.HasCollectionAccess || !_storage.IsMounted)
         {
             _logger.LogInformation("{Code} No file access: {Count} tracks stay in the trash.", LibraryCodes.PurgeFailed, trackIds.Count);
             return new PurgeResult(0, 0, trackIds.Count, true);
@@ -266,14 +268,14 @@ public sealed class TrashPurger : ITrashPurger
 
             try
             {
-                var info = new FileInfo(file.Path);
-                if (!info.Exists)
+                var stamp = _files.GetStamp(file.Path);
+                if (stamp is null)
                 {
                     gone.Add(file.Id);
                     continue;
                 }
 
-                if (info.Length != file.Size || new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds() != file.MtimeMs)
+                if (stamp.Value.Size != file.Size || stamp.Value.MtimeMs != file.MtimeMs)
                 {
                     // Another file took the path since it was indexed: it is not this track's audio.
                     _logger.LogInformation("Path holds a different file now, left in place: {Path}", file.Path);
@@ -281,7 +283,7 @@ public sealed class TrashPurger : ITrashPurger
                     continue;
                 }
 
-                info.Delete();
+                _files.Delete(file.Path);
                 deleted.Add(file.Path);
                 gone.Add(file.Id);
             }

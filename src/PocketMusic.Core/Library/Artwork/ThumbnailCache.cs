@@ -76,6 +76,7 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
     private static readonly string[] CoverNames = ["cover", "folder", "front"];
     private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png"];
 
+    private readonly IPublishFileSystem _files;
     private readonly LibraryDbWriter _writer;
     private readonly LibraryDatabase _database;
     private readonly IThumbnailRenderer _renderer;
@@ -88,8 +89,9 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
     private bool _draining;
     private long _generation;
 
-    public ThumbnailCache(string directory, LibraryDbWriter writer, IThumbnailRenderer renderer, TagReader tags, ILogger<ThumbnailCache> logger)
+    public ThumbnailCache(string directory, LibraryDbWriter writer, IThumbnailRenderer renderer, TagReader tags, ILogger<ThumbnailCache> logger, IPublishFileSystem files)
     {
+        _files = files;
         Directory = directory;
         _writer = writer;
         _database = writer.Database;
@@ -293,12 +295,12 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
         {
             try
             {
-                if (!File.Exists(path))
+                if (!_files.FileExists(path))
                 {
                     continue;
                 }
 
-                var bytes = kind == "folder" ? File.ReadAllBytes(path) : _tags.ReadPicture(path, artwork.Sha256);
+                var bytes = kind == "folder" ? _files.ReadBytes(path) : _tags.ReadPicture(path, artwork.Sha256);
                 if (bytes is not null && Convert.ToHexStringLower(SHA256.HashData(bytes)) == artwork.Sha256)
                 {
                     return bytes;
@@ -313,16 +315,16 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
         return null;
     }
 
-    private static IEnumerable<string> FolderImages(string? folder)
+    private IEnumerable<string> FolderImages(string? folder)
     {
-        if (folder is null || !System.IO.Directory.Exists(folder))
+        if (folder is null || !_files.DirectoryExists(folder))
         {
             return [];
         }
 
         try
         {
-            return System.IO.Directory.EnumerateFiles(folder)
+            return _files.List(folder).Where(e => !e.IsDirectory).Select(e => e.Path)
                 .Where(p => CoverNames.Contains(Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase)
                     && CoverExtensions.Contains(Path.GetExtension(p), StringComparer.OrdinalIgnoreCase))
                 .ToList();

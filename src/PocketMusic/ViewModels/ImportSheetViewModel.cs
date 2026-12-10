@@ -216,6 +216,7 @@ public sealed partial class ImportSheetViewModel : ObservableObject, IDisposable
         {
             ImportItemState.Failed => 0,
             ImportItemState.Skipped => 2,
+            ImportItemState.Done or ImportItemState.AlreadyInLibrary when row.Reason == ImportReasons.SourceNotRemoved => 2,
             ImportItemState.Done or ImportItemState.AlreadyInLibrary => 3,
             _ => 1,
         };

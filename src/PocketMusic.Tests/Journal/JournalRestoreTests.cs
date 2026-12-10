@@ -36,7 +36,7 @@ public sealed class JournalRestoreTests
             resumeStore,
             library.Events,
             playlists,
-            new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner),
+            new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner, new Core.Platform.LocalFileSystem()),
             DispatchProxy.Create<IPlaybackService, NoPlayback>(),
             NullLogger<ContinueService>.Instance);
         using var favorites = new FavoritesService(
@@ -102,7 +102,7 @@ public sealed class JournalRestoreTests
         var data = fixture.Data;
         var builder = new RestoreBuilder(
             data.Library.Database, new MigrationRunner(TestSchema.Migrations()), data.Directories, data.Library.Storage, fixture.Keys,
-            new FileBinder(data.Files), data.Library.Time, NullLogger<RestoreBuilder>.Instance);
+            new FileBinder(data.Files), data.Library.Time, NullLogger<RestoreBuilder>.Instance, new Core.Platform.LocalFileSystem());
         var switcher = new RestoreSwitcher(
             data.Library.Writer, data.Directories, fixture.Keys, [participant], new NoCrashPoint(), NullLogger<RestoreSwitcher>.Instance);
         return new RestoreService(fixture.Catalog, builder, switcher, data.Library.Storage, data.Directories, data.Files, data.Library.Database);

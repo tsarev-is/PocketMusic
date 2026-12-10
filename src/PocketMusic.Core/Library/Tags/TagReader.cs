@@ -18,12 +18,15 @@ public sealed class TagReader
     private static readonly FieldInfo? YearExplicit = typeof(Track).GetField("isYearExplicit", BindingFlags.NonPublic | BindingFlags.Instance);
     private static bool _configured;
 
+    private readonly Platform.IPublishFileSystem _files;
     private readonly ILogger<TagReader> _logger;
     private long _reads;
 
-    public TagReader(ILogger<TagReader> logger)
+    public TagReader(ILogger<TagReader> logger, Platform.IPublishFileSystem files)
     {
         _logger = logger;
+        _files = files;
+        OpenFile = _files.OpenRead;
         Configure();
     }
 
@@ -78,8 +81,7 @@ public sealed class TagReader
     /// <summary>
     /// Opens a file for its tags; tests replace it to make a read fail.
     /// </summary>
-    internal Func<string, Stream> OpenFile { get; set; } =
-        path => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024);
+    internal Func<string, Stream> OpenFile { get; set; }
 
     /// <summary>
     /// Reads the embedded picture with the given SHA-256 from a file.
@@ -97,13 +99,13 @@ public sealed class TagReader
     {
         try
         {
-            var sniff = ContainerSniffer.Sniff(path);
+            var sniff = Sniff(path);
             if (sniff.Status != SniffStatus.Supported)
             {
                 return null;
             }
 
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024);
+            using var stream = OpenFile(path);
             var track = new Track(stream, sniff.MimeType);
             return track.EmbeddedPictures
                 .Select(p => p.PictureData)
@@ -115,6 +117,8 @@ public sealed class TagReader
             return null;
         }
     }
+
+    public SniffResult Sniff(string path) => ContainerSniffer.Sniff(path, _files.OpenRead);
 
     private TagSnapshot Read(Stream stream, SniffResult sniff, string path, bool withArtwork)
     {

@@ -250,8 +250,11 @@ public static class ImportTexts
             ImportItemState.Extracting => "Распаковывается",
             ImportItemState.Publishing => "Копируется",
             ImportItemState.Done => row.Reason is { Length: > 0 } warning ? "Готово. " + Reason(warning, row.Detail) : "Готово",
+            ImportItemState.AlreadyInLibrary when row.Reason == ImportReasons.SourceNotRemoved => Reason(row.Reason, row.Detail),
             ImportItemState.Duplicate or ImportItemState.AlreadyInLibrary => Reason(ImportReasons.AlreadyInLibrary, null),
             ImportItemState.Failed when row.Reason == ImportReasons.NoSpace && !row.HasStaging => "Не хватает места. Освободите место и отправьте файл ещё раз",
+            ImportItemState.Skipped or ImportItemState.Failed when row.Detail == ImportReasons.SourceNotRemoved =>
+                Reason(row.Reason, null) + ". " + Reason(ImportReasons.SourceNotRemoved, null),
             ImportItemState.Skipped or ImportItemState.Failed => Reason(row.Reason, row.Detail),
             _ => string.Empty,
         };
@@ -282,7 +285,7 @@ public static class ImportTexts
             ImportReasons.ZipCorrupt => "Архив повреждён",
             ImportReasons.ZipEncrypted => "Архив защищён паролем",
             ImportReasons.ZipLimits => "Архив превышает ограничения",
-            ImportReasons.SourceNotRemoved => string.IsNullOrEmpty(detail) ? "Исходный файл не удалён" : $"Исходный файл не удалён: {detail}",
+            ImportReasons.SourceNotRemoved => string.IsNullOrEmpty(detail) ? "Оригиналы не удалены" : $"Исходный файл не удалён: {detail}",
             ImportReasons.AlreadyInLibrary => "Уже в коллекции",
             ImportReasons.NotAudio => "Не музыка",
             ImportReasons.NestedArchive => "Вложенный архив пропущен",

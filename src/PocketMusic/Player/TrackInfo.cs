@@ -87,7 +87,7 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
             var name = System.IO.Path.GetFileName(details.Path);
             var folder = System.IO.Path.GetDirectoryName(details.Path) ?? string.Empty;
             file.Add(new("Имя", name));
-            file.Add(new("Папка", OwnerFolder(folder)));
+            file.Add(new("Папка", OwnerFolder(folder).Replace("Music/PocketMusic", "Music/\u2060PocketMusic", StringComparison.Ordinal)));
             file.Add(new("Размер", Size(details.Size)));
             file.Add(new("Добавлен", DateTimeOffset.FromUnixTimeMilliseconds(details.AddedAt).ToLocalTime().ToString("d MMMM yyyy", Russian)));
             file.Add(new("Происхождение", ShellTexts.Provenance(details.Provenance)));

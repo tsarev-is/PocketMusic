@@ -63,7 +63,7 @@ public sealed class DesignSystemGalleryView : UserControl
             IsOn = app.Theme.ArtworkEnabled,
         };
         sections.Children.Add(switchRow);
-        sections.Children.Add(new SettingsRow("Папка коллекции", "сведения") { Value = "Music/PocketMusic" });
+        sections.Children.Add(new SettingsRow("Папка коллекции", "сведения") { Value = "Music/\u2060PocketMusic" });
         AddArtwork();
         AddButtons();
         AddTracks();

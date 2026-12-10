@@ -118,7 +118,7 @@ public sealed class JournalPrivacyTests
 
         var resumeStore = new ResumePointStore(resumeRepo, library.Time, privacyLog.CreateLogger<ResumePointStore>());
         var snapshotStore = new PlaybackSnapshotStore(library.Writer, library.Time, privacyLog.CreateLogger<PlaybackSnapshotStore>());
-        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner);
+        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner, new Core.Platform.LocalFileSystem());
         var player = new SimplePlayer();
         var coordinator = new PlaybackCoordinator(
             player,

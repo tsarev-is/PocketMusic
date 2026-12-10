@@ -28,7 +28,7 @@ public sealed class TagsNotWritableException : Exception
 /// <summary>
 /// Writes the found tags and MBIDs into an audio file with ATL.
 /// </summary>
-public sealed class TagWriter(ILogger<TagWriter> logger)
+public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSystem files)
 {
     /// <summary>
     /// Tells whether tags can be written into a container: ATL reads WebM but does not write it.
@@ -60,7 +60,10 @@ public sealed class TagWriter(ILogger<TagWriter> logger)
     {
         try
         {
-            var track = new Track(path);
+            using var stream = files.OpenWrite(path, truncate: false);
+            var mime = ContainerSniffer.Sniff(stream).MimeType;
+            stream.Position = 0;
+            var track = new Track(stream, mime);
             if (edit.Title is { Length: > 0 } title)
             {
                 track.Title = title;
@@ -121,6 +124,7 @@ public sealed class TagWriter(ILogger<TagWriter> logger)
                 // not a verdict about the container: the tags stay queued.
                 throw new IOException("The tag library refused to save the tags.");
             }
+            stream.Flush(true);
         }
         catch (TagsNotWritableException)
         {

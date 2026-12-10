@@ -63,6 +63,11 @@
                        Text="{Binding SpaceWarning}"
                        IsVisible="{Binding HasSpaceWarning}"
                        TextWrapping="Wrap" />
+            <Button Classes="primary" Content="{Binding FindMusicText}" Command="{Binding FindMusicCommand}"
+                    AutomationProperties.Name="{Binding FindMusicText}" IsVisible="{Binding AwaitingSearch}" />
+            <TextBlock Classes="TextBody" Text="{Binding SearchDeniedText}"
+                       IsVisible="{Binding ReadDenied}" TextWrapping="Wrap" />
+            <Button Classes="primary" Content="{Binding AddFilesText}" Command="{Binding PickFilesCommand}" IsVisible="{Binding ReadDenied}" />
             <Button x:Name="StartButton"
                     Classes="primary"
                     Content="{Binding StartText}"

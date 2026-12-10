@@ -82,7 +82,7 @@ public sealed class LibraryOverviewViewTests
             var texts = view.FindControl<ContentControl>("EmptyHost")!.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
             Assert.That(view.FindControl<ContentControl>("EmptyHost")!.Content, Is.TypeOf<PocketMusic.DesignSystem.Controls.EmptyState>());
             Assert.That(texts, Does.Contain("Библиотека пуста"));
-            Assert.That(texts, Has.Some.Contains("Music/PocketMusic/Library"));
+            Assert.That(texts, Has.Some.Contains("Music/\u2060PocketMusic/Library"));
             Assert.That(view.FindControl<StackPanel>("ContentPanel")!.IsEffectivelyVisible, Is.False);
         });
     }

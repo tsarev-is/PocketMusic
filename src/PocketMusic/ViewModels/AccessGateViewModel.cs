@@ -26,7 +26,7 @@ public enum AccessGateMode
     FirstRun,
 
     /// <summary>
-    /// «Дайте доступ к файлам» instead of the collection.
+    /// «Дайте доступ к папке» instead of the collection.
     /// </summary>
     Gate,
 
@@ -46,6 +46,7 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
     private readonly AppStateStore _appState;
     private readonly ILogger<AccessGateViewModel> _logger;
     private readonly ImportProgressService? _import;
+    private readonly DeferredShares? _deferredShares;
     private bool _initialized;
     private bool _firstRun;
     private bool _requested;
@@ -67,7 +68,7 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
         ICollectionStatus status,
         AppStateStore appState,
         ILogger<AccessGateViewModel> logger,
-        ImportProgressService? import = null)
+        ImportProgressService? import = null, DeferredShares? deferredShares = null)
     {
         _storage = storage;
         _status = status;
@@ -76,11 +77,10 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
         _status.StatusChanged += OnStatusChanged;
         _storage.Changed += OnStorageChanged;
         _import = import;
-        if (_import is not null)
-        {
-            _import.Changed += OnImportChanged;
-            PendingFilesText = ImportTexts.PendingFiles(_import.WaitingCount);
-        }
+        _deferredShares = deferredShares;
+        if (_import is not null) _import.Changed += OnImportChanged;
+        if (_deferredShares is not null) _deferredShares.Changed += OnDeferredChanged;
+        UpdatePendingFiles();
 
         Initialization = InitializeAsync();
     }
@@ -113,7 +113,7 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
     /// <summary>
     /// The explanation under the heading.
     /// </summary>
-    public string Explanation => Mode switch
+    public string Explanation => _storage.WrongFolderSelected && CanRequestAccess ? Strings.LibraryWrongFolder : Mode switch
     {
         AccessGateMode.FirstRun => IsDenied ? Strings.LibraryFirstRunDeniedText : Strings.LibraryFirstRunText,
         AccessGateMode.FolderError => Strings.LibraryFolderErrorText,
@@ -121,7 +121,7 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
     };
 
     /// <summary>
-    /// Whether «Дать доступ к файлам» is shown.
+    /// Whether «Разрешить папку» is shown.
     /// </summary>
     public bool CanRequestAccess => Mode is AccessGateMode.FirstRun or AccessGateMode.Gate;
 
@@ -150,6 +150,7 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
     {
         _status.StatusChanged -= OnStatusChanged;
         _storage.Changed -= OnStorageChanged;
+        if (_deferredShares is not null) _deferredShares.Changed -= OnDeferredChanged;
         if (_import is not null)
         {
             _import.Changed -= OnImportChanged;
@@ -173,7 +174,7 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
     {
         try
         {
-            var seen = await _appState.IsSetAsync(AppStateStore.AccessStepShown).ConfigureAwait(false)
+            var seen = _storage.AwaitingUpgradeGrant || await _appState.IsSetAsync(AppStateStore.AccessStepShown).ConfigureAwait(false)
                 || await _appState.IsSetAsync(AppStateStore.AccessStepDone).ConfigureAwait(false);
             _firstRun = !seen;
         }
@@ -196,16 +197,24 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
 
     private void OnImportChanged(object? sender, ImportSnapshot snapshot)
     {
-        UiThread.Run(() => PendingFilesText = ImportTexts.PendingFiles(snapshot.Waiting));
+        UiThread.Run(UpdatePendingFiles);
+    }
+
+    private void OnDeferredChanged(object? sender, EventArgs e) => UiThread.Run(UpdatePendingFiles);
+
+    private void UpdatePendingFiles()
+    {
+        PendingFilesText = ImportTexts.PendingFiles((_import?.WaitingCount ?? 0) + (_deferredShares?.WaitingCount ?? 0));
     }
 
     private void OnStorageChanged(object? sender, EventArgs e)
     {
         UiThread.Run(() =>
         {
-            if (_requested && !_storage.HasAllFilesAccess)
+            if (_requested && !_storage.HasCollectionAccess)
             {
                 IsDenied = true;
+                OnPropertyChanged(nameof(Explanation));
             }
         });
     }

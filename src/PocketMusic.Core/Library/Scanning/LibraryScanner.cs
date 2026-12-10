@@ -1,5 +1,6 @@
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Artwork;
@@ -106,6 +107,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png"];
     private const long MaxCoverBytes = 20 * 1024 * 1024;
 
+    private readonly IPublishFileSystem _files;
     private readonly LibraryDbWriter _writer;
     private readonly TagReader _tags;
     private readonly IStorageAccess _storage;
@@ -142,8 +144,9 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         IThumbnailQueue thumbnails,
         TimeProvider time,
         ILogger<LibraryScanner> logger,
-        ScannerOptions? options = null)
+        IPublishFileSystem files, ScannerOptions? options = null)
     {
+        _files = files;
         _writer = writer;
         _tags = tags;
         _storage = storage;
@@ -242,7 +245,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     /// <inheritdoc />
     public void Enqueue(string path)
     {
-        var folder = Directory.Exists(path) ? path : Path.GetDirectoryName(path);
+        var folder = _files.DirectoryExists(path) ? path : Path.GetDirectoryName(path);
         if (folder is not null)
         {
             _ = RequestScanAsync(ScanScope.ForFolders([folder]));
@@ -284,21 +287,6 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     {
         _lifetime.Cancel();
         _lifetime.Dispose();
-    }
-
-    /// <summary>
-    /// SHA-256 of a file's content, lower-case hex.
-    /// </summary>
-    /// <param name="path">
-    /// Absolute path.
-    /// </param>
-    /// <returns>
-    /// The hash.
-    /// </returns>
-    public static string ComputeSha256(string path)
-    {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1024 * 1024);
-        return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
     private async Task PumpAsync()
@@ -415,7 +403,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
 
     private async Task<ScanSkipReason> CheckPreconditionsAsync()
     {
-        if (!_storage.HasAllFilesAccess)
+        if (!_storage.HasCollectionAccess)
         {
             return ScanSkipReason.NoAccess;
         }
@@ -440,11 +428,13 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
 
     private bool StorageStillAvailable(string libraryRoot)
     {
-        return _storage.HasAllFilesAccess && _storage.IsMounted && Directory.Exists(libraryRoot);
+        return _storage.HasCollectionAccess && _storage.IsMounted && _files.DirectoryExists(libraryRoot);
     }
 
     private async Task<ScanResult> RunOnceAsync(ScanScope scope, CancellationToken cancellationToken)
     {
+        var started = Stopwatch.GetTimestamp();
+        using var pass = _files.BeginReadPass();
         await WaitIfPausedAsync(cancellationToken).ConfigureAwait(false);
         var skip = await CheckPreconditionsAsync().ConfigureAwait(false);
         if (skip != ScanSkipReason.None)
@@ -454,7 +444,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         }
 
         var libraryRoot = Path.GetFullPath(CollectionPaths.Library(_storage.CollectionRoot)).TrimEnd(Path.DirectorySeparatorChar);
-        if (!Directory.Exists(libraryRoot))
+        if (!_files.DirectoryExists(libraryRoot))
         {
             return new ScanResult(ScanSkipReason.LibraryUnavailable);
         }
@@ -682,11 +672,11 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             await AssembleAsync(null, cancellationToken).ConfigureAwait(false);
 
             var result = new ScanResult(ScanSkipReason.None, added, updated, lost.Count, rejected, toRead.Count > 0);
-            _logger.LogInformation(
-                "Library scan done: {Added} new tracks, {Updated} changed files, {Missing} missing, {Rejected} rejected.",
-                added, updated, lost.Count, rejected);
             await HashPassAsync(roots, isFirstScan, cancellationToken).ConfigureAwait(false);
             await FactsPassAsync(cancellationToken).ConfigureAwait(false);
+            _logger.LogInformation(
+                "Library scan done: {Added} new tracks, {Updated} changed files, {Missing} missing, {Rejected} rejected in {ElapsedMs} ms.",
+                added, updated, lost.Count, rejected, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             _progress.Complete(result);
             return result;
         }
@@ -876,7 +866,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     {
         try
         {
-            return ComputeSha256(path);
+            return _files.ComputeSha256(path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -889,7 +879,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     {
         try
         {
-            var sniff = ContainerSniffer.Sniff(path);
+            var sniff = _tags.Sniff(path);
             if (sniff.Status != SniffStatus.Supported)
             {
                 return new ReadItem(path, entry, sniff, null, null);
@@ -914,7 +904,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     {
         try
         {
-            var files = Directory.EnumerateFiles(folder)
+            var files = _files.List(folder).Where(e => !e.IsDirectory).Select(e => e.Path)
                 .Select(p => (Path: p, Name: Path.GetFileNameWithoutExtension(p), Extension: Path.GetExtension(p)))
                 .Where(f => CoverNames.Contains(f.Name, StringComparer.OrdinalIgnoreCase)
                     && CoverExtensions.Contains(f.Extension, StringComparer.OrdinalIgnoreCase))
@@ -923,13 +913,12 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                 .ToList();
             foreach (var file in files)
             {
-                var info = new FileInfo(file.Path);
-                if (info.Length > MaxCoverBytes)
+                if (_files.GetStamp(file.Path)?.Size > MaxCoverBytes)
                 {
                     continue;
                 }
 
-                var bytes = File.ReadAllBytes(file.Path);
+                var bytes = _files.ReadBytes(file.Path);
                 var image = ImageProbe.TryRead(bytes);
                 if (image is null)
                 {
@@ -950,19 +939,13 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
 
     private WalkResult Walk(IReadOnlyList<string> roots)
     {
-        var options = new EnumerationOptions
-        {
-            RecurseSubdirectories = false,
-            IgnoreInaccessible = false,
-            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
-        };
         var files = new Dictionary<string, DiskEntry>(StringComparer.Ordinal);
         var folders = new HashSet<string>(StringComparer.Ordinal);
         var unlisted = new List<string>();
         var stack = new Stack<string>();
         foreach (var root in roots)
         {
-            if (Directory.Exists(root))
+            if (_files.DirectoryExists(root))
             {
                 stack.Push(root);
             }
@@ -973,12 +956,10 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         {
             var folder = stack.Pop();
             folders.Add(folder);
-            IEnumerable<string> subfolders;
-            IEnumerable<string> entries;
+            IReadOnlyList<StorageEntry> entries;
             try
             {
-                subfolders = Directory.EnumerateDirectories(folder, "*", options).ToList();
-                entries = Directory.EnumerateFiles(folder, "*", options).ToList();
+                entries = _files.List(folder);
             }
             catch (Exception exception) when (!first && exception is IOException or UnauthorizedAccessException)
             {
@@ -989,51 +970,19 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             }
 
             first = false;
-            foreach (var subfolder in subfolders)
+            foreach (var entry in entries)
             {
-                // Links are not followed: they may lead outside Library/ or back into it.
-                if (!Path.GetFileName(subfolder).StartsWith('.') && !IsLink(subfolder))
-                {
-                    stack.Push(subfolder);
-                }
-            }
-
-            foreach (var path in entries)
-            {
-                var name = Path.GetFileName(path);
-                if (name.StartsWith('.')
-                    || (name.StartsWith("~syncthing~", StringComparison.Ordinal) && name.EndsWith(".tmp", StringComparison.Ordinal))
-                    || _reservations.IsReserved(path))
-                {
+                var name = Path.GetFileName(entry.Path);
+                if (name.StartsWith('.') || (name.StartsWith("~syncthing~", StringComparison.Ordinal) && name.EndsWith(".tmp", StringComparison.Ordinal)))
                     continue;
-                }
-
-                try
-                {
-                    var info = new FileInfo(path);
-                    files[path] = new DiskEntry(info.Length, new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds());
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    _logger.LogDebug(exception, "File skipped: {Path}", path);
-                    unlisted.Add(path);
-                }
+                if (entry.IsDirectory)
+                    stack.Push(entry.Path);
+                else if (!_reservations.IsReserved(entry.Path))
+                    files[entry.Path] = new DiskEntry(entry.Stamp.Size, entry.Stamp.MtimeMs);
             }
         }
 
         return new WalkResult(files, folders, unlisted);
-    }
-
-    private static bool IsLink(string folder)
-    {
-        try
-        {
-            return new DirectoryInfo(folder).LinkTarget is not null;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return true;
-        }
     }
 
     private static (Dictionary<string, FileSnapshot> Snapshot, Dictionary<string, DiskEntry> Skips, List<FileSnapshot> Missing, long Total) LoadSnapshot(

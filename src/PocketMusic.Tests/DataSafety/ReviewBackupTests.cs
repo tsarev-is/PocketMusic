@@ -101,9 +101,9 @@ public sealed class ReviewBackupTests
         Assert.That(snapshot.IsGoodPair, Is.True);
         var openDb = Path.Combine(fixture.Data.Library.Root, "open.check.db");
         var privateDb = Path.Combine(fixture.Data.Library.Root, "private.check.db");
-        PartBuilder.ReadOpenPart(snapshot.Open.Path!, openDb);
+        PartBuilder.ReadOpenPart(snapshot.Open.Path!, openDb, new Core.Platform.LocalFileSystem());
         var key = fixture.Keys.TryGetDataKey()!;
-        PartBuilder.ReadPrivatePart(snapshot.Private.Path!, privateDb, _ => (byte[])key.Clone(), fixture.Keys.Cipher);
+        PartBuilder.ReadPrivatePart(snapshot.Private.Path!, privateDb, _ => (byte[])key.Clone(), fixture.Keys.Cipher, new Core.Platform.LocalFileSystem());
         var lateTrack = fixture.Data.Library.Count("SELECT MAX(id) FROM track");
         Assert.Multiple(() =>
         {

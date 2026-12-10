@@ -407,12 +407,12 @@ public sealed class DownloadPipelineTests
     public async Task NoFileAccess_WaitsAndPublishesAfterTheGrant()
     {
         await using var h = await DownloadHarness.CreateAsync();
-        h.Library.Storage.HasAllFilesAccess = false;
+        h.Library.Storage.HasCollectionAccess = false;
         var id = await h.EnqueueTrackAsync("v1", "Кукушка");
 
         await h.RunAsync();
         var waiting = await h.JobAsync(id);
-        h.Library.Storage.HasAllFilesAccess = true;
+        h.Library.Storage.HasCollectionAccess = true;
         await h.Coordinator.RecheckAsync();
         await h.RunAsync();
 

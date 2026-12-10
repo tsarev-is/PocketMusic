@@ -122,7 +122,7 @@ internal sealed class ShellHarness : IAsyncDisposable
             harness.Settings.Set(OnboardingCoordinator.StepKey, nameof(OnboardingStep.Done));
         }
 
-        library.Storage.HasAllFilesAccess = access;
+        library.Storage.HasCollectionAccess = access;
         if (!access)
         {
             harness.Status.Set(CollectionStatus.WaitingForAccess);

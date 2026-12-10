@@ -214,6 +214,17 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
     }
 
     /// <summary>
+    /// Waits for startup file recovery before processing a system job. A missing grant leaves scheduling to the next grant.
+    /// </summary>
+    internal async Task<MaintenanceOutcome> RunAfterRecoveryAsync(IMaintenanceWork work, IStorageAccess storage,
+        Task recovery, CancellationToken token)
+    {
+        if (!storage.HasCollectionAccess) return MaintenanceOutcome.Stopped;
+        await recovery.WaitAsync(token).ConfigureAwait(false);
+        return storage.HasCollectionAccess ? await RunAsync(work, token).ConfigureAwait(false) : MaintenanceOutcome.Stopped;
+    }
+
+    /// <summary>
     /// Runs the work from its cursor.
     /// </summary>
     /// <param name="work">

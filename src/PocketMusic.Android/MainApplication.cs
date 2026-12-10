@@ -70,7 +70,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         var settings = Services.GetRequiredService<ISettingsStore>();
         try
         {
-            Services.GetRequiredService<RestoreSwitcher>().RecoverAtStartup();
+            if (!Services.GetRequiredService<IStorageAccess>().AwaitingUpgradeGrant)
+                Services.GetRequiredService<RestoreSwitcher>().RecoverAtStartup();
             settings.Reload();
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -165,7 +166,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<LibraryDbWriter>(),
             sp.GetRequiredService<IThumbnailRenderer>(),
             sp.GetRequiredService<TagReader>(),
-            sp.GetRequiredService<ILogger<ThumbnailCache>>()));
+            sp.GetRequiredService<ILogger<ThumbnailCache>>(), sp.GetRequiredService<IPublishFileSystem>()));
         services.AddSingleton<IArtworkProvider>(sp => sp.GetRequiredService<ThumbnailCache>());
         services.AddSingleton<IThumbnailQueue>(sp => sp.GetRequiredService<ThumbnailCache>());
         services.AddSingleton<ILibraryScanner, LibraryScanner>();
@@ -190,7 +191,12 @@ public class MainApplication : AvaloniaAndroidApplication<App>
 
         // Data safety. The registrations below replace the placeholders above: the last one for a service wins.
         services.AddSingleton<IAppDirectories>(_ => new AppDirectories(context.FilesDir!.AbsolutePath, context.NoBackupFilesDir!.AbsolutePath, context.CacheDir!.AbsolutePath));
-        services.AddSingleton<IPublishFileSystem, AndroidPublishFileSystem>();
+        services.AddSingleton(sp => new ReplacementJournal(sp.GetRequiredService<IAppDirectories>().NoBackupDirectory,
+            sp.GetRequiredService<ICrashPoint>(), sp.GetRequiredService<ILogger<ReplacementJournal>>()));
+        services.AddSingleton(sp => new DocumentRenameJournal(sp.GetRequiredService<IAppDirectories>().NoBackupDirectory,
+            sp.GetRequiredService<ICrashPoint>(), sp.GetRequiredService<ILogger<DocumentRenameJournal>>()));
+        services.AddSingleton<AndroidPublishFileSystem>();
+        services.AddSingleton<IPublishFileSystem>(sp => sp.GetRequiredService<AndroidPublishFileSystem>());
 #if DEBUG
         services.AddSingleton<ICrashPoint, AndroidCrashPoint>();
 #else
@@ -239,12 +245,15 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<IStagingWriter, LocalStagingWriter>();
         services.AddSingleton<ImportStore>();
         services.AddSingleton<ImportTypeDetector>();
+        services.AddSingleton<DeferredShares>();
         services.AddSingleton<ImportIntake>();
         services.AddSingleton<ZipExtractor>();
         services.AddSingleton<AlbumCoverPublisher>();
         services.AddSingleton<IImportPublishing, QueueImportPublishing>();
         services.AddSingleton<ImportService>();
         services.AddSingleton<ImportProgressService>();
+        services.AddSingleton<AndroidPhoneMusic>();
+        services.AddSingleton<IPhoneMusic>(sp => sp.GetRequiredService<AndroidPhoneMusic>());
         services.AddSingleton<FolderFinder>();
         services.AddSingleton<IImportPicker, AvaloniaImportPicker>();
         services.AddSingleton<PocketMusic.Core.Library.Ui.LibraryCatalogue>();
@@ -540,8 +549,18 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             await downloads.RecheckAsync().ConfigureAwait(false);
             services.GetRequiredService<PocketMusic.Core.Acquisition.WishlistOwnership>().Start();
             // Imported tracks wait for MusicBrainz; the coordinator also settles the tag writes a killed process left.
+            await services.GetRequiredService<Reconciler>().Completion.ConfigureAwait(false);
             await services.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>().StartAsync().ConfigureAwait(false);
-            services.GetRequiredService<MaintenanceBatchScheduler>().EnsureScheduled();
+            var maintenance = services.GetRequiredService<MaintenanceBatchScheduler>();
+            var storage = services.GetRequiredService<IStorageAccess>();
+            var hadAccess = storage.HasCollectionAccess;
+            storage.Changed += (_, _) =>
+            {
+                var granted = storage.HasCollectionAccess;
+                if (granted && !hadAccess) maintenance.EnsureScheduled();
+                hadAccess = granted;
+            };
+            if (storage.HasCollectionAccess) maintenance.EnsureScheduled();
         }
         catch (Exception exception)
         {

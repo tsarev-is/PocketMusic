@@ -243,7 +243,7 @@ public sealed class BackupService : IBackupService
     /// </returns>
     public async Task<bool> NeedsCatchUpAsync()
     {
-        if (!_storage.HasAllFilesAccess || !_storage.IsMounted)
+        if (!_storage.HasCollectionAccess || !_storage.IsMounted)
         {
             return false;
         }
@@ -339,7 +339,7 @@ public sealed class BackupService : IBackupService
 
         PartOutcome open;
         PartOutcome priv = privateOn ? new PartOutcome(false) : new PartOutcome(false, BackupCodes.Disabled);
-        if (!_storage.HasAllFilesAccess || !_storage.IsMounted)
+        if (!_storage.HasCollectionAccess || !_storage.IsMounted)
         {
             open = new PartOutcome(false, BackupCodes.NoAccess);
             priv = privateOn ? new PartOutcome(false, BackupCodes.NoAccess) : priv;
@@ -452,8 +452,8 @@ public sealed class BackupService : IBackupService
             string? privateSha256 = null;
             if (writePrivate)
             {
-                PartBuilder.WritePrivatePart(privateDb, privateTemp, id, createdAt, privateCounts!, key!, wrap!, _keys.Cipher);
-                if (PartFile.Check(privateTemp, out _) != PartStatus.Ok || !PartBuilder.VerifyPrivatePart(privateTemp, key!, _keys.Cipher))
+                PartBuilder.WritePrivatePart(privateDb, privateTemp, id, createdAt, privateCounts!, key!, wrap!, _keys.Cipher, _files);
+                if (PartFile.Check(privateTemp, out _, _files) != PartStatus.Ok || !PartBuilder.VerifyPrivatePart(privateTemp, key!, _keys.Cipher, _files))
                 {
                     throw new IOException("The private part did not pass the check after writing.");
                 }
@@ -461,10 +461,10 @@ public sealed class BackupService : IBackupService
                 privateSha256 = _files.ComputeSha256(privateTemp);
             }
 
-            PartBuilder.WriteOpenPart(openDb, openTemp, id, createdAt, counts, privateOn, work, privateSha256);
+            PartBuilder.WriteOpenPart(openDb, openTemp, id, createdAt, counts, privateOn, work, _files, privateSha256);
             _crash.Reach(CrashSteps.BackupTemporary);
             progress?.Report(new BackupProgress(BackupStage.Writing, 0.8));
-            if (PartFile.Check(openTemp, out _) != PartStatus.Ok)
+            if (PartFile.Check(openTemp, out _, _files) != PartStatus.Ok)
             {
                 throw new IOException("The open part did not pass the check after writing.");
             }
@@ -575,7 +575,7 @@ public sealed class BackupService : IBackupService
         foreach (var path in _files.EnumerateFiles(backupDirectory))
         {
             var name = Path.GetFileName(path);
-            if (name.StartsWith('.') && name.EndsWith(".tmp", StringComparison.Ordinal))
+            if (name.StartsWith('.') && name.EndsWith(".tmp", StringComparison.Ordinal) && PartFile.PartOfName(name[1..^4]) is not null)
             {
                 _files.Delete(path);
             }

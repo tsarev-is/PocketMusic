@@ -1,21 +1,26 @@
 using Android.Content;
 using Android.OS;
-using AndroidSettingsApi = global::Android.Provider.Settings;
+using Android.Provider;
+using PocketMusic.Core.Library;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Android.Storage;
 
 /// <summary>
-/// "All files access" (<c>MANAGE_EXTERNAL_STORAGE</c>) and the shared storage state; <see cref="Refresh"/> is called
+/// The persisted collection tree grant and the shared storage state; <see cref="Refresh"/> is called
 /// whenever the activity resumes, so a return from the system screen is noticed without a tap.
 /// </summary>
 internal sealed class AndroidStorageAccess : IStorageAccess
 {
+    internal const int TreeRequest = 5101;
+    private const ActivityFlags GrantFlags = ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission;
+
+    private readonly bool _existingInstall;
     private readonly Context _context;
     private readonly ILogger<AndroidStorageAccess> _logger;
     private readonly Lock _lock = new();
-    private bool _access;
+    private volatile bool _access;
     private bool _mounted;
 
     public AndroidStorageAccess(Context context, ILogger<AndroidStorageAccess> logger)
@@ -24,6 +29,10 @@ internal sealed class AndroidStorageAccess : IStorageAccess
         _logger = logger;
         var music = global::Android.OS.Environment.GetExternalStoragePublicDirectory(global::Android.OS.Environment.DirectoryMusic)!;
         CollectionRoot = Path.Combine(music.AbsolutePath, "PocketMusic");
+        var databaseFolder = Path.Combine(context.FilesDir!.AbsolutePath, "db");
+        _existingInstall = File.Exists(Path.Combine(databaseFolder, "library.db")) ||
+            File.Exists(Path.Combine(databaseFolder, Core.DataSafety.Restore.RestoreSwitcher.StateFileName));
+        EnsureFolders();
         _access = ReadAccess();
         _mounted = ReadMounted();
     }
@@ -32,10 +41,7 @@ internal sealed class AndroidStorageAccess : IStorageAccess
     public event EventHandler? Changed;
 
     /// <inheritdoc />
-    /// <remarks>
-    /// Read live, not cached until the next resume: the scanner rechecks it before every write.
-    /// </remarks>
-    public bool HasAllFilesAccess => ReadAccess();
+    public bool HasCollectionAccess => _access;
 
     /// <inheritdoc />
     public bool IsMounted => ReadMounted();
@@ -44,19 +50,71 @@ internal sealed class AndroidStorageAccess : IStorageAccess
     public string CollectionRoot { get; }
 
     /// <inheritdoc />
+    public bool AwaitingUpgradeGrant => _existingInstall && !HasCollectionAccess;
+
+    /// <inheritdoc />
+    public bool WrongFolderSelected { get; private set; }
+
+    /// <inheritdoc />
+    public bool HasAudioPermission => _context.CheckSelfPermission(global::Android.Manifest.Permission.ReadMediaAudio)
+        == global::Android.Content.PM.Permission.Granted;
+
+    /// <inheritdoc />
     public void RequestAccess()
     {
-        var uri = global::Android.Net.Uri.Parse("package:" + _context.PackageName);
-        var intent = new Intent(AndroidSettingsApi.ActionManageAppAllFilesAccessPermission, uri).AddFlags(ActivityFlags.NewTask);
+        EnsureFolders();
+        WrongFolderSelected = false;
+        using var intent = new Intent(Intent.ActionOpenDocumentTree);
+        intent.PutExtra(DocumentsContract.ExtraInitialUri, DocumentsContract.BuildDocumentUri(DocumentPath.Authority, DocumentPath.RootId));
+        intent.AddFlags(GrantFlags | ActivityFlags.GrantPersistableUriPermission | ActivityFlags.GrantPrefixUriPermission);
         try
         {
-            _context.StartActivity(intent);
+            if (MainActivity.Current is { } activity)
+            {
+                activity.StartActivityForResult(intent, TreeRequest);
+                return;
+            }
+            _logger.LogWarning("No activity is available to request the collection folder.");
         }
-        catch (ActivityNotFoundException)
+        catch (ActivityNotFoundException exception)
         {
-            // Some firmware has no per-app screen: the general list of apps with "All files access".
-            _logger.LogWarning("The per-app All files access screen is missing; opening the general list.");
-            _context.StartActivity(new Intent(AndroidSettingsApi.ActionManageAllFilesAccessPermission).AddFlags(ActivityFlags.NewTask));
+            _logger.LogWarning(exception, "The system folder picker is unavailable.");
+        }
+        Refresh();
+    }
+
+    internal void Complete(Intent? result)
+    {
+        if (result?.Data is { } tree)
+        {
+            WrongFolderSelected = !DocumentPath.IsCollectionTree(tree.ToString());
+            var resolver = _context.ContentResolver!;
+            var flags = result.Flags & GrantFlags;
+            try
+            {
+                if (!WrongFolderSelected && flags == GrantFlags)
+                    resolver.TakePersistableUriPermission(tree, flags);
+                else if (WrongFolderSelected && resolver.PersistedUriPermissions.Any(p => tree.Equals(p.Uri)))
+                    resolver.ReleasePersistableUriPermission(tree, flags);
+            }
+            catch (Java.Lang.SecurityException exception)
+            {
+                _logger.LogWarning(exception, "The folder grant could not be saved.");
+            }
+        }
+        Refresh();
+    }
+
+    private void EnsureFolders()
+    {
+        try
+        {
+            foreach (var name in new[] { "Library", "Inbox", "Playlists", ".backup" })
+                Directory.CreateDirectory(Path.Combine(CollectionRoot, name));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(exception, "Could not prepare the collection folders for the picker.");
         }
     }
 
@@ -82,9 +140,15 @@ internal sealed class AndroidStorageAccess : IStorageAccess
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    private static bool ReadAccess()
+    internal void CheckRejectedGrant()
     {
-        return global::Android.OS.Environment.IsExternalStorageManager;
+        if (!HasCollectionAccess || ReadAccess()) return;
+        Refresh();
+    }
+
+    private bool ReadAccess()
+    {
+        return _context.ContentResolver!.PersistedUriPermissions.Any(p => p.IsReadPermission && p.IsWritePermission && DocumentPath.IsCollectionTree(p.Uri?.ToString()));
     }
 
     private static bool ReadMounted()

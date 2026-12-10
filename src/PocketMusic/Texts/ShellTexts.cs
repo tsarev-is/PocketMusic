@@ -194,7 +194,7 @@ public static class ShellTexts
     /// <summary>
     /// Empty home: where the music goes.
     /// </summary>
-    public const string HomeEmptyText = "Положите музыку в папку Music/PocketMusic или добавьте файлы.";
+    public const string HomeEmptyText = "Положите музыку в папку Music/\u2060PocketMusic или добавьте файлы.";
 
     /// <summary>
     /// Shown for 1 s in the mini player after tracks were added to the queue.

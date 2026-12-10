@@ -107,7 +107,7 @@ public sealed class ImportIntake
 
         var (batchId, itemIds) = await _store.CreateBatchAsync(
             origin,
-            sources.Select(s => new NewImportItem(string.IsNullOrWhiteSpace(s.DisplayName) ? string.Empty : DisplayNameOf(s), s.Reference, s.Size, ImportItemState.Receiving)).ToList()).ConfigureAwait(false);
+            sources.Select(s => new NewImportItem(string.IsNullOrWhiteSpace(s.DisplayName) ? string.Empty : DisplayNameOf(s), s.Reference, s.Size, ImportItemState.Receiving) { InboxModified = s.InboxModified }).ToList()).ConfigureAwait(false);
         for (var i = 0; i < sources.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();

@@ -18,7 +18,7 @@ public sealed class ReviewStartupTests
         var library = fixture.Data.Library;
         var abandoned = Path.Combine(library.LibraryRoot, ".gone.mp3.pocketmusic.part");
         File.WriteAllText(abandoned, "half a copy");
-        library.Storage.HasAllFilesAccess = false;
+        library.Storage.HasCollectionAccess = false;
         using var startup = CreateStartup(fixture, new MigrationRunner(TestSchema.Migrations()));
 
         await startup.StartAsync();
@@ -30,7 +30,7 @@ public sealed class ReviewStartupTests
         });
 
         // The owner grants the access in the settings and returns to the app: the same process goes on.
-        library.Storage.HasAllFilesAccess = true;
+        library.Storage.HasCollectionAccess = true;
         library.Storage.RaiseChanged();
         await WaitForAsync(() => fixture.Data.Reconciler.IsComplete && startup.Status == CollectionStatus.Ready);
 
@@ -57,7 +57,7 @@ public sealed class ReviewStartupTests
         Assert.That(startup.Status, Is.EqualTo(CollectionStatus.Ready), "the collection is readable while the journal is brought in line");
         release.SetResult();
         await start;
-        Assert.That(library.Storage.HasAllFilesAccess, Is.True);
+        Assert.That(library.Storage.HasCollectionAccess, Is.True);
     }
 
     [Test]
@@ -99,7 +99,7 @@ public sealed class ReviewStartupTests
             reconciliation ?? fixture.Data.Reconciler,
             library.Storage,
             library.AppState,
-            new CollectionFolders(library.Storage, library.Log.For<CollectionFolders>()),
+            new CollectionFolders(library.Storage, library.Log.For<CollectionFolders>(), new Core.Platform.LocalFileSystem()),
             library.Scanner,
             library.Purger,
             library.Log.For<LibraryStartup>(),

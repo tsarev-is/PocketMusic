@@ -40,11 +40,20 @@ namespace PocketMusic.Android;
 [IntentFilter([global::Android.Content.Intent.ActionView], Categories = [global::Android.Content.Intent.CategoryDefault], DataSchemes = ["http", "https"])]
 public class MainActivity : AvaloniaMainActivity
 {
+    internal volatile bool IsResumed;
+
+    protected override void OnPause()
+    {
+        IsResumed = false;
+        base.OnPause();
+    }
+
     protected override void OnResume()
     {
         base.OnResume();
+        IsResumed = true;
 
-        // A return from the system "All files access" screen, or access revoked while the app was in the background.
+        // Refresh the collection grant when returning from the system picker or the background.
         MainApplication.Services.GetRequiredService<AndroidStorageAccess>().Refresh();
 
         // The navigation mode or the back gesture sensitivity may have changed in the system settings.
@@ -194,6 +203,10 @@ public class MainActivity : AvaloniaMainActivity
 
     protected override void OnActivityResult(int requestCode, Result resultCode, global::Android.Content.Intent? data)
     {
+        if (requestCode == Import.AndroidPhoneMusic.DeleteRequest)
+            MainApplication.Services.GetRequiredService<Import.AndroidPhoneMusic>().Complete(this, requestCode, resultCode == Result.Ok);
+        if (requestCode == AndroidStorageAccess.TreeRequest)
+            MainApplication.Services.GetRequiredService<AndroidStorageAccess>().Complete(resultCode == Result.Ok ? data : null);
         base.OnActivityResult(requestCode, resultCode, data);
         if (requestCode == AndroidCoverPicker.Request)
             ((AndroidCoverPicker)MainApplication.Services.GetRequiredService<PocketMusic.Library.IImagePicker>())
@@ -203,6 +216,8 @@ public class MainActivity : AvaloniaMainActivity
     public override void OnRequestPermissionsResult(int requestCode, string[] permissions, [global::Android.Runtime.GeneratedEnum] Permission[] grantResults)
     {
         base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == Import.AndroidPhoneMusic.ReadRequest)
+            MainApplication.Services.GetRequiredService<Import.AndroidPhoneMusic>().Complete(this, requestCode, grantResults.FirstOrDefault(Permission.Denied) == Permission.Granted);
         if (requestCode == PocketMusic.Android.Search.AndroidSpeechInput.PermissionRequest)
             MainApplication.Services.GetRequiredService<PocketMusic.Android.Search.AndroidSpeechInput>()
                 .CompletePermission(grantResults.Length > 0 && grantResults[0] == Permission.Granted);
@@ -217,6 +232,7 @@ public class MainActivity : AvaloniaMainActivity
 
     protected override void OnDestroy()
     {
+        MainApplication.Services.GetRequiredService<Import.AndroidPhoneMusic>().Destroy(this);
         if (Current == this)
         {
             ((AndroidCoverPicker)MainApplication.Services.GetRequiredService<PocketMusic.Library.IImagePicker>()).Complete(null);

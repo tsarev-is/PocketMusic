@@ -198,6 +198,26 @@ public sealed class ImportViewTests
     }
 
     [AvaloniaTest]
+    public void DeclinedMoveOpensTheSheetWithItsWarningAheadOfOlderSuccesses()
+    {
+        var (_, sheet) = Strips();
+        using var presenter = Presenter(sheet);
+        var items = Enumerable.Range(1, ImportSheetViewModel.MaxRows + 1)
+            .Select(n => new NewImportItem($"{n}.mp3", $"source-{n}", 10, ImportItemState.Done, Kind: ImportKind.Audio)).ToList();
+        var batch = Run(_fx.Store.CreateBatchAsync(ImportOrigin.FirstRunMove, items));
+        Run(_fx.Store.SetStateAsync(batch.ItemIds[^1], ImportItemState.Done, ImportReasons.SourceNotRemoved));
+        Run(_fx.Progress.RefreshAsync());
+
+        var message = presenter.Message(new ImportSummary(batch.BatchId, ImportOrigin.FirstRunMove, 1, 0, 0, 0, [], [], OriginalsKept: true))!;
+        Assert.That(message.Text, Does.Contain("Оригиналы не удалены"));
+        Assert.That(message.ActionLabel, Is.EqualTo("Подробнее"));
+        message.Action!();
+        Pump();
+
+        Assert.That(sheet.Rows[0].StatusText, Does.Contain("Оригиналы не удалены"));
+    }
+
+    [AvaloniaTest]
     public void Strip_AnAbandonedNoSpaceFileWithoutItsCopy_CannotBeRetriedAndSaysWhatToDo()
     {
         var (strip, sheet) = Strips();
@@ -305,7 +325,7 @@ public sealed class ImportViewTests
     public void Sheet_RetryPutsANoSpaceFileBackIntoTheQueue()
     {
         var (strip, sheet) = Strips();
-        _fx.Library.Storage.HasAllFilesAccess = false;
+        _fx.Library.Storage.HasCollectionAccess = false;
         var items = Batch(1);
         Run(_fx.Store.SetStagingPathAsync(items[0], Path.Combine(Path.GetTempPath(), "staged.mp3")));
         Run(_fx.Store.SetStateAsync(items[0], ImportItemState.Failed, ImportReasons.NoSpace));
@@ -479,7 +499,7 @@ public sealed class ImportViewTests
     [AvaloniaTest]
     public void AccessGate_CountsTheFilesThatWaitForAccess()
     {
-        _fx.Library.Storage.HasAllFilesAccess = false;
+        _fx.Library.Storage.HasCollectionAccess = false;
         _status.Status = CollectionStatus.WaitingForAccess;
         var gate = new AccessGateViewModel(_fx.Library.Storage, _status, _fx.Library.AppState, NullLogger<AccessGateViewModel>.Instance, _fx.Progress);
         Run(gate.Initialization);

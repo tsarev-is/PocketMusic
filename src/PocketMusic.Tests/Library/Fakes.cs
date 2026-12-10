@@ -13,7 +13,13 @@ internal sealed class FakeStorageAccess : IStorageAccess
         CollectionRoot = collectionRoot;
     }
 
-    public bool HasAllFilesAccess { get; set; } = true;
+    public bool HasCollectionAccess { get; set; } = true;
+
+    public bool AwaitingUpgradeGrant { get; set; }
+
+    public bool WrongFolderSelected { get; set; }
+
+    public bool HasAudioPermission { get; set; }
 
     public bool IsMounted { get; set; } = true;
 

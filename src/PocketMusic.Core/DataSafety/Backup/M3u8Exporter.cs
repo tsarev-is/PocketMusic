@@ -49,6 +49,23 @@ public sealed class M3u8Exporter
         _logger = logger;
     }
 
+    internal async Task RecoverAsync(string root, IReadOnlyList<string> replacements)
+    {
+        var folder = Path.Combine(root, FolderName);
+        if (!_files.DirectoryExists(folder)) return;
+        var retry = replacements.Any(path => Path.GetDirectoryName(path) == folder);
+        foreach (var entry in _files.List(folder))
+        {
+            var name = Path.GetFileName(entry.Path);
+            if (!entry.IsDirectory && name.StartsWith('.') && name.EndsWith(".m3u8.tmp", StringComparison.OrdinalIgnoreCase))
+            {
+                _files.Delete(entry.Path);
+                retry = true;
+            }
+        }
+        if (retry) await ExportAsync(root).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Rewrites the playlist files: one version per playlist, replaced through a hidden <c>.tmp</c> file; files of playlists
     /// that no longer exist are deleted.
@@ -79,10 +96,12 @@ public sealed class M3u8Exporter
             expected.Add(name + ".m3u8");
             var final = Path.Combine(directory, name + ".m3u8");
             var temporary = Path.Combine(directory, "." + name + ".m3u8.tmp");
+            var verified = false;
             try
             {
                 Write(temporary, playlist.Content);
-                File.Move(temporary, final, overwrite: true);
+                verified = true;
+                _files.Replace(temporary, final);
                 written.Add(name + ".m3u8");
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -90,7 +109,7 @@ public sealed class M3u8Exporter
                 _logger.LogWarning(exception, "The playlist file {Name} could not be written.", name);
                 try
                 {
-                    _files.Delete(temporary);
+                    if (!verified) _files.Delete(temporary);
                 }
                 catch (Exception deleteFailure) when (deleteFailure is IOException or UnauthorizedAccessException)
                 {
@@ -152,12 +171,16 @@ public sealed class M3u8Exporter
         return name;
     }
 
-    private static void Write(string path, string content)
+    private void Write(string path, string content)
     {
-        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
-        var bytes = new UTF8Encoding(false).GetBytes(content);
-        stream.Write(bytes);
-        stream.Flush(flushToDisk: true);
+        var bytes = Encoding.UTF8.GetBytes(content);
+        using (var stream = _files.OpenWrite(path))
+        {
+            stream.Write(bytes);
+            stream.Flush(flushToDisk: true);
+        }
+        if (_files.ComputeSha256(path) != Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)))
+            throw new IOException("The playlist did not pass verification.");
     }
 
     private async Task<List<string>> ReadNamesAsync()

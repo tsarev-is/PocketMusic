@@ -48,7 +48,7 @@ internal sealed class RestoreRig
         var binder = new FileBinder(files);
         Builder = new RestoreBuilder(
             fixture.Data.Library.Database, runner, fixture.Data.Directories, fixture.Data.Library.Storage, fixture.Keys, binder,
-            fixture.Data.Library.Time, NullLogger<RestoreBuilder>.Instance);
+            fixture.Data.Library.Time, NullLogger<RestoreBuilder>.Instance, new Core.Platform.LocalFileSystem());
         Switcher = new RestoreSwitcher(
             fixture.Data.Library.Writer, fixture.Data.Directories, fixture.Keys,
             [new RecordingParticipant("one", Log), new RecordingParticipant("two", Log)], crash, NullLogger<RestoreSwitcher>.Instance);
@@ -357,7 +357,7 @@ public sealed class RestoreBuildTests
             Assert.That(offer.Tracks, Is.EqualTo(3));
         });
 
-        fixture.Data.Library.Storage.HasAllFilesAccess = false;
+        fixture.Data.Library.Storage.HasCollectionAccess = false;
         Assert.That(probe.Latest(), Is.Null, "nothing is offered without access to the files");
     }
 }
@@ -388,7 +388,7 @@ public sealed class RestoreSwitchTests
         var openDb = Path.Combine(work, "m1-open.db");
         var counts = PartBuilder.BuildDatabase(m1.Path, TableClass.Open, openDb);
         var snapshot = Path.Combine(fixture.BackupDirectory, "library-2026-03-01.pmbak");
-        PartBuilder.WriteOpenPart(openDb, snapshot, "m1", fixture.Data.Library.Time.GetUtcNow(), counts, privateExpected: false, work);
+        PartBuilder.WriteOpenPart(openDb, snapshot, "m1", fixture.Data.Library.Time.GetUtcNow(), counts, privateExpected: false, work, new Core.Platform.LocalFileSystem());
         var rig = RestoreRig.For(fixture, migrations: migrations);
         Assert.That(rig.Latest().Open!.Header!.UserVersion, Is.EqualTo(10));
 

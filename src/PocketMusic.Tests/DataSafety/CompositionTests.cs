@@ -108,7 +108,7 @@ public sealed class CompositionTests
             sp.GetRequiredService<LibraryDbWriter>(),
             sp.GetRequiredService<IThumbnailRenderer>(),
             sp.GetRequiredService<TagReader>(),
-            sp.GetRequiredService<ILogger<ThumbnailCache>>()));
+            sp.GetRequiredService<ILogger<ThumbnailCache>>(), new Core.Platform.LocalFileSystem()));
         services.AddSingleton<IArtworkProvider>(sp => sp.GetRequiredService<ThumbnailCache>());
         services.AddSingleton<IThumbnailQueue>(sp => sp.GetRequiredService<ThumbnailCache>());
         services.AddSingleton<ILibraryScanner, LibraryScanner>();

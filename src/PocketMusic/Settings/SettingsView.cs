@@ -27,6 +27,7 @@ public sealed class SettingsView : UserControl
     private readonly SettingsRow _preamp;
     private readonly SettingsRow _collection;
     private readonly SettingsRow _free;
+    private readonly SettingsRow _folderAccess;
     private readonly SettingsRow _cache;
     private readonly SettingsRow _trash;
     private readonly SettingsRow _hidden;
@@ -71,8 +72,10 @@ public sealed class SettingsView : UserControl
         _cache.SetAction(_clearCache);
         _trash = Link(Strings.SettingsTrash, new SettingsTrashRef());
         _hidden = Link(Strings.SettingsHidden, new SettingsHiddenRef());
+        _folderAccess = Row(Strings.ScopedAccessTitle, Strings.SettingsInfo, OpenFolderAccess, Strings.ScopedAccessValue);
+        _folderAccess.PlaceValueBelowLabel = true;
         var storage = Group(Strings.SettingsStorage,
-            LongValue(Strings.SettingsCollectionFolder, SettingsText.CollectionFolder),
+            LongValue(Strings.SettingsCollectionFolder, SettingsText.CollectionFolder), _folderAccess,
             WithPlaceholder(_collection, _usageSkeleton, reservedLines: 2), WithPlaceholder(_free, _freeSkeleton),
             WithPlaceholder(_cache, _cacheSkeleton), Row(Strings.SettingsFindMusic, Strings.SettingsOpen, _model.FindMusic), _trash, _hidden);
         storage.Name = "SettingsStorageGroup";
@@ -240,6 +243,23 @@ public sealed class SettingsView : UserControl
         }
         panel.Children.Clear();
         panel.Children.Add(row);
+    }
+
+    private void OpenFolderAccess()
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host) return;
+        var audio = _model.HasAudioPermission
+            ? Strings.ScopedAudioGranted
+            : Strings.ScopedAudioDenied;
+        var body = new StackPanel
+        {
+            Children =
+            {
+                SettingsLayout.Text(Strings.ScopedRevokeFolder),
+                SettingsLayout.Text(audio),
+            },
+        };
+        host.Show(new BottomSheet(SettingsLayout.Heading(Strings.ScopedAccessTitle), body), _folderAccess.FocusTarget);
     }
 
     private void OpenLoudness() => OpenChoice(_loudness, Strings.SettingsLoudness, _model.Loudness, LoudnessLabel,

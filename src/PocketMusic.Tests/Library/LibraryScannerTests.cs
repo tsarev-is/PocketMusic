@@ -377,7 +377,7 @@ public sealed class LibraryScannerTests
         AudioFiles.Tagged(_library.Lib("A", "02.mp3"), title: "New");
         var before = Dump();
 
-        _library.Storage.HasAllFilesAccess = access;
+        _library.Storage.HasCollectionAccess = access;
         _library.Storage.IsMounted = mounted;
         var result = await _library.ScanAsync();
 

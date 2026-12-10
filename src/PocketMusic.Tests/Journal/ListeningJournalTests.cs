@@ -129,7 +129,7 @@ public sealed class ListeningJournalTests
         var eventsRepo = new PlayEventRepository(library.Writer);
         var journal = new ListeningJournal(eventsRepo, library.Time, NullLogger<ListeningJournal>.Instance);
         await journal.RecoverAsync();
-        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner);
+        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner, new Core.Platform.LocalFileSystem());
         var player = new CoordinatorFakePlayer();
         var coordinator = new PlaybackCoordinator(player, catalogue, null, snapshotStore, library.Time, NullLogger<PlaybackCoordinator>.Instance, journal: journal);
 
@@ -606,7 +606,7 @@ public sealed class ListeningJournalTests
 
         var snapshotStore = new PlaybackSnapshotStore(library.Writer, library.Time, NullLogger<PlaybackSnapshotStore>.Instance);
         var eventsRepo = new PlayEventRepository(library.Writer);
-        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner);
+        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner, new Core.Platform.LocalFileSystem());
 
         // Run 1: Start album at track 1, let track 1 finish naturally into track 2 (so track 2 has auto initiator),
         // play track 2 to 2:47 (167s) with 5s checkpoints, then simulate abrupt process death!
@@ -725,7 +725,7 @@ public sealed class ListeningJournalTests
         var journal = new ListeningJournal(eventsRepo, library.Time, NullLogger<ListeningJournal>.Instance);
         await journal.RecoverAsync();
         var snapshotStore = new PlaybackSnapshotStore(library.Writer, library.Time, NullLogger<PlaybackSnapshotStore>.Instance);
-        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner);
+        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner, new Core.Platform.LocalFileSystem());
         var player = new CoordinatorFakePlayer();
         var coordinator = new PlaybackCoordinator(player, catalogue, null, snapshotStore, library.Time, NullLogger<PlaybackCoordinator>.Instance, journal: journal);
 
@@ -885,7 +885,7 @@ public sealed class ListeningJournalTests
 
         var snapshotStore = new PlaybackSnapshotStore(library.Writer, library.Time, NullLogger<PlaybackSnapshotStore>.Instance);
         var eventsRepo = new PlayEventRepository(library.Writer);
-        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner);
+        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner, new Core.Platform.LocalFileSystem());
 
         long entry2Id;
         {
@@ -972,7 +972,7 @@ public sealed class ListeningJournalTests
         var eventsRepo = new PlayEventRepository(library.Writer);
         var journal = new ListeningJournal(eventsRepo, library.Time, NullLogger<ListeningJournal>.Instance);
         await journal.RecoverAsync();
-        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner);
+        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner, new Core.Platform.LocalFileSystem());
         var player = new CoordinatorFakePlayer();
         var coordinator = new PlaybackCoordinator(player, catalogue, null, snapshotStore, library.Time, NullLogger<PlaybackCoordinator>.Instance, journal: journal);
 

@@ -225,7 +225,7 @@ public sealed class ImportServiceTests
     public async Task LostPublication_ShowsTheLostReason()
     {
         // The reconciliation closed the publication as «lost»; the import shows that reason after a restart.
-        _fx.Library.Storage.HasAllFilesAccess = false;
+        _fx.Library.Storage.HasCollectionAccess = false;
         await _fx.Service.ReceiveAsync(ImportOrigin.Share, [_fx.Source("a.mp3", _fx.Mp3("Звезда"))]);
         await _fx.Service.WaitIdleAsync();
         var item = (await _fx.ItemsAsync()).Single();
@@ -242,7 +242,7 @@ public sealed class ImportServiceTests
         });
 
         _fx.Restart();
-        _fx.Library.Storage.HasAllFilesAccess = true;
+        _fx.Library.Storage.HasCollectionAccess = true;
         await _fx.Service.ResumeAsync();
         await _fx.Service.WaitIdleAsync();
 

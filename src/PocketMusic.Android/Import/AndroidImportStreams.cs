@@ -10,7 +10,7 @@ namespace PocketMusic.Android.Import;
 public sealed class AndroidImportStreams : IImportStreams
 {
     private readonly Context _context;
-    private readonly LocalImportStreams _local = new();
+    private readonly IPublishFileSystem _local;
 
     /// <summary>
     /// Creates the opener.
@@ -18,9 +18,10 @@ public sealed class AndroidImportStreams : IImportStreams
     /// <param name="context">
     /// The application context.
     /// </param>
-    public AndroidImportStreams(Context context)
+    public AndroidImportStreams(Context context, IPublishFileSystem files)
     {
         _context = context;
+        _local = files;
     }
 
     /// <inheritdoc />

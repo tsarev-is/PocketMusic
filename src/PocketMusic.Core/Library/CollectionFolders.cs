@@ -8,11 +8,13 @@ namespace PocketMusic.Core.Library;
 /// </summary>
 public sealed class CollectionFolders
 {
+    private readonly IPublishFileSystem _files;
     private readonly IStorageAccess _storage;
     private readonly ILogger<CollectionFolders> _logger;
 
-    public CollectionFolders(IStorageAccess storage, ILogger<CollectionFolders> logger)
+    public CollectionFolders(IStorageAccess storage, ILogger<CollectionFolders> logger, IPublishFileSystem files)
     {
+        _files = files;
         _storage = storage;
         _logger = logger;
     }
@@ -27,8 +29,8 @@ public sealed class CollectionFolders
     {
         try
         {
-            Directory.CreateDirectory(CollectionPaths.Library(_storage.CollectionRoot));
-            Directory.CreateDirectory(CollectionPaths.Inbox(_storage.CollectionRoot));
+            _files.CreateDirectory(CollectionPaths.Library(_storage.CollectionRoot));
+            _files.CreateDirectory(CollectionPaths.Inbox(_storage.CollectionRoot));
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

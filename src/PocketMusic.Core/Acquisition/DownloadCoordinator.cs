@@ -480,7 +480,7 @@ public sealed class DownloadCoordinator
         {
             var free = job.Reason switch
             {
-                DownloadReason.FileAccessRequired => _storage.HasAllFilesAccess,
+                DownloadReason.FileAccessRequired => _storage.HasCollectionAccess,
                 DownloadReason.LowSpace => HasSpaceFor(job),
                 DownloadReason.SourceDisabled => YouTubeEnabled,
                 _ => false,

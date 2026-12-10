@@ -21,6 +21,7 @@ public sealed class RestoreBuilder
     /// </summary>
     public const string RestoreDatabaseName = "library.restore.db";
 
+    private readonly IPublishFileSystem _files;
     private readonly LibraryDatabase _current;
     private readonly IMigrationRunner _migrations;
     private readonly IAppDirectories _directories;
@@ -65,8 +66,9 @@ public sealed class RestoreBuilder
         BackupKeys keys,
         FileBinder binder,
         TimeProvider time,
-        ILogger<RestoreBuilder> logger)
+        ILogger<RestoreBuilder> logger, IPublishFileSystem files)
     {
+        _files = files;
         _current = current;
         _migrations = migrations;
         _directories = directories;
@@ -145,7 +147,7 @@ public sealed class RestoreBuilder
 
             // What is restored is what is read now, not what the catalog saw earlier: the open part is checked against its
             // checksum while it is unpacked, and its header decides the snapshot's ID and schema.
-            var openHeader = PartBuilder.ReadOpenPart(open.Path, RestorePath);
+            var openHeader = PartBuilder.ReadOpenPart(open.Path, RestorePath, _files);
             if (openHeader.Id != snapshot.Id)
             {
                 throw new BackupCorruptException("The open part is not the snapshot that was chosen: it was replaced.");
@@ -159,7 +161,7 @@ public sealed class RestoreBuilder
             if (wantPrivate)
             {
                 var privatePath = snapshot.Private!.Path;
-                if (openHeader.PrivateSha256 is { } expected && HashOf(privatePath) != expected)
+                if (openHeader.PrivateSha256 is { } expected && _files.ComputeSha256(privatePath) != expected)
                 {
                     throw new BackupCorruptException("The private part is not the one recorded in the open part.");
                 }
@@ -180,7 +182,7 @@ public sealed class RestoreBuilder
                             wrap = header.Wrap;
                             return derived;
                         },
-                        _keys.Cipher);
+                        _keys.Cipher, _files);
                 }
                 catch (WrongPasswordException)
                 {
@@ -357,12 +359,6 @@ public sealed class RestoreBuilder
     private static void SetRestoreDone(SqliteConnection connection)
     {
         connection.Execute("INSERT INTO app_state (key, value) VALUES (@key, '1') ON CONFLICT (key) DO UPDATE SET value = '1'", ("@key", AppStateStore.RestoreStepDone));
-    }
-
-    private static string HashOf(string path)
-    {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024);
-        return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
     private void CheckSameSnapshot(PartHeader header, PartHeader openHeader)

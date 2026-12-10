@@ -347,7 +347,7 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
 
     private void OnStorageChanged(object? sender, EventArgs e)
     {
-        if (Volatile.Read(ref _recovered) == 0 && _storage.HasAllFilesAccess && _storage.IsMounted)
+        if (Volatile.Read(ref _recovered) == 0 && _storage.HasCollectionAccess && _storage.IsMounted)
         {
             _ = RecoverStartAsync();
         }

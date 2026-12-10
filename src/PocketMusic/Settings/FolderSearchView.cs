@@ -46,7 +46,7 @@ internal sealed class FolderSearchView : UserControl
 
     private void Refresh()
     {
-        var granted = _model.Storage.HasAllFilesAccess && _model.Storage.IsMounted;
+        var granted = _model.Storage.HasCollectionAccess && _model.Storage.IsMounted;
         _gate.IsVisible = !granted;
         _folders.IsVisible = granted;
         if (granted) _model.Folders.OpenRescan();

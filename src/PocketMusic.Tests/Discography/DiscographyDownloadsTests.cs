@@ -237,7 +237,7 @@ public sealed class DiscographyDownloadsTests
         rig.Work.Verifier.Probe = _ => new MediaProbe(true, 120_000);
         rig.Work.Runner = new DownloadRunner(rig.Work.Store, rig.Work.Engine, rig.Work.Verifier, rig.Work.Publishing, rig.Work.Library.Storage,
             rig.Work.Network, rig.Work.Files, rig.Work.Safety.Directories, rig.Work.Library.Log.For<DownloadRunner>(), DownloadHarness.Fast,
-            covers: new DiscographyCovers(rig.Metadata.Coordinator), tags: new TagWriter(rig.Work.Library.Log.For<TagWriter>()));
+            covers: new DiscographyCovers(rig.Metadata.Coordinator), tags: new TagWriter(rig.Work.Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()));
         var edition = BatchEdition("3e5a8f0c-1b6c-4b6e-9b0e-6a2f7c1d9e01", 12) with
         {
             GroupId = "b1392450-e666-3926-a536-22c65f834433",

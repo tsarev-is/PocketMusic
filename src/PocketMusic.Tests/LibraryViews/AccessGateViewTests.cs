@@ -45,7 +45,7 @@ public sealed class AccessGateViewTests
     [AvaloniaTest]
     public void FirstLaunchWithoutAccess_ShowsYourMusicWithTheAccessButton()
     {
-        _library.Storage.HasAllFilesAccess = false;
+        _library.Storage.HasCollectionAccess = false;
         _status.Status = CollectionStatus.WaitingForAccess;
 
         var (view, viewModel) = Show();
@@ -57,21 +57,45 @@ public sealed class AccessGateViewTests
             Assert.That(Text(view, "TitleText"), Is.EqualTo("Ваша музыка"));
             Assert.That(Text(view, "ExplanationText"), Is.EqualTo(Strings.LibraryFirstRunText));
             Assert.That(Button(view, "GrantAccessButton").IsEffectivelyVisible, Is.True);
-            Assert.That(Button(view, "GrantAccessButton").Content, Is.EqualTo("Дать доступ к файлам"));
+            Assert.That(Button(view, "GrantAccessButton").Content, Is.EqualTo("Разрешить папку"));
             Assert.That(Button(view, "RetryButton").IsEffectivelyVisible, Is.False);
             Assert.That(IsSet(AppStateStore.AccessStepShown), Is.True);
         });
     }
 
     [AvaloniaTest]
+    public void GateExplanationKeepsTheCollectionPathOnOneLine()
+    {
+        SetState(AppStateStore.AccessStepShown);
+        _library.Storage.HasCollectionAccess = false;
+        _status.Status = CollectionStatus.WaitingForAccess;
+        var (view, _) = Show();
+        var explanation = view.FindControl<TextBlock>("ExplanationText")!;
+        var start = explanation.Text!.IndexOf("Music/", StringComparison.Ordinal);
+        var end = explanation.Text.IndexOf("PocketMusic", start, StringComparison.Ordinal) + "PocketMusic".Length;
+
+        // Vary the available width so the slash would otherwise fall at a line break.
+        for (var width = 240; width <= 400; width += 4)
+        {
+            explanation.Measure(new Size(width, double.PositiveInfinity));
+            var position = 0;
+            foreach (var line in explanation.TextLayout.TextLines)
+            {
+                position += line.Length;
+                Assert.That(position > start && position < end, Is.False, $"Path split at width {width}");
+            }
+        }
+    }
+
+    [AvaloniaTest]
     public void AccessButton_OpensTheSystemScreen_GrantedAccessMovesOn()
     {
-        _library.Storage.HasAllFilesAccess = false;
+        _library.Storage.HasCollectionAccess = false;
         _status.Status = CollectionStatus.WaitingForAccess;
         var (view, _) = Show();
 
         Button(view, "GrantAccessButton").Command!.Execute(null);
-        _library.Storage.HasAllFilesAccess = true;
+        _library.Storage.HasCollectionAccess = true;
         _library.Storage.RaiseChanged();
         _status.Set(CollectionStatus.Ready);
         Dispatcher.UIThread.RunJobs();
@@ -84,9 +108,23 @@ public sealed class AccessGateViewTests
     }
 
     [AvaloniaTest]
+    public void ChoosingAnotherFolderExplainsHowToConfirmTheCollection()
+    {
+        _library.Storage.HasCollectionAccess = false;
+        _status.Status = CollectionStatus.WaitingForAccess;
+        var (view, _) = Show();
+        Button(view, "GrantAccessButton").Command!.Execute(null);
+        _library.Storage.WrongFolderSelected = true;
+        _library.Storage.RaiseChanged();
+        Dispatcher.UIThread.RunJobs();
+        Assert.That(Text(view, "ExplanationText"), Is.EqualTo(Strings.LibraryWrongFolder));
+        Assert.That(Button(view, "GrantAccessButton").Content, Is.EqualTo("Разрешить папку"));
+    }
+
+    [AvaloniaTest]
     public void ReturnWithoutAccess_ExplainsAndKeepsTheButton()
     {
-        _library.Storage.HasAllFilesAccess = false;
+        _library.Storage.HasCollectionAccess = false;
         _status.Status = CollectionStatus.WaitingForAccess;
         var (view, _) = Show();
 
@@ -97,7 +135,7 @@ public sealed class AccessGateViewTests
         Assert.Multiple(() =>
         {
             Assert.That(Text(view, "TitleText"), Is.EqualTo("Ваша музыка"));
-            Assert.That(Text(view, "ExplanationText"), Is.EqualTo("Без доступа к файлам Pocket Music не видит музыку в Music/PocketMusic"));
+            Assert.That(Text(view, "ExplanationText"), Is.EqualTo("Без доступа к папке Pocket Music не видит музыку в Music/\u2060PocketMusic"));
             Assert.That(Button(view, "GrantAccessButton").IsEffectivelyVisible, Is.True);
         });
     }
@@ -106,7 +144,7 @@ public sealed class AccessGateViewTests
     public void LaterLaunchWithoutAccess_ShowsGiveAccessScreen()
     {
         SetState(AppStateStore.AccessStepShown);
-        _library.Storage.HasAllFilesAccess = false;
+        _library.Storage.HasCollectionAccess = false;
         _status.Status = CollectionStatus.WaitingForAccess;
 
         var (view, viewModel) = Show();
@@ -114,8 +152,8 @@ public sealed class AccessGateViewTests
         Assert.Multiple(() =>
         {
             Assert.That(viewModel.Mode, Is.EqualTo(AccessGateMode.Gate));
-            Assert.That(Text(view, "TitleText"), Is.EqualTo("Дайте доступ к файлам"));
-            Assert.That(Text(view, "ExplanationText"), Does.Contain("Присланные файлы сохранятся"));
+            Assert.That(Text(view, "TitleText"), Is.EqualTo("Дайте доступ к папке"));
+            Assert.That(Text(view, "ExplanationText"), Does.Contain("присланные файлы сохранятся"));
             Assert.That(Button(view, "GrantAccessButton").IsEffectivelyVisible, Is.True);
         });
     }
@@ -128,7 +166,7 @@ public sealed class AccessGateViewTests
         var (view, _) = Show();
         var hiddenWhileReady = !view.IsEffectivelyVisible;
 
-        _library.Storage.HasAllFilesAccess = false;
+        _library.Storage.HasCollectionAccess = false;
         _status.Set(CollectionStatus.WaitingForAccess);
         Dispatcher.UIThread.RunJobs();
         Button(view, "GrantAccessButton").Command!.Execute(null);
@@ -139,7 +177,7 @@ public sealed class AccessGateViewTests
         {
             Assert.That(hiddenWhileReady, Is.True);
             Assert.That(view.IsEffectivelyVisible, Is.True);
-            Assert.That(Text(view, "TitleText"), Is.EqualTo("Дайте доступ к файлам"));
+            Assert.That(Text(view, "TitleText"), Is.EqualTo("Дайте доступ к папке"));
             Assert.That(Text(view, "ExplanationText"), Is.EqualTo(Strings.LibraryGateText));
             Assert.That(Button(view, "GrantAccessButton").IsEffectivelyVisible, Is.True);
         });
@@ -171,7 +209,7 @@ public sealed class AccessGateViewTests
         Assert.Multiple(() =>
         {
             Assert.That(Text(view, "TitleText") + " " + Text(view, "ExplanationText"),
-                Is.EqualTo("Не удалось создать папку Music/PocketMusic. Освободите место и повторите."));
+                Is.EqualTo("Не удалось создать папку Music/\u2060PocketMusic. Освободите место и повторите."));
             Assert.That(Button(view, "RetryButton").IsEffectivelyVisible, Is.True);
             Assert.That(Button(view, "RetryButton").Content, Is.EqualTo("Повторить"));
             Assert.That(Button(view, "GrantAccessButton").IsEffectivelyVisible, Is.False);
@@ -182,7 +220,7 @@ public sealed class AccessGateViewTests
     [AvaloniaTest]
     public void ScreenReader_HeadingFirstThenExplanationThenButton()
     {
-        _library.Storage.HasAllFilesAccess = false;
+        _library.Storage.HasCollectionAccess = false;
         _status.Status = CollectionStatus.WaitingForAccess;
         var (view, _) = Show();
 
@@ -211,7 +249,7 @@ public sealed class AccessGateViewTests
         var below = root.FindControl<Control>("Below")!;
         var reachableWhileReady = below.IsEffectivelyVisible;
 
-        _library.Storage.HasAllFilesAccess = false;
+        _library.Storage.HasCollectionAccess = false;
         _status.Set(CollectionStatus.WaitingForAccess);
         Dispatcher.UIThread.RunJobs();
         var title = root.FindControl<AccessGateView>("AccessGate")!.FindControl<TextBlock>("TitleText")!;
@@ -219,7 +257,7 @@ public sealed class AccessGateViewTests
         Assert.Multiple(() =>
         {
             Assert.That(reachableWhileReady, Is.True);
-            Assert.That(window.FocusManager?.GetFocusedElement(), Is.SameAs(title), "Focus starts on «Дайте доступ к файлам».");
+            Assert.That(window.FocusManager?.GetFocusedElement(), Is.SameAs(title), "Focus starts on «Дайте доступ к папке».");
             Assert.That(below.IsEffectivelyVisible, Is.False);
             Assert.That(root.FindControl<ScanStatusStripView>("ScanStatus")!.IsEffectivelyVisible, Is.False);
         });
@@ -228,7 +266,7 @@ public sealed class AccessGateViewTests
     [AvaloniaTest]
     public void AccessButton_LabelOnAccentMeetsContrastInBothThemes()
     {
-        _library.Storage.HasAllFilesAccess = false;
+        _library.Storage.HasCollectionAccess = false;
         _status.Status = CollectionStatus.WaitingForAccess;
         var viewModel = new AccessGateViewModel(_library.Storage, _status, _library.AppState, NullLogger<AccessGateViewModel>.Instance);
         WaitFor(viewModel.Initialization);

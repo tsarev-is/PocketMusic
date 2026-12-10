@@ -38,7 +38,10 @@ public sealed record NewImportItem(
     long? ParentId = null,
     string? StagingPath = null,
     ImportKind Kind = ImportKind.Other,
-    string? Reason = null);
+    string? Reason = null)
+{
+    internal long? InboxModified { get; init; }
+}
 
 /// <summary>
 /// <c>import_batch</c> and <c>import_item</c>: every change is one transaction of the library database writer, and every
@@ -576,7 +579,12 @@ public sealed class ImportStore
         await _writer.Ready.ConfigureAwait(false);
         await _writer.ExecuteAsync(c =>
         {
-            c.Execute("DELETE FROM import_item WHERE state IN ('done', 'duplicate', 'already_in_library', 'skipped', 'failed')");
+            c.Execute("""
+                DELETE FROM import_item
+                WHERE state IN ('done', 'duplicate', 'already_in_library', 'skipped', 'failed')
+                  AND batch_id NOT IN (SELECT id FROM import_batch WHERE origin = 'first_run_move' AND summarized = 0)
+                """);
+            c.Execute("DELETE FROM app_state WHERE key GLOB 'inbox_mtime:*' AND key NOT IN (SELECT 'inbox_mtime:' || id FROM import_item)");
             c.Execute("DELETE FROM import_batch WHERE id NOT IN (SELECT batch_id FROM import_item)");
             foreach (var batch in c.Query("SELECT id FROM import_batch", r => r.GetInt64(0)))
             {
@@ -639,12 +647,24 @@ public sealed class ImportStore
 
     private static long InsertItem(SqliteConnection c, long batchId, NewImportItem item, long now)
     {
-        return c.Insert(
+        var id = c.Insert(
             "INSERT INTO import_item (batch_id, parent_id, display_name, source_ref, staging_path, size, kind, state, reason, created_at) " +
             "VALUES (@b, @p, @n, @s, @sp, @z, @k, @st, @r, @now)",
             ("@b", batchId), ("@p", item.ParentId), ("@n", item.DisplayName), ("@s", item.SourceRef), ("@sp", item.StagingPath),
             ("@z", item.Size), ("@k", KindName(item.Kind)), ("@st", StateName(item.State)), ("@r", item.Reason), ("@now", now));
+        if (item.InboxModified is { } modified)
+            c.Execute("INSERT OR REPLACE INTO app_state(key, value) VALUES ('inbox_mtime:' || @id, @mtime)",
+                ("@id", id), ("@mtime", modified));
+        return id;
     }
+
+    internal Task<bool> AlreadyReceivedInboxAsync(string path, Platform.FileStamp stamp) => _writer.Database.ReadAsync(c =>
+        c.Scalar<long>("""
+            SELECT EXISTS (SELECT 1 FROM import_item i JOIN import_batch b ON i.batch_id = b.id
+                JOIN app_state a ON a.key = 'inbox_mtime:' || i.id
+                WHERE b.origin = 'picker' AND i.source_ref = @p AND i.size = @size
+                AND CAST(a.value AS INTEGER) = @mtime AND i.state <> 'failed')
+            """, ("@p", path), ("@size", stamp.Size), ("@mtime", stamp.MtimeMs)) != 0);
 
     private static void Recount(SqliteConnection c, long batchId)
     {
@@ -656,6 +676,54 @@ public sealed class ImportStore
             "WHERE id = @b",
             ("@b", batchId));
         c.Execute("UPDATE import_batch SET errors_seen = MIN(errors_seen, failed) WHERE id = @b", ("@b", batchId));
+    }
+
+    internal Task<bool> InboxHasPendingTracksAsync(string folder)
+    {
+        var prefix = folder + Path.DirectorySeparatorChar;
+        return _writer.Database.ReadAsync(c => c.Scalar<long>(
+            """
+            SELECT EXISTS(SELECT 1 FROM import_item WHERE parent_id IS NULL AND kind <> 'image'
+                AND state IN ('receiving', 'staged', 'waiting_access', 'publishing', 'extracting')
+                AND substr(source_ref, 1, length(@p)) = @p AND instr(substr(source_ref, length(@p) + 1), '/') = 0)
+            """, ("@p", prefix)) != 0);
+    }
+
+    internal Task<List<long>> InboxTracksAsync(string folder, string collectionFolder) => _writer.Database.ReadAsync(c => c.Query(
+        """
+        SELECT tf.track_id FROM track_file tf JOIN file f ON f.id = tf.file_id
+            WHERE substr(f.path, 1, length(@library)) = @library AND instr(substr(f.path, length(@library) + 1), '/') = 0
+        UNION
+        SELECT tf.track_id FROM track_file tf JOIN provenance p ON p.file_id = tf.file_id
+            WHERE p.source = 'inbox' AND p.source_id = @folder
+        UNION
+        SELECT tf.track_id FROM track_file tf JOIN publish_job j ON j.file_id = tf.file_id
+            WHERE j.kind = 'inbox' AND j.state = 'published' AND (j.provenance_source_id = @folder OR
+                (substr(j.source_path, 1, length(@p)) = @p AND instr(substr(j.source_path, length(@p) + 1), '/') = 0))
+        UNION
+        SELECT i.track_id FROM import_item i WHERE i.parent_id IS NULL AND i.track_id IS NOT NULL AND i.kind = 'audio'
+            AND substr(i.source_ref, 1, length(@p)) = @p AND instr(substr(i.source_ref, length(@p) + 1), '/') = 0
+        """, r => r.GetInt64(0), ("@folder", folder), ("@p", folder + Path.DirectorySeparatorChar), ("@library", collectionFolder + Path.DirectorySeparatorChar)));
+
+    internal Task<Dictionary<long, string>> PublishedHashesAsync(long batchId) => _writer.Database.ReadAsync(c => c.Query(
+        """
+        SELECT i.id, j.source_sha256 FROM import_item i JOIN publish_job j ON j.id = i.publish_job_id
+        WHERE i.batch_id = @b AND j.state = 'published'
+        """, r => (Id: r.GetInt64(0), Hash: r.GetString(1)), ("@b", batchId)).ToDictionary(i => i.Id, i => i.Hash));
+
+    internal async Task MarkOriginalsKeptAsync(IEnumerable<ImportItem> items)
+    {
+        await _writer.ExecuteAsync(c =>
+        {
+            foreach (var item in items)
+                c.Execute("""
+                    UPDATE import_item SET
+                      detail = CASE WHEN state IN ('failed', 'skipped') THEN @r ELSE NULL END,
+                      reason = CASE WHEN state IN ('failed', 'skipped') THEN reason ELSE @r END
+                    WHERE id = @id
+                    """, ("@r", ImportReasons.SourceNotRemoved), ("@id", item.Id));
+        }).ConfigureAwait(false);
+        RaiseChanged();
     }
 
     private static JournalFact? FindJournalFact(SqliteConnection c, string where, params (string Name, object? Value)[] parameters)

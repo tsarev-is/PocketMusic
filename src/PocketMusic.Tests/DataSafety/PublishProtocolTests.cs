@@ -178,11 +178,14 @@ public sealed class PublishProtocolTests
     {
         var target = _fx.Library.Lib("Кино", "Singles", "Гонка.mp3");
         var foreign = AudioFiles.Fixture("plain.flac");
-        _fx.Files.BeforeMove = (_, to) =>
+        _fx.Files.BeforeMove = (from, to) =>
         {
             if (to == target)
             {
                 File.Copy(foreign, to);
+                var actual = Path.Combine(Path.GetDirectoryName(to)!, "Гонка (1).mp3");
+                File.Move(from, actual);
+                Core.Library.DocumentRename.Check(to, actual, () => { File.Move(actual, from); return true; });
             }
         };
         var source = _fx.Stage("Гонка");

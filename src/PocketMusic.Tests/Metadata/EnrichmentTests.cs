@@ -81,7 +81,7 @@ public sealed class EnrichmentTests
     public async Task Found_ByMbidInTheTags_TakesTheDataWithoutASearch()
     {
         var (fileId, _, path) = await ImportKarmaPoliceAsync();
-        new TagWriter(_rig.Library.Log.For<TagWriter>()).Write(path, new TagEdit { RecordingMbid = MusicBrainzAnswers.KarmaPoliceRecording, ReleaseMbid = MusicBrainzAnswers.OkComputerRelease });
+        new TagWriter(_rig.Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()).Write(path, new TagEdit { RecordingMbid = MusicBrainzAnswers.KarmaPoliceRecording, ReleaseMbid = MusicBrainzAnswers.OkComputerRelease });
 
         await _rig.Engine.EnrichAsync(fileId, default);
 
@@ -236,7 +236,7 @@ public sealed class EnrichmentTests
     public async Task NeedsReview_MbidThatContradictsTheTags_IsOfferedForReview()
     {
         var imported = await _rig.ImportAsync("Karma Police", "Some Other Band", "Other", 2001);
-        new TagWriter(_rig.Library.Log.For<TagWriter>()).Write(imported.Path, new TagEdit { RecordingMbid = MusicBrainzAnswers.KarmaPoliceRecording });
+        new TagWriter(_rig.Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()).Write(imported.Path, new TagEdit { RecordingMbid = MusicBrainzAnswers.KarmaPoliceRecording });
         _rig.Network.WithKarmaPolice(_rig.DurationOf(imported.Path));
         _rig.Network.Json(u => u.AbsolutePath == "/ws/2/recording" && u.Query.Contains("query=", StringComparison.Ordinal), """{"recordings":[]}""");
         var before = _rig.TagsOf(imported.Path).Digest();

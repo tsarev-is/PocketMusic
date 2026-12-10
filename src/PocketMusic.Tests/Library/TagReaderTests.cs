@@ -226,7 +226,7 @@ public sealed class TagReaderTests
         try
         {
             var sniff = ContainerSniffer.Sniff(path);
-            var tags = new TagReader(_log.For<TagReader>()).Read(path, sniff);
+            var tags = new TagReader(_log.For<TagReader>(), new Core.Platform.LocalFileSystem()).Read(path, sniff);
 
             Assert.Multiple(() =>
             {
@@ -257,7 +257,7 @@ public sealed class TagReaderTests
             Assert.That(fullTrack.Save(), Is.True);
             AudioFiles.Tagged(yearOnly, title: "Song", year: 1988, basis: basis);
 
-            var reader = new TagReader(_log.For<TagReader>());
+            var reader = new TagReader(_log.For<TagReader>(), new Core.Platform.LocalFileSystem());
             var fullTags = reader.Read(full, ContainerSniffer.Sniff(full));
             var yearTags = reader.Read(yearOnly, ContainerSniffer.Sniff(yearOnly));
 
@@ -287,7 +287,7 @@ public sealed class TagReaderTests
         var path = AudioFiles.Fixture(fixture);
         var sniff = ContainerSniffer.Sniff(path);
         Assert.That(sniff.Status, Is.EqualTo(SniffStatus.Supported), fixture);
-        return new TagReader(_log.For<TagReader>()).Read(path, sniff);
+        return new TagReader(_log.For<TagReader>(), new Core.Platform.LocalFileSystem()).Read(path, sniff);
     }
 
     private static string Sha(string fixture)

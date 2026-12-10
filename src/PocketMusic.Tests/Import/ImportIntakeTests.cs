@@ -59,7 +59,7 @@ public sealed class ImportIntakeTests
     [Test]
     public async Task Receive_SameStreamTwiceWhileWaiting_KeepsOneCopy()
     {
-        _fx.Library.Storage.HasAllFilesAccess = false;
+        _fx.Library.Storage.HasCollectionAccess = false;
         var bytes = _fx.Mp3("Звезда");
 
         await _fx.Service.ReceiveAsync(ImportOrigin.Share, [_fx.Source("a.mp3", bytes)]);
@@ -131,7 +131,7 @@ public sealed class ImportIntakeTests
     {
         var whole = _fx.Source("a.mp3", _fx.Mp3("Звезда"));
         var cut = _fx.Source("b.mp3", _fx.Mp3("Кукушка"));
-        _fx.Library.Storage.HasAllFilesAccess = false;
+        _fx.Library.Storage.HasCollectionAccess = false;
         await _fx.Service.ReceiveAsync(ImportOrigin.Share, [whole]);
         await _fx.Service.WaitIdleAsync();
 
@@ -161,13 +161,13 @@ public sealed class ImportIntakeTests
     [Test]
     public async Task Resume_WholeFilesAfterAKill_AreImportedOnceTheQueueRuns()
     {
-        _fx.Library.Storage.HasAllFilesAccess = false;
+        _fx.Library.Storage.HasCollectionAccess = false;
         await _fx.Service.ReceiveAsync(ImportOrigin.Share, [_fx.Source("a.mp3", _fx.Mp3("Звезда")), _fx.Source("b.mp3", _fx.Mp3("Кукушка"))]);
         await _fx.Service.WaitIdleAsync();
         Assert.That(_fx.Tracks(), Is.Zero);
 
         _fx.Restart();
-        _fx.Library.Storage.HasAllFilesAccess = true;
+        _fx.Library.Storage.HasCollectionAccess = true;
         await _fx.Service.ResumeAsync();
         await _fx.Service.WaitIdleAsync();
 

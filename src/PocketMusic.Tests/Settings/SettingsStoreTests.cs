@@ -105,7 +105,7 @@ public sealed class SettingsStoreTests
         var snapshot = await fixture.Service.RunNowAsync();
         Assert.That(snapshot.Open.Written, Is.True);
         var part = Path.Combine(library.Root, "verified-open.db");
-        PartBuilder.ReadOpenPart(snapshot.Open.Path!, part);
+        PartBuilder.ReadOpenPart(snapshot.Open.Path!, part, new Core.Platform.LocalFileSystem());
         Assert.That(BackupFixture.Text(part, "SELECT value FROM app_setting WHERE key = 'ui.keyboard_layout'"), Is.EqualTo("russian"));
     }
 

@@ -69,6 +69,19 @@ public sealed class RestoreSwitcher
         _logger = logger;
     }
 
+    /// <summary>
+    /// Selects the database that rollback would keep, without performing the switch.
+    /// </summary>
+    internal static string CommittedDatabasePath(string database)
+    {
+        var folder = Path.GetDirectoryName(database)!;
+        var before = Path.Combine(folder, BeforeRestoreName);
+        if (File.Exists(Path.Combine(folder, StateFileName)) && File.Exists(before) &&
+            (!File.Exists(database) || !File.Exists(Path.Combine(folder, RestoreBuilder.RestoreDatabaseName))))
+            return before;
+        return database;
+    }
+
     private string DatabasePath => _writer.Database.Path;
 
     private string StatePath => Path.Combine(_directories.DatabaseDirectory, StateFileName);

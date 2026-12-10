@@ -133,7 +133,7 @@ public sealed class ZipExtractor
     {
         try
         {
-            using var stream = new FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024);
+            using var stream = _files.OpenRead(zipPath);
             using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
             return ExtractEntries(archive, targetFolder, cancellationToken);
         }
@@ -151,7 +151,7 @@ public sealed class ZipExtractor
                 throw;
             }
 
-            if (exception is IOException && !File.Exists(zipPath))
+            if (exception is IOException && !_files.FileExists(zipPath))
             {
                 return Refused(ImportReasons.SourceMissing);
             }

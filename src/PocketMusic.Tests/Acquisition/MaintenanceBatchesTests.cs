@@ -75,6 +75,23 @@ public sealed class MaintenanceBatchesTests
     }
 
     [Test]
+    public async Task FolderGrantAndStartupRecoveryPrecedeTheFirstBackgroundItem()
+    {
+        var storage = new Library.FakeStorageAccess("/volume/Music/PocketMusic") { HasCollectionAccess = false };
+        var batches = new MaintenanceBatches(new MemorySettings(), new FakeThermal(), NullLogger<MaintenanceBatches>.Instance);
+        var work = new Work(1);
+        var recovery = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Assert.That(await batches.RunAfterRecoveryAsync(work, storage, recovery.Task, default), Is.EqualTo(MaintenanceOutcome.Stopped));
+        storage.HasCollectionAccess = true;
+        var run = batches.RunAfterRecoveryAsync(work, storage, recovery.Task, default);
+        Assert.That(work.Processed, Is.Empty);
+        Assert.That(run.IsCompleted, Is.False);
+        recovery.SetResult();
+        Assert.That(await run, Is.EqualTo(MaintenanceOutcome.Done));
+        Assert.That(work.Processed, Is.EqualTo(new[] { 1 }));
+    }
+
+    [Test]
     public async Task WarmPhone_DefersTheWorkBeforeAPortion()
     {
         var thermal = new FakeThermal { Value = 0.95f };

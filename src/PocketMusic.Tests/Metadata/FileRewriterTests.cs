@@ -124,6 +124,56 @@ public sealed class FileRewriterTests
 
     // Failure at each step
 
+    [Test]
+    public async Task VerifiedRewriteHashesOriginalOnlyOnce()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        _rig.Files.Replacements = new Core.DataSafety.Publishing.ReplacementJournal(_rig.Library.Root, new Core.Platform.NoCrashPoint());
+        _rig.Files.Hashed.Clear();
+        Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.Done));
+        Assert.That(_rig.Files.Hashed.Count(p => p == path), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ReindexRecoveredSiblingAndLeaveTheConcurrentFileAlone()
+    {
+        var (id, _, path) = await ImportAsync();
+        await _rig.Rewriter.ApplyAsync(id, IdentifiersOnly, null, default);
+        var journal = new Core.DataSafety.Publishing.ReplacementJournal(_rig.Library.Root, new ThrowingCrashPoint("replace-deleted"));
+        _rig.Files.Replacements = journal;
+        Assert.ThrowsAsync<SimulatedCrash>(() => _rig.Rewriter.RunAsync(id, default));
+        File.WriteAllText(path, "concurrent file");
+        journal.Recover(_rig.Files);
+        Assert.That(await _rig.Rewriter.RecoverAsync(default), Is.True);
+        Assert.That(PathOf(id), Is.Not.EqualTo(path));
+        Assert.That(_rig.TagsOf(PathOf(id)).RecordingMbid, Is.EqualTo(IdentifiersOnly.RecordingMbid));
+        Assert.That(File.ReadAllText(path), Is.EqualTo("concurrent file"));
+    }
+
+    [TestCase("replace-ready")]
+    [TestCase("replace-deleted")]
+    [TestCase("original-removed")]
+    [TestCase("replace-renamed")]
+    public async Task ProcessRecoveryKeepsTrackIdentityAndVerifiedTags(string step)
+    {
+        var (fileId, trackId, path) = await ImportAsync();
+        var original = Sha(path);
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        _rig.Files.Replacements = new Core.DataSafety.Publishing.ReplacementJournal(_rig.Library.Root, new ThrowingCrashPoint(step));
+        Assert.ThrowsAsync<SimulatedCrash>(() => _rig.Rewriter.RunAsync(fileId, default));
+
+        _rig.Files.Replacements = new Core.DataSafety.Publishing.ReplacementJournal(_rig.Library.Root, new Core.Platform.NoCrashPoint());
+        _rig.Files.Replacements.Recover(_rig.Files);
+        if (step == "replace-ready") Assert.That(Sha(path), Is.EqualTo(original));
+        await _rig.Rewriter.RecoverAsync(default);
+        await _rig.Rewriter.RunWaitingAsync(default);
+        Assert.That(_rig.TagsOf(path).RecordingMbid, Is.EqualTo(IdentifiersOnly.RecordingMbid));
+        Assert.That(ShaOf(fileId), Is.EqualTo(Sha(path)));
+        Assert.That(_rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM track_file WHERE file_id = @f", ("@f", fileId))), Is.EqualTo(trackId));
+        Assert.That(AudioFilesOf(Path.GetDirectoryName(path)!), Is.EqualTo(new[] { path }));
+    }
+
     [TestCase(FileRewriter.CrashPlanned)]
     [TestCase(FileRewriter.CrashCopied)]
     [TestCase(FileRewriter.CrashSwapped)]
@@ -521,6 +571,18 @@ public sealed class FileRewriterTests
         }
 
         Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.Unwritable), "the fifth refusal gives the write up");
+        Assert.That(Sha(path), Is.EqualTo(before));
+        Assert.That(JournalOf(fileId), Is.EqualTo("none"));
+    }
+
+    [Test]
+    public async Task NormalizedTemporaryNameStopsRewriteWithoutChangingTheOriginal()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        var before = Sha(path);
+        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        _rig.Files.CopyHook = () => throw new Core.Library.DocumentNameRejectedException("temporary");
+        Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.Unwritable));
         Assert.That(Sha(path), Is.EqualTo(before));
         Assert.That(JournalOf(fileId), Is.EqualTo("none"));
     }

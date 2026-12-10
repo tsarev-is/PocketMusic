@@ -271,12 +271,12 @@ public static class PartFile
     /// <returns>
     /// The status of the file.
     /// </returns>
-    public static PartStatus Check(string path, out PartHeader? header)
+    public static PartStatus Check(string path, out PartHeader? header, Platform.IPublishFileSystem files)
     {
         header = null;
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024);
+            using var stream = files.OpenRead(path);
             header = ReadHeader(stream, out _, allowNewer: true);
             if (header.NewerFormat)
             {

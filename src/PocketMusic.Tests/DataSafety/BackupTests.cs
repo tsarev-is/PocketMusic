@@ -112,13 +112,13 @@ public sealed class PartBuilderTests
         var file = Path.Combine(work, "library.pmbak");
         var created = fixture.Data.Library.Time.GetUtcNow();
 
-        PartBuilder.WriteOpenPart(database, file, "id-1", created, counts, privateExpected: true, work);
+        PartBuilder.WriteOpenPart(database, file, "id-1", created, counts, privateExpected: true, work, new Core.Platform.LocalFileSystem());
         var restored = Path.Combine(work, "restored.db");
-        var header = PartBuilder.ReadOpenPart(file, restored);
+        var header = PartBuilder.ReadOpenPart(file, restored, new Core.Platform.LocalFileSystem());
 
         Assert.Multiple(() =>
         {
-            Assert.That(PartFile.Check(file, out _), Is.EqualTo(PartStatus.Ok));
+            Assert.That(PartFile.Check(file, out _, new Core.Platform.LocalFileSystem()), Is.EqualTo(PartStatus.Ok));
             Assert.That(header.Id, Is.EqualTo("id-1"));
             Assert.That(header.Tracks, Is.EqualTo(3));
             Assert.That(header.Playlists, Is.EqualTo(1));
@@ -135,14 +135,14 @@ public sealed class PartBuilderTests
 
         var bytes = File.ReadAllBytes(file);
         File.WriteAllBytes(file, bytes.AsSpan(0, bytes.Length - 10).ToArray());
-        Assert.That(PartFile.Check(file, out _), Is.EqualTo(PartStatus.Corrupt), "cut");
+        Assert.That(PartFile.Check(file, out _, new Core.Platform.LocalFileSystem()), Is.EqualTo(PartStatus.Corrupt), "cut");
 
         bytes[^5] ^= 0xFF;
         File.WriteAllBytes(file, bytes);
-        Assert.That(PartFile.Check(file, out _), Is.EqualTo(PartStatus.Corrupt), "changed");
+        Assert.That(PartFile.Check(file, out _, new Core.Platform.LocalFileSystem()), Is.EqualTo(PartStatus.Corrupt), "changed");
 
         File.WriteAllText(file, "not a backup");
-        Assert.That(PartFile.Check(file, out _), Is.EqualTo(PartStatus.Corrupt), "foreign file");
+        Assert.That(PartFile.Check(file, out _, new Core.Platform.LocalFileSystem()), Is.EqualTo(PartStatus.Corrupt), "foreign file");
     }
 
     [Test]
@@ -154,7 +154,7 @@ public sealed class PartBuilderTests
         bytes[5] = PartFile.FormatVersion + 1;
         File.WriteAllBytes(file, bytes);
 
-        Assert.That(PartFile.Check(file, out _), Is.EqualTo(PartStatus.NewerVersion));
+        Assert.That(PartFile.Check(file, out _, new Core.Platform.LocalFileSystem()), Is.EqualTo(PartStatus.NewerVersion));
     }
 
     [Test]
@@ -164,7 +164,7 @@ public sealed class PartBuilderTests
         var (file, work) = await WritePrivateAsync(fixture);
         var restored = Path.Combine(work, "private-restored.db");
 
-        var header = PartBuilder.ReadPrivatePart(file, restored, h => PasswordWrap.Unwrap(h.Wrap!, "correct horse", new BclAeadCipher()), new BclAeadCipher());
+        var header = PartBuilder.ReadPrivatePart(file, restored, h => PasswordWrap.Unwrap(h.Wrap!, "correct horse", new BclAeadCipher()), new BclAeadCipher(), new Core.Platform.LocalFileSystem());
 
         Assert.Multiple(() =>
         {
@@ -202,27 +202,27 @@ public sealed class PartBuilderTests
         var key = fixture.Keys.TryGetDataKey()!;
         var cipher = new BclAeadCipher();
         var original = File.ReadAllBytes(file);
-        Assert.That(PartBuilder.VerifyPrivatePart(file, key, cipher), Is.True);
+        Assert.That(PartBuilder.VerifyPrivatePart(file, key, cipher, new Core.Platform.LocalFileSystem()), Is.True);
 
         var data = (byte[])original.Clone();
         data[^20] ^= 0x01;
         File.WriteAllBytes(file, data);
-        Assert.That(PartBuilder.VerifyPrivatePart(file, key, cipher), Is.False, "data");
-        Assert.Throws<BackupCorruptException>(() => PartBuilder.ReadPrivatePart(file, Path.Combine(work, "x.db"), _ => (byte[])key.Clone(), cipher));
+        Assert.That(PartBuilder.VerifyPrivatePart(file, key, cipher, new Core.Platform.LocalFileSystem()), Is.False, "data");
+        Assert.Throws<BackupCorruptException>(() => PartBuilder.ReadPrivatePart(file, Path.Combine(work, "x.db"), _ => (byte[])key.Clone(), cipher, new Core.Platform.LocalFileSystem()));
         Assert.That(File.Exists(Path.Combine(work, "x.db")), Is.False, "no half-decrypted database is left");
 
         var headerBytes = (byte[])original.Clone();
         var timeAt = Encoding.ASCII.GetString(headerBytes).IndexOf("\"files\":", StringComparison.Ordinal) + 8;
         headerBytes[timeAt] = (byte)(headerBytes[timeAt] == '9' ? '8' : '9');
         File.WriteAllBytes(file, headerBytes);
-        Assert.That(PartBuilder.VerifyPrivatePart(file, key, cipher), Is.False, "header is part of the associated data");
+        Assert.That(PartBuilder.VerifyPrivatePart(file, key, cipher, new Core.Platform.LocalFileSystem()), Is.False, "header is part of the associated data");
 
         File.WriteAllBytes(file, original);
         var wrong = new byte[32];
-        Assert.Throws<BackupCorruptException>(() => PartBuilder.ReadPrivatePart(file, Path.Combine(work, "y.db"), _ => wrong, cipher));
+        Assert.Throws<BackupCorruptException>(() => PartBuilder.ReadPrivatePart(file, Path.Combine(work, "y.db"), _ => wrong, cipher, new Core.Platform.LocalFileSystem()));
 
         File.WriteAllBytes(file, original.AsSpan(0, original.Length / 2).ToArray());
-        Assert.That(PartFile.Check(file, out _), Is.EqualTo(PartStatus.Corrupt), "cut file");
+        Assert.That(PartFile.Check(file, out _, new Core.Platform.LocalFileSystem()), Is.EqualTo(PartStatus.Corrupt), "cut file");
     }
 
     [Test]
@@ -235,8 +235,8 @@ public sealed class PartBuilderTests
         File.WriteAllBytes(big, System.Security.Cryptography.RandomNumberGenerator.GetBytes(2_500_000));
         var key = fixture.Keys.TryGetDataKey()!;
         var file = Path.Combine(work, "big.pmenc");
-        PartBuilder.WritePrivatePart(big, file, "id", fixture.Data.Library.Time.GetUtcNow(), new PartCounts(1, 0, 0, 0), key, fixture.Keys.GetPasswordBlock()!, new BclAeadCipher());
-        Assert.That(PartBuilder.VerifyPrivatePart(file, key, new BclAeadCipher()), Is.True);
+        PartBuilder.WritePrivatePart(big, file, "id", fixture.Data.Library.Time.GetUtcNow(), new PartCounts(1, 0, 0, 0), key, fixture.Keys.GetPasswordBlock()!, new BclAeadCipher(), new Core.Platform.LocalFileSystem());
+        Assert.That(PartBuilder.VerifyPrivatePart(file, key, new BclAeadCipher(), new Core.Platform.LocalFileSystem()), Is.True);
 
         // Drop the last block exactly at a block boundary: the file still looks structurally whole.
         var bytes = File.ReadAllBytes(file);
@@ -259,7 +259,7 @@ public sealed class PartBuilderTests
 
         File.WriteAllBytes(file, bytes.AsSpan(0, position).ToArray());
 
-        Assert.That(PartBuilder.VerifyPrivatePart(file, key, new BclAeadCipher()), Is.False);
+        Assert.That(PartBuilder.VerifyPrivatePart(file, key, new BclAeadCipher(), new Core.Platform.LocalFileSystem()), Is.False);
     }
 
     private static async Task<(string File, string Work)> WriteOpenAsync(BackupFixture fixture)
@@ -269,7 +269,7 @@ public sealed class PartBuilderTests
         var database = Path.Combine(work, "open.db");
         var counts = PartBuilder.BuildDatabase(fixture.Data.Library.Database.Path, TableClass.Open, database);
         var file = Path.Combine(work, "library.pmbak");
-        PartBuilder.WriteOpenPart(database, file, "id", fixture.Data.Library.Time.GetUtcNow(), counts, false, work);
+        PartBuilder.WriteOpenPart(database, file, "id", fixture.Data.Library.Time.GetUtcNow(), counts, false, work, new Core.Platform.LocalFileSystem());
         await Task.CompletedTask;
         return (file, work);
     }
@@ -281,7 +281,7 @@ public sealed class PartBuilderTests
         var database = Path.Combine(work, "private.db");
         var counts = PartBuilder.BuildDatabase(fixture.Data.Library.Database.Path, TableClass.Private, database);
         var file = Path.Combine(work, "private.pmenc");
-        PartBuilder.WritePrivatePart(database, file, "id", fixture.Data.Library.Time.GetUtcNow(), counts, fixture.Keys.TryGetDataKey()!, fixture.Keys.GetPasswordBlock()!, new BclAeadCipher());
+        PartBuilder.WritePrivatePart(database, file, "id", fixture.Data.Library.Time.GetUtcNow(), counts, fixture.Keys.TryGetDataKey()!, fixture.Keys.GetPasswordBlock()!, new BclAeadCipher(), new Core.Platform.LocalFileSystem());
         await Task.CompletedTask;
         return (file, work);
     }

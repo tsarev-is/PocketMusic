@@ -39,13 +39,13 @@ internal sealed class TempLibrary : IAsyncDisposable
             }
         };
         Progress = new ScanProgressReporter(Time);
-        Tags = new TagReader(Log.For<TagReader>());
+        Tags = new TagReader(Log.For<TagReader>(), new Core.Platform.LocalFileSystem());
         Indexer = new LibraryIndexer(Writer, Storage, Events, Time);
-        Thumbnails = new ThumbnailCache(Path.Combine(root, "cache", "thumbnails"), Writer, Renderer, Tags, Log.For<ThumbnailCache>());
+        Thumbnails = new ThumbnailCache(Path.Combine(root, "cache", "thumbnails"), Writer, Renderer, Tags, Log.For<ThumbnailCache>(), new Core.Platform.LocalFileSystem());
         Scanner = new LibraryScanner(
             Writer, Tags, Storage, Reservations, Reconciliation, AppState, Events, Progress, Thumbnails, Time,
-            Log.For<LibraryScanner>(), options);
-        Purger = new TrashPurger(Writer, Storage, MediaIndex, Events, Time, Log.For<TrashPurger>());
+            Log.For<LibraryScanner>(), new Core.Platform.LocalFileSystem(), options);
+        Purger = new TrashPurger(Writer, Storage, MediaIndex, Events, Time, Log.For<TrashPurger>(), new Core.Platform.LocalFileSystem());
         Commands = new LibraryCommands(Writer, Purger, Scanner, Events, Time);
         Queries = new LibraryQueries(Database);
         SearchIndex = new SearchIndexMaintainer(Writer, Database, Storage, Progress, Log.For<SearchIndexMaintainer>());

@@ -243,6 +243,22 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
 
     private async Task PrepareAndContinueAsync(CancellationToken cancellationToken)
     {
+        if (_storage.AwaitingUpgradeGrant)
+        {
+            var granted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Check(object? sender, EventArgs args)
+            {
+                if (_storage.HasCollectionAccess) granted.TrySetResult();
+            }
+            _storage.Changed += Check;
+            try
+            {
+                SetStatus(CollectionStatus.WaitingForAccess);
+                Check(null, EventArgs.Empty);
+                await granted.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            finally { _storage.Changed -= Check; }
+        }
         _restoreSwitcher?.RecoverAtStartup();
         if (_safeMigrator is not null)
         {
@@ -302,7 +318,7 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
     private void OnStorageChanged(object? sender, EventArgs e)
     {
         // Raised on every return to the app; with the collection already available there is nothing to continue.
-        if (_status == CollectionStatus.Ready && _storage.HasAllFilesAccess && _storage.IsMounted)
+        if (_status == CollectionStatus.Ready && _reconciliation.IsComplete && _storage.HasCollectionAccess && _storage.IsMounted)
         {
             return;
         }
@@ -335,7 +351,7 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
         await _continueLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!_storage.HasAllFilesAccess || !_storage.IsMounted)
+            if (!_storage.HasCollectionAccess || !_storage.IsMounted)
             {
                 SetStatus(CollectionStatus.WaitingForAccess);
                 return;

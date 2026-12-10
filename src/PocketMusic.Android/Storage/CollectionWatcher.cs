@@ -35,10 +35,12 @@ internal sealed class CollectionWatcher : IDisposable
     private readonly ILogger<CollectionWatcher> _logger;
     private readonly Channel<Action> _work = Channel.CreateUnbounded<Action>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Dictionary<string, FolderObserver> _observers = new(StringComparer.Ordinal);
+    private readonly IPublishFileSystem _files;
     private bool _limited;
 
-    public CollectionWatcher(IStorageAccess storage, ICollectionStatus status, CollectionChangeHints hints, ILogger<CollectionWatcher> logger)
+    public CollectionWatcher(IStorageAccess storage, ICollectionStatus status, CollectionChangeHints hints, ILogger<CollectionWatcher> logger, IPublishFileSystem files)
     {
+        _files = files;
         _storage = storage;
         _status = status;
         _hints = hints;
@@ -98,7 +100,7 @@ internal sealed class CollectionWatcher : IDisposable
     // Worker thread only from here on.
     private void Sync()
     {
-        var available = _status.Status == CollectionStatus.Ready && _storage.HasAllFilesAccess && _storage.IsMounted;
+        var available = _status.Status == CollectionStatus.Ready && _storage.HasCollectionAccess && _storage.IsMounted;
         if (!available)
         {
             StopAll();
@@ -111,7 +113,7 @@ internal sealed class CollectionWatcher : IDisposable
 
     private void StartAll()
     {
-        var roots = Roots().Where(Directory.Exists).ToList();
+        var roots = Roots().Where(_files.DirectoryExists).ToList();
         var folders = new List<string>();
         foreach (var root in roots)
         {
@@ -176,7 +178,7 @@ internal sealed class CollectionWatcher : IDisposable
             _logger.LogWarning("{Code} New folders exceed the watch limit; watching the roots only.", LibraryCodes.WatchLimited);
             StopAll();
             _limited = true;
-            foreach (var root in Roots().Where(Directory.Exists))
+            foreach (var root in Roots().Where(_files.DirectoryExists))
             {
                 Watch(root);
             }
@@ -199,7 +201,7 @@ internal sealed class CollectionWatcher : IDisposable
 
     private void ReportInboxFiles(string folder)
     {
-        if (!Directory.Exists(folder))
+        if (!_files.DirectoryExists(folder))
         {
             return;
         }
@@ -208,7 +210,7 @@ internal sealed class CollectionWatcher : IDisposable
         {
             try
             {
-                foreach (var file in Directory.EnumerateFiles(sub))
+                foreach (var file in _files.List(sub).Where(e => !e.IsDirectory).Select(e => e.Path))
                 {
                     _hints.OnEvent(file, CollectionEventKind.Written, isDirectory: false);
                 }
@@ -303,7 +305,7 @@ internal sealed class CollectionWatcher : IDisposable
         return null;
     }
 
-    private static IEnumerable<string> Subfolders(string root)
+    private IEnumerable<string> Subfolders(string root)
     {
         var pending = new Stack<string>();
         pending.Push(root);
@@ -312,7 +314,7 @@ internal sealed class CollectionWatcher : IDisposable
             IEnumerable<string> children;
             try
             {
-                children = Directory.EnumerateDirectories(pending.Pop()).ToList();
+                children = _files.List(pending.Pop()).Where(e => e.IsDirectory).Select(e => e.Path).ToList();
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {

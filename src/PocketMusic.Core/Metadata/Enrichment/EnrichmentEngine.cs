@@ -135,7 +135,7 @@ public sealed class EnrichmentEngine
         TagSnapshot tags;
         try
         {
-            tags = _reader.Read(subject.Path, ContainerSniffer.Sniff(subject.Path));
+            tags = _reader.Read(subject.Path, _reader.Sniff(subject.Path));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -197,7 +197,7 @@ public sealed class EnrichmentEngine
 
         try
         {
-            await _identifier.ForgetSearchesAsync(_reader.Read(subject.Path, ContainerSniffer.Sniff(subject.Path))).ConfigureAwait(false);
+            await _identifier.ForgetSearchesAsync(_reader.Read(subject.Path, _reader.Sniff(subject.Path))).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -262,7 +262,7 @@ public sealed class EnrichmentEngine
         var intent = OutboundIntent.AfterImport;
         try
         {
-            var tags = _reader.Read(subject.Path, ContainerSniffer.Sniff(subject.Path));
+            var tags = _reader.Read(subject.Path, _reader.Sniff(subject.Path));
             if (await _identifier.IdentifyCandidateAsync(candidate, tags, intent, cancellationToken).ConfigureAwait(false) is not { } identification)
             {
                 return false;

@@ -12,6 +12,9 @@ namespace PocketMusic.Core.DataSafety.Reconciliation;
 /// </summary>
 public sealed partial class Reconciler : IStartupReconciliation
 {
+    private readonly Backup.M3u8Exporter? _playlists;
+    private readonly ReplacementJournal? _replacements;
+    private readonly Metadata.Enrichment.FileRewriter? _rewrites;
     private readonly PublishJournal _journal;
     private readonly Publisher _publisher;
     private readonly IPublishFileSystem _files;
@@ -38,8 +41,11 @@ public sealed partial class Reconciler : IStartupReconciliation
     /// <param name="logger">
     /// Log.
     /// </param>
-    public Reconciler(PublishJournal journal, Publisher publisher, IPublishFileSystem files, IStorageAccess storage, ILogger<Reconciler> logger)
+    public Reconciler(PublishJournal journal, Publisher publisher, IPublishFileSystem files, IStorageAccess storage, ILogger<Reconciler> logger, ReplacementJournal? replacements = null, Metadata.Enrichment.FileRewriter? rewrites = null, Backup.M3u8Exporter? playlists = null)
     {
+        _playlists = playlists;
+        _replacements = replacements;
+        _rewrites = rewrites;
         _journal = journal;
         _publisher = publisher;
         _files = files;
@@ -62,12 +68,47 @@ public sealed partial class Reconciler : IStartupReconciliation
         try
         {
             // Without access every file would look missing: leave the journal as it is until the access is back.
-            if (!_storage.HasAllFilesAccess || !_storage.IsMounted)
+            if (!_storage.HasCollectionAccess || !_storage.IsMounted)
             {
                 return;
             }
 
             await _journal.LoadReservationsAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                _files.RecoverRename();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(e, "A document rename will be retried.");
+            }
+            IReadOnlyList<string> recovered = [];
+            try
+            {
+                recovered = _replacements?.Recover(_files) ?? [];
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(e, "Collection replacements will be retried.");
+            }
+            try
+            {
+                if (_playlists is not null)
+                    await _playlists.RecoverAsync(_storage.CollectionRoot, recovered).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(e, "Playlist recovery will be retried.");
+            }
+            try
+            {
+                if (_rewrites is not null && !await _rewrites.RecoverAsync(cancellationToken).ConfigureAwait(false))
+                    _logger.LogWarning("Some tag rewrites are still pending after startup recovery.");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(e, "Tag rewrite recovery will be retried.");
+            }
             foreach (var job in await _journal.GetUnfinishedAsync(cancellationToken).ConfigureAwait(false))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -86,7 +127,11 @@ public sealed partial class Reconciler : IStartupReconciliation
                 }
             }
 
-            await DeleteAbandonedPartsAsync(cancellationToken).ConfigureAwait(false);
+            try { await DeleteAbandonedPartsAsync(cancellationToken).ConfigureAwait(false); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(e, "Abandoned publication parts could not be swept.");
+            }
             _completion.TrySetResult();
         }
         finally

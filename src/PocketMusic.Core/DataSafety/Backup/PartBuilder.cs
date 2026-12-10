@@ -190,7 +190,7 @@ public static class PartBuilder
     /// <returns>
     /// The header that was written.
     /// </returns>
-    public static PartHeader WriteOpenPart(string database, string destination, string id, DateTimeOffset createdAt, PartCounts counts, bool privateExpected, string workDirectory, string? privateSha256 = null)
+    public static PartHeader WriteOpenPart(string database, string destination, string id, DateTimeOffset createdAt, PartCounts counts, bool privateExpected, string workDirectory, Platform.IPublishFileSystem files, string? privateSha256 = null)
     {
         var payload = Path.Combine(workDirectory, "open-payload.tmp");
         try
@@ -212,7 +212,7 @@ public static class PartBuilder
             }
 
             var header = new PartHeader(SnapshotPart.Open, id, createdAt, counts.UserVersion, counts.Tracks, counts.Playlists, counts.Files, privateExpected, length, hash, PrivateSha256: privateSha256);
-            using var file = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024);
+            using var file = files.OpenWrite(destination);
             file.Write(PartFile.EncodeHeader(header));
             using (var input = File.OpenRead(payload))
             {
@@ -259,12 +259,12 @@ public static class PartBuilder
     /// <returns>
     /// The header that was written.
     /// </returns>
-    public static PartHeader WritePrivatePart(string database, string destination, string id, DateTimeOffset createdAt, PartCounts counts, byte[] dataKey, PasswordWrapBlock wrap, IAeadCipher cipher)
+    public static PartHeader WritePrivatePart(string database, string destination, string id, DateTimeOffset createdAt, PartCounts counts, byte[] dataKey, PasswordWrapBlock wrap, IAeadCipher cipher, Platform.IPublishFileSystem files)
     {
         var prefix = RandomNumberGenerator.GetBytes(8);
         var header = new PartHeader(SnapshotPart.Private, id, createdAt, counts.UserVersion, counts.Tracks, counts.Playlists, counts.Files, BlockSize: PartFile.BlockSize, NoncePrefix: prefix, Wrap: wrap);
         var headerBytes = PartFile.EncodeHeader(header);
-        using var file = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024);
+        using var file = files.OpenWrite(destination);
         file.Write(headerBytes);
         using (var blocks = new BlockEncryptingStream(file, cipher, dataKey, prefix, headerBytes))
         {
@@ -296,9 +296,9 @@ public static class PartBuilder
     /// <exception cref="BackupCorruptException">
     /// The part is damaged.
     /// </exception>
-    public static PartHeader ReadOpenPart(string path, string destination)
+    public static PartHeader ReadOpenPart(string path, string destination, Platform.IPublishFileSystem files)
     {
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024);
+        using var file = files.OpenRead(path);
         var header = PartFile.ReadHeader(file, out _);
         if (header.Part != SnapshotPart.Open)
         {
@@ -358,9 +358,9 @@ public static class PartBuilder
     /// <exception cref="WrongPasswordException">
     /// <paramref name="keyFor"/> says the password is wrong.
     /// </exception>
-    public static PartHeader ReadPrivatePart(string path, string destination, Func<PartHeader, byte[]> keyFor, IAeadCipher cipher)
+    public static PartHeader ReadPrivatePart(string path, string destination, Func<PartHeader, byte[]> keyFor, IAeadCipher cipher, Platform.IPublishFileSystem files)
     {
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024);
+        using var file = files.OpenRead(path);
         var header = PartFile.ReadHeader(file, out var headerBytes);
         if (header.Part != SnapshotPart.Private)
         {
@@ -409,11 +409,11 @@ public static class PartBuilder
     /// <returns>
     /// <see langword="true"/> when the header is readable and every block passes its check.
     /// </returns>
-    public static bool VerifyPrivatePart(string path, byte[] key, IAeadCipher cipher)
+    public static bool VerifyPrivatePart(string path, byte[] key, IAeadCipher cipher, Platform.IPublishFileSystem files)
     {
         try
         {
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024);
+            using var file = files.OpenRead(path);
             var header = PartFile.ReadHeader(file, out var headerBytes);
             if (header.Part != SnapshotPart.Private)
             {

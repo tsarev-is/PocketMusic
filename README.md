@@ -124,15 +124,11 @@ The collection lives in the phone's shared storage, in `Music/PocketMusic/`:
 - `Playlists/`: one `<playlist name>.m3u8` file per playlist of the owner, rewritten by every snapshot (see below).
 - `.backup/`: the backup files (see below).
 
-The app creates both folders once access is granted. It needs "All files access" (`MANAGE_EXTERNAL_STORAGE`): the
-first-run step «Ваша музыка» opens the system screen, and without access the app shows «Дайте доступ к файлам» instead
-of the collection; revoking access never changes the library database. On an emulator or a test phone the access can
-be granted from the command line:
-
-```bash
-adb shell appops get --uid com.pocketmusic MANAGE_EXTERNAL_STORAGE
-adb shell appops set --uid com.pocketmusic MANAGE_EXTERNAL_STORAGE allow
-```
+Pocket Music creates these folders before the first-run step «Ваша музыка». Tap «Разрешить папку», then
+«Использовать эту папку» and «Разрешить» in the system picker, which opens inside `Music/PocketMusic`.
+This grants read and write access to this folder across restarts and updates. Clearing app data or uninstalling
+removes the grant and leaves the collection on disk. After upgrading from all-files access, grant the folder once
+to use the existing library and backups in place.
 
 Accepted formats, recognised by content, not by extension: MP3, AAC in MP4 (`.m4a`), FLAC, Opus and Vorbis in Ogg,
 Opus in WebM. ALAC, WAV, WMA, FLAC in Ogg and other files are skipped and logged with the code `LIB-UNSUPPORTED`;
@@ -151,11 +147,12 @@ directly):
 - «Добавить файлы» in the ⋮ menu of «Библиотека» and on an empty «Главная»: the system file picker, several files at a
   time.
 - The first-run step «Где музыка» (and «Найти музыку на телефоне» in the same menu later): the phone is searched for
-  music outside the collection, and every folder found is moved or copied. A move deletes an original only after its
-  copy is published.
+  audio listed by MediaStore outside the collection and the Android app folders. The query includes visible pending
+  rows. Files that Android has not indexed and folders hidden by `.nomedia` can be imported with «Добавить файлы». This step requests «Музыка и аудио». The file picker
+  remains available if you decline. A move asks for one system confirmation to delete the originals after publication.
 
 A ZIP archive is unpacked safely: at most 2 000 entries, 8 GB, a compression ratio of 20:1; paths outside the archive,
-encrypted and damaged archives are refused. Without «Доступ ко всем файлам» the received files wait in staging
+encrypted and damaged archives are refused. Without the collection folder grant the received files wait in staging
 («N файлов ждут импорта» on the access screen) and are imported after the grant. A file with the same bytes as one
 already published is not imported twice.
 

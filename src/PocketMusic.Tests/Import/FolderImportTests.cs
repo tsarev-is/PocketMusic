@@ -255,7 +255,7 @@ public sealed class FolderImportTests
     {
         var moved = MakeFolder("Download/Music", 3, "Первый");
         var copied = MakeFolder("Telegram/Audio", 2, "Второй");
-        _fx.Library.Storage.HasAllFilesAccess = false;
+        _fx.Library.Storage.HasCollectionAccess = false;
 
         var batches = await _fx.Service.ImportFoldersAsync([new FolderChoice(moved, FolderAction.Move), new FolderChoice(copied, FolderAction.Copy)]);
         await _fx.Service.WaitIdleAsync();
@@ -312,12 +312,12 @@ public sealed class FolderImportTests
     public async Task Copy_SourceGoneBeforeItsTurn_FailsAloneWithSourceMissing()
     {
         var folder = MakeFolder("Download/Music", 4);
-        _fx.Library.Storage.HasAllFilesAccess = false;
+        _fx.Library.Storage.HasCollectionAccess = false;
         await _fx.Service.ImportFoldersAsync([new FolderChoice(folder, FolderAction.Copy)]);
         await _fx.Service.WaitIdleAsync();
 
         File.Delete(folder.Files[1].Path);
-        _fx.Library.Storage.HasAllFilesAccess = true;
+        _fx.Library.Storage.HasCollectionAccess = true;
         _fx.Library.Storage.RaiseChanged();
         await _fx.Service.WaitIdleAsync();
 
