@@ -30,7 +30,9 @@ public sealed class BandcampArchiveTests
         {
             Assert.That(details.Provenance, Is.EqualTo("share"));
             Assert.That(details.OriginId, Is.EqualTo(url is null ? null : "BandcampArchive:Artist - Album.zip"));
-            Assert.That(info.Origin, Is.EqualTo(url is null ? "Импортирован из файла" : "Bandcamp (архив) · artist.bandcamp.com · Artist - Album.zip"));
+            // A share without a Bandcamp page says how it came (lyrics and credits: «Происхождение и проверка»).
+            Assert.That(info.Origin, Is.EqualTo(url is null ? "Получен через «Поделиться»" : "Bandcamp (архив) · artist.bandcamp.com · Artist - Album.zip"));
+            Assert.That(info.Provenance[0], Is.EqualTo(new TrackInfoLine("Источник", info.Origin)), "the same source heads «Происхождение и проверка»");
             Assert.That(info.SourceUri?.AbsoluteUri, Is.EqualTo(url));
         });
     }

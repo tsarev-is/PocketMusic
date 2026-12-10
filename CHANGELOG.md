@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Bandcamp archive provenance and a format hint for ZIPs containing only unsupported audio.
 - Import of Spotify, YouTube Music and plain track-list exports into playlists, hearts, listening history and the wishlist, without a network request.
 - On-device loudness, true peak, Chromaprint and frequency-band analysis, calculated track and album ReplayGain, and optional AcoustID verification of downloads.
+- Lyrics from tags and LRCLIB with a full-screen lyrics view for any track, credits from MusicBrainz and the playlists of a track in «О треке», search by lyric lines («В текстах», chip «Тексты»), and an LRCLIB switch under external services.
 
 ### Fixed
 

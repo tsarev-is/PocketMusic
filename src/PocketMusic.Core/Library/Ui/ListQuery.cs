@@ -117,7 +117,7 @@ internal sealed class ListQuery
             conditions.Add("t.id=" + FavoritesService.PreferredTrack);
         }
         if (s.State.Active.Formats?.Length > 0) conditions.Add($"lower(f.codec) IN ({Formats(s.State.Active)})");
-        if (s.State.Active.WithLyrics) conditions.Add("EXISTS(SELECT 1 FROM lyrics WHERE recording_id=t.recording_id)");
+        if (s.State.Active.WithLyrics) conditions.Add("EXISTS(SELECT 1 FROM lyrics WHERE recording_id=t.recording_id AND outcome IN ('synced','plain'))");
         Search(s, "t.id");
         var stamp = s.Favorites ? "fb.created_at_utc" : "t.added_at";
         var position = s.Playlist != null ? "pi.pos" : "t.track_no";

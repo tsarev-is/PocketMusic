@@ -238,6 +238,15 @@ public sealed class DatabaseTests
     }
 
     [Test]
+    public void Migrations_RepeatedNumber_IsRejected_AndAGapIsANumberOfAnotherBranch()
+    {
+        // Changes on separate branches hold numbers of their own; a script that arrives late is applied by the record of applied
+        // scripts (MigrationRecordTests).
+        Assert.DoesNotThrow(() => _ = new MigrationRunner([new Migration(1, "a", ""), new Migration(3, "c", "")]));
+        Assert.Throws<ArgumentException>(() => _ = new MigrationRunner([new Migration(1, "a", ""), new Migration(1, "b", "")]));
+    }
+
+    [Test]
     public void SchemaV1_HasAllTablesIndexesAndViews()
     {
         using var connection = Open();

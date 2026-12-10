@@ -193,7 +193,18 @@ public sealed record TagSnapshot
     public bool ReadInterrupted { get; init; }
 
     /// <summary>
-    /// SHA-256 of the tag fields (technical data excluded): equal digests mean the same tags.
+    /// Gets the lyrics embedded in the tags (synchronized or plain), or <see langword="null"/> without them. They are stored for
+    /// the recording when the file is indexed, so a track has its embedded lyrics the moment its import ends.
+    /// </summary>
+    public Lyrics.LyricsText? Lyrics { get; init; }
+
+    /// <summary>
+    /// Gets whether the lyrics fields were looked at: only then the absence of <see cref="Lyrics"/> means the file has none.
+    /// </summary>
+    public bool LyricsRead { get; init; }
+
+    /// <summary>
+    /// SHA-256 of the tag fields (technical data and lyrics excluded): equal digests mean the same tags.
     /// </summary>
     /// <returns>
     /// Lower-case hex digest.

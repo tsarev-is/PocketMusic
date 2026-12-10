@@ -11,7 +11,7 @@ public static class SearchTexts
     /// <summary>
     /// Placeholder of the query field.
     /// </summary>
-    public const string Placeholder = "Исполнитель, альбом или трек";
+    public const string Placeholder = "Исполнитель, альбом, трек или текст";
 
     /// <summary>
     /// Accessible name of the field.
@@ -57,6 +57,64 @@ public static class SearchTexts
     /// Chip «Плейлисты».
     /// </summary>
     public const string ChipPlaylists = "Плейлисты";
+
+    /// <summary>
+    /// Chip «Тексты».
+    /// </summary>
+    public const string ChipLyrics = "Тексты";
+
+    /// <summary>
+    /// Section «В текстах»: its title, the button of a result, and what it says while the index of the lyrics is built.
+    /// </summary>
+    public const string InLyrics = "В текстах", PlayFromLine = "Играть с этой строки", LyricsIndexing = "Индекс текстов строится";
+
+    /// <summary>
+    /// The chip «Тексты» without results.
+    /// </summary>
+    public const string NoLyricsFound = "В текстах ничего не найдено";
+
+    /// <summary>
+    /// The button of the empty chip «Тексты»: «Найти „группа крови“ в сети».
+    /// </summary>
+    /// <param name="query">
+    /// The query.
+    /// </param>
+    /// <returns>
+    /// The label.
+    /// </returns>
+    public static string FindInNetwork(string query) => $"Найти „{query}“ в сети";
+
+    /// <summary>
+    /// What TalkBack reads for a result of «В текстах»: «Трек „Группа крови“, Кино, в тексте: „Группа крови на рукаве“».
+    /// </summary>
+    /// <param name="title">
+    /// The title of the track.
+    /// </param>
+    /// <param name="artist">
+    /// The artists.
+    /// </param>
+    /// <param name="line">
+    /// The found line.
+    /// </param>
+    /// <param name="reason">
+    /// Why the track cannot be played, or <see langword="null"/>.
+    /// </param>
+    /// <returns>
+    /// The phrase.
+    /// </returns>
+    public static string SpeakLyricsHit(string title, string artist, string line, string? reason = null) =>
+        $"Трек „{title}“, {artist}, в тексте: „{line}“" + (reason is null ? string.Empty : ", " + reason);
+
+    /// <summary>
+    /// What TalkBack reads for «Играть с этой строки» of a result.
+    /// </summary>
+    /// <param name="title">
+    /// The title of the track.
+    /// </param>
+    /// <returns>
+    /// The phrase.
+    /// </returns>
+    public static string SpeakPlayFromLine(string title) => PlayFromLine + ": " + title;
 
     /// <summary>
     /// Heading of the best result.

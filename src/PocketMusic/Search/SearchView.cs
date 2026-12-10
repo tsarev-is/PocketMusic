@@ -78,11 +78,11 @@ public sealed partial class SearchView : Grid
             new Chip(SearchTexts.ChipAlbums) { Name = "ChipAlbums" },
             new Chip(SearchTexts.ChipTracks) { Name = "ChipTracks" },
             new Chip(SearchTexts.ChipPlaylists) { Name = "ChipPlaylists" },
+            new Chip(SearchTexts.ChipLyrics) { Name = "ChipLyrics" },
         ];
-        var chips = (SearchChip[])Enum.GetValues(typeof(SearchChip));
         for (var i = 0; i < _chips.Length; i++)
         {
-            var chip = chips[i];
+            var chip = ChipKinds[i];
             _chips[i].SelectionChanged += _ =>
             {
                 ShowChip(chip);
@@ -186,12 +186,15 @@ public sealed partial class SearchView : Grid
         UpdateWindow();
     }
 
+    // The chips in their order; «Папки» has no chip (its full list opens by «Показать все»).
+    private static readonly SearchChip[] ChipKinds =
+        [SearchChip.All, SearchChip.Artists, SearchChip.Albums, SearchChip.Tracks, SearchChip.Playlists, SearchChip.Lyrics];
+
     private void ShowChip(SearchChip chip)
     {
-        var all = (SearchChip[])Enum.GetValues(typeof(SearchChip));
         for (var i = 0; i < _chips.Length; i++)
         {
-            _chips[i].SetSelected(all[i] == chip);
+            _chips[i].SetSelected(ChipKinds[i] == chip);
         }
     }
 
@@ -275,8 +278,16 @@ public sealed partial class SearchView : Grid
                 case SearchScreenState.Results:
                     BuildResults(_model.Results!);
                     break;
+                case SearchScreenState.IndexingEmpty when _model.Chip == SearchChip.Lyrics:
+                    // The lyrics are still being indexed after the update: that is not «Ничего не найдено».
+                    _content.Children.Add(new EmptyState(Icons.Lyrics, SearchTexts.LyricsIndexing, string.Empty) { Name = "SearchLyricsIndexing", Margin = new Thickness(24, 40) });
+                    break;
                 case SearchScreenState.IndexingEmpty:
                     BuildIndexing();
+                    break;
+                case SearchScreenState.NothingFound when _model.Chip == SearchChip.Lyrics:
+                    _content.Children.Add(State(Icons.Lyrics, SearchTexts.NoLyricsFound, string.Empty,
+                        SearchTexts.FindInNetwork(_model.Results?.Query.Trim() ?? _model.Query.Trim()), new RelayCommand(() => _model.FindInNetwork()), "SearchNoLyrics"));
                     break;
                 case SearchScreenState.NothingFound:
                     _content.Children.Add(WithNetworkButton(State(Icons.Search, SearchTexts.NothingFound(_model.Results?.Query.Trim() ?? _model.Query.Trim()),
@@ -406,6 +417,19 @@ public sealed partial class SearchView : Grid
             _content.Children.Add(Section(SearchTexts.ChipPlaylists, results.MorePlaylists, SearchChip.Playlists, [.. results.Playlists.Select(PlaylistRow)]));
         }
 
+        if (results.Lyrics.Count > 0)
+        {
+            _content.Children.Add(Section(SearchTexts.InLyrics, results.MoreLyrics, SearchChip.Lyrics, [.. results.Lyrics.Select(LyricsRow)]));
+        }
+        else if (results.IndexBuilding)
+        {
+            // Lyrics that are not indexed yet cannot be found: the section says so instead of being absent.
+            var building = Ui.Text(SearchTexts.LyricsIndexing, "Subhead", 2);
+            building.Name = "LyricsIndexing";
+            building.Margin = new Thickness(16, 0);
+            _content.Children.Add(Section(SearchTexts.InLyrics, false, null, building));
+        }
+
         if (results.Folders.Count > 0)
         {
             var folders = results.Folders.Select(FolderRow).ToArray();
@@ -428,6 +452,9 @@ public sealed partial class SearchView : Grid
                 break;
             case SearchChip.Folders:
                 _items.AddRange(results.Folders.Select(item => (Func<Control>)(() => FolderRow(item))));
+                break;
+            case SearchChip.Lyrics:
+                _items.AddRange(results.Lyrics.Select(item => (Func<Control>)(() => LyricsRow(item))));
                 break;
             default:
                 _items.AddRange(results.Playlists.Select(item => (Func<Control>)(() => PlaylistRow(item))));
@@ -669,6 +696,60 @@ public sealed partial class SearchView : Grid
         row.PlayRequested += () => Run(() => _model.PlayTrackAsync(track, shown));
         row.MenuRequested += () => _model.ShowTrackMenu(track);
         row.QueueAtEndRequested += () => Run(() => _model.AddToEndAsync(track));
+        return row;
+    }
+
+    /// <summary>
+    /// A result of «В текстах»: the cover, the title, the artist and the found line with the match marked by weight and colour.
+    /// A touch opens the lyrics at that line; «Играть с этой строки» is a button of its own, next in the focus order. A track
+    /// whose file is missing is grey with «Файл не найден», does not play, and a touch shows its menu («Найти файл», «Убрать»).
+    /// </summary>
+    private Control LyricsRow(SearchLyricsHit hit)
+    {
+        var track = hit.Track;
+        var missing = track.IsMissing ? Strings.FileMissing : null;
+        var art = Picture(track.Title, track.Cover, 48, 8, false);
+        var line = new TextBlock { Name = "LyricsHitLine", TextWrapping = TextWrapping.Wrap };
+        line.Classes.Add("TextBody");
+        var at = 0;
+        foreach (var range in hit.Matches.OrderBy(r => r.Start))
+        {
+            if (range.Start < at || range.Start + range.Length > hit.Line.Length)
+            {
+                continue;
+            }
+
+            line.Inlines!.Add(new Avalonia.Controls.Documents.Run(hit.Line[at..range.Start]));
+            var match = new Avalonia.Controls.Documents.Run(hit.Line.Substring(range.Start, range.Length)) { FontWeight = FontWeight.Bold };
+            match.Bind(Avalonia.Controls.Documents.TextElement.ForegroundProperty, this.GetResourceObservable("Accent"));
+            line.Inlines.Add(match);
+            at = range.Start + range.Length;
+        }
+
+        line.Inlines!.Add(new Avalonia.Controls.Documents.Run(hit.Line[at..]));
+        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(track.Title, "Headline", 2), Ui.Text(missing ?? track.Artist, "Subhead", 2), line } };
+        var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(16, 6, 4, 6) };
+        face.Place(art, 0);
+        face.Place(texts, 1);
+        var open = new ObjectButton(SearchTexts.SpeakLyricsHit(track.Title, track.Artist, hit.Line, missing))
+        {
+            Name = "LyricsHit" + track.Id,
+            Content = face,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            MinHeight = 64,
+            Opacity = missing is null ? 1 : .5,
+        };
+        open.Click += (_, _) => Run(() => _model.OpenLyricsAsync(hit));
+        open.MenuRequested += () => _model.ShowTrackMenu(track);
+        var play = Ui.IconButton(Icons.PlayArrow, SearchTexts.SpeakPlayFromLine(track.Title), () => Run(() => _model.PlayFromLineAsync(hit)));
+        play.Name = "PlayFromLine" + track.Id;
+        play.MinWidth = play.MinHeight = 48;
+        play.VerticalAlignment = VerticalAlignment.Center;
+        play.Margin = new Thickness(0, 0, 8, 0);
+        play.IsEnabled = missing is null;
+        ToolTip.SetTip(play, SearchTexts.PlayFromLine);
+        var row = new Grid { ColumnDefinitions = new("*,Auto"), Children = { open, play } };
+        Grid.SetColumn(play, 1);
         return row;
     }
 

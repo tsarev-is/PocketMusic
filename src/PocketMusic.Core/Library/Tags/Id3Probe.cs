@@ -41,6 +41,12 @@ public sealed class Id3Info
     public bool? DateHasDay { get; init; }
 
     /// <summary>
+    /// Gets the text of the first unsynchronized lyrics frame (USLT) as it is written, or <see langword="null"/> without one. The
+    /// lyrics reader falls back on it when the tag library takes the text for an LRC and reads no line out of it.
+    /// </summary>
+    public string? UnsynchronizedLyrics { get; init; }
+
+    /// <summary>
     /// Whether the field stored in <paramref name="frameId"/> was written in a single-byte encoding (ISO-8859-1 or ID3v1).
     /// </summary>
     /// <param name="frameId">
@@ -72,7 +78,7 @@ public static class Id3Probe
     {
         ["TT2"] = "TIT2", ["TP1"] = "TPE1", ["TP2"] = "TPE2", ["TAL"] = "TALB", ["TCO"] = "TCON",
         ["TRK"] = "TRCK", ["TPA"] = "TPOS", ["TYE"] = "TYER", ["TXX"] = "TXXX", ["UFI"] = "UFID",
-        ["TDA"] = "TDAT",
+        ["TDA"] = "TDAT", ["ULT"] = "USLT",
     };
 
     /// <summary>
@@ -152,6 +158,7 @@ public static class Id3Probe
 
         var encodings = new Dictionary<string, byte>();
         string? recordingId = null;
+        string? lyrics = null;
         bool? dateHasDay = null;
         var corrupt = false;
         var idLength = major == 2 ? 3 : 4;
@@ -211,6 +218,11 @@ public static class Id3Probe
                     dateHasDay = dateHasDay == true || hasDay;
                 }
 
+                if (id == "USLT" && lyrics is null)
+                {
+                    lyrics = LyricsText(data);
+                }
+
                 if (id == "UFID")
                 {
                     var zero = data.IndexOf((byte)0);
@@ -232,7 +244,54 @@ public static class Id3Probe
             TextEncodings = encodings,
             MusicBrainzRecordingId = string.IsNullOrEmpty(recordingId) ? null : recordingId,
             DateHasDay = dateHasDay,
+            UnsynchronizedLyrics = string.IsNullOrWhiteSpace(lyrics) ? null : lyrics,
         };
+    }
+
+    /// <summary>
+    /// The text of an unsynchronized lyrics frame: the encoding, three bytes of the language, the description up to its terminator,
+    /// then the lyrics.
+    /// </summary>
+    private static string? LyricsText(ReadOnlySpan<byte> frame)
+    {
+        if (frame.Length < 5)
+        {
+            return null;
+        }
+
+        var encoding = frame[0];
+        var rest = frame[4..];
+        var wide = encoding is 1 or 2;
+        var text = rest;
+        for (var i = 0; i + (wide ? 1 : 0) < rest.Length; i += wide ? 2 : 1)
+        {
+            if (rest[i] == 0 && (!wide || rest[i + 1] == 0))
+            {
+                text = rest[(i + (wide ? 2 : 1))..];
+                break;
+            }
+        }
+
+        try
+        {
+            var decoded = encoding switch
+            {
+                1 when text.Length >= 2 && text[0] == 0xFE && text[1] == 0xFF => Encoding.BigEndianUnicode.GetString(text[2..]),
+                1 when text.Length >= 2 && text[0] == 0xFF && text[1] == 0xFE => Encoding.Unicode.GetString(text[2..]),
+                1 => Encoding.Unicode.GetString(text),
+                2 => Encoding.BigEndianUnicode.GetString(text),
+                3 => Encoding.UTF8.GetString(text),
+                _ => Encoding.Latin1.GetString(text),
+            };
+            decoded = decoded.TrimEnd('\0');
+
+            // Old taggers wrote cp1251 into the single-byte encoding.
+            return encoding == 0 && LegacyCyrillicDecoder.LooksLikeMojibake(decoded) ? LegacyCyrillicDecoder.TryDecode(decoded) ?? decoded : decoded;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

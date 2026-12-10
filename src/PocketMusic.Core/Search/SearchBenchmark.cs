@@ -74,6 +74,58 @@ public static class SearchBenchmark
     }
 
     /// <summary>
+    /// Gives lyrics to the generated tracks: thirty lines of the same words the names are made of, synchronized for every second
+    /// track. The search budget is measured with them.
+    /// </summary>
+    /// <param name="connection">
+    /// The writing connection; the tracks of <see cref="Seed"/> are there.
+    /// </param>
+    /// <param name="tracks">
+    /// Number of tracks that were generated.
+    /// </param>
+    /// <param name="share">
+    /// One track of this many gets lyrics.
+    /// </param>
+    public static void SeedLyrics(SqliteConnection connection, int tracks, int share = 2)
+    {
+        var random = new Random(20261210);
+        for (var i = 1; i <= tracks; i += share)
+        {
+            var synced = i % (share * 2) == 1;
+            var lines = new List<string>();
+            for (var line = 0; line < 30; line++)
+            {
+                var words = Name(random, i + line, 4 + random.Next(4));
+                lines.Add(synced ? FormattableString.Invariant($"[{line * 6 / 60:00}:{line * 6 % 60:00}.00]{words}") : words);
+            }
+
+            var text = string.Join('\n', lines);
+            connection.Execute(
+                "INSERT INTO lyrics(recording_id, plain, synced_lrc, source, fetched_at, outcome) VALUES (@id, @plain, @synced, 'lrclib', @id, @outcome)",
+                ("@id", i), ("@plain", synced ? null : text), ("@synced", synced ? text : null), ("@outcome", synced ? "synced" : "plain"));
+        }
+    }
+
+    /// <summary>
+    /// Queries that look for a line of lyrics: two and three words of the word lists in a row.
+    /// </summary>
+    /// <returns>
+    /// Forty queries.
+    /// </returns>
+    public static IReadOnlyList<string> LyricsQueries()
+    {
+        var random = new Random(11);
+        var queries = new List<string>();
+        for (var i = 0; i < 40; i++)
+        {
+            var list = i % 3 == 0 ? EnglishWords : RussianWords;
+            queries.Add(string.Join(' ', Enumerable.Range(0, 2 + i % 2).Select(_ => list[random.Next(list.Length)])));
+        }
+
+        return queries;
+    }
+
+    /// <summary>
     /// The 200 queries: prefixes of one and two characters, words and names, transliteration, the wrong keyboard layout,
     /// substrings and typos.
     /// </summary>

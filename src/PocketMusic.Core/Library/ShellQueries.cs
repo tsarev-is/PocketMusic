@@ -134,6 +134,17 @@ public sealed record TrackFileDetails(
 }
 
 /// <summary>
+/// A playlist of the owner that holds a track.
+/// </summary>
+/// <param name="Id">
+/// Playlist ID.
+/// </param>
+/// <param name="Name">
+/// Its name.
+/// </param>
+public sealed record TrackPlaylist(long Id, string Name);
+
+/// <summary>
 /// Reads for the app shell: the home screen and the sheet «О треке».
 /// </summary>
 public sealed class ShellQueries(LibraryDatabase database)
@@ -223,6 +234,26 @@ public sealed class ShellQueries(LibraryDatabase database)
                 SourcePage = r.GetStringOrNull(28),
             },
             ("@t", trackId)).FirstOrDefault());
+    }
+
+    /// <summary>
+    /// Lists the playlists of the owner that hold a track, by name (generated playlists are not the owner's).
+    /// </summary>
+    /// <param name="trackId">
+    /// Track ID.
+    /// </param>
+    /// <returns>
+    /// The playlists; empty when the track is in none.
+    /// </returns>
+    public Task<IReadOnlyList<TrackPlaylist>> GetPlaylistsOfTrackAsync(long trackId)
+    {
+        return database.ReadAsync<IReadOnlyList<TrackPlaylist>>(c => c.Query(
+            """
+            SELECT p.id, p.name FROM playlist p
+            WHERE p.kind IN ('manual', 'imported') AND EXISTS (SELECT 1 FROM playlist_item pi WHERE pi.playlist_id = p.id AND pi.track_id = @t)
+            ORDER BY p.name COLLATE NOCASE, p.id
+            """,
+            r => new TrackPlaylist(r.GetInt64(0), r.GetString(1)), ("@t", trackId)));
     }
 
     /// <summary>

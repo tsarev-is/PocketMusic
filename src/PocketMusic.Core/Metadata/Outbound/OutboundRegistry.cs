@@ -79,6 +79,10 @@ internal static class OutboundRegistry
                 return OutboundProvider.CoverArtArchive;
         }
 
+        // Lyrics: the lookup by the tags of a track and the search that follows a lookup without an answer; no redirect is followed.
+        if (operation == OutboundOperation.FileEnrichment && !redirect && uri.IdnHost == "lrclib.net" && path is "/api/get" or "/api/search")
+            return OutboundProvider.Lrclib;
+
         if (operation == OutboundOperation.ExtractorUpdate && (uri.IdnHost switch
         {
             "api.github.com" => uri.Query.Length == 0 && path is ("/repos/yt-dlp/yt-dlp/releases/latest" or "/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest"),

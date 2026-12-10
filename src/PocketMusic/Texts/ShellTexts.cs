@@ -182,6 +182,179 @@ public static class ShellTexts
     public const string Share = "Поделиться";
 
     /// <summary>
+    /// The sections of the sheet «О треке», in their order, and the captions inside «Звук».
+    /// </summary>
+    public const string SoundSection = "Звук", ProvenanceSection = "Происхождение и проверка", CreditsSection = "Кредиты",
+        PlaylistsSection = "В плейлистах";
+
+    /// <summary>
+    /// «Происхождение и проверка»: the labels of the lines and the texts of a file without a known source or a check.
+    /// </summary>
+    public const string SourceLabel = "Источник", SourceLinkLabel = "Ссылка", SourceIdLabel = "Идентификатор", ReceivedLabel = "Получен",
+        OriginalFormatLabel = "Исходный формат", VerificationLabel = "Проверка", NotVerified = "Проверка ещё не выполнена",
+        AcoustIdVerified = "Проверено AcoustID", AcoustIdMismatch = "AcoustID не подтвердил запись", FullBand = "Полоса частот полная";
+
+    /// <summary>
+    /// «Кредиты»: the four groups, the states without credits and their actions.
+    /// </summary>
+    public const string CreditsWriters = "Авторы музыки и слов", CreditsPerformers = "Исполнители", CreditsProducers = "Продюсеры",
+        CreditsEngineers = "Звукорежиссёры", CreditsNotLoaded = "Кредиты ещё не загружены", LoadCredits = "Загрузить кредиты",
+        CreditsNotMatched = "Кредитов нет: трек не сопоставлен с MusicBrainz", CreditsEmpty = "Кредитов в MusicBrainz нет",
+        CreditsUnavailable = "MusicBrainz недоступен. Попробуйте позже", CreditsRetry = "Повторить",
+        CreditsDisabled = "MusicBrainz выключен в настройках", CreditsEnable = "Включить", CreditsLoading = "Загружаем кредиты";
+
+    /// <summary>
+    /// «В плейлистах» of a track that is in none, and the actions under the sections of the sheet.
+    /// </summary>
+    public const string NotInPlaylists = "Нет в плейлистах", FindBetterCopy = "Найти копию лучше", EditTags = "Изменить теги",
+        ActionNotAvailable = "Недоступно в этой версии";
+
+    /// <summary>
+    /// The source of a file the scanner found in the collection folder: «Источник неизвестен · найден в папке коллекции 12 марта 2026».
+    /// </summary>
+    /// <param name="found">
+    /// The date the file was found.
+    /// </param>
+    /// <returns>
+    /// The phrase.
+    /// </returns>
+    public static string UnknownSource(string found) => "Источник неизвестен · найден в папке коллекции " + found;
+
+    /// <summary>
+    /// The mark of a file whose spectrum ends early: «Срез на 16 кГц — возможно, из 128 кбит/с».
+    /// </summary>
+    /// <param name="bandLimitHz">
+    /// The highest frequency of the file.
+    /// </param>
+    /// <returns>
+    /// The mark, or <see langword="null"/> for a file with the full band.
+    /// </returns>
+    public static string? BandLimit(int bandLimitHz)
+    {
+        var bitrate = bandLimitHz switch
+        {
+            <= 11_500 => 64,
+            <= 16_500 => 128,
+            <= 19_200 => 192,
+            _ => 0,
+        };
+        return bitrate == 0 ? null : $"Срез на {Math.Round(bandLimitHz / 1000.0).ToString(Russian)} кГц — возможно, из {bitrate.ToString(Russian)} кбит/с";
+    }
+
+    /// <summary>
+    /// What a credited person did, in the words of the interface: «музыка», «слова», «сведение», an instrument or the kind of vocals.
+    /// </summary>
+    /// <param name="role">
+    /// The relationship type of MusicBrainz.
+    /// </param>
+    /// <param name="attributes">
+    /// The instruments or the kind of vocals, as MusicBrainz names them.
+    /// </param>
+    /// <returns>
+    /// The detail after the name, or <see langword="null"/> when the group says it all.
+    /// </returns>
+    public static string? CreditDetail(string role, IReadOnlyList<string> attributes)
+    {
+        var parts = attributes.Select(Instrument).ToList();
+        return role switch
+        {
+            "composer" => "музыка",
+            "lyricist" => "слова",
+            "writer" => "музыка и слова",
+            "vocal" => parts.Count > 0 ? string.Join(", ", parts) : "вокал",
+            "instrument" => parts.Count > 0 ? string.Join(", ", parts) : null,
+            "mix" => "сведение",
+            "mastering" => "мастеринг",
+            "recording" => "запись",
+            _ => null,
+        };
+    }
+
+    // The instruments and voices MusicBrainz names most often; any other keeps the name MusicBrainz gave it.
+    private static string Instrument(string name) => name.ToLowerInvariant() switch
+    {
+        "vocals" or "lead vocals" => "вокал",
+        "background vocals" or "backing vocals" => "бэк-вокал",
+        "guitar" => "гитара",
+        "electric guitar" => "электрогитара",
+        "acoustic guitar" => "акустическая гитара",
+        "bass" or "bass guitar" or "electric bass guitar" => "бас-гитара",
+        "drums" or "drums (drum set)" or "drum set" => "ударные",
+        "percussion" => "перкуссия",
+        "piano" => "фортепиано",
+        "keyboard" or "keyboards" => "клавишные",
+        "synthesizer" => "синтезатор",
+        "violin" => "скрипка",
+        "cello" => "виолончель",
+        "saxophone" => "саксофон",
+        "trumpet" => "труба",
+        "flute" => "флейта",
+        "accordion" => "аккордеон",
+        "harmonica" => "губная гармоника",
+        _ => name,
+    };
+
+    /// <summary>
+    /// The lyrics screen without lyrics: the states and their actions.
+    /// </summary>
+    public const string LyricsNone = "Текста нет", FindLyrics = "Найти текст", LyricsInstrumental = "Инструментальный трек",
+        LyricsNotFound = "Текст не найден в LRCLIB", LyricsOfflineTitle = "Нет сети",
+        LyricsOfflineText = "Текст можно будет найти, когда появится подключение", LyricsUnavailableTitle = "LRCLIB недоступен",
+        LyricsUnavailableText = "Попробуйте позже", LyricsDisabled = "Поиск текстов выключен в настройках", LyricsEnable = "Включить",
+        LyricsRetry = "Повторить", LyricsSearching = "Ищем текст";
+
+    /// <summary>
+    /// The lyrics screen: the menu item that starts the selection, the hint at the sixth line, the TalkBack action of a timed line.
+    /// </summary>
+    public const string SelectLines = "Выбрать строки", SelectionLimit = "Можно выбрать до 5 строк", SeekToLine = "Перемотать к строке",
+        PlayFromLine = "Играть с этой строки", CancelSelection = "Отменить выбор", LyricsMenu = "Меню текста",
+        SelectLinesPrompt = "Коснитесь нужных строк";
+
+    /// <summary>
+    /// The selection bar of the lyrics screen: «Выбрано 3».
+    /// </summary>
+    /// <param name="count">
+    /// How many lines are selected.
+    /// </param>
+    /// <returns>
+    /// The label.
+    /// </returns>
+    public static string SelectedLines(int count) => "Выбрано " + count.ToString(System.Globalization.CultureInfo.GetCultureInfo("ru-RU"));
+
+    /// <summary>
+    /// What TalkBack reads for the heading of the lyrics screen: «Текст: Группа крови».
+    /// </summary>
+    /// <param name="title">
+    /// The title of the track.
+    /// </param>
+    /// <returns>
+    /// The phrase.
+    /// </returns>
+    public static string LyricsOf(string title) => string.IsNullOrWhiteSpace(title) ? Lyrics : Lyrics + ": " + title;
+
+    /// <summary>
+    /// The text «Поделиться» sends: the selected lines, then the artist and the title.
+    /// </summary>
+    /// <param name="lines">
+    /// The selected lines.
+    /// </param>
+    /// <param name="artist">
+    /// The artist.
+    /// </param>
+    /// <param name="title">
+    /// The title of the track.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string SharedLyrics(IEnumerable<string> lines, string artist, string title)
+    {
+        var text = string.Join('\n', lines);
+        var credit = string.Join(" · ", new[] { artist, title }.Where(part => !string.IsNullOrWhiteSpace(part)));
+        return credit.Length == 0 ? text : text + "\n\n" + credit;
+    }
+
+    /// <summary>
     /// Home sections.
     /// </summary>
     public const string Continue = "Продолжить", RecentlyAdded = "Недавно добавлено", Favorites = "Любимое";

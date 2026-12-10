@@ -311,7 +311,8 @@ public sealed class EnrichmentTests
 
         await _rig.RunPortionAsync();
 
-        Assert.That(_rig.Network.Requests, Is.Empty);
+        // LRCLIB has its own switch: the lyrics step of the portion still runs.
+        Assert.That(_rig.Network.Requests.Where(r => !r.IsLrclib), Is.Empty);
         Assert.That(OutcomeOf(fileId), Is.EqualTo("disabled"));
         Assert.That((await _rig.Store.GetStatusAsync(trackId))!.Outcome, Is.EqualTo(EnrichmentOutcome.Disabled));
         _rig.Scheduler.Clear();

@@ -50,6 +50,18 @@ public interface IMaintenanceWork
     /// Gets the conditions the system job of this work waits for (network, idle); a battery that is not low is always one.
     /// </summary>
     MaintenanceConstraints Constraints => MaintenanceConstraints.Default;
+
+    /// <summary>
+    /// Called once when a run starts, before its first portion: the work puts into its queue what has become due since the last
+    /// run (an answer whose time is up, a pause that is over).
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Stops the work.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the queue is ready.
+    /// </returns>
+    Task PrepareAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -249,6 +261,7 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
         var processed = new HashSet<long>();
         try
         {
+            await work.PrepareAsync(cancellationToken).ConfigureAwait(false);
             while (true)
             {
                 if (IsTooWarm)

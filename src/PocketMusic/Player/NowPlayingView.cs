@@ -714,6 +714,7 @@ public sealed class NowPlayingView : Grid
                 Go(ShellTexts.ToAlbum, Icons.Album, model.OpenAlbum, model.CanOpenAlbum),
                 Go(ShellTexts.ToArtist, Icons.Person, model.OpenArtist, model.CanOpenArtist),
                 Go(ShellTexts.ToPlaylist, Icons.PlaylistAdd, model.AddToPlaylist, model.CanAddToPlaylist),
+                Go(ShellTexts.Lyrics, Icons.Lyrics, () => LyricsRequested?.Invoke(), true),
                 Go(ShellTexts.AboutTrack, Icons.Info, () => model.OpenLayer(NowPlayingLayer.About), true),
             },
             new[]

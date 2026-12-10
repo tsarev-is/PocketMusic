@@ -5,7 +5,8 @@ namespace PocketMusic.Core.Metadata.Enrichment;
 
 /// <summary>
 /// The enrichment of imported files as automatic work: ordinary background jobs, portions of 50 files with a cursor, any network
-/// (the requests are small). It runs apart from the player: playing, pausing or changing a track starts no request.
+/// (the requests are small). It runs apart from the player: playing, pausing or changing a track starts no request, and the lyrics
+/// and credits steps wait while a track plays.
 /// </summary>
 public sealed class EnrichmentWork(EnrichmentStore store, EnrichmentEngine engine, ILogger<EnrichmentWork> logger) : IMaintenanceWork
 {
@@ -19,6 +20,21 @@ public sealed class EnrichmentWork(EnrichmentStore store, EnrichmentEngine engin
 
     /// <inheritdoc />
     public MaintenanceConstraints Constraints { get; } = new(MaintenanceNetwork.Any);
+
+    /// <inheritdoc />
+    public async Task PrepareAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            // Every run, whatever started it (an import, the system), first takes in what has become due: credits older than their
+            // time, «текста нет» past its recheck period, a pause that is over.
+            await engine.QueueDueAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
+        {
+            logger.LogWarning(exception, "{Code} The due lyrics and credits could not be queued.", "MD-004");
+        }
+    }
 
     /// <inheritdoc />
     public Task<IReadOnlyList<long>> NextAsync(long? after, int count, CancellationToken cancellationToken)

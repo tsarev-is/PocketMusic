@@ -14,9 +14,9 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
     private const string RetryAfterKey = "retry-after";
 
     /// <summary>
-    /// Puts a file that has just been indexed into the enrichment: only the files imported by a download, «Поделиться» or Inbox
-    /// are enriched on their own; what the scanner found, and what was added before this version, is left as it is until
-    /// the library health check (M3). Called inside the transaction that indexes the file.
+    /// Puts a file that has just been indexed into the enrichment: the files imported by a download, «Поделиться» or Inbox are
+    /// identified on their own, and every imported file gets its lyrics and credits steps; what the scanner found, and what was added
+    /// before this version, is left as it is until the owner asks. Called inside the transaction that indexes the file.
     /// </summary>
     /// <param name="c">
     /// The connection of the transaction.
@@ -32,6 +32,16 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
     /// </param>
     internal static void Mark(SqliteConnection c, long fileId, ProvenanceSource source, long now)
     {
+        // Lyrics and credits: every file that is imported from now on, by whatever import path. What the scanner finds in the
+        // collection folder is not an import (the first scan of an old collection finds everything).
+        if (source != ProvenanceSource.LocalScan)
+        {
+            c.Execute(
+                "INSERT OR IGNORE INTO enrichment_step (file_id, lyrics_step, credits_step, created_at, updated_at) VALUES (@f, 'pending', 'pending', @now, @now)",
+                ("@f", fileId), ("@now", now));
+        }
+
+        // Identification in MusicBrainz, which rewrites tags: only what a download, «Поделиться» or Inbox brought.
         if (source is not (ProvenanceSource.Download or ProvenanceSource.Share or ProvenanceSource.Inbox))
         {
             return;
@@ -110,7 +120,11 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
     public async Task<bool> HasPendingAsync(CancellationToken cancellationToken = default)
     {
         await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return await writer.Database.ReadAsync(c => c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM enrichment_item WHERE outcome = 'pending')") == 1, cancellationToken).ConfigureAwait(false);
+        return await writer.Database.ReadAsync(c => c.Scalar<long>(
+            """
+            SELECT EXISTS (SELECT 1 FROM enrichment_item WHERE outcome = 'pending')
+                OR EXISTS (SELECT 1 FROM enrichment_step WHERE lyrics_step = 'pending' OR credits_step = 'pending')
+            """) == 1, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -132,7 +146,13 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
     {
         await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         return await writer.Database.ReadAsync(c => c.Query(
-            "SELECT i.file_id FROM enrichment_item i JOIN file f ON f.id = i.file_id WHERE i.outcome = 'pending' AND i.file_id > @after ORDER BY i.file_id LIMIT @n",
+            """
+            SELECT f.id FROM file f
+            WHERE f.id > @after AND (
+                EXISTS (SELECT 1 FROM enrichment_item i WHERE i.file_id = f.id AND i.outcome = 'pending')
+                OR EXISTS (SELECT 1 FROM enrichment_step s WHERE s.file_id = f.id AND (s.lyrics_step = 'pending' OR s.credits_step = 'pending')))
+            ORDER BY f.id LIMIT @n
+            """,
             r => r.GetInt64(0), ("@after", after ?? 0), ("@n", count)), cancellationToken).ConfigureAwait(false);
     }
 
@@ -153,12 +173,15 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
         await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         var rows = await writer.Database.ReadAsync(c => c.Query(
             """
-            SELECT i.file_id, f.path, i.outcome, i.known_release_mbid,
-                (SELECT tf.track_id FROM track_file tf WHERE tf.file_id = i.file_id ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1),
-                i.cover_pending
-            FROM enrichment_item i JOIN file f ON f.id = i.file_id WHERE i.file_id = @f
+            SELECT f.id, f.path, i.outcome, i.known_release_mbid,
+                (SELECT tf.track_id FROM track_file tf WHERE tf.file_id = f.id ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1),
+                s.lyrics_step, s.credits_step, coalesce(i.cover_pending, 0)
+            FROM file f LEFT JOIN enrichment_item i ON i.file_id = f.id LEFT JOIN enrichment_step s ON s.file_id = f.id
+            WHERE f.id = @f AND (i.file_id IS NOT NULL OR s.file_id IS NOT NULL)
             """,
-            r => new EnrichmentSubject(r.GetInt64(0), r.GetInt64OrNull(4), r.GetString(1), EnrichmentOutcomes.Parse(r.GetString(2)), r.GetStringOrNull(3), r.GetBoolean(5)),
+            r => new EnrichmentSubject(r.GetInt64(0), r.GetInt64OrNull(4), r.GetString(1),
+                r.IsDBNull(2) ? EnrichmentOutcome.Kept : EnrichmentOutcomes.Parse(r.GetString(2)), r.GetStringOrNull(3),
+                EnrichmentSteps.Parse(r.GetStringOrNull(5)), EnrichmentSteps.Parse(r.GetStringOrNull(6)), !r.IsDBNull(2), r.GetBoolean(7)),
             ("@f", fileId)), cancellationToken).ConfigureAwait(false);
         return rows.Count == 0 ? null : rows[0];
     }
@@ -259,6 +282,164 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
             return changed;
         });
     }
+
+    /// <summary>
+    /// Records how the lyrics step of a file stands.
+    /// </summary>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    /// <param name="step">
+    /// The state of the step.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the state is stored.
+    /// </returns>
+    public Task SetLyricsStepAsync(long fileId, EnrichmentStep step) => SetStepAsync("lyrics_step", fileId, step);
+
+    /// <summary>
+    /// Records how the credits step of a file stands.
+    /// </summary>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    /// <param name="step">
+    /// The state of the step.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the state is stored.
+    /// </returns>
+    public Task SetCreditsStepAsync(long fileId, EnrichmentStep step) => SetStepAsync("credits_step", fileId, step);
+
+    private Task SetStepAsync(string column, long fileId, EnrichmentStep step)
+    {
+        var now = time.GetUtcNow().ToUnixTimeMilliseconds();
+
+        // A file without a row (imported before this version, or found by the scanner) gets none: only the owner asks for its
+        // lyrics and credits.
+        return writer.ExecuteAsync(c => c.Execute(
+            $"UPDATE enrichment_step SET {column} = @s, updated_at = @now WHERE file_id = @f",
+            ("@s", EnrichmentSteps.Name(step)), ("@now", now), ("@f", fileId)));
+    }
+
+    /// <summary>
+    /// Queues the lyrics step of the files whose wait is over: a recording that has no outcome yet (its tags gave it another
+    /// recording, the text of a tag is gone), «текста нет» whose recheck period passed, and «сервис недоступен» whose pause passed.
+    /// </summary>
+    /// <param name="all">
+    /// <see langword="true"/> to queue every file that waits (LRCLIB was switched on); otherwise only those whose time has come.
+    /// </param>
+    /// <returns>
+    /// How many files were queued.
+    /// </returns>
+    public Task<int> RequeueLyricsAsync(bool all = false)
+    {
+        var now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        return writer.ExecuteAsync(c => c.Execute(
+            $"""
+            UPDATE enrichment_step SET lyrics_step = 'pending', updated_at = @now
+            WHERE lyrics_step IN ('waiting', 'done') AND ({(all ? "lyrics_step = 'waiting' OR " : string.Empty)}NOT EXISTS (
+                    SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id JOIN lyrics l ON l.recording_id = t.recording_id
+                    WHERE tf.file_id = enrichment_step.file_id)
+                OR EXISTS (
+                    SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id JOIN lyrics l ON l.recording_id = t.recording_id
+                    WHERE tf.file_id = enrichment_step.file_id AND l.outcome IN ('none', 'unavailable') AND coalesce(l.retry_at, 0) <= @now))
+                AND EXISTS (SELECT 1 FROM track_file tf WHERE tf.file_id = enrichment_step.file_id)
+            """,
+            ("@now", now)));
+    }
+
+    /// <summary>
+    /// Queues the lyrics step of the files of tracks whose tags changed and whose recording has «текста нет»: the step asks LRCLIB
+    /// again when the tags give another query.
+    /// </summary>
+    /// <param name="trackIds">
+    /// The tracks that changed.
+    /// </param>
+    /// <returns>
+    /// How many files were queued.
+    /// </returns>
+    public Task<int> RequeueLyricsOfTracksAsync(IReadOnlyList<long> trackIds)
+    {
+        if (trackIds.Count == 0)
+        {
+            return Task.FromResult(0);
+        }
+
+        var now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        return writer.ExecuteAsync(c =>
+        {
+            var queued = 0;
+            foreach (var part in trackIds.Chunk(400))
+            {
+                var (list, parameters) = Sql.InList(part);
+                queued += c.Execute(
+                    $"""
+                    UPDATE enrichment_step SET lyrics_step = 'pending', updated_at = @now
+                    WHERE lyrics_step = 'done' AND file_id IN (
+                        SELECT tf.file_id FROM track_file tf JOIN track t ON t.id = tf.track_id JOIN lyrics l ON l.recording_id = t.recording_id
+                        WHERE tf.track_id IN {list} AND l.outcome = 'none')
+                    """,
+                    [.. parameters, ("@now", now)]);
+            }
+
+            return queued;
+        });
+    }
+
+    /// <summary>
+    /// Reads the earliest time a file that waits for LRCLIB is tried again.
+    /// </summary>
+    /// <returns>
+    /// The time, or <see langword="null"/> when no file waits for a pause.
+    /// </returns>
+    public async Task<DateTimeOffset?> NextLyricsRetryAsync()
+    {
+        await writer.Ready.ConfigureAwait(false);
+        var at = await writer.Database.ReadAsync(c => c.Scalar<long?>(
+            """
+            SELECT min(l.retry_at) FROM enrichment_step i JOIN track_file tf ON tf.file_id = i.file_id JOIN track t ON t.id = tf.track_id
+            JOIN lyrics l ON l.recording_id = t.recording_id
+            WHERE i.lyrics_step = 'waiting' AND l.outcome = 'unavailable' AND l.retry_at IS NOT NULL
+            """)).ConfigureAwait(false);
+        return at is { } ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;
+    }
+
+    /// <summary>
+    /// Queues the credits step of the files whose wait is over: every file that waited for MusicBrainz, a recording whose credits
+    /// are older than their time, and a recording that got its MBID after the step had nothing to ask.
+    /// </summary>
+    /// <returns>
+    /// How many files were queued.
+    /// </returns>
+    /// <param name="waiting">
+    /// <see langword="false"/> to leave the files that wait for MusicBrainz alone (it is switched off, or its pause still lasts).
+    /// </param>
+    public Task<int> RequeueCreditsAsync(bool waiting = true)
+    {
+        var now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        return writer.ExecuteAsync(c => c.Execute(
+            $"""
+            UPDATE enrichment_step SET credits_step = 'pending', updated_at = @now
+            WHERE {(waiting ? "credits_step = 'waiting' OR " : string.Empty)}(credits_step = 'done' AND EXISTS (
+                SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id JOIN recording r ON r.id = t.recording_id
+                LEFT JOIN metadata_cache m ON m.provider = @provider AND m.key = r.mbid
+                WHERE tf.file_id = enrichment_step.file_id AND r.mbid IS NOT NULL AND r.mbid <> ''
+                    AND (m.key IS NULL OR (m.ttl IS NOT NULL AND m.fetched_at + m.ttl * 1000 <= @now))))
+            """,
+            ("@now", now), ("@provider", MusicBrainz.MusicBrainzClient.CreditsProvider)));
+    }
+
+    /// <summary>
+    /// Queues the credits step of one file again (its recording was identified by the owner's choice).
+    /// </summary>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the step is queued.
+    /// </returns>
+    public Task RequeueCreditsOfFileAsync(long fileId) => SetCreditsStepAsync(fileId, EnrichmentStep.Pending);
 
     /// <summary>
     /// Reads the time before which MusicBrainz is not asked again (it did not answer a moment ago).

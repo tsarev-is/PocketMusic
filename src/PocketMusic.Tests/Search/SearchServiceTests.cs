@@ -97,11 +97,36 @@ public sealed class SearchServiceTests
     }
 
     [Test, Category("Perf"), Explicit("Measure the search budget on an idle host.")]
-    public async Task TwentyThousandTracks_P95IsWithinTheBudget()
+    public Task TwentyThousandTracks_P95IsWithinTheBudget() => MeasureAsync(lyrics: false);
+
+    [Test, Category("Perf"), Explicit("Measure the search budget with lyrics on an idle host.")]
+    public Task TwentyThousandTracksWithLyrics_P95IsWithinTheBudget() => MeasureAsync(lyrics: true);
+
+    private async Task MeasureAsync(bool lyrics)
     {
         await _lib.Writer.ExecuteAsync(c => SearchBenchmark.Seed(c, 20000));
-        var queries = SearchBenchmark.Queries(20000);
+        var queries = SearchBenchmark.Queries(20000).ToList();
         Assert.That(queries, Has.Count.EqualTo(200));
+        double? namesOnly = null;
+        if (lyrics)
+        {
+            // The same requests for a line before the library has any lyrics: what the sections of names cost them on their own.
+            var before = new List<double>();
+            foreach (var query in SearchBenchmark.LyricsQueries())
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                await _lib.Search.QueryAsync(query, SearchChip.All);
+                before.Add(watch.Elapsed.TotalMilliseconds);
+            }
+
+            before.Sort();
+            namesOnly = before[(int)(before.Count * 0.95)];
+
+            // Half of the tracks get thirty lines of lyrics; the measured set gains the queries that look for a line.
+            await _lib.Writer.ExecuteAsync(c => SearchBenchmark.SeedLyrics(c, 20000));
+            queries.AddRange(SearchBenchmark.LyricsQueries());
+        }
+
         // Warm-up on queries that are not part of the measured set (SQLite caches, JIT); the 200 measured requests then run once each,
         // in order, with nothing taken out: slow first executions and the first typo lookup count.
         foreach (var warm in new[] { "warm", "up", "q", "ночь тест", "rbyj" })
@@ -123,6 +148,7 @@ public sealed class SearchServiceTests
             }
         }
 
+        var unsorted = times.ToList();
         times.Sort();
         TestContext.Out.WriteLine($"p50 = {times[times.Count / 2]:F1} ms, p95 = {times[(int)(times.Count * 0.95)]:F1} ms, max = {times[^1]:F1} ms");
         foreach (var (query, ms) in slow)
@@ -130,7 +156,20 @@ public sealed class SearchServiceTests
             TestContext.Out.WriteLine($"slow: «{query}» {ms:F1} ms");
         }
 
-        Assert.That(times, Has.Count.EqualTo(200), "every request is kept");
+        Assert.That(times, Has.Count.EqualTo(queries.Count), "every request is kept");
+        if (lyrics)
+        {
+            // The 200 ordinary requests must cost what they cost without lyrics. The forty requests for a line are the heaviest the
+            // generator can make: two or three words that thousands of names and tens of thousands of lines hold.
+            var ordinary = unsorted.Take(200).Order().ToList();
+            var lines = unsorted.Skip(200).Order().ToList();
+            TestContext.Out.WriteLine($"ordinary p95 = {ordinary[190]:F1} ms; lines of lyrics p50 = {lines[lines.Count / 2]:F1} ms, p95 = {lines[(int)(lines.Count * 0.95)]:F1} ms; " +
+                $"the same requests without lyrics in the library p95 = {namesOnly:F1} ms");
+            Assert.That(ordinary[190], Is.LessThanOrEqualTo(20), "the lyrics do not slow the ordinary requests down (p95 on a PC)");
+            Assert.That(lines[(int)(lines.Count * 0.95)], Is.LessThanOrEqualTo(50), "a request for a line of a song (p95 on a PC)");
+            return;
+        }
+
         Assert.That(times[(int)(times.Count * 0.95)], Is.LessThanOrEqualTo(20), "p95 on a PC; the limit on a phone is 50 ms");
     }
 }

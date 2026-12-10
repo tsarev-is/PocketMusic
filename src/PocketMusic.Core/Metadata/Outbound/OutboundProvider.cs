@@ -41,6 +41,11 @@ public enum OutboundProvider
     GitHub,
 
     /// <summary>
+    /// LRCLIB lyrics.
+    /// </summary>
+    Lrclib,
+
+    /// <summary>
     /// Bandcamp search, catalogs and selected audio.
     /// </summary>
     Bandcamp,

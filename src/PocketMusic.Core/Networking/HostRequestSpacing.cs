@@ -62,6 +62,9 @@ public sealed class HostRequestSpacing : DelegatingHandler
                     }
                 }
 
+                // An automatic request whose music started during the wait does not leave.
+                OutboundHttpClientFactory.ThrowIfHeld(request);
+
                 // Include synchronous transport work in the handoff, without holding the gate for the response.
                 try
                 {

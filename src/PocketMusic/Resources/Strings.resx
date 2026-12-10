@@ -562,6 +562,9 @@
     <data name="PrivacyRetry" xml:space="preserve"><value>Повторить</value></data>
     <data name="PrivacyMusicBrainz" xml:space="preserve"><value>MusicBrainz</value></data>
     <data name="PrivacyCoverArtArchive" xml:space="preserve"><value>Cover Art Archive</value></data>
+    <data name="PrivacyLrclib" xml:space="preserve"><value>LRCLIB</value></data>
+    <data name="PrivacyLrclibHint" xml:space="preserve"><value>Исполнитель, название, альбом и длительность трека для поиска текста, после импорта или по «Найти текст».</value></data>
+    <data name="PrivacyMusicBrainzCreditsHint" xml:space="preserve"><value>Идентификатор записи для кредитов, после импорта или по кнопке в «О треке».</value></data>
   <data name="PrivacyToday" xml:space="preserve"><value>Сегодня</value></data>
   <data name="PrivacyYesterday" xml:space="preserve"><value>Вчера</value></data>
   <data name="PrivacyNeedsSignIn" xml:space="preserve"><value>Нужен вход</value></data>

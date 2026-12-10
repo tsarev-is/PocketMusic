@@ -1,0 +1,18 @@
+{
+  "id": "0a9ec1b1-3a7e-4cde-9e0c-5d4ad8e17d11",
+  "title": "Karma Police",
+  "length": 261000,
+  "artist-credit": [
+    { "name": "Radiohead", "joinphrase": "", "artist": { "id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Radiohead" } }
+  ],
+  "relations": [
+    {
+      "type": "performer", "target-type": "artist", "direction": "backward", "attributes": [],
+      "artist": { "id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Radiohead", "sort-name": "Radiohead" }
+    },
+    {
+      "type": "recording", "target-type": "artist", "direction": "backward", "attributes": [], "target-credit": "N. Godrich",
+      "artist": { "id": "6c7a4a7e-5f1d-4c5f-9a3c-3f2a1b0c9d8e", "name": "Nigel Godrich", "sort-name": "Godrich, Nigel" }
+    }
+  ]
+}

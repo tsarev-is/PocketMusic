@@ -5,6 +5,7 @@ using Avalonia.VisualTree;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Tests.Extractor;
 using PocketMusic.Tests.Shell;
@@ -23,6 +24,51 @@ public sealed class MetadataSwitchesViewTests
         var bundled = new ExtractorVersion("bundled", "1", true);
         var runtime = new ExtractorSettingsViewTests.FakeRuntime(new ExtractorStatus(bundled, null, ExtractorChannel.Stable, true, false, null, null, bundled.Id));
         return new ExternalServicesView(new ExternalServicesViewModel(services, runtime));
+    }
+
+    [AvaloniaTest]
+    public void ASwitchTurnedElsewhere_ShowsOnAnOpenPage_AndATapDoesNotTurnItBack()
+    {
+        // «Включить» on the lyrics page while «Внешние сервисы» stays open in another tab.
+        var services = new ExternalServices(new MemorySettings());
+        services.SetEnabled(OutboundProvider.Lrclib, false);
+        var view = ViewOver(services);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            var lrclib = view.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "LrclibSwitch");
+            Assert.That(lrclib.IsOn, Is.False);
+
+            services.SetEnabled(OutboundProvider.Lrclib, true);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.That(lrclib.IsOn, Is.True, "the open page shows the switch on");
+
+            ((Button)lrclib.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.That(services.IsEnabled(OutboundProvider.Lrclib), Is.False, "a tap turns off what the owner sees on");
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        services.SetEnabled(OutboundProvider.Lrclib, true);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaTest]
+    public void TheMusicBrainzHint_TellsAboutTheCredits()
+    {
+        var view = ViewOver(new ExternalServices(new MemorySettings()));
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            var musicBrainz = view.GetVisualDescendants().OfType<SettingsRow>().First();
+            Assert.That(musicBrainz.Description, Does.Contain("для кредитов"));
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaTest]
@@ -46,7 +92,7 @@ public sealed class MetadataSwitchesViewTests
             Assert.That(rig.Services.IsEnabled(OutboundProvider.CoverArtArchive), Is.True, "the switches are separate");
 
             await rig.RunPortionAsync();
-            Assert.That(rig.Network.Requests, Is.Empty, "a switched-off service is not asked");
+            Assert.That(rig.Network.Requests.Where(r => !r.IsLrclib), Is.Empty, "a switched-off service is not asked");
             Assert.That(rig.Library.Count("SELECT COUNT(*) FROM enrichment_item WHERE outcome = 'disabled'"), Is.EqualTo(1));
 
             rig.Scheduler.Clear();

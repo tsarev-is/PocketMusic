@@ -101,6 +101,19 @@ public sealed class SearchHost : ISearchHost
     }
 
     /// <inheritdoc />
+    /// <inheritdoc />
+    public bool FindInNetwork()
+    {
+        if (_actions.Shell is not { } shell)
+        {
+            return false;
+        }
+
+        shell.OpenFindAndDownload();
+        return true;
+    }
+
+    /// <inheritdoc />
     public Task<bool> ConfirmClearHistoryAsync()
     {
         var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

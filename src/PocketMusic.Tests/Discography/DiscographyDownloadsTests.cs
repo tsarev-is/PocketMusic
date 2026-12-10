@@ -280,7 +280,10 @@ public sealed class DiscographyDownloadsTests
         Assert.Multiple(() =>
         {
             Assert.That(enriched?.Outcome, Is.EqualTo(EnrichmentOutcome.Found));
-            Assert.That(rig.Metadata.Network.MusicBrainzCalls, Is.Zero);
+            Assert.That(rig.Metadata.Network.MusicBrainzIdentificationCalls, Is.Zero, "the stored edition is not searched for again");
+            Assert.That(rig.Metadata.Network.CreditsCalls, Is.EqualTo(1),
+                "the credits of the recording the download brought are looked up once");
+            Assert.That(rig.Metadata.Network.MusicBrainzCalls, Is.EqualTo(1), "and that is the only MusicBrainz request");
         });
     }
 

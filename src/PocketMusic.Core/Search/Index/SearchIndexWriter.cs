@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Lyrics;
 using PocketMusic.Core.Search.Text;
 
 namespace PocketMusic.Core.Search.Index;
@@ -10,7 +11,8 @@ namespace PocketMusic.Core.Search.Index;
 /// <remarks>
 /// Every method rebuilds the entry of an object from the current state of the source tables, so the same code serves the
 /// incremental refresh (<see cref="Flush"/>, called by the library writer just before a transaction commits) and the rebuild.
-/// Hidden and trashed tracks keep their entries: the readers filter them, so hiding needs no refresh.
+/// Hidden and trashed tracks keep their entries: the readers filter them, so hiding needs no refresh. The lyrics of a track are
+/// entries of <see cref="SearchSchema.LyricsTable"/>, one per line (<see cref="SearchSchema.LyricsRowBase"/>).
 /// </remarks>
 public static class SearchIndexWriter
 {
@@ -187,6 +189,7 @@ public static class SearchIndexWriter
         foreach (var part in ids.Chunk(Chunk))
         {
             using var fts = new Entry(connection, "track_fts", 8);
+            using var lyricLines = new Entry(connection, SearchSchema.LyricsTable, 1);
             using var names = new NameEntry(connection);
             var (list, parameters) = Sql.InList(part);
             var found = new HashSet<long>();
@@ -195,13 +198,15 @@ public static class SearchIndexWriter
                 SELECT t.id, coalesce(t.title_override, rec.title), r.title, aa.name,
                     (SELECT group_concat(name, char(10)) FROM (SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
                         WHERE ra.recording_id = t.recording_id ORDER BY ra.position, a.id)),
-                    (SELECT group_concat(genre, char(10)) FROM track_genre WHERE track_id = t.id)
+                    (SELECT group_concat(genre, char(10)) FROM track_genre WHERE track_id = t.id),
+                    l.plain, l.synced_lrc
                 FROM track t JOIN recording rec ON rec.id = t.recording_id
                 LEFT JOIN release r ON r.id = t.release_id LEFT JOIN artist aa ON aa.id = r.album_artist_id
+                LEFT JOIN lyrics l ON l.recording_id = t.recording_id
                 WHERE t.state <> 'deleted' AND t.id IN {list}
                 """,
                 r => (Id: r.GetInt64(0), Title: r.GetStringOrNull(1), Album: r.GetStringOrNull(2), AlbumArtist: r.GetStringOrNull(3),
-                    Artists: r.GetStringOrNull(4), Genres: r.GetStringOrNull(5)),
+                    Artists: r.GetStringOrNull(4), Genres: r.GetStringOrNull(5), Lyrics: new LyricsText(r.GetStringOrNull(6), r.GetStringOrNull(7))),
                 parameters);
             foreach (var row in rows)
             {
@@ -216,11 +221,23 @@ public static class SearchIndexWriter
                 fts.Put(row.Id, title, artist, album, "", Join(TranslitKey.Compute(title), TranslitKey.Compute(artist), TranslitKey.Compute(album)),
                     Join(WordStems.StemText(title), WordStems.StemText(artist), WordStems.StemText(album)), tags, "");
                 names.Put(SearchKind.Track, row.Id, title);
+
+                // The lines of the lyrics: one entry per line, in their own table.
+                lyricLines.RemoveRange(SearchSchema.LyricsRow(row.Id, 0), SearchSchema.LyricsRow(row.Id, SearchSchema.LyricsLinesPerTrack - 1));
+                var lines = LyricsLines.SearchLines(row.Lyrics);
+                for (var line = 0; line < lines.Count && line < SearchSchema.LyricsLinesPerTrack; line++)
+                {
+                    if (lines[line].Length > 0)
+                    {
+                        lyricLines.Insert(SearchSchema.LyricsRow(row.Id, line), SearchSchema.LyricsText(lines[line]));
+                    }
+                }
             }
 
             foreach (var id in part.Where(id => !found.Contains(id)))
             {
                 fts.Remove(id);
+                lyricLines.RemoveRange(SearchSchema.LyricsRow(id, 0), SearchSchema.LyricsRow(id, SearchSchema.LyricsLinesPerTrack - 1));
                 names.Remove(SearchKind.Track, id);
             }
         }
@@ -415,10 +432,13 @@ public static class SearchIndexWriter
         private readonly SqliteCommand _delete;
         private readonly SqliteCommand _insert;
         private readonly int _columns;
+        private readonly string _table;
+        private SqliteCommand? _findRange;
 
         public Entry(SqliteConnection connection, string table, int columns)
         {
             _columns = columns;
+            _table = table;
             _delete = connection.CreateCommand();
             _delete.CommandText = $"DELETE FROM {table} WHERE rowid = @id";
             _delete.Parameters.Add("@id", SqliteType.Integer);
@@ -434,6 +454,34 @@ public static class SearchIndexWriter
         public void Put(long id, params string[] values)
         {
             Remove(id);
+            Insert(id, values);
+        }
+
+        // The entries of a range of rowids go one by one, found in the content table of the index. A DELETE with a rowid range
+        // on the FTS5 table itself scans the index, and on a damaged index that scan hides the damage from the writes that
+        // follow instead of failing, so the index would not be marked for a rebuild.
+        public void RemoveRange(long from, long to)
+        {
+            _findRange ??= CreateRangeFind();
+            _findRange.Parameters["@from"].Value = from;
+            _findRange.Parameters["@to"].Value = to;
+            var ids = new List<long>();
+            using (var reader = _findRange.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    ids.Add(reader.GetInt64(0));
+                }
+            }
+
+            foreach (var id in ids)
+            {
+                Remove(id);
+            }
+        }
+
+        public void Insert(long id, params string[] values)
+        {
             _insert.Parameters["@id"].Value = id;
             for (var i = 0; i < _columns; i++)
             {
@@ -452,7 +500,17 @@ public static class SearchIndexWriter
         public void Dispose()
         {
             _delete.Dispose();
+            _findRange?.Dispose();
             _insert.Dispose();
+        }
+
+        private SqliteCommand CreateRangeFind()
+        {
+            var command = _delete.Connection!.CreateCommand();
+            command.CommandText = $"SELECT id FROM {_table}_content WHERE id BETWEEN @from AND @to";
+            command.Parameters.Add("@from", SqliteType.Integer);
+            command.Parameters.Add("@to", SqliteType.Integer);
+            return command;
         }
     }
 

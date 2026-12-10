@@ -37,7 +37,7 @@ public sealed record TrackInfoLine(string Label, string Value);
 public sealed record MusicBrainzRowModel(long TrackId, EnrichmentStatus Status, ITrackEnrichment Actions);
 
 /// <summary>
-/// The sheet «О треке»: sections «Файл», «Формат», «Громкость».
+/// The sheet «О треке»: «Звук» («Файл», «Формат», «Громкость»), «Происхождение и проверка», «Кредиты», «В плейлистах».
 /// </summary>
 /// <param name="File">
 /// Name and folder, size, date added, provenance.
@@ -86,6 +86,27 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
     public MusicBrainzRowModel? MusicBrainz { get; init; }
 
     /// <summary>
+    /// Gets the track of the sheet.
+    /// </summary>
+    public long TrackId { get; init; }
+
+    /// <summary>
+    /// Gets the lines of «Происхождение и проверка»: the source, its link or ID, the date the file was received, the format it
+    /// came in and the marks of its check.
+    /// </summary>
+    public IReadOnlyList<TrackInfoLine> Provenance { get; init; } = [];
+
+    /// <summary>
+    /// Gets the section «Кредиты»; <see langword="null"/> when nothing reads credits.
+    /// </summary>
+    public CreditsSectionModel? Credits { get; init; }
+
+    /// <summary>
+    /// Gets the playlists of the owner that hold the track; <see langword="null"/> when they were not read.
+    /// </summary>
+    public IReadOnlyList<TrackPlaylist>? Playlists { get; init; }
+
+    /// <summary>
     /// Builds the sections.
     /// </summary>
     /// <param name="details">
@@ -113,7 +134,6 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
             file.Add(new("Папка", OwnerFolder(folder).Replace("Music/PocketMusic", "Music/\u2060PocketMusic", StringComparison.Ordinal)));
             file.Add(new("Размер", Size(details.Size)));
             file.Add(new("Добавлен", DateTimeOffset.FromUnixTimeMilliseconds(details.AddedAt).ToLocalTime().ToString("d MMMM yyyy", Russian)));
-            file.Add(new("Происхождение", ShellTexts.Provenance(details.Provenance)));
 
             format.Add(new("Контейнер", details.Container.ToUpperInvariant()));
             format.Add(new("Кодек", details.Codec));
@@ -145,20 +165,6 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
                 format.Add(new(Strings.AnalysisTitle, details.AnalysisState == AnalysisState.Failed ? Strings.AnalysisFailed : Strings.AnalysisUnsupported));
             if (details.AnalysisState == AnalysisState.Done && details.BandLimitHz is { } hz)
                 format.Add(new(Strings.AnalysisBand, BandLabel(hz, details.Codec, details.BitrateKbps, details.SampleRate)));
-            var verification = details.Verification switch
-            {
-                VerificationState.Confirmed => Strings.VerificationConfirmed,
-                VerificationState.Unrecognized => Strings.VerificationUnknown,
-                VerificationState.OtherRecording => Strings.VerificationMismatch,
-                VerificationState.Deferred => Strings.VerificationDeferred,
-                VerificationState.UnavailableInBuild => Strings.AcoustIdApplication,
-                VerificationState.KeyRequired => Strings.VerificationKey,
-                VerificationState.Disabled => Strings.VerificationDisabled,
-                VerificationState.InvalidRequest => Strings.VerificationInvalid,
-                _ => null,
-            };
-            if (verification != null) file.Add(new(Strings.VerificationTitle, verification));
-            if (details.FingerprintIdentity) file.Add(new(Strings.AnalysisIdentity, Strings.AnalysisFingerprint));
             volume.Add(new(Strings.AnalysisTrackGain, (details.TrackGainDb ?? (details.AnalysisState == AnalysisState.Done ? details.CalculatedTrackGain : null)) is { } track ? ShellTexts.Decibels(track) : Strings.AnalysisNoData));
             volume.Add(new(Strings.AnalysisAlbumGain, (details.AlbumGainDb ?? details.CalculatedAlbumGain) is { } album ? ShellTexts.Decibels(album) : Strings.AnalysisNoData));
         }
@@ -175,21 +181,38 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
         }
 
         volume.Add(new(Strings.AnalysisMode, mode == LoudnessMode.Off ? Strings.AnalysisModeOff : Strings.AnalysisModeAuto));
-        var info = new TrackInfo(file, format, volume);
-        if (details?.OriginId is { } origin && origin.StartsWith("BandcampArchive:", StringComparison.Ordinal) &&
-            Uri.TryCreate(details.OriginUrl, UriKind.Absolute, out var archivePage) && archivePage.Scheme is "http" or "https")
+        var info = new TrackInfo(file, format, volume) { TrackId = details?.TrackId ?? 0 };
+        if (details is null)
         {
-            return info with { Origin = $"Bandcamp (архив) · {archivePage.IdnHost} · {origin["BandcampArchive:".Length..]}", SourceUri = archivePage, OriginHost = archivePage.IdnHost };
+            return info;
         }
 
-        if (details?.Provenance != "download") return info;
+        var received = DateTimeOffset.FromUnixTimeMilliseconds(details.FetchedAt ?? details.AddedAt).ToLocalTime();
+        if (details.OriginId is { } archiveId && archiveId.StartsWith("BandcampArchive:", StringComparison.Ordinal) &&
+            Uri.TryCreate(details.OriginUrl, UriKind.Absolute, out var archivePage) && archivePage.Scheme is "http" or "https")
+        {
+            var archived = $"Bandcamp (архив) · {archivePage.IdnHost} · {archiveId["BandcampArchive:".Length..]}";
+            return info with { Origin = archived, SourceUri = archivePage, OriginHost = archivePage.IdnHost, Provenance = ProvenanceLines(details, archived, archivePage, received) };
+        }
+
+        if (details.Provenance != "download")
+        {
+            // A file the scanner found has no source to name; an import says how it came («Поделиться», Inbox, the files).
+            var origin = details.Provenance is null or "local_scan" ? ShellTexts.UnknownSource(received.ToString("d MMMM yyyy", Russian))
+                : details.Provenance is "share" or "picker" or "folder_move" or "folder_copy" or "inbox" ? ShellTexts.Provenance(details.Provenance)
+                : DownloadTexts.ImportedFile;
+            return info with { Origin = origin, Provenance = ProvenanceLines(details, origin, null, received) };
+        }
+
         if (details.OriginId?.StartsWith(SourceIds.Bandcamp + ":", StringComparison.Ordinal) == true &&
             Uri.TryCreate(details.OriginUrl, UriKind.Absolute, out var bandcampPage) && bandcampPage.Scheme == "https")
         {
-            var day = DateTimeOffset.FromUnixTimeMilliseconds(details.FetchedAt ?? details.AddedAt).ToLocalTime().ToString("d MMMM", Russian);
+            var day = received.ToString("d MMMM", Russian);
             var host = Uri.TryCreate(details.SourcePage, UriKind.Absolute, out var page) ? page.IdnHost : bandcampPage.IdnHost;
-            return info with { Origin = $"Bandcamp · {host} · {day} · поток · MP3 128", SourceUri = bandcampPage, OriginHost = host };
+            var bandcamp = $"Bandcamp · {host} · {day} · поток · MP3 128";
+            return info with { Origin = bandcamp, SourceUri = bandcampPage, OriginHost = host, Provenance = ProvenanceLines(details, bandcamp, bandcampPage, received) };
         }
+
         var source = details.OriginId?.Split(':')[0];
         var official = details.Officiality switch
         {
@@ -197,14 +220,68 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
             "video" => DownloadTexts.VideoUpload,
             _ => null,
         };
-        return info with
-        {
-            Origin = string.Join(" · ", new[] { DownloadTexts.SourceLabel(source),
-                DateTimeOffset.FromUnixTimeMilliseconds(details.FetchedAt ?? details.AddedAt).ToLocalTime().ToString("d MMMM", Russian),
-                details.Quality, official }.OfType<string>()),
-            SourceUri = Uri.TryCreate(details.OriginUrl, UriKind.Absolute, out var url) && url.Scheme is "http" or "https" ? url : null,
-        };
+        var summary = string.Join(" · ", new[] { DownloadTexts.SourceLabel(source),
+            DateTimeOffset.FromUnixTimeMilliseconds(details.FetchedAt ?? details.AddedAt).ToLocalTime().ToString("d MMMM", Russian),
+            details.Quality, official }.OfType<string>());
+        var link = Uri.TryCreate(details.OriginUrl, UriKind.Absolute, out var url) && url.Scheme is "http" or "https" ? url : null;
+        return info with { Origin = summary, SourceUri = link, Provenance = ProvenanceLines(details, summary, link, received) };
     }
+
+    private static List<TrackInfoLine> ProvenanceLines(TrackFileDetails details, string origin, Uri? link, DateTimeOffset received)
+    {
+        var lines = new List<TrackInfoLine> { new(ShellTexts.SourceLabel, origin) };
+        if (link is not null)
+        {
+            lines.Add(new(ShellTexts.SourceLinkLabel, link.ToString()));
+        }
+        else if (!string.IsNullOrWhiteSpace(details.OriginId))
+        {
+            lines.Add(new(ShellTexts.SourceIdLabel, details.OriginId));
+        }
+
+        lines.Add(new(ShellTexts.ReceivedLabel, received.ToString("d MMMM yyyy", Russian)));
+        lines.Add(new(ShellTexts.OriginalFormatLabel, string.IsNullOrWhiteSpace(details.Quality) ? PocketMusic.Core.Presentation.FormatLabel.Of(details.Codec, details.BitrateKbps) : details.Quality));
+
+        // The marks of the check from the analysis of the audio analyzer: what AcoustID said about the recording, and a spectrum cut
+        // that suggests a lossy source. A file nobody analysed says so instead of showing nothing.
+        var marks = new List<string>();
+        if (VerificationLabel(details.Verification) is { } verified)
+        {
+            marks.Add(verified);
+        }
+
+        var analysed = details.AnalysisState == AnalysisState.Done;
+        if (analysed && details.BandLimitHz is { } band && !(details.SampleRate > 0 && band >= details.SampleRate / 2 - 100))
+        {
+            // «Срез на 16 кГц», with «возможно, из 128 кбит/с» when the cut does not fit the format of the file.
+            marks.Add(BandLabel(band, details.Codec, details.BitrateKbps, details.SampleRate));
+        }
+
+        lines.Add(new(ShellTexts.VerificationLabel, marks.Count > 0 ? string.Join(" · ", marks)
+            : analysed && details.BandLimitHz is not null ? ShellTexts.FullBand : ShellTexts.NotVerified));
+        if (details.FingerprintIdentity)
+        {
+            lines.Add(new(Strings.AnalysisIdentity, Strings.AnalysisFingerprint));
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// What AcoustID said about the recording of a file, in the words of the analysis; <see langword="null"/> while nothing was asked.
+    /// </summary>
+    private static string? VerificationLabel(string? state) => state switch
+    {
+        VerificationState.Confirmed => Strings.VerificationConfirmed,
+        VerificationState.Unrecognized => Strings.VerificationUnknown,
+        VerificationState.OtherRecording => Strings.VerificationMismatch,
+        VerificationState.Deferred => Strings.VerificationDeferred,
+        VerificationState.UnavailableInBuild => Strings.AcoustIdApplication,
+        VerificationState.KeyRequired => Strings.VerificationKey,
+        VerificationState.Disabled => Strings.VerificationDisabled,
+        VerificationState.InvalidRequest => Strings.VerificationInvalid,
+        _ => null,
+    };
 
     /// <summary>
     /// Gets every line, for tests and TalkBack.

@@ -69,5 +69,11 @@ public sealed class OutboundIntent
     /// </summary>
     public static OutboundIntent AfterImport => new(OutboundOperation.FileEnrichment);
 
+    /// <summary>
+    /// Lyrics or credits of one track the owner asked for («Найти текст», «Загрузить кредиты»): the same operation as the enrichment
+    /// after import, started by a tap.
+    /// </summary>
+    public static OutboundIntent TrackDetails => new(OutboundOperation.FileEnrichment);
+
     internal static OutboundIntent Update(bool automatic) => new(OutboundOperation.ExtractorUpdate, wifiOnly: automatic, automatic);
 }

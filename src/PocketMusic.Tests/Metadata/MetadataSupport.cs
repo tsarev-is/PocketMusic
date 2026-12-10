@@ -7,8 +7,11 @@ using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Metadata;
+using PocketMusic.Core.Lyrics;
 using PocketMusic.Core.Metadata.CoverArt;
+using PocketMusic.Core.Metadata.Credits;
 using PocketMusic.Core.Metadata.Enrichment;
+using PocketMusic.Core.Metadata.Lrclib;
 using PocketMusic.Core.Metadata.MusicBrainz;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Networking;
@@ -54,9 +57,20 @@ internal sealed class FakeWeb : HttpMessageHandler
         public bool IsMusicBrainz => Uri.Host == "musicbrainz.org";
 
         public bool IsCoverArt => Uri.Host == "coverartarchive.org";
+
+        public bool IsLrclib => Uri.Host == "lrclib.net";
+
+        // The lookup of the credits of a known recording, not a search for the recording.
+        public bool IsCredits => IsMusicBrainz && Uri.Query.Contains("inc=artist-rels", StringComparison.Ordinal);
     }
 
+    public int LrclibCalls => Requests.Count(r => r.IsLrclib);
+
     public int MusicBrainzCalls => Requests.Count(r => r.IsMusicBrainz);
+
+    public int MusicBrainzIdentificationCalls => Requests.Count(r => r.IsMusicBrainz && !r.IsCredits);
+
+    public int CreditsCalls => Requests.Count(r => r.IsCredits);
 
     public int CoverArtCalls => Requests.Count(r => r.IsCoverArt);
 
@@ -215,6 +229,21 @@ internal sealed class FakePlaying : IPlayingTracks
     public long? PlayingTrackId => Tracks.Cast<long?>().FirstOrDefault();
     public bool IsInUse(long trackId) => Tracks.Contains(trackId);
 
+    public bool IsPlaying { get; private set; }
+
+    public void Play(long trackId)
+    {
+        Tracks.Add(trackId);
+        IsPlaying = true;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void Pause()
+    {
+        IsPlaying = false;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     public void Release()
     {
         Tracks.Clear();
@@ -279,7 +308,12 @@ internal sealed class MetadataRig : IAsyncDisposable
         Agent = new MetadataUserAgent("0.3.0", "https://example.org/pocketmusic");
         Cache = new MetadataCache(library.Writer, library.Time, library.Log.For<MetadataCache>());
         Queue = new MusicBrainzQueue(Tuning, library.Time, library.Log.For<MusicBrainzQueue>());
-        Client = new MusicBrainzClient(_http, Queue, Cache, Agent, Tuning, library.Log.For<MusicBrainzClient>());
+        Client = new MusicBrainzClient(_http, Queue, Cache, Agent, Tuning, library.Log.For<MusicBrainzClient>(), library.Time);
+        Lrclib = new LrclibClient(_http, Agent, Tuning, library.Time, library.Log.For<LrclibClient>());
+        LyricsRepository = new LyricsRepository(library.Database);
+        Lyrics = new LyricsFinder(library.Writer, Lrclib, new LyricsTagReader(library.Log.For<LyricsTagReader>(), new PocketMusic.Core.Platform.LocalFileSystem()), LyricsRepository, Services, Connectivity, Tuning,
+            library.Time, library.Log.For<LyricsFinder>());
+        Credits = new TrackCredits(library.Writer, Client, Services, library.Log.For<TrackCredits>());
         Files = new FaultyFileSystem();
         CoversFolder = Path.Combine(library.Root, "covers");
         Covers = new CoverArtClient(_http, Cache, Agent, Tuning, Files, CoversFolder, library.Time, library.Log.For<CoverArtClient>());
@@ -316,6 +350,14 @@ internal sealed class MetadataRig : IAsyncDisposable
 
     public Identifier Identifier { get; }
 
+    public LrclibClient Lrclib { get; }
+
+    public LyricsRepository LyricsRepository { get; }
+
+    public LyricsFinder Lyrics { get; }
+
+    public TrackCredits Credits { get; }
+
     public FakePlaying Playing { get; }
 
     public EnrichmentStore Store { get; private set; } = null!;
@@ -350,7 +392,7 @@ internal sealed class MetadataRig : IAsyncDisposable
         Rewriter = new FileRewriter(Library.Writer, Files, Library.Tags, new TagWriter(Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()), Library.MediaIndex, Library.Events, Library.Storage,
             crash ?? new NoCrashPoint(), Playing, Library.Time, Library.Log.For<FileRewriter>());
         var publisher = new AlbumCoverPublisher(Library.Writer, Files, Library.Thumbnails, Library.Events, Library.Log.For<AlbumCoverPublisher>());
-        Engine = new EnrichmentEngine(Store, Identifier, Rewriter, Covers, publisher, Library.Writer, Services, Library.Tags, Tuning, Library.Time, Library.Log.For<EnrichmentEngine>());
+        Engine = new EnrichmentEngine(Store, Identifier, Rewriter, Covers, publisher, Library.Writer, Services, Library.Tags, Tuning, Library.Time, Library.Log.For<EnrichmentEngine>(), Lyrics, Credits, Playing);
         Work = new EnrichmentWork(Store, Engine, Library.Log.For<EnrichmentWork>());
         Batches = new MaintenanceBatches(Settings, new Acquisition.FakeThermal(), Library.Log.For<MaintenanceBatches>(), Scheduler);
         Coordinator?.Dispose();

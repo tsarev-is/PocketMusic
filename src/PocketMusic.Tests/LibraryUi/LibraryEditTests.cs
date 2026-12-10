@@ -158,7 +158,8 @@ public sealed class LibraryEditTests
         Assert.That(track[3], Is.EqualTo(new[] { LibraryAction.Hide, LibraryAction.Trash }));
         var limited = TrackMenuBuilder.Build("visible", true, false, true, true, true);
         Assert.That(limited[1], Is.EqualTo(new[] { LibraryAction.ToPlaylist, LibraryAction.Unlike }));
-        Assert.That(limited[2], Is.EqualTo(new[] { LibraryAction.Details }));
+        Assert.That(limited[2], Is.EqualTo(new[] { LibraryAction.Lyrics, LibraryAction.Details }),
+            "«Текст» is there for a track without lyrics too: its screen says «Текста нет» and offers «Найти текст»");
         Assert.That(limited[3][0], Is.EqualTo(LibraryAction.Remove));
         Assert.That(TrackMenuBuilder.Build("missing", false, false, true, false, false)[0], Is.EqualTo(new[] { LibraryAction.Find, LibraryAction.Remove }));
         Assert.That(TrackMenuBuilder.Build("missing", false, false, false, false, false)[0][1], Is.EqualTo(LibraryAction.RemoveMissing));

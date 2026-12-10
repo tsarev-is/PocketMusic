@@ -451,7 +451,8 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         }
         else if (NowPlaying?.IsLyricsOpen == true)
         {
-            NowPlaying.CloseLyrics();
+            // A selection of lines goes first; the page of the lyrics goes with the next «назад».
+            NowPlaying.BackFromLyrics();
         }
         else if (Safety?.Restore.IsOpen == true)
         {

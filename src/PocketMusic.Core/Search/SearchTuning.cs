@@ -107,6 +107,22 @@ public static class SearchTuning
     public const int FolderSection = 3;
 
     /// <summary>
+    /// Tracks shown in the «В текстах» section.
+    /// </summary>
+    public const int LyricsSection = 3;
+
+    /// <summary>
+    /// How many words may stand between the words of a query for them to count as one place in the lyrics.
+    /// </summary>
+    public const int LyricsNearDistance = 10;
+
+    /// <summary>
+    /// The most matching lines of lyrics that are all read, so that their tracks are listed by name. A query that matches more lines
+    /// (a common word) lists its tracks in the order of the library, which reads the index only up to the end of the page.
+    /// </summary>
+    public const int LyricsRankedLines = 1000;
+
+    /// <summary>
     /// Objects of one type loaded at a time under a chip; the list goes on page by page.
     /// </summary>
     public const int ChipPage = 100;

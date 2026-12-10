@@ -5,13 +5,13 @@ using PocketMusic.Core.Library.Data;
 namespace PocketMusic.Core.Lyrics;
 
 /// <summary>
-/// Reads the lyrics fields of new and changed files in the background, one file at a time at a lowered priority, and keeps the
-/// <c>lyrics</c> table (source <c>tag</c>) in step with them. A file is read again only when its modification time changes.
+/// Reads the lyrics fields of files in the background, one file at a time at a lowered priority, and keeps the <c>lyrics</c> table
+/// (source <c>tag</c>) in step with them. A file that is imported or rescanned has its lyrics stored when it is indexed
+/// (<see cref="LyricsRepository.ApplyTags"/>); this pass covers the files indexed before that, and those whose lyrics did not read
+/// then. A file is read again only when its modification time changes.
 /// </summary>
 public sealed class LyricsIndexer : IDisposable
 {
-    private const string TagSource = "tag";
-
     private readonly LibraryDbWriter _writer;
     private readonly LibraryEvents _events;
     private readonly LyricsTagReader _reader;
@@ -91,6 +91,9 @@ public sealed class LyricsIndexer : IDisposable
     {
         if (change.Kind is LibraryChangeKind.Added or LibraryChangeKind.Updated or LibraryChangeKind.Restored)
         {
+            // The lyrics of a file that was just indexed are stored with it; the screens hear of them here. The pass reads what the
+            // indexer could not (a file of an earlier version, tags that did not read).
+            _repository.NotifyChanged();
             _ = RunAsync();
         }
     }
@@ -173,33 +176,16 @@ public sealed class LyricsIndexer : IDisposable
                     return false;
                 }
 
-                var touched = 0;
-                if (lyrics is not null)
-                {
-                    touched = connection.Execute(
-                        """
-                        INSERT INTO lyrics (recording_id, plain, synced_lrc, source, fetched_at) VALUES (@r, @p, @s, @source, @now)
-                        ON CONFLICT (recording_id) DO UPDATE SET plain = excluded.plain, synced_lrc = excluded.synced_lrc,
-                            fetched_at = excluded.fetched_at
-                        WHERE lyrics.source = @source
-                        """,
-                        ("@r", file.Recording), ("@p", lyrics.Plain), ("@s", lyrics.SyncedLrc), ("@source", TagSource), ("@now", now));
-                }
-                else
-                {
-                    // The tag was removed: the lyrics taken from it go too, unless the recording has another copy that may hold them.
-                    touched = connection.Execute(
-                        """
-                        DELETE FROM lyrics WHERE recording_id = @r AND source = @source AND NOT EXISTS (
-                            SELECT 1 FROM track t JOIN track_file tf ON tf.track_id = t.id WHERE t.recording_id = @r AND tf.file_id <> @f)
-                        """,
-                        ("@r", file.Recording), ("@source", TagSource), ("@f", file.File));
-                }
+                // The text of the tags wins over a text or an outcome of LRCLIB; a tag that is gone from the file that gave the
+                // text takes the text with it.
+                var touched = lyrics is not null
+                    ? LyricsRepository.SaveFromTags(connection, file.Recording, lyrics, file.File, now)
+                    : LyricsRepository.RemoveFromTags(connection, file.Recording, file.File);
 
                 connection.Execute(
                     "INSERT INTO lyrics_probe (file_id, mtime) VALUES (@f, @m) ON CONFLICT (file_id) DO UPDATE SET mtime = excluded.mtime",
                     ("@f", file.File), ("@m", file.Mtime));
-                return touched > 0;
+                return touched;
             }).ConfigureAwait(false);
         }
 

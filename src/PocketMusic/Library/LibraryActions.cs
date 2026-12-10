@@ -43,6 +43,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     internal ITrackInfoSource Artwork => artwork;
     internal IImagePicker Picker => picker;
     internal TimeProvider Time => time;
+    internal SnackbarQueue Messages => messages;
     internal LibraryEvents Changes => changes;
     internal IHaptics? Haptics => haptics;
     internal string LibraryPath => Path.Combine(storage.CollectionRoot, "Library");
@@ -175,7 +176,24 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
 
     internal Task AppendFromSwipeAsync(long track) => playback.AddToEnd([track]);
 
-    internal async Task PlayAsync(ListSpec spec, string title, long? start = null, bool shuffle = false, bool replace = false)
+    private (long Track, ListSpec Spec, string Title)? lyricsOrigin;
+
+    /// <summary>
+    /// Starts a track from a line of its lyrics (the lyrics screen of a track that does not play): in the list the menu «Текст»
+    /// was opened from, or on its own when the screen was opened another way.
+    /// </summary>
+    internal async Task PlayFromLineAsync(long trackId, long positionMs)
+    {
+        // The position goes with the queue: a seek sent after it is lost when the previous queue had played to its end.
+        var started = lyricsOrigin is { } origin && origin.Track == trackId && await PlayAsync(origin.Spec, origin.Title, trackId, startPositionMs: positionMs);
+        if (!started)
+        {
+            var row = (await catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: trackId)).GetPageAsync(0)).FirstOrDefault();
+            if (row != null) await PlayAsync(new(Section.Tracks, new(ListSort.Name), Track: trackId), row.Title, trackId, startPositionMs: positionMs);
+        }
+    }
+
+    internal async Task<bool> PlayAsync(ListSpec spec, string title, long? start = null, bool shuffle = false, bool replace = false, long startPositionMs = 0)
     {
         var ids = await catalogue.List(spec).IdsAsync(true);
         if (spec.Section == Section.Albums)
@@ -185,12 +203,13 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 tracks.AddRange(await catalogue.List(LibraryScreenModel.Contents(new AlbumRef(id))).IdsAsync(true));
             ids = tracks.Distinct().ToList();
         }
-        if (ids.Count == 0) return;
+        if (ids.Count == 0) return false;
         var index = start == null ? 0 : ids.IndexOf(start.Value);
-        if (index < 0) return;
-        var context = new QueueContext(LibraryScreenModel.Source(spec, title), ids, index, shuffle);
+        if (index < 0) return false;
+        var context = new QueueContext(LibraryScreenModel.Source(spec, title), ids, index, shuffle, Math.Max(0, startPositionMs));
         if (replace) await playback.ReplaceQueue(context);
         else await playback.PlayContext(context);
+        return true;
     }
 
     internal async Task ExecuteAsync(LibraryAction action, ListRow row, LibraryScreenModel? model, string surface = "library")
@@ -238,7 +257,11 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 return;
             case LibraryAction.Album: if (row.ReleaseId is long album) Open(new AlbumRef(album)); return;
             case Details: (Shell?.NowPlaying as ITrackDetailsPresenter)?.Show(row.Id); return;
-            case Lyrics: Open(new TrackLyricsRef(row.Id)); return;
+            case Lyrics:
+                // A touch on a line of a track that does not play starts it in the list this menu was opened from.
+                lyricsOrigin = (row.Id, spec, row.Title);
+                Open(new TrackLyricsRef(row.Id));
+                return;
             case Restore: await commands.RestoreTracksAsync([row.Id]); return;
             case Unhide:
                 await commands.UnhideTracksAsync([row.Id]);

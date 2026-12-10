@@ -128,7 +128,7 @@ public sealed class PrivacyScreenTests
         try
         {
             var switches = view.GetVisualDescendants().OfType<SettingsRow>().ToList();
-            Assert.That(switches, Has.Count.EqualTo(4));
+            Assert.That(switches, Has.Count.EqualTo(5), "MusicBrainz, Cover Art Archive, LRCLIB, the automatic check of yt-dlp and AcoustID");
             foreach (var row in switches)
             {
                 Assert.That(row.IsOn, Is.True);
@@ -139,7 +139,7 @@ public sealed class PrivacyScreenTests
                 var hint = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == row.Description);
                 Assert.That(hint.IsEffectivelyVisible, Is.True);
             }
-            ((Button)switches[3].FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ((Button)switches[4].FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.That(services.IsEnabled(OutboundProvider.AcoustID), Is.False);
             var music = switches[0];
             Assert.That(AutomationProperties.GetName(music.FocusTarget), Does.StartWith("MusicBrainz")
@@ -148,7 +148,13 @@ public sealed class PrivacyScreenTests
             Assert.That(new ExternalServices(settings).IsEnabled(OutboundProvider.MusicBrainz), Is.False);
             Assert.That(services.IsEnabled(OutboundProvider.CoverArtArchive), Is.True);
             Assert.That(AutomationProperties.GetName(music.FocusTarget), Does.Contain("выключен"));
-            ((Button)switches[2].FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var lrclib = switches[2];
+            Assert.That(AutomationProperties.GetName(lrclib.FocusTarget), Does.StartWith("LRCLIB").And.Contain("для поиска текста"));
+            ((Button)lrclib.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.That(new ExternalServices(settings).IsEnabled(OutboundProvider.Lrclib), Is.False, "the LRCLIB switch is its own");
+            Assert.That(services.IsEnabled(OutboundProvider.CoverArtArchive), Is.True);
+            Assert.That(lrclib.IsOn, Is.False);
+            ((Button)switches[3].FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.That(runtime.Status.AutomaticUpdates, Is.False);
         }
         finally

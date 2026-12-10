@@ -66,6 +66,14 @@ internal sealed class TestSearchHost(ShellHarness harness) : ISearchHost
         FilesAdded++;
         return true;
     }
+
+    public int NetworkSearches { get; private set; }
+
+    public bool FindInNetwork()
+    {
+        NetworkSearches++;
+        return true;
+    }
 }
 
 internal sealed class FakeSpeech : ISpeechInput

@@ -5,6 +5,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Lyrics;
+using PocketMusic.Core.Metadata.Credits;
+using PocketMusic.Core.Metadata.Lrclib;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Presentation;
@@ -60,7 +62,12 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     private readonly ITrackMenuPresenter? _menu;
     private readonly IAccessibilityAnnouncer? _announcer;
     private readonly ILogger<NowPlayingViewModel> _logger;
+    private readonly ILyricsFinder? _lyricsFinder;
+    private readonly ITrackCredits? _credits;
+    private readonly ITrackFileActions? _fileActions;
+    private readonly TimeProvider? _clock;
     private long _factsGeneration;
+    private long? _boundTrack;
     private long _lyricsRequest;
     private TimeProvider? _lyricsClock;
     private IShareText? _lyricsShare;
@@ -118,8 +125,17 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         IAccessibilityAnnouncer? announcer = null,
         ILogger<NowPlayingViewModel>? logger = null,
         ISourceLinkLauncher? sourceLauncher = null,
-        ITrackEnrichment? enrichment = null, Core.Analysis.AnalysisStore? analysis = null)
+        ITrackEnrichment? enrichment = null,
+        ILyricsFinder? lyricsFinder = null,
+        ITrackCredits? credits = null,
+        ITrackFileActions? fileActions = null,
+        TimeProvider? clock = null,
+        Core.Analysis.AnalysisStore? analysis = null)
     {
+        _lyricsFinder = lyricsFinder;
+        _credits = credits;
+        _fileActions = fileActions;
+        _clock = clock;
         _analysis = analysis;
         SourceLauncher = sourceLauncher;
         _enrichment = enrichment;
@@ -437,7 +453,8 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// The share sheet.
     /// </param>
     /// <returns>
-    /// The page's view model, or <see langword="null"/> without lyrics.
+    /// The page's view model: the lyrics of the current track, or the state that says why it has none («Текста нет» with «Найти
+    /// текст», «Инструментальный трек»). <see langword="null"/> when nothing plays or the lyrics could not be read.
     /// </returns>
     public async Task<LyricsViewModel?> OpenLyricsAsync(TimeProvider clock, IShareText? share)
     {
@@ -448,8 +465,8 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
 
         // A later request, «назад» or another track while the file is read make this one stale.
         var request = ++_lyricsRequest;
-        var text = await ReadLyricsAsync(current.TrackId);
-        if (request != _lyricsRequest || Session.Queue.Current?.TrackId != current.TrackId || text is not { Exists: true })
+        var state = await ReadLyricsAsync(current.TrackId);
+        if (request != _lyricsRequest || Session.Queue.Current?.TrackId != current.TrackId || state is null)
         {
             return null;
         }
@@ -457,9 +474,23 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         _lyricsClock = clock;
         _lyricsShare = share;
         Lyrics?.Dispose();
-        Lyrics = new LyricsViewModel(Session, text, clock, share, _announcer);
+        Lyrics = NewLyrics(state, clock);
         IsLyricsOpen = true;
         return Lyrics;
+    }
+
+    private LyricsViewModel NewLyrics(LyricsState? state, TimeProvider clock) =>
+        new(Session, state, clock, _lyricsShare, _announcer, finder: _lyricsFinder, facts: _facts, logger: _logger);
+
+    /// <summary>
+    /// «Назад» while the lyrics are open: a selection of lines goes first, then the page.
+    /// </summary>
+    public void BackFromLyrics()
+    {
+        if (Lyrics?.HandleBack() != true)
+        {
+            CloseLyrics();
+        }
     }
 
     /// <summary>
@@ -479,36 +510,37 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     }
 
     /// <summary>
-    /// The track changed under the open lyrics page: it shows the lyrics of the new track, or closes without them.
+    /// The track changed under the open lyrics page. The page never closes on its own: it turns to the new track at once (its
+    /// title and cover, no lines of the old track) and shows its lyrics, or «Текста нет» with «Найти текст», when they are read.
     /// </summary>
     /// <param name="trackId">
-    /// The new track.
+    /// The new track; <see langword="null"/> when the queue ended and nothing is left to show lyrics for.
     /// </param>
     private async Task FollowTrackWithLyricsAsync(long? trackId)
     {
         var request = ++_lyricsRequest;
-        var text = trackId is { } id ? await ReadLyricsAsync(id) : null;
-        if (request != _lyricsRequest || !IsLyricsOpen || Session.Queue.Current?.TrackId != trackId)
-        {
-            return;
-        }
-
-        if (text is not { Exists: true } || _lyricsClock is null)
+        if (trackId is not { } id || _lyricsClock is null)
         {
             CloseLyrics();
             return;
         }
 
         Lyrics?.Dispose();
-        Lyrics = new LyricsViewModel(Session, text, _lyricsClock, _lyricsShare, _announcer);
-        LyricsReplaced?.Invoke(Lyrics);
+        var page = Lyrics = NewLyrics(null, _lyricsClock);
+        LyricsReplaced?.Invoke(page);
+        var state = await ReadLyricsAsync(id);
+        if (request == _lyricsRequest && IsLyricsOpen && ReferenceEquals(Lyrics, page))
+        {
+            // Lyrics that could not be read are lyrics that are not there: the page says so and stays.
+            page.Show(state ?? LyricsState.Unchecked);
+        }
     }
 
-    private async Task<LyricsText?> ReadLyricsAsync(long trackId)
+    private async Task<LyricsState?> ReadLyricsAsync(long trackId)
     {
         try
         {
-            return await _facts!.GetLyricsAsync(trackId);
+            return await _facts!.GetLyricsStateAsync(trackId);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -577,13 +609,42 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
             _logger.LogWarning(exception, "The MusicBrainz state of track {Track} could not be read.", trackId);
         }
 
+        // The credits and the playlists are read from the phone; the network is asked only by «Загрузить кредиты».
+        CreditsSectionModel? credits = null;
+        IReadOnlyList<TrackPlaylist>? playlists = null;
+        try
+        {
+            if (_credits is not null)
+            {
+                credits = new CreditsSectionModel(trackId, await _credits.GetAsync(trackId), _credits, Clock: _clock);
+            }
+
+            playlists = _facts is null ? null : await _facts.GetPlaylistsAsync(trackId);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The credits or the playlists of track {Track} could not be read.", trackId);
+        }
+
         return TrackInfo.Build(details, loudness, Session.State.LoudnessMode) with
         {
+            TrackId = trackId,
             MusicBrainz = row,
+            Credits = credits,
+            Playlists = playlists,
             CheckAgain = details is { AnalysisState: Core.Analysis.AnalysisState.Failed or Core.Analysis.AnalysisState.Unsupported } && _analysis != null ? () => _analysis.CheckAgainAsync(details.FileId) : null,
             Recognize = details is { CanRecognize: true } && _analysis != null ? () => _analysis.RecognizeAsync(details.FileId) : null,
         };
     }
+
+    /// <summary>
+    /// Gets what the sheet «О треке» can do: open a playlist or an artist in the stack of the current tab (the navigation closes
+    /// «Сейчас играет»), «В плейлист…», and the file actions when something provides them.
+    /// </summary>
+    public TrackSheetActions SheetActions => new(
+        target => _navigator.Open(target),
+        _menu is null ? null : trackId => _menu.Show(trackId, TrackMenuContext.NowPlaying),
+        _fileActions);
 
     /// <inheritdoc />
     public void Dispose()
@@ -656,6 +717,13 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         var trackId = Session.Queue.Current?.TrackId;
         Favorite.BindTrack(trackId);
         var generation = Interlocked.Increment(ref _factsGeneration);
+        if (trackId != _boundTrack)
+        {
+            // The button «Текст» belongs to the track: the one of the previous track goes at once, not when the new facts arrive.
+            _boundTrack = trackId;
+            HasLyrics = false;
+        }
+
         if (trackId is not { } id || _facts is null)
         {
             FormatText = string.Empty;

@@ -586,6 +586,65 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     }
 
     /// <summary>
+    /// «Играть с этой строки» of a result of «В текстах»: the track starts at the time mark of the found line when its lyrics are
+    /// synchronized, and from the beginning when they are plain. A track whose file is missing does not start.
+    /// </summary>
+    /// <param name="hit">
+    /// The result.
+    /// </param>
+    /// <returns>
+    /// A task that completes after playback was asked to start and the history was written.
+    /// </returns>
+    public async Task PlayFromLineAsync(SearchLyricsHit hit)
+    {
+        if (hit.Track.IsMissing)
+        {
+            _host.ShowMessage(Strings.FileMissing);
+            return;
+        }
+
+        _host.HideKeyboard();
+
+        // The position goes with the queue: a seek sent after it is lost when the previous queue had played to its end.
+        await _playback.PlayContext(new QueueContext(
+            new QueueSource(PlaybackSurfaces.Search, ShownQuery.Trim(), SearchTexts.PlayingFrom(ShownQuery)),
+            [hit.Track.Id], 0, StartPositionMs: Math.Max(0, hit.TimeMs ?? 0), OriginSurface: PlaybackSurfaces.Search));
+
+        await RememberAsync(null, 0, null);
+    }
+
+    /// <summary>
+    /// A touch on a result of «В текстах»: the lyrics screen of the track, scrolled to the found line. A track whose file is
+    /// missing shows its menu («Найти файл», «Убрать») instead.
+    /// </summary>
+    /// <param name="hit">
+    /// The result.
+    /// </param>
+    /// <returns>
+    /// A task that completes after the history was written.
+    /// </returns>
+    public async Task OpenLyricsAsync(SearchLyricsHit hit)
+    {
+        if (hit.Track.IsMissing)
+        {
+            _host.ShowTrackMenu(hit.Track.Id);
+            return;
+        }
+
+        _host.HideKeyboard();
+        _host.Open(new TrackLyricsRef(hit.Track.Id, hit.LineIndex));
+        await RememberAsync(null, 0, null);
+    }
+
+    /// <summary>
+    /// «Найти „…“ в сети» of the empty chip «Тексты».
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> when the search of the sources was opened.
+    /// </returns>
+    public bool FindInNetwork() => _host.FindInNetwork();
+
+    /// <summary>
     /// Plays a track of the collection that a found card is already in.
     /// </summary>
     /// <param name="trackId">
@@ -754,6 +813,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         SearchChip.Tracks => results.MoreTracks,
         SearchChip.Playlists => results.MorePlaylists,
         SearchChip.Folders => results.MoreFolders,
+        SearchChip.Lyrics => results.MoreLyrics,
         _ => false,
     };
 
@@ -763,6 +823,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         SearchChip.Albums => results.Albums.Count,
         SearchChip.Tracks => results.Tracks.Count,
         SearchChip.Playlists => results.Playlists.Count,
+        SearchChip.Lyrics => results.Lyrics.Count,
         _ => results.Folders.Count,
     };
 

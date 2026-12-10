@@ -36,7 +36,43 @@ public enum SearchChip
     /// The full list of folders («Показать все» of the folders section; there is no chip for it).
     /// </summary>
     Folders,
+
+    /// <summary>
+    /// «Тексты»: only the tracks found by a line of their lyrics.
+    /// </summary>
+    Lyrics,
 }
+
+/// <summary>
+/// A run of characters in a line of lyrics that matched the query.
+/// </summary>
+/// <param name="Start">
+/// Index of the first character.
+/// </param>
+/// <param name="Length">
+/// Number of characters.
+/// </param>
+public readonly record struct TextRange(int Start, int Length);
+
+/// <summary>
+/// A track found by a line of its lyrics.
+/// </summary>
+/// <param name="Track">
+/// The track.
+/// </param>
+/// <param name="Line">
+/// The line of the lyrics with the match, as it is written.
+/// </param>
+/// <param name="Matches">
+/// The parts of <paramref name="Line"/> that matched; empty when they could not be placed in the written line.
+/// </param>
+/// <param name="LineIndex">
+/// Number of the line among the lines of the lyrics screen.
+/// </param>
+/// <param name="TimeMs">
+/// When the line starts, for synchronized lyrics; <see langword="null"/> for plain ones («Играть с этой строки» starts from the beginning).
+/// </param>
+public sealed record SearchLyricsHit(SearchTrack Track, string Line, IReadOnlyList<TextRange> Matches, int LineIndex, long? TimeMs);
 
 /// <summary>
 /// A found track.
@@ -234,6 +270,16 @@ public sealed class SearchResults
     public bool MoreFolders { get; init; }
 
     /// <summary>
+    /// Tracks found by a line of their lyrics, best match first.
+    /// </summary>
+    public IReadOnlyList<SearchLyricsHit> Lyrics { get; init; } = [];
+
+    /// <summary>
+    /// <see langword="true"/> when more tracks were found by their lyrics than are listed.
+    /// </summary>
+    public bool MoreLyrics { get; init; }
+
+    /// <summary>
     /// Adds the next page of a list under a type chip.
     /// </summary>
     /// <param name="page">
@@ -250,13 +296,14 @@ public sealed class SearchResults
         Tracks = [.. Tracks, .. page.Tracks], MoreTracks = page.MoreTracks,
         Playlists = [.. Playlists, .. page.Playlists], MorePlaylists = page.MorePlaylists,
         Folders = [.. Folders, .. page.Folders], MoreFolders = page.MoreFolders,
+        Lyrics = [.. Lyrics, .. page.Lyrics], MoreLyrics = page.MoreLyrics,
         IndexBuilding = IndexBuilding, IndexProgress = IndexProgress, CollectionEmpty = CollectionEmpty,
     };
 
     /// <summary>
     /// <see langword="true"/> when nothing was found.
     /// </summary>
-    public bool IsEmpty => Artists.Count + Albums.Count + Tracks.Count + Playlists.Count + Folders.Count == 0;
+    public bool IsEmpty => Artists.Count + Albums.Count + Tracks.Count + Playlists.Count + Folders.Count + Lyrics.Count == 0;
 
     /// <summary>
     /// <see langword="true"/> when the index is still being built, so more may be found later.

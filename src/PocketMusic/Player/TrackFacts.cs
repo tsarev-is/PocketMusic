@@ -45,6 +45,32 @@ public interface ITrackFacts
     /// The lyrics, or <see langword="null"/>.
     /// </returns>
     Task<LyricsText?> GetLyricsAsync(long trackId);
+
+    /// <summary>
+    /// Lists the playlists of the owner that hold a track.
+    /// </summary>
+    /// <param name="trackId">
+    /// Track ID.
+    /// </param>
+    /// <returns>
+    /// The playlists; empty when the track is in none.
+    /// </returns>
+    Task<IReadOnlyList<TrackPlaylist>> GetPlaylistsAsync(long trackId) => Task.FromResult<IReadOnlyList<TrackPlaylist>>([]);
+
+    /// <summary>
+    /// Reads what is known about the lyrics of a track: the text, or why there is none.
+    /// </summary>
+    /// <param name="trackId">
+    /// Track ID.
+    /// </param>
+    /// <returns>
+    /// The state.
+    /// </returns>
+    async Task<LyricsState> GetLyricsStateAsync(long trackId)
+    {
+        var text = await GetLyricsAsync(trackId);
+        return text is { Exists: true } ? new LyricsState(text.IsSynced ? LyricsOutcome.Synced : LyricsOutcome.Plain, text) : LyricsState.Unchecked;
+    }
 }
 
 /// <summary>
@@ -82,6 +108,12 @@ public sealed class LibraryTrackFacts : ITrackFacts, IDisposable
 
     /// <inheritdoc />
     public Task<LyricsText?> GetLyricsAsync(long trackId) => _lyrics.GetAsync(trackId);
+
+    /// <inheritdoc />
+    public Task<LyricsState> GetLyricsStateAsync(long trackId) => _lyrics.GetStateAsync(trackId);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<TrackPlaylist>> GetPlaylistsAsync(long trackId) => _queries.GetPlaylistsOfTrackAsync(trackId);
 
     /// <inheritdoc />
     public void Dispose()

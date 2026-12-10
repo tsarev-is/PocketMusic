@@ -44,6 +44,7 @@ public sealed class ExternalServices(IAppSettings settings)
         OutboundProvider.AcoustID => "privacy.acoustid",
         OutboundProvider.MusicBrainz => "privacy.musicbrainz",
         OutboundProvider.CoverArtArchive => "privacy.cover-art",
+        OutboundProvider.Lrclib => "privacy.lrclib",
         OutboundProvider.YouTubeMusic or OutboundProvider.YouTube => "source.youtube-music",
         OutboundProvider.Bandcamp => "source.bandcamp",
         _ => null,

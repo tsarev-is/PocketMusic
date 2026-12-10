@@ -469,7 +469,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataCache>(),
             sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataUserAgent>(),
             sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataTuning>(),
-            sp.GetRequiredService<ILogger<PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzClient>>()));
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzClient>>(),
+            sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new PocketMusic.Core.Metadata.CoverArt.CoverArtClient(
             sp.GetRequiredService<PocketMusic.Core.Networking.OutboundHttpClientFactory>().CreateClient(),
             sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataCache>(),
@@ -489,6 +490,10 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceWork>(sp => sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentWork>());
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>();
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.ITrackEnrichment>(sp => sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>());
+
+        // Lyrics and credits: LRCLIB through the outbound boundary, two requests per second at most; the
+        // credits through the one queue of MusicBrainz. The enrichment engine takes both for its steps.
+        PocketMusic.Metadata.MetadataServices.AddLyricsAndCredits(services);
 
         // History imports. The factory is never asked for a client by the import itself.
         services.AddSingleton<PocketMusic.Core.Sources.Imports.IImportNetworkFactory, PocketMusic.Core.Sources.Imports.IdleImportNetworkFactory>();

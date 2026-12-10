@@ -188,6 +188,9 @@ public sealed class ReviewFixTests
         await _rig.Engine.EnrichAsync(playing.FileId, default);
         Assert.That(PathOf(playing.FileId), Is.EqualTo(playing.Path), "the file the player holds is not moved yet");
         await _rig.Store.SetOutcomeAsync(waiting.FileId, EnrichmentOutcome.Unavailable);
+
+        // The file waits for MusicBrainz only: nothing of its lyrics and credits steps is queued.
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("DELETE FROM enrichment_step WHERE file_id = @f", ("@f", waiting.FileId)));
         await _rig.Store.SetRetryAfterAsync(_rig.Library.Time.GetUtcNow() + TimeSpan.FromMinutes(2));
         _rig.Scheduler.Clear();
         var asked = _rig.Network.Requests.Count;

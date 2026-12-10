@@ -14,6 +14,26 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
     /// </summary>
     public static readonly HttpRequestOptionsKey<OutboundIntent> Operation = new("PocketMusic.OutboundOperation");
 
+    /// <summary>
+    /// The guard of an automatic request: asked again right before the request leaves, after any wait for its turn. A request
+    /// without it is one the owner asked for.
+    /// </summary>
+    public static readonly HttpRequestOptionsKey<Func<bool>> MayAsk = new("PocketMusic.MayAsk");
+
+    /// <summary>
+    /// Throws when the request carries a guard that says no automatic request may go out now (music plays).
+    /// </summary>
+    /// <param name="request">
+    /// The request about to leave.
+    /// </param>
+    internal static void ThrowIfHeld(HttpRequestMessage request)
+    {
+        if (request.Options.TryGetValue(MayAsk, out var mayAsk))
+        {
+            Metadata.PlaybackDeferredException.ThrowIfHeld(mayAsk);
+        }
+    }
+
     internal static readonly HttpRequestOptionsKey<CancellationToken> OwnerCancellation = new("PocketMusic.OwnerCancellation");
 
     // A streaming consumer can finish reading within the audit so a truncated body records an error.
@@ -89,7 +109,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
                 var primarySearch = bandcampSearch && request.Method == HttpMethod.Post;
                 var response = await boundary.SendAsync(intent, provider.Value,
                     () => SendHopAsync(redirected ?? request, request, token), r => r.IsSuccessStatusCode || IsRedirect(r) ||
-                        provider == OutboundProvider.CoverArtArchive && r.StatusCode == HttpStatusCode.NotFound, token, ownerCancellation,
+                        provider is OutboundProvider.CoverArtArchive or OutboundProvider.Lrclib && r.StatusCode == HttpStatusCode.NotFound, token, ownerCancellation,
                     optional: bandcampSearch && !primarySearch, completesRun: primarySearch)
                     .ConfigureAwait(false);
                 if (!IsRedirect(response))

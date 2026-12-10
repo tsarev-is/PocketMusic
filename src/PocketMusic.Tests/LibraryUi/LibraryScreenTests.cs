@@ -46,7 +46,8 @@ public sealed partial class LibraryScreenTests
 
     private LibraryActions actions = null!;
     private ServiceProvider services = null!;
-    private ShellHarness Start(int tracks = 24, double width = 360, double scale = 1, Action<ShellHarness>? arrange = null, LibraryDbWriter? readiness = null, double height = 800, bool journal = false, ITrackInfoSource? artwork = null, IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null)
+    private ShellHarness Start(int tracks = 24, double width = 360, double scale = 1, Action<ShellHarness>? arrange = null, LibraryDbWriter? readiness = null, double height = 800, bool journal = false,
+        bool player = false, ITrackInfoSource? artwork = null, IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null)
     {
         var shell = ShellHarness.Create(tracks: Math.Min(100, Math.Max(tracks, 24)), width: width, height: height, fontScale: scale, configureRoots: (h, roots) =>
         {
@@ -56,7 +57,15 @@ public sealed partial class LibraryScreenTests
                 h.Playback, new Continue(), artwork ?? h.TrackInfo, h.Snackbars, lib.Events, lib.Storage, new AppDirectories(lib.Root, lib.Root),
                 new Picker(), h.Playback.Clock, lib.Log.For<LibraryActions>(), h.Haptics, h.Announcer, readiness, files: files, scrollProbe: scrollProbe);
             arrange?.Invoke(h);
-            services = new ServiceCollection().AddSingleton(actions).BuildServiceProvider();
+            var collection = new ServiceCollection().AddSingleton(actions);
+            if (player)
+            {
+                // What the lyrics screen of a track needs beyond the library: the player, the facts of the track, «Найти текст».
+                collection.AddSingleton(h.Session).AddSingleton<PocketMusic.Player.ITrackFacts>(h.Facts)
+                    .AddSingleton<PocketMusic.Core.Metadata.Lrclib.ILyricsFinder>(h.Finder).AddSingleton<PocketMusic.Player.IShareText>(h.Share);
+            }
+
+            services = collection.BuildServiceProvider();
             LibraryPages.Register(h.Navigator.Pages, services);
             LibraryPages.Root(roots, actions);
         });
@@ -398,7 +407,7 @@ public sealed partial class LibraryScreenTests
     public async Task FilteringAndPersistentSortChangeRowsAndOfferReset()
     {
         await using var h = Start(arrange: h => h.Library.Writer.ExecuteAsync(c => c.Execute(
-            "INSERT INTO lyrics(recording_id,plain,source,fetched_at) VALUES(3,'words','tag',1),(4,'words','tag',1)")).GetAwaiter().GetResult());
+            "INSERT INTO lyrics(recording_id,plain,source,fetched_at,outcome) VALUES(3,'words','tag',1,'plain'),(4,'words','tag',1,'plain')")).GetAwaiter().GetResult());
         h.Click(Button(Screen(h), "Треки"));
         Rendered(h, "24 трека · 24 мин");
         h.Click(Button(Screen(h), "Фильтры"));
@@ -1186,5 +1195,136 @@ public sealed partial class LibraryScreenTests
         Rendered(h, "3 альбома");
         Assert.That(Screen(h).Model.Target, Is.InstanceOf<RecentlyAddedRef>());
         Assert.That((await actions.States.ReadAsync("library.albums", SortCatalog.Default(Section.Albums))).Sort, Is.EqualTo(ListSort.Name));
+    }
+
+    // «Текст» of the track menu
+
+    private static List<string?> VisibleTexts(Control root) => root.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+
+    private PocketMusic.Player.LyricsView OpenLyricsFromTheMenu(ShellHarness h, long track)
+    {
+        actions.Show(track, PocketMusic.Player.TrackMenuContext.Search);
+        h.Click(Button(h.View.Sheets, "Текст"));
+        h.View.FinishTransitions();
+        PocketMusic.Player.LyricsView? view = null;
+        ShellHarness.PumpUntil(() => (view = h.View.GetVisualDescendants().OfType<PocketMusic.Player.LyricsView>().FirstOrDefault()) != null);
+        h.Pump();
+        return view!;
+    }
+
+    [AvaloniaTest]
+    public async Task TheLyricsOfATrackMenu_TakeTheWholeScreen_DarkWithVisibleControls_AndBackGivesTheTabBarBack()
+    {
+        await using var h = Start(player: true);
+        var view = OpenLyricsFromTheMenu(h, 1);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(h.View.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "TabBar").IsVisible, Is.False, "the screen is whole");
+            Assert.That(h.View.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "MiniSlot").IsVisible, Is.False);
+            Assert.That(view.ActualThemeVariant, Is.EqualTo(Avalonia.Styling.ThemeVariant.Dark), "a dark page in a light app");
+            foreach (var name in new[] { "LyricsClose", "LyricsMenuButton" })
+            {
+                var button = view.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == name);
+                if (button is null) continue;
+                Assert.That(PocketMusic.Tests.Shell.LyricsScreenTests.Contrast(button.Foreground, PocketMusic.Player.LyricsView.PageBrush),
+                    Is.GreaterThanOrEqualTo(4.5), name + " was #111318 on #0B0C0F");
+            }
+        });
+
+        h.Click(view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "LyricsClose"));
+        h.View.FinishTransitions();
+        h.Pump();
+        Assert.That(h.View.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "TabBar").IsVisible, Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task TrackMenu_OffersTextForATrackWithoutLyrics_AndItsScreenFindsThemByTheButtonOnly()
+    {
+        await using var h = Start(player: true);
+
+        var view = OpenLyricsFromTheMenu(h, 1);
+
+        var model = (PocketMusic.Player.LyricsViewModel)view.DataContext!;
+        // The harness names its tracks «Трек N»; what plays is nothing, so the title can only be the chosen track's.
+        var title = (await h.TrackInfo.GetTracksAsync([1]))[1].Title;
+        Assert.Multiple(() =>
+        {
+            Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new TrackLyricsRef(1)));
+            Assert.That(model.State, Is.EqualTo(PocketMusic.Player.LyricsScreenState.Empty));
+            Assert.That(VisibleTexts(view), Does.Contain("Текста нет"));
+            Assert.That(Find<TextBlock>(view, t => t.Name == "LyricsTitle")!.Text, Is.EqualTo(title), "the title of the chosen track, not of what plays");
+            Assert.That(h.Finder.Asked, Is.Empty, "opening the screen asks nothing");
+        });
+
+        h.Finder.Result = PocketMusic.Core.Metadata.Lrclib.LyricsFindResult.Found;
+        h.Finder.Found = new PocketMusic.Core.Lyrics.LyricsText(null, "[00:05.00]Первая\n[02:05.00]Вторая");
+        Find<Button>(view, b => b.Name == "LyricsEmptyAction")!.Command!.Execute(null);
+        ShellHarness.PumpUntil(() => model.State == PocketMusic.Player.LyricsScreenState.Text);
+        h.Pump();
+
+        Assert.That(h.Finder.Asked, Is.EqualTo(new long[] { 1 }));
+        Assert.That(view.Lines.OfType<Button>().Select(b => AutomationProperties.GetName(b)), Is.EqualTo(new[] { "Первая", "Вторая" }));
+    }
+
+    [AvaloniaTest]
+    public async Task LyricsOfATrackThatDoesNotPlay_AreNotFollowed_AndATouchOnALineStartsItThereInItsList()
+    {
+        await using var h = Start(player: true);
+        h.Facts.Lyrics[1] = new PocketMusic.Core.Lyrics.LyricsText(null, "[00:05.00]Первая\n[02:05.00]Вторая");
+
+        var view = OpenLyricsFromTheMenu(h, 1);
+        var model = (PocketMusic.Player.LyricsViewModel)view.DataContext!;
+        var lines = view.Lines.OfType<Button>().ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.IsCurrentTrack, Is.False);
+            Assert.That(model.CurrentIndex, Is.EqualTo(-1), "no line is highlighted");
+            Assert.That(lines.Select(l => ((TextBlock)l.Content!).Classes.Contains("TextTitle2")), Is.All.False);
+            Assert.That(lines.Select(l => ActionMarker.LabelOf(AutomationProperties.GetAutomationId(l))), Is.All.EqualTo("Играть с этой строки"));
+        });
+
+        h.Click(lines[1]);
+        ShellHarness.PumpUntil(() => h.Playback.Calls.Any(c => c.StartsWith("PlayContext")));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(h.Playback.Calls.Count(c => c.StartsWith("PlayContext")), Is.EqualTo(1), "the track starts in the list its menu was opened from");
+            Assert.That(h.Playback.LastContext?.StartPositionMs, Is.EqualTo(125000), "from the time mark of the line, given with the queue");
+            Assert.That(h.Playback.Calls.Any(c => c.StartsWith("SeekTo")), Is.False, "a seek after the queue is lost when the previous queue had ended");
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task BackOnTheLyricsOfATrack_EndsTheSelectionFirst_ThenLeavesTheScreen()
+    {
+        await using var h = Start(player: true);
+        h.Facts.Lyrics[1] = new PocketMusic.Core.Lyrics.LyricsText("Раз\nДва\nТри", null);
+        var view = OpenLyricsFromTheMenu(h, 1);
+        var model = (PocketMusic.Player.LyricsViewModel)view.DataContext!;
+
+        h.Click(Find<Button>(view, b => b.Name == "LyricsMenuButton")!);
+        h.Click(Button(h.View.Sheets, "Выбрать строки"));
+        h.Click(view.Lines.OfType<Button>().First());
+        h.Click(view.Lines.OfType<Button>().ElementAt(1));
+        Assert.That(model.SelectedCount, Is.EqualTo(2));
+
+        h.Click(Find<Button>(view, b => b.Name == "LyricsShare")!);
+        Assert.That(h.Share.Shared, Has.Count.EqualTo(1));
+        Assert.That(h.Share.Shared[0], Does.StartWith("Раз\nДва\n\n"), "the lines, then the artist and the title");
+        Assert.That(model.IsSelecting, Is.False);
+
+        model.BeginSelection();
+        h.Pump();
+        Assert.That(h.View.HandleBack(), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.IsSelecting, Is.False, "«назад» ends the selection");
+            Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new TrackLyricsRef(1)), "the screen stays");
+        });
+
+        Assert.That(h.View.HandleBack(), Is.True);
+        h.View.FinishTransitions();
+        Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.Not.InstanceOf<TrackLyricsRef>());
     }
 }

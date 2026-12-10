@@ -34,7 +34,10 @@ public sealed class LyricsIndexerTests
         WriteLyrics(flac, "[00:01.00]Раз\n[00:03.50]Два");
         AudioFiles.Tagged(_library.Lib("A", "03.mp3"), title: "Третья", artist: "A", album: "A", trackNo: 3);
         await _library.ScanAsync();
+        Assert.That(_library.Count("SELECT count(*) FROM lyrics"), Is.EqualTo(2), "the scan stores the lyrics of the tags with the files");
 
+        // The files as an earlier version indexed them: no lyrics stored and no probe. The background pass reads them.
+        await _library.Writer.ExecuteAsync(c => c.Execute("DELETE FROM lyrics; DELETE FROM lyrics_probe;"));
         var repository = new LyricsRepository(_library.Database);
         using var indexer = new LyricsIndexer(_library.Writer, new PocketMusic.Core.Library.LibraryEvents(), new LyricsTagReader(NullLogger<LyricsTagReader>.Instance, new Core.Platform.LocalFileSystem()),
             repository, _library.Time, NullLogger<LyricsIndexer>.Instance);

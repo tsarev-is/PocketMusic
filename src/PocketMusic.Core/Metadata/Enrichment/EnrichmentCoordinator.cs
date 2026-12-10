@@ -97,6 +97,7 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
     private readonly SemaphoreSlim _actions = new(1, 1);
     private readonly object _timerGate = new();
     private CancellationTokenSource? _retryTimer;
+    private DateTimeOffset _retryAt = DateTimeOffset.MaxValue;
     private int _started;
     private int _recovered;
 
@@ -341,9 +342,53 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
             // release of a deferred move or any import does not start the requests of files that wait for a retry.
             _ = QueueAsync(retryUnavailable: false);
         }
+        else if (change.Kind == LibraryChangeKind.Updated)
+        {
+            // Other tags may give LRCLIB another query: the tracks that had «текста нет» are looked at again.
+            _ = QueueChangedAsync(change.TrackIds);
+        }
     }
 
-    private void OnPlayingChanged(object? sender, EventArgs e) => _ = RunWaitingAsync();
+    private async Task QueueChangedAsync(IReadOnlyList<long> trackIds)
+    {
+        try
+        {
+            if (await _engine.QueueChangedLyricsAsync(trackIds).ConfigureAwait(false) > 0)
+            {
+                Schedule();
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "{Code} Changed tracks could not be queued for their lyrics.", "MD-004");
+        }
+    }
+
+    private void OnPlayingChanged(object? sender, EventArgs e)
+    {
+        _ = RunWaitingAsync();
+        if (!_playing.IsPlaying)
+        {
+            // The lyrics and credits steps that waited for the music to stop go into the next portion.
+            _ = QueueAfterPlaybackAsync();
+        }
+    }
+
+    private async Task QueueAfterPlaybackAsync()
+    {
+        try
+        {
+            // The steps a portion left queued because music played are still queued: the portion is scheduled again.
+            if (await _store.HasPendingAsync().ConfigureAwait(false))
+            {
+                Schedule();
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "{Code} The steps that waited for the player could not be queued.", "MD-004");
+        }
+    }
 
     private void OnStorageChanged(object? sender, EventArgs e)
     {
@@ -381,8 +426,15 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
         CancellationTokenSource timer;
         lock (_timerGate)
         {
+            // MusicBrainz and LRCLIB pause apart: the timer stands at the earlier of their times, and the pass it starts arms the next.
+            if (_retryTimer is not null && _retryAt <= at && _retryAt > _time.GetUtcNow())
+            {
+                return;
+            }
+
             _retryTimer?.Cancel();
             timer = _retryTimer = new CancellationTokenSource();
+            _retryAt = at;
         }
 
         _ = RetryAtAsync(at, timer.Token);
@@ -396,6 +448,11 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
             if (wait > TimeSpan.Zero)
             {
                 await Task.Delay(wait, _time, cancellationToken).ConfigureAwait(false);
+            }
+
+            lock (_timerGate)
+            {
+                _retryAt = DateTimeOffset.MaxValue;
             }
 
             await QueueAsync(retryUnavailable: true).ConfigureAwait(false);
@@ -430,6 +487,11 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
             {
                 case OutboundProvider.MusicBrainz:
                     await _store.RequeueAsync(EnrichmentOutcome.Disabled).ConfigureAwait(false);
+                    await _store.RequeueCreditsAsync().ConfigureAwait(false);
+                    break;
+                case OutboundProvider.Lrclib:
+                    // The tracks imported while LRCLIB was off go into the next portion.
+                    await _store.RequeueLyricsAsync(all: true).ConfigureAwait(false);
                     break;
                 case OutboundProvider.CoverArtArchive:
                     await _store.RequeueCoversAsync().ConfigureAwait(false);
@@ -465,9 +527,28 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
                 {
                     ArmRetry(retryAfter);
                 }
-                else if (await _store.RequeueAsync(EnrichmentOutcome.Unavailable).ConfigureAwait(false) > 0)
+                else
                 {
-                    Changed?.Invoke(this, EventArgs.Empty);
+                    if (await _store.RequeueAsync(EnrichmentOutcome.Unavailable).ConfigureAwait(false) > 0)
+                    {
+                        Changed?.Invoke(this, EventArgs.Empty);
+                    }
+
+                    // The credits that waited for MusicBrainz, and those whose time is up, go into the same portion.
+                    if (_services.IsEnabled(OutboundProvider.MusicBrainz))
+                    {
+                        await _store.RequeueCreditsAsync().ConfigureAwait(false);
+                    }
+                }
+
+                // The lyrics whose pause or recheck period is over; a file that still waits for LRCLIB gets its timer.
+                if (_services.IsEnabled(OutboundProvider.Lrclib))
+                {
+                    await _store.RequeueLyricsAsync().ConfigureAwait(false);
+                    if (await _store.NextLyricsRetryAsync().ConfigureAwait(false) is { } next && next > _time.GetUtcNow())
+                    {
+                        ArmRetry(next);
+                    }
                 }
             }
 

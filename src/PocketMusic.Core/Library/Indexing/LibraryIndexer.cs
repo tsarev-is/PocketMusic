@@ -129,6 +129,20 @@ public sealed class LibraryIndexer : ILibraryIndexer
     /// </summary>
     internal static IndexOutcome Index(SqliteConnection c, IndexRequest request, long now)
     {
+        var outcome = IndexFile(c, request, now, out var otherCopy);
+
+        // The lyrics of the tags are stored with the file, so the track has them the moment its import or rescan ends.
+        if (request.Tags.LyricsRead)
+        {
+            Lyrics.LyricsRepository.ApplyTags(c, outcome.FileId, request.Tags.Lyrics, otherCopy, request.Facts.MtimeMs, now);
+        }
+
+        return outcome;
+    }
+
+    private static IndexOutcome IndexFile(SqliteConnection c, IndexRequest request, long now, out bool otherCopy)
+    {
+        otherCopy = false;
         var facts = request.Facts;
         var tags = request.Tags;
         var descriptor = TrackDescriptor.From(facts.Path, tags);
@@ -183,6 +197,12 @@ public sealed class LibraryIndexer : ILibraryIndexer
             return new IndexOutcome(fileId, trackId, kind);
         }
 
+        // Another copy took the place of the file (a better copy, a returned file): its audio is not the audio indexed before.
+        // Editing the tags of a file changes neither its codec nor its duration.
+        otherCopy = redirected || request.ReplacesFileId is not null
+            || !string.Equals(existing.Codec, facts.Container.Codec, StringComparison.OrdinalIgnoreCase)
+            || (existing.DurationMs is { } oldDuration && tags.DurationMs is { } newDuration && Math.Abs(oldDuration - newDuration) > 1500)
+            || (existing.Bitrate is { } oldBitrate and > 0 && tags.Bitrate is { } newBitrate && Math.Abs(oldBitrate - newBitrate) > oldBitrate * 0.05);
         var sameContent = existing.Size == facts.Size && existing.Mtime == facts.MtimeMs;
         var newSha = request.Sha256 ?? (sameContent ? existing.Sha256 : null);
         c.Execute(
@@ -777,6 +797,12 @@ public sealed class LibraryIndexer : ILibraryIndexer
             """,
             ("@rec", recordingId), ("@rel", releaseId), ("@disc", descriptor.DiscNo), ("@no", descriptor.TrackNo),
             ("@tn", descriptor.TitleNorm), ("@t", trackId));
+        if (recordingId != oldRecordingId)
+        {
+            // The track is the same song under its real recording: its lyrics go with it, before the old recording may be removed.
+            Lyrics.LyricsRepository.Carry(c, oldRecordingId, recordingId);
+        }
+
         ReplaceGenres(c, trackId, tags.Genres);
         RecomputeReleaseArtwork(c, releaseId);
         if (oldReleaseId != releaseId)
@@ -840,10 +866,12 @@ public sealed class LibraryIndexer : ILibraryIndexer
     private static FileRow? FindFile(SqliteConnection c, string where, object value)
     {
         return c.Query(
-            $"SELECT id, size, mtime, sha256, tag_digest, publish_state FROM file WHERE {where} ORDER BY id LIMIT 1",
-            r => new FileRow(r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetStringOrNull(3), r.GetStringOrNull(4), r.GetString(5)),
+            $"SELECT id, size, mtime, sha256, tag_digest, publish_state, codec, duration_ms, bitrate FROM file WHERE {where} ORDER BY id LIMIT 1",
+            r => new FileRow(r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetStringOrNull(3), r.GetStringOrNull(4), r.GetString(5),
+                r.GetString(6), r.GetInt64OrNull(7), r.GetInt32OrNull(8)),
             ("@v", value)).FirstOrDefault();
     }
 
-    private sealed record FileRow(long Id, long Size, long Mtime, string? Sha256, string? TagDigest, string PublishState);
+    private sealed record FileRow(long Id, long Size, long Mtime, string? Sha256, string? TagDigest, string PublishState,
+        string Codec, long? DurationMs, int? Bitrate);
 }

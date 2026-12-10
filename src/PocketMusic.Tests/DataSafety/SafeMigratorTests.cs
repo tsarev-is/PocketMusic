@@ -53,6 +53,27 @@ public sealed class SafeMigratorTests
     }
 
     [Test]
+    public async Task Migrate_AScriptOfALowerNumberThatArrivesLate_IsAppliedBehindTheCopy()
+    {
+        // The database ran scripts 1 and 3; script 2 was on another branch and arrives with the next build.
+        Migration[] first = [new(1, "a", "CREATE TABLE a (x)"), new(3, "c", "CREATE TABLE c (x)")];
+        using (var connection = Open(_path))
+        {
+            await new MigrationRunner(first).ApplyAsync(connection, CancellationToken.None);
+        }
+
+        var result = await Migrator([first[0], new Migration(2, "b", "CREATE TABLE b (x)"), first[1]]).MigrateAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(MigrationStatus.Ready));
+            Assert.That(Tables(_path), Does.Contain("b"), "the version of the database was already the latest, and the script still ran");
+            Assert.That(Version(_path), Is.EqualTo(3));
+            Assert.That(File.Exists(result.CopyPath), Is.True, "with the copy to go back to, as for any migration");
+        });
+    }
+
+    [Test]
     public async Task Migrate_FinishedM1Database_PreservesDataAndAddsPrivacyThroughVersion12()
     {
         MakeV1();
@@ -453,7 +474,7 @@ public sealed class SafeMigratorTests
     {
         using var connection = Open(path);
         var result = new Dictionary<string, string>();
-        foreach (var table in TableClasses.ListTables(connection))
+        foreach (var table in TableClasses.ListTables(connection).Where(t => t != MigrationRunner.RecordTable))
         {
             using var command = connection.CreateCommand();
             var fields = string.Join(",", connection.Query($"PRAGMA table_info(\"{table}\")", r => r.GetString(1)));

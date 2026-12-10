@@ -1,7 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
-using PocketMusic.Core.Lyrics;
+using PocketMusic.Core.Metadata.Lrclib;
 using PocketMusic.Core.Platform;
 using PocketMusic.Player;
 using PocketMusic.Shell;
@@ -26,26 +26,66 @@ public static class LibraryPages
         Page<RecentlyPlayedRef>();
         Page<AddTracksRef>();
         Page<GenreRef>();
-        pages.Register<TrackLyricsRef>(r => r, m =>
-        {
-            var host = new ContentControl();
-            var actions = services.GetRequiredService<LibraryActions>();
-            var id = ((TrackLyricsRef)m).TrackId;
-            LyricsViewModel? lyrics = null;
-            int generation = 0;
-            host.AttachedToVisualTree += (_, _) => actions.Run(async () =>
-            {
-                var current = ++generation;
-                var text = await services.GetRequiredService<ILyricsSource>().GetAsync(id);
-                if (current != generation || text == null) return;
-                lyrics = new(services.GetRequiredService<PlaybackSession>(), text, actions.Time, services.GetService<IShareText>(),
-                    services.GetService<IAccessibilityAnnouncer>(), id);
-                host.Content = new LyricsView(lyrics, () => actions.Shell?.SelectedTab.Stack.Pop());
-            });
-            host.DetachedFromVisualTree += (_, _) => { generation++; host.Content = null; lyrics?.Dispose(); };
-            return host;
-        });
+        pages.Register<TrackLyricsRef>(r => r, m => LyricsPage(services, (TrackLyricsRef)m));
         return pages;
+    }
+
+    /// <summary>
+    /// The lyrics screen of a track the menu «Текст» or a search result opened: its lyrics, or the state that says why it has
+    /// none, with «Найти текст». A touch on a timed line of a track that does not play starts it from that line.
+    /// </summary>
+    private static Control LyricsPage(IServiceProvider services, TrackLyricsRef target)
+    {
+        // The page takes the whole screen, dark like the lyrics over «Сейчас играет», whatever the theme of the app.
+        var host = new ContentControl { Name = "TrackLyricsPage", Background = LyricsView.PageBrush };
+        FullScreenPage.SetIsFullScreen(host, true);
+        host.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == FullScreenPage.InsetsProperty && (host.Content as ThemeVariantScope)?.Child is LyricsView shown)
+                shown.SetInsets(FullScreenPage.GetInsets(host));
+        };
+        var actions = services.GetRequiredService<LibraryActions>();
+        var id = target.TrackId;
+        LyricsViewModel? lyrics = null;
+        IDisposable? mode = null;
+        var generation = 0;
+
+        void OnLyricsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            // «Назад» while lines are being selected ends the selection; the page stays.
+            if (e.PropertyName != nameof(LyricsViewModel.IsSelecting) || lyrics is null) return;
+            mode?.Dispose();
+            mode = lyrics.IsSelecting ? actions.Shell?.Modes.Enter(lyrics.ClearSelection) : null;
+        }
+
+        void Release()
+        {
+            generation++;
+            mode?.Dispose();
+            mode = null;
+            host.Content = null;
+            if (lyrics is not null) lyrics.PropertyChanged -= OnLyricsChanged;
+            lyrics?.Dispose();
+            lyrics = null;
+        }
+
+        host.AttachedToVisualTree += (_, _) => actions.Run(async () =>
+        {
+            var current = ++generation;
+            var facts = services.GetRequiredService<ITrackFacts>();
+            var state = await facts.GetLyricsStateAsync(id);
+            var track = (await actions.Artwork.GetTracksAsync([id])).GetValueOrDefault(id);
+            if (current != generation) return;
+            lyrics = new(services.GetRequiredService<PlaybackSession>(), state, actions.Time, services.GetService<IShareText>(),
+                services.GetService<IAccessibilityAnnouncer>(), id, services.GetService<ILyricsFinder>(), facts, track,
+                position => actions.PlayFromLineAsync(id, position), target.Line);
+            lyrics.PropertyChanged += OnLyricsChanged;
+            var view = new LyricsView(lyrics, () => actions.Shell?.SelectedTab.Stack.Pop()) { Sheets = actions.Sheets, Snackbars = actions.Messages };
+            view.SetInsets(FullScreenPage.GetInsets(host));
+            host.Content = new ThemeVariantScope { RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark, Child = view };
+        });
+        host.DetachedFromVisualTree += (_, _) => Release();
+        return host;
     }
 
     public static TabRootRegistry Root(TabRootRegistry roots, LibraryActions actions)

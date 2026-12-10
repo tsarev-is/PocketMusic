@@ -109,6 +109,9 @@ public static class TableClasses
         ["file_analysis"] = TableClass.Open,
         ["metadata_cache"] = TableClass.Excluded,
 
+        // The steps of the files imported on this phone are work state.
+        ["enrichment_step"] = TableClass.Excluded,
+
         // Imported listening history is private.
         ["history_import"] = TableClass.Private,
         ["history_listen"] = TableClass.Private,

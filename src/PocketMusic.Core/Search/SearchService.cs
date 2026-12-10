@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Lyrics;
 using PocketMusic.Core.Search.Index;
 
 namespace PocketMusic.Core.Search;
@@ -109,7 +110,8 @@ public class SearchService
         Sequence = results.Sequence, Query = results.Query, Chip = results.Chip, Best = results.Best,
         Artists = results.Artists, MoreArtists = results.MoreArtists, Albums = results.Albums, MoreAlbums = results.MoreAlbums,
         Tracks = results.Tracks, MoreTracks = results.MoreTracks, Playlists = results.Playlists, MorePlaylists = results.MorePlaylists,
-        Folders = results.Folders, MoreFolders = results.MoreFolders, CollectionEmpty = results.CollectionEmpty,
+        Folders = results.Folders, MoreFolders = results.MoreFolders, Lyrics = results.Lyrics, MoreLyrics = results.MoreLyrics,
+        CollectionEmpty = results.CollectionEmpty,
         IndexBuilding = true, IndexProgress = state.Progress,
     };
 
@@ -136,6 +138,7 @@ public class SearchService
         var tracks = all || chip == SearchChip.Tracks ? Rank(connection, SearchKind.Track, plan, skip, Take(all, SearchTuning.TrackSection)) : [];
         var playlists = all || chip == SearchChip.Playlists ? Rank(connection, SearchKind.Playlist, plan, skip, Take(all, SearchTuning.PlaylistSection)) : [];
         var folders = all || chip == SearchChip.Folders ? Rank(connection, SearchKind.Folder, plan, skip, Take(all, SearchTuning.FolderSection)) : [];
+        var lyrics = all || chip == SearchChip.Lyrics ? RankLyrics(connection, plan, skip, Take(all, SearchTuning.LyricsSection)) : [];
 
         var best = all ? PickBest((SearchKind.Artist, artists), (SearchKind.Album, albums), (SearchKind.Track, tracks), (SearchKind.Playlist, playlists), (SearchKind.Folder, folders)) : null;
         var artistItems = Artists(connection, Shown(artists, all, SearchTuning.ArtistSection));
@@ -165,6 +168,8 @@ public class SearchService
             Tracks = trackItems, MoreTracks = More(tracks, all, SearchTuning.TrackSection),
             Playlists = playlistItems, MorePlaylists = More(playlists, all, SearchTuning.PlaylistSection),
             Folders = folderItems, MoreFolders = More(folders, all, SearchTuning.FolderSection),
+            Lyrics = LyricsHits(connection, lyrics.Take(all ? SearchTuning.LyricsSection : SearchTuning.ChipPage).ToList()),
+            MoreLyrics = lyrics.Count > (all ? SearchTuning.LyricsSection : SearchTuning.ChipPage),
             CollectionEmpty = connection.Scalar<long>("SELECT NOT EXISTS (SELECT 1 FROM track WHERE state <> 'deleted')") == 1,
             IndexBuilding = incomplete,
         };
@@ -313,6 +318,171 @@ public class SearchService
 
         return result;
     }
+
+    // The tracks that have a line of lyrics with the query, best expression first (the words in a row, the same in the other
+    // keyboard layout, then the words of one line in any order); within one expression the tracks follow one fixed order (LyricsOf).
+    // The order is the same for every page: a later expression adds tracks only after the earlier one has given all of its own.
+    private static List<LyricsRow> RankLyrics(SqliteConnection connection, QueryPlan plan, int skip, int take)
+    {
+        var need = skip + take;
+        var found = new List<LyricsRow>();
+        var seen = new HashSet<long>();
+        foreach (var match in plan.LyricsMatches())
+        {
+            if (found.Count >= need)
+            {
+                break;
+            }
+
+            found.AddRange(LyricsOf(connection, match, seen, need - found.Count));
+        }
+
+        return found.Skip(skip).Take(take).ToList();
+    }
+
+    // The tracks one expression finds, each with its first matching line. The index hands the lines out track by track (the row
+    // number of a line starts with its track). A line of a song matches a few lines: all of them are read and the tracks go by name.
+    // A common word matches tens of thousands of lines, and looking at each costs more than the whole budget of a request: its tracks
+    // go in the order of the library, and reading stops when the page is full. The index decides which of the two it is, so the pages
+    // of one query always follow the same order.
+    private static List<LyricsRow> LyricsOf(SqliteConnection connection, string match, HashSet<long> seen, int need)
+    {
+        using var lines = connection.CreateCommand();
+        lines.CommandText = $"SELECT rowid FROM {SearchSchema.LyricsTable} WHERE {SearchSchema.LyricsTable} MATCH @match ORDER BY rowid";
+        lines.Parameters.AddWithValue("@match", match);
+        using var reader = lines.ExecuteReader();
+
+        var last = -1L;
+        bool Next(out long track, out long rowId)
+        {
+            rowId = reader.GetInt64(0);
+            track = (rowId - SearchSchema.LyricsRowBase) / SearchSchema.LyricsLinesPerTrack;
+            if (track == last || seen.Contains(track))
+            {
+                return false;
+            }
+
+            last = track;
+            return true;
+        }
+
+        var first = new List<(long Track, long RowId)>();
+        var read = 0;
+        while (read <= SearchTuning.LyricsRankedLines && reader.Read())
+        {
+            read++;
+            if (Next(out var track, out var rowId))
+            {
+                first.Add((track, rowId));
+            }
+        }
+
+        var rows = new List<LyricsRow>();
+        if (first.Count == 0)
+        {
+            return rows;
+        }
+
+        if (read <= SearchTuning.LyricsRankedLines)
+        {
+            var rowOf = first.ToDictionary(line => line.Track, line => line.RowId);
+            rows = connection.Query(
+                $"""
+                SELECT e.id FROM json_each(@tracks) j CROSS JOIN track e ON e.id = j.value
+                WHERE {TrackVisible}
+                ORDER BY e.sort_key, e.id
+                LIMIT @limit
+                """,
+                r => r.GetInt64(0), ("@tracks", "[" + string.Join(',', rowOf.Keys.Select(id => id.ToString(CultureInfo.InvariantCulture))) + "]"), ("@limit", need))
+                .Select(id => new LyricsRow(id, rowOf[id], match)).ToList();
+        }
+        else
+        {
+            using var visible = connection.CreateCommand();
+            visible.CommandText = $"SELECT EXISTS (SELECT 1 FROM track e WHERE e.id = @id AND {TrackVisible})";
+            var id = visible.Parameters.Add("@id", SqliteType.Integer);
+            void Take(long track, long rowId)
+            {
+                id.Value = track;
+                if (Convert.ToInt64(visible.ExecuteScalar(), CultureInfo.InvariantCulture) == 1)
+                {
+                    rows.Add(new LyricsRow(track, rowId, match));
+                }
+            }
+
+            foreach (var (track, rowId) in first)
+            {
+                if (rows.Count >= need)
+                {
+                    break;
+                }
+
+                Take(track, rowId);
+            }
+
+            while (rows.Count < need && reader.Read())
+            {
+                if (Next(out var track, out var rowId))
+                {
+                    Take(track, rowId);
+                }
+            }
+        }
+
+        seen.UnionWith(rows.Select(row => row.Track));
+        return rows;
+    }
+
+    // The found line as it is written, with the matched words marked: highlight() marks them in the normalised line of the index,
+    // and the marks are carried over word by word.
+    private static List<SearchLyricsHit> LyricsHits(SqliteConnection connection, IReadOnlyList<LyricsRow> ranked)
+    {
+        if (ranked.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = ranked.Select(r => r.Track).ToList();
+        var tracks = Tracks(connection, ids).ToDictionary(t => t.Id);
+        var (trackList, trackParameters) = Sql.InList(ids, "t");
+        var lyrics = connection.Query(
+            $"SELECT t.id, l.plain, l.synced_lrc FROM track t JOIN lyrics l ON l.recording_id = t.recording_id WHERE t.id IN {trackList}",
+            r => (Id: r.GetInt64(0), Lines: LyricsLines.From(new LyricsText(r.GetStringOrNull(1), r.GetStringOrNull(2)))), trackParameters)
+            .ToDictionary(row => row.Id, row => row.Lines);
+        // One pass over the matches of each expression. The plus keeps the list of rows out of the index plan: with it the index would
+        // run the expression again for every row, and an unfinished word makes each run collect all of its matches.
+        var marked = new Dictionary<long, string>();
+        foreach (var group in ranked.GroupBy(r => r.Match))
+        {
+            var rowIds = group.Select(r => r.RowId).ToList();
+            var (list, parameters) = Sql.InList(rowIds);
+            foreach (var (rowId, text) in connection.Query(
+                $"""
+                SELECT rowid, highlight({SearchSchema.LyricsTable}, {SearchSchema.LyricsColumn}, char(1), char(2)) FROM {SearchSchema.LyricsTable}
+                WHERE {SearchSchema.LyricsTable} MATCH @match AND rowid >= @first AND rowid <= @last AND +rowid IN {list}
+                """,
+                r => (r.GetInt64(0), r.GetString(1)), [.. parameters, ("@match", group.Key), ("@first", rowIds.Min()), ("@last", rowIds.Max())]))
+            {
+                marked[rowId] = text;
+            }
+        }
+
+        var hits = new List<SearchLyricsHit>();
+        foreach (var row in ranked)
+        {
+            var index = (int)((row.RowId - SearchSchema.LyricsRowBase) % SearchSchema.LyricsLinesPerTrack);
+            if (tracks.TryGetValue(row.Track, out var track) && lyrics.TryGetValue(row.Track, out var lines) && index < lines.Count
+                && marked.TryGetValue(row.RowId, out var text))
+            {
+                var line = lines[index];
+                hits.Add(new SearchLyricsHit(track, line.Text, LyricsMatch.Ranges(line.Text, text), index, (long?)line.Time?.TotalMilliseconds));
+            }
+        }
+
+        return hits;
+    }
+
+    private sealed record LyricsRow(long Track, long RowId, string Match);
 
     private static List<SearchArtist> Artists(SqliteConnection connection, IReadOnlyList<long> ids)
     {

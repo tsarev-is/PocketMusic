@@ -140,7 +140,7 @@ public sealed class LibraryListTests
     {
         await UiCollection.Seed(lib);
         await lib.Writer.ExecuteAsync(c => c.Execute("""
-            INSERT INTO lyrics(recording_id,plain,source,fetched_at) VALUES(4,'line','tag',1),(3,'line','tag',1),(2,'line','tag',1);
+            INSERT INTO lyrics(recording_id,plain,source,fetched_at,outcome) VALUES(4,'line','tag',1,'plain'),(3,'line','tag',1,'plain'),(2,'line','tag',1,'plain');
             INSERT INTO feedback(target_type,target_id,kind,created_at_utc,surface) VALUES('recording',3,'like',20,'tracks');
             """));
         var filtered = new ListSpec(Section.Tracks, new(ListSort.Duration, true, Filters: new(["flac", "opus"], WithLyrics: true)));

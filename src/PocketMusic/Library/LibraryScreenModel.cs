@@ -7,7 +7,7 @@ namespace PocketMusic.Library;
 
 public sealed record RecentlyPlayedRef : NavRef;
 public sealed record AddTracksRef(long PlaylistId, string Name) : NavRef;
-public sealed record TrackLyricsRef(long TrackId) : NavRef;
+public sealed record TrackLyricsRef(long TrackId, int? Line = null) : NavRef;
 public sealed record GenreRef(string Genre) : NavRef;
 
 public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = null) : ObservableObject, ITabRoot

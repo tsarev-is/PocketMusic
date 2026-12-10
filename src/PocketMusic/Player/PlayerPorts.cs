@@ -102,3 +102,40 @@ public interface ITrackInfoSource
     /// </returns>
     Task<Bitmap?> LoadCoverAsync(string? artworkHash, int size);
 }
+
+/// <summary>
+/// The actions at the end of the sheet «О треке» that work on the file of a track. The library health change provides them; while
+/// nothing does, the sheet shows both entries as unavailable.
+/// </summary>
+public interface ITrackFileActions
+{
+    /// <summary>
+    /// «Найти копию лучше».
+    /// </summary>
+    /// <param name="trackId">
+    /// Track ID.
+    /// </param>
+    void FindBetterCopy(long trackId);
+
+    /// <summary>
+    /// «Изменить теги».
+    /// </summary>
+    /// <param name="trackId">
+    /// Track ID.
+    /// </param>
+    void EditTags(long trackId);
+}
+
+/// <summary>
+/// What the sheet «О треке» can do beyond showing: open a page of the library, start «В плейлист…», and the file actions.
+/// </summary>
+/// <param name="Open">
+/// Opens a page in the stack of the current tab; the caller closes the sheet and «Сейчас играет».
+/// </param>
+/// <param name="AddToPlaylist">
+/// «В плейлист…» for the track of the sheet.
+/// </param>
+/// <param name="FileActions">
+/// «Найти копию лучше» and «Изменить теги», when something provides them.
+/// </param>
+public sealed record TrackSheetActions(Action<PocketMusic.Shell.NavRef>? Open = null, Action<long>? AddToPlaylist = null, ITrackFileActions? FileActions = null);

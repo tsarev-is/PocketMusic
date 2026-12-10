@@ -112,6 +112,10 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, IPublishFile
                     """, ("@id", fileId), ("@hash", replacementHash), ("@size", stamp.Size), ("@mtime", stamp.MtimeMs),
                     ("@bitrate", audio.Bitrate), ("@duration", audio.DurationMs), ("@rate", audio.SampleRate),
                     ("@channels", audio.Channels), ("@depth", audio.BitDepth));
+                // The lyrics the old copy's tags gave stay with the recording unless the new copy's tags hold their own; the probe
+                // takes the new modification time, so no later pass reads the new copy as a file that lost its lyrics tag.
+                Lyrics.LyricsRepository.ApplyTags(c, fileId, audio.LyricsRead ? audio.Lyrics : null, replaced: true, stamp.MtimeMs,
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 if (audio.DurationMs is { } duration)
                     c.Execute("""
                         UPDATE recording SET duration_ms=@duration WHERE (duration_ms IS NULL OR duration_ms=@old)

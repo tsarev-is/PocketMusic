@@ -97,4 +97,12 @@ public interface ISearchHost
     /// <see langword="true"/> when the import can be started from here.
     /// </returns>
     bool AddFiles();
+
+    /// <summary>
+    /// «Найти „…“ в сети»: goes over to the search of the sources with the query in the field; nothing is sent by the switch itself.
+    /// </summary>
+    /// <returns>
+    /// <see langword="false"/> when the host has no such mode.
+    /// </returns>
+    bool FindInNetwork() => false;
 }

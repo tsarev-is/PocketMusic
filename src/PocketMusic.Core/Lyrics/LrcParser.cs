@@ -39,7 +39,8 @@ public static partial class LrcParser
         var lines = new List<LrcLine>();
         foreach (var raw in text.Split('\n'))
         {
-            var line = raw.TrimEnd('\r').Trim();
+            // A byte order mark that a UTF-16 tag left in front of a line is not a word of the song (nor whitespace to .NET).
+            var line = raw.Replace("\uFEFF", string.Empty, StringComparison.Ordinal).TrimEnd('\r').Trim();
             if (OffsetTag().Match(line) is { Success: true } offsetMatch)
             {
                 if (int.TryParse(offsetMatch.Groups["ms"].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var ms))

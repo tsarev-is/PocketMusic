@@ -47,7 +47,7 @@ public sealed class SearchMigrationTests
         {
             Assert.That(tables, Is.SupersetOf(new[]
             {
-                "track_fts", "artist_fts", "album_fts", "playlist_fts", "folder_fts", "name_tri", "search_name", "search_meta", "search_history", "search_recent_object",
+                "track_fts", "artist_fts", "album_fts", "playlist_fts", "folder_fts", "name_tri", "lyrics_fts", "search_name", "search_meta", "search_history", "search_recent_object",
             }));
             Assert.That(connection.Scalar<long>("SELECT count(*) FROM artist"), Is.EqualTo(1));
             Assert.That(SearchIndexWriter.Meta(connection, "build_state"), Is.EqualTo("pending"), "the first build runs in the background");

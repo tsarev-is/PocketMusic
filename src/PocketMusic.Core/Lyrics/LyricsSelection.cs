@@ -1,9 +1,13 @@
 namespace PocketMusic.Core.Lyrics;
 
 /// <summary>
-/// A run of up to five neighbouring lyrics lines chosen to share: a long press starts it, touches extend or shrink it.
+/// A run of up to five neighbouring lyrics lines chosen to share: a long press starts it, touches extend or shrink it. The empty
+/// lines between verses inside the run go along but are not counted: «Выбрано 3» is three lines of words.
 /// </summary>
-public sealed class LyricsSelection
+/// <param name="counts">
+/// Tells whether a line counts (has words); every line counts when <see langword="null"/>.
+/// </param>
+public sealed class LyricsSelection(Func<int, bool>? counts = null)
 {
     /// <summary>
     /// The most lines one selection holds.
@@ -26,9 +30,9 @@ public sealed class LyricsSelection
     public bool IsActive => First >= 0;
 
     /// <summary>
-    /// Gets the number of selected lines.
+    /// Gets the number of selected lines with words.
     /// </summary>
-    public int Count => IsActive ? Last - First + 1 : 0;
+    public int Count => IsActive ? Counted(First, Last) : 0;
 
     /// <summary>
     /// Starts a selection at a line (a long press).
@@ -60,13 +64,55 @@ public sealed class LyricsSelection
 
         var first = Math.Min(First, index);
         var last = Math.Max(Last, index);
-        if (last - first + 1 > MaxLines)
+        if (Counted(first, last) > MaxLines)
         {
             return false;
         }
 
         First = first;
         Last = last;
+        return true;
+    }
+
+    /// <summary>
+    /// A touch on a line while lines are being selected: a line outside the run joins it (with the lines between), the first or the
+    /// last line of the run leaves it, a line in the middle stays.
+    /// </summary>
+    /// <param name="index">
+    /// Line index.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> when the line would make the run longer than <see cref="MaxLines"/>; nothing changes then.
+    /// </returns>
+    public bool Touch(int index)
+    {
+        if (!Contains(index))
+        {
+            return ExtendTo(index);
+        }
+
+        if (First == Last)
+        {
+            Clear();
+        }
+        else if (index == First)
+        {
+            // The edge moves past the empty lines it uncovers: a run never starts or ends on one.
+            do
+            {
+                First++;
+            }
+            while (First < Last && !Counts(First));
+        }
+        else if (index == Last)
+        {
+            do
+            {
+                Last--;
+            }
+            while (Last > First && !Counts(Last));
+        }
+
         return true;
     }
 
@@ -82,6 +128,22 @@ public sealed class LyricsSelection
     public bool Contains(int index)
     {
         return IsActive && index >= First && index <= Last;
+    }
+
+    private bool Counts(int index) => counts?.Invoke(index) ?? true;
+
+    private int Counted(int first, int last)
+    {
+        var count = 0;
+        for (var i = first; i <= last; i++)
+        {
+            if (Counts(i))
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     /// <summary>

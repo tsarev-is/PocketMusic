@@ -59,4 +59,39 @@ public sealed record MetadataTuning
     /// Gets the largest cover that is taken.
     /// </summary>
     public long MaxCoverBytes { get; init; } = 16L * 1024 * 1024;
+
+    /// <summary>
+    /// Gets the least time between two requests to LRCLIB (2 requests per second).
+    /// </summary>
+    public TimeSpan LyricsRequestInterval { get; init; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// Gets how long one request to LRCLIB may take.
+    /// </summary>
+    public TimeSpan LyricsRequestTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Gets how far the duration of the lyrics may be from the duration of the track for the synchronized text to be taken.
+    /// </summary>
+    public TimeSpan LyricsDurationTolerance { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Gets how long «текста нет» stands before LRCLIB is asked about the recording again on its own.
+    /// </summary>
+    public TimeSpan LyricsRecheckAfter { get; init; } = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// Gets the pause after the first «сервис недоступен» of LRCLIB for a recording; every next one doubles it.
+    /// </summary>
+    public TimeSpan LyricsRetryPause { get; init; } = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// Gets the longest pause after «сервис недоступен» of LRCLIB.
+    /// </summary>
+    public TimeSpan LyricsRetryPauseLimit { get; init; } = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// Gets how long the credits of a recording are current; older ones are shown until they are refreshed.
+    /// </summary>
+    public TimeSpan CreditsTtl { get; init; } = TimeSpan.FromDays(30);
 }

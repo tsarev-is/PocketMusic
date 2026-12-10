@@ -21,7 +21,8 @@ public static class TrackMenuBuilder
         if (!atAlbum) links.Add(LibraryAction.Album);
         return [
             [LibraryAction.Next, LibraryAction.Append], links.ToArray(),
-            lyrics ? [LibraryAction.Lyrics, LibraryAction.Details] : [LibraryAction.Details],
+            // «Текст» is there for every track: one without lyrics opens the screen with «Текста нет» and «Найти текст».
+            [LibraryAction.Lyrics, LibraryAction.Details],
             playlist ? [LibraryAction.Remove, LibraryAction.Hide, LibraryAction.Trash] : [LibraryAction.Hide, LibraryAction.Trash],
         ];
     }

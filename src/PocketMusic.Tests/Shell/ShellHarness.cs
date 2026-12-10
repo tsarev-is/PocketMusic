@@ -51,6 +51,12 @@ internal sealed class ShellHarness : IAsyncDisposable
 
     public MemoryTrackFacts Facts { get; } = new();
 
+    public FakeLyricsFinder Finder { get; private set; } = null!;
+
+    public FakeTrackCredits Credits { get; } = new();
+
+    public RecordingShare Share { get; } = new();
+
     public FakeHomeSource HomeSource { get; } = new();
 
     public ReadyStatus Status { get; } = new();
@@ -338,7 +344,9 @@ internal sealed class ShellHarness : IAsyncDisposable
         var save = new SaveQueueViewModel(Session, new MemoryPlaylists(Playback), Navigator, Snackbars);
         Queue = new QueueSheetViewModel(Session, Announcer, Haptics, save);
         var favorite = new FavoriteStateViewModel(Favorites, Announcer, Haptics, Snackbars);
-        NowPlaying = new NowPlayingViewModel(Session, favorite, Navigator, Queue, Facts, Haptics, Menu, Announcer);
+        Finder = new FakeLyricsFinder(Facts);
+        NowPlaying = new NowPlayingViewModel(Session, favorite, Navigator, Queue, Facts, Haptics, Menu, Announcer, lyricsFinder: Finder, credits: Credits,
+            clock: Playback.Clock);
         var messages = new PlaybackMessagePresenter(Session, Snackbars, Mini, NowPlaying);
         Home = new HomeViewModel(HomeSource, Navigator);
         var overview = new LibraryOverviewViewModel(Library.Queries, Library.Events, Library.Progress, Library.Thumbnails,

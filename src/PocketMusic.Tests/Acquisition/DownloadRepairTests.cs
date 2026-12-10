@@ -128,6 +128,44 @@ public sealed class DownloadRepairTests
         }
     }
 
+    [Test]
+    public async Task RepairKeepsTheLyricsTheOldCopysTagsGave_AndTheyStaySearchable()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var damaged = await PublishAsync(h, "damaged", damaged: true);
+        var fileId = h.Library.Read(c => c.Scalar<long>("SELECT file_id FROM track_file WHERE track_id=@t", ("@t", damaged.TrackId!.Value)));
+
+        // The lyrics as the tags of the damaged copy gave them; the replacement has no lyrics tag.
+        await h.Library.Writer.ExecuteAsync(c =>
+        {
+            var recording = c.Scalar<long>("SELECT recording_id FROM track WHERE id=@t", ("@t", damaged.TrackId!.Value));
+            c.Execute("""
+                INSERT INTO lyrics(recording_id, plain, source, fetched_at, outcome, file_id) VALUES (@r, 'Слова старой копии', 'tag', 1, 'plain', @f);
+                INSERT OR REPLACE INTO lyrics_probe(file_id, mtime) SELECT id, mtime FROM file WHERE id=@f;
+                """, ("@r", recording), ("@f", fileId));
+        });
+
+        await Batches(h).RunAsync(h.WebmCheck(), default);
+        h.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
+        await h.RunAsync();
+        Assert.That((await h.Store.GetAllAsync()).Single().State, Is.EqualTo(DownloadState.Imported));
+
+        // The background pass of the lyrics reads the repaired file afterwards.
+        var repository = new PocketMusic.Core.Lyrics.LyricsRepository(h.Library.Database);
+        using var indexer = new PocketMusic.Core.Lyrics.LyricsIndexer(h.Library.Writer, h.Library.Events,
+            new PocketMusic.Core.Lyrics.LyricsTagReader(h.Library.Log.For<PocketMusic.Core.Lyrics.LyricsTagReader>(), new LocalFileSystem()),
+            repository, h.Library.Time, h.Library.Log.For<PocketMusic.Core.Lyrics.LyricsIndexer>());
+        await indexer.RunAsync();
+
+        var found = await h.Library.Search.QueryAsync("слова старой копии", PocketMusic.Core.Search.SearchChip.All);
+        Assert.Multiple(() =>
+        {
+            Assert.That(h.Library.Read(c => c.Scalar<string>("SELECT plain FROM lyrics")), Is.EqualTo("Слова старой копии"), "the text stays with the recording");
+            Assert.That(h.Library.Count($"SELECT count(*) FROM lyrics WHERE file_id={fileId}"), Is.Zero, "no later probe of the new copy takes it away");
+            Assert.That(found.Lyrics.Select(hit => hit.Track.Id), Is.EqualTo(new[] { damaged.TrackId!.Value }), "and it is still found by a line");
+        });
+    }
+
     [TestCase(typeof(DirectoryNotFoundException))]
     [TestCase(typeof(IOException))]
     [TestCase(typeof(UnauthorizedAccessException))]

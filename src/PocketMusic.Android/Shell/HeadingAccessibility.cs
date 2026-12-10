@@ -111,6 +111,13 @@ internal static class HeadingAccessibility
                 info.Heading = true;
             }
 
+            // A control whose touch has a name («Перемотать к строке»): the click action carries it, so TalkBack reads what the
+            // double tap does.
+            if (info is not null && ActionMarker.LabelOf(info.ViewIdResourceName) is { Length: > 0 } label)
+            {
+                info.AddAction(new AccessibilityNodeInfo.AccessibilityAction((int)global::Android.Views.Accessibility.Action.Click, new Java.Lang.String(label)));
+            }
+
             return info;
         }
 

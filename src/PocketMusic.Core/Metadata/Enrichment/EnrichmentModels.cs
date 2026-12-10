@@ -149,7 +149,84 @@ public sealed record EnrichmentStatus(long FileId, EnrichmentOutcome Outcome, st
 /// <param name="KnownReleaseMbid">
 /// The edition it was downloaded from, when that is known.
 /// </param>
+/// <param name="LyricsStep">
+/// How the lyrics step of the file stands.
+/// </param>
+/// <param name="CreditsStep">
+/// How the credits step of the file stands.
+/// </param>
+/// <param name="IsIdentified">
+/// Whether the file is one MusicBrainz identifies on its own (a download, «Поделиться», Inbox); other imports only have the steps.
+/// </param>
 /// <param name="CoverPending">
 /// Whether an already identified file has only the cover step left.
 /// </param>
-public sealed record EnrichmentSubject(long FileId, long? TrackId, string Path, EnrichmentOutcome Outcome, string? KnownReleaseMbid, bool CoverPending = false);
+public sealed record EnrichmentSubject(long FileId, long? TrackId, string Path, EnrichmentOutcome Outcome, string? KnownReleaseMbid,
+    EnrichmentStep LyricsStep = EnrichmentStep.Off, EnrichmentStep CreditsStep = EnrichmentStep.Off, bool IsIdentified = true, bool CoverPending = false);
+
+/// <summary>
+/// How the lyrics or the credits step of a file stands (<c>enrichment_step.lyrics_step</c>, <c>credits_step</c>).
+/// </summary>
+public enum EnrichmentStep
+{
+    /// <summary>
+    /// The file has no steps (it was imported before this version, or found by the scanner): its lyrics and credits are asked for
+    /// only by the owner.
+    /// </summary>
+    Off,
+
+    /// <summary>
+    /// Waits for the next portion.
+    /// </summary>
+    Pending,
+
+    /// <summary>
+    /// The step is over.
+    /// </summary>
+    Done,
+
+    /// <summary>
+    /// Waits for a service that is switched off or did not answer.
+    /// </summary>
+    Waiting,
+}
+
+/// <summary>
+/// The text form of <see cref="EnrichmentStep"/> in the database.
+/// </summary>
+public static class EnrichmentSteps
+{
+    /// <summary>
+    /// Gets the value stored in the database.
+    /// </summary>
+    /// <param name="step">
+    /// The state of the step.
+    /// </param>
+    /// <returns>
+    /// The stored text.
+    /// </returns>
+    public static string Name(EnrichmentStep step) => step switch
+    {
+        EnrichmentStep.Pending => "pending",
+        EnrichmentStep.Done => "done",
+        EnrichmentStep.Waiting => "waiting",
+        _ => "off",
+    };
+
+    /// <summary>
+    /// Reads the stored value.
+    /// </summary>
+    /// <param name="name">
+    /// The stored text.
+    /// </param>
+    /// <returns>
+    /// The state; <see cref="EnrichmentStep.Off"/> for an unknown text.
+    /// </returns>
+    public static EnrichmentStep Parse(string? name) => name switch
+    {
+        "pending" => EnrichmentStep.Pending,
+        "done" => EnrichmentStep.Done,
+        "waiting" => EnrichmentStep.Waiting,
+        _ => EnrichmentStep.Off,
+    };
+}

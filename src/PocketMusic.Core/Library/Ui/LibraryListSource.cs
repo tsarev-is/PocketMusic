@@ -162,7 +162,7 @@ public sealed class LibraryCatalogue(LibraryDatabase database)
     /// Checks whether the track recording has stored lyrics.
     /// </summary>
     public Task<bool> HasLyricsAsync(long track) => database.ReadAsync(c => c.Scalar<int>(
-        "SELECT EXISTS(SELECT 1 FROM track t JOIN lyrics l ON l.recording_id=t.recording_id WHERE t.id=@id)", ("@id", track)) != 0);
+        "SELECT EXISTS(SELECT 1 FROM track t JOIN lyrics l ON l.recording_id=t.recording_id WHERE t.id=@id AND l.outcome IN ('synced','plain'))", ("@id", track)) != 0);
 
     /// <summary>
     /// Returns up to five favorites or frequently played tracks, falling back to the latest release.

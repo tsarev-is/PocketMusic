@@ -93,53 +93,98 @@ internal static class PlayerSheets
     }
 
     /// <summary>
-    /// The sheet «О треке».
+    /// The sheet «О треке», the same for the format button of «Сейчас играет» and for «Подробнее о треке» of a track menu:
+    /// «Звук», «Происхождение и проверка» (with the MusicBrainz row), «Кредиты», «В плейлистах», then «Найти копию лучше» and
+    /// «Изменить теги». The sections are headings for TalkBack, the sheet scrolls inside, and no line is cut off at a large type.
     /// </summary>
     /// <param name="info">
     /// Its sections.
     /// </param>
-    /// <returns>
-    /// The sheet.
-    /// </returns>
     /// <param name="sourceLauncher">
     /// The external source launcher for the platform.
     /// </param>
-    public static BottomSheet About(TrackInfo info, Core.Platform.ISourceLinkLauncher? sourceLauncher = null)
+    /// <param name="actions">
+    /// What the sheet can do; without it the sheet only shows.
+    /// </param>
+    /// <param name="sheets">
+    /// The host of the sheet: a touch on a playlist or an artist closes the sheet through it.
+    /// </param>
+    /// <returns>
+    /// The sheet.
+    /// </returns>
+    public static BottomSheet About(TrackInfo info, Core.Platform.ISourceLinkLauncher? sourceLauncher = null, TrackSheetActions? actions = null, SheetHost? sheets = null)
     {
-        var body = new AboutBody(info, sourceLauncher);
+        var body = new AboutBody(info, sourceLauncher, actions, sheets);
         var sheet = new BottomSheet(Header(ShellTexts.AboutTrack), body);
         ScrollIndicator.ShowWhileScrolling(sheet.Body);
         return sheet;
     }
 
+    /// <summary>
+    /// The content of the sheet «О треке». It is built again from new facts while the sheet stays open (the analysis of the file
+    /// finished, a check was queued), keeping the scroll position and the feedback of the buttons that were pressed.
+    /// </summary>
     internal sealed class AboutBody : StackPanel
     {
-        private TrackInfo _info;
         private readonly Core.Platform.ISourceLinkLauncher? _sourceLauncher;
+        private readonly TrackSheetActions? _actions;
+        private readonly SheetHost? _sheets;
         private readonly Dictionary<string, Button> _feedback = [];
+        private TrackInfo _info;
+        private CreditsSection? _credits;
+        private long _creditsTrack;
 
-        internal AboutBody(TrackInfo info, Core.Platform.ISourceLinkLauncher? sourceLauncher)
+        /// <summary>
+        /// Creates the content.
+        /// </summary>
+        /// <param name="info">
+        /// Its sections.
+        /// </param>
+        /// <param name="sourceLauncher">
+        /// The external source launcher for the platform.
+        /// </param>
+        /// <param name="actions">
+        /// What the sheet can do; without it the sheet only shows.
+        /// </param>
+        /// <param name="sheets">
+        /// The host of the sheet: a touch on a playlist or an artist closes the sheet through it.
+        /// </param>
+        internal AboutBody(TrackInfo info, Core.Platform.ISourceLinkLauncher? sourceLauncher, TrackSheetActions? actions = null, SheetHost? sheets = null)
         {
             Name = "AboutBody";
             Spacing = 4;
             _sourceLauncher = sourceLauncher;
+            _actions = actions;
+            _sheets = sheets;
             _info = info;
             Update(info);
         }
 
+        /// <summary>
+        /// Shows new facts of the track.
+        /// </summary>
+        /// <param name="info">
+        /// The sections.
+        /// </param>
         internal void Update(TrackInfo info)
         {
             _info = info;
             Children.Clear();
-            Section(ShellTexts.FileSection, info.File);
-            ActionButton(Strings.AnalysisRecognize, info.Recognize);
-            Section(ShellTexts.FormatSection, info.Format);
+
+            // «Звук»: the format with «Проверить снова» of a failed analysis, the loudness, the file with «Распознать».
+            Heading(ShellTexts.SoundSection);
+            Part(ShellTexts.FormatSection, info.Format);
             ActionButton(Strings.AnalysisRecheck, info.CheckAgain);
-            Section(ShellTexts.LoudnessSection, info.Loudness);
-            Section(DownloadTexts.OriginHeading, [new(DownloadTexts.Source, info.Origin)], info.OriginHost);
+            Part(ShellTexts.LoudnessSection, info.Loudness);
+            Part(ShellTexts.FileSection, info.File);
+            ActionButton(Strings.AnalysisRecognize, info.Recognize);
+
+            // «Происхождение и проверка»; a Bandcamp source puts its page host on a line of its own.
+            Heading(ShellTexts.ProvenanceSection);
+            Lines(info.Provenance.Count > 0 ? info.Provenance : [new(ShellTexts.SourceLabel, info.Origin)], info.OriginHost);
             if (info.SourceUri is { } uri)
             {
-                var open = new Button { Content = DownloadTexts.OpenSource, Name = "OpenTrackSource" };
+                var open = Link("OpenTrackSource", DownloadTexts.OpenSource, () => { });
                 open.Click += async (_, _) =>
                 {
                     if (_sourceLauncher is not null) _sourceLauncher.Open(uri);
@@ -150,35 +195,80 @@ internal static class PlayerSheets
 
             if (info.MusicBrainz is { } musicBrainz)
             {
-                var heading = Ui.Text(ShellTexts.MusicBrainzSection, "Headline");
-                heading.Margin = new Thickness(0, 12, 0, 4);
-                AutomationProperties.SetHeadingLevel(heading, 2);
-                Children.Add(heading);
+                // The MusicBrainz row of metadata enrichment, as it is, under its caption.
+                Caption(ShellTexts.MusicBrainzSection);
                 Children.Add(new MusicBrainzRow(musicBrainz));
             }
 
-        }
-
-        private void Section(string title, IReadOnlyList<TrackInfoLine> lines, string? sourceHost = null)
-        {
-            if (lines.Count == 0)
+            // «Кредиты». A refresh of the sheet (the analysis of the file finished) keeps the section of the same track as it is: a
+            // load that runs keeps its skeletons and its answer, and no second request starts.
+            if (info.Credits is { } credits)
             {
-                return;
+                Heading(ShellTexts.CreditsSection);
+                if (_credits is not { } kept || _creditsTrack != info.TrackId)
+                {
+                    kept = new CreditsSection(credits.OpenArtist is null && _actions?.Open is { } openPage
+                        ? credits with { OpenArtist = artist => { Close(); openPage(new Shell.ArtistRef(artist)); } }
+                        : credits);
+                    _credits = kept;
+                    _creditsTrack = info.TrackId;
+                }
+
+                Children.Add(kept);
             }
 
-            var heading = Ui.Text(title, "Headline");
-            heading.Margin = new Thickness(0, 12, 0, 4);
+            // «В плейлистах»
+            if (info.Playlists is { } playlists)
+            {
+                Heading(ShellTexts.PlaylistsSection);
+                Children.Add(Playlists(info, playlists));
+            }
+
+            Children.Add(FileActions(info));
+        }
+
+        private void Close() => _sheets?.TryCloseTop();
+
+        private void Heading(string title)
+        {
+            var heading = Whole(Ui.Text(title, "Headline", 2));
+            heading.Name = "AboutSection" + Children.OfType<TextBlock>().Count(t => AutomationProperties.GetHeadingLevel(t) == 2);
+            heading.Margin = new Thickness(0, Children.Count == 0 ? 0 : 16, 0, 4);
             AutomationProperties.SetHeadingLevel(heading, 2);
             Children.Add(heading);
+        }
+
+        private void Caption(string title)
+        {
+            // A part of a section: a caption, not a stop of the heading navigation.
+            var caption = Whole(Ui.Text(title, "Subhead", 2));
+            caption.Margin = new Thickness(0, 8, 0, 0);
+            caption.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+            Children.Add(caption);
+        }
+
+        private void Part(string title, IReadOnlyList<TrackInfoLine> lines)
+        {
+            if (lines.Count > 0)
+            {
+                Caption(title);
+                Lines(lines);
+            }
+        }
+
+        private void Lines(IReadOnlyList<TrackInfoLine> lines, string? sourceHost = null)
+        {
             foreach (var line in lines)
             {
                 var row = new Grid { ColumnDefinitions = new("2*,3*"), ColumnSpacing = 12, MinHeight = 32 };
-                // The label stands level with the first line of its value: the same type, both at the top of the row.
-                var label = Ui.Text(line.Label, "Body", 3);
+
+                // The label stands level with the first line of its value: the same type, both at the top of the row. The text
+                // wraps as far as it needs: nothing is cut off at a large type.
+                var label = Whole(Ui.Text(line.Label, "Body", 3));
                 label.Role(TextBlock.ForegroundProperty, "Text.Secondary");
                 label.VerticalAlignment = VerticalAlignment.Top;
                 row.Place(label, 0);
-                if (sourceHost is not null)
+                if (sourceHost is not null && line.Label == ShellTexts.SourceLabel)
                 {
                     var value = Ui.Paragraph(line.Value.Replace(" · " + sourceHost + " · ", "\n" + sourceHost + "\n", StringComparison.Ordinal));
                     value.Name = "BandcampTrackOrigin";
@@ -188,7 +278,7 @@ internal static class PlayerSheets
                 }
                 else
                 {
-                    var value = Ui.Text(line.Value, "Body", 4);
+                    var value = Whole(Ui.Text(line.Value, "Body", 4));
                     value.VerticalAlignment = VerticalAlignment.Top;
                     row.Place(value, 1);
                 }
@@ -197,6 +287,98 @@ internal static class PlayerSheets
             }
         }
 
+        private static Button Link(string name, string label, Action click)
+        {
+            var button = Ui.Button(label, click);
+            button.Name = name;
+            button.MinHeight = 48;
+            button.HorizontalAlignment = HorizontalAlignment.Left;
+            button.Role(Button.ForegroundProperty, "Accent");
+            if (button.Content is string)
+            {
+                // The label keeps the colour of the link, like «Искать снова» above it.
+                var text = Whole(Ui.Text(label, "Body", 3));
+                text.Role(TextBlock.ForegroundProperty, "Accent");
+                button.Content = text;
+            }
+
+            AutomationProperties.SetName(button, label);
+            return button;
+        }
+
+        private StackPanel Playlists(TrackInfo info, IReadOnlyList<Core.Library.TrackPlaylist> playlists)
+        {
+            var section = new StackPanel { Name = "PlaylistsSection" };
+            if (playlists.Count == 0)
+            {
+                var none = Whole(Ui.Text(ShellTexts.NotInPlaylists, "Body", 2));
+                none.Name = "NotInPlaylists";
+                none.MinHeight = 32;
+                section.Children.Add(none);
+                if (_actions?.AddToPlaylist is { } add)
+                {
+                    section.Children.Add(Link("AboutAddToPlaylist", ShellTexts.ToPlaylist, () => { Close(); add(info.TrackId); }));
+                }
+
+                return section;
+            }
+
+            AutomationProperties.SetName(section, ShellTexts.PlaylistsSection + ": " + string.Join(", ", playlists.Select(p => p.Name)));
+            foreach (var playlist in playlists)
+            {
+                var target = playlist;
+                var link = Link("AboutPlaylist" + target.Id, target.Name, () => { Close(); _actions?.Open?.Invoke(new Shell.PlaylistRef(target.Id)); });
+                link.IsEnabled = _actions?.Open is not null;
+                section.Children.Add(link);
+            }
+
+            return section;
+        }
+
+        /// <summary>
+        /// The actions on the file. The library health change provides them; until then both entries say they are not available.
+        /// </summary>
+        private StackPanel FileActions(TrackInfo info)
+        {
+            var fileActions = new StackPanel { Name = "AboutActions", Margin = new Thickness(0, 16, 0, 0) };
+            foreach (var (name, label, run) in new (string, string, Action<ITrackFileActions>)[]
+            {
+                ("AboutFindBetterCopy", ShellTexts.FindBetterCopy, a => a.FindBetterCopy(info.TrackId)),
+                ("AboutEditTags", ShellTexts.EditTags, a => a.EditTags(info.TrackId)),
+            })
+            {
+                var action = Link(name, label, () =>
+                {
+                    if (_actions?.FileActions is { } provider)
+                    {
+                        Close();
+                        run(provider);
+                    }
+                });
+                action.IsEnabled = _actions?.FileActions is not null && info.TrackId != 0;
+                if (!action.IsEnabled)
+                {
+                    AutomationProperties.SetHelpText(action, ShellTexts.ActionNotAvailable);
+                }
+
+                fileActions.Children.Add(action);
+            }
+
+            if (_actions?.FileActions is null)
+            {
+                var note = Whole(Ui.Text(ShellTexts.ActionNotAvailable, "Caption", 2));
+                note.Name = "AboutActionsNote";
+                note.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+                fileActions.Children.Add(note);
+            }
+
+            return fileActions;
+        }
+
+        /// <summary>
+        /// «Проверить снова» and «Распознать» of the audio analyzer: «В очередь» for three seconds after the press, kept across a
+        /// refresh of the sheet.
+        /// </summary>
         private void ActionButton(string label, Func<Task>? action)
         {
             if (_feedback.TryGetValue(label, out var previous))
@@ -204,7 +386,12 @@ internal static class PlayerSheets
                 Children.Add(previous);
                 return;
             }
-            if (action == null) return;
+
+            if (action == null)
+            {
+                return;
+            }
+
             var button = new Button { Content = label };
             button.Classes.Add("text");
             AutomationProperties.SetName(button, label);
@@ -233,6 +420,15 @@ internal static class PlayerSheets
             };
             Children.Add(button);
         }
+    }
+
+    // A text of the sheet wraps as far as it needs: at a system font of 200 % nothing is trimmed.
+    private static TextBlock Whole(TextBlock text)
+    {
+        text.TextWrapping = TextWrapping.Wrap;
+        text.TextTrimming = TextTrimming.None;
+        text.MaxLines = 0;
+        return text;
     }
 
     /// <summary>

@@ -21,12 +21,34 @@ public sealed class QueryPlannerTests
             {
                 (VariantKind.Original, 1.0), (VariantKind.Translit, 0.8), (VariantKind.Stems, 0.7), (VariantKind.Layout, 0.6),
             }));
-            Assert.That(Expression(plan, VariantKind.Original), Is.EqualTo("{title artist album aliases tags lyrics} : (\"radio\"*)"));
+            Assert.That(Expression(plan, VariantKind.Original), Is.EqualTo("{title artist album aliases tags} : (\"radio\"*)"));
             Assert.That(Expression(plan, VariantKind.Translit), Is.EqualTo("{translit} : (\"radio\"*)"));
             Assert.That(Expression(plan, VariantKind.Stems), Is.EqualTo("{stems} : (\"radio\"*)"));
-            Assert.That(Expression(plan, VariantKind.Layout), Is.EqualTo("{title artist album aliases tags lyrics} : (\"кфвшщ\"*)"));
+            Assert.That(Expression(plan, VariantKind.Layout), Is.EqualTo("{title artist album aliases tags} : (\"кфвшщ\"*)"));
             Assert.That(plan.SubstringMatch(), Is.EqualTo("\"radio\""));
             Assert.That(plan.TypoTexts, Is.EqualTo(new[] { "radio", "кфвшщ" }));
+        });
+    }
+
+    [Test]
+    public void Lyrics_AreMatchedApartFromTheNames_AsAPhraseThenAsWordsCloseToEachOther()
+    {
+        var plan = QueryPlanner.Plan("Группа крови, на рук");
+
+        Assert.Multiple(() =>
+        {
+            // Every word of a line of lyrics carries the mark of the lyrics, so it is another word than the same word of a name.
+            Assert.That(plan.LyricsMatches(), Is.EqualTo(new[]
+            {
+                "{line} : \"ʘгруппа ʘкрови ʘна ʘрук\" *",
+                "{line} : NEAR(\"ʘгруппа\" \"ʘкрови\" \"ʘна\" \"ʘрук\" *, 10)",
+            }));
+            Assert.That(QueryPlanner.Plan("radio").LyricsMatches(), Is.EqualTo(new[] { "{line} : \"ʘradio\" *", "{line} : \"ʘкфвшщ\" *" }),
+                "one word has no neighbours; the other keyboard layout is tried");
+            Assert.That(SearchSchema.LyricsText("группа крови на рукаве"), Is.EqualTo("ʘгруппа ʘкрови ʘна ʘрукаве"));
+            Assert.That(SearchSchema.LyricsText(""), Is.Empty);
+            Assert.That(QueryPlanner.Plan("ra").LyricsMatches(), Is.Empty, "one or two characters only match the start of names");
+            Assert.That(QueryPlanner.Plan("  ").LyricsMatches(), Is.Empty);
         });
     }
 
@@ -34,7 +56,7 @@ public sealed class QueryPlannerTests
     public void OnlyTheLastWordIsAPrefix()
     {
         var plan = QueryPlanner.Plan("Pearl Jam");
-        Assert.That(Expression(plan, VariantKind.Original), Is.EqualTo("{title artist album aliases tags lyrics} : (\"pearl\" \"jam\"*)"));
+        Assert.That(Expression(plan, VariantKind.Original), Is.EqualTo("{title artist album aliases tags} : (\"pearl\" \"jam\"*)"));
     }
 
     [Test]

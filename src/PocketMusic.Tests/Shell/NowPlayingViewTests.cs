@@ -754,7 +754,7 @@ public sealed class NowPlayingViewTests
         shell.Click("FormatButton");
         var texts = AboutTexts(shell);
         Assert.That(texts, Does.Contain("Music/\u2060PocketMusic/Library/Long Album Name For Ellipsis Testing Purposes"));
-        Assert.That(texts, Does.Contain("Импортирован из файла"));
+        Assert.That(texts, Does.Contain("Получен через «Поделиться»"));
         Assert.That(shell.Find<Button>("OpenTrackSource"), Is.Null);
         Assert.That(texts.Any(t => t.Contains("/storage/", StringComparison.Ordinal)), Is.False);
 

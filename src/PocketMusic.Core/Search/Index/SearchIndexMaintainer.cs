@@ -305,6 +305,15 @@ public sealed class SearchIndexMaintainer : ISearchIndexStatus, IDisposable
                 }
                 else
                 {
+                    // An index of an earlier version may lack a table this version has (the lines of lyrics): it is made first.
+                    foreach (var ((table, _, _), statement) in SearchSchema.Tables.Zip(SearchSchema.CreateStatements))
+                    {
+                        if (c.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = @n", ("@n", table)) == 0)
+                        {
+                            c.Execute(statement);
+                        }
+                    }
+
                     SearchIndexWriter.ClearAll(c);
                 }
 

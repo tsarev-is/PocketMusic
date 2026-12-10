@@ -70,6 +70,7 @@ public sealed class ShellView : UserControl, IShellSurface
     private NowPlayingView? _nowPlaying;
     private double _swipeExitOffset;
     private LyricsView? _lyrics;
+    private bool _fullScreen;
     private IDisposable? _lyricsCover;
     private SnackbarHost? _snackbarHost;
     private BottomSheet? _importBottomSheet;
@@ -197,7 +198,8 @@ public sealed class ShellView : UserControl, IShellSurface
         }
         else
         {
-            _model?.NowPlaying?.CloseLyrics();
+            // A selection of lines goes first; the page of the lyrics goes with the next «назад».
+            _model?.NowPlaying?.BackFromLyrics();
         }
     }
 
@@ -249,7 +251,7 @@ public sealed class ShellView : UserControl, IShellSurface
         _insets.Attach(_topLevel);
 
         // Drawing behind the bars changes the window flags; the bars get their look again after that.
-        Ui.Service<HostAppearance>()?.ApplyBars(_model?.IsNowPlayingOpen == true || ActualThemeVariant == ThemeVariant.Dark);
+        Ui.Service<HostAppearance>()?.ApplyBars(_model?.IsNowPlayingOpen == true || _fullScreen || ActualThemeVariant == ThemeVariant.Dark);
         (Ui.Service<IImportPicker>() as AvaloniaImportPicker)?.Attach(_topLevel);
         (Ui.Service<PocketMusic.Imports.IHistoryFilePicker>() as AvaloniaHistoryFilePicker)?.Attach(_topLevel);
         Connect();
@@ -734,6 +736,11 @@ public sealed class ShellView : UserControl, IShellSurface
         _ = transition.Start(from, to, true, run.Token);
     }
 
+    /// <summary>
+    /// Gets whether the page on top of the selected tab takes the whole screen.
+    /// </summary>
+    private bool IsFullScreenOnTop => _model?.SelectedTab.Stack.Top.View is { } page && FullScreenPage.GetIsFullScreen(page);
+
     private void UpdateScanLocation()
     {
         if (_scanStatus != null)
@@ -762,7 +769,8 @@ public sealed class ShellView : UserControl, IShellSurface
             panel.Children.Add(Adopt(toView));
         }
 
-        HostStatus();
+        // The page now on top may take the whole screen, or the one that did has gone.
+        UpdateCovered();
         var fromView = change.From.View ?? panel.Children.FirstOrDefault(child => child != toView);
         var kind = !Ui.Animations ? TransitionKind.ReducedFade
             : change.Kind == StackChangeKind.Push ? TransitionKind.ForwardSlide : TransitionKind.BackSlide;
@@ -896,7 +904,7 @@ public sealed class ShellView : UserControl, IShellSurface
                 MotionTimes.SlideY(_nowPlayingLayer, duration, swipeOffset, Bounds.Height);
             }
 
-            Ui.Service<HostAppearance>()?.ApplyBars(ActualThemeVariant == ThemeVariant.Dark);
+            Ui.Service<HostAppearance>()?.ApplyBars(_fullScreen || ActualThemeVariant == ThemeVariant.Dark);
             _mini?.OpenButton.Focus();
         }
     }
@@ -946,11 +954,19 @@ public sealed class ShellView : UserControl, IShellSurface
         var gated = model.IsTabContentGated;
         var nowPlaying = model.IsNowPlayingOpen && _coverTimer?.IsEnabled != true;
         var under = nowPlaying && _nowPlaying?.CollapseSwipe.IsMoving != true;
-        _statusSlot.IsVisible = !covered && !gated && !under;
+        var full = !covered && !gated && IsFullScreenOnTop;
+        _statusSlot.IsVisible = !covered && !gated && !under && !full;
         HostStatus();
         _tabHost.IsVisible = !covered && !gated && !under;
-        _miniSlot.IsVisible = !covered && model.MiniPlayer?.IsVisible == true && !under;
-        _tabBar.IsVisible = !covered && !under;
+        _miniSlot.IsVisible = !covered && model.MiniPlayer?.IsVisible == true && !under && !full;
+        _tabBar.IsVisible = !covered && !under && !full;
+        if (full != _fullScreen)
+        {
+            // A full-screen page reaches under the system bars: it gets the safe area, and the bars its dark look.
+            _fullScreen = full;
+            ApplyInsets();
+            Ui.Service<HostAppearance>()?.ApplyBars(full || model.IsNowPlayingOpen || ActualThemeVariant == ThemeVariant.Dark);
+        }
         if (_importStatus is not null)
         {
             _importStatus.IsVisible = model.ImportStatus?.IsVisible == true;
@@ -1000,7 +1016,14 @@ public sealed class ShellView : UserControl, IShellSurface
         // The keyboard covers the mini player and the tab bar first; whatever it covers above them the tab content gives up.
         var keyboard = _insets.Keyboard;
         var below = (_miniSlot.IsVisible ? _miniSlot.Bounds.Height : 0) + (_tabBar.IsVisible ? _tabBar.Bounds.Height : 0);
-        _content.Margin = new Thickness(safe.Left, safe.Top, safe.Right, Math.Max(0, keyboard - below));
+        _content.Margin = _fullScreen ? default : new Thickness(safe.Left, safe.Top, safe.Right, Math.Max(0, keyboard - below));
+        foreach (var tab in _model?.Tabs ?? [])
+        {
+            if (tab.Stack.Top.View is { } top && FullScreenPage.GetIsFullScreen(top))
+            {
+                FullScreenPage.SetInsets(top, _fullScreen && tab.IsSelected ? safe : default);
+            }
+        }
         _miniSlot.Margin = new Thickness(safe.Left, 0, safe.Right, 0);
         _tabBar.Padding = new Thickness(safe.Left, 0, safe.Right, safe.Bottom);
         foreach (var overlay in new Control?[] { _safety, _folders })
@@ -1123,12 +1146,11 @@ public sealed class ShellView : UserControl, IShellSurface
             }
 
             ShowLyrics(lyrics);
-            if (Ui.Animations)
-            {
-                MotionTimes.Animate(_lyricsLayer, "Opacity", MotionTimes.Medium, 0, 1);
-            }
 
-            HideUnderLyrics(Ui.Animations ? MotionTimes.Medium : TimeSpan.Zero);
+            // The plain page transition (no shared cover); with «удалить анимацию» a fade of 120 ms.
+            var transition = new PageTransition(Ui.Animations ? TransitionKind.ForwardSlide : TransitionKind.ReducedFade);
+            _ = transition.Start(null, _lyricsLayer, true, CancellationToken.None);
+            HideUnderLyrics(transition.Duration);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -1172,7 +1194,7 @@ public sealed class ShellView : UserControl, IShellSurface
             return;
         }
 
-        _lyrics = new LyricsView(lyrics, nowPlaying.CloseLyrics);
+        _lyrics = new LyricsView(lyrics, nowPlaying.CloseLyrics) { Sheets = _sheets, Snackbars = _model?.Snackbars };
         _lyrics.SetInsets(_insets.SafeArea);
         scope.Child = _lyrics;
         _lyricsLayer.IsVisible = true;
@@ -1211,9 +1233,14 @@ public sealed class ShellView : UserControl, IShellSurface
             case NowPlayingLayer.About when trackId is { } id:
                 try
                 {
-                    var sheet = PlayerSheets.About(await nowPlaying.LoadTrackInfoAsync(id), nowPlaying.SourceLauncher);
+                    // The control that asked for the sheet (the format button, the button of the menu that held «Подробнее о треке»)
+                    // gets the focus back when the sheet closes; it is taken before the sheet's data is read.
+                    var invoker = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Avalonia.Input.InputElement
+                        ?? (_model?.IsNowPlayingOpen == true ? _nowPlaying?.FindControl<Button>("FormatButton") : null);
+                    var sheet = PlayerSheets.About(await nowPlaying.LoadTrackInfoAsync(id), nowPlaying.SourceLauncher, nowPlaying.SheetActions, _sheets);
                     if (Ui.Service<Core.Library.LibraryEvents>() is { } events)
                     {
+                        // The analysis of the file may finish while the sheet is open: the sheet shows the new facts in place.
                         int revision = 0;
                         void Changed(IReadOnlyList<long> tracks, bool measurements)
                         {
@@ -1237,7 +1264,8 @@ public sealed class ShellView : UserControl, IShellSurface
                         events.AnalysisChanged += Changed;
                         sheet.DetachedFromVisualTree += (_, _) => events.AnalysisChanged -= Changed;
                     }
-                    _sheets.Show(sheet);
+
+                    _sheets.Show(sheet, invoker);
                 }
                 catch (Exception exception) when (exception is not OutOfMemoryException)
                 {

@@ -68,9 +68,22 @@ internal sealed class CoordinatorPlayback : IPlaybackService
     /// </summary>
     public void RaiseState() => StateChanged?.Invoke(this, Engine.State);
 
-    public Task PlayContext(QueueContext context) => Do($"PlayContext({context.Source.Type})", () => Engine.PlayContext(context));
+    /// <summary>
+    /// Gets the last queue the app started or replaced, with the position it starts at.
+    /// </summary>
+    public QueueContext? LastContext { get; private set; }
 
-    public Task ReplaceQueue(QueueContext context) => Do("ReplaceQueue", () => Engine.PlayContext(context, replace: true));
+    public Task PlayContext(QueueContext context)
+    {
+        LastContext = context;
+        return Do($"PlayContext({context.Source.Type})", () => Engine.PlayContext(context));
+    }
+
+    public Task ReplaceQueue(QueueContext context)
+    {
+        LastContext = context;
+        return Do("ReplaceQueue", () => Engine.PlayContext(context, replace: true));
+    }
 
     public Task PlayNext(IReadOnlyList<long> trackIds, string? title = null) => Do($"PlayNext({string.Join(',', trackIds)})", () => Engine.Insert(trackIds, true, title));
 
@@ -289,7 +302,28 @@ internal sealed class MemoryTrackFacts : ITrackFacts
 
     public Dictionary<long, LyricsText> Lyrics { get; } = [];
 
+    /// <summary>
+    /// Gets the outcomes of tracks without lyrics («инструментальный трек» and the like); a track that is not here is unchecked.
+    /// </summary>
+    public Dictionary<long, LyricsOutcome> Outcomes { get; } = [];
+
+    /// <summary>
+    /// Gets the playlists of the owner that hold a track.
+    /// </summary>
+    public Dictionary<long, IReadOnlyList<TrackPlaylist>> Playlists { get; } = [];
+
     public event EventHandler? LyricsChanged;
+
+    public async Task<LyricsState> GetLyricsStateAsync(long trackId)
+    {
+        var text = await GetLyricsAsync(trackId);
+        return text is { Exists: true }
+            ? new LyricsState(text.IsSynced ? LyricsOutcome.Synced : LyricsOutcome.Plain, text, "tag")
+            : new LyricsState(Outcomes.GetValueOrDefault(trackId, LyricsOutcome.Unchecked));
+    }
+
+    public Task<IReadOnlyList<TrackPlaylist>> GetPlaylistsAsync(long trackId) =>
+        Task.FromResult(Playlists.GetValueOrDefault(trackId, []));
 
     public Task<TrackFileDetails?> GetDetailsAsync(long trackId) => Task.FromResult(Details.GetValueOrDefault(trackId));
 
@@ -397,6 +431,95 @@ internal sealed class ShellAnnouncer : IAccessibilityAnnouncer
     public List<string> Messages { get; } = [];
 
     public void Announce(string message) => Messages.Add(message);
+}
+
+/// <summary>
+/// «Найти текст» from memory: the test says what LRCLIB answers and may hold the answer back.
+/// </summary>
+internal sealed class FakeLyricsFinder(MemoryTrackFacts facts) : PocketMusic.Core.Metadata.Lrclib.ILyricsFinder
+{
+    public bool IsEnabled { get; set; } = true;
+
+    public List<long> Asked { get; } = [];
+
+    public PocketMusic.Core.Metadata.Lrclib.LyricsFindResult Result { get; set; } = PocketMusic.Core.Metadata.Lrclib.LyricsFindResult.NotFound;
+
+    /// <summary>
+    /// Gets or sets the lyrics a successful search stores.
+    /// </summary>
+    public LyricsText? Found { get; set; }
+
+    public TaskCompletionSource? Gate { get; set; }
+
+    public void Enable() => IsEnabled = true;
+
+    public async Task<PocketMusic.Core.Metadata.Lrclib.LyricsFindResult> FindAsync(long trackId, CancellationToken cancellationToken = default)
+    {
+        Asked.Add(trackId);
+        if (Gate is { } gate)
+        {
+            await gate.Task;
+        }
+
+        if (Result == PocketMusic.Core.Metadata.Lrclib.LyricsFindResult.Found && Found is { } text)
+        {
+            // The real finder stores the text and tells the screens.
+            facts.Lyrics[trackId] = text;
+            facts.RaiseLyricsChanged();
+        }
+
+        return Result;
+    }
+}
+
+/// <summary>
+/// The credits of tracks from memory.
+/// </summary>
+internal sealed class FakeTrackCredits : PocketMusic.Core.Metadata.Credits.ITrackCredits
+{
+    public Dictionary<long, PocketMusic.Core.Metadata.Credits.CreditsState> States { get; } = [];
+
+    public PocketMusic.Core.Metadata.Credits.CreditsState Loaded { get; set; } = new(PocketMusic.Core.Metadata.Credits.CreditsStatus.Unavailable);
+
+    public Dictionary<string, long> LibraryArtists { get; } = [];
+
+    public List<string> Calls { get; } = [];
+
+    public TaskCompletionSource? Gate { get; set; }
+
+    public event EventHandler? Changed;
+
+    public Task<PocketMusic.Core.Metadata.Credits.CreditsState> GetAsync(long trackId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(States.GetValueOrDefault(trackId, new(PocketMusic.Core.Metadata.Credits.CreditsStatus.NotMatched)));
+
+    public async Task<PocketMusic.Core.Metadata.Credits.CreditsState> LoadAsync(long trackId, CancellationToken cancellationToken = default)
+    {
+        Calls.Add("load " + trackId);
+        if (Gate is { } gate)
+        {
+            await gate.Task;
+        }
+
+        States[trackId] = Loaded;
+        return Loaded;
+    }
+
+    public void EnableMusicBrainz()
+    {
+        Calls.Add("enable");
+        foreach (var (track, state) in States.ToList())
+        {
+            if (state.Status == PocketMusic.Core.Metadata.Credits.CreditsStatus.Disabled)
+            {
+                States[track] = new(PocketMusic.Core.Metadata.Credits.CreditsStatus.NotLoaded);
+            }
+        }
+    }
+
+    public Task<long?> FindArtistAsync(PocketMusic.Core.Metadata.MusicBrainz.MbRecordingCredit credit, CancellationToken cancellationToken = default) =>
+        Task.FromResult(LibraryArtists.TryGetValue(credit.Name, out var id) ? id : (long?)null);
+
+    public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
 }
 
 internal sealed class RecordingMenu : ITrackMenuPresenter

@@ -54,6 +54,7 @@ public sealed class MusicBrainzClient
     private readonly MetadataCache _cache;
     private readonly MetadataUserAgent _agent;
     private readonly MetadataTuning _tuning;
+    private readonly TimeProvider _time;
     private readonly ILogger<MusicBrainzClient> _logger;
 
     /// <summary>
@@ -77,8 +78,13 @@ public sealed class MusicBrainzClient
     /// <param name="logger">
     /// Log.
     /// </param>
-    public MusicBrainzClient(HttpClient http, MusicBrainzQueue queue, MetadataCache cache, MetadataUserAgent agent, MetadataTuning tuning, ILogger<MusicBrainzClient> logger)
+    /// <param name="time">
+    /// The clock the age of the stored credits is told by.
+    /// </param>
+    public MusicBrainzClient(HttpClient http, MusicBrainzQueue queue, MetadataCache cache, MetadataUserAgent agent, MetadataTuning tuning, ILogger<MusicBrainzClient> logger,
+        TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _http = http;
         _queue = queue;
         _cache = cache;
@@ -238,6 +244,60 @@ public sealed class MusicBrainzClient
         return new(MusicBrainzParser.ParseReleaseGroupPage(answer.Payload).Groups, answer.FromCache, answer.Refresh);
     }
 
+    /// <summary>
+    /// The name the credits are kept under in the cache of metadata answers.
+    /// </summary>
+    public const string CreditsProvider = "mb-credits";
+
+    /// <summary>
+    /// Reads the credits of a recording that are kept on the phone, without the network.
+    /// </summary>
+    /// <param name="mbid">
+    /// The MBID of the recording.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The credits with their age, or <see langword="null"/> when they were never loaded.
+    /// </returns>
+    public async Task<StoredCredits?> GetStoredCreditsAsync(string mbid, CancellationToken cancellationToken = default)
+    {
+        return await _cache.TryGetAsync(CreditsProvider, mbid, cancellationToken).ConfigureAwait(false) is { } stored
+            ? new StoredCredits(MusicBrainzCreditsParser.Parse(stored.Payload), stored.IsExpired(_time.GetUtcNow()))
+            : null;
+    }
+
+    /// <summary>
+    /// Asks MusicBrainz for the credits of a recording (the authors through its work, the performers with instruments and vocals, the
+    /// producers and the engineers) and keeps the answer; credits that are kept stay until the new answer is stored.
+    /// </summary>
+    /// <param name="mbid">
+    /// The MBID of the recording.
+    /// </param>
+    /// <param name="intent">
+    /// The purpose of the request.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up.
+    /// </param>
+    /// <param name="automatic">
+    /// The guard of an automatic request (see <see cref="MusicBrainzQueue.SendAsync"/>); <see langword="null"/> for the owner's request.
+    /// </param>
+    /// <returns>
+    /// The credits; empty when MusicBrainz has none or does not know the recording.
+    /// </returns>
+    public async Task<MbRecordingCredits> LoadCreditsAsync(string mbid, OutboundIntent intent, CancellationToken cancellationToken, Func<bool>? automatic = null)
+    {
+        var uri = new Uri(Root + "recording/" + Uri.EscapeDataString(mbid) + "?inc=artist-rels+work-rels+work-level-rels+artist-credits&fmt=json");
+
+        // A recording MusicBrainz does not know is remembered as one without credits, so it is not asked about on every look.
+        var json = await GetStringAsync(uri, intent, cancellationToken, automatic).ConfigureAwait(false) ?? "{}";
+        var credits = MusicBrainzCreditsParser.Parse(json);
+        await _cache.PutAsync(CreditsProvider, mbid, json, _tuning.CreditsTtl, cancellationToken).ConfigureAwait(false);
+        return credits;
+    }
+
     internal async Task<(IReadOnlyList<MbReleaseGroup> Groups, int Total, bool Capped)> BrowseDiscographyAsync(
         string artistMbid, bool includeUnofficial, CancellationToken token, int? limit = null)
     {
@@ -387,16 +447,23 @@ public sealed class MusicBrainzClient
 
     private sealed class NotFoundSignal : Exception;
 
-    private async Task<string?> GetStringAsync(Uri uri, OutboundIntent intent, CancellationToken cancellationToken)
+    private async Task<string?> GetStringAsync(Uri uri, OutboundIntent intent, CancellationToken cancellationToken, Func<bool>? automatic = null)
     {
         using var response = await _queue.SendAsync(async token =>
         {
+            // An automatic request asks its guard at every attempt, and the transport asks it again after the wait for its turn.
+            PlaybackDeferredException.ThrowIfHeld(automatic);
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Options.Set(OutboundHttpClientFactory.Operation, intent);
+            if (automatic is not null)
+            {
+                request.Options.Set(OutboundHttpClientFactory.MayAsk, automatic);
+            }
+
             request.Headers.UserAgent.ParseAdd(_agent.Value);
             request.Headers.Accept.ParseAdd("application/json");
             return await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, token).ConfigureAwait(false);
-        }, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken, repeat: automatic is null).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             return null;

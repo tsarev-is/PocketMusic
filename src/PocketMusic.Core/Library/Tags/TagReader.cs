@@ -166,12 +166,33 @@ public sealed class TagReader
 
         try
         {
-            return ReadTags(track, technical, id3, sniff, path, withArtwork);
+            var tags = ReadTags(track, technical, id3, sniff, path, withArtwork);
+            return tags with { Lyrics = ReadLyrics(track, stream, sniff, path, out var read), LyricsRead = read };
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             _logger.LogWarning("{Code} Tags do not parse ({Reason}): {Path}", LibraryCodes.TagsUnreadable, exception.Message, path);
             return technical with { ProblemCode = LibraryCodes.TagsUnreadable };
+        }
+    }
+
+    /// <summary>
+    /// The lyrics of the tags. They are read with the tags, so that the track has them as soon as it is indexed; a failure here
+    /// costs the lyrics only, never the tags.
+    /// </summary>
+    private Lyrics.LyricsText? ReadLyrics(Track track, Stream stream, SniffResult sniff, string path, out bool read)
+    {
+        try
+        {
+            var lyrics = PocketMusic.Core.Lyrics.LyricsTagReader.Extract(track, stream, sniff.Container);
+            read = true;
+            return lyrics;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException and not IOException)
+        {
+            _logger.LogDebug(exception, "Lyrics of the tags could not be read: {Path}", path);
+            read = false;
+            return null;
         }
     }
 

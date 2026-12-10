@@ -148,6 +148,36 @@ public sealed class QueryPlan
     }
 
     /// <summary>
+    /// Builds the expressions that find a line of lyrics, best first: the words of the query one after another (the last one may be
+    /// unfinished), the same in the other keyboard layout, then the words close to each other in any order.
+    /// </summary>
+    /// <returns>
+    /// The expressions; empty for a query of one or two characters, which only matches the start of names.
+    /// </returns>
+    public IReadOnlyList<string> LyricsMatches()
+    {
+        if (IsEmpty || IsShort)
+        {
+            return [];
+        }
+
+        var matches = new List<string>();
+        foreach (var variant in Variants.Where(v => v.Kind is VariantKind.Original or VariantKind.Layout))
+        {
+            matches.Add("{line} : " + Quote(string.Join(' ', variant.Tokens.Select(LyricsWord))) + " *");
+        }
+
+        var words = Variants[0].Tokens;
+        if (words.Count > 1)
+        {
+            matches.Add("{line} : NEAR(" + string.Join(' ', words.Select((word, index) => Quote(LyricsWord(word)) + (index == words.Count - 1 ? " *" : ""))) + ", " +
+                SearchTuning.LyricsNearDistance.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+        }
+
+        return matches;
+    }
+
+    /// <summary>
     /// Builds the phrase for the trigram index.
     /// </summary>
     /// <returns>
@@ -157,11 +187,15 @@ public sealed class QueryPlan
 
     private static string NameColumns(SearchKind kind, bool isShort) => kind switch
     {
-        SearchKind.Track => isShort ? "title" : "title artist album aliases tags lyrics",
+        // The lyrics are searched apart (LyricsMatch): a line of a song never lifts a track among the matches of names.
+        SearchKind.Track => isShort ? "title" : "title artist album aliases tags",
         SearchKind.Artist => isShort ? "name" : "name aliases",
         SearchKind.Album => isShort ? "title" : "title artist",
         _ => "name",
     };
+
+    // A word of lyrics as the index holds it.
+    private static string LyricsWord(string token) => SearchSchema.LyricsWordMark + token;
 
     // Quoting makes AND, OR, NOT, NEAR and the special characters ordinary text.
     private static string Quote(string token) => "\"" + token.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";

@@ -219,11 +219,13 @@ public sealed class HomeAndLyricsViewTests
         shell.Pump();
 
         var page = shell.Get<Panel>("Lyrics");
-        var background = ((ISolidColorBrush)page.Background!).Color;
         var muted = Label(shell, 3);
         var mutedColor = ((ISolidColorBrush)muted.Foreground!).Color;
-        Assert.That(Rgb.FromBytes(mutedColor.R, mutedColor.G, mutedColor.B).Contrast(Rgb.FromBytes(background.R, background.G, background.B)),
-            Is.GreaterThanOrEqualTo(4.5));
+
+        // The page, the tint a white cover would give its top at the most, and every stop of the gradient it shows now.
+        var backgrounds = new[] { ((ISolidColorBrush)page.Background!).Color, LyricsView.TintOf(Rgb.FromBytes(255, 255, 255)) };
+        Assert.That(backgrounds.Select(background => Rgb.FromBytes(mutedColor.R, mutedColor.G, mutedColor.B).Contrast(Rgb.FromBytes(background.R, background.G, background.B))),
+            Is.All.GreaterThanOrEqualTo(4.5));
         Assert.That(Label(shell, 0).Classes, Does.Contain("TextTitle2"), "the current line");
 
         var lyrics = (LyricsViewModel)shell.Get<LyricsView>("Lyrics").DataContext!;
@@ -305,7 +307,7 @@ public sealed class HomeAndLyricsViewTests
     }
 
     [AvaloniaTest]
-    public async Task TheNextTrack_ReplacesTheLyricsOnThePage_AndOldLinesNeverSeekIt_AndWithoutLyricsThePageCloses()
+    public async Task TheNextTrack_ReplacesTheLyricsOnThePage_AndOldLinesNeverSeekIt_AndWithoutLyricsThePageStaysWithTextaNet()
     {
         await using var shell = ShellHarness.Create();
         shell.Facts.Lyrics[1] = new LyricsText(null, "[00:05.00]Первая\n[00:10.00]Вторая");
@@ -326,11 +328,19 @@ public sealed class HomeAndLyricsViewTests
         Assert.That(shell.Get<LyricsView>("Lyrics").DataContext, Is.SameAs(shell.NowPlaying.Lyrics));
         Assert.That(Label(shell, 0).Text, Is.EqualTo("Другая"));
 
+        // The third track has no lyrics: the page does not close on its own, it says so and offers the search.
         shell.Playback.Engine.Next();
-        ShellHarness.PumpUntil(() => !shell.NowPlaying.IsLyricsOpen);
+        ShellHarness.PumpUntil(() => shell.NowPlaying.Lyrics?.TrackId == 3 && shell.Find<Control>("LyricsEmpty") is not null);
         shell.Pump();
-        Assert.That(shell.NowPlaying.IsLyricsOpen, Is.False, "the third track has no lyrics");
-        Assert.That(shell.Get<Control>("LyricsLayer").IsVisible, Is.False);
+
+        Assert.That(shell.NowPlaying.IsLyricsOpen, Is.True);
+        Assert.That(shell.Get<Control>("LyricsLayer").IsVisible, Is.True);
+        Assert.That(shell.Find<Button>("LyricsLine0"), Is.Null, "no line of the previous track stays");
+        Assert.That(shell.Get<Control>("LyricsEmpty").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain("Текста нет"));
+        Assert.That(shell.Get<Button>("LyricsEmptyAction").Content, Is.EqualTo("Найти текст"));
+        Assert.That(shell.Get<TextBlock>("LyricsTitle").Text, Is.EqualTo("Трек 3"), "the title is the new track's");
+        Assert.That(shell.Get<Button>("LyricsButton").IsVisible, Is.False, "the button «Текст» of the previous track is gone");
+        Assert.That(shell.Finder.Asked, Is.Empty, "nothing is asked until the owner taps «Найти текст»");
     }
 
     [AvaloniaTest]
@@ -413,14 +423,14 @@ public sealed class HomeAndLyricsViewTests
         var playback = new CoordinatorPlayback(1);
         playback.StartAlbum();
         using var session = new PlaybackSession(playback, new MemoryTrackInfo(playback.Catalogue), playback.Clock);
-        using var lyrics = new LyricsViewModel(session, new LyricsText(null, "[00:01.00]Раз\n[00:02.00]Два\n[00:03.00]Три\n[00:04.00]Четыре"),
-            playback.Clock, share);
+        using var lyrics = new LyricsViewModel(session, new LyricsState(LyricsOutcome.Synced, new LyricsText(null, "[00:01.00]Раз\n[00:02.00]Два\n[00:03.00]Три\n[00:04.00]Четыре")),
+            playback.Clock, share, trackId: 99, track: new PocketMusic.Core.Playback.PlaybackTrack(99, "Утренний трамвай", null, Artist: "Северный ветер"));
 
         lyrics.StartSelection(1);
         lyrics.Extend(2);
         Assert.That(lyrics.Share(), Is.True);
 
-        Assert.That(share.Shared, Is.EqualTo(new[] { "Два\nТри" }));
+        Assert.That(share.Shared, Is.EqualTo(new[] { "Два\nТри\n\nСеверный ветер · Утренний трамвай" }), "the selected lines, then the artist and the title");
         Assert.That(lyrics.SelectedCount, Is.Zero);
     }
 
@@ -461,16 +471,6 @@ public sealed class HomeAndLyricsViewTests
         return (control.TranslatePoint(new Point(0, control.Bounds.Height / 2), scroll)?.Y ?? double.NaN);
     }
 
-    private sealed class RecordingShare : IShareText
-    {
-        public List<string> Shared { get; } = [];
-
-        public bool Share(string text)
-        {
-            Shared.Add(text);
-            return true;
-        }
-    }
 
     private static TextBlock Label(ShellHarness shell, int line) =>
         shell.Get<Button>("LyricsLine" + line).GetVisualDescendants().OfType<TextBlock>().First();

@@ -20,6 +20,11 @@ public sealed partial class MigrationRunner : IMigrationRunner
 
     private const string ResourcePrefix = "PocketMusic.Core.Library.Migrations.";
 
+    // The history of a development build that held numbers 16 and 17 with empty scripts (see AppliedVersions).
+    private const int PlaceholderHistoryVersion = 18;
+    private const int PlaceholderHistoryFirst = 16;
+    private const string PlaceholderHistoryLyrics = "lyrics_and_credits";
+
     private readonly IReadOnlyList<Migration> _migrations;
 
     /// <summary>
@@ -164,6 +169,14 @@ public sealed partial class MigrationRunner : IMigrationRunner
             }
         }
 
+        if (current == PlaceholderHistoryVersion && HasColumn(connection, "lyrics", "outcome"))
+        {
+            // A development build of lyrics and credits from before the record held the numbers 16 and 17 with empty scripts
+            // and ran the lyrics script as number 18. Such a database has run the scripts up to 15 and the lyrics script; the real
+            // scripts from 16 on are still to come.
+            return _migrations.Where(m => m.Version < PlaceholderHistoryFirst || m.Name == PlaceholderHistoryLyrics).Select(m => m.Version).ToHashSet();
+        }
+
         return _migrations.Where(m => m.Version <= current).Select(m => m.Version).ToHashSet();
     }
 
@@ -188,6 +201,9 @@ public sealed partial class MigrationRunner : IMigrationRunner
 
     private static bool HasTable(SqliteConnection connection, string table) =>
         connection.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = @n", ("@n", table)) > 0;
+
+    private static bool HasColumn(SqliteConnection connection, string table, string column) =>
+        connection.Scalar<long>("SELECT count(*) FROM pragma_table_info(@t) WHERE name = @c", ("@t", table), ("@c", column)) > 0;
 
     [GeneratedRegex(@"^(?<version>[0-9]{4})_(?<name>[a-z0-9_]+)\.sql$")]
     private static partial Regex ScriptName();

@@ -100,6 +100,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
         {
             OutboundProvider.YouTubeMusic => "YouTube Music",
             OutboundProvider.CoverArtArchive => Strings.PrivacyCoverArtArchive,
+            OutboundProvider.Lrclib => Strings.PrivacyLrclib,
             OutboundProvider.ExtractorSite => Strings.PrivacyExtractorSite,
             null => Strings.PrivacyUnknownProvider,
             _ => entry.Provider.ToString(),

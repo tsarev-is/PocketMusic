@@ -20,6 +20,9 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
     private readonly Lock _gate = new();
     private Task? _consumer;
 
+    // Until when MusicBrainz asked to slow down (a 503 or 429): no request of any feature is sent before. Only the consumer touches it.
+    private DateTimeOffset _cooldownUntil;
+
     /// <summary>
     /// Creates the queue.
     /// </summary>
@@ -48,15 +51,19 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
     /// <param name="cancellationToken">
     /// Gives up the request.
     /// </param>
+    /// <param name="repeat">
+    /// Whether a 503 or 429 is repeated in place after its pause. An automatic request passes <see langword="false"/>: it fails at
+    /// once and frees the queue, so the work behind it is not held for the pause; the pause still holds every later request.
+    /// </param>
     /// <returns>
     /// The answer with any status except 503 and 429; the caller disposes it.
     /// </returns>
     /// <exception cref="MetadataUnavailableException">
-    /// There was no answer: no network, a time-out, or the repeats ran out.
+    /// There was no answer: no network, a time-out, a 503 of a request that is not repeated, or the repeats ran out.
     /// </exception>
-    public Task<HttpResponseMessage> SendAsync(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken cancellationToken = default)
+    public Task<HttpResponseMessage> SendAsync(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken cancellationToken = default, bool repeat = true)
     {
-        var item = new Item(send, cancellationToken);
+        var item = new Item(send, cancellationToken, repeat);
         StartConsumer();
         _items.Writer.TryWrite(item);
         return item.Result.Task;
@@ -126,6 +133,14 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
         for (var attempt = 0; ; attempt++)
         {
             item.Token.ThrowIfCancellationRequested();
+
+            // The pause MusicBrainz asked for holds every request, of whatever feature, until it is over.
+            var cooldown = _cooldownUntil - _time.GetUtcNow();
+            if (cooldown > TimeSpan.Zero)
+            {
+                await Task.Delay(cooldown, _time, item.Token).ConfigureAwait(false);
+            }
+
             HttpResponseMessage response;
             try
             {
@@ -148,18 +163,27 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
             }
 
             response.Dispose();
+            var pause = _tuning.RetryPauses.Count == 0 ? TimeSpan.Zero : _tuning.RetryPauses[Math.Min(attempt, _tuning.RetryPauses.Count - 1)];
+            _cooldownUntil = _time.GetUtcNow() + pause;
+            if (!item.Repeat)
+            {
+                _logger.LogInformation("MusicBrainz answered {Status}; the automatic request waits for a later portion.", (int)response.StatusCode);
+                throw new MetadataUnavailableException("MusicBrainz answered " + (int)response.StatusCode + ".");
+            }
+
             if (attempt >= _tuning.RetryPauses.Count)
             {
                 throw new MetadataUnavailableException("MusicBrainz kept answering " + (int)response.StatusCode + ".");
             }
 
-            _logger.LogInformation("MusicBrainz answered {Status}; the request is repeated after {Pause}.", (int)response.StatusCode, _tuning.RetryPauses[attempt]);
-            await Task.Delay(_tuning.RetryPauses[attempt], _time, item.Token).ConfigureAwait(false);
+            _logger.LogInformation("MusicBrainz answered {Status}; the request is repeated after {Pause}.", (int)response.StatusCode, pause);
         }
     }
 
-    private sealed class Item(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken token)
+    private sealed class Item(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken token, bool repeat)
     {
+        public bool Repeat { get; } = repeat;
+
         public Func<CancellationToken, Task<HttpResponseMessage>> Send { get; } = send;
 
         public CancellationToken Token { get; } = token;

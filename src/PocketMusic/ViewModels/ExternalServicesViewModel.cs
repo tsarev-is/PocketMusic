@@ -107,12 +107,32 @@ public sealed partial class ExternalServicesViewModel(ExternalServices services,
     /// <summary>
     /// Discloses which metadata is sent to MusicBrainz.
     /// </summary>
-    public string MusicBrainzHint => Strings.PrivacyMusicBrainzHint;
+    public string MusicBrainzHint => Strings.PrivacyMusicBrainzHint + " " + Strings.PrivacyMusicBrainzCreditsHint;
 
     /// <summary>
     /// Discloses which identifier is sent to the artwork service.
     /// </summary>
     public string CoverArtHint => Strings.PrivacyCoverHint;
+
+    /// <summary>
+    /// Gets the label of the LRCLIB switch.
+    /// </summary>
+    public string Lrclib => Strings.PrivacyLrclib;
+
+    /// <summary>
+    /// Gets what the LRCLIB switch sends and when.
+    /// </summary>
+    public string LrclibHint => Strings.PrivacyLrclibHint;
+
+    /// <summary>
+    /// Gets or sets whether lyrics are looked for in LRCLIB (on by default). Switching it on queues the tracks imported meanwhile;
+    /// lyrics in the tags of the files work either way.
+    /// </summary>
+    public bool LrclibEnabled
+    {
+        get => services.IsEnabled(OutboundProvider.Lrclib);
+        set { services.SetEnabled(OutboundProvider.Lrclib, value); OnPropertyChanged(); }
+    }
 
     /// <summary>
     /// Explains the scheduled check and its self-test.
@@ -144,5 +164,27 @@ public sealed partial class ExternalServicesViewModel(ExternalServices services,
     {
         get => runtime.Status.AutomaticUpdates;
         set { runtime.SetAutomaticUpdates(value); OnPropertyChanged(); }
+    }
+
+    /// <summary>
+    /// Watches the switches for changes made elsewhere («Включить» on the lyrics page or in «О треке»), so that a page that stays
+    /// open shows what is in force and a tap on it does not switch the service back.
+    /// </summary>
+    /// <param name="changed">
+    /// Called on the thread that switched the service.
+    /// </param>
+    /// <returns>
+    /// Stops watching.
+    /// </returns>
+    public IDisposable WatchServices(Action changed)
+    {
+        void OnToggled(object? sender, ServiceToggledEventArgs args) => changed();
+        services.Toggled += OnToggled;
+        return new Unwatch(() => services.Toggled -= OnToggled);
+    }
+
+    private sealed class Unwatch(Action stop) : IDisposable
+    {
+        public void Dispose() => stop();
     }
 }

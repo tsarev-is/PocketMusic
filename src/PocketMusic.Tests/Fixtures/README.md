@@ -26,3 +26,10 @@ data by the generator of that release). `SafeMigratorTests.Fixtures_EveryRelease
 runs every file of this folder through `SafeMigrator` up to the current schema and compares the row counts of each table.
 When playlists, favourites and listening history appear in the schema, the generator is extended to fill them, so the
 fixture of that release carries them.
+
+## `lrclib/` and `musicbrainz/recording-credits-*.json`
+
+Saved answers of LRCLIB (`/api/get`: synced, plain only, instrumental, not found; `/api/search`: several editions, another
+master) and of the MusicBrainz recording lookup with relations (with a work, without a work, without relations). The lyrics
+in them are invented lines, not the text of a real song. `LrclibClientTests`, `LyricsEnrichmentTests` and `CreditsTests`
+read them; no test goes to the network.
