@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-10
+
 ### Added
 
 - Bundled yt-dlp runtime with signed updates, version retention, rollback and yt-dlp settings under Sources.
@@ -56,5 +58,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Project skeleton: Avalonia app for Android 12+ with an empty main screen, light and dark theme following the system.
 - Build, tests and release tagging on GitHub Actions.
 
+[0.3.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.3.0
 [0.2.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.2.0
 [0.1.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.1.0
