@@ -82,7 +82,7 @@ public sealed class AlbumCard : MediaCard
     {
         layout.Width = double.NaN;
         HorizontalAlignment = HorizontalAlignment.Stretch;
-        SizeChanged += (_, e) => Cover.Width = Cover.Height = e.NewSize.Width;
+        Cover.FillWidth();
     }
 
     internal void SetWide(bool wide)

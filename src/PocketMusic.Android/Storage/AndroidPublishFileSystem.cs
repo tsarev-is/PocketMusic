@@ -46,7 +46,11 @@ internal sealed class AndroidPublishFileSystem(Context context, AndroidStorageAc
     private DocumentPath Walk() => new(storage.CollectionRoot, QueryDirect, Children);
     private DocumentEntry? QueryDirect(string id)
     {
-        try { return Query(Document(id), allowMissing: true).SingleOrDefault(); }
+        try
+        {
+            using var uri = Document(id);
+            return Query(uri, allowMissing: true).SingleOrDefault();
+        }
         catch (Exception e) when ((e is UnauthorizedAccessException or DocumentIdRejectedException) && id != DocumentPath.RootId && storage.HasCollectionAccess)
         {
             // Some providers only accept IDs returned by listing their tree.
@@ -69,8 +73,11 @@ internal sealed class AndroidPublishFileSystem(Context context, AndroidStorageAc
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    private IReadOnlyList<DocumentEntry> Children(string id) =>
-        Query(DocumentsContract.BuildChildDocumentsUriUsingTree(_tree, id)!);
+    private IReadOnlyList<DocumentEntry> Children(string id)
+    {
+        using var uri = DocumentsContract.BuildChildDocumentsUriUsingTree(_tree, id)!;
+        return Query(uri);
+    }
 
     private IReadOnlyList<DocumentEntry> Query(Uri uri, bool allowMissing = false)
     {
@@ -82,11 +89,18 @@ internal sealed class AndroidPublishFileSystem(Context context, AndroidStorageAc
                 if (allowMissing) return [];
                 throw new IOException("Document listing failed.");
             }
-            var rows = new List<DocumentEntry>();
-            while (cursor.MoveToNext())
-                rows.Add(new DocumentEntry(cursor.GetString(0)!, cursor.GetString(1)!, cursor.GetString(2) == DocumentsContract.Document.MimeTypeDir,
-                    cursor.GetLong(3), cursor.GetLong(4)));
-            return rows;
+            try
+            {
+                var rows = new List<DocumentEntry>();
+                while (cursor.MoveToNext())
+                    rows.Add(new DocumentEntry(cursor.GetString(0)!, cursor.GetString(1)!, cursor.GetString(2) == DocumentsContract.Document.MimeTypeDir,
+                        cursor.GetLong(3), cursor.GetLong(4)));
+                return rows;
+            }
+            finally
+            {
+                cursor.Close();
+            }
         }
         catch (Java.IO.FileNotFoundException) when (allowMissing) { return []; }
         catch (Java.Lang.IllegalArgumentException e) when (allowMissing) { throw new DocumentIdRejectedException(e); }

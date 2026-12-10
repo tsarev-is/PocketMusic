@@ -26,8 +26,10 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     ShellNavigator navigator, ILibraryCommands commands, IFavoritesService favorites, IPlaybackService playback,
     IContinueProvider resume, ITrackInfoSource artwork, SnackbarQueue messages, LibraryEvents changes,
     IStorageAccess storage, IAppDirectories directories, IImagePicker picker, TimeProvider time, ILogger<LibraryActions> logger,
-    IHaptics? haptics = null, IAccessibilityAnnouncer? speech = null, Core.Library.Data.LibraryDbWriter? writer = null, Core.Library.Artwork.ThumbnailCache? thumbnails = null) : ITrackMenuPresenter
+    IHaptics? haptics = null, IAccessibilityAnnouncer? speech = null, Core.Library.Data.LibraryDbWriter? writer = null, Core.Library.Artwork.ThumbnailCache? thumbnails = null,
+    IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null) : ITrackMenuPresenter
 {
+    internal IPublishFileSystem Files { get; } = files ?? new LocalFileSystem();
     internal LibraryMosaicCache? Mosaics { get; } = thumbnails == null ? null : new(thumbnails);
     private LibraryPlaylistSheets? playlistSheets;
     internal LibraryPlaylistSheets PlaylistSheets => playlistSheets ??= new(this,messages);
@@ -61,6 +63,18 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             Notice(Strings.LibActionFailed);
         }
     }
+
+    internal bool MeasureInertia => scrollProbe?.Enabled() == true;
+
+    internal void LogInertiaWindow(long start, long end) =>
+        logger.LogInformation("PMScroll window {Start} {End} {Frequency}", start, end, System.Diagnostics.Stopwatch.Frequency);
+
+#if DEBUG
+    internal void LogInertia(double longestMs, int rows, long allocated, int collections) =>
+        logger.LogDebug("Library inertia: longest UI offset interval {IntervalMs:F1} ms, {Prepared} slots prepared, " +
+            "{Bytes} UI bytes allocated, {Collections} process gen-0 collections in that interval.",
+            longestMs, rows, allocated, collections);
+#endif
 
     internal void LogListFailure(Exception exception) => logger.LogWarning(exception, "Could not load a library list.");
 

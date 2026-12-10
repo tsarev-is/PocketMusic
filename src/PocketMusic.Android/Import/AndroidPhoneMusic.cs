@@ -34,17 +34,24 @@ internal sealed class AndroidPhoneMusic(Context context, IStorageAccess storage)
         args.PutStringArray(ContentResolver.QueryArgSqlSelectionArgs, ["Music/PocketMusic/%", "Android/%"]);
         using var rows = context.ContentResolver!.Query(Audio, ["relative_path", "_display_name", "_size", "_id"], args, null)
             ?? throw new IOException("MediaStore did not return the audio index.");
-        var root = Path.GetDirectoryName(Path.GetDirectoryName(storage.CollectionRoot))!;
-        var result = new List<(string, long, long)>();
-        while (rows.MoveToNext())
+        try
         {
-            token.ThrowIfCancellationRequested();
-            var folder = rows.GetString(0);
-            var name = rows.GetString(1);
-            if (folder is null || name is null || Path.GetFileName(name) != name || Path.IsPathRooted(folder) || folder.Split('/').Contains("..")) continue;
-            result.Add((Path.Combine(root, folder, name), rows.GetLong(2), rows.GetLong(3)));
+            var root = Path.GetDirectoryName(Path.GetDirectoryName(storage.CollectionRoot))!;
+            var result = new List<(string, long, long)>();
+            while (rows.MoveToNext())
+            {
+                token.ThrowIfCancellationRequested();
+                var folder = rows.GetString(0);
+                var name = rows.GetString(1);
+                if (folder is null || name is null || Path.GetFileName(name) != name || Path.IsPathRooted(folder) || folder.Split('/').Contains("..")) continue;
+                result.Add((Path.Combine(root, folder, name), rows.GetLong(2), rows.GetLong(3)));
+            }
+            return result;
         }
-        return result;
+        finally
+        {
+            rows.Close();
+        }
     }
 
     /// <inheritdoc />

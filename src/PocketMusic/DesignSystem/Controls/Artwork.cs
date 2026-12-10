@@ -36,7 +36,14 @@ public sealed class Artwork : Border
         if (Source != null) Motion.Motion.Animate(image, "Opacity", Motion.Motion.Short, 0, 1);
     }
 
-    private readonly bool fitWidth;
+    private bool fitWidth;
+
+    internal void FillWidth()
+    {
+        fitWidth = true;
+        Width = Height = double.NaN;
+        HorizontalAlignment = HorizontalAlignment.Stretch;
+    }
 
     /// <summary>
     /// Reserves the space used for artwork in a track row.

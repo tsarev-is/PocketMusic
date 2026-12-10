@@ -1,5 +1,6 @@
 using Android.Content;
 using Android.OS;
+using Android.OS.Storage;
 using Android.Provider;
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.DataSafety.Migrations;
@@ -24,7 +25,7 @@ internal sealed class AndroidStorageAccess : IStorageAccess
     private readonly ILogger<AndroidStorageAccess> _logger;
     private readonly Lock _lock = new();
     private volatile bool _access;
-    private bool _mounted;
+    private volatile bool _mounted;
 
     public AndroidStorageAccess(Context context, LibraryDatabase database, ILogger<AndroidStorageAccess> logger)
     {
@@ -34,7 +35,11 @@ internal sealed class AndroidStorageAccess : IStorageAccess
         CollectionRoot = Path.Combine(music.AbsolutePath, "PocketMusic");
         EnsureFolders();
         _access = ReadAccess();
-        _mounted = ReadMounted();
+        // Android resolves and stats the primary storage path when asked for its
+        // state. Playback reads this property on the main looper every second.
+        var manager = (StorageManager)context.GetSystemService(Context.StorageService)!;
+        manager.RegisterStorageVolumeCallback(context.MainExecutor!, new VolumeCallback(this));
+        lock (_lock) _mounted = ReadMounted();
         if (!_access)
         {
             try
@@ -56,7 +61,7 @@ internal sealed class AndroidStorageAccess : IStorageAccess
     public bool HasCollectionAccess => _access;
 
     /// <inheritdoc />
-    public bool IsMounted => ReadMounted();
+    public bool IsMounted => _mounted;
 
     /// <inheritdoc />
     public string CollectionRoot { get; }
@@ -136,9 +141,9 @@ internal sealed class AndroidStorageAccess : IStorageAccess
     public void Refresh()
     {
         var access = ReadAccess();
-        var mounted = ReadMounted();
         lock (_lock)
         {
+            var mounted = ReadMounted();
             if (access != _access || mounted != _mounted)
             {
                 _logger.LogInformation("Storage access {Access}, mounted {Mounted}.", access, mounted);
@@ -164,9 +169,27 @@ internal sealed class AndroidStorageAccess : IStorageAccess
         return _context.ContentResolver!.PersistedUriPermissions.Any(p => p.IsReadPermission && p.IsWritePermission && DocumentPath.IsCollectionTree(p.Uri?.ToString()));
     }
 
+    private sealed class VolumeCallback(AndroidStorageAccess owner) : StorageManager.StorageVolumeCallback
+    {
+        public override void OnStateChanged(StorageVolume volume)
+        {
+            if (!volume.IsPrimary) return;
+            var mounted = IsReadable(volume.State);
+            lock (owner._lock)
+            {
+                if (owner._mounted == mounted) return;
+                owner._mounted = mounted;
+            }
+            owner.Changed?.Invoke(owner, EventArgs.Empty);
+        }
+    }
+
+    private static bool IsReadable(string? state) =>
+        state is global::Android.OS.Environment.MediaMounted or global::Android.OS.Environment.MediaMountedReadOnly;
+
     private static bool ReadMounted()
     {
         var state = global::Android.OS.Environment.ExternalStorageState;
-        return state is global::Android.OS.Environment.MediaMounted or global::Android.OS.Environment.MediaMountedReadOnly;
+        return IsReadable(state);
     }
 }

@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Avalonia.Headless.NUnit;
+using Avalonia.Threading;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Playback;
 
@@ -235,7 +237,7 @@ public sealed class PlaybackCoordinatorTests
     }
 
     [Test]
-    public void DamagedDownloadHoldsTheRestoredQueueUntilTheReplacementCommits()
+    public async Task DamagedDownloadHoldsTheRestoredQueueUntilTheReplacementCommits()
     {
         var earlier = new Setup(3);
         earlier.Start(1);
@@ -246,7 +248,7 @@ public sealed class PlaybackCoordinatorTests
         setup.Player.PositionMs = 0; // A decoder may reset its position while preparing the saved item.
 
         setup.Engine.OnPlayerError(PlaybackIssue.DecodeFailed, play: false);
-        setup.Engine.OnMeasurementsChanged([2]);
+        await setup.Engine.OnMeasurementsChangedAsync([2]);
         setup.Engine.OnLibraryChange(new([2], LibraryChangeKind.Updated));
         setup.Engine.RecheckFiles();
         setup.Engine.Play();
@@ -469,7 +471,7 @@ public sealed class PlaybackCoordinatorTests
     }
 
     [Test]
-    public void CompletingAnalysisKeepsThePlayingGainUntilTheTrackStartsAgain()
+    public async Task CompletingAnalysisKeepsThePlayingGainUntilTheTrackStartsAgain()
     {
         var setup = new Setup(1);
         setup.Catalogue.Gain = new(null, null, null, null);
@@ -477,10 +479,37 @@ public sealed class PlaybackCoordinatorTests
         var entry = setup.Engine.State.Queue.Current!.EntryId;
         var before = setup.Player.Gains[entry];
         setup.Catalogue.Gain = new(-10, .8, null, null);
-        setup.Engine.OnMeasurementsChanged([1]);
+        await setup.Engine.OnMeasurementsChangedAsync([1]);
         Assert.That(setup.Player.Gains[entry], Is.EqualTo(before));
         setup.Start();
         Assert.That(setup.Engine.State.Loudness, Is.EqualTo(new LoudnessInfo(LoudnessBasis.Track, -10, .8)));
+    }
+
+    [AvaloniaTest]
+    public async Task AnalysisRefreshReadsOffThePlayerThreadAndUpdatesUpcomingGainWithoutReopeningMedia()
+    {
+        var setup = new Setup(3);
+        setup.Start();
+        var playing = setup.Player.Items[0];
+        var upcoming = setup.Player.Items[1];
+        var oldGain = setup.Player.Gains[playing.Entry.EntryId];
+        var probes = setup.Catalogue.FileReads;
+        bool? queryOnUi = null;
+        setup.Catalogue.OnGetTracks = () => queryOnUi = Dispatcher.UIThread.CheckAccess();
+        setup.Catalogue.Gain = new(-9, .7, -10, .6);
+
+        await setup.Engine.OnMeasurementsChangedAsync([1, 2]);
+
+        Assert.That(queryOnUi, Is.False);
+        Assert.That(setup.Catalogue.FileReads, Is.EqualTo(probes));
+        Assert.That(setup.Player.Items[1], Is.SameAs(upcoming));
+        Assert.That(setup.Player.Gains[playing.Entry.EntryId], Is.EqualTo(oldGain));
+        Assert.That(setup.Player.Gains[upcoming.Entry.EntryId].GainDb, Is.EqualTo(-10));
+
+        setup.Start(2);
+        setup.Catalogue.Gain = new(-6, .6, -8, .5);
+        await setup.Engine.OnMeasurementsChangedAsync([1]);
+        Assert.That(setup.Engine.State.Queue.Current!.TrackId, Is.EqualTo(3));
     }
 
     [Test]
@@ -634,6 +663,7 @@ public sealed class PlaybackCoordinatorTests
         public ReplayGainTags Gain { get; set; } = new(-3, .5, -7.2, .8);
         public Dictionary<long, long> Releases { get; } = [];
         public int TrackReads { get; private set; }
+        public Action? OnGetTracks { get; set; }
         public int FileReads { get; private set; }
         public int ExclusionReads { get; private set; }
         public int Scans { get; private set; }
@@ -645,6 +675,7 @@ public sealed class PlaybackCoordinatorTests
         }
         public IReadOnlyDictionary<long, PlaybackTrack> GetTracks(IReadOnlyList<long> trackIds)
         {
+            OnGetTracks?.Invoke();
             TrackReads += trackIds.Count;
             return trackIds.ToDictionary(id => id, id => new PlaybackTrack(id, $"Track {id}", id.ToString(),
                 ReleaseId: Releases.GetValueOrDefault(id, 1), Gain: Gain)

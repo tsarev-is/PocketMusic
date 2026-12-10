@@ -18,19 +18,25 @@ public sealed class CatalogueTrackInfoSource(IPlaybackCatalogue catalogue, Thumb
     }
 
     /// <inheritdoc />
-    public async Task<Bitmap?> LoadCoverAsync(string? artworkHash, int size)
+    public Task<Bitmap?> LoadCoverAsync(string? artworkHash, int size)
     {
         if (string.IsNullOrEmpty(artworkHash))
         {
-            return null;
+            return Task.FromResult<Bitmap?>(null);
         }
 
+        // Library rows already run their artwork port on a worker. Playback can request a cache hit on the UI thread.
+        if (Thread.CurrentThread.IsThreadPoolThread && SynchronizationContext.Current == null)
+            return ReadThumbnailAsync(artworkHash, size);
+        return Task.Run(() => ReadThumbnailAsync(artworkHash, size));
+    }
+
+    private async Task<Bitmap?> ReadThumbnailAsync(string artworkHash, int size)
+    {
         try
         {
             var path = await thumbnails.GetThumbnailAsync(artworkHash, size).ConfigureAwait(false);
-            if (path == null) return null;
-            var bytes = await File.ReadAllBytesAsync(path).ConfigureAwait(false);
-            return new Bitmap(new MemoryStream(bytes));
+            return path == null ? null : new Bitmap(path);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

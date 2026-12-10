@@ -162,10 +162,10 @@ public sealed partial class LibraryScreen
                 var facts = await actions.Catalogue.AlbumFactsAsync(album.ReleaseId);
                 discs = facts.Discs;
                 albumLabel = facts.Label;
-                AlbumHeading.Add(header, Picture(info, 220, 12), info.Title, info.AlbumArtist,
+                TrackHeading(AlbumHeading.Add(header, Picture(info, 220, 12), info.Title, info.AlbumArtist,
                     string.Join(" · ", new[] { LibraryLabels.ReleaseType(info.ReleaseType), Year(info.Date),
                         total.Format(Section.Tracks), facts.Format }.Where(x => !string.IsNullOrEmpty(x))),
-                    () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Artist, info, model)));
+                    () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Artist, info, model))));
                 break;
             case PlaylistRef:
                 header.Children.Add(await Mosaic(info, 144));
@@ -178,6 +178,7 @@ public sealed partial class LibraryScreen
                 var artist = new StackPanel { MinHeight = 280, VerticalAlignment = VerticalAlignment.Center, Spacing = 8 };
                 artist.Children.Add(await Mosaic(info, 168));
                 var artistHeading = Ui.Text(info.Title, "Title1", 2);
+                TrackHeading(artistHeading);
                 artistHeading.Name = "ArtistHeading";
                 artist.Children.Add(artistHeading);
                 artist.Children.Add(Ui.Text(string.Format(Strings.LibArtistMetadata, RuPlural.Album.Count(info.Albums), RuPlural.Track.Count(info.Tracks)), "Subhead", 3));
@@ -289,14 +290,24 @@ public sealed partial class LibraryScreen
         Paint(Core.Presentation.Color.ArtworkScrim.AlbumColor(name));
         if (cover != null && Ui.Service<IArtworkPalette>() is { } palette && Ui.Service<Core.Library.Artwork.ThumbnailCache>() is { } thumbnails)
         {
-            header.AttachedToVisualTree += (_, _) => actions.Run(async () =>
+            async Task Load()
             {
-                var path = await thumbnails.GetThumbnailAsync(cover, 160);
-                if (path == null) return;
-                var colors = await palette.ReadAsync(cover, () => File.OpenRead(path), default);
+                var colors = await Task.Run(async () =>
+                {
+                    var path = await thumbnails.GetThumbnailAsync(cover, 160).ConfigureAwait(false);
+                    return path == null ? null : await palette.ReadAsync(cover, () => actions.Files.OpenRead(path), default).ConfigureAwait(false);
+                });
+                if (colors == null) return;
                 scope?.Set(colors);
                 if ((colors.Vibrant ?? colors.Dominant ?? colors.Muted) is { } swatch) Paint(swatch.Color);
-            });
+            }
+
+            Task? pending = null;
+            header.AttachedToVisualTree += (_, _) =>
+            {
+                if (pending == null || pending.IsFaulted)
+                    actions.Run(() => pending = Load());
+            };
         }
     }
 
@@ -313,7 +324,11 @@ public sealed partial class LibraryScreen
             var count = await tracks.CountAsync();
             if (count > 0)
             {
-                if (model.Target is ArtistRef) items.Add(Ui.Text(Strings.LibAllTracks, "Title2"));
+                if (model.Target is ArtistRef)
+                {
+                    if (count <= LibraryListSource.PageSize) await tracks.GetPageAsync(0);
+                    items.Add(Ui.Text(Strings.LibAllTracks, "Title2"));
+                }
                 items.Add(tracks, spec, count);
             }
         }
@@ -329,7 +344,7 @@ public sealed partial class LibraryScreen
     private static string? Year(string? date) => date?.Length >= 4 ? date[..4] : date;
     private async Task<Control> Mosaic(ListRow row, double size)
     {
-        if (row.Kind == Section.Playlists && File.Exists(row.Cover)) return Picture(row, size, 12);
+        if (row.Kind == Section.Playlists && row.Cover is { } path && await Task.Run(() => actions.Files.FileExists(path))) return Picture(row, size, 12);
         var covers = await actions.Catalogue.CoversAsync(row.Id, row.Kind);
         if (covers.Count < 4) return Picture(row with { Cover = covers.FirstOrDefault() }, size, row.Kind == Section.Artists ? size / 2 : 12);
         if (actions.Mosaics is { } cache)
@@ -360,9 +375,20 @@ public sealed partial class LibraryScreen
     }
 
     private void LoadArt(Control visual, string cover, int size, Action<IImage?> set)
-        => AttachArt(visual, () => Path.IsPathRooted(cover)
-            ? Task.Run(() => File.Exists(cover) ? new Bitmap(cover) : null)
-            : actions.Artwork.LoadCoverAsync(cover, size), set);
+        => AttachArt(visual, () => ReadCover(cover, size), set);
+
+    private Task<Bitmap?> ReadCover(string cover, int size)
+    {
+        if (!Path.IsPathRooted(cover))
+            return Task.Run(() => actions.Artwork.LoadCoverAsync(cover, size));
+        // Custom playlist covers are private copies made by the picker.
+        return Task.Run(() =>
+        {
+            if (!actions.Files.FileExists(cover)) return null;
+            using var stream = actions.Files.OpenRead(cover);
+            return Bitmap.DecodeToWidth(stream, size);
+        });
+    }
 
     private void AttachArt(Control visual, Func<Task<Bitmap?>> read, Action<IImage?> set)
     {
@@ -394,7 +420,7 @@ public sealed partial class LibraryScreen
             _ => 64,
         };
         var albumGrid = spec.Section == Section.Albums && !model.Selecting && spec.State.Grid;
-        var host = new Border { Child = new Skeleton(), MinHeight = height, Margin = new(16, 0, 16, albumGrid ? 16 : 0) };
+        var host = new Border { MinHeight = height, Margin = new(16, 0, 16, albumGrid ? 16 : 0) };
         actions.Run(async () =>
         {
             var cells = new Grid { ColumnSpacing = 16 };
@@ -417,6 +443,7 @@ public sealed partial class LibraryScreen
             }
             host.Child = cells;
         });
+        host.Child ??= new Skeleton();
         return host;
     }
 
@@ -464,62 +491,33 @@ public sealed partial class LibraryScreen
 
     private Control Track(ListRow row, ListSpec spec, int index)
     {
-        var reason = row.Status switch
-        {
-            "missing" => actions.SearchingFile == row.Id ? Strings.LibFindingFile : Strings.FileMissing,
-            "not_in_library" => "Нет в коллекции",
-            "trashed" => Strings.LibInTrash,
-            "hidden" => Strings.LibHiddenTrack,
-            _ => null,
-        };
-        var track = new TrackRow
-        {
-            Model = new(row.Title, row.Subtitle, row.Album, TimeSpan.FromMilliseconds(row.Duration),
-            spec.Album != null ? RowVariant.Album : RowVariant.Library, UnavailableReason: reason, AlbumArtist: row.AlbumArtist, Number: row.Number)
-        };
-        if (row.Status == "missing")
-        {
-            void UpdateReason() => track.Model = track.Model with
-            {
-                UnavailableReason =
-                actions.SearchingFile == row.Id ? Strings.LibFindingFile : Strings.FileMissing
-            };
-            track.AttachedToVisualTree += (_, _) => { UpdateReason(); actions.FindingChanged += UpdateReason; };
-            track.DetachedFromVisualTree += (_, _) => actions.FindingChanged -= UpdateReason;
-        }
-        if (Ui.Service<ISystemGestureInsets>() is { } insets)
-            track.Exclusion = new SystemGestureExclusion(insets, () => (Bounds.Width, Bounds.Height));
-        if (row.Cover != null) LoadArt(track, row.Cover, 160, img => track.ArtworkSource = img);
-        if (row.Status == "not_in_library")
-        {
-            track.MenuRequested += () => actions.Menu(row.Title, "Нет в коллекции", [[
-                new MenuAction(HistoryImportTexts.FindOne, Icons.Search, () =>
-                {
-                    actions.Run(async () =>
-                    {
-                        var outcome = Ui.Service<WishlistDownloads>() is { } downloads
-                            ? await downloads.FindPlaylistRecordingAsync(row.Subtitle, row.Title, row.Path)
-                            : WishlistOutcome.Unavailable;
-                        if (OnlineSearchTexts.WishlistNotice(outcome) is { } notice)
-                            actions.Notice(notice);
-                    });
-                    return null;
-                }),
-            ]]);
-            return track;
-        }
-
-        track.PlayRequested += () => actions.Run(() => actions.PlayAsync(spec, owner?.Title ?? LibraryLabels.Section(spec.Section), row.Id));
-        if (!model.Editing && spec == model.MakeSpec()) track.HoldRequested += () => SelectRows(row.Id);
-        track.MenuRequested += () => actions.Run(() => actions.MenuAsync(row, model));
-        track.QueueAtEndRequested += () => actions.Run(() => actions.AppendFromSwipeAsync(row.Id));
-        if (!model.Editing || model.Target is not PlaylistRef p) return track;
+        var track = new LibraryTrackCell(this);
+        track.Show(row, spec);
+        if (row.Status == "not_in_library" || !model.Editing || model.Target is not PlaylistRef p) return track;
         var line = new Grid { ColumnDefinitions = new("Auto,*,Auto") };
         var handle = Ui.IconButton(Icons.DragHandle, Strings.LibMove, () => actions.Run(() => actions.MenuAsync(row, model)));
         line.Place(handle, 0); line.Place(track, 1);
         line.Place(Ui.IconButton(Icons.Remove, Strings.LibRemove, () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Remove, row, model))), 2);
         LibraryDrag.Track(handle, list, index, totals.Count, actions.Haptics, to => actions.Run(() => MoveTrack(row.Id, p.PlaylistId, to)));
         return line;
+    }
+
+    private void ShowImportedTrackMenu(ListRow row)
+    {
+        actions.Menu(row.Title, HistoryImportTexts.NotInCollection, [[
+            new MenuAction(HistoryImportTexts.FindOne, Icons.Search, () =>
+            {
+                actions.Run(async () =>
+                {
+                    var outcome = Ui.Service<WishlistDownloads>() is { } downloads
+                        ? await downloads.FindPlaylistRecordingAsync(row.Subtitle, row.Title, row.Path)
+                        : WishlistOutcome.Unavailable;
+                    if (OnlineSearchTexts.WishlistNotice(outcome) is { } notice)
+                        actions.Notice(notice);
+                });
+                return null;
+            }),
+        ]]);
     }
 
     private async Task MoveTrack(long id, long playlist, int listPosition)

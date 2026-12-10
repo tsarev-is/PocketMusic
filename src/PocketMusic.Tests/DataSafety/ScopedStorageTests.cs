@@ -284,6 +284,25 @@ public sealed class ScopedStorageTests
     }
 
     [Test]
+    public void AndroidContentQueriesCloseTheirJavaCursorEvenIfReadingFails()
+    {
+        var configuration = Directory.GetParent(TestContext.CurrentContext.TestDirectory)!.Name;
+        var path = RepositoryPaths.File("src", "PocketMusic.Android", "bin", configuration, "net10.0-android", "PocketMusic.Android.dll");
+        if (!File.Exists(path)) Assert.Ignore("Build the Android host to inspect cursor ownership.");
+        using var module = ModuleDefinition.ReadModule(path);
+        var owners = module.GetTypes().SelectMany(type => type.Methods).Where(method => method.HasBody &&
+            method.Body.Instructions.Any(i => i.Operand is MethodReference { Name: "Query", DeclaringType.FullName: "Android.Content.ContentResolver" }));
+        Assert.That(owners, Is.Not.Empty);
+        foreach (var owner in owners)
+        {
+            var closes = owner.Body.Instructions.Where(i => i.Operand is MethodReference { Name: "Close", DeclaringType.FullName: "Android.Database.ICursor" });
+            Assert.That(closes.Any(close => owner.Body.ExceptionHandlers.Any(handler =>
+                handler.HandlerType == Mono.Cecil.Cil.ExceptionHandlerType.Finally && close.Offset >= handler.HandlerStart.Offset &&
+                close.Offset < (handler.HandlerEnd?.Offset ?? int.MaxValue))), Is.True, owner.FullName);
+        }
+    }
+
+    [Test]
     public void AndroidPathWritesAreConfinedToPrivateFilesAndFolderBootstrap()
     {
         var configuration = Directory.GetParent(TestContext.CurrentContext.TestDirectory)!.Name;

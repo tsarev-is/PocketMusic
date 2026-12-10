@@ -33,8 +33,7 @@ public sealed class TrackRow : TemplatedControl
     private readonly Border stripe = new();
     private readonly TranslateTransform translate = new();
     private readonly HorizontalSwipeTracker swipe = new();
-    private readonly TimeSpan holdTime = Ui.Service<HostAppearance>()?.LongPressTimeout() ?? TimeSpan.FromMilliseconds(400);
-    private readonly LongPressTracker hold;
+    private LongPressTracker? hold;
     private long pressedAt;
     private TimeSpan Elapsed => Stopwatch.GetElapsedTime(pressedAt);
     private DispatcherTimer? holdTimer, springTimer;
@@ -115,6 +114,8 @@ public sealed class TrackRow : TemplatedControl
     }
 
     private Button? handle;
+    private IDisposable? titleBrush;
+    private bool? activeTitle;
 
     /// <summary>
     /// Creates a row with separate playback and overflow actions.
@@ -124,7 +125,6 @@ public sealed class TrackRow : TemplatedControl
         ClipToBounds = true;
         this.Role(MinHeightProperty, "Size.TrackRow");
         layout.Role(HeightProperty, "Size.TrackRow");
-        hold = new(holdTime);
         var cue = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -242,7 +242,13 @@ public sealed class TrackRow : TemplatedControl
         (ControlAutomationPeer.FromElement(this) as RowPeer)?.Refresh();
         equalizer.State = model.State;
         Opacity = model.UnavailableReason == null ? 1 : .5;
-        title.Role(TextBlock.ForegroundProperty, model.State == TrackState.Idle ? "Text.Primary" : "Accent");
+        bool active = model.State != TrackState.Idle;
+        if (activeTitle != active)
+        {
+            titleBrush?.Dispose();
+            titleBrush = title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable(active ? "Accent" : "Text.Primary"));
+            activeTitle = active;
+        }
         AutomationProperties.SetName(play, model.Speech);
         AutomationProperties.SetName(more, string.Format(Strings.More, model.Title));
     }
@@ -255,6 +261,8 @@ public sealed class TrackRow : TemplatedControl
         tracking = true; suppressClick = false;
         pressedAt = Stopwatch.GetTimestamp();
         lastX = origin.X; lastMove = TimeSpan.Zero; velocity = 0;
+        var holdTime = Ui.Service<HostAppearance>()?.LongPressTimeout() ?? TimeSpan.FromMilliseconds(400);
+        hold = new(holdTime);
         hold.Start(origin.X, origin.Y, Elapsed);
         if (holdTimer == null)
         {
@@ -268,14 +276,14 @@ public sealed class TrackRow : TemplatedControl
 
     private void OnHold(object? sender, EventArgs args)
     {
-        if (hold.Poll(Elapsed))
+        if (hold?.Poll(Elapsed) == true)
         {
             holdTimer!.Stop();
             suppressClick = true;
             Haptics?.Perform(Haptic.LongPress);
             (HoldRequested ?? MenuRequested)?.Invoke();
         }
-        else if (hold.Pending) holdTimer!.Interval = TimeSpan.FromMilliseconds(1);
+        else if (hold?.Pending == true) holdTimer!.Interval = TimeSpan.FromMilliseconds(1);
         else holdTimer!.Stop();
     }
 
@@ -290,7 +298,7 @@ public sealed class TrackRow : TemplatedControl
             lastMove = now;
             lastX = point.X;
         }
-        hold.Move(point.X, point.Y);
+        hold!.Move(point.X, point.Y);
         if (!hold.Pending) { holdTimer?.Stop(); suppressClick = true; }
         if (swipe.Move(point.X, point.Y)) Haptics?.Perform(Haptic.Confirm);
         SetOffset(swipe.Offset);
@@ -310,7 +318,7 @@ public sealed class TrackRow : TemplatedControl
     {
         if (!tracking) return;
         tracking = false;
-        hold.Cancel(); holdTimer?.Stop(); swipe.Cancel();
+        hold?.Cancel(); holdTimer?.Stop(); swipe.Cancel();
         if (translate.X > 0 && Ui.Animations)
         {
             spring = new(translate.X, Elapsed - lastMove < TimeSpan.FromMilliseconds(80) ? velocity : 0);

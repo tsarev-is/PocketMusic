@@ -111,7 +111,11 @@ public sealed class CoverArtClient
     private static string NetworkKey(string id) =>
         "youtube-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id))).ToLowerInvariant();
 
-    private async Task<string?> GetImageAsync(string provider, string releaseMbid, Uri uri, OutboundIntent intent, CancellationToken cancellationToken)
+    // Visible discography cards can request a cover on the UI thread, including a file already in the cache.
+    private Task<string?> GetImageAsync(string provider, string releaseMbid, Uri uri, OutboundIntent intent, CancellationToken cancellationToken) =>
+        Task.Run(() => ReadOrFetchImageAsync(provider, releaseMbid, uri, intent, cancellationToken), cancellationToken);
+
+    private async Task<string?> ReadOrFetchImageAsync(string provider, string releaseMbid, Uri uri, OutboundIntent intent, CancellationToken cancellationToken)
     {
         if (Existing(releaseMbid) is { } kept)
         {

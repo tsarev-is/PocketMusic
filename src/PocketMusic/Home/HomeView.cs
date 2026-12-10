@@ -30,6 +30,7 @@ public sealed class HomeView : Grid
     private readonly Control _empty;
     private readonly Button _settings;
     private double _lastOffset;
+    private bool _refreshWhenVisible;
 
     /// <summary>
     /// Creates the view.
@@ -147,8 +148,22 @@ public sealed class HomeView : Grid
         _header.IsHitTestVisible = _headerShift.Y > -height;
     }
 
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (_refreshWhenVisible && IsEffectivelyVisible) OnModelChanged(null);
+        return base.MeasureOverride(availableSize);
+    }
+
     private void OnModelChanged(string? property)
     {
+        // Tabs stay attached. Coalesce playback history updates while another tab is showing.
+        if (!IsEffectivelyVisible)
+        {
+            _refreshWhenVisible = true;
+            InvalidateMeasure();
+            return;
+        }
+        _refreshWhenVisible = false;
         _settings.IsVisible = _model.CanOpenSettings;
         if (_sections.Children[0] is Button homeInterrupted)
         {
@@ -212,11 +227,12 @@ public sealed class HomeView : Grid
     {
         try
         {
-            if (await _model.Source.GetThumbnailAsync(artworkId) is { } path && File.Exists(path))
+            var bitmap = await Task.Run(async () =>
             {
-                var bytes = await File.ReadAllBytesAsync(path);
-                target.Source = new Bitmap(new MemoryStream(bytes));
-            }
+                var path = await _model.Source.GetThumbnailAsync(artworkId).ConfigureAwait(false);
+                return path == null ? null : new Bitmap(path);
+            });
+            if (bitmap != null) target.Source = bitmap;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {

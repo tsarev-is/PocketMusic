@@ -412,7 +412,13 @@ internal sealed class FakeHomeSource : IHomeSource
         return Task.FromResult(true);
     }
 
-    public Task<string?> GetThumbnailAsync(long artworkId) => Task.FromResult<string?>(null);
+    public System.Collections.Concurrent.ConcurrentQueue<(long Id, bool OnUi)> CoverRequests { get; } = new();
+
+    public Task<string?> GetThumbnailAsync(long artworkId)
+    {
+        CoverRequests.Enqueue((artworkId, Dispatcher.UIThread.CheckAccess()));
+        return Task.FromResult<string?>(null);
+    }
 
     public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
 

@@ -85,12 +85,19 @@ public static class ImportIntentReader
         try
         {
             using var cursor = context.ContentResolver?.Query(uri, [IOpenableColumns.DisplayName, IOpenableColumns.Size], null, null, null);
-            if (cursor != null && cursor.MoveToFirst())
+            try
             {
-                var nameColumn = cursor.GetColumnIndex(IOpenableColumns.DisplayName);
-                var sizeColumn = cursor.GetColumnIndex(IOpenableColumns.Size);
-                name = nameColumn >= 0 && !cursor.IsNull(nameColumn) ? cursor.GetString(nameColumn) : null;
-                size = sizeColumn >= 0 && !cursor.IsNull(sizeColumn) ? cursor.GetLong(sizeColumn) : -1;
+                if (cursor != null && cursor.MoveToFirst())
+                {
+                    var nameColumn = cursor.GetColumnIndex(IOpenableColumns.DisplayName);
+                    var sizeColumn = cursor.GetColumnIndex(IOpenableColumns.Size);
+                    name = nameColumn >= 0 && !cursor.IsNull(nameColumn) ? cursor.GetString(nameColumn) : null;
+                    size = sizeColumn >= 0 && !cursor.IsNull(sizeColumn) ? cursor.GetLong(sizeColumn) : -1;
+                }
+            }
+            finally
+            {
+                cursor?.Close();
             }
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)

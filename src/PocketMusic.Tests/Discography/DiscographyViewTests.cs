@@ -187,6 +187,12 @@ public sealed class DiscographyViewTests
     public async Task AScrolledReleaseBeyondTheFirstTwelveAndANewChipLoadTheirCovers()
     {
         await using var rig = await DiscographyRig.CreateAsync();
+        var coverChecks = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        rig.Metadata.Files.BeforeFileExists = path =>
+        {
+            if (Path.GetDirectoryName(path) == rig.Metadata.CoversFolder)
+                coverChecks.Enqueue(Avalonia.Threading.Dispatcher.UIThread.CheckAccess());
+        };
         var albums = Enumerable.Range(1, 16).Select(i => Edition(1, $"edition-{i}", $"Album {i:D2}", $"album-{i}")).ToList();
         var single = Edition(1, "single", "Single", "single") with { Types = ReleaseTypes.Single };
         CatalogFixture(rig, [.. albums, single]);
@@ -216,6 +222,8 @@ public sealed class DiscographyViewTests
         view.Click("Синглы 1");
         ShellHarness.Wait(TimeSpan.FromMilliseconds(550));
         view.WaitFor(() => CoverRequested("single") && Decoded("single"));
+        Assert.That(coverChecks, Is.Not.Empty);
+        Assert.That(coverChecks, Has.All.False);
 
         bool CoverRequested(string id) => rig.Metadata.Network.Requests.Any(r => r.IsCoverArt &&
             r.Uri.AbsolutePath.Contains("/" + id + "/", StringComparison.Ordinal));

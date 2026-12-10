@@ -28,6 +28,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     private const string Channel = "playback";
 
     private readonly Handler _handler = new(Looper.MainLooper!);
+    private readonly CancellationTokenSource _measurementLifetime = new();
     private readonly Lock _snapshotLock = new();
     private PlaybackCoordinator _engine = null!;
     private Media3Player _adapter = null!;
@@ -145,6 +146,8 @@ public sealed class PlaybackService : PlaybackLibraryService
     public override void OnDestroy()
     {
         _destroyed = true;
+        _measurementLifetime.Cancel();
+        _measurementLifetime.Dispose();
         _handler.RemoveCallbacks(_tick);
         _handler.RemoveCallbacks(_pauseTimeout);
         _library.Changed -= OnLibraryChange;
@@ -430,7 +433,17 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     private void OnAnalysisChanged(IReadOnlyList<long> tracks, bool measurements)
     {
-        if (measurements) Post(() => { if (_restored) _engine.OnMeasurementsChanged(tracks); });
+        if (measurements) Post(() => { if (_restored) _ = RefreshMeasurementsAsync(tracks, _measurementLifetime.Token); });
+    }
+
+    private async Task RefreshMeasurementsAsync(IReadOnlyList<long> tracks, CancellationToken token)
+    {
+        try { await _engine.OnMeasurementsChangedAsync(tracks, token); }
+        catch (System.OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.LogWarning(ex, "Could not refresh measured playback gains.");
+        }
     }
 
     private void OnLibraryChange(object? sender, LibraryChange change) => Post(() =>

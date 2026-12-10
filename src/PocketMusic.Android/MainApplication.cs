@@ -283,6 +283,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Library.Ui.PinService>();
         services.AddSingleton<PocketMusic.Core.Library.Ui.PlaylistService>();
         services.AddSingleton<IPlaylistRepository>(sp => sp.GetRequiredService<PocketMusic.Core.Library.Ui.PlaylistService>());
+        services.AddSingleton(new PocketMusic.Library.LibraryScrollProbe(() =>
+            global::Android.Util.Log.IsLoggable("PMScroll", global::Android.Util.LogPriority.Debug)));
         services.AddSingleton<PocketMusic.Library.LibraryActions>();
         services.AddSingleton<IPlaylistLookup, PocketMusic.Library.PlaylistLookup>();
         services.AddSingleton<SaveQueueViewModel>();

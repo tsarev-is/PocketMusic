@@ -29,7 +29,7 @@ using PocketMusic.ViewModels;
 
 namespace PocketMusic.Tests.LibraryUi;
 
-public sealed class LibraryScreenTests
+public sealed partial class LibraryScreenTests
 {
     private sealed class Continue : IContinueProvider
     {
@@ -46,15 +46,15 @@ public sealed class LibraryScreenTests
 
     private LibraryActions actions = null!;
     private ServiceProvider services = null!;
-    private ShellHarness Start(int tracks = 24, double width = 360, double scale = 1, Action<ShellHarness>? arrange = null, LibraryDbWriter? readiness = null, double height = 800, bool journal = false)
+    private ShellHarness Start(int tracks = 24, double width = 360, double scale = 1, Action<ShellHarness>? arrange = null, LibraryDbWriter? readiness = null, double height = 800, bool journal = false, ITrackInfoSource? artwork = null, IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null)
     {
         var shell = ShellHarness.Create(tracks: Math.Min(100, Math.Max(tracks, 24)), width: width, height: height, fontScale: scale, configureRoots: (h, roots) =>
         {
             var lib = h.Library;
             if (tracks > 0) UiCollection.Seed(lib, tracks).GetAwaiter().GetResult();
             actions = new(new(lib.Database), new(lib.Writer), new(lib.Writer), new(lib.Writer, lib.Time), h.Navigator, lib.Commands, journal ? new PocketMusic.Core.Library.Favorites.FavoritesService(lib.Writer, new(new(lib.Writer), lib.Time), lib.Events) : h.Favorites,
-                h.Playback, new Continue(), h.TrackInfo, h.Snackbars, lib.Events, lib.Storage, new AppDirectories(lib.Root, lib.Root),
-                new Picker(), h.Playback.Clock, NullLogger<LibraryActions>.Instance, h.Haptics, h.Announcer, readiness);
+                h.Playback, new Continue(), artwork ?? h.TrackInfo, h.Snackbars, lib.Events, lib.Storage, new AppDirectories(lib.Root, lib.Root),
+                new Picker(), h.Playback.Clock, lib.Log.For<LibraryActions>(), h.Haptics, h.Announcer, readiness, files: files, scrollProbe: scrollProbe);
             arrange?.Invoke(h);
             services = new ServiceCollection().AddSingleton(actions).BuildServiceProvider();
             LibraryPages.Register(h.Navigator.Pages, services);

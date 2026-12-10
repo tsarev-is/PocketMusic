@@ -26,6 +26,33 @@ namespace PocketMusic.Tests.Shell;
 public sealed class HomeAndLyricsViewTests
 {
     [AvaloniaTest]
+    public async Task HiddenHomeKeepsItsCardsUntilTheTabReturns()
+    {
+        await using var shell = ShellHarness.Create();
+        var shelf = shell.Get<Control>("RecentShelf");
+        shell.HomeSource.Snapshot = new HomeSnapshot(1, [], [FakeHomeSource.Album(1, "Первый")], 0);
+        await shell.Home.RefreshAsync();
+        shell.Pump();
+        var original = shelf.GetVisualDescendants().OfType<AlbumCard>().Single();
+
+        shell.Shell.SelectTab(TabId.Library);
+        shell.View.FinishTransitions();
+        Assert.That(shelf.IsEffectivelyVisible, Is.False);
+        shell.HomeSource.Snapshot = new HomeSnapshot(2, [], [FakeHomeSource.Album(2, "Второй") with { ArtworkId = 29 }], 0);
+        await shell.Home.RefreshAsync();
+        shell.Pump();
+        Assert.That(shelf.GetVisualDescendants().OfType<AlbumCard>().Single(), Is.SameAs(original));
+        Assert.That(shell.HomeSource.CoverRequests, Is.Empty);
+
+        shell.Shell.SelectTab(TabId.Home);
+        shell.View.FinishTransitions();
+        shell.Pump();
+        Assert.That(shelf.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Второй"), Is.True);
+        ShellHarness.PumpUntil(() => !shell.HomeSource.CoverRequests.IsEmpty);
+        Assert.That(shell.HomeSource.CoverRequests.ToArray(), Is.EqualTo(new[] { (29L, false) }));
+    }
+
+    [AvaloniaTest]
     public async Task Home_ShowsContinueRecentAndFavorites_InThisOrder_AndHidesAnEmptySection()
     {
         await using var shell = ShellHarness.Create();

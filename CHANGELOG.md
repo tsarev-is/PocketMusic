@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Preserve seek indexes in downloaded WebM audio and repair older damaged copies from their recorded source while keeping the library track.
 - Keep the saved queue position when a damaged WebM cannot play, and retain source album years for new WebM downloads.
 - Swipe down to collapse Now Playing or dismiss a player sheet whose content is at the top.
+- Fixed a backward jump when scrolling through an artist’s albums.
 
 ## [0.3.0] — 2026-12-10
 

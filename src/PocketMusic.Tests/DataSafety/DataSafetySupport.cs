@@ -76,9 +76,11 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
     public Action? CopyHook { get; set; }
 
     public Action<string, string>? AfterMove { get; set; }
+    public Action<string>? BeforeFileExists { get; set; }
 
     public bool FileExists(string path)
     {
+        BeforeFileExists?.Invoke(path);
         return _inner.FileExists(path);
     }
 

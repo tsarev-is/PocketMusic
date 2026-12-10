@@ -23,6 +23,7 @@ public sealed partial class PlaybackCoordinator
     private readonly FocusPolicy _focus;
     private readonly SleepTimer _timer;
     private readonly Dictionary<long, PlaybackTrack?> _tracks = [];
+    private readonly SemaphoreSlim _measurementRefresh = new(1, 1);
     private readonly Dictionary<long, bool> _fileAvailability = [];
     private IReadOnlySet<long>? _excludedTracks;
     private readonly HashSet<long> _reported = [];
@@ -857,12 +858,49 @@ public sealed partial class PlaybackCoordinator
     }
 
     /// <summary>
-    /// Invalidates measured gains without publishing an unrelated library or player-state change.
+    /// Reads changed gains on a worker and applies them on the player's application thread.
     /// </summary>
-    public void OnMeasurementsChanged(IReadOnlyList<long> tracks)
+    public async Task OnMeasurementsChangedAsync(IReadOnlyList<long> tracks, CancellationToken token = default)
     {
-        foreach (var id in tracks) _tracks.Remove(id);
-        if (_window.Items.Any(item => tracks.Contains(item.Entry.TrackId))) RefreshWindow();
+        await _measurementRefresh.WaitAsync(token);
+        try
+        {
+            var windowIds = _window.Items.Select(item => item.Entry.TrackId).ToHashSet();
+            var cached = new Dictionary<long, PlaybackTrack>();
+            foreach (var id in tracks)
+            {
+                if (!windowIds.Contains(id)) _tracks.Remove(id);
+                else if (_tracks.GetValueOrDefault(id) is { } known) cached[id] = known;
+            }
+            if (cached.Count == 0) return;
+            var measured = await Task.Run(() => _catalogue.GetTracks(cached.Keys.ToArray()), token);
+            token.ThrowIfCancellationRequested();
+            foreach (var (id, previous) in cached)
+            {
+                // A library edit or repair while the query ran owns the newer catalogue entry.
+                if (ReferenceEquals(previous, _tracks.GetValueOrDefault(id)) &&
+                    measured.TryGetValue(id, out var track) && previous.Gain != track.Gain)
+                    _tracks[id] = previous with { Gain = track.Gain };
+            }
+
+            // Media3 items carry the entry ID. A gain change needs no new media URI or artwork.
+            var current = _player.CurrentIndex;
+            var items = _window.Items;
+            var retainThrough = Math.Min(current + 1, items.Length - 1);
+            for (var i = 0; i < items.Length; i++)
+            {
+                var item = items[i];
+                if (i == current || !cached.ContainsKey(item.Entry.TrackId) ||
+                    _tracks.GetValueOrDefault(item.Entry.TrackId) is not { } latest || item.Track.Gain == latest.Gain)
+                    continue;
+                items = items.SetItem(i, item with { Track = item.Track with { Gain = latest.Gain } });
+                if (i == current + 1) retainThrough = current;
+            }
+            if (items == _window.Items) return;
+            _window = _window with { Items = items };
+            PlanGains(_window, retainThrough);
+        }
+        finally { _measurementRefresh.Release(); }
     }
 
     /// <summary>

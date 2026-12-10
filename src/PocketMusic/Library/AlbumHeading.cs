@@ -7,7 +7,7 @@ namespace PocketMusic.Library;
 
 internal static class AlbumHeading
 {
-    internal static void Add(StackPanel header, Control picture, string title, string artist, string metadata, Action? openArtist)
+    internal static TextBlock Add(StackPanel header, Control picture, string title, string artist, string metadata, Action? openArtist)
     {
         header.Children.Add(picture);
         var heading = Ui.Text(title, "Title1", 2);
@@ -28,5 +28,6 @@ internal static class AlbumHeading
             header.Children.Add(link);
         }
         header.Children.Add(Ui.Text(metadata, "Subhead", 3));
+        return heading;
     }
 }
