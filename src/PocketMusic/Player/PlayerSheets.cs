@@ -163,7 +163,7 @@ internal static class PlayerSheets
         save.Name = "QueueSave";
         AutomationProperties.SetName(clear, ShellTexts.Clear);
         AutomationProperties.SetName(save, ShellTexts.SaveAsPlaylist);
-        // The total at the left, the actions as accent text buttons (48 dp targets) at the right edge.
+        // Give the total the full content width above the action buttons.
         foreach (var action in new[] { save, clear })
         {
             action.Classes.Add("text");
@@ -173,12 +173,11 @@ internal static class PlayerSheets
         }
 
         total.TextWrapping = TextWrapping.Wrap;
-        total.VerticalAlignment = VerticalAlignment.Center;
+        total.TextTrimming = TextTrimming.None;
+        total.MaxLines = 0;
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { save, clear } };
         actions.Margin = new Thickness(0, 0, -12, 0);
-        var footer = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        footer.Place(total, 0);
-        footer.Place(actions, 1);
+        var footer = new StackPanel { Children = { total, actions } };
         void Update()
         {
             total.Text = queue.TotalText;

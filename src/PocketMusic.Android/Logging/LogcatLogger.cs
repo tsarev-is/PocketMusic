@@ -14,9 +14,11 @@ internal sealed class LogcatLogger : ILogger
     public const string Tag = "PocketMusic";
 
     private readonly string _category;
+    private readonly DiagnosticPrivacy _privacy;
 
-    public LogcatLogger(string categoryName)
+    public LogcatLogger(string categoryName, DiagnosticPrivacy privacy)
     {
+        _privacy = privacy;
         var lastDot = categoryName.LastIndexOf('.');
         _category = lastDot >= 0 ? categoryName[(lastDot + 1)..] : categoryName;
     }
@@ -42,12 +44,11 @@ internal sealed class LogcatLogger : ILogger
 #if DEBUG
         var message = formatter(state, exception);
         if (exception is not null) message += $"{System.Environment.NewLine}{exception}";
+        message = LogRedactor.Capture(state, message, _privacy).Message;
 #else
-        var message = LogRedactor.ForLogcat(state, formatter(state, exception), exception);
+        var message = LogRedactor.ForLogcat(state, formatter(state, exception), exception, _privacy);
 #endif
-        message = $"[{_category}] {message}";
-
-        global::Android.Util.Log.WriteLine(ToPriority(logLevel), Tag, message);
+        global::Android.Util.Log.WriteLine(ToPriority(logLevel), Tag, $"[{_category}] {message}");
     }
 
     private static global::Android.Util.LogPriority ToPriority(LogLevel logLevel)

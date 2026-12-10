@@ -1,0 +1,37 @@
+namespace PocketMusic.Core.Metadata.Outbound;
+
+/// <summary>
+/// Purposes allowed to reach the network in M2.
+/// </summary>
+public enum OutboundOperation
+{
+    /// <summary>
+    /// Search for text entered by the owner.
+    /// </summary>
+    SourceSearch = 1,
+
+    /// <summary>
+    /// Load the selected artist’s discography.
+    /// </summary>
+    ArtistCatalog,
+
+    /// <summary>
+    /// Find copies of selected releases or tracks.
+    /// </summary>
+    CopyLookup,
+
+    /// <summary>
+    /// Download or preview a selected item.
+    /// </summary>
+    Download,
+
+    /// <summary>
+    /// Enrich an imported file.
+    /// </summary>
+    FileEnrichment,
+
+    /// <summary>
+    /// Check or validate the extractor release.
+    /// </summary>
+    ExtractorUpdate,
+}

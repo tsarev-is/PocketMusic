@@ -13,12 +13,16 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Crypto;
+using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Import;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Settings;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
+using PocketMusic.Tests.Extractor;
 using PocketMusic.Tests.Import;
 using PocketMusic.Tests.Shell;
 using PocketMusic.ViewModels;
@@ -29,7 +33,7 @@ namespace PocketMusic.Tests.Settings;
 public sealed class SettingsViewTests
 {
     [AvaloniaTest]
-    public async Task HomeGearOpensFiveGroupsAndBackFromTrashRestoresTheScroll()
+    public async Task HomeGearOpensSettingsAndBackFromSubpagesRestoresTheScroll()
     {
         await using var shell = ShellHarness.Create();
         using var settings = new SettingsViewFixture(shell.Navigator, shell.Library.Storage);
@@ -41,12 +45,13 @@ public sealed class SettingsViewTests
         var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
         var list = Scroller(page);
         var headings = VisibleText(page).Where(label => AutomationProperties.GetHeadingLevel(label) == 2).Select(label => label.Text);
-        Assert.That(headings, Is.EqualTo(new[] { "Воспроизведение", "Хранилище и место", "Резервные копии", "Оформление", "О приложении" }));
+        Assert.That(headings, Is.EqualTo(new[]
+        {
+            "Воспроизведение", "Хранилище и место", "Резервные копии", "Оформление", "Источники", "Приватность", "О приложении",
+        }));
         Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Home));
         Assert.That(shell.Get<Control>("TabBar").IsEffectivelyVisible, Is.True);
         Assert.That(shell.Shell.MiniPlayer!.IsVisible, Is.True);
-        Assert.That(Names(page).Any(name => name is not null &&
-            new[] { "Источники", "Рекомендации", "Приватность" }.Any(name.Contains)), Is.False);
 
         list.Offset = new Vector(0, 420);
         shell.Pump();
@@ -63,8 +68,51 @@ public sealed class SettingsViewTests
         Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.TypeOf<SettingsHiddenRef>());
         Assert.That(VisibleText(shell.Shell.SelectedTab.Stack.Top.View!).Select(text => text.Text), Does.Contain("Скрытого нет"));
         Assert.That(shell.View.HandleBack(), Is.True);
+
+        foreach (var (title, route, view) in new (string, Type, Type)[]
+        {
+            ("yt-dlp", typeof(SettingsExtractorRef), typeof(ExtractorSettingsView)),
+            ("Внешние сервисы", typeof(SettingsExternalServicesRef), typeof(ExternalServicesView)),
+            ("Что приложение отправляло", typeof(SettingsOutboundLogRef), typeof(OutboundLogView)),
+        })
+        {
+            shell.Click((Button)Row(returned, title).FocusTarget);
+            Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Home));
+            Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.TypeOf(route));
+            var subpage = shell.Shell.SelectedTab.Stack.Top.View!;
+            Assert.That(subpage, Is.TypeOf(view));
+            Assert.That(VisibleText(subpage).Count(label => label.Text == title), Is.EqualTo(1));
+            Assert.That(subpage.GetVisualDescendants().OfType<ScrollViewer>().First().VerticalScrollBarVisibility,
+                Is.EqualTo(ScrollBarVisibility.Hidden));
+            shell.Click(subpage.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "SettingsBackButton"));
+            Assert.That(shell.Shell.SelectedTab.Stack.Top.View, Is.SameAs(returned));
+            Assert.That(Scroller(returned).Offset.Y, Is.EqualTo(offset).Within(1));
+        }
+
         shell.Click((Button)returned.GetVisualDescendants().Single(control => control is Button { Name: "SettingsBackButton" }));
         Assert.That(shell.Shell.SelectedTab.Stack.CanPop, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task M2PageTitlesWrapInsideTheRightInsetAtLargerFontScale()
+    {
+        await using var shell = ShellHarness.Create(width: 360, fontScale: 1.3);
+        using var settings = new SettingsViewFixture(shell.Navigator, shell.Library.Storage);
+        using var services = Register(shell, settings, new RecordingLibraryCommands());
+        foreach (NavRef route in new NavRef[] { new SettingsExtractorRef(), new SettingsExternalServicesRef(), new SettingsOutboundLogRef() })
+        {
+            shell.Navigator.Open(route);
+            shell.Pump();
+            var page = shell.Shell.SelectedTab.Stack.Top.View!;
+            var title = page.GetVisualDescendants().OfType<RootHeader>().Single().Title;
+            Assert.That(title.TextWrapping, Is.EqualTo(Avalonia.Media.TextWrapping.Wrap), title.Text);
+            Assert.That(title.TextTrimming, Is.EqualTo(Avalonia.Media.TextTrimming.None), title.Text);
+            Assert.That(title.MaxLines, Is.Zero);
+            Assert.That(shell.BoundsInWindow(page).Right - shell.BoundsInWindow(title).Right, Is.EqualTo(16).Within(1));
+            if (route is SettingsOutboundLogRef)
+                Assert.That(title.TextLayout.TextLines.Count, Is.GreaterThan(1));
+            Assert.That(shell.View.HandleBack(), Is.True);
+        }
     }
 
     [AvaloniaTest]
@@ -248,7 +296,8 @@ public sealed class SettingsViewTests
 
         var license = LicenseViews.Entries().First();
         NavRef[] routes = [new SettingsRef(), new SettingsTrashRef(), new SettingsHiddenRef(), new SettingsFolderSearchRef(),
-            new SettingsLicensesRef(), new SettingsLicenseRef(license)];
+            new SettingsLicensesRef(), new SettingsLicenseRef(license), new SettingsExtractorRef(),
+            new SettingsExternalServicesRef(), new SettingsOutboundLogRef()];
         foreach (var route in routes)
         {
             Assert.That(shell.Navigator.CanOpen(route), Is.True, route.ToString());
@@ -457,10 +506,17 @@ public sealed class SettingsViewTests
     internal static ServiceProvider Register(ShellHarness shell, SettingsViewFixture settings, RecordingLibraryCommands commands,
         Func<FolderSearchViewModel>? createFolderSearch = null)
     {
+        var bundled = new ExtractorVersion("bundled", "1", true);
+        var runtime = new ExtractorSettingsViewTests.FakeRuntime(new ExtractorStatus(bundled, null, ExtractorChannel.Stable,
+            true, false, null, null, bundled.Id));
         var registrations = new ServiceCollection()
             .AddSingleton(settings.Model)
             .AddSingleton<INavigator>(shell.Navigator)
-            .AddTransient(_ => Stored(settings, commands));
+            .AddTransient(_ => Stored(settings, commands))
+            .AddSingleton(_ => new ExtractorSettingsViewModel(runtime, settings.Clock, NullLogger<ExtractorSettingsViewModel>.Instance))
+            .AddTransient(_ => new ExternalServicesViewModel(new ExternalServices(new MemorySettings()), runtime))
+            .AddTransient(_ => new OutboundLogViewModel(new OutboundJournal(shell.Library.Writer, settings.Clock),
+                settings.Clock, NullLogger<OutboundLogViewModel>.Instance));
         if (createFolderSearch is not null) registrations.AddTransient(_ => createFolderSearch());
         var services = registrations.BuildServiceProvider();
         SettingsPages.Register(shell.Navigator.Pages, services);

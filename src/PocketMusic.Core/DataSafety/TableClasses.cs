@@ -66,6 +66,10 @@ public static class TableClasses
         ["import_batch"] = TableClass.Excluded,
         ["import_item"] = TableClass.Excluded,
 
+        // The audit stays on this phone, and backups keep only the account's sign-in status.
+        ["outbound_log"] = TableClass.Excluded,
+        ["source_account"] = TableClass.Open,
+
         // ♥ and 'never' go to the open part (filtered below); listening history, stats and Continue positions are private.
         ["feedback"] = TableClass.Open,
         ["play_event"] = TableClass.Private,

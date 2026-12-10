@@ -8,7 +8,7 @@ namespace PocketMusic.Tests;
 
 public sealed partial class DesignResourceTests
 {
-    [GeneratedRegex(@"песн|композици|артист|станци|\bволн[аеуы]|загрузи(ть|те|м|л)|вишлист|лайк|упс|!|^в очередь$|MBID|UIDT|FLOOD_WAIT", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"песн|композици|артист|станци|\bволн[аеуы]|загрузи(ть|те|м|л)|вишлист|лайк|упс|!|^в очередь$|(?<!Теги и )MBID|MBID(?! скачанных треков, после импорта)|UIDT|FLOOD_WAIT", RegexOptions.IgnoreCase)]
     private static partial Regex ForbiddenCopy();
 
     private static IEnumerable<XAttribute> LayoutLiterals(XElement root)
@@ -33,6 +33,12 @@ public sealed partial class DesignResourceTests
         foreach (string file in Directory.GetFiles(RepositoryPaths.File("src", "PocketMusic", "Views"), "*.axaml", SearchOption.AllDirectories))
             Assert.That(LayoutLiterals(XElement.Load(file)), Is.Empty, file);
     }
+
+    [TestCase("Теги и MBID скачанных треков, после импорта", false)]
+    [TestCase("Теги и MBID", true)]
+    [TestCase("MBID скачанных треков, после импорта", true)]
+    public void OnlyTheRequiredPrivacyDisclosureCanUseTheTechnicalIdentifier(string text, bool forbidden) =>
+        Assert.That(ForbiddenCopy().IsMatch(text), Is.EqualTo(forbidden));
 
     [Test]
     public void CopyUsesTheRussianGlossary()

@@ -17,7 +17,7 @@ using PocketMusic.Shell;
 namespace PocketMusic.Settings;
 
 /// <summary>
-/// Presents the five M1 settings sections and their sheets.
+/// Presents the settings sections and their sheets.
 /// </summary>
 public sealed class SettingsView : UserControl
 {
@@ -89,7 +89,12 @@ public sealed class SettingsView : UserControl
             Link(Strings.SettingsLicenses, new SettingsLicensesRef()),
             Row(Strings.SettingsDiagnosticExport, Strings.SettingsAction, OpenExport));
 
-        Content = SettingsLayout.Page(Strings.SettingsTitle, playback, storage, backups, appearance, about);
+        var sources = Group(Strings.SettingsSources, Link(Strings.ExtractorTitle, new SettingsExtractorRef()));
+        var privacy = Group(Strings.SettingsPrivacy,
+            Link(Strings.PrivacyServicesTitle, new SettingsExternalServicesRef()),
+            Link(Strings.PrivacyLogTitle, new SettingsOutboundLogRef()));
+
+        Content = SettingsLayout.Page(Strings.SettingsTitle, playback, storage, backups, appearance, sources, privacy, about);
         UpdatePreferences();
         UpdateStorage();
         UpdateBackup();
@@ -359,15 +364,25 @@ internal static class SettingsLayout
 
     internal static Control PageWithList(string title, ScrollViewer scroller)
     {
-        var back = new Button();
+        ScrollIndicator.ShowWhileScrolling(scroller);
+        return PageWithContent(title, scroller);
+    }
+
+    internal static Control PageWithContent(string title, Control content)
+    {
+        var back = new Button { IsVisible = false };
         back.Classes.Add("icon");
         back.Name = "SettingsBackButton";
         back.Content = new PmIcon { Text = Icons.ArrowBack };
         AutomationProperties.SetName(back, Strings.SettingsBack);
+        back.AttachedToVisualTree += (_, _) => back.IsVisible = back.FindAncestorOfType<ShellView>() is not null;
         back.Click += (_, _) => back.FindAncestorOfType<ShellView>()?.HandleBack();
         var header = new RootHeader(title, "SettingsPageTitle", back: back);
+        header.Title.Margin = new Thickness(0, 0, 12, 0);
+        header.Title.TextWrapping = TextWrapping.Wrap;
+        header.Title.TextTrimming = TextTrimming.None;
+        header.Title.MaxLines = 0;
         DockPanel.SetDock(header, Dock.Top);
-        ScrollIndicator.ShowWhileScrolling(scroller);
-        return new DockPanel { Children = { header, scroller } };
+        return new DockPanel { Children = { header, content } };
     }
 }

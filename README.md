@@ -55,6 +55,38 @@ adb shell am start -n "$(adb shell cmd package resolve-activity --brief com.pock
 
 The gallery includes appearance and motion controls, sample artwork, track gestures, sheets, snackbars and accessibility states. Release builds open the normal start view.
 
+## yt-dlp runtime
+
+The Android build uses [pinned extractor artifacts](build/extractor.lock) and verifies the hashes, native
+library paths, 16 KB ELF and APK alignment, and the final manifest. The app expands Python and compiles the
+bundled yt-dlp on first use. Later yt-dlp releases must pass OpenPGP, SHA-256 and a self-test before activation.
+The [third-party notices](THIRD-PARTY-NOTICES.md#extractor-runtime-artifacts) list sources and licenses.
+
+Open «Настройки → Источники → yt-dlp». The Debug screen switch also opens this page.
+
+```bash
+adb shell am start -n "$(adb shell cmd package resolve-activity --brief com.pocketmusic | tail -1)" --es pm.screen extractor
+```
+
+Acquisition stores the version ID from `IExtractorRuntime.PinActiveVersionAsync` in `download_job.engine_version`
+and implements `IExtractorVersionReferences` for unfinished jobs. It passes the saved ID to `RunAsync` on resume,
+reports extraction outcomes to `RecordExtractionAsync` and uses `CheckForUpdateAsync` for the manual update action.
+
+## Privacy and outbound requests
+
+Open «Что приложение отправляло» and «Внешние сервисы» under «Настройки → Приватность».
+Their Debug screen names are `outbound-log` and `external-services` (use the same `--es pm.screen` switch as for the extractor).
+The journal shows 30 days of operation names, services, times and outcomes. Both snapshot parts omit the journal.
+Source credentials live in the app-private encrypted `secrets.bin` under a dedicated Android Keystore alias.
+A restored source account needs a new sign-in.
+
+M2 adapters use `OutboundHttpClientFactory.CreateClient()` and set `OutboundHttpClientFactory.Operation` on each request
+to the `OutboundIntent` for the owner's action or import batch. A search trigger that returns no intent makes no request.
+Use the same intent and a registry provider when calling `IExtractorRuntime.RunAsync`. A resumed download carries its
+original Wi-Fi constraint. Consult `ExternalServices.IsEnabled` before scheduling work for a service. The transport
+checks that preference again before sending. The log providers redact diagnostic messages, and the settings
+archive also removes paths and channel names when the owner enables that option.
+
 ## Install on a phone
 
 ```bash

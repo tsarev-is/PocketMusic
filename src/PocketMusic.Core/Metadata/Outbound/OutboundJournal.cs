@@ -1,0 +1,63 @@
+using PocketMusic.Core.Library.Data;
+
+namespace PocketMusic.Core.Metadata.Outbound;
+
+/// <summary>
+/// Stores content-free outbound attempts in the local library database.
+/// </summary>
+public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
+{
+    private long Cutoff => clock.GetUtcNow().AddDays(-30).ToUnixTimeMilliseconds();
+
+    /// <summary>
+    /// Reads retained entries from newest to oldest.
+    /// </summary>
+    public async Task<IReadOnlyList<OutboundEntry>> ReadAsync(CancellationToken token = default)
+    {
+        await writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        return await writer.Database.ReadAsync(c => c.Query(
+            "SELECT operation, provider, at, ok, blocked FROM outbound_log WHERE at >= @cutoff ORDER BY at DESC, rowid DESC",
+            r => new OutboundEntry(Parse<OutboundOperation>(r.GetString(0)), Parse<OutboundProvider>(r.GetString(1)),
+                DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2)), r.GetBoolean(3), r.GetBoolean(4)), ("@cutoff", Cutoff)), token)
+            .ConfigureAwait(false);
+    }
+
+    private static T? Parse<T>(string text) where T : struct, Enum =>
+        Enum.TryParse<T>(text, out var value) && Enum.IsDefined(value) ? value : null;
+
+    internal async Task<string> BeginAsync(OutboundIntent? intent, OutboundProvider? provider, bool blocked, CancellationToken token)
+    {
+        await writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        // An in-flight completion must not match an unrelated row after a database restore.
+        return await writer.ExecuteAsync(c => c.Scalar<string>(
+            """
+            INSERT INTO outbound_log(id,run_id,operation,provider,at,ok,blocked,attempts,unsuccessful)
+            VALUES (@id,@run,@op,@provider,@at,0,@blocked,1,1)
+            ON CONFLICT(run_id,provider) DO UPDATE SET ok=0, blocked=max(blocked,excluded.blocked),
+                attempts=attempts+1, unsuccessful=unsuccessful+1
+            RETURNING id
+            """,
+            ("@id", Guid.NewGuid()), ("@run", intent?.RunId ?? Guid.NewGuid()),
+            ("@op", intent?.Operation is { } op && Enum.IsDefined(op) ? op.ToString() : "Unknown"),
+            ("@provider", provider is { } p && Enum.IsDefined(p) ? p.ToString() : "Unknown"),
+            ("@at", clock.GetUtcNow().ToUnixTimeMilliseconds()), ("@blocked", blocked))!, token).ConfigureAwait(false);
+    }
+
+    internal Task DiscardAsync(string id) => writer.ExecuteAsync(c =>
+    {
+        c.Execute("DELETE FROM outbound_log WHERE id=@id AND attempts=1", ("@id", id));
+        c.Execute("""
+            UPDATE outbound_log SET attempts=attempts-1, unsuccessful=unsuccessful-1,
+                ok=(unsuccessful=1 AND blocked=0) WHERE id=@id
+            """, ("@id", id));
+    });
+
+    internal Task SucceedAsync(string id) => writer.ExecuteAsync(c => c.Execute("""
+        UPDATE outbound_log SET unsuccessful=unsuccessful-1, ok=(unsuccessful=1 AND blocked=0) WHERE id=@id
+        """, ("@id", id)));
+
+    /// <summary>
+    /// Removes attempts older than thirty days.
+    /// </summary>
+    public Task PurgeAsync() => writer.ExecuteAsync(c => c.Execute("DELETE FROM outbound_log WHERE at < @cutoff", ("@cutoff", Cutoff)));
+}

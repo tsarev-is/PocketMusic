@@ -94,6 +94,8 @@
         <TransformFile Include="Playback/Java/Metadata.xml" />
     </ItemGroup>
 
+    <Import Project="..\..\build\extractor.targets" />
+
     <!-- Computes ApplicationVersion (versionCode) from ApplicationDisplayVersion; must stay the last import. -->
     <Import Project="..\..\build\Versioning.targets" />
 </Project>

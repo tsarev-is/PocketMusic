@@ -22,13 +22,16 @@ public sealed class FileLoggerProvider : ILoggerProvider, IAsyncDisposable
     private readonly Channel<Work> _queue = Channel.CreateBounded<Work>(new BoundedChannelOptions(4096) { SingleReader = true });
     private readonly Task _writer;
 
-    public FileLoggerProvider(string directory, TimeProvider clock, LogLevel minimum = LogLevel.Information)
+    public FileLoggerProvider(string directory, TimeProvider clock, LogLevel minimum = LogLevel.Information, DiagnosticPrivacy? privacy = null)
     {
         _directory = directory;
         _clock = clock;
         _minimum = minimum;
+        Privacy = privacy;
         _writer = Task.Run(ConsumeAsync);
     }
+
+    internal DiagnosticPrivacy? Privacy { get; }
 
     public ILogger CreateLogger(string categoryName) => new FileLogger(this, categoryName);
 
@@ -123,7 +126,7 @@ public sealed class FileLoggerProvider : ILoggerProvider, IAsyncDisposable
             Func<TState, Exception?, string> formatter)
         {
             if (!IsEnabled(level)) return;
-            var (message, props) = LogRedactor.Capture(state, formatter(state, exception));
+            var (message, props) = LogRedactor.Capture(state, formatter(state, exception), owner.Privacy);
             if (exception is not null) props["ExceptionType"] = exception.GetType().Name;
             var code = props.GetValueOrDefault("Code") ?? eventId.Name ??
                 (eventId.Id == 0 ? null : eventId.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));

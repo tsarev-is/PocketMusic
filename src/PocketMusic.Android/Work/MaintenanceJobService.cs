@@ -1,5 +1,8 @@
 using Android.App;
 using Android.App.Job;
+using Android.Net;
+using Android.Net.Wifi;
+using PocketMusic.Core.Extractor;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.DataSafety.Backup;
@@ -8,36 +11,113 @@ using PocketMusic.Core.Library;
 namespace PocketMusic.Android.Work;
 
 /// <summary>
-/// Runs the nightly snapshot (<c>backup.daily</c>) in the app process. Only the system may bind to it
-/// (<c>BIND_JOB_SERVICE</c>). A stop by the system cancels the snapshot between steps; the next run removes what was left.
+/// Runs periodic backup and extractor maintenance. Only the system may bind to the service.
 /// </summary>
 [Service(Name = "com.pocketmusic.MaintenanceJobService", Permission = "android.permission.BIND_JOB_SERVICE")]
 public class MaintenanceJobService : JobService
 {
     private static readonly TimeSpan StartTimeout = TimeSpan.FromMinutes(5);
-
-    private CancellationTokenSource? _cancellation;
+    private readonly Dictionary<int, MaintenanceRun> _jobs = [];
 
     /// <inheritdoc />
     public override bool OnStartJob(JobParameters? parameters)
     {
-        _cancellation = new CancellationTokenSource();
-        _ = RunAsync(parameters, _cancellation.Token);
+        if (parameters is null || parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId))
+            return false;
+
+        var run = new MaintenanceRun();
+        lock (_jobs)
+            _jobs.Add(parameters.JobId, run);
+
+        _ = Task.Run(() => RunAsync(parameters, run));
         return true;
     }
 
     /// <inheritdoc />
     public override bool OnStopJob(JobParameters? parameters)
     {
-        _cancellation?.Cancel();
+        lock (_jobs)
+        {
+            if (parameters is not null && _jobs.Remove(parameters.JobId, out var run))
+                run.Stopping = run.Cancellation.CancelAsync();
+        }
+
         return true;
     }
 
-    private async Task RunAsync(JobParameters? parameters, CancellationToken cancellationToken)
+    private async Task RunAsync(JobParameters parameters, MaintenanceRun run)
     {
+        using var cancellation = run.Cancellation;
         var services = MainApplication.Services;
         var logger = services.GetRequiredService<ILogger<MaintenanceJobService>>();
         var reschedule = false;
+        try
+        {
+            if (parameters.JobId == ExtractorUpdateScheduler.JobId)
+            {
+                if (IsUnmeteredWifi())
+                    await services.GetRequiredService<ExtractorRuntime>().CheckAutomaticallyAsync(cancellation.Token).ConfigureAwait(false);
+                else
+                {
+                    logger.LogInformation("Extractor update check skipped because unmetered Wi-Fi is unavailable.");
+                    reschedule = true;
+                }
+            }
+            else
+            {
+                reschedule = await RunBackupAsync(services, logger, cancellation.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            logger.LogInformation("Maintenance job {JobId} was stopped.", parameters.JobId);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Maintenance job {JobId} failed.", parameters.JobId);
+        }
+        finally
+        {
+            lock (_jobs)
+            {
+                if (_jobs.GetValueOrDefault(parameters.JobId) == run)
+                {
+                    _jobs.Remove(parameters.JobId);
+                    JobFinished(parameters, reschedule);
+                }
+            }
+
+            try
+            {
+                await run.Stopping.ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "Stopping maintenance job {JobId} failed.", parameters.JobId);
+            }
+        }
+    }
+
+    private sealed class MaintenanceRun
+    {
+        public CancellationTokenSource Cancellation { get; } = new();
+        public Task Stopping { get; set; } = Task.CompletedTask;
+    }
+
+    private bool IsUnmeteredWifi()
+    {
+        var manager = (ConnectivityManager?)GetSystemService(ConnectivityService);
+        using var network = manager?.ActiveNetwork;
+        using var capabilities = manager?.GetNetworkCapabilities(network);
+        // Connectivity can still report the last Wi-Fi network while the radio is being disabled.
+        var wifi = (WifiManager?)GetSystemService(WifiService);
+        return capabilities?.HasTransport(TransportType.Wifi) == true
+            && capabilities.HasCapability(NetCapability.NotMetered)
+            && wifi?.IsWifiEnabled == true;
+    }
+
+    private static async Task<bool> RunBackupAsync(IServiceProvider services, ILogger logger, CancellationToken cancellationToken)
+    {
         try
         {
             // The job may start the process: wait for the start sequence to reach an outcome (not just for the database to open).
@@ -47,27 +127,20 @@ public class MaintenanceJobService : JobService
             {
                 // Without access the service itself records «no access» for both parts instead of the job exiting silently.
                 var result = await services.GetRequiredService<BackupService>().RunNowAsync(null, cancellationToken).ConfigureAwait(false);
-                reschedule = !result.Open.Written && result.Open.ErrorCode is BackupCodes.IoError or BackupCodes.NoSpace;
+                return !result.Open.Written && result.Open.ErrorCode is BackupCodes.IoError or BackupCodes.NoSpace;
             }
             else
             {
                 // A restore offer waits for the owner's answer (a snapshot of the empty library must not hide the copy), and a
                 // database that cannot be opened has nothing to save.
                 logger.LogInformation("The nightly snapshot is skipped: the collection is {Status}.", status);
+                return false;
             }
         }
         catch (Exception exception) when (exception is OperationCanceledException or TimeoutException)
         {
             logger.LogInformation("The nightly snapshot was stopped before it started or finished.");
-            reschedule = true;
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(exception, "The nightly snapshot failed.");
-        }
-        finally
-        {
-            JobFinished(parameters, reschedule);
+            return true;
         }
     }
 }

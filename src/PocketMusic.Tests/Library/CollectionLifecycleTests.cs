@@ -4,6 +4,7 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Scanning;
 using PocketMusic.Core.Library.State;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Tests.Library;
@@ -59,6 +60,17 @@ public sealed class CollectionLifecycleTests
             Assert.That(Directory.Exists(CollectionPaths.Library(_storage.CollectionRoot)), Is.True);
             Assert.That(Directory.Exists(CollectionPaths.Inbox(_storage.CollectionRoot)), Is.True);
         });
+    }
+
+    [Test]
+    public async Task JournalPurgeFailureStillStartsCollection()
+    {
+        await _writer.MigrateAsync(new MigrationRunner());
+        await _writer.ExecuteAsync(c => c.Execute("DROP TABLE outbound_log"));
+        using var startup = CreateStartup(out _, new OutboundJournal(_writer, TimeProvider.System));
+        await startup.StartAsync();
+        Assert.That(startup.Status, Is.EqualTo(CollectionStatus.Ready));
+        Assert.That(_log.Entries.Any(e => e.Message.Contains("Could not purge the outbound journal")), Is.True);
     }
 
     [Test]
@@ -393,7 +405,7 @@ public sealed class CollectionLifecycleTests
         Assert.That(condition(), Is.True, "The condition was not reached in time.");
     }
 
-    private LibraryStartup CreateStartup(out AppStateStore appState)
+    private LibraryStartup CreateStartup(out AppStateStore appState, OutboundJournal? journal = null)
     {
         appState = new AppStateStore(_writer);
         return new LibraryStartup(
@@ -405,7 +417,7 @@ public sealed class CollectionLifecycleTests
             new CollectionFolders(_storage, _log.For<CollectionFolders>()),
             new RecordingScanner(_calls),
             new RecordingPurger(_calls, () => _purgeDone?.TrySetResult()),
-            _log.For<LibraryStartup>());
+            _log.For<LibraryStartup>(), outboundJournal: journal);
     }
 
     private sealed class RecordingMigrations(List<string> calls) : IMigrationRunner

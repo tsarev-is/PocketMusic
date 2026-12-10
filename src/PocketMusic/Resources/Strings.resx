@@ -484,7 +484,7 @@
     <value>Экспорт диагностики</value>
   </data>
   <data name="SettingsScrub" xml:space="preserve">
-    <value>Скрыть пути и названия</value>
+    <value>Убрать пути и имена каналов</value>
   </data>
   <data name="SettingsShare" xml:space="preserve">
     <value>Поделиться</value>
@@ -507,4 +507,73 @@
   <data name="SettingsBackupLast" xml:space="preserve">
     <value>Последняя: {0}</value>
   </data>
+    <data name="ExtractorTitle" xml:space="preserve"><value>yt-dlp</value></data>
+    <data name="ExtractorActive" xml:space="preserve"><value>{0} · {1}</value></data>
+    <data name="ExtractorBundled" xml:space="preserve"><value>из приложения</value></data>
+    <data name="ExtractorDownloaded" xml:space="preserve"><value>скачана</value></data>
+    <data name="ExtractorPrevious" xml:space="preserve"><value>Предыдущая версия: {0}</value></data>
+    <data name="ExtractorNoPrevious" xml:space="preserve"><value>Предыдущая версия отсутствует</value></data>
+    <data name="ExtractorChannel" xml:space="preserve"><value>Канал обновлений</value></data>
+    <data name="ExtractorAutomatic" xml:space="preserve"><value>Проверять обновления автоматически</value></data>
+    <data name="ExtractorCheck" xml:space="preserve"><value>Проверить обновление</value></data>
+    <data name="ExtractorChecking" xml:space="preserve"><value>Проверяем…</value></data>
+    <data name="ExtractorNeverChecked" xml:space="preserve"><value>Проверок пока не было</value></data>
+    <data name="ExtractorCheckedToday" xml:space="preserve"><value>Проверено сегодня в {0}</value></data>
+    <data name="ExtractorCheckedAt" xml:space="preserve"><value>Проверено {0}</value></data>
+    <data name="ExtractorCurrent" xml:space="preserve"><value>Установлена последняя версия</value></data>
+    <data name="ExtractorActivated" xml:space="preserve"><value>Обновление установлено</value></data>
+    <data name="ExtractorNoNetwork" xml:space="preserve"><value>Не удалось проверить обновление: нет сети</value></data>
+    <data name="ExtractorTryLater" xml:space="preserve"><value>Не удалось проверить обновление. Попробуйте позже</value></data>
+    <data name="ExtractorMissingAsset" xml:space="preserve"><value>Обновление отклонено: в выпуске не хватает файлов</value></data>
+    <data name="ExtractorBadSignature" xml:space="preserve"><value>Обновление отклонено: подпись не прошла проверку</value></data>
+    <data name="ExtractorHashMismatch" xml:space="preserve"><value>Обновление отклонено: файл повреждён или подменён</value></data>
+    <data name="ExtractorSelfTestFailed" xml:space="preserve"><value>Новая версия yt-dlp не запустилась, оставлена {0}</value></data>
+    <data name="ExtractorWaitingForNetwork" xml:space="preserve"><value>Обновление проверено. Самопроверка продолжится после следующей проверки</value></data>
+    <data name="ExtractorRejected" xml:space="preserve"><value>Этот выпуск ранее откатили. Его можно проверить вручную</value></data>
+    <data name="ExtractorCheckFailed" xml:space="preserve"><value>Не удалось проверить обновление</value></data>
+    <data name="ExtractorRollback" xml:space="preserve"><value>Откатить</value></data>
+    <data name="ExtractorNoRollback" xml:space="preserve"><value>Это версия из приложения, откатывать некуда</value></data>
+    <data name="ExtractorRolledBack" xml:space="preserve"><value>Откачено к {0}</value></data>
+    <data name="ExtractorAutoRolledBack" xml:space="preserve"><value>yt-dlp {0} не справлялся со ссылками, вернули {1}</value></data>
+    <data name="ExtractorRollbackFailed" xml:space="preserve"><value>Не удалось откатить yt-dlp</value></data>
+    <data name="PrivacyLogTitle" xml:space="preserve"><value>Что приложение отправляло</value></data>
+    <data name="PrivacyEmpty" xml:space="preserve"><value>Приложение ещё ничего не отправляло</value></data>
+    <data name="PrivacyServicesTitle" xml:space="preserve"><value>Внешние сервисы</value></data>
+    <data name="PrivacyMusicBrainzHint" xml:space="preserve"><value>Теги и MBID скачанных треков, после импорта. Имя или идентификатор исполнителя при открытии дискографии.</value></data>
+    <data name="PrivacyCoverHint" xml:space="preserve"><value>Идентификатор релиза для обложки, после импорта или при открытии дискографии.</value></data>
+    <data name="PrivacyAutomatic" xml:space="preserve"><value>Автопроверка обновлений yt-dlp</value></data>
+    <data name="PrivacyUpdateHint" xml:space="preserve"><value>Раз в сутки по Wi-Fi проверяется выпуск на GitHub. Для самопроверки открывается тестовая ссылка YouTube Music.</value></data>
+    <data name="PrivacySourceSearch" xml:space="preserve"><value>Поиск в источнике</value></data>
+    <data name="PrivacyArtistCatalog" xml:space="preserve"><value>Каталог исполнителя</value></data>
+    <data name="PrivacyCopyLookup" xml:space="preserve"><value>Подбор копий</value></data>
+    <data name="PrivacyDownload" xml:space="preserve"><value>Загрузка</value></data>
+    <data name="PrivacyFileEnrichment" xml:space="preserve"><value>Обогащение файла</value></data>
+    <data name="PrivacyExtractorUpdate" xml:space="preserve"><value>Обновление yt-dlp</value></data>
+    <data name="PrivacyUnknownOperation" xml:space="preserve"><value>Неизвестная операция</value></data>
+    <data name="PrivacyUnknownProvider" xml:space="preserve"><value>Неизвестный сервис</value></data>
+    <data name="PrivacyExtractorSite" xml:space="preserve"><value>Сайт yt-dlp</value></data>
+    <data name="PrivacySuccess" xml:space="preserve"><value>успешно</value></data>
+    <data name="PrivacyFailed" xml:space="preserve"><value>ошибка</value></data>
+    <data name="PrivacyBlocked" xml:space="preserve"><value>заблокировано</value></data>
+    <data name="PrivacyKeepDetails" xml:space="preserve"><value>Оставить пути и имена каналов</value></data>
+    <data name="PrivacyLoading" xml:space="preserve"><value>Загружаем журнал…</value></data>
+    <data name="PrivacyCannotRead" xml:space="preserve"><value>Не удалось открыть журнал</value></data>
+    <data name="PrivacyRetry" xml:space="preserve"><value>Повторить</value></data>
+    <data name="PrivacyMusicBrainz" xml:space="preserve"><value>MusicBrainz</value></data>
+    <data name="PrivacyCoverArtArchive" xml:space="preserve"><value>Cover Art Archive</value></data>
+  <data name="PrivacyToday" xml:space="preserve"><value>Сегодня</value></data>
+  <data name="PrivacyYesterday" xml:space="preserve"><value>Вчера</value></data>
+  <data name="PrivacyNeedsSignIn" xml:space="preserve"><value>Нужен вход</value></data>
+  <data name="PrivacyFixtureEmpty" xml:space="preserve"><value>Нет тестового секрета</value></data>
+  <data name="PrivacyFixtureReady" xml:space="preserve"><value>Тестовый секрет доступен</value></data>
+  <data name="PrivacyFixtureSave" xml:space="preserve"><value>Сохранить тестовый секрет</value></data>
+  <data name="PrivacyFixtureExport" xml:space="preserve"><value>Экспорт диагностики</value></data>
+  <data name="SettingsSources" xml:space="preserve">
+    <value>Источники</value>
+  </data>
+  <data name="SettingsPrivacy" xml:space="preserve">
+    <value>Приватность</value>
+  </data>
+  <data name="ExtractorStable" xml:space="preserve"><value>Стабильный</value></data>
+  <data name="ExtractorNightly" xml:space="preserve"><value>Ночной</value></data>
 </root>

@@ -126,7 +126,7 @@ public class MainActivity : AvaloniaMainActivity
         PlaybackDebug.Handle(intent);
         DataSafetyDebug.Handle(intent);
         InsetsDebug.Handle(this, intent);
-        if (intent?.GetStringExtra("pm.screen") != "gallery") return;
+        if (intent?.GetStringExtra("pm.screen") is not ("gallery" or "extractor" or "outbound-log" or "external-services" or "privacy-check")) return;
         Intent = intent;
         if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IActivityApplicationLifetime lifetime)
             Content = lifetime.MainViewFactory?.Invoke();

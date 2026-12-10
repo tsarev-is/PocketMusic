@@ -15,6 +15,12 @@ public sealed class SettingsRow : Grid
     private static readonly StyledProperty<double> FontScaleProperty =
         AvaloniaProperty.Register<SettingsRow, double>("FontScale", 1);
 
+    /// <summary>
+    /// Allows the displayed switch state to follow a view model binding.
+    /// </summary>
+    public static readonly DirectProperty<SettingsRow, bool> IsOnProperty =
+        AvaloniaProperty.RegisterDirect<SettingsRow, bool>(nameof(IsOn), row => row.IsOn, (row, value) => row.IsOn = value);
+
     private readonly Grid _layout = new() { ColumnSpacing = 12, VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _labels = new() { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _label = MakeText("Body");
@@ -139,8 +145,10 @@ public sealed class SettingsRow : Grid
         get => _switch.IsOn;
         set
         {
+            var old = _switch.IsOn;
             _switch.IsOn = value;
             Value = value ? _onLabel : _offLabel;
+            if (old != value) RaisePropertyChanged(IsOnProperty, old, value);
         }
     }
 

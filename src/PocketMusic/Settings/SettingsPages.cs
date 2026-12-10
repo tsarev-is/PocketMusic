@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using PocketMusic.Shell;
 using PocketMusic.ViewModels;
+using PocketMusic.Views;
 
 namespace PocketMusic.Settings;
 
@@ -26,6 +27,21 @@ public sealed record SettingsLicenseRef(LicenseEntry Entry) : NavRef;
 public sealed record SettingsFolderSearchRef : NavRef;
 
 /// <summary>
+/// The extractor version and update settings.
+/// </summary>
+public sealed record SettingsExtractorRef : NavRef;
+
+/// <summary>
+/// The controls for external services.
+/// </summary>
+public sealed record SettingsExternalServicesRef : NavRef;
+
+/// <summary>
+/// The journal of outbound operations.
+/// </summary>
+public sealed record SettingsOutboundLogRef : NavRef;
+
+/// <summary>
 /// Registers the Settings routes in the app shell.
 /// </summary>
 public static class SettingsPages
@@ -47,5 +63,11 @@ public static class SettingsPages
             model => LicenseViews.Text((LicenseEntry)model), availableWithoutCollection: true);
         pages.Register<SettingsFolderSearchRef>(_ => services.GetRequiredService<FolderSearchViewModel>(),
             model => new FolderSearchView((FolderSearchViewModel)model), availableWithoutCollection: true);
+        pages.Register<SettingsExtractorRef>(_ => services.GetRequiredService<ExtractorSettingsViewModel>(),
+            model => new ExtractorSettingsView { DataContext = model }, availableWithoutCollection: true);
+        pages.Register<SettingsExternalServicesRef>(_ => services.GetRequiredService<ExternalServicesViewModel>(),
+            model => new ExternalServicesView((ExternalServicesViewModel)model), availableWithoutCollection: true);
+        pages.Register<SettingsOutboundLogRef>(_ => services.GetRequiredService<OutboundLogViewModel>(),
+            model => new OutboundLogView { DataContext = model }, availableWithoutCollection: true);
     }
 }

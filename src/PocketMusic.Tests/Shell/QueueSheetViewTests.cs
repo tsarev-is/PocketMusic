@@ -382,7 +382,7 @@ public sealed class QueueSheetViewTests
     }
 
     [AvaloniaTest]
-    public async Task TheFooter_TotalAtTheLeft_ClearAsAnAccentTextButtonAtTheRightEdge()
+    public async Task TheFooter_TotalHasItsOwnFullWidthLineAboveTheActions()
     {
         await using var shell = ShellHarness.Create(tracks: 6);
         shell.StartAlbum();
@@ -398,7 +398,11 @@ public sealed class QueueSheetViewTests
         Assert.That(((Avalonia.Media.ISolidColorBrush)clear.Foreground!).Color, Is.EqualTo(((Avalonia.Media.ISolidColorBrush)shell.Window.FindResource("Accent")!).Color));
         Assert.That(clear.Bounds.Height, Is.GreaterThanOrEqualTo(48));
         Assert.That(label.Right, Is.EqualTo(content).Within(1), "the label ends at the content edge of the sheet");
-        Assert.That(shell.BoundsInWindow(total).Left, Is.LessThan(label.Left));
+        var summary = shell.BoundsInWindow(total);
+        Assert.That(summary.Left, Is.LessThan(label.Left));
+        Assert.That(summary.Bottom, Is.LessThanOrEqualTo(shell.BoundsInWindow(clear).Top));
+        Assert.That(total.MaxLines, Is.Zero);
+        Assert.That(total.TextTrimming, Is.EqualTo(Avalonia.Media.TextTrimming.None));
     }
 
     private static Control Handle(ShellHarness shell, long entryId) =>

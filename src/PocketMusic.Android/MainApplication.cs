@@ -7,10 +7,12 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Android.Logging;
 using PocketMusic.Android.Playback;
 using PocketMusic.Android.Import;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Playback;
 using PocketMusic.Android.Storage;
 using PocketMusic.Android.Work;
+using PocketMusic.Android.Extractor;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Crypto;
 using PocketMusic.Core.DataSafety.Inbox;
@@ -48,7 +50,7 @@ using PocketMusic.Settings;
 
 namespace PocketMusic.Android;
 
-[Application]
+[Application(ExtractNativeLibs = true)]
 public class MainApplication : AvaloniaAndroidApplication<App>
 {
     public MainApplication(nint javaReference, JniHandleOwnership transfer)
@@ -82,6 +84,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         base.OnCreate();
         // On a worker thread: the first start may recover and migrate the database, which must not hold up the main looper.
         _ = Task.Run(() => StartLibraryAsync(App.Services));
+        _ = Task.Run(() => ScheduleExtractorUpdates(this, Services));
     }
 
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
@@ -93,11 +96,22 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     private static ServiceProvider BuildServices(Context context)
     {
         var services = new ServiceCollection();
+        services.AddSingleton(sp => new SecretStore(Path.Combine(context.FilesDir!.AbsolutePath, "secrets.bin"),
+            new AndroidDeviceKeyWrapper("pm_source_secrets_v1"), sp.GetRequiredService<ILogger<SecretStore>>()));
+        services.AddSingleton<ISecretStore>(sp => sp.GetRequiredService<SecretStore>());
+        services.AddSingleton(sp => new DiagnosticPrivacy(message => sp.GetRequiredService<SecretStore>().Redact(message),
+            context.FilesDir!.AbsolutePath));
+        services.AddSingleton<OutboundJournal>();
+        services.AddSingleton(sp => new OutboundBoundary(sp.GetRequiredService<OutboundJournal>(), sp.GetRequiredService<ExternalServices>(),
+            () => ExtractorUpdateScheduler.HasWifi(context), sp.GetRequiredService<ILogger<OutboundBoundary>>()));
+        services.AddSingleton<ExternalServices>();
+        services.AddTransient<ExternalServicesViewModel>();
+        services.AddTransient<OutboundLogViewModel>();
         services.AddSingleton(sp => new FileLoggerProvider(Path.Combine(context.FilesDir!.AbsolutePath, "logs"),
-            sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<TimeProvider>(), privacy: sp.GetRequiredService<DiagnosticPrivacy>()));
         services.AddSingleton<ILoggerProvider>(sp => sp.GetRequiredService<FileLoggerProvider>());
+        services.AddSingleton<ILoggerProvider, LogcatLoggerProvider>();
         services.AddLogging(logging => logging
-            .AddProvider(new LogcatLoggerProvider())
 #if DEBUG
             .SetMinimumLevel(LogLevel.Debug));
 #else
@@ -107,6 +121,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton(context);
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IAppSettings, AndroidSettings>();
+        services.AddExtractor();
         services.AddSingleton<IFontScale, AndroidFontScale>();
         services.AddSingleton<IHaptics, AndroidFeedback>();
         services.AddSingleton<IArtworkPalette, AndroidArtworkPalette>();
@@ -449,6 +464,19 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         {
             logger.LogInformation("The last snapshot is older than 36 hours: writing a catch-up snapshot.");
             await backups.RunNowAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static void ScheduleExtractorUpdates(Context context, IServiceProvider services)
+    {
+        try
+        {
+            ExtractorUpdateScheduler.EnsureScheduled(context);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            services.GetRequiredService<ILogger<MainApplication>>()
+                .LogWarning(exception, "Could not schedule extractor updates.");
         }
     }
 }

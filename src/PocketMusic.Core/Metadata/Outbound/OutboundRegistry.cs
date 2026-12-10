@@ -1,0 +1,56 @@
+namespace PocketMusic.Core.Metadata.Outbound;
+
+internal static class OutboundRegistry
+{
+    internal static OutboundProvider? HttpProvider(OutboundOperation? operation, Uri uri, HttpMethod method, bool redirect)
+    {
+        if (uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length != 0)
+            return null;
+
+        var path = uri.AbsolutePath;
+        if (uri.IdnHost == "music.youtube.com" && method == HttpMethod.Post)
+        {
+            if (path == "/youtubei/v1/search" && operation is OutboundOperation.SourceSearch or OutboundOperation.CopyLookup ||
+                path == "/youtubei/v1/browse" && operation == OutboundOperation.ArtistCatalog)
+                return OutboundProvider.YouTubeMusic;
+        }
+
+        if (method != HttpMethod.Get)
+            return null;
+
+        if (operation is OutboundOperation.ArtistCatalog or OutboundOperation.FileEnrichment)
+        {
+            if (uri.IdnHost == "musicbrainz.org" && path.StartsWith("/ws/2/", StringComparison.Ordinal))
+                return OutboundProvider.MusicBrainz;
+            if (uri.IdnHost == "coverartarchive.org" &&
+                (path.StartsWith("/release/", StringComparison.Ordinal) || path.StartsWith("/release-group/", StringComparison.Ordinal)))
+                return OutboundProvider.CoverArtArchive;
+            if (redirect && (uri.IdnHost == "archive.org" || uri.IdnHost.EndsWith(".archive.org", StringComparison.Ordinal))
+                && path.Contains("/mbid-", StringComparison.Ordinal))
+                return OutboundProvider.CoverArtArchive;
+        }
+
+        if (operation == OutboundOperation.ExtractorUpdate && (uri.IdnHost switch
+        {
+            "api.github.com" => uri.Query.Length == 0 && path is ("/repos/yt-dlp/yt-dlp/releases/latest" or "/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest"),
+            "github.com" => uri.Query.Length == 0 && path.Split('/') is
+                ["", "yt-dlp", "yt-dlp" or "yt-dlp-nightly-builds", "releases", "download", var tag, "yt-dlp" or "SHA2-256SUMS" or "SHA2-256SUMS.sig"]
+                && Extractor.ExtractorVersionStore.IsTag(tag),
+            "release-assets.githubusercontent.com" or "objects.githubusercontent.com" => redirect,
+            _ => false,
+        }))
+            return OutboundProvider.GitHub;
+
+        return null;
+    }
+
+    internal static bool AllowsProcess(OutboundOperation operation, OutboundProvider provider) => operation switch
+    {
+        OutboundOperation.CopyLookup => provider == OutboundProvider.YouTubeMusic,
+        OutboundOperation.ArtistCatalog =>
+            provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,
+        OutboundOperation.Download => provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic
+            or OutboundProvider.SoundCloud or OutboundProvider.ExtractorSite,
+        _ => false,
+    };
+}

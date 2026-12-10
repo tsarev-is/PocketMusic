@@ -37,3 +37,35 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 The test samples `src/PocketMusic.Tests/Resources/Search/Stemming/*.tsv` are 1 000-word excerpts of the official Snowball vocabularies (`snowball-data`, BSD 3-Clause as above).
+
+## Extractor runtime artifacts
+
+[The build lock](build/extractor.lock) records source URLs and SHA-256 pins for the two downloaded artifacts.
+
+| Artifact | Version and license | SHA-256 |
+| --- | --- | --- |
+| [youtubedl-android `library` AAR](https://central.sonatype.com/artifact/io.github.junkfood02.youtubedl-android/library/0.18.1) | 0.18.1, GPL-3.0. Supplies the Python 3.12 launcher and prefix, plus QuickJS 2025-04-26. | `579b5fb480892b1abc2b218c2089699d52759cc8d7ba256bf876453f0365faef` |
+| [yt-dlp zipapp](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23) | 2026.11.23, Unlicense, with MIT and ISC components. [Upstream licensing details](https://github.com/yt-dlp/yt-dlp/blob/master/THIRD_PARTY_LICENSES.txt). | `e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256` |
+
+The APK uses three prebuilt files per ABI from the AAR's `jni/<abi>/` entries. The Python payload includes
+[Python under the PSF License](https://docs.python.org/3.12/license.html) and third-party libraries such as
+[OpenSSL under Apache-2.0](https://openssl-library.org/source/license/), [PyCryptodome under BSD-2-Clause and public-domain terms](https://www.pycryptodome.org/src/license), and
+[Mutagen under GPL-2.0-or-later](https://github.com/quodlibet/mutagen/blob/main/COPYING).
+[QuickJS is MIT-licensed](https://github.com/bellard/quickjs/blob/master/LICENSE).
+
+The lock file lists the components of both archives. Their license texts are bundled in [Assets/Licenses](src/PocketMusic/Assets/Licenses)
+and shown in the app under «Лицензии». Entries with the AAR version refer to the pinned Android package.
+
+| ABI | File | SHA-256 |
+| --- | --- | --- |
+| arm64-v8a | `libpython.so` | `58ba29cfc5a6d88281c07b2b480fb1d8cce1b78f280b002347f792cfd9cf5901` |
+| arm64-v8a | `libpython.zip.so` | `7edecb6c9bd3a94456168d44911d8aea9f917bedef90c320a29500d92ac3eb62` |
+| arm64-v8a | `libqjs.so` | `a0fe160a8cd76eec34132f945664856e96687d701e3b1ff28dff44ea1fad13bc` |
+| x86_64 (emulator) | `libpython.so` | `894dd7e4f8dcc47dd8e87b5d2696e0e6eb03d125683e8b81475682fb8f619e87` |
+| x86_64 (emulator) | `libpython.zip.so` | `27caa316e09681ada860fdb6b35c1914e541e266e674141361758ac127fe2f15` |
+| x86_64 (emulator) | `libqjs.so` | `d295c3d13f5cbd17ac8de1a4e4352ac7099617e3cfa2706977a7c2ac7092b487` |
+
+Release APKs build for arm64-v8a by default. Debug and explicit single-RID Release verification can target x86_64.
+[Bouncy Castle Cryptography](https://www.bouncycastle.org/licence.html) 2.7.0 verifies OpenPGP signatures using the
+[yt-dlp signing key](https://github.com/yt-dlp/yt-dlp/blob/master/public.key) pinned to fingerprint
+`AC0CBBE6848D6A873464AF4E57CF65933B5A7581`.

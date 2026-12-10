@@ -1,0 +1,42 @@
+namespace PocketMusic.Core.Metadata.Outbound;
+
+/// <summary>
+/// Service identifiers that may be persisted in the outbound journal.
+/// </summary>
+public enum OutboundProvider
+{
+    /// <summary>
+    /// YouTube Music.
+    /// </summary>
+    YouTubeMusic = 1,
+
+    /// <summary>
+    /// YouTube.
+    /// </summary>
+    YouTube,
+
+    /// <summary>
+    /// SoundCloud.
+    /// </summary>
+    SoundCloud,
+
+    /// <summary>
+    /// Another site supported by the extractor.
+    /// </summary>
+    ExtractorSite,
+
+    /// <summary>
+    /// MusicBrainz metadata.
+    /// </summary>
+    MusicBrainz,
+
+    /// <summary>
+    /// Cover Art Archive artwork.
+    /// </summary>
+    CoverArtArchive,
+
+    /// <summary>
+    /// GitHub release metadata and assets.
+    /// </summary>
+    GitHub,
+}

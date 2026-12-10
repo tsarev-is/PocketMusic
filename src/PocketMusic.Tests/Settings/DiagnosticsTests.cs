@@ -48,6 +48,36 @@ public sealed class DiagnosticsTests
     }
 
     [Test]
+    public async Task ArchiveCombinesM1ScrubbingWithM2LogAndReportRedaction()
+    {
+        var root = Directory.CreateTempSubdirectory("pm-diagnostics-privacy-");
+        try
+        {
+            const string credential = "stored-source-credential";
+            var privacy = new DiagnosticPrivacy(text => text.Replace(credential, "[скрыто]", StringComparison.Ordinal), root.FullName);
+            var logs = Path.Combine(root.FullName, "logs");
+            await using var provider = new FileLoggerProvider(logs, TimeProvider.System, privacy: privacy);
+            var logger = provider.CreateLogger("Test");
+            logger.LogWarning("Lookup {SearchQuery}, credential {Message}", "private search terms", credential);
+            logger.LogWarning("yt-dlp URL https://example.test/a?lsig=private-signature&itag=251");
+            logger.LogWarning("uploader: 'Private Uploader'");
+            var report = "DB-012 channel=\"Private Channel\"\n" + root.FullName + "/private-db\ncredential " + credential;
+
+            var archive = new DiagnosticsArchive(provider, Path.Combine(root.FullName, "export"));
+            var scrubbed = Read(await archive.BuildAsync(Info with { DatabaseUpdateReport = report }, scrub: true));
+            var full = Read(await archive.BuildAsync(Info with { DatabaseUpdateReport = report }, scrub: false));
+            var original = File.ReadAllText(Path.Combine(logs, "pm-0.log"));
+            foreach (var text in new[] { scrubbed, full, original })
+                Assert.That(text, Does.Contain("itag=251").And.Not.Contain("private-signature")
+                    .And.Not.Contain("private search terms").And.Not.Contain(credential));
+            Assert.That(full, Does.Contain("Private Uploader").And.Contain("Private Channel").And.Contain("private-db"));
+            Assert.That(scrubbed, Does.Contain("DB-012").And.Not.Contain("Private Uploader")
+                .And.Not.Contain("Private Channel").And.Not.Contain("private-db"));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
     public async Task EmptyExportContainsInfoAndRotationKeepsOnlyFourBoundedFiles()
     {
         var root = Directory.CreateTempSubdirectory("pm-diagnostics-");

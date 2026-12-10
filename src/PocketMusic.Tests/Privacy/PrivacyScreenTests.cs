@@ -1,0 +1,139 @@
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.Headless.NUnit;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using PocketMusic.Core.Extractor;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Platform;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Shell;
+using PocketMusic.Tests.Extractor;
+using PocketMusic.Tests.Library;
+using PocketMusic.ViewModels;
+using PocketMusic.Views;
+
+namespace PocketMusic.Tests.Privacy;
+
+public sealed class PrivacyScreenTests
+{
+    [AvaloniaTest]
+    public async Task JournalShowsEmptyStateThenGroupsResultsByLocalDay()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        library.Time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("test", TimeSpan.FromHours(3), "test", "test"));
+        var journal = new OutboundJournal(library.Writer, library.Time);
+        var model = new OutboundLogViewModel(journal, library.Time, library.Log.For<OutboundLogViewModel>());
+        var view = new OutboundLogView { DataContext = model };
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            Assert.That(view.GetVisualDescendants().OfType<Button>().Any(button =>
+                button.Name == "SettingsBackButton" && button.IsEffectivelyVisible), Is.False);
+            Dispatcher.UIThread.RunJobs();
+            await model.RefreshCommand.ExecutionTask!;
+            Assert.That(view.FindControl<TextBlock>("StatusText")!.Text, Is.EqualTo("Приложение ещё ничего не отправляло"));
+            await journal.SucceedAsync(await journal.BeginAsync(new OutboundIntent(OutboundOperation.SourceSearch), OutboundProvider.YouTubeMusic, false, default));
+            library.Time.Advance(TimeSpan.FromHours(9));
+            await journal.BeginAsync(new OutboundIntent(OutboundOperation.Download), OutboundProvider.YouTube, false, default);
+            await journal.BeginAsync(null, null, true, default);
+            await model.RefreshCommand.ExecuteAsync(null);
+            window.UpdateLayout();
+            var text = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
+            Assert.That(text, Does.Contain("Вчера").And.Contain("Сегодня"));
+            var peers = view.GetVisualDescendants().OfType<SettingsRow>()
+                .Select(row => ControlAutomationPeer.CreatePeerForElement(row.FocusTarget)).ToList();
+            Assert.That(peers.All(peer => peer.GetChildren().Count == 0), Is.True);
+            var spoken = peers.Select(peer => peer.GetName()).ToList();
+            Assert.That(spoken, Does.Contain("Поиск в источнике, YouTube Music · 15:00 · успешно"));
+            Assert.That(spoken, Does.Contain("Загрузка, YouTube · 00:00 · ошибка"));
+            Assert.That(spoken, Does.Contain("Неизвестная операция, Неизвестный сервис · 00:00 · заблокировано"));
+            Assert.That(model.Rows[0].Text, Is.EqualTo("Сегодня"));
+            var heading = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Сегодня" && t.IsVisible);
+            Assert.That(AutomationProperties.GetHeadingLevel(heading), Is.EqualTo(2));
+            Assert.That(HeadingMarker.IsMarked(AutomationProperties.GetAutomationId(heading)), Is.True);
+            Assert.That(view.GetVisualDescendants().OfType<ListBoxItem>(), Is.Empty);
+            library.Time.Advance(TimeSpan.FromDays(2));
+            await model.RefreshCommand.ExecuteAsync(null);
+            var expectedDate = TimeZoneInfo.ConvertTime(library.Time.GetUtcNow().AddDays(-2), library.Time.LocalTimeZone);
+            Assert.That(model.Rows[0].Text, Is.EqualTo(expectedDate.ToString("d MMMM", System.Globalization.CultureInfo.GetCultureInfo("ru-RU"))));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task HeavyJournalKeepsAllEntriesAccessibleWithABoundedNumberOfControls()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        await library.Writer.ExecuteAsync(c => c.Execute("""
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<3000)
+            INSERT INTO outbound_log(id,operation,provider,at,ok,blocked)
+            SELECT i,'Download','YouTube',@at,1,0 FROM n
+            """, ("@at", library.Time.GetUtcNow().ToUnixTimeMilliseconds())));
+        var model = new OutboundLogViewModel(new OutboundJournal(library.Writer, library.Time), library.Time, library.Log.For<OutboundLogViewModel>());
+        var view = new OutboundLogView { DataContext = model };
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            await model.RefreshCommand.ExecutionTask!;
+            window.UpdateLayout();
+            var list = view.GetVisualDescendants().OfType<ItemsControl>().Single();
+            Assert.That(list.ItemCount, Is.EqualTo(3001));
+            Assert.That(list.GetVisualDescendants().OfType<TextBlock>().Count(), Is.InRange(1, 100));
+            list.ScrollIntoView(list.ItemCount - 1);
+            window.UpdateLayout();
+            Assert.That(list.ContainerFromIndex(list.ItemCount - 1), Is.Not.Null);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public void SwitchesExplainOutgoingDataAndWriteThroughToTheirOwners()
+    {
+        var settings = new MemorySettings();
+        var services = new ExternalServices(settings);
+        var bundled = new ExtractorVersion("bundled", "1", true);
+        var runtime = new ExtractorSettingsViewTests.FakeRuntime(new ExtractorStatus(bundled, null, ExtractorChannel.Stable,
+            true, false, null, null, bundled.Id));
+        var view = new ExternalServicesView(new ExternalServicesViewModel(services, runtime));
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            var switches = view.GetVisualDescendants().OfType<SettingsRow>().ToList();
+            Assert.That(switches, Has.Count.EqualTo(3));
+            foreach (var row in switches)
+            {
+                Assert.That(row.IsOn, Is.True);
+                Assert.That(row.Bounds.Height, Is.GreaterThanOrEqualTo(48));
+                var peer = ControlAutomationPeer.CreatePeerForElement(row.FocusTarget);
+                Assert.That(peer.GetChildren(), Is.Empty);
+                Assert.That(peer.GetName(), Does.Contain("включён").And.Contain(row.Description!));
+                var hint = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == row.Description);
+                Assert.That(hint.IsEffectivelyVisible, Is.True);
+            }
+            var music = switches[0];
+            Assert.That(AutomationProperties.GetName(music.FocusTarget), Does.StartWith("MusicBrainz")
+                .And.Contain("Теги и MBID скачанных треков, после импорта"));
+            ((Button)music.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.That(new ExternalServices(settings).IsEnabled(OutboundProvider.MusicBrainz), Is.False);
+            Assert.That(services.IsEnabled(OutboundProvider.CoverArtArchive), Is.True);
+            Assert.That(AutomationProperties.GetName(music.FocusTarget), Does.Contain("выключен"));
+            ((Button)switches[2].FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.That(runtime.Status.AutomaticUpdates, Is.False);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+}

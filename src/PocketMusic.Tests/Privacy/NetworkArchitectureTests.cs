@@ -1,0 +1,67 @@
+using Mono.Cecil;
+using PocketMusic.Core.Networking;
+
+namespace PocketMusic.Tests.Privacy;
+
+public sealed class NetworkArchitectureTests
+{
+    [TestCase("PocketMusic.Core")]
+    [TestCase("PocketMusic")]
+    [TestCase("PocketMusic.Android")]
+    public void OnlyTheFactoryOpensNetworkClientsAndPlaybackAndRadioHaveNoNetworkDependencies(string assembly)
+    {
+        var output = TestContext.CurrentContext.TestDirectory;
+        var path = Path.Combine(output, assembly + ".dll");
+        if (assembly == "PocketMusic.Android")
+        {
+            var configuration = Directory.GetParent(output)!.Name;
+            path = RepositoryPaths.File("src", assembly, "bin", configuration, "net10.0-android", assembly + ".dll");
+            if (!File.Exists(path))
+                Assert.Ignore("Build the Android host to inspect its compiled methods.");
+        }
+
+        using var module = ModuleDefinition.ReadModule(path);
+        var violations = new List<string>();
+        foreach (var type in module.GetTypes())
+        {
+            var owner = type;
+            while (owner.DeclaringType is { } parent)
+                owner = parent;
+            if (owner.FullName == typeof(OutboundHttpClientFactory).FullName)
+                continue;
+            bool offline = owner.Namespace.Split('.').Any(part => part is "Playback" or "Radio");
+            foreach (var method in type.Methods.Where(m => m.HasBody))
+            {
+                foreach (var call in method.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>())
+                {
+                    if (OpensNetwork(call) || offline && NetworkDependency(call.FullName))
+                        violations.Add($"{method.FullName} -> {call.FullName}");
+                }
+            }
+
+            if (offline)
+            {
+                violations.AddRange(type.Fields.Select(f => f.FullName).Where(NetworkDependency));
+                violations.AddRange(type.Methods.Select(m => m.FullName).Where(NetworkDependency));
+            }
+        }
+        Assert.That(violations, Is.Empty);
+    }
+
+    private static bool OpensNetwork(MethodReference method)
+    {
+        var type = method.DeclaringType.FullName;
+        return type.StartsWith("System.Net.Sockets.", StringComparison.Ordinal)
+            || type.StartsWith("Java.Net.Socket", StringComparison.Ordinal)
+            || type is "Java.Net.URL" && method.Name.StartsWith("Open", StringComparison.Ordinal)
+            || type is "System.Net.Http.SocketsHttpHandler" or "System.Net.Http.HttpClientHandler"
+            || type is "System.Net.Http.HttpClient" or "System.Net.Http.HttpMessageInvoker" && method.Name == ".ctor"
+            || type is "System.Net.WebRequest" or "System.Net.WebClient" or "System.Net.WebSockets.ClientWebSocket";
+    }
+
+    private static bool NetworkDependency(string signature) => new[]
+    {
+        "System.Net.Http.", "System.Net.Sockets.", "PocketMusic.Core.Networking.", "PocketMusic.Core.Metadata.Outbound.",
+        "PocketMusic.Core.Platform.IExtractorRuntime", "PocketMusic.Core.Extractor.", "Java.Net.Socket",
+    }.Any(signature.Contains);
+}

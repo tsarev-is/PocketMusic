@@ -12,7 +12,9 @@ using PocketMusic.Core.DataSafety.Migrations;
 using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Settings;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Tests.Settings;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
 using PocketMusic.Views;
@@ -47,10 +49,13 @@ internal sealed class FakeProblem : IDatabaseProblemSource
 
 internal sealed class FakeDiagnostics : IDiagnosticsExport
 {
+    public bool? HideDetails { get; private set; }
+
     public List<string> Reports { get; } = [];
 
-    public void Export(string report)
+    public void Export(string report, bool hidePathsAndChannels = true)
     {
+        HideDetails = hidePathsAndChannels;
         Reports.Add(report);
     }
 }
@@ -79,6 +84,7 @@ internal sealed class FakeOffers : IRestoreOffers
 /// <summary>
 /// Scenarios «Не удалось обновить базу», «База создана более новой версией PocketMusic».
 /// </summary>
+[FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
 public sealed class DatabaseProblemViewTests
 {
     private readonly FakeCollectionStatus _status = new();
@@ -122,6 +128,34 @@ public sealed class DatabaseProblemViewTests
             Assert.That(_diagnostics.Reports, Has.Count.EqualTo(1));
             Assert.That(_diagnostics.Reports[0], Does.Contain("no such table"));
         });
+    }
+
+    [AvaloniaTest]
+    public void DiagnosticsExportDefaultsToHidingDetailsAndHonorsTheSelectedOption()
+    {
+        _status.Status = CollectionStatus.MigrationFailed;
+        var (view, model) = Show();
+        var choices = view.GetVisualDescendants().OfType<RadioButton>().ToArray();
+        Assert.That(choices.Single(x => x.IsChecked == true).Content, Is.EqualTo(model.HideDetailsLabel));
+        choices.Single(x => Equals(x.Content, model.KeepDetailsLabel)).IsChecked = true;
+        model.ExportDiagnosticsCommand.Execute(null);
+        Assert.That(_diagnostics.HideDetails, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task DiagnosticsExportUsesTheSavedPreferenceWhenAMigrationFails()
+    {
+        var settings = new TestSettingsStore();
+        _status.Status = CollectionStatus.Ready;
+        var (view, model) = Show(settings);
+        await settings.SetAsync(SettingsKeys.ScrubExport, false);
+        _status.Set(CollectionStatus.MigrationFailed);
+        Dispatcher.UIThread.RunJobs();
+
+        var choices = view.GetVisualDescendants().OfType<RadioButton>().ToArray();
+        Assert.That(choices.Single(x => x.IsChecked == true).Content, Is.EqualTo(model.KeepDetailsLabel));
+        model.ExportDiagnosticsCommand.Execute(null);
+        Assert.That(_diagnostics.HideDetails, Is.False);
     }
 
     [AvaloniaTest]
@@ -171,9 +205,9 @@ public sealed class DatabaseProblemViewTests
         Assert.That(viewModel.IsVisible, Is.True);
     }
 
-    private (DatabaseProblemView View, DatabaseProblemViewModel ViewModel) Show()
+    private (DatabaseProblemView View, DatabaseProblemViewModel ViewModel) Show(ISettingsStore? settings = null)
     {
-        var viewModel = new DatabaseProblemViewModel(_status, _problem, _diagnostics);
+        var viewModel = new DatabaseProblemViewModel(_status, _problem, _diagnostics, settings ?? new TestSettingsStore());
         var view = new DatabaseProblemView { DataContext = viewModel };
         var window = new Window { Content = view, Width = 400, Height = 800 };
         window.Show();
@@ -390,7 +424,7 @@ public sealed class RestoreViewTests
     public void TheRoutedBackEvent_ClosesTheRestoreLayersOneAtATime()
     {
         var overlays = new SafetyOverlaysViewModel(
-            new DatabaseProblemViewModel(new FakeCollectionStatus(), new FakeProblem(), new FakeDiagnostics()),
+            new DatabaseProblemViewModel(new FakeCollectionStatus(), new FakeProblem(), new FakeDiagnostics(), new TestSettingsStore()),
             new RestoreOfferViewModel(new FakeCollectionStatus(), _offers, NewViewModel()),
             NewViewModel());
         var gate = new AccessGateViewModel(_newPhone.Data.Library.Storage, new FakeCollectionStatus(), _newPhone.Data.Library.AppState, NullLogger<AccessGateViewModel>.Instance);
@@ -525,7 +559,7 @@ public sealed class RestoreViewTests
     public void RestoreScreen_CoversTheContentUnderItInTheRoot()
     {
         var overlays = new SafetyOverlaysViewModel(
-            new DatabaseProblemViewModel(new FakeCollectionStatus(), new FakeProblem(), new FakeDiagnostics()),
+            new DatabaseProblemViewModel(new FakeCollectionStatus(), new FakeProblem(), new FakeDiagnostics(), new TestSettingsStore()),
             new RestoreOfferViewModel(new FakeCollectionStatus(), _offers, NewViewModel()),
             NewViewModel());
         var gate = new AccessGateViewModel(_newPhone.Data.Library.Storage, new FakeCollectionStatus(), _newPhone.Data.Library.AppState, NullLogger<AccessGateViewModel>.Instance);

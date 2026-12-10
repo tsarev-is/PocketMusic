@@ -361,6 +361,7 @@ public sealed class HomeAndLyricsViewTests
         shell.Playback.Engine.SeekTo(20_000);
         shell.Playback.Clock.Advance(PlaybackSession.PositionInterval);
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Normal);
+        shell.Window.UpdateLayout();
         var before = view.Scroller.Offset;
 
         // The press is raised on the scroller itself: the headless MouseDown first runs every queued job (the follow among them,

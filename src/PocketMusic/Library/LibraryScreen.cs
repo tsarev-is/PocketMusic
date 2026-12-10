@@ -345,7 +345,7 @@ public sealed partial class LibraryScreen : Grid
         else if (owner != null)
         {
             var extra = new List<MenuAction>();
-            if (model.Target is AlbumRef or ArtistRef)
+            if (model.Target is AlbumRef or ArtistRef or FavoritesRef)
                 extra.Add(new(Strings.LibSelect, Icons.CheckCircle, () => { SelectRows(); return null; }));
             if (model.Target is ArtistRef)
                 extra.Add(new(Strings.LibSort, Icons.Sort, () => { options.ShowSort(); return null; }));
@@ -392,7 +392,7 @@ public sealed partial class LibraryScreen : Grid
             }
             if (model.RootSection == Section.Albums)
                 Add(Ui.IconButton(Icons.Album, Strings.LibView, () => Change(spec.State with { Grid = !spec.State.Grid })));
-            if (spec.Section is Section.Albums or Section.Tracks && model.Target is not (AlbumRef or ArtistRef))
+            if (spec.Section is Section.Albums or Section.Tracks && model.Target is not (AlbumRef or ArtistRef or FavoritesRef))
                 Add(Ui.IconButton(Icons.CheckCircle, Strings.LibSelect, () => SelectRows()));
             letterButton = Ui.IconButton(Icons.Sort, Strings.LibGoToLetter, () =>
                 actions.Choices(Strings.LibGoToLetter, buckets.Select(pair => (pair.Key, (Action)(() => Jump(pair.Value))))));

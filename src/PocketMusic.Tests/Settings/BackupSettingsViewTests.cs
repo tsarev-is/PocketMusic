@@ -168,8 +168,8 @@ public sealed class BackupSettingsViewTests
             Assert.That(fixture.Restore.Opens, Is.EqualTo(2));
 
             Click((Button)Row(page, "Экспорт диагностики").FocusTarget);
-            Assert.That(Names(host), Does.Contain("Скрыть пути и названия, переключатель, включён"));
-            Click((Button)Row(host, "Скрыть пути и названия").FocusTarget);
+            Assert.That(Names(host), Does.Contain("Убрать пути и имена каналов, переключатель, включён"));
+            Click((Button)Row(host, "Убрать пути и имена каналов").FocusTarget);
             Click(ButtonNamed(host, "Поделиться"));
             Assert.That(fixture.Diagnostics.Calls, Is.EqualTo(new[] { false }));
             Assert.That(host.IsOpen, Is.False);

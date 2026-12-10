@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using PocketMusic.Core.DataSafety.Migrations;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Settings;
 using PocketMusic.Texts;
 
 namespace PocketMusic.ViewModels;
@@ -43,16 +44,19 @@ public sealed partial class DatabaseProblemViewModel : ObservableObject, IDispos
     private readonly ICollectionStatus _status;
     private readonly IDatabaseProblemSource _source;
     private readonly IDiagnosticsExport _diagnostics;
+    private readonly ISettingsStore _settings;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsVisible), nameof(Title), nameof(Explanation), nameof(CanRetry), nameof(CanExport))]
     private DatabaseProblemMode _mode;
 
-    public DatabaseProblemViewModel(ICollectionStatus status, IDatabaseProblemSource source, IDiagnosticsExport diagnostics)
+    public DatabaseProblemViewModel(ICollectionStatus status, IDatabaseProblemSource source, IDiagnosticsExport diagnostics,
+        ISettingsStore settings)
     {
         _status = status;
         _source = source;
         _diagnostics = diagnostics;
+        _settings = settings;
         _status.StatusChanged += OnStatusChanged;
         Update();
     }
@@ -93,6 +97,22 @@ public sealed partial class DatabaseProblemViewModel : ObservableObject, IDispos
     public string ExportText => DataSafetyTexts.ExportDiagnostics;
 
     /// <summary>
+    /// Label for removing identifying details from an export.
+    /// </summary>
+    public string HideDetailsLabel => Resources.Strings.SettingsScrub;
+
+    /// <summary>
+    /// Whether to redact paths and channel names in the exported report.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool HidePathsAndChannels { get; set; }
+
+    /// <summary>
+    /// Label for including paths and channel names in an export.
+    /// </summary>
+    public string KeepDetailsLabel => Resources.Strings.PrivacyKeepDetails;
+
+    /// <summary>
     /// Whether «Повторить» is offered.
     /// </summary>
     public bool CanRetry => Mode is DatabaseProblemMode.MigrationFailed or DatabaseProblemMode.NoSpace;
@@ -124,7 +144,7 @@ public sealed partial class DatabaseProblemViewModel : ObservableObject, IDispos
         report.AppendLine("Database version: " + problem?.DatabaseVersion.ToString(CultureInfo.InvariantCulture));
         report.AppendLine("App version: " + problem?.AppVersion.ToString(CultureInfo.InvariantCulture));
         report.AppendLine("Error: " + problem?.Error);
-        _diagnostics.Export(report.ToString());
+        _diagnostics.Export(report.ToString(), HidePathsAndChannels);
     }
 
     private void OnStatusChanged(object? sender, EventArgs e)
@@ -134,13 +154,16 @@ public sealed partial class DatabaseProblemViewModel : ObservableObject, IDispos
 
     private void Update()
     {
-        Mode = _status.Status switch
+        var mode = _status.Status switch
         {
             CollectionStatus.MigrationFailed => DatabaseProblemMode.MigrationFailed,
             CollectionStatus.MigrationNoSpace => DatabaseProblemMode.NoSpace,
             CollectionStatus.NewerSchema => DatabaseProblemMode.NewerSchema,
             _ => DatabaseProblemMode.Hidden,
         };
+        if (mode == DatabaseProblemMode.MigrationFailed && Mode != mode)
+            HidePathsAndChannels = _settings.Get(SettingsKeys.ScrubExport);
+        Mode = mode;
         OnPropertyChanged(nameof(Explanation));
     }
 }

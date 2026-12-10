@@ -328,5 +328,173 @@
     "version": "7.23.0",
     "spdx": "MIT",
     "resource": "Licenses/ATL.txt"
+  },
+  {
+    "name": "youtubedl-android",
+    "version": "0.18.1",
+    "spdx": "GPL-3.0-only",
+    "resource": "Licenses/GPL-3.0.txt"
+  },
+  {
+    "name": "Python",
+    "version": "3.12.11",
+    "spdx": "PSF-2.0",
+    "resource": "Licenses/Python.txt"
+  },
+  {
+    "name": "QuickJS",
+    "version": "2025-04-26",
+    "spdx": "MIT",
+    "resource": "Licenses/QuickJS.txt"
+  },
+  {
+    "name": "OpenSSL",
+    "version": "3.5.2",
+    "spdx": "Apache-2.0",
+    "resource": "Licenses/OpenSSL.txt"
+  },
+  {
+    "name": "PyCryptodome (pycryptodomex)",
+    "version": "3.23.0",
+    "spdx": "BSD-2-Clause AND LicenseRef-Public-Domain",
+    "resource": "Licenses/PyCryptodomex.txt"
+  },
+  {
+    "name": "Mutagen",
+    "version": "1.47.0",
+    "spdx": "GPL-2.0-or-later",
+    "resource": "Licenses/Mutagen.txt"
+  },
+  {
+    "name": "libffi",
+    "version": "0.18.1 (AAR)",
+    "spdx": "MIT",
+    "resource": "Licenses/libffi.txt"
+  },
+  {
+    "name": "Expat",
+    "version": "2.7.3",
+    "spdx": "MIT",
+    "resource": "Licenses/Expat.txt"
+  },
+  {
+    "name": "liblzma",
+    "version": "5.8.1",
+    "spdx": "0BSD",
+    "resource": "Licenses/liblzma.txt"
+  },
+  {
+    "name": "libandroid-support",
+    "version": "0.18.1 (AAR)",
+    "spdx": "Apache-2.0 AND MIT",
+    "resource": "Licenses/AndroidSupport.txt"
+  },
+  {
+    "name": "wcwidth",
+    "version": "0.18.1 (AAR)",
+    "spdx": "MIT",
+    "resource": "Licenses/wcwidth.txt"
+  },
+  {
+    "name": "libandroid-posix-semaphore",
+    "version": "0.18.1 (AAR)",
+    "spdx": "MIT",
+    "resource": "Licenses/AndroidSemaphore.txt"
+  },
+  {
+    "name": "libcrypt",
+    "version": "0.18.1 (AAR)",
+    "spdx": "BSD-2-Clause",
+    "resource": "Licenses/libcrypt.txt"
+  },
+  {
+    "name": "zlib",
+    "version": "1.3.1",
+    "spdx": "Zlib",
+    "resource": "Licenses/zlib.txt"
+  },
+  {
+    "name": "bzip2",
+    "version": "1.0.8",
+    "spdx": "bzip2-1.0.6",
+    "resource": "Licenses/bzip2.txt"
+  },
+  {
+    "name": "SQLite (extractor)",
+    "version": "3.50.4",
+    "spdx": "Public Domain",
+    "resource": "Licenses/SQLiteExtractor.txt"
+  },
+  {
+    "name": "ncurses",
+    "version": "6.5.20240831",
+    "spdx": "MIT",
+    "resource": "Licenses/ncurses.txt"
+  },
+  {
+    "name": "GNU Readline",
+    "version": "8.3",
+    "spdx": "GPL-3.0-or-later",
+    "resource": "Licenses/GPL-3.0.txt"
+  },
+  {
+    "name": "GNU dbm",
+    "version": "1.26",
+    "spdx": "GPL-3.0-or-later",
+    "resource": "Licenses/GPL-3.0.txt"
+  },
+  {
+    "name": "LLVM libc++",
+    "version": "0.18.1 (AAR)",
+    "spdx": "Apache-2.0 WITH LLVM-exception",
+    "resource": "Licenses/libcxx.txt"
+  },
+  {
+    "name": "Mozilla CA certificates",
+    "version": "2025-09-09",
+    "spdx": "MPL-2.0",
+    "resource": "Licenses/MPL-2.0.txt"
+  },
+  {
+    "name": "HACL-star",
+    "version": "3.12.11 (CPython)",
+    "spdx": "MIT",
+    "resource": "Licenses/HACL.txt"
+  },
+  {
+    "name": "libmpdec",
+    "version": "2.5.1",
+    "spdx": "BSD-2-Clause",
+    "resource": "Licenses/libmpdec.txt"
+  },
+  {
+    "name": "BLAKE2",
+    "version": "3.12.11 (CPython)",
+    "spdx": "CC0-1.0",
+    "resource": "Licenses/BLAKE2.txt"
+  },
+  {
+    "name": "yt-dlp",
+    "version": "2026.11.23",
+    "spdx": "Unlicense",
+    "resource": "Licenses/Unlicense.txt"
+  },
+  {
+    "name": "yt-dlp-ejs",
+    "version": "0.8.0",
+    "spdx": "Unlicense",
+    "resource": "Licenses/Unlicense.txt"
+  },
+  {
+    "name": "Meriyah",
+    "version": "6.1.4",
+    "spdx": "ISC",
+    "resource": "Licenses/Meriyah.txt"
+  },
+  {
+    "name": "Astring",
+    "version": "1.9.0",
+    "spdx": "MIT",
+    "resource": "Licenses/Astring.txt"
   }
 ]

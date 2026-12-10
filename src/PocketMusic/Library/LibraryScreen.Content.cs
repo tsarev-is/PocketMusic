@@ -224,7 +224,9 @@ public sealed partial class LibraryScreen
                 var liked = actions.Favorites.IsReleaseFavorite(info.Id);
                 var heart = Ui.IconButton(Icons.Favorite, liked ? Strings.FavoriteRemoveAction : Strings.FavoriteAddAction,
                     () => actions.Run(() => actions.ExecuteAsync(liked ? LibraryAction.Unlike : LibraryAction.Like, info, model)));
-                if (liked) heart.Role(Button.ForegroundProperty, "Accent");
+                var icon = (PmIcon)heart.Content!;
+                icon.IsFilled = liked;
+                icon.Role(TextBlock.ForegroundProperty, liked ? "Accent" : "Text.Primary");
                 buttons.Children.Add(heart);
             }
             if (model.Target is PlaylistRef p)

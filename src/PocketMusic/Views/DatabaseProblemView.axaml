@@ -21,6 +21,10 @@
                 Classes="primary"
                 AutomationProperties.Name="{Binding RetryText}"
                 HorizontalAlignment="Stretch" />
+        <RadioButton Classes="choice" GroupName="ExportDetails" IsVisible="{Binding CanExport}" IsChecked="{Binding HidePathsAndChannels, Mode=TwoWay}"
+                      Content="{Binding HideDetailsLabel}" AutomationProperties.Name="{Binding HideDetailsLabel}" />
+        <RadioButton Classes="choice" GroupName="ExportDetails" IsVisible="{Binding CanExport}" IsChecked="{Binding !HidePathsAndChannels, Mode=TwoWay}"
+                     Content="{Binding KeepDetailsLabel}" AutomationProperties.Name="{Binding KeepDetailsLabel}" />
         <Button x:Name="ExportButton"
                 Content="{Binding ExportText}"
                 Command="{Binding ExportDiagnosticsCommand}"

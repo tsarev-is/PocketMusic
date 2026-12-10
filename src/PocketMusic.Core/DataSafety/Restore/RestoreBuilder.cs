@@ -281,7 +281,7 @@ public sealed class RestoreBuilder
 
     /// <summary>
     /// Copies the phone's own state from the database that is being replaced into the restored one: internal state, backup
-    /// status and the publications that are not finished or not cleaned up. Called by the switcher once the publication queue is
+    /// status, outbound journal, source accounts and unfinished publications. Called by the switcher once the publication queue is
     /// paused and the old database is quiet, so no job that ended a moment ago is lost.
     /// </summary>
     /// <param name="restoreDatabase">
@@ -307,6 +307,20 @@ public sealed class RestoreBuilder
             if (inCurrent.Contains("backup_status"))
             {
                 CopyRows(restore, "cur", "backup_status", "INSERT OR REPLACE");
+            }
+
+            // The journal belongs to this phone. A snapshot never supplies journal rows.
+            restore.Execute("DELETE FROM main.outbound_log");
+            if (inCurrent.Contains("outbound_log"))
+            {
+                CopyRows(restore, "cur", "outbound_log", "INSERT OR REPLACE");
+            }
+
+            // Only the current database may supply references to this phone's credentials.
+            restore.Execute("UPDATE main.source_account SET secret_ref = 'needs-login' WHERE secret_ref IS NOT NULL");
+            if (inCurrent.Contains("source_account"))
+            {
+                CopyRows(restore, "cur", "source_account", "INSERT OR REPLACE");
             }
 
             if (inCurrent.Contains("publish_job"))

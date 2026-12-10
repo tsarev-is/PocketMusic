@@ -1,0 +1,61 @@
+using Microsoft.Extensions.Logging;
+
+namespace PocketMusic.Core.Metadata.Outbound;
+
+/// <summary>
+/// Admits HTTP requests and networked extractor processes and records their outcomes.
+/// </summary>
+public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices services, Func<bool> hasWifi, ILogger<OutboundBoundary> logger)
+{
+    internal async Task<OutboundBlockedException> BlockedAsync(OutboundIntent? intent, OutboundProvider? provider, CancellationToken token)
+    {
+        logger.LogWarning("{Code}: outbound operation blocked.", "OUT-001");
+        await journal.BeginAsync(intent, provider, blocked: true, token).ConfigureAwait(false);
+        return new OutboundBlockedException();
+    }
+
+    internal void CheckPreferences(OutboundIntent intent, OutboundProvider provider)
+    {
+        if (!services.IsEnabled(provider) ||
+            intent.Automatic && !services.AutomaticUpdates)
+            throw new OutboundServiceDisabledException();
+        if (intent.WifiOnly && !hasWifi())
+            throw new OutboundWifiRequiredException();
+    }
+
+    internal async Task<T> SendAsync<T>(OutboundIntent intent, OutboundProvider provider, Func<Task<T>> send,
+        Func<T, bool> succeeded, CancellationToken token)
+    {
+        CheckPreferences(intent, provider);
+        // Commit before dispatch so a killed process or failed transport still leaves an audit record.
+        var id = await journal.BeginAsync(intent, provider, blocked: false, token).ConfigureAwait(false);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            CheckPreferences(intent, provider);
+        }
+        catch
+        {
+            await journal.DiscardAsync(id).ConfigureAwait(false);
+            throw;
+        }
+
+        var result = await send().ConfigureAwait(false);
+        if (succeeded(result))
+        {
+            try
+            {
+                await journal.SucceedAsync(id).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                // Dispatch already succeeded. The committed attempt remains if its outcome cannot be updated.
+                logger.LogWarning("Could not update the outbound journal result ({ErrorType}).", exception.GetType().Name);
+            }
+        }
+        return result;
+    }
+
+    internal Task RecordOfflineUpdateAsync(OutboundIntent update, CancellationToken token) =>
+        journal.BeginAsync(update, OutboundProvider.GitHub, false, token);
+}

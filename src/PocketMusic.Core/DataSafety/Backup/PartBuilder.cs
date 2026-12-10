@@ -129,6 +129,12 @@ public static class PartBuilder
 
             if (keep == TableClass.Open)
             {
+                if (existing.Contains("source_account"))
+                {
+                    // Restored accounts remember that a sign-in existed, without referencing a live device secret.
+                    copy.Execute("UPDATE source_account SET secret_ref='needs-login' WHERE secret_ref IS NOT NULL");
+                }
+
                 foreach (var filter in TableClasses.OpenFilters.Where(f => existing.Contains(f.Table)))
                 {
                     copy.Execute($"DELETE FROM \"{filter.Table}\" WHERE NOT ({filter.KeepWhere})");

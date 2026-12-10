@@ -53,6 +53,75 @@ public sealed class SafeMigratorTests
     }
 
     [Test]
+    public async Task Migrate_FinishedM1Database_PreservesDataAndAddsPrivacyThroughVersion12()
+    {
+        MakeV1();
+        var migrations = Embedded().Where(m => m.Version <= 12).ToArray();
+        Assert.That(migrations.Where(m => m.Version > 10).Select(m => (m.Version, m.Name)),
+            Is.EqualTo(new[] { (11, "privacy"), (12, "outbound_runs") }));
+        using (var connection = Open(_path))
+        {
+            await new MigrationRunner(migrations.Where(m => m.Version <= 10)).ApplyAsync(connection, CancellationToken.None);
+            connection.Execute("INSERT INTO app_setting(key, value, updated_at) VALUES ('appearance.theme', 'dark', 42)");
+            connection.Execute("INSERT INTO search_history(query, query_norm, at) VALUES ('Кино', 'кино', 43)");
+            connection.Execute("""
+                INSERT INTO playlist (id, name, kind, created_at) VALUES (1, 'Дорога', 'manual', 42);
+                INSERT INTO playlist_item (playlist_id, pos, track_id) VALUES (1, 0, 1);
+                INSERT INTO play_event (
+                    track_id, recording_id, session_id, started_at_utc, tz_offset_min, ended_at_utc,
+                    duration_ms, played_ms, max_pos_ms, end_reason, surface_type, initiated_by, route,
+                    last_checkpoint_at_utc, counted)
+                VALUES (1, 1, 'm1', 42, 0, 43, 1000, 1000, 1000, 'completed', 'tracks', 'user', 'speaker', 43, 1);
+                """);
+            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(10));
+        }
+        var before = Rows(_path);
+
+        var result = await Migrator(migrations).MigrateAsync();
+
+        using var upgraded = Open(_path);
+        var after = Rows(_path);
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(MigrationStatus.Ready));
+            Assert.That(Version(result.CopyPath!), Is.EqualTo(10));
+            Assert.That(MigrationRunner.GetVersion(upgraded), Is.EqualTo(12));
+            foreach (var (table, content) in before)
+            {
+                Assert.That(after[table], Is.EqualTo(content), table);
+            }
+            Assert.That(after["outbound_log"], Is.Empty);
+            Assert.That(after["source_account"], Is.Empty);
+            Assert.That(upgraded.Query("SELECT name FROM pragma_table_info('outbound_log')", row => row.GetString(0)),
+                Does.Contain("run_id").And.Contain("attempts").And.Contain("unsuccessful"));
+            Assert.That(TableClasses.FindUnclassified(upgraded), Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task Migrate_V11Journal_BackfillsFailuresAndKeepsEachProviderUniqueWithinARun()
+    {
+        var migrations = Embedded().Where(m => m.Version <= 12).ToArray();
+        using var connection = Open(_path);
+        await new MigrationRunner(migrations.Where(m => m.Version <= 11)).ApplyAsync(connection, CancellationToken.None);
+        connection.Execute("""
+            INSERT INTO outbound_log (id, operation, provider, at, ok, blocked) VALUES
+                ('failed', 'Download', 'YouTube', 1, 0, 0),
+                ('ok', 'Download', 'YouTube', 1, 1, 0)
+            """);
+
+        await new MigrationRunner(migrations).ApplyAsync(connection, CancellationToken.None);
+
+        Assert.That(connection.Query("SELECT id, attempts, unsuccessful FROM outbound_log ORDER BY id",
+            row => (row.GetString(0), row.GetInt32(1), row.GetInt32(2))), Is.EqualTo(new[] { ("failed", 1, 1), ("ok", 1, 0) }));
+        connection.Execute("UPDATE outbound_log SET run_id = 'run' WHERE id = 'failed'");
+        var duplicate = Assert.Throws<SqliteException>(() => connection.Execute("UPDATE outbound_log SET run_id = 'run' WHERE id = 'ok'"));
+        Assert.That(duplicate!.SqliteExtendedErrorCode, Is.EqualTo(2067), "duplicate run/provider must hit the unique index");
+        connection.Execute("UPDATE outbound_log SET provider = 'SoundCloud', run_id = 'run' WHERE id = 'ok'");
+        Assert.That(connection.Scalar<long>("SELECT COUNT(*) FROM outbound_log WHERE run_id = 'run'"), Is.EqualTo(2));
+    }
+
+    [Test]
     public async Task Migrate_FailingMigration_PutsTheDatabaseBackFromTheCopy()
     {
         MakeV1();

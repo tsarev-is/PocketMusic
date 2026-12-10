@@ -11,5 +11,8 @@ public interface IDiagnosticsExport
     /// <param name="report">
     /// Text of the report.
     /// </param>
-    void Export(string report);
+    /// <param name="hidePathsAndChannels">
+    /// Replace local file paths and channel names in the exported text.
+    /// </param>
+    void Export(string report, bool hidePathsAndChannels = true);
 }

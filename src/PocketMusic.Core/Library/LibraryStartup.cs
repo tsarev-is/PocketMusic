@@ -4,6 +4,7 @@ using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Scanning;
 using PocketMusic.Core.Library.State;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Library;
@@ -131,6 +132,7 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
     private readonly ILibraryScanner _scanner;
     private readonly ITrashPurger _purger;
     private readonly ILogger<LibraryStartup> _logger;
+    private readonly OutboundJournal? _outboundJournal;
     private readonly SafeMigrator? _safeMigrator;
     private readonly RestoreSwitcher? _restoreSwitcher;
     private readonly IBackupProbe? _backupProbe;
@@ -158,8 +160,10 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
         ILogger<LibraryStartup> logger,
         SafeMigrator? safeMigrator = null,
         RestoreSwitcher? restoreSwitcher = null,
-        IBackupProbe? backupProbe = null)
+        IBackupProbe? backupProbe = null,
+        OutboundJournal? outboundJournal = null)
     {
+        _outboundJournal = outboundJournal;
         _safeMigrator = safeMigrator;
         _restoreSwitcher = restoreSwitcher;
         _backupProbe = backupProbe;
@@ -259,6 +263,18 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
         }
 
         await _writer.MigrateAsync(_migrations, cancellationToken).ConfigureAwait(false);
+        if (_outboundJournal is not null)
+        {
+            try
+            {
+                await _outboundJournal.PurgeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning("Could not purge the outbound journal ({ErrorType}).", exception.GetType().Name);
+            }
+        }
+
         if (!_subscribed)
         {
             _subscribed = true;

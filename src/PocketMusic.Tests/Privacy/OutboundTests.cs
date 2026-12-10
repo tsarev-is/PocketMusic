@@ -1,0 +1,266 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using System.Net;
+using PocketMusic.Core.DataSafety;
+using PocketMusic.Core.DataSafety.Backup;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Networking;
+using PocketMusic.Core.Platform;
+using PocketMusic.Tests.DataSafety;
+using PocketMusic.Tests.Library;
+
+namespace PocketMusic.Tests.Privacy;
+
+public sealed class OutboundTests
+{
+    private TempLibrary _library = null!;
+    private OutboundJournal _journal = null!;
+    private ExternalServices _services = null!;
+    private RecordingTransport _transport = null!;
+    private HttpClient _client = null!;
+    private const string Search = "https://music.youtube.com/youtubei/v1/search";
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        _library = await TempLibrary.CreateAsync();
+        _services = new ExternalServices(new MemorySettings());
+        _journal = new OutboundJournal(_library.Writer, _library.Time);
+        var boundary = new OutboundBoundary(_journal, _services, () => true, _library.Log.For<OutboundBoundary>());
+        _transport = new RecordingTransport();
+        _client = new OutboundHttpClientFactory(boundary).CreateClient(_transport);
+    }
+
+    [TearDown]
+    public async Task TearDown()
+    {
+        _client.Dispose();
+        _transport.Dispose();
+        await _library.DisposeAsync();
+    }
+
+    [Test]
+    public async Task SourceSearchPostsOwnerInputOnceAndStoresOnlyRegistryIdentifiers()
+    {
+        using var request = Request(OutboundOperation.SourceSearch, Search, HttpMethod.Post);
+        request.Content = new StringContent("private search text");
+        using var response = await _client.SendAsync(request);
+        Assert.That(_transport.Calls, Is.EqualTo(1));
+        Assert.That(_transport.Body, Is.EqualTo("private search text"));
+        Assert.That(await _journal.ReadAsync(), Is.EqualTo(new[]
+        {
+            new OutboundEntry(OutboundOperation.SourceSearch, OutboundProvider.YouTubeMusic, TempLibrary.Start, true, false),
+        }));
+        Assert.That(_library.Read(c => c.Query("SELECT name FROM pragma_table_info('outbound_log')", r => r.GetString(0))),
+            Is.EquivalentTo(new[] { "id", "operation", "provider", "at", "ok", "blocked", "attempts", "unsuccessful", "run_id" }));
+    }
+
+    [TestCase(null, Search)]
+    [TestCase((OutboundOperation)99, Search)]
+    [TestCase(OutboundOperation.SourceSearch, "https://music.youtube.com.evil.example/youtubei/v1/search")]
+    [TestCase(OutboundOperation.SourceSearch, "https://music.youtube.com/youtubei/v1/next")]
+    [TestCase(OutboundOperation.SourceSearch, "http://music.youtube.com/youtubei/v1/search")]
+    [TestCase(OutboundOperation.SourceSearch, "https://music.youtube.com:8443/youtubei/v1/search")]
+    [TestCase(OutboundOperation.FileEnrichment, "https://api.acoustid.org/v2/lookup")]
+    [TestCase(OutboundOperation.FileEnrichment, "https://lrclib.net/api/search")]
+    [TestCase(OutboundOperation.ArtistCatalog, "https://api.listenbrainz.org/")]
+    [TestCase(OutboundOperation.Download, "https://api.telegram.org/")]
+    [TestCase(OutboundOperation.SourceSearch, "https://server.slsknet.org/")]
+    [TestCase(OutboundOperation.ExtractorUpdate, "https://github.com/models/download")]
+    public async Task UnknownOrUnsupportedTrafficIsDiagnosedAndBlockedBeforeTransport(OutboundOperation? operation, string url)
+    {
+        using var request = Request(operation, url, operation == OutboundOperation.SourceSearch ? HttpMethod.Post : HttpMethod.Get);
+        Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(request));
+        var entry = (await _journal.ReadAsync()).Single();
+        Assert.That(entry.Blocked, Is.True);
+        Assert.That(entry.Ok, Is.False);
+        Assert.That(entry.Provider, Is.Null);
+        Assert.That(_transport.Calls, Is.Zero);
+        Assert.That(_library.Log.Entries.Any(e => e.Message.Contains("OUT-001")), Is.True);
+    }
+
+    [TestCase(OutboundOperation.FileEnrichment, OutboundProvider.MusicBrainz, "https://musicbrainz.org/ws/2/recording")]
+    [TestCase(OutboundOperation.ArtistCatalog, OutboundProvider.MusicBrainz, "https://musicbrainz.org/ws/2/artist")]
+    [TestCase(OutboundOperation.FileEnrichment, OutboundProvider.CoverArtArchive, "https://coverartarchive.org/release/id/front")]
+    [TestCase(OutboundOperation.ArtistCatalog, OutboundProvider.CoverArtArchive, "https://coverartarchive.org/release-group/id/front-250")]
+    [TestCase(OutboundOperation.CopyLookup, OutboundProvider.YouTubeMusic, Search)]
+    public async Task DisabledProviderSendsNothingAndDoesNotAppearInJournal(OutboundOperation operation, OutboundProvider provider, string url)
+    {
+        _services.SetEnabled(provider, false);
+        var method = provider == OutboundProvider.YouTubeMusic ? HttpMethod.Post : HttpMethod.Get;
+        using var first = Request(operation, url, method);
+        Assert.ThrowsAsync<OutboundServiceDisabledException>(() => _client.SendAsync(first));
+        Assert.That(await _journal.ReadAsync(), Is.Empty);
+        Assert.That(_transport.Calls, Is.Zero);
+        _services.SetEnabled(provider, true);
+        using var second = Request(operation, url, method);
+        using var response = await _client.SendAsync(second);
+        Assert.That((await _journal.ReadAsync()).Single().Provider, Is.EqualTo(provider));
+    }
+
+    [Test]
+    public async Task RedirectRechecksDestinationBeforeSendingAnythingToIt()
+    {
+        _transport.Redirect = new Uri("https://elsewhere.invalid/private");
+        using var request = Request(OutboundOperation.ExtractorUpdate, "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest");
+        Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(request));
+        Assert.That(_transport.Calls, Is.EqualTo(1));
+        Assert.That((await _journal.ReadAsync()).Select(e => e.Blocked), Is.EqualTo(new[] { true }));
+    }
+
+    [Test]
+    public async Task ValidGitHubAssetRedirectKeepsItsProviderAndOperation()
+    {
+        _transport.Redirect = new Uri("https://release-assets.githubusercontent.com/releases/download?sig=private");
+        using var request = Request(OutboundOperation.ExtractorUpdate, "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp");
+        using var response = await _client.SendAsync(request);
+        Assert.That(response.IsSuccessStatusCode, Is.True);
+        Assert.That(_transport.Calls, Is.EqualTo(2));
+        var entry = (await _journal.ReadAsync()).Single();
+        Assert.That(entry.Provider, Is.EqualTo(OutboundProvider.GitHub));
+        Assert.That(entry.Ok, Is.True);
+    }
+
+    [Test]
+    public async Task InterleavedAttemptsFoldByActionAndServiceAndKeepTheWorstOutcome()
+    {
+        var action = OutboundIntent.ArtistDiscography;
+        var provider = OutboundProvider.MusicBrainz;
+        var first = await _journal.BeginAsync(action, provider, false, default);
+        await _journal.BeginAsync(action, provider, false, default); // Interrupted before completion.
+        await _journal.SucceedAsync(first);
+        Assert.That((await _journal.ReadAsync()).Single().Ok, Is.False);
+
+        await _journal.BeginAsync(action, provider, true, default);
+        await _journal.SucceedAsync(await _journal.BeginAsync(action, provider, false, default));
+        await _journal.SucceedAsync(await _journal.BeginAsync(action, OutboundProvider.YouTube, false, default));
+        await _journal.SucceedAsync(await _journal.BeginAsync(OutboundIntent.ArtistDiscography, provider, false, default));
+        await _journal.DiscardAsync(await _journal.BeginAsync(action, OutboundProvider.YouTube, false, default));
+        var entries = await _journal.ReadAsync();
+        Assert.That(entries.Select(e => (e.Provider, e.Blocked, e.Ok)), Is.EquivalentTo(new[]
+        {
+            ((OutboundProvider?)provider, true, false), (OutboundProvider.YouTube, false, true), (provider, false, true),
+        }));
+    }
+
+    [Test]
+    public async Task CompletionFromBeforeRestoreCannotChangeTheContinuingRun()
+    {
+        var action = OutboundIntent.AfterImport;
+        var provider = OutboundProvider.MusicBrainz;
+        var old = await _journal.BeginAsync(action, provider, false, default);
+        await _library.Writer.ExecuteAsync(c => c.Execute("DELETE FROM outbound_log"));
+        await _journal.BeginAsync(action, provider, false, default);
+        await _journal.SucceedAsync(old);
+        Assert.That((await _journal.ReadAsync()).Single().Ok, Is.False);
+    }
+
+    [TestCase(OutboundProvider.CoverArtArchive, true)]
+    [TestCase(OutboundProvider.MusicBrainz, false)]
+    public async Task MissingCoverIsACompletedLookupAndOtherMissingResourcesAreFailures(OutboundProvider provider, bool ok)
+    {
+        _transport.Status = HttpStatusCode.NotFound;
+        var url = provider == OutboundProvider.CoverArtArchive
+            ? "https://coverartarchive.org/release/id/front" : "https://musicbrainz.org/ws/2/release/id";
+        using var request = Request(OutboundOperation.FileEnrichment, url);
+        using var response = await _client.SendAsync(request);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That((await _journal.ReadAsync()).Single().Ok, Is.EqualTo(ok));
+    }
+
+    [Test]
+    public async Task FailedAuditCompletionStillReturnsTheSuccessfulResponse()
+    {
+        await _library.Writer.ExecuteAsync(c => c.Execute("""
+            CREATE TRIGGER reject_update BEFORE UPDATE ON outbound_log BEGIN SELECT RAISE(FAIL,'full'); END
+            """));
+        using var request = Request(OutboundOperation.SourceSearch, Search, HttpMethod.Post);
+        using var response = await _client.SendAsync(request);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(await _journal.ReadAsync(), Has.Count.EqualTo(1));
+        Assert.That(_library.Log.Entries.Any(e => e.Message.Contains("Could not update the outbound journal result")), Is.True);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task FailedTransportOrStatusIsRecordedWithoutRetry(bool throws)
+    {
+        _transport.Throws = throws;
+        _transport.Status = HttpStatusCode.ServiceUnavailable;
+        using var request = Request(OutboundOperation.SourceSearch, Search, HttpMethod.Post);
+        if (throws)
+            Assert.ThrowsAsync<HttpRequestException>(() => _client.SendAsync(request));
+        else
+            (await _client.SendAsync(request)).Dispose();
+        Assert.That(_transport.Calls, Is.EqualTo(1));
+        var entry = (await _journal.ReadAsync()).Single();
+        Assert.That(entry.Ok || entry.Blocked, Is.False);
+    }
+
+    [Test]
+    public async Task RetainsExactlyThirtyDaysAndDeletesOlderRows()
+    {
+        await _journal.BeginAsync(new OutboundIntent(OutboundOperation.Download), OutboundProvider.YouTube, false, default);
+        _library.Time.Advance(TimeSpan.FromDays(30));
+        await _journal.PurgeAsync();
+        Assert.That(await _journal.ReadAsync(), Has.Count.EqualTo(1));
+        _library.Time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.That(await _journal.ReadAsync(), Is.Empty);
+        await _journal.PurgeAsync();
+        Assert.That(_library.Count("SELECT count(*) FROM outbound_log"), Is.Zero);
+    }
+
+    [TestCase(TableClass.Open)]
+    [TestCase(TableClass.Private)]
+    public async Task BackupPartsOmitJournalAndCredentials(TableClass part)
+    {
+        await _journal.BeginAsync(new OutboundIntent(OutboundOperation.SourceSearch), OutboundProvider.YouTubeMusic, false, default);
+        var store = new SecretStore(Path.Combine(_library.Root, "secrets.bin"), new FakeDeviceKeyWrapper(), NullLogger<SecretStore>.Instance);
+        const string token = "unique-test-token-of-owner";
+        var reference = store.Save(token);
+        const string settings = """{"enabled":true}""";
+        await _library.Writer.ExecuteAsync(c => c.Execute(
+            "INSERT INTO source_account(source,settings_json,secret_ref) VALUES ('source',@settings,@r),('guest',@settings,NULL)",
+            ("@settings", settings), ("@r", reference)));
+        var file = Path.Combine(_library.Root, "part.db");
+        PartBuilder.BuildDatabase(_library.Database.Path, part, file);
+        Assert.That(BackupFixture.Count(file, "SELECT count(*) FROM outbound_log"), Is.Zero);
+        Assert.That(BackupFixture.Text(file, "SELECT secret_ref FROM source_account WHERE source='source'"),
+            Is.EqualTo(part == TableClass.Open ? "needs-login" : null));
+        foreach (var source in new[] { "guest", "source" })
+            Assert.That(BackupFixture.Text(file, $"SELECT settings_json FROM source_account WHERE source='{source}'"),
+                Is.EqualTo(part == TableClass.Open ? settings : null));
+        Assert.That(BackupFixture.Count(file, "SELECT count(*) FROM source_account WHERE source='guest' AND secret_ref IS NULL"),
+            Is.EqualTo(part == TableClass.Open ? 1 : 0));
+        var bytes = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(file));
+        Assert.That(bytes, Does.Not.Contain(token).And.Not.Contain(reference));
+    }
+
+    private static HttpRequestMessage Request(OutboundOperation? operation, string url, HttpMethod? method = null)
+    {
+        var request = new HttpRequestMessage(method ?? HttpMethod.Get, url);
+        if (operation.HasValue)
+            request.Options.Set(OutboundHttpClientFactory.Operation, new OutboundIntent(operation.Value));
+        return request;
+    }
+
+    private sealed class RecordingTransport : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+        public string? Body { get; private set; }
+        public Uri? Redirect { get; set; }
+        public bool Throws { get; set; }
+        public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Calls++;
+            if (Throws)
+                throw new HttpRequestException("Offline");
+            if (request.Content is not null)
+                Body = await request.Content.ReadAsStringAsync(token);
+            var redirect = Calls == 1 ? Redirect : null;
+            return new HttpResponseMessage(redirect is null ? Status : HttpStatusCode.Found) { Headers = { Location = redirect } };
+        }
+    }
+}

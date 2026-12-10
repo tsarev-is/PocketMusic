@@ -16,6 +16,7 @@ using PocketMusic.Core.Library.Scanning;
 using PocketMusic.Core.Library.State;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Settings;
 using PocketMusic.Tests.Library;
 using PocketMusic.ViewModels;
 
@@ -123,6 +124,7 @@ public sealed class CompositionTests
         services.AddSingleton<IDeviceKeyWrapper, FakeDeviceKeyWrapper>();
         services.AddSingleton<IAeadCipher>(_ => new BclAeadCipher());
         services.AddSingleton<IDiagnosticsExport, FakeDiagnostics>();
+        services.AddSingleton<ISettingsStore, SettingsStore>();
         services.AddSingleton<PublishJournal>();
         services.AddSingleton<IPathReservations>(sp => sp.GetRequiredService<PublishJournal>());
         services.AddSingleton<Publisher>();

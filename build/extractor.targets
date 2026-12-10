@@ -1,0 +1,375 @@
+<!--
+  Extractor runtime packaging.
+
+  1. Downloads the pinned youtubedl-android AAR and yt-dlp zipapp (build/extractor.lock) into obj/, checks SHA-256 every build.
+  2. Extracts jni/<abi>/ for the ABIs being built (android-arm64 -> arm64-v8a, android-x64 -> x86_64).
+     The APK ships the executables and the Python prefix together in lib/<abi>/ so the installer puts them in nativeLibraryDir.
+  3. Ships the zipapp as the asset extractor/yt-dlp with its version in extractor/yt-dlp.version.
+  4. After signing, checks every native file of the downloader in the APK: present in lib/<abi>/, ELF of the right machine,
+     every LOAD segment aligned to at least 16 KB; the same for the ELF files inside libpython.zip.so (they are dlopen()ed).
+-->
+<Project>
+    <Import Project="$(MSBuildThisFileDirectory)extractor.lock" />
+
+    <PropertyGroup>
+        <ExtractorWorkDir>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)extractor/</ExtractorWorkDir>
+        <ExtractorAarFile>$(ExtractorWorkDir)youtubedl-android-$(ExtractorAarVersion).aar</ExtractorAarFile>
+        <ExtractorAarDir>$(ExtractorWorkDir)aar-$(ExtractorAarVersion)/</ExtractorAarDir>
+        <ExtractorYtDlpFile>$(ExtractorWorkDir)yt-dlp-$(ExtractorYtDlpVersion)</ExtractorYtDlpFile>
+        <ExtractorYtDlpVersionFile>$(ExtractorWorkDir)yt-dlp.version</ExtractorYtDlpVersionFile>
+        <_ExtractorRids Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_ExtractorRids>
+        <_ExtractorRids Condition="'$(RuntimeIdentifier)' == ''">$(RuntimeIdentifiers)</_ExtractorRids>
+        <_ExtractorArm64 Condition="$(_ExtractorRids.Contains('android-arm64'))">true</_ExtractorArm64>
+        <_ExtractorX64 Condition="$(_ExtractorRids.Contains('android-x64'))">true</_ExtractorX64>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <_ExtractorNativeName Include="libpython.so;libpython.zip.so;libqjs.so" />
+        <_ExtractorElfName Include="@(_ExtractorNativeName)" Exclude="libpython.zip.so" />
+        <AndroidNativeLibrary Include="@(_ExtractorElfName->'$(ExtractorAarDir)jni/arm64-v8a/%(Identity)')" Condition="'$(_ExtractorArm64)' == 'true'">
+            <Abi>arm64-v8a</Abi>
+        </AndroidNativeLibrary>
+        <AndroidNativeLibrary Include="@(_ExtractorElfName->'$(ExtractorAarDir)jni/x86_64/%(Identity)')" Condition="'$(_ExtractorX64)' == 'true'">
+            <Abi>x86_64</Abi>
+        </AndroidNativeLibrary>
+        <AndroidAsset Include="$(ExtractorYtDlpFile)" LogicalName="extractor/yt-dlp" Link="Assets/extractor/yt-dlp" />
+        <AndroidAsset Include="$(ExtractorYtDlpVersionFile)" LogicalName="extractor/yt-dlp.version" Link="Assets/extractor/yt-dlp.version" />
+        <AndroidAsset Include="Extractor/yt-dlp-public.key" LogicalName="extractor/yt-dlp-public.key" Link="Assets/extractor/yt-dlp-public.key" />
+        <AndroidAsset Include="Extractor/self-test-url.txt" LogicalName="extractor/self-test-url.txt" Link="Assets/extractor/self-test-url.txt" />
+    </ItemGroup>
+
+    <Target Name="ExtractorFetch" BeforeTargets="BeforeBuild">
+        <DownloadFile SourceUrl="$(ExtractorAarUrl)" DestinationFolder="$(ExtractorWorkDir)" DestinationFileName="youtubedl-android-$(ExtractorAarVersion).aar" Condition="!Exists('$(ExtractorAarFile)')" Retries="2" />
+        <DownloadFile SourceUrl="$(ExtractorYtDlpUrl)" DestinationFolder="$(ExtractorWorkDir)" DestinationFileName="yt-dlp-$(ExtractorYtDlpVersion)" Condition="!Exists('$(ExtractorYtDlpFile)')" Retries="2" />
+
+        <GetFileHash Files="$(ExtractorAarFile)" Algorithm="SHA256" HashEncoding="hex">
+            <Output TaskParameter="Hash" PropertyName="_ExtractorAarActual" />
+        </GetFileHash>
+        <GetFileHash Files="$(ExtractorYtDlpFile)" Algorithm="SHA256" HashEncoding="hex">
+            <Output TaskParameter="Hash" PropertyName="_ExtractorYtDlpActual" />
+        </GetFileHash>
+        <Error Condition="'$(_ExtractorAarActual.ToLowerInvariant())' != '$(ExtractorAarSha256.ToLowerInvariant())'" Code="PMX001"
+               Text="SHA-256 of $(ExtractorAarFile) is $(_ExtractorAarActual.ToLowerInvariant()), build/extractor.lock pins $(ExtractorAarSha256). Delete the file to download it again, or fix the lock." />
+        <Error Condition="'$(_ExtractorYtDlpActual.ToLowerInvariant())' != '$(ExtractorYtDlpSha256.ToLowerInvariant())'" Code="PMX001"
+               Text="SHA-256 of $(ExtractorYtDlpFile) is $(_ExtractorYtDlpActual.ToLowerInvariant()), build/extractor.lock pins $(ExtractorYtDlpSha256). Delete the file to download it again, or fix the lock." />
+
+        <Unzip SourceFiles="$(ExtractorAarFile)" DestinationFolder="$(ExtractorAarDir)" Include="jni/arm64-v8a/*;jni/x86_64/*" SkipUnchangedFiles="true" />
+        <WriteLinesToFile File="$(ExtractorYtDlpVersionFile)" Lines="$(ExtractorYtDlpVersion)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    </Target>
+
+    <!-- libpython.zip.so is a data archive. Package it directly; ExtractorCheckApk validates the ELF files inside it. -->
+    <Target Name="ExtractorPackagePrefixArchive" AfterTargets="_PrepareBuildApk">
+        <ItemGroup>
+            <_ExtractorPrefixArchive Include="$(ExtractorAarDir)jni/%(_BuildTargetAbis.Identity)/libpython.zip.so"
+                                     Condition="'%(_BuildTargetAbis.Identity)' == 'arm64-v8a' Or '%(_BuildTargetAbis.Identity)' == 'x86_64'">
+                <ArchivePath>lib/%(_BuildTargetAbis.Identity)/libpython.zip.so</ArchivePath>
+            </_ExtractorPrefixArchive>
+            <FilesToAddToArchive Include="@(_ExtractorPrefixArchive)" />
+        </ItemGroup>
+        <PropertyGroup>
+            <_BuildApkEmbedInputs>$(_BuildApkEmbedInputs);@(_ExtractorPrefixArchive)</_BuildApkEmbedInputs>
+            <_BuildApkFastDevStaticInputs>$(_BuildApkFastDevStaticInputs);@(_ExtractorPrefixArchive)</_BuildApkFastDevStaticInputs>
+        </PropertyGroup>
+    </Target>
+
+    <Target Name="ExtractorCheckApk" AfterTargets="Build">
+        <ItemGroup>
+            <_ExtractorSignedApk Include="$(OutDir)*-Signed.apk" />
+        </ItemGroup>
+        <PropertyGroup>
+            <_ExtractorExeSuffix Condition="$([MSBuild]::IsOSPlatform('Windows'))">.exe</_ExtractorExeSuffix>
+            <_ExtractorZipAlign>$([System.IO.Path]::Combine('$(AndroidSdkBuildToolsPath)', 'zipalign$(_ExtractorExeSuffix)'))</_ExtractorZipAlign>
+            <_ExtractorAapt>$([System.IO.Path]::Combine('$(AndroidSdkBuildToolsPath)', 'aapt2$(_ExtractorExeSuffix)'))</_ExtractorAapt>
+            <_ExtractorRequiredAbi Condition="'$(Configuration)' == 'Release'">arm64-v8a</_ExtractorRequiredAbi>
+            <!-- Explicit single-RID Release builds support 16 KB emulator verification. -->
+            <_ExtractorRequiredAbi Condition="'$(Configuration)' == 'Release' And '$(RuntimeIdentifier)' == 'android-x64' And '$(RuntimeIdentifiers)' == 'android-x64'">x86_64</_ExtractorRequiredAbi>
+        </PropertyGroup>
+        <ExtractorApkCheck Apks="@(_ExtractorSignedApk)" RequiredAbi="$(_ExtractorRequiredAbi)" Names="@(_ExtractorNativeName)"
+                           Aar="$(ExtractorAarFile)" ZipappSha256="$(ExtractorYtDlpSha256)" />
+        <ExtractorApkManifestCheck Apks="@(_ExtractorSignedApk)" Aapt="$(_ExtractorAapt)" />
+        <Exec Command="&quot;$(_ExtractorZipAlign)&quot; -c -P 16 -v 4 &quot;%(_ExtractorSignedApk.Identity)&quot;" StandardOutputImportance="Low" />
+    </Target>
+
+    <UsingTask TaskName="ExtractorApkCheck" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+        <ParameterGroup>
+            <Apks ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+            <RequiredAbi ParameterType="System.String" />
+            <Aar ParameterType="System.String" Required="true" />
+            <ZipappSha256 ParameterType="System.String" Required="true" />
+            <Names ParameterType="System.String[]" Required="true" />
+        </ParameterGroup>
+        <Task>
+            <Using Namespace="System.IO" />
+            <Using Namespace="System.IO.Compression" />
+            <Using Namespace="System.Collections.Generic" />
+            <Code Type="Class" Language="cs"><![CDATA[
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using Microsoft.Build.Framework;
+using Microsoft.Build.Utilities;
+
+public class ExtractorApkCheck : Task
+{
+    public ITaskItem[] Apks { get; set; }
+    public string RequiredAbi { get; set; }
+    public string[] Names { get; set; }
+    public string Aar { get; set; }
+    public string ZipappSha256 { get; set; }
+
+    public override bool Execute()
+    {
+        if (Apks == null || Apks.Length == 0)
+        {
+            Error("PMX002", "", "The extractor check found no signed APK.");
+            return false;
+        }
+
+        using var aar = ZipFile.OpenRead(Aar);
+        foreach (var apk in Apks)
+        {
+            using var zip = ZipFile.OpenRead(apk.ItemSpec);
+            CheckAssets(zip, apk.ItemSpec);
+
+            // Debug deployments can package only the emulator's ABI.
+            var abis = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var entry in zip.Entries)
+            {
+                var parts = entry.FullName.Split('/');
+                if (parts.Length == 3 && parts[0] == "lib" && parts[2].Length > 0)
+                    abis.Add(parts[1]);
+            }
+
+            if (abis.Count == 0 || !string.IsNullOrEmpty(RequiredAbi) && !abis.Contains(RequiredAbi))
+                Error("PMX002", apk.ItemSpec, "Required native libraries are missing from the APK (ABI: " + RequiredAbi + ").");
+
+            var checkedFiles = 0;
+            foreach (var abi in abis)
+            {
+                if (abi != "arm64-v8a" && abi != "x86_64" || !string.IsNullOrEmpty(RequiredAbi) && abi != RequiredAbi)
+                {
+                    var expected = string.IsNullOrEmpty(RequiredAbi) ? "arm64-v8a or x86_64" : RequiredAbi;
+                    Error("PMX003", apk.ItemSpec, "Unexpected APK ABI " + abi + "; expected " + expected + ".");
+                    continue;
+                }
+
+                var machine = abi == "arm64-v8a" ? 183 : 62;
+                foreach (var name in Names)
+                {
+                    var path = "lib/" + abi + "/" + name;
+                    var entry = zip.GetEntry(path);
+                    if (entry == null)
+                    {
+                        Error("PMX002", apk.ItemSpec, path + " is missing from the APK.");
+                        continue;
+                    }
+
+                    try
+                    {
+                        if (name == "libpython.zip.so")
+                            checkedFiles += CheckNested(apk.ItemSpec, path, entry, machine);
+                        else
+                        {
+                            using var stream = entry.Open();
+                            CheckElf(apk.ItemSpec, path, stream, entry.Length, machine);
+                            checkedFiles++;
+                        }
+
+                        var original = aar.GetEntry("jni/" + abi + "/" + name);
+                        if (original == null || Hash(entry) != Hash(original))
+                            Error("PMX001", apk.ItemSpec, path + " differs from the pinned AAR.");
+                    }
+                    catch (Exception exception) when (exception is IOException or InvalidDataException)
+                    {
+                        Error("PMX003", apk.ItemSpec, path + ": " + exception.Message);
+                    }
+                }
+            }
+
+            Log.LogMessage(MessageImportance.High, "Extractor APK check: {0} ELF files in {1} checked ({2}).",
+                checkedFiles, Path.GetFileName(apk.ItemSpec), string.Join(", ", abis));
+        }
+
+        return !Log.HasLoggedErrors;
+    }
+
+    private void CheckAssets(ZipArchive zip, string apk)
+    {
+        foreach (var name in new[] { "yt-dlp", "yt-dlp.version", "yt-dlp-public.key", "self-test-url.txt" })
+        {
+            var entry = zip.GetEntry("assets/extractor/" + name);
+            if (entry == null || entry.Length == 0)
+                Error("PMX002", apk, "Extractor asset " + name + " is missing from the APK.");
+            else if (name == "yt-dlp" && !Hash(entry).Equals(ZipappSha256, StringComparison.OrdinalIgnoreCase))
+                Error("PMX001", apk, "assets/extractor/yt-dlp differs from the pinned zipapp.");
+        }
+    }
+
+    private int CheckNested(string apk, string path, ZipArchiveEntry entry, int machine)
+    {
+        var count = 0;
+        try
+        {
+            // ZipArchive needs a seekable input for the nested archive.
+            using var stream = entry.Open();
+            using var memory = new MemoryStream();
+            stream.CopyTo(memory);
+            memory.Position = 0;
+            using var inner = new ZipArchive(memory, ZipArchiveMode.Read);
+            foreach (var file in inner.Entries)
+            {
+                if (file.Length < 4)
+                    continue;
+
+                using var input = file.Open();
+                var magic = new byte[4];
+                ReadExactly(input, magic, 0, magic.Length);
+                if (!IsElf(magic))
+                    continue;
+
+                count++;
+                CheckElf(apk, path + "!" + file.FullName, input, file.Length, machine, magic);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException)
+        {
+            Error("PMX003", apk, path + ": " + exception.Message);
+        }
+
+        if (count == 0)
+            Error("PMX003", apk, path + " contains no ELF files.");
+
+        return count;
+    }
+
+    private static string Hash(ZipArchiveEntry entry)
+    {
+        using var stream = entry.Open();
+        using var sha256 = System.Security.Cryptography.SHA256.Create();
+        return BitConverter.ToString(sha256.ComputeHash(stream)).Replace("-", "");
+    }
+
+    private static bool IsElf(byte[] bytes) =>
+        bytes[0] == 0x7f && bytes[1] == (byte)'E' && bytes[2] == (byte)'L' && bytes[3] == (byte)'F';
+
+    private void CheckElf(string apk, string path, Stream stream, long length, int machine, byte[] magic = null)
+    {
+        // ELF64 little-endian header and program headers. Read the bounded header table only.
+        if (length < 64)
+        {
+            Error("PMX003", apk, path + " has an incomplete ELF header.");
+            return;
+        }
+
+        var header = new byte[64];
+        if (magic == null)
+            ReadExactly(stream, header, 0, header.Length);
+        else
+        {
+            magic.CopyTo(header, 0);
+            ReadExactly(stream, header, 4, 60);
+        }
+
+        if (!IsElf(header) || header[4] != 2 || header[5] != 1 || U16(header, 0x12) != machine)
+        {
+            Error("PMX003", apk, path + " is not a 64-bit little-endian ELF for machine " + machine + ".");
+            return;
+        }
+
+        var offset = U64(header, 0x20);
+        var size = U16(header, 0x36);
+        var entries = U16(header, 0x38);
+        if (offset < 64 || size != 56 || offset > (ulong)length || (ulong)size * entries > (ulong)length - offset)
+        {
+            Error("PMX003", apk, path + " has invalid ELF program headers.");
+            return;
+        }
+
+        var segment = new byte[56];
+        var skipped = offset - 64;
+        while (skipped > 0)
+        {
+            var read = (int)Math.Min((ulong)segment.Length, skipped);
+            ReadExactly(stream, segment, 0, read);
+            skipped -= (ulong)read;
+        }
+
+        var loads = 0;
+        for (var index = 0; index < entries; index++)
+        {
+            ReadExactly(stream, segment, 0, segment.Length);
+            if (U32(segment, 0) != 1)
+                continue;
+
+            loads++;
+            var alignment = U64(segment, 0x30);
+            if (alignment < 0x4000 || (alignment & (alignment - 1)) != 0
+                || U64(segment, 0x08) % 0x4000 != U64(segment, 0x10) % 0x4000)
+            {
+                Error("PMX004", apk, path + ": LOAD segment " + index + " has alignment 0x" +
+                    alignment.ToString("x") + "; 16 KB pages require at least 0x4000.");
+            }
+        }
+
+        if (loads == 0)
+            Error("PMX003", apk, path + " has no LOAD segments.");
+    }
+
+    private static void ReadExactly(Stream stream, byte[] buffer, int offset, int count)
+    {
+        while (count != 0)
+        {
+            var bytes = stream.Read(buffer, offset, count);
+            if (bytes == 0)
+                throw new EndOfStreamException();
+
+            offset += bytes;
+            count -= bytes;
+        }
+    }
+
+    private static ushort U16(byte[] bytes, int offset) =>
+        (ushort)(bytes[offset] | bytes[offset + 1] << 8);
+    private static uint U32(byte[] bytes, int offset) =>
+        (uint)U16(bytes, offset) | (uint)U16(bytes, offset + 2) << 16;
+    private static ulong U64(byte[] bytes, int offset) =>
+        (ulong)U32(bytes, offset) | (ulong)U32(bytes, offset + 4) << 32;
+
+    private void Error(string code, string apk, string message) =>
+        Log.LogError(null, code, null, apk, 0, 0, 0, 0, message);
+}
+]]></Code>
+        </Task>
+    </UsingTask>
+
+    <UsingTask TaskName="ExtractorApkManifestCheck" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+        <ParameterGroup>
+            <Apks ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+            <Aapt ParameterType="System.String" Required="true" />
+        </ParameterGroup>
+        <Task>
+            <Using Namespace="System.Diagnostics" />
+            <Using Namespace="System.Text.RegularExpressions" />
+            <Code Type="Fragment" Language="cs"><![CDATA[
+            foreach (var apk in Apks)
+            {
+                var start = new ProcessStartInfo(Aapt, "dump xmltree \"" + apk.ItemSpec + "\" --file AndroidManifest.xml")
+                {
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                };
+                using var process = Process.Start(start);
+                var xml = process.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+                if (process.ExitCode != 0 || !Regex.IsMatch(xml,
+                    @"(?m)^\s*A: (?:android|http://schemas.android.com/apk/res/android):extractNativeLibs\([^\r\n]*?\)\s*=\s*(?:\(type 0x12\)0xffffffff|true)\s*$"))
+                {
+                    Log.LogError(null, "PMX005", null, apk.ItemSpec, 0, 0, 0, 0,
+                        "The final APK manifest must set android:extractNativeLibs to true.");
+                }
+            }
+]]></Code>
+        </Task>
+    </UsingTask>
+</Project>

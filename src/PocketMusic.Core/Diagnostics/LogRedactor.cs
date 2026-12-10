@@ -70,7 +70,8 @@ public static partial class LogRedactor
         if (name.EndsWith("Path", StringComparison.OrdinalIgnoreCase) || name.Equals("Folder", StringComparison.OrdinalIgnoreCase))
             return "<path>";
         if (name.EndsWith("Name", StringComparison.OrdinalIgnoreCase) || name.EndsWith("Title", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("Channel", StringComparison.OrdinalIgnoreCase) || name.Equals("File", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Channel", StringComparison.OrdinalIgnoreCase) || name.Equals("Uploader", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("File", StringComparison.OrdinalIgnoreCase)
             || name.Equals("Album", StringComparison.OrdinalIgnoreCase) || name.Equals("Artist", StringComparison.OrdinalIgnoreCase))
             return "<name>";
         return null;
@@ -85,15 +86,19 @@ public static partial class LogRedactor
         return text;
     }
 
-    internal static DiagnosticEntry Scrub(DiagnosticEntry entry)
+    internal static DiagnosticEntry Scrub(DiagnosticEntry entry, DiagnosticPrivacy? privacy = null)
     {
         var replacements = entry.Props.Where(prop => PrivacyMask(prop.Key) is not null)
             .Select(prop => (prop.Value, PrivacyMask(prop.Key)!)).ToArray();
+        string ScrubText(string text)
+        {
+            var masked = ReplaceValues(text, replacements);
+            return PathsAndNames(privacy?.HideIdentifiers(masked) ?? masked);
+        }
         return entry with
         {
-            Message = PathsAndNames(ReplaceValues(entry.Message, replacements)),
-            Props = entry.Props.ToDictionary(prop => prop.Key, prop => PrivacyMask(prop.Key) ??
-                PathsAndNames(ReplaceValues(prop.Value, replacements)), StringComparer.Ordinal),
+            Message = ScrubText(entry.Message),
+            Props = entry.Props.ToDictionary(prop => prop.Key, prop => PrivacyMask(prop.Key) ?? ScrubText(prop.Value), StringComparer.Ordinal),
         };
     }
 
@@ -103,24 +108,35 @@ public static partial class LogRedactor
     /// <remarks>
     /// Exception messages and inner exception text can carry unstructured secrets.
     /// </remarks>
-    public static string ForLogcat<T>(T state, string message, Exception? exception)
+    public static string ForLogcat<T>(T state, string message, Exception? exception, DiagnosticPrivacy? privacy = null)
     {
-        var sanitized = Capture(state, message).Message;
+        var sanitized = Capture(state, message, privacy).Message;
         if (exception is null) return sanitized;
         sanitized += $" ({exception.GetType().Name})";
-        return exception.StackTrace is { } stack ? sanitized + Environment.NewLine + Secrets(stack) : sanitized;
+        return exception.StackTrace is { } stack ? sanitized + Environment.NewLine + SafeText(stack, privacy) : sanitized;
     }
 
-    internal static (string Message, Dictionary<string, string> Props) Capture<T>(T state, string message)
+    internal static string SafeText(string text, DiagnosticPrivacy? privacy,
+        IEnumerable<KeyValuePair<string, object?>>? properties = null)
+    {
+        var safe = Secrets(text);
+        return privacy?.ForLog(safe, properties) ?? safe;
+    }
+
+    internal static (string Message, Dictionary<string, string> Props) Capture<T>(T state, string message, DiagnosticPrivacy? privacy = null)
     {
         var props = state is IEnumerable<KeyValuePair<string, object?>> values
-            ? values.Where(pair => pair.Key != "{OriginalFormat}").Select(pair =>
-                (pair.Key, Value: Convert.ToString(pair.Value, CultureInfo.InvariantCulture) ?? "")).ToArray()
+            ? values.Where(pair => pair.Key != "{OriginalFormat}").ToArray()
             : [];
-        var secrets = props.Where(prop => IsSecret(prop.Key)).Select(prop => (prop.Value, Mask)).ToArray();
+        var strings = props.Select(pair =>
+            (pair.Key, Value: Convert.ToString(pair.Value, CultureInfo.InvariantCulture) ?? "")).ToArray();
+        var secrets = strings.Where(prop => IsSecret(prop.Key)).Select(prop => (prop.Value, Mask)).ToArray();
         var sanitized = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var prop in props)
-            sanitized[prop.Key] = IsSecret(prop.Key) ? Mask : Secrets(ReplaceValues(prop.Value, secrets));
-        return (Secrets(ReplaceValues(message, secrets)), sanitized);
+        foreach (var prop in strings)
+        {
+            if (privacy is null || !DiagnosticPrivacy.IsSearchText(prop.Key))
+                sanitized[prop.Key] = IsSecret(prop.Key) ? Mask : SafeText(ReplaceValues(prop.Value, secrets), privacy, props);
+        }
+        return (SafeText(ReplaceValues(message, secrets), privacy, props), sanitized);
     }
 }

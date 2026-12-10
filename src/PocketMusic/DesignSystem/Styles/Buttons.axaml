@@ -70,4 +70,7 @@
     <Style Selector="Button:disabled">
         <Setter Property="Opacity" Value="0.38" />
     </Style>
+    <Style Selector="Button.flat:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
 </Styles>

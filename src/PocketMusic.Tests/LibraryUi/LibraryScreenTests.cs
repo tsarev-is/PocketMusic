@@ -945,6 +945,31 @@ public sealed class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task OpeningAnAlreadyLikedAlbumShowsTheFilledAccentHeart()
+    {
+        await using var h = Start(journal: true);
+        await actions.Favorites.ToggleReleaseAsync(1, "library");
+        h.Navigator.Open(new AlbumRef(1));
+        var heart = (PmIcon)Button(Screen(h), PocketMusic.Resources.Strings.FavoriteRemoveAction).Content!;
+        Assert.That((heart.Text, heart.IsFilled), Is.EqualTo((Icons.Favorite, true)));
+        Assert.That(heart.Foreground, Is.EqualTo(heart.FindResource("Accent")));
+    }
+
+    [AvaloniaTest]
+    public async Task FavoritesSelectionLivesInThePageMenuAndStartsSelectionMode()
+    {
+        await using var h = Start(journal: true);
+        await actions.Favorites.ToggleAsync(3, "library");
+        h.Navigator.Open(new FavoritesRef());
+        var screen = Screen(h);
+        Rendered(h, "1 трек · 1 мин");
+        Assert.That(Find<Button>(screen, button => Label(button) == "Выбрать"), Is.Null);
+        h.Click(Button(screen, "Ещё"));
+        h.Click(Button(h.View.Sheets, "Выбрать"));
+        Assert.That(screen.Model.Selecting, Is.True);
+    }
+
+    [AvaloniaTest]
     public async Task ArtistTypeChipsFilterEditionsAndHiddenArtistsLeaveCollection()
     {
         await using var h = Start(24, height: 1500, arrange: h => h.Library.Writer.ExecuteAsync(c => c.Execute("""

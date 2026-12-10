@@ -80,7 +80,12 @@ public partial class App : Application
     internal Control CreateStartView(string? screen)
     {
 #if DEBUG
+        if (screen == "privacy-check") return new PrivacyDeviceCheckView(HostServices.GetRequiredService<ISecretStore>(),
+            HostServices.GetRequiredService<IDiagnosticsExport>(), HostServices.GetRequiredService<IAppDirectories>());
         if (screen == "gallery") return new DesignSystem.Gallery.DesignSystemGalleryView();
+        if (screen == "outbound-log") return new OutboundLogView { DataContext = HostServices.GetRequiredService<OutboundLogViewModel>() };
+        if (screen == "external-services") return new ExternalServicesView(HostServices.GetRequiredService<ExternalServicesViewModel>());
+        if (screen == "extractor") return new ExtractorSettingsView { DataContext = HostServices.GetRequiredService<ExtractorSettingsViewModel>() };
 #endif
         return new Shell.ShellView { DataContext = HostServices.GetRequiredService<Shell.ShellViewModel>() };
     }

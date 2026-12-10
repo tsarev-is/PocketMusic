@@ -1,8 +1,10 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.DataSafety.Backup;
+using PocketMusic.Core.DataSafety;
 using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Tests.DataSafety;
@@ -363,6 +365,95 @@ public sealed class RestoreBuildTests
 public sealed class RestoreSwitchTests
 {
     private const string Password = "correct horse";
+
+    [Test]
+    public async Task Restore_OpenV10SnapshotMigratesBeforeTheSwitchAndKeepsTheLibrary()
+    {
+        await using var fixture = await BackupFixture.CreateAsync(tracks: 0, password: false);
+        var work = fixture.Data.Directories.WorkDirectory;
+        Directory.CreateDirectory(work);
+        Directory.CreateDirectory(fixture.BackupDirectory);
+        var m1 = new LibraryDatabase(Path.Combine(work, "m1.db"));
+        var migrations = MigrationRunner.LoadEmbedded().Where(migration => migration.Version <= 12).ToArray();
+        using (var connection = m1.OpenWriteConnection())
+        {
+            await new MigrationRunner(migrations.Where(migration => migration.Version <= 10)).ApplyAsync(connection, CancellationToken.None);
+            connection.Execute("""
+                INSERT INTO recording (id, title) VALUES (1, 'Кукушка');
+                INSERT INTO track (id, recording_id, title_norm, added_at) VALUES (1, 1, 'кукушка', 42);
+                INSERT INTO playlist (id, name, kind) VALUES (1, 'Дорога', 'manual');
+                INSERT INTO playlist_item (playlist_id, pos, track_id) VALUES (1, 0, 1);
+                """);
+        }
+        var openDb = Path.Combine(work, "m1-open.db");
+        var counts = PartBuilder.BuildDatabase(m1.Path, TableClass.Open, openDb);
+        var snapshot = Path.Combine(fixture.BackupDirectory, "library-2026-03-01.pmbak");
+        PartBuilder.WriteOpenPart(openDb, snapshot, "m1", fixture.Data.Library.Time.GetUtcNow(), counts, privateExpected: false, work);
+        var rig = RestoreRig.For(fixture, migrations: migrations);
+        Assert.That(rig.Latest().Open!.Header!.UserVersion, Is.EqualTo(10));
+
+        var status = await rig.Service.RestoreAsync(rig.Latest(), password: null, includeHistory: false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(status, Is.EqualTo(RestoreStatus.Ready));
+            Assert.That(BackupFixture.Count(rig.LibraryDb, "PRAGMA user_version"), Is.EqualTo(12));
+            Assert.That(BackupFixture.Text(rig.LibraryDb, "SELECT title FROM recording"), Is.EqualTo("Кукушка"));
+            Assert.That(BackupFixture.Count(rig.LibraryDb, "SELECT track_id FROM playlist_item WHERE playlist_id = 1"), Is.EqualTo(1));
+            Assert.That(BackupFixture.Count(rig.LibraryDb, "SELECT COUNT(*) FROM outbound_log"), Is.Zero);
+            Assert.That(BackupFixture.Count(rig.LibraryDb, "SELECT COUNT(*) FROM source_account"), Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task Restore_KeepsTheLocalOutboundJournalAndItsInFlightRun()
+    {
+        await using var fixture = await BackupFixture.CreateAsync(password: false);
+        var library = fixture.Data.Library;
+        var journal = new OutboundJournal(library.Writer, library.Time);
+        var search = new OutboundIntent(OutboundOperation.SourceSearch);
+        var first = await journal.BeginAsync(search, OutboundProvider.YouTubeMusic, false, default);
+        await journal.SucceedAsync(first);
+        await fixture.Service.RunNowAsync();
+        var second = await journal.BeginAsync(search, OutboundProvider.YouTubeMusic, false, default);
+        var before = await journal.ReadAsync();
+        var rig = RestoreRig.For(fixture);
+
+        Assert.That(await rig.Service.RestoreAsync(rig.Latest(), password: null, includeHistory: false), Is.EqualTo(RestoreStatus.Ready));
+        Assert.That(await journal.ReadAsync(), Is.EqualTo(before));
+        Assert.That(BackupFixture.Count(rig.LibraryDb, "SELECT attempts FROM outbound_log"), Is.EqualTo(2));
+        await journal.SucceedAsync(second);
+        Assert.That((await journal.ReadAsync()).Single().Ok, Is.True);
+    }
+
+    [Test]
+    public async Task Restore_KeepsLocalCredentialsAndMarksSnapshotOnlyAccountsAsNeedingSignIn()
+    {
+        await using var fixture = await BackupFixture.CreateAsync(password: false);
+        var library = fixture.Data.Library;
+        await library.Writer.ExecuteAsync(connection => connection.Execute("""
+            INSERT INTO source_account (source, secret_ref) VALUES ('local', 'original-reference'), ('snapshot-only', 'old-device')
+            """));
+        await fixture.Service.RunNowAsync();
+        var store = new SecretStore(Path.Combine(library.Root, "secrets.bin"), new FakeDeviceKeyWrapper(), NullLogger<SecretStore>.Instance);
+        var reference = store.Save("current credential");
+        await library.Writer.ExecuteAsync(connection => connection.Execute("""
+            DELETE FROM source_account WHERE source = 'snapshot-only';
+            UPDATE source_account SET secret_ref = @ref, settings_json = '{"enabled":true}' WHERE source = 'local';
+            INSERT INTO source_account (source) VALUES ('local-only');
+            """, ("@ref", reference)));
+        var rig = RestoreRig.For(fixture);
+
+        Assert.That(await rig.Service.RestoreAsync(rig.Latest(), password: null, includeHistory: false), Is.EqualTo(RestoreStatus.Ready));
+        var restored = BackupFixture.Text(rig.LibraryDb, "SELECT secret_ref FROM source_account WHERE source = 'local'");
+        Assert.That(restored, Is.EqualTo(reference));
+        Assert.That(store.Read(restored!), Is.EqualTo("current credential"));
+        Assert.That(BackupFixture.Text(rig.LibraryDb, "SELECT settings_json FROM source_account WHERE source = 'local'"),
+            Is.EqualTo("""{"enabled":true}"""));
+        Assert.That(BackupFixture.Text(rig.LibraryDb, "SELECT secret_ref FROM source_account WHERE source = 'snapshot-only'"),
+            Is.EqualTo("needs-login"));
+        Assert.That(BackupFixture.Count(rig.LibraryDb, "SELECT COUNT(*) FROM source_account WHERE source = 'local-only'"), Is.EqualTo(1));
+    }
 
     [Test]
     public async Task Restore_ReplacesTheLibraryKeepsTheOldOneAndCallsParticipantsInOrder()

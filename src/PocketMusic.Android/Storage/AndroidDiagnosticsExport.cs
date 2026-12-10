@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
-using PocketMusic.Core.Settings;
 using PocketMusic.Settings;
 
 namespace PocketMusic.Android.Storage;
@@ -8,19 +7,19 @@ namespace PocketMusic.Android.Storage;
 /// <summary>
 /// Uses the same diagnostic archive when a database problem prevents opening Settings.
 /// </summary>
-internal sealed class AndroidDiagnosticsExport(ISettingsDiagnostics archive, ISettingsStore settings,
+internal sealed class AndroidDiagnosticsExport(ISettingsDiagnostics archive,
     ILogger<AndroidDiagnosticsExport> logger) : IDiagnosticsExport
 {
-    public void Export(string report)
+    public void Export(string report, bool hidePathsAndChannels = true)
     {
-        _ = ExportAsync(report);
+        _ = ExportAsync(report, hidePathsAndChannels);
     }
 
-    private async Task ExportAsync(string report)
+    private async Task ExportAsync(string report, bool hidePathsAndChannels)
     {
         try
         {
-            await archive.ExportAsync(settings.Get(SettingsKeys.ScrubExport), report).ConfigureAwait(false);
+            await archive.ExportAsync(hidePathsAndChannels, report).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
