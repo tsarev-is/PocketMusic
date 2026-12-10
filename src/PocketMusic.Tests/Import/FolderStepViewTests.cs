@@ -54,7 +54,7 @@ public sealed class FolderStepViewTests
         Assert.Multiple(() =>
         {
             Assert.That(shown.Single(), Is.EqualTo((true, true)), "the step opens in the «ищем» state");
-            Assert.That(step.Folders.Select(f => f.Folder.FileCount).Order(), Is.EqualTo(new[] { 2, 3 }));
+            Assert.That(step.Folders.Select(f => f.Folder.FileCount).Order().ToArray(), Is.EqualTo(new[] { 2, 3 }));
             Assert.That(step.Folders.Select(f => f.Line).Order(), Has.All.Contain("файл"));
             Assert.That(Text(view, "TitleText"), Is.EqualTo("Где музыка"));
             Assert.That(view.FindControl<TextBlock>("SearchingText")!.Text, Is.EqualTo("Ищем музыку на телефоне…"));

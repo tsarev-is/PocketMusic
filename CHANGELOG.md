@@ -5,30 +5,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
-### Changed
-
-- Android 14+ (minSdk 34), explicit target API 36, Avalonia 12.2.1.
+## [0.2.0] — 2026-12-10
 
 ### Added
 
-- Collection search: artists, albums, tracks, playlists, folders; transliteration, keyboard layout fix, word forms; recent searches; on-device voice input.
-- Library browsing with artist and album pages, editable playlists, pinned items, searchable lists and batch selection.
-- M1 settings for playback, storage and finding music on the phone, backups with a private-copy switch and snapshot details, appearance, licenses, and local diagnostics export.
-- App shell: tabs, mini player, Now Playing with lyrics, queue sheet and the first-run steps.
-- Listening journal, Continue positions per album, playlist and queue, Favorites (♥).
-- Background playback with notification, headset and Bluetooth controls, queue, ReplayGain, sleep timer.
-- Design system with light and dark themes, artwork accents, accessible music controls, Russian text formatting and a Debug component gallery.
+- Tabs Home, Search and Library, a mini player and the first-run steps: access to files, finding music on the phone, restore from a backup.
+- Now Playing with synced and plain lyrics (follow the current line, tap a line to seek, share up to five lines), sleep timer and sound output choice.
+- Play queue: history and upcoming tracks, reordering, removing, saving as a playlist.
+- Background playback with a notification, headset and Bluetooth controls, volume leveling (ReplayGain) and a preamp.
+- Home with Continue, Recently added and Favorites; Favorites (♥) for tracks and albums; Continue positions per album, playlist and queue; listening journal.
+- Library of artists, albums, tracks, playlists and folders: artist and album pages, editable playlists, pinned items, sorting, filters, searchable lists and batch selection.
+- Collection search over artists, albums, tracks, playlists and folders: transliteration, keyboard layout fix, word forms, typos, recent searches and on-device voice input.
+- Collection folder `Music/PocketMusic` with `Library` and `Inbox`, access screen, library scanning with progress, hidden tracks and trash for 30 days.
+- A compilation without album artist and compilation flag (many artists, one album) is one "Various Artists" album.
+- Import through "Share" and "Add files", ZIP archives, and moving or copying found folders on the first launch.
+- Daily backup in two parts (the private part can be switched off or protected by a password), restore, playlists as M3U8 files and recovery after a crash.
+- Settings for playback, storage, backups, appearance (theme, cover accent) and licenses, local diagnostics export.
+- Light and dark themes with artwork accents and accessible music controls.
 
-- `scripts/install-phone.sh`: Release build and install over the installed app, only with the owner's signature.
-- Version code is computed from the version number.
+### Changed
+
+- Pocket Music requires Android 14 or newer (was 12).
 - App data is excluded from cloud backup and device transfer.
-- Collection folder `Music/PocketMusic` with `Library` and `Inbox`, all-files access screen, library scanning with progress, hidden tracks and trash for 30 days.
-- Publication journal and recovery after a crash, safe database updates, two-part backup (the private part can be switched off), playlists as M3U8 in `Music/PocketMusic/Playlists/` and restore.
-- Import of music through "Share" and "Add files", ZIP archives, and moving or copying found folders on the first launch.
-
-### Fixed
-
-- A compilation without album artist and compilation flag (many artists, one album and year) is one "Various Artists" album, at scan and at import; files already in the library stay where they are, new ones of such a compilation go to `Various Artists/`.
 
 ## [0.1.0] — 2026-12-09
 
@@ -37,4 +35,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Project skeleton: Avalonia app for Android 12+ with an empty main screen, light and dark theme following the system.
 - Build, tests and release tagging on GitHub Actions.
 
+[0.2.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.2.0
 [0.1.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.1.0

@@ -4,6 +4,18 @@ Android app on [Avalonia](https://avaloniaui.net/) and .NET.
 
 Requires Android 14 or newer (arm64).
 
+## Features
+
+Pocket Music plays the music you keep in the phone's own folder `Music/PocketMusic` (see "Collection"). The interface is in Russian.
+
+- Three tabs: «Главная» (Continue, recently added, Favorites; the gear opens the settings), «Поиск» and «Библиотека». A mini player opens «Сейчас играет».
+- Library: playlists (Favorites ♥ among them), artists, albums, tracks and folders with artist and album pages, sorting, filters, pinned items, batch selection and editable playlists; tracks hidden or moved to the trash stay recoverable.
+- Search: the collection on the phone only, with transliteration, keyboard layout fix, typos, recent queries and on-device voice input (see "Search").
+- Now Playing: cover, seek, sleep timer, sound output, track details; synced lyrics follow the current line (a tap seeks, up to five lines can be shared); the queue sheet shows the history and the upcoming tracks, reorders them and saves them as a playlist. Playback goes on in the background with a notification, headset and Bluetooth controls, volume leveling (ReplayGain) and a preamp.
+- Import: «Поделиться», «Добавить файлы», ZIP archives and the search for music elsewhere on the phone (see "Import").
+- Settings: playback, storage (usage, cache, trash, hidden tracks, «Найти музыку на телефоне»), backups, appearance (theme, color from the cover) and about (version, licenses, local diagnostics export).
+- Backups: a daily two-part snapshot, restore after a reinstall, playlists as M3U8 (see "Backups, playlists and restore").
+
 ## Build
 
 Requires .NET SDK 10 with the `android` workload, Android SDK 36 and JDK 21.

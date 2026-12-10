@@ -173,6 +173,10 @@ public sealed class ArtworkTests
             .Select(i => AudioFiles.Tagged(_library.Lib("Album", $"{i:00}.mp3"), title: $"Song {i}", artist: "A", album: "Album", trackNo: i, picture: Fixture("cover-red.jpg")))
             .ToList();
         await _library.ScanAsync();
+
+        // The thumbnails of the first scan are read from these files in the background: rewriting a file under the reader fails to
+        // save its tags.
+        await _library.Thumbnails.Idle;
         var before = (await _library.Queries.GetReleasesAsync()).Single().ArtworkId;
 
         // Another image: the red cover with a trailing byte after the end marker.

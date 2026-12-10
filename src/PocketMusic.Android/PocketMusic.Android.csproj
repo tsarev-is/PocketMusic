@@ -6,7 +6,7 @@
         <!-- Android 14+: the adaptive vector icon is enough, no PNG fallbacks for older launchers. Must equal minSdkVersion in the manifest (XA1036). -->
         <SupportedOSPlatformVersion>34</SupportedOSPlatformVersion>
         <ApplicationId>com.pocketmusic</ApplicationId>
-        <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+        <ApplicationDisplayVersion>0.2.0</ApplicationDisplayVersion>
         <AndroidManifest>AndroidManifest.xml</AndroidManifest>
     </PropertyGroup>
 

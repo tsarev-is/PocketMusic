@@ -544,7 +544,9 @@ public sealed class NowPlayingViewTests
         Assert.That(cover.Source, Is.SameAs(shell.Session.Cover));
         Assert.That((previous.IsVisible, previous.Source), Is.EqualTo((true, (object?)first)), "the old one under the new one");
 
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(400));
+        // The layer lets go of the old bitmap when the fade is over: the view's clock says when, not the machine.
+        shell.Playback.Clock.Advance(PocketMusic.DesignSystem.Motion.Motion.Medium);
+        shell.Pump();
         Assert.That((previous.IsVisible, previous.Source), Is.EqualTo((false, (object?)null)));
     }
 

@@ -261,7 +261,7 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
             // Files that are being imported at this moment (a share that opened the app) are counted when they are in the
             // collection, not before: the search waits for the queue.
             await _import.WaitIdleAsync().WaitAsync(token).ConfigureAwait(false);
-            await _finder.FindAsync(folder => UiThread.Run(() => Add(folder, token)), token).ConfigureAwait(false);
+            await _finder.FindAsync(folder => UiThread.Post(() => Add(folder, token)), token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -272,7 +272,9 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
             _logger.LogError(exception, "The search for music failed.");
         }
 
-        UiThread.Run(() => SearchEnded(token));
+        // Posted, never run in place: when the search finished before the awaiting code got here, this continuation is on the UI
+        // thread and would overtake the folders already posted by the search thread.
+        UiThread.Post(() => SearchEnded(token));
     }
 
     private void Add(FoundFolder folder, CancellationToken token)

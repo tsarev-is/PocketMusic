@@ -236,7 +236,10 @@ public sealed class SearchIndexMaintainer : ISearchIndexStatus, IDisposable
     public async Task QuiesceAsync()
     {
         var running = _quiesce;
-        await running.CancelAsync().ConfigureAwait(false);
+
+        // Cancel() runs the linked token of the build before it returns; CancelAsync() leaves that to a pool thread, and the build
+        // may run on for several batches before it hears of the stop.
+        running.Cancel();
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {

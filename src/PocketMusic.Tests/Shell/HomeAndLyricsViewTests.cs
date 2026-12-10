@@ -362,12 +362,20 @@ public sealed class HomeAndLyricsViewTests
         shell.Playback.Clock.Advance(PlaybackSession.PositionInterval);
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Normal);
         var before = view.Scroller.Offset;
-        shell.Window.MouseDown(point, MouseButton.Left);
+
+        // The press is raised on the scroller itself: the headless MouseDown first runs every queued job (the follow among them,
+        // depending on how long the machine takes), so the finger would not come down before the follow runs.
+        var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, isPrimary: true);
+        var properties = new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed);
+        view.Scroller.RaiseEvent(new PointerPressedEventArgs(
+            view.Scroller, pointer, shell.Window, point, (ulong)Environment.TickCount64, properties, KeyModifiers.None)
+        {
+            RoutedEvent = InputElement.PointerPressedEvent,
+        });
         ShellHarness.Wait(TimeSpan.FromMilliseconds(400));
 
         Assert.That(lyrics.Follow.IsFollowing, Is.False);
         Assert.That(view.Scroller.Offset, Is.EqualTo(before), "the list stays where the finger took it");
-        shell.Window.MouseUp(point, MouseButton.Left);
     }
 
     [Test]

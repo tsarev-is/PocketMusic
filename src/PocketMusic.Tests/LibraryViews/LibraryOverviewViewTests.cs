@@ -133,14 +133,23 @@ public sealed class LibraryOverviewViewTests
 
     private static void Pump(Func<bool> condition)
     {
+        // The condition is looked at right after the jobs ran and nothing runs between that look and the return: the screen rebuilds
+        // its albums (without covers) on every refresh, so a condition seen true can be undone by the next job.
         var deadline = DateTime.UtcNow.AddSeconds(15);
-        while (!condition() && DateTime.UtcNow < deadline)
+        while (true)
         {
             Dispatcher.UIThread.RunJobs();
+            if (condition())
+            {
+                return;
+            }
+
+            if (DateTime.UtcNow >= deadline)
+            {
+                Assert.Fail("The screen did not reach the expected state in time.");
+            }
+
             Thread.Sleep(5);
         }
-
-        Dispatcher.UIThread.RunJobs();
-        Assert.That(condition(), Is.True, "The screen did not reach the expected state in time.");
     }
 }

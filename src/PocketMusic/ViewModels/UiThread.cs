@@ -24,4 +24,16 @@ internal static class UiThread
             Dispatcher.UIThread.Post(action);
         }
     }
+
+    /// <summary>
+    /// Always posts <paramref name="action"/> to the end of the UI queue, even from the UI thread, so it runs after what was posted
+    /// before it.
+    /// </summary>
+    /// <param name="action">
+    /// The update.
+    /// </param>
+    public static void Post(Action action)
+    {
+        Dispatcher.UIThread.Post(action);
+    }
 }

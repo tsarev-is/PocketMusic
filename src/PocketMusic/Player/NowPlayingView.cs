@@ -74,7 +74,7 @@ public sealed class NowPlayingView : Grid
     private readonly WrapPanel _buttons = new() { Name = "RoundButtons", HorizontalAlignment = HorizontalAlignment.Center, LineSpacing = 8 };
     private readonly Button _format, _timer, _output, _queue, _lyrics;
     private readonly DoubleTapDetector _doubleTap = new(TimeSpan.FromMilliseconds(300));
-    private ITimer? _tipTimer, _heartTimer;
+    private ITimer? _tipTimer, _heartTimer, _coverTimer;
     private int _coverVersion, _backgroundVersion;
     private Thickness _insets;
 
@@ -536,14 +536,15 @@ public sealed class NowPlayingView : Grid
         DesignSystem.Motion.Motion.Animate(_cover, "Opacity", MotionTimes.Medium, 0, 1);
 
         // The old bitmap is released a second after the change; the layer lets go of it long before that.
-        DispatcherTimer.RunOnce(() =>
+        _coverTimer?.Dispose();
+        _coverTimer = Clock.CreateTimer(_ => Dispatcher.UIThread.Post(() =>
         {
             if (version == _coverVersion)
             {
                 _coverPrevious.Source = null;
                 _coverPrevious.IsVisible = false;
             }
-        }, MotionTimes.Medium);
+        }), null, MotionTimes.Medium, Timeout.InfiniteTimeSpan);
     }
 
     private static void Pulse(Visual target, TimeSpan duration, double start, double middle, double end, double rise = 0)
