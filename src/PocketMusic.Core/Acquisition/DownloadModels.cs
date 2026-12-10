@@ -458,7 +458,11 @@ public sealed record DownloadItem(
 /// <param name="WifiOnly">
 /// Whether the download waits for Wi-Fi.
 /// </param>
-public sealed record DownloadRequest(DownloadKind Kind, DownloadItem Item, IReadOnlyList<DownloadRequest>? Children = null, bool WifiOnly = false);
+/// <param name="Candidates">
+/// Copies for «Нужен ваш выбор»: with two or more, the job waits for the owner's choice before it downloads.
+/// </param>
+public sealed record DownloadRequest(DownloadKind Kind, DownloadItem Item, IReadOnlyList<DownloadRequest>? Children = null, bool WifiOnly = false,
+    IReadOnlyList<DownloadCandidate>? Candidates = null);
 
 /// <summary>
 /// One copy offered in «Нужен ваш выбор».

@@ -45,6 +45,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     private LibraryEvents _library = null!;
     private IStorageAccess _access = null!;
     private IPlaybackSnapshotStore _store = null!;
+    private IPreviewMarker? _previewMarker;
     private ILogger _log = null!;
     private ListeningJournal _journal = null!;
     private ResumePointStore _resumePoints = null!;
@@ -74,6 +75,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _journal = services.GetRequiredService<ListeningJournal>();
         _resumePoints = services.GetRequiredService<ResumePointStore>();
         _store = services.GetRequiredService<IPlaybackSnapshotStore>();
+        _previewMarker = services.GetService<IPreviewMarker>();
         _ = EnsureSnapshotAsync();
 
         _gain = new ReplayGainAudioProcessor();
@@ -98,7 +100,10 @@ public sealed class PlaybackService : PlaybackLibraryService
         var preamp = (double)settings.Get(SettingsKeys.Preamp);
         _engine = new(_adapter, services.GetRequiredService<IPlaybackCatalogue>(), services.GetService<IPlaylistRepository>(),
             _store, AndroidElapsedClock.Instance, services.GetRequiredService<ILogger<PlaybackCoordinator>>(), mode, preamp,
-            _journal, _resumePoints);
+            _journal, _resumePoints, _previewMarker)
+        {
+            PreviewAddressPolicy = PreviewStreamPolicy.IsAllowed,
+        };
 
         _commands = new(this);
         _forwarding = new QueueForwardingPlayer(_player, _commands);
@@ -166,6 +171,16 @@ public sealed class PlaybackService : PlaybackLibraryService
     internal Task HandleCommandAsync(PlaybackSessionCommand command, Bundle args) =>
         WithSnapshot(() => HandleCommandCoreAsync(command, args)).Unwrap();
 
+    private static PreviewItem ReadPreview(Bundle args)
+    {
+        var pairs = args.GetStringArray("headers") ?? [];
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i + 1 < pairs.Length; i += 2)
+            headers[pairs[i]] = pairs[i + 1];
+        return new PreviewItem(args.GetString("ref") ?? "", args.GetString("url") ?? "", headers, args.GetString("title") ?? "", args.GetString("artist"),
+            args.ContainsKey("durationMs") ? args.GetLong("durationMs") : null);
+    }
+
     private async Task HandleCommandCoreAsync(PlaybackSessionCommand command, Bundle args)
     {
         var entry = args.GetLong("entry");
@@ -208,6 +223,15 @@ public sealed class PlaybackService : PlaybackLibraryService
                 break;
             case PlaybackSessionCommand.JumpTo:
                 _engine.JumpTo(entry);
+                break;
+            case PlaybackSessionCommand.StartPreview:
+                _engine.StartPreview(ReadPreview(args));
+                break;
+            case PlaybackSessionCommand.ReplacePreview:
+                _engine.ReplacePreviewStream(ReadPreview(args));
+                break;
+            case PlaybackSessionCommand.EndPreview:
+                _engine.EndPreview(args.GetBoolean("restore"));
                 break;
             case PlaybackSessionCommand.Loudness:
                 var mode = (LoudnessMode)args.GetInt("mode");
@@ -502,6 +526,10 @@ public sealed class PlaybackService : PlaybackLibraryService
         try
         {
             await _journal.RecoverAsync().ConfigureAwait(false);
+            // A process that ended during a preview left the queue from before it in the saved state (nothing is written while a
+            // preview plays): the queue is restored paused and the marker is deleted.
+            if (_previewMarker is not null)
+                await _previewMarker.ClearAsync().ConfigureAwait(false);
             return await _store.ReadAsync().ConfigureAwait(false);
         }
         catch
@@ -664,13 +692,15 @@ public sealed class PlaybackService : PlaybackLibraryService
 
             var issue = error.ErrorCode is PlaybackException.ErrorCodeIoFileNotFound or PlaybackException.ErrorCodeIoNoPermission
                 ? PlaybackIssue.FileMissing : PlaybackIssue.DecodeFailed;
+            var badStatus = error.ErrorCode == PlaybackException.ErrorCodeIoBadHttpStatus;
             var id = EntryForError(error);
             var play = service._player.PlayWhenReady;
             service._log.LogWarning("Media3 playback error {Code}, entry {Entry}", error.ErrorCode, id);
             service.Post(() =>
             {
+                // The address of a preview stream that expired answers with a bad HTTP status (403): it may be resolved once more.
                 if (error.Equals(service._player.PlayerError))
-                    service._engine.OnPlayerError(issue, id, play);
+                    service._engine.OnPlayerError(badStatus && service._engine.IsPreviewing ? PlaybackIssue.StreamExpired : issue, id, play);
             });
         }
 

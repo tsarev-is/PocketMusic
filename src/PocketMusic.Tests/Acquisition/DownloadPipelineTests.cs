@@ -602,6 +602,44 @@ public sealed class DownloadPipelineTests
         });
     }
 
+    [TestCase(true, "Hold Me in Your Arms", "Hold Me in Your Arms")]
+    [TestCase(false, "Hold Me in Your Arms", "Hold Me In Your Arms (Official Video) [4K Remaster]")]
+    public async Task TitleOfTheSource_ReplacesTheTitleOnlyWhenTheAppDidNotMatchTheTrack(bool matched, string expectedTitle, string expectedIfNot)
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var item = DownloadHarness.Item("a4DkPD97AB4", "Hold Me in Your Arms", album: "Hold Me in Your Arms") with
+        {
+            Artist = "Rick Astley",
+            Link = new LinkMetadata(LinkType.Track, "Rick Astley", 1988, 1, Matched: matched),
+        };
+        var (id, _) = await h.Store.EnqueueAsync(new DownloadRequest(DownloadKind.Track, item));
+        h.Engine.Scripts.Enqueue((unit, root, token) => Retitled(unit, root, "251"));
+
+        await h.RunAsync();
+
+        var job = await h.JobAsync(id);
+        Assert.Multiple(() =>
+        {
+            Assert.That(job.State, Is.EqualTo(DownloadState.Imported));
+            Assert.That(job.Title, Is.EqualTo(matched ? expectedTitle : expectedIfNot));
+            Assert.That(job.Album, Is.EqualTo("Hold Me in Your Arms"));
+        });
+    }
+
+    private static async IAsyncEnumerable<EngineEvent> Retitled(DownloadUnit unit, string root, string format)
+    {
+        await Task.Yield();
+        var events = FakeEngine.Track(unit, root, unit.Tracks[0], format).ToList();
+        yield return new ItemStarted(format, "mp3", 4000, null, "MP3 128")
+        {
+            SourceId = unit.Tracks[0].SourceId,
+            Title = "Hold Me In Your Arms (Official Video) [4K Remaster]",
+            Artist = "Rick Astley",
+        };
+        foreach (var item in events.Skip(1))
+            yield return item;
+    }
+
     private static async IAsyncEnumerable<EngineEvent> Expiring(DownloadUnit unit, string root, string format)
     {
         await Task.Yield();

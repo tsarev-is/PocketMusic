@@ -180,6 +180,10 @@ public static partial class DownloadLinks
 /// <param name="Total">
 /// Total number of collection entries.
 /// </param>
+/// <param name="Matched">
+/// Whether the title, artist and album of the job were matched by the app (a copy chosen in the network search); the extractor's
+/// own title of the video never replaces them.
+/// </param>
 public sealed record LinkMetadata(LinkType Type, string? AlbumArtist = null, int? Year = null, int? TrackNumber = null,
     string? Officiality = null, bool EditionMismatch = false, string? Container = null, double? Bitrate = null,
-    int? Available = null, int? Total = null);
+    int? Available = null, int? Total = null, bool Matched = false);

@@ -25,7 +25,7 @@ namespace PocketMusic.Search;
 /// The root of «Поиск»: the field, the type chips and the results, or the recent lists and the genre tiles. Results do not appear
 /// one by one; the keyboard rises only on a touch of the field or a repeated touch of the tab.
 /// </summary>
-public sealed class SearchView : Grid
+public sealed partial class SearchView : Grid
 {
     // Rows of a type-chip list that are kept around the visible ones.
     private const int WindowMargin = 12;
@@ -58,7 +58,7 @@ public sealed class SearchView : Grid
         _model = model;
         Name = "Search";
         DataContext = model;
-        RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*");
+        RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*");
 
         // The header of the shell: a 48 dp row under the status bar (the insets are the shell's), with the slot for its status strip.
         this.Place(_header, 0, 0);
@@ -66,8 +66,10 @@ public sealed class SearchView : Grid
         _field = new SearchField(() => Run(model.ClearQueryAsync), () => Run(model.ListenAsync)) { CanListen = model.CanListen };
         Avalonia.Input.TextInput.TextInputOptions.SetReturnKeyType(_field.Box, Avalonia.Input.TextInput.TextInputReturnKeyType.Search);
         _field.TextEdited += text => Run(() => model.SetQueryAsync(text));
+        _field.TextPasted += text => Run(() => model.SetQueryAsync(text, SearchInput.Pasted));
         _field.Submitted += () => Run(model.SubmitAsync);
         this.Place(_field, 0, 1);
+        this.Place(CreateModeBar(), 0, 2);
 
         _chips =
         [
@@ -89,12 +91,12 @@ public sealed class SearchView : Grid
         }
 
         _chipStrip = new ChipStrip(_chips) { Name = "SearchChips", Margin = new Thickness(16, 8, 16, 0) };
-        this.Place(_chipStrip, 0, 2);
+        this.Place(_chipStrip, 0, 3);
 
         _scroll.Content = _content;
         ScrollIndicator.ShowWhileScrolling(_scroll);
         _scroll.ScrollChanged += OnScrolled;
-        this.Place(_scroll, 0, 3);
+        this.Place(_scroll, 0, 4);
 
         this.GetResourceObservable("Font.Scale").Subscribe(new ScaleObserver(this));
         ViewLifetime.Observe(this, model, OnModelChanged);
@@ -205,8 +207,10 @@ public sealed class SearchView : Grid
         _field.SetListening(_model.IsListening);
         _field.CanListen = _model.CanListen;
         ShowChip(_model.Chip);
-        _header.Title.Text = _model.State == SearchScreenState.ArtistLookup ? DownloadTexts.FindAndDownload : ShellTexts.Search;
-        _chipStrip.IsVisible = _model.State is not (SearchScreenState.Recent or SearchScreenState.Link or SearchScreenState.ArtistLookup);
+        ShowMode();
+        _chipStrip.IsVisible = _model.InOnline
+            ? _model.OnlineState == OnlineScreenState.Results
+            : _model.State is not (SearchScreenState.Recent or SearchScreenState.Link);
         if (property is nameof(SearchViewModel.ScrollOffset))
         {
             return;
@@ -233,6 +237,13 @@ public sealed class SearchView : Grid
 
     private void Rebuild()
     {
+        if (!_model.ShowSkeleton && _model.InOnline && _model.Link is null && _model.OnlineState == OnlineScreenState.Results && _onlineResultsShown)
+        {
+            UpdateOnlineInPlace();
+            return;
+        }
+
+        _onlineResultsShown = false;
         _quiet = true;
         _items.Clear();
         _realized.Clear();
@@ -245,17 +256,14 @@ public sealed class SearchView : Grid
                 _content.Children.Add(new Skeleton { Margin = new Thickness(16, 0), MinHeight = 56 });
             }
         }
+        else if (_model.InOnline)
+        {
+            BuildOnline();
+        }
         else
         {
             switch (_model.State)
             {
-                case SearchScreenState.ArtistLookup:
-                    if (_model.LookupStatus.Length > 0) _content.Children.Add(Ui.Text(_model.LookupStatus));
-                    _content.Children.Add(Ui.Button(DownloadTexts.SearchCollection, () => Run(_model.ClearQueryAsync)));
-                    if (_model.Query.Length > 0) _content.Children.Add(Ui.Button(DownloadTexts.Find, () => Run(_model.SubmitAsync)));
-                    foreach (var track in _model.ArtistTracks)
-                        _content.Children.Add(Ui.Button(DownloadTexts.DownloadTrack(track.Title), () => Run(() => _model.DownloadTrackAsync(track))));
-                    break;
                 case SearchScreenState.Link when _model.Link is { } link:
                     var download = Ui.Button(DownloadTexts.DownloadByLink(link.Source), () => Run(() => _model.DownloadLinkAsync(link)), "primary");
                     download.Name = "DownloadLink";
@@ -271,12 +279,12 @@ public sealed class SearchView : Grid
                     BuildIndexing();
                     break;
                 case SearchScreenState.NothingFound:
-                    _content.Children.Add(State(Icons.Search, SearchTexts.NothingFound(_model.Results?.Query.Trim() ?? _model.Query.Trim()), SearchTexts.NothingFoundHint,
-                        SearchTexts.ClearQuery, new RelayCommand(() => Run(_model.ClearQueryAsync)), "SearchNothingFound"));
+                    _content.Children.Add(WithNetworkButton(State(Icons.Search, SearchTexts.NothingFound(_model.Results?.Query.Trim() ?? _model.Query.Trim()),
+                        SearchTexts.NothingFoundHint, SearchTexts.ClearQuery, new RelayCommand(() => Run(_model.ClearQueryAsync)), "SearchNothingFound")));
                     break;
                 case SearchScreenState.CollectionEmpty:
-                    _content.Children.Add(State(Icons.LibraryMusic, SearchTexts.CollectionEmptyTitle, SearchTexts.CollectionEmptyText,
-                        SearchTexts.AddFiles, new RelayCommand(() => _model.AddFiles()), "SearchCollectionEmpty"));
+                    _content.Children.Add(WithNetworkButton(State(Icons.LibraryMusic, SearchTexts.CollectionEmptyTitle, SearchTexts.CollectionEmptyText,
+                        SearchTexts.AddFiles, new RelayCommand(() => _model.AddFiles()), "SearchCollectionEmpty")));
                     break;
                 case SearchScreenState.Error:
                     _content.Children.Add(State(Icons.Error, SearchTexts.ErrorTitle, SearchTexts.ErrorText,
@@ -286,13 +294,30 @@ public sealed class SearchView : Grid
         }
 
         BuildWindow();
-        var offset = _model.State == SearchScreenState.Results || _model.State == SearchScreenState.Recent ? _model.ScrollOffset : 0;
+        var offset = _model.InOnline ? _model.OnlineState == OnlineScreenState.Results ? _model.ScrollOffset : 0
+            : _model.State == SearchScreenState.Results || _model.State == SearchScreenState.Recent ? _model.ScrollOffset : 0;
         Dispatcher.UIThread.Post(() =>
         {
             _scroll.Offset = new Vector(0, offset);
             UpdateWindow();
             Dispatcher.UIThread.Post(() => _quiet = false, DispatcherPriority.Background);
         }, DispatcherPriority.Loaded);
+    }
+
+    // «Найти „…“ в сети» under an empty result of the collection: the owner's explicit step to the network.
+    private Control WithNetworkButton(Control state)
+    {
+        var query = (_model.Results?.Query ?? _model.Query).Trim();
+        if (state is Panel panel && _model.OnlineAvailable && query.Length > 0)
+        {
+            var find = Ui.Button(OnlineSearchTexts.FindInNetwork(query), () => Run(_model.FindInNetworkAsync), "primary");
+            find.Name = "FindInNetwork";
+            find.HorizontalAlignment = HorizontalAlignment.Center;
+            AutomationProperties.SetName(find, OnlineSearchTexts.FindInNetwork(query));
+            panel.Children.Add(find);
+        }
+
+        return state;
     }
 
     private static Control State(string glyph, string title, string text, string action, System.Windows.Input.ICommand command, string name)
@@ -552,9 +577,15 @@ public sealed class SearchView : Grid
         ObjectRow(folder.Name, RuTracks(folder.Tracks), SearchTexts.SpeakFolder(folder.Name, folder.Tracks), null, false,
             () => Run(() => _model.OpenAsync(SearchKind.Folder, folder)), Icons.Folder);
 
-    private Control ObjectRow(string title, string subtitle, string phrase, string? cover, bool round, Action open, string? glyph = null)
+    private Control ObjectRow(string title, string subtitle, string phrase, string? cover, bool round, Action open, string? glyph = null,
+        string? networkCover = null)
     {
         var art = Picture(title, cover, round ? 56 : 48, round ? 28 : 8, round, glyph);
+        if (networkCover is not null)
+        {
+            LoadNetworkCover(art, networkCover, round ? 56 : 48, image => art.Source = image);
+        }
+
         var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(16, 4) };
         face.Place(art, 0);
         face.Place(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(title, "Headline", 2), Ui.Text(subtitle, "Subhead", 2) } }, 1);

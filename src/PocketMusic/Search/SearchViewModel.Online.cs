@@ -1,0 +1,522 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Search;
+using PocketMusic.Core.Search.Online;
+using PocketMusic.ViewModels;
+
+namespace PocketMusic.Search;
+
+/// <summary>
+/// Where the search looks.
+/// </summary>
+public enum SearchMode
+{
+    /// <summary>
+    /// The collection of the phone: nothing leaves the device.
+    /// </summary>
+    Collection,
+
+    /// <summary>
+    /// The network sources «Найти и скачать»: a request is sent only after an explicit trigger.
+    /// </summary>
+    FindAndDownload,
+}
+
+/// <summary>
+/// How a text came into the field.
+/// </summary>
+public enum SearchInput
+{
+    /// <summary>
+    /// The owner typed it.
+    /// </summary>
+    Typed,
+
+    /// <summary>
+    /// The owner pasted it.
+    /// </summary>
+    Pasted,
+}
+
+/// <summary>
+/// What the mode «Найти и скачать» shows.
+/// </summary>
+public enum OnlineScreenState
+{
+    /// <summary>
+    /// The field is empty.
+    /// </summary>
+    Idle,
+
+    /// <summary>
+    /// The text is short, pasted, spoken or restored: «Введите от 3 символов или нажмите «Найти»».
+    /// </summary>
+    Hint,
+
+    /// <summary>
+    /// The phone has no network; nothing was sent.
+    /// </summary>
+    NoNetwork,
+
+    /// <summary>
+    /// The sources are asked and nothing came yet.
+    /// </summary>
+    Searching,
+
+    /// <summary>
+    /// Cards.
+    /// </summary>
+    Results,
+
+    /// <summary>
+    /// Every source answered and none had a result.
+    /// </summary>
+    NothingFound,
+
+    /// <summary>
+    /// The source does not answer from this network.
+    /// </summary>
+    Unreachable,
+
+    /// <summary>
+    /// The owner switched the source off.
+    /// </summary>
+    Disabled,
+
+    /// <summary>
+    /// The answer could not be read.
+    /// </summary>
+    Broken,
+}
+
+public sealed partial class SearchViewModel
+{
+    /// <summary>
+    /// The key of the remembered mode in the settings.
+    /// </summary>
+    public const string ModeKey = "search.mode";
+
+    /// <summary>
+    /// How long the typed text must stay unchanged before it is sent.
+    /// </summary>
+    public static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(500);
+
+    private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1);
+
+    private OnlineSearch? _onlineSearch;
+    private IAppSettings? _settings;
+    private SearchSessionStore? _session;
+    private SearchMode _mode;
+    private OnlineResults? _online;
+    private bool _noNetwork;
+    private bool _ownerTyped;
+    private bool _saveScheduled;
+    private CancellationTokenSource? _debounce;
+    private CancellationTokenSource? _onlineCancellation;
+
+    /// <summary>
+    /// The download, preview and wishlist actions of the found copies.
+    /// </summary>
+    public NetworkSearchActions? Network { get; private set; }
+
+    /// <summary>
+    /// <see langword="true"/> when the mode «Найти и скачать» exists: the switch is shown.
+    /// </summary>
+    public bool OnlineAvailable => _onlineSearch is not null;
+
+    /// <summary>
+    /// <see langword="true"/> while the screen is in the mode «Найти и скачать».
+    /// </summary>
+    public bool InOnline => _mode == SearchMode.FindAndDownload && OnlineAvailable;
+
+    /// <summary>
+    /// The mode of the screen.
+    /// </summary>
+    public SearchMode Mode
+    {
+        get => _mode;
+        private set => SetProperty(ref _mode, value);
+    }
+
+    /// <summary>
+    /// The latest results of the network search.
+    /// </summary>
+    public OnlineResults? Online => _online;
+
+    /// <summary>
+    /// What the mode «Найти и скачать» shows.
+    /// </summary>
+    public OnlineScreenState OnlineState
+    {
+        get
+        {
+            if (_noNetwork)
+            {
+                return OnlineScreenState.NoNetwork;
+            }
+
+            if (_online is not { } results)
+            {
+                return Query.Trim().Length == 0 ? OnlineScreenState.Idle : OnlineScreenState.Hint;
+            }
+
+            if (results.HasCards)
+            {
+                return OnlineScreenState.Results;
+            }
+
+            if (results.Searching)
+            {
+                return OnlineScreenState.Searching;
+            }
+
+            if (results.Sources.FirstOrDefault(s => s.Status == SourceStatus.Failed) is { Failure: { } failure })
+            {
+                return failure switch
+                {
+                    Core.Sources.SourceFailure.Disabled => OnlineScreenState.Disabled,
+                    Core.Sources.SourceFailure.Broken => OnlineScreenState.Broken,
+                    _ => OnlineScreenState.Unreachable,
+                };
+            }
+
+            return OnlineScreenState.NothingFound;
+        }
+    }
+
+    /// <summary>
+    /// Switches the mode; the text of the field stays and nothing is sent.
+    /// </summary>
+    /// <param name="mode">
+    /// The mode.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the screen shows the mode.
+    /// </returns>
+    public async Task SelectModeAsync(SearchMode mode)
+    {
+        if (mode == _mode)
+        {
+            return;
+        }
+
+        _debounce?.Cancel();
+        _onlineCancellation?.Cancel();
+        Mode = mode;
+        _settings?.Set(ModeKey, mode.ToString());
+        ScrollOffset = 0;
+        if (mode == SearchMode.Collection)
+        {
+            await SearchAsync();
+        }
+        else
+        {
+            Link = null;
+            OnPropertyChanged(nameof(Link));
+            OnPropertyChanged(nameof(Online));
+        }
+    }
+
+    /// <inheritdoc />
+    public void EnterFindAndDownload()
+    {
+        if (OnlineAvailable && _mode != SearchMode.FindAndDownload)
+        {
+            _ = SelectModeAsync(SearchMode.FindAndDownload);
+        }
+
+        FocusRequested?.Invoke(true);
+    }
+
+    /// <summary>
+    /// Opens the network search with a name of an artist and sends it (an explicit action of the owner).
+    /// </summary>
+    /// <param name="artist">
+    /// The name, or empty to open an empty field.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the results were applied or dropped.
+    /// </returns>
+    public async Task FindArtistAsync(string? artist)
+    {
+        if (OnlineAvailable && _mode != SearchMode.FindAndDownload)
+        {
+            await SelectModeAsync(SearchMode.FindAndDownload);
+        }
+
+        ReplaceQuery(artist ?? "");
+        if (string.IsNullOrWhiteSpace(artist))
+        {
+            ResetOnline();
+            FocusQueryAndSelectAll();
+            return;
+        }
+
+        await FindOnlineAsync(SearchTrigger.FindArtist);
+    }
+
+    /// <summary>
+    /// «Найти „…“ в сети» of an empty collection search: switches to the network search and sends one request.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the results were applied or dropped.
+    /// </returns>
+    public async Task FindInNetworkAsync()
+    {
+        if (!OnlineAvailable)
+        {
+            return;
+        }
+
+        var query = ShownQuery;
+        await SelectModeAsync(SearchMode.FindAndDownload);
+        if (Query != query)
+        {
+            ReplaceQuery(query);
+        }
+
+        await FindOnlineAsync(SearchTrigger.FindInNetwork);
+    }
+
+    /// <summary>
+    /// Sends the text of the field as an explicit search of the network sources.
+    /// </summary>
+    /// <param name="trigger">
+    /// The explicit trigger.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the search ended.
+    /// </returns>
+    public Task FindOnlineAsync(SearchTrigger trigger) => RunOnlineAsync(Query.Trim(), OutboundIntent.Search(true, trigger, Query));
+
+    internal void InitializeOnline(OnlineSearch? online, IAppSettings? settings, SearchSessionStore? session, NetworkSearchActions? network)
+    {
+        _onlineSearch = online;
+        _settings = settings;
+        _session = session;
+        Network = network;
+        if (online is null)
+        {
+            return;
+        }
+
+        _mode = settings?.Get(ModeKey) == nameof(SearchMode.FindAndDownload) ? SearchMode.FindAndDownload : SearchMode.Collection;
+        if (_mode == SearchMode.FindAndDownload && session is not null)
+        {
+            _ = RestoreAsync(session);
+        }
+    }
+
+    internal void DisposeOnline()
+    {
+        _debounce?.Cancel();
+        _onlineCancellation?.Cancel();
+    }
+
+    internal void ResetOnline()
+    {
+        _debounce?.Cancel();
+        _onlineCancellation?.Cancel();
+        _noNetwork = false;
+        _online = null;
+        Link = null;
+        NotifyOnline();
+        SaveSession();
+    }
+
+    // A pasted, spoken or restored text: it waits for «Найти».
+    internal void UnsentOnline()
+    {
+        _debounce?.Cancel();
+        _onlineCancellation?.Cancel();
+        _noNetwork = false;
+        _online = null;
+        Link = DownloadLinks.Extract(Query).FirstOrDefault();
+        NotifyOnline();
+        SaveSession();
+    }
+
+    private Task EditOnlineQuery(string text, SearchInput input)
+    {
+        _debounce?.Cancel();
+        _noNetwork = false;
+        Link = DownloadLinks.Extract(text).FirstOrDefault();
+        if (Link is not null || input != SearchInput.Typed || text.Trim().Length < 3)
+        {
+            // Short, pasted or an address: nothing is sent (an address gets its own card).
+            _onlineCancellation?.Cancel();
+            _online = null;
+            NotifyOnline();
+            SaveSession();
+            return Task.CompletedTask;
+        }
+
+        NotifyOnline();
+        ScheduleSessionSave();
+        var pause = _debounce = new CancellationTokenSource();
+        return SendAfterPauseAsync(text, pause.Token);
+    }
+
+    private async Task SendAfterPauseAsync(string text, CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(TypingPause, _clock, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        // The pause ended, but the owner may have switched the mode or changed the text while the continuation waited: the text that
+        // is sent is the text that is in the field now, in the mode that is on now.
+        if (token.IsCancellationRequested || !InOnline || Query.Trim() != text.Trim())
+        {
+            return;
+        }
+
+        await RunOnlineAsync(text.Trim(), OutboundIntent.Search(true, SearchTrigger.Typed, text, TypingPause));
+    }
+
+    // The explicit trigger of the search that is on the screen: the pictures of its results go out under it. Results that came back from
+    // the saved session have none, so they show what the memory of the screen has and send nothing.
+    private OutboundIntent? _artworkIntent;
+
+    /// <summary>
+    /// Loads the picture of a network result for a row.
+    /// </summary>
+    /// <param name="url">
+    /// The address from the result.
+    /// </param>
+    /// <param name="sizePx">
+    /// The size that the row shows, in pixels.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the load: the row leaves the screen.
+    /// </param>
+    /// <returns>
+    /// The encoded picture, or <see langword="null"/> when there is none.
+    /// </returns>
+    public Task<byte[]?> LoadArtworkAsync(string url, int sizePx, CancellationToken token) =>
+        _onlineSearch is { } search ? search.ArtworkAsync(_artworkIntent, url, sizePx, token) : Task.FromResult<byte[]?>(null);
+
+    private async Task RunOnlineAsync(string query, OutboundIntent? intent)
+    {
+        if (_onlineSearch is not { } search || intent is null)
+        {
+            return;
+        }
+
+        _debounce?.Cancel();
+        _onlineCancellation?.Cancel();
+        if (!search.HasNetwork)
+        {
+            // Nothing is sent without a network; the collection stays usable.
+            _noNetwork = true;
+            _online = null;
+            NotifyOnline();
+            return;
+        }
+
+        _noNetwork = false;
+        Link = null;
+        _artworkIntent = intent;
+        var cancellation = _onlineCancellation = new CancellationTokenSource();
+        try
+        {
+            await foreach (var snapshot in search.SearchAsync(query, intent, cancellation.Token))
+            {
+                if (cancellation.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                _online = snapshot;
+                NotifyOnline();
+                SaveSession();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer search or the end of the screen.
+        }
+        catch (Exception exception) when (!cancellation.IsCancellationRequested)
+        {
+            _logger.LogWarning(exception, "The network search failed.");
+        }
+    }
+
+    private void NotifyOnline()
+    {
+        OnPropertyChanged(nameof(Online));
+        OnPropertyChanged(nameof(OnlineState));
+        OnPropertyChanged(nameof(Link));
+    }
+
+    private async Task RestoreAsync(SearchSessionStore session)
+    {
+        try
+        {
+            if (await session.LoadAsync() is not { } saved || _ownerTyped || Query.Length > 0)
+            {
+                return;
+            }
+
+            // The saved results come back without a request. The field is written like any program replacement.
+            Chip = Enum.TryParse<SearchChip>(saved.Chip, out var chip) ? chip : SearchChip.All;
+            _online = saved.Results;
+            ScrollOffset = saved.Scroll;
+            ReplaceQuery(saved.Query);
+            ScrollOffset = saved.Scroll;
+            NotifyOnline();
+        }
+        catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or IOException or System.Text.Json.JsonException)
+        {
+            _logger.LogWarning(exception, "The saved network search could not be read.");
+        }
+    }
+
+    internal void SaveSession()
+    {
+        if (_session is not { } store || !InOnline)
+        {
+            return;
+        }
+
+        var snapshot = new SearchSession(Query, Chip.ToString(), ScrollOffset, _online);
+        _ = SaveAsync(store, snapshot);
+    }
+
+    private async Task SaveAsync(SearchSessionStore store, SearchSession snapshot)
+    {
+        try
+        {
+            await store.SaveAsync(snapshot);
+        }
+        catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or IOException)
+        {
+            _logger.LogWarning(exception, "The network search could not be saved.");
+        }
+    }
+
+    // The scroll position is saved once the owner stopped scrolling.
+    internal void ScheduleSessionSave()
+    {
+        if (!InOnline || _session is null || _saveScheduled)
+        {
+            return;
+        }
+
+        _saveScheduled = true;
+        _ = Task.Delay(SaveDelay, _clock).ContinueWith(
+            _ => UiThread.Run(() =>
+            {
+                _saveScheduled = false;
+                SaveSession();
+            }),
+            TaskScheduler.Default);
+    }
+}

@@ -25,6 +25,7 @@
     <ItemGroup>
         <None Update="Resources/ReplayGain/*" CopyToOutputDirectory="PreserveNewest" />
         <None Update="Resources/Search/**/*" CopyToOutputDirectory="PreserveNewest" />
+        <None Update="Resources/YouTubeMusic/*" CopyToOutputDirectory="PreserveNewest" />
         <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 

@@ -65,7 +65,7 @@ public sealed class ExtractorRuntimeTests
         Directory.Delete(_root, recursive: true);
     }
 
-    [TestCase(OutboundOperation.SourceSearch, OutboundProvider.YouTubeMusic)]
+    [TestCase(OutboundOperation.SourceSearch, OutboundProvider.SoundCloud)]
     [TestCase(OutboundOperation.ExtractorUpdate, OutboundProvider.YouTubeMusic)]
     [TestCase(OutboundOperation.FileEnrichment, OutboundProvider.MusicBrainz)]
     [TestCase((OutboundOperation)97, OutboundProvider.ExtractorSite)]

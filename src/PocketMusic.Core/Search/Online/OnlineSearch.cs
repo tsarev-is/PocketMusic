@@ -1,0 +1,299 @@
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Sources;
+
+namespace PocketMusic.Core.Search.Online;
+
+/// <summary>
+/// The numbers of the network search that are tuned, not promised.
+/// </summary>
+/// <param name="SourceTimeout">
+/// How long a source may take before it is given up (about 5 s); results that came stay.
+/// </param>
+/// <param name="RankingWindow">
+/// How long the first cards wait for the other answers of the sources, so that the first portion is ordered over all of them; zero
+/// shows the first cards at once.
+/// </param>
+public sealed record OnlineSearchTuning(TimeSpan SourceTimeout, TimeSpan RankingWindow = default)
+{
+    /// <summary>
+    /// The values of the release.
+    /// </summary>
+    public static OnlineSearchTuning Default { get; } = new(TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(1500));
+}
+
+/// <summary>
+/// The MBID of a recording that the app already knows, without asking the network.
+/// </summary>
+public interface IRecordingIdentity
+{
+    /// <summary>
+    /// Looks the recording up in what the app remembers.
+    /// </summary>
+    /// <param name="copy">
+    /// The recording.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the look-up.
+    /// </param>
+    /// <returns>
+    /// The MBID, or <see langword="null"/>.
+    /// </returns>
+    Task<string?> MbidOfAsync(NormalizedCopy copy, CancellationToken token);
+}
+
+/// <summary>
+/// The pipeline of the network search: the sources, then cleaning, version marks, the remembered MBID, clustering into cards, the
+/// choice of the copy and the mark «есть». The sources answer at once and the results are published as they come.
+/// </summary>
+/// <param name="sources">
+/// The sources of the search.
+/// </param>
+/// <param name="collection">
+/// The check «есть».
+/// </param>
+/// <param name="network">
+/// The state of the network.
+/// </param>
+/// <param name="clock">
+/// The clock of the timeouts.
+/// </param>
+/// <param name="logger">
+/// The log.
+/// </param>
+/// <param name="identity">
+/// The remembered MBIDs, or <see langword="null"/>.
+/// </param>
+/// <param name="tuning">
+/// The timeouts.
+/// </param>
+/// <param name="artwork">
+/// The pictures of the results, or <see langword="null"/> when the rows keep their placeholders.
+/// </param>
+public sealed class OnlineSearch(
+    IEnumerable<ISearchSource> sources,
+    CollectionMatcher collection,
+    INetworkStatus? network,
+    TimeProvider clock,
+    ILogger<OnlineSearch> logger,
+    IRecordingIdentity? identity = null,
+    OnlineSearchTuning? tuning = null,
+    IArtworkSource? artwork = null)
+{
+    private readonly List<ISearchSource> _sources = sources.ToList();
+    private readonly OnlineSearchTuning _tuning = tuning ?? OnlineSearchTuning.Default;
+    private long _sequence;
+
+    private abstract record Signal(ISearchSource Source);
+
+    private sealed record Found(ISearchSource Source, RawResult Result) : Signal(Source);
+
+    private sealed record Finished(ISearchSource Source, SourceFailure? Failure) : Signal(Source);
+
+    /// <summary>
+    /// Whether the phone has a network now: without it the search is not sent.
+    /// </summary>
+    public bool HasNetwork => network?.IsConnected ?? true;
+
+    /// <summary>
+    /// Whether the sources can search: at least one is switched on.
+    /// </summary>
+    public bool AnySourceEnabled => _sources.Any(s => s.IsEnabled);
+
+    /// <summary>
+    /// Gets the picture of a result for the size a row shows.
+    /// </summary>
+    /// <param name="intent">
+    /// The trigger of the search the result belongs to, or <see langword="null"/> for results that came back from a saved session.
+    /// </param>
+    /// <param name="url">
+    /// The address of the picture from the result.
+    /// </param>
+    /// <param name="sizePx">
+    /// The size in pixels.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the load.
+    /// </param>
+    /// <returns>
+    /// The encoded picture, or <see langword="null"/>.
+    /// </returns>
+    public Task<byte[]?> ArtworkAsync(OutboundIntent? intent, string url, int sizePx, CancellationToken token) =>
+        artwork is null ? Task.FromResult<byte[]?>(null) : artwork.LoadAsync(intent, url, sizePx, token);
+
+    /// <summary>
+    /// Tells whether a copy of a source has a stream that can be previewed.
+    /// </summary>
+    /// <param name="sourceId">
+    /// The ID of the source in references (<c>YouTubeMusic</c>).
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the source is known and previews its copies.
+    /// </returns>
+    public bool CanPreview(string sourceId) => _sources.Any(s => s.CanPreview && s.Id == sourceId);
+
+    /// <summary>
+    /// Runs one search. The first snapshot says that the sources are asked; every answer gives the next one.
+    /// </summary>
+    /// <param name="query">
+    /// The owner's text.
+    /// </param>
+    /// <param name="intent">
+    /// The label of the explicit trigger.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the search: the next search of the owner does.
+    /// </param>
+    /// <returns>
+    /// The snapshots of the results.
+    /// </returns>
+    public async IAsyncEnumerable<OnlineResults> SearchAsync(string query, OutboundIntent intent, [EnumeratorCancellation] CancellationToken token)
+    {
+        var builder = new OnlineResultsBuilder(Interlocked.Increment(ref _sequence), query);
+        var found = new Dictionary<string, int>(StringComparer.Ordinal);
+        var running = 0;
+        var channel = Channel.CreateUnbounded<Signal>();
+        foreach (var source in _sources)
+        {
+            builder.SetSource(source.IsEnabled
+                ? new SourceState(source.DisplayName, SourceStatus.Searching, null, 0)
+                : new SourceState(source.DisplayName, SourceStatus.Failed, SourceFailure.Disabled, 0));
+        }
+
+        yield return builder.Publish();
+
+        var pumps = new List<Task>();
+        foreach (var source in _sources.Where(s => s.IsEnabled))
+        {
+            running++;
+            pumps.Add(Pump(source, query, intent, channel.Writer, token));
+        }
+
+        // The first cards wait a moment for the other answers of the sources, so that the order of the first portion is over all of them.
+        // Nothing shows while they wait: the owner sees «Ищем», as before the first answer.
+        Task<Signal>? pending = null;
+        DateTimeOffset? holdUntil = null;
+        var shown = false;
+        while (running > 0)
+        {
+            pending ??= channel.Reader.ReadAsync(token).AsTask();
+            if (holdUntil is { } until)
+            {
+                var left = until - clock.GetUtcNow();
+                using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
+                if (left <= TimeSpan.Zero || await Task.WhenAny(pending, Task.Delay(left, clock, wait.Token)).ConfigureAwait(false) != pending)
+                {
+                    holdUntil = null;
+                    shown = true;
+                    yield return builder.Publish();
+                    continue;
+                }
+
+                await wait.CancelAsync().ConfigureAwait(false);
+            }
+
+            var batch = new List<Signal> { await pending.ConfigureAwait(false) };
+            pending = null;
+            while (channel.Reader.TryRead(out var more))
+                batch.Add(more);
+            foreach (var signal in batch)
+            {
+                switch (signal)
+                {
+                    case Found result:
+                        await AddAsync(builder, result.Result, token).ConfigureAwait(false);
+                        found[result.Source.DisplayName] = found.GetValueOrDefault(result.Source.DisplayName) + 1;
+                        builder.SetSource(new SourceState(result.Source.DisplayName, SourceStatus.Searching, null, found[result.Source.DisplayName]));
+                        break;
+                    case Finished done:
+                        running--;
+                        builder.SetSource(new SourceState(done.Source.DisplayName, done.Failure is null ? SourceStatus.Done : SourceStatus.Failed, done.Failure,
+                            found.GetValueOrDefault(done.Source.DisplayName)));
+                        break;
+                }
+            }
+
+            if (!shown && running > 0 && _tuning.RankingWindow > TimeSpan.Zero && builder.HasCards)
+            {
+                holdUntil ??= clock.GetUtcNow() + _tuning.RankingWindow;
+                continue;
+            }
+
+            holdUntil = null;
+            shown = true;
+            yield return builder.Publish();
+        }
+
+        await Task.WhenAll(pumps).ConfigureAwait(false);
+    }
+
+    private async Task AddAsync(OnlineResultsBuilder builder, RawResult raw, CancellationToken token)
+    {
+        string? mbid = null;
+        NormalizedCopy? copy = null;
+        if (raw.Kind == RawKind.Track)
+        {
+            copy = ResultNormalizer.Normalize(raw);
+            if (identity is not null)
+                mbid = await SafeAsync<string?>(() => identity.MbidOfAsync(copy, token), null).ConfigureAwait(false);
+        }
+
+        if (builder.Add(raw, mbid) is not { } key)
+            return;
+        var mark = raw.Kind switch
+        {
+            RawKind.Track => await SafeAsync(() => collection.TrackAsync(copy! with { Mbid = mbid }, token), OwnedMark.None).ConfigureAwait(false),
+            RawKind.Album => await SafeAsync(() => collection.AlbumAsync(raw, token), OwnedMark.None).ConfigureAwait(false),
+            _ => await SafeAsync(() => collection.ArtistAsync(raw, token), OwnedMark.None).ConfigureAwait(false),
+        };
+        if (mark.State != OwnedState.No)
+            builder.SetOwned(key, mark);
+    }
+
+    private async Task<T> SafeAsync<T>(Func<Task<T>> work, T fallback)
+    {
+        try
+        {
+            return await work().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "SRCH-OWNED The mark of a result could not be computed.");
+            return fallback;
+        }
+    }
+
+    private async Task Pump(ISearchSource source, string query, OutboundIntent intent, ChannelWriter<Signal> writer, CancellationToken token)
+    {
+        SourceFailure? failure = null;
+        using var limit = new CancellationTokenSource(_tuning.SourceTimeout, clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, limit.Token);
+        try
+        {
+            await foreach (var result in source.SearchAsync(query, intent, linked.Token).ConfigureAwait(false))
+                await writer.WriteAsync(new Found(source, result), token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (OperationCanceledException)
+        {
+            failure = SourceFailure.Unreachable;
+        }
+        catch (SourceSearchException ex)
+        {
+            failure = ex.Failure;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "SRCH-SOURCE The source {Source} failed in a way the adapter did not name.", source.DisplayName);
+            failure = SourceFailure.Broken;
+        }
+
+        await writer.WriteAsync(new Finished(source, failure), CancellationToken.None).ConfigureAwait(false);
+    }
+}

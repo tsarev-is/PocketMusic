@@ -55,6 +55,45 @@ public sealed class OutboundTests
             Is.EquivalentTo(new[] { "id", "operation", "provider", "at", "ok", "blocked", "attempts", "unsuccessful", "run_id" }));
     }
 
+    [TestCase("https://yt3.googleusercontent.com/abc=w120-h120-l90-rj")]
+    [TestCase("https://lh3.googleusercontent.com/abc=w120-h120")]
+    [TestCase("https://i.ytimg.com/vi/a4DkPD97AB4/hqdefault.jpg")]
+    public async Task ThePictureOfASearchResultIsOneMoreAttemptOfTheSearchRow(string url)
+    {
+        var search = OutboundIntent.Search(true, SearchTrigger.Find, "rick astley")!;
+        using var post = Request(OutboundOperation.SourceSearch, Search, HttpMethod.Post);
+        post.Options.Set(OutboundHttpClientFactory.Operation, search);
+        (await _client.SendAsync(post)).Dispose();
+        using var picture = Request(OutboundOperation.SourceSearch, url, HttpMethod.Get);
+        picture.Options.Set(OutboundHttpClientFactory.Operation, search);
+
+        using var response = await _client.SendAsync(picture);
+
+        var entry = (await _journal.ReadAsync()).Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(_transport.Calls, Is.EqualTo(2));
+            Assert.That(entry.Provider, Is.EqualTo(OutboundProvider.YouTubeMusic));
+            Assert.That(entry.Operation, Is.EqualTo(OutboundOperation.SourceSearch));
+            Assert.That(entry.Ok, Is.True);
+        });
+    }
+
+    [TestCase(OutboundOperation.CopyLookup, "https://i.ytimg.com/vi/a4DkPD97AB4/hqdefault.jpg")]
+    [TestCase(OutboundOperation.ArtistCatalog, "https://yt3.googleusercontent.com/abc=w120-h120")]
+    [TestCase(OutboundOperation.FileEnrichment, "https://i.ytimg.com/vi/a4DkPD97AB4/hqdefault.jpg")]
+    [TestCase(OutboundOperation.SourceSearch, "https://i.ytimg.com.evil.example/vi/a/hq.jpg")]
+    [TestCase(OutboundOperation.SourceSearch, "https://evil.googleusercontent.com/abc")]
+    [TestCase(OutboundOperation.SourceSearch, "http://i.ytimg.com/vi/a/hq.jpg")]
+    [TestCase(OutboundOperation.SourceSearch, "https://i.ytimg.com:8443/vi/a/hq.jpg")]
+    public async Task ThePictureIsOnlyForASearchAndOnlyFromTheImageHostsOfTheSource(OutboundOperation operation, string url)
+    {
+        using var request = Request(operation, url, HttpMethod.Get);
+
+        Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(request));
+        Assert.That(_transport.Calls, Is.Zero);
+    }
+
     [TestCase(null, Search)]
     [TestCase((OutboundOperation)99, Search)]
     [TestCase(OutboundOperation.SourceSearch, "https://music.youtube.com.evil.example/youtubei/v1/search")]

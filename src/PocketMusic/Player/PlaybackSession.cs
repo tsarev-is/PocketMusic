@@ -31,7 +31,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     private long _coverGeneration;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasCurrent), nameof(IsPlaying), nameof(Queue))]
+    [NotifyPropertyChangedFor(nameof(HasCurrent), nameof(IsPlaying), nameof(Queue), nameof(IsPreview), nameof(Title), nameof(Artist), nameof(DurationMs), nameof(Progress))]
     private PlaybackState _state;
 
     [ObservableProperty]
@@ -97,7 +97,12 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// <summary>
     /// Gets whether a track is selected (the queue is not empty).
     /// </summary>
-    public bool HasCurrent => State.Queue.Current is not null;
+    public bool HasCurrent => State.Queue.Current is not null || State.Preview is not null;
+
+    /// <summary>
+    /// <see langword="true"/> while a fragment of a found copy plays instead of the queue (the queue itself is untouched).
+    /// </summary>
+    public bool IsPreview => State.Preview is not null;
 
     /// <summary>
     /// Gets whether the track plays.
@@ -112,17 +117,17 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// <summary>
     /// Gets the title of the current track.
     /// </summary>
-    public string Title => Current?.Title ?? string.Empty;
+    public string Title => State.Preview?.Title ?? Current?.Title ?? string.Empty;
 
     /// <summary>
     /// Gets the artist of the current track.
     /// </summary>
-    public string Artist => Current?.Artist ?? string.Empty;
+    public string Artist => State.Preview is { } preview ? preview.Artist ?? string.Empty : Current?.Artist ?? string.Empty;
 
     /// <summary>
     /// Gets the duration of the current track.
     /// </summary>
-    public long DurationMs => Current?.DurationMs ?? 0;
+    public long DurationMs => State.Preview is { } preview ? preview.DurationMs ?? 0 : Current?.DurationMs ?? 0;
 
     /// <summary>
     /// Gets the played part of the current track, 0 to 1.
@@ -227,10 +232,27 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     private void Apply(PlaybackState state, bool automatic)
     {
         var previous = State.Queue.Current?.TrackId;
+        var previewChanged = (State.Preview is null) != (state.Preview is null);
         State = state;
         PositionMs = state.PositionMs;
         var current = state.Queue.Current?.TrackId;
         UpdatePoll();
+        if (previewChanged && current == previous && Current is not null)
+        {
+            // A preview has no cover; the queue's own cover comes back when it ends.
+            var generation0 = ++_coverGeneration;
+            if (state.Preview is not null)
+            {
+                ReplaceCover(null);
+            }
+            else if (current is { } restored)
+            {
+                _ = LoadCurrentAsync(restored, generation0);
+            }
+
+            return;
+        }
+
         if (current == previous && Current is not null)
         {
             return;

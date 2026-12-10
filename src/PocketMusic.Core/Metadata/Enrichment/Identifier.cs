@@ -391,6 +391,7 @@ public sealed class Identifier(MusicBrainzClient client)
     {
         var version = RecordingMatcher.VersionOf(recording.Title) | RecordingMatcher.VersionOf(recording.Disambiguation);
         return new EnrichmentCandidate(recording.Id, release?.Id, recording.Title, recording.ArtistText, release?.Title, release?.Year, recording.LengthMs,
-            version == RecordingVersion.Original ? recording.Disambiguation : version.ToString().ToLowerInvariant());
+            // Extended and radio edit are only notes of the search; the text of MusicBrainz says them better.
+            (version & ~(RecordingVersion.Extended | RecordingVersion.RadioEdit)) == RecordingVersion.Original ? recording.Disambiguation : version.ToString().ToLowerInvariant());
     }
 }

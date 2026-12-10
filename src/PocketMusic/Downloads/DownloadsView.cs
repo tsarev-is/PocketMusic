@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
 using PocketMusic.Shell;
@@ -32,6 +33,7 @@ public sealed class DownloadsView : Grid
     private readonly SettingsRow _wifiOnly;
     private readonly EmptyState _empty;
     private readonly EmptyState _wishlistEmpty;
+    private readonly StackPanel _wishlist = new() { Name = "WishlistList", Spacing = 0 };
 
     /// <summary>
     /// Creates the view.
@@ -109,7 +111,7 @@ public sealed class DownloadsView : Grid
                 _ => new Control(),
             }, supportsRecycling: false),
         };
-        _scroll.Content = new StackPanel { Children = { _list, _empty, _wishlistEmpty }, Margin = new Thickness(0, 0, 0, 24) };
+        _scroll.Content = new StackPanel { Children = { _list, _empty, _wishlistEmpty, _wishlist }, Margin = new Thickness(0, 0, 0, 24) };
         this.Place(_scroll, 0, 1);
 
         ViewLifetime.Observe(this, model, OnModelChanged);
@@ -167,7 +169,62 @@ public sealed class DownloadsView : Grid
         _wifiOnly.IsOn = _model.WifiOnly;
         _list.IsVisible = downloads;
         _empty.IsVisible = downloads && _model.IsLoaded && _model.IsEmpty;
-        _wishlistEmpty.IsVisible = !downloads;
+        RebuildWishlist(downloads);
+    }
+
+    private void RebuildWishlist(bool downloads)
+    {
+        _wishlist.IsVisible = !downloads && _model.WishlistItems.Count > 0;
+        _wishlistEmpty.IsVisible = !downloads && _model.WishlistItems.Count == 0;
+        _wishlist.Children.Clear();
+        if (downloads)
+        {
+            return;
+        }
+
+        foreach (var wished in _model.WishlistItems)
+        {
+            var item = wished;
+            var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinHeight = 64, Margin = new Thickness(16, 0, 4, 0), Name = "Wished." + item.Id };
+            var subtitle = string.Join(" · ", new[] { item.Artist ?? "", item.Album ?? "" }.Where(p => p.Length > 0));
+            line.Place(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(item.Title, "Headline", 2), Ui.Text(subtitle, "Subhead") } }, 0);
+            var more = Ui.IconButton(Icons.MoreVert, item.Title + ": " + PocketMusic.Search.OnlineSearchTexts.Actions, () => OpenWishlistMenu(item));
+            more.Name = "WishedMenu." + item.Id;
+            line.Place(more, 1);
+            AutomationProperties.SetName(line, item.Title + (subtitle.Length > 0 ? ", " + subtitle : ""));
+            _wishlist.Children.Add(line);
+        }
+    }
+
+    private void OpenWishlistMenu(PocketMusic.Core.Acquisition.WishlistItem item)
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host || Ui.Service<SnackbarQueue>() is not { } messages)
+        {
+            return;
+        }
+
+        MenuAction[] actions =
+        [
+            new(PocketMusic.Search.OnlineSearchTexts.WishlistDownload, Icons.Download, () =>
+            {
+                _ = DownloadWished(item, messages);
+                return null;
+            }),
+            new(PocketMusic.Search.OnlineSearchTexts.WishlistRemove, Icons.Delete, () =>
+            {
+                _ = _model.RemoveWishlistAsync(item);
+                return null;
+            }, true, true),
+        ];
+        host.Show(ActionMenu.Create(item.Title, item.Artist ?? "", null, [actions], host, messages));
+    }
+
+    private async Task DownloadWished(PocketMusic.Core.Acquisition.WishlistItem item, SnackbarQueue messages)
+    {
+        if (await _model.DownloadWishlistAsync(item) is { } text)
+        {
+            messages.Show(new SnackbarMessage(text));
+        }
     }
 
     private static void SetSelected(Button button, bool selected)
@@ -203,46 +260,9 @@ public sealed class DownloadsView : Grid
             return;
         }
 
-        var body = new StackPanel { Name = "ChoiceList", Spacing = 4 };
-        var subtitle = Ui.Text(DownloadTexts.SourceLine(row.Job) is { Length: > 0 } source ? $"{row.Title} · {source}" : row.Title, "Body", 2);
-        subtitle.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-        body.Children.Add(subtitle);
-        foreach (var candidate in DownloadCandidates.Read(row.Job.CandidatesJson))
-        {
-            var text = DownloadTexts.CandidateLine(candidate);
-            var option = new Button
-            {
-                Content = Ui.Text(text, "Body", 2),
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                MinHeight = 56,
-            };
-            option.Classes.AddRange(["text", "flat"]);
-            AutomationProperties.SetName(option, text);
-            option.Click += async (_, _) =>
-            {
-                host.TryCloseTop();
-                await _model.ChooseAsync(row, candidate);
-            };
-            var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            line.Place(option, 0);
-            if (_model.Preview is { } preview)
-            {
-                line.Place(Ui.IconButton(Icons.PlayArrow, DownloadTexts.Preview, () => preview.Play(candidate)), 1);
-            }
-
-            body.Children.Add(line);
-        }
-
-        var none = Ui.Button(DownloadTexts.NoneFits, () =>
-        {
-            host.TryCloseTop();
-            _ = _model.RejectCandidatesAsync(row);
-        });
-        none.Name = "NoneFitsButton";
-        var heading = Ui.Text(DownloadTexts.ChoiceTitle, "Title2");
-        heading.Name = "ChoiceSheetTitle";
-        host.Show(new BottomSheet(heading, body, none));
+        var subtitle = DownloadTexts.SourceLine(row.Job) is { Length: > 0 } source ? $"{row.Title} · {source}" : row.Title;
+        host.Show(CandidateSheet.Create(host, subtitle, DownloadCandidates.Read(row.Job.CandidatesJson), _model.Preview,
+            candidate => _model.ChooseAsync(row, candidate), () => _model.RejectCandidatesAsync(row)));
     }
 
     private void OpenCancel(DownloadRowModel row, int tracks)

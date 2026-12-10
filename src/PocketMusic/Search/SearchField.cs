@@ -26,6 +26,8 @@ public sealed class SearchField : Border
 
     private readonly Button _clear;
     private readonly Button _voice;
+    private bool _listening;
+    private string _placeholder = SearchTexts.Placeholder;
 
     /// <summary>
     /// Creates the field.
@@ -61,13 +63,22 @@ public sealed class SearchField : Border
                 Submitted?.Invoke();
             }
         };
+        // The paste is done here, not by the box: the box reads the clipboard after the event, so a change of the text between the
+        // two could be taken for the paste. The text is inserted, and reported as pasted, in one step.
+        _box.PastingFromClipboard += (_, e) =>
+        {
+            e.Handled = true;
+            _ = PasteAsync();
+        };
         _box.TextChanged += (_, _) =>
         {
             Update();
-            if (!_silent)
+            if (_silent)
             {
-                TextEdited?.Invoke(_box.Text ?? "");
+                return;
             }
+
+            TextEdited?.Invoke(_box.Text ?? "");
         };
         _clear = Ui.IconButton(Icons.Close, SearchTexts.Clear, clear);
         _clear.Name = "SearchClear";
@@ -105,6 +116,11 @@ public sealed class SearchField : Border
     public event Action<string>? TextEdited;
 
     /// <summary>
+    /// Raised when the owner pastes text (the new text of the field).
+    /// </summary>
+    public event Action<string>? TextPasted;
+
+    /// <summary>
     /// Raised by «Найти» on the keyboard.
     /// </summary>
     public event Action? Submitted;
@@ -130,6 +146,48 @@ public sealed class SearchField : Border
     public TextBox Box => _box;
 
     /// <summary>
+    /// Reads the text of the clipboard; the clipboard of the window when it is not set (a test sets it).
+    /// </summary>
+    internal Func<Task<string?>>? ClipboardReader { get; set; }
+
+    /// <summary>
+    /// Inserts the clipboard text at the caret, replacing the selection, and reports it as pasted. Resolves when the text is in.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the text was inserted or the clipboard was empty.
+    /// </returns>
+    internal async Task PasteAsync()
+    {
+        string? clip;
+        try
+        {
+            clip = ClipboardReader is { } reader ? await reader() : await ReadWindowClipboardAsync();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return;
+        }
+
+        if (string.IsNullOrEmpty(clip))
+        {
+            return;
+        }
+
+        // One line, like the box that does not accept returns.
+        clip = clip.ReplaceLineEndings(" ");
+        var text = _box.Text ?? "";
+        var start = Math.Clamp(Math.Min(_box.SelectionStart, _box.SelectionEnd), 0, text.Length);
+        var end = Math.Clamp(Math.Max(_box.SelectionStart, _box.SelectionEnd), start, text.Length);
+        var updated = text[..start] + clip + text[end..];
+        _silent = true;
+        _box.Text = updated;
+        _box.CaretIndex = start + clip.Length;
+        _silent = false;
+        Update();
+        TextPasted?.Invoke(updated);
+    }
+
+    /// <summary>
     /// Sets the text from the program without raising <see cref="TextEdited"/>.
     /// </summary>
     /// <param name="text">
@@ -149,6 +207,22 @@ public sealed class SearchField : Border
     }
 
     /// <summary>
+    /// Says where the field searches: the placeholder and the accessible name follow the mode.
+    /// </summary>
+    /// <param name="online">
+    /// <see langword="true"/> for the mode «Найти и скачать».
+    /// </param>
+    public void SetMode(bool online)
+    {
+        _placeholder = online ? OnlineSearchTexts.Placeholder : SearchTexts.Placeholder;
+        AutomationProperties.SetName(_box, online ? OnlineSearchTexts.FieldName : SearchTexts.FieldName);
+        if (!_listening)
+        {
+            _box.PlaceholderText = _placeholder;
+        }
+    }
+
+    /// <summary>
     /// Shows «Слушаю…» in the empty field.
     /// </summary>
     /// <param name="listening">
@@ -156,7 +230,8 @@ public sealed class SearchField : Border
     /// </param>
     public void SetListening(bool listening)
     {
-        _box.PlaceholderText = listening ? SearchTexts.Listening : SearchTexts.Placeholder;
+        _listening = listening;
+        _box.PlaceholderText = listening ? SearchTexts.Listening : _placeholder;
         Update();
     }
 
@@ -181,6 +256,19 @@ public sealed class SearchField : Border
         if (selectAll)
         {
             _box.SelectAll();
+        }
+    }
+
+    private async Task<string?> ReadWindowClipboardAsync()
+    {
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } board || await board.TryGetDataAsync() is not { } data)
+        {
+            return null;
+        }
+
+        using (data)
+        {
+            return await data.TryGetTextAsync();
         }
     }
 

@@ -1,0 +1,162 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using PocketMusic.Core.Search.Online;
+using PocketMusic.DesignSystem.Controls;
+
+namespace PocketMusic.Search;
+
+/// <summary>
+/// A found track: the cover, the title with up to three labels after it, the line of the source, the length in a column of its own and
+/// the download button. A touch on the text opens the menu of the copy; the button acts on the copy that the card shows.
+/// </summary>
+public sealed class NetworkTrackRow : Grid
+{
+    private readonly TrackCard _card;
+    private readonly NetworkSearchActions? _actions;
+    private readonly DownloadButton _button = new();
+    private readonly TextBlock _status = Ui.Text("", "Caption");
+    private readonly Action<TrackCard> _open;
+    private readonly Action<TrackCard, NetworkDownloadState> _act;
+
+    /// <summary>
+    /// Creates the row.
+    /// </summary>
+    /// <param name="card">
+    /// The card.
+    /// </param>
+    /// <param name="actions">The actions, for the state of the button; <see langword="null"/> shows «Скачать».</param>
+    /// <param name="open">
+    /// Opens the menu of the card.
+    /// </param>
+    /// <param name="act">
+    /// Does what the button of the state does.
+    /// </param>
+    public NetworkTrackRow(TrackCard card, NetworkSearchActions? actions, Action<TrackCard> open, Action<TrackCard, NetworkDownloadState> act)
+    {
+        _card = card;
+        _actions = actions;
+        _open = open;
+        _act = act;
+        Name = "NetworkTrack." + card.ClusterId;
+        ColumnDefinitions = new("*,Auto");
+        MinHeight = 64;
+        Margin = new Thickness(16, 4);
+
+        // The cover comes from the search (the view loads it); until then the tile keeps the note.
+        Cover = new Artwork(48, 8) { VerticalAlignment = VerticalAlignment.Center };
+
+        // The title ends with an ellipsis inside its own column; the labels after it never clip.
+        var title = Ui.Text(card.Primary.Title, "Headline");
+        var labels = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        foreach (var label in OnlineSearchTexts.Badges(card.Version))
+            labels.Children.Add(Badge(label));
+        var titleLine = new Grid { ColumnDefinitions = new("*,Auto") };
+        titleLine.Place(title, 0);
+        titleLine.Place(labels, 1);
+        var artist = card.Primary.Artists.Count > 0 ? string.Join(", ", card.Primary.Artists) : "";
+        var line = string.Join(" · ", new[] { artist, card.Primary.Raw.Album ?? "" }.Where(p => p.Length > 0));
+
+        // The officiality is a compact label at the head of the second line: on a narrow screen it would take the place of the title.
+        var sourceLine = new Grid { ColumnDefinitions = new("Auto,*") };
+        sourceLine.Place(Badge(OnlineSearchTexts.OfficialityLabel(card.Primary.Raw.Officiality)), 0);
+        var subtitle = Ui.Text(line, "Subhead", 1);
+        subtitle.Margin = new Thickness(6, 0, 0, 0);
+        sourceLine.Place(subtitle, 1);
+        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { titleLine, sourceLine } };
+        var duration = card.Primary.Raw.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms).ToString(ms >= 3_600_000 ? @"h\:mm\:ss" : @"m\:ss") : "";
+
+        // The marks of the card share one line, which is there only when there is a mark.
+        var marks = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        if (OnlineSearchTexts.QualityCaption(card.Primary.Raw.Format) is { Length: > 0 } quality)
+            marks.Children.Add(Ui.Text(quality, "Caption"));
+        if (card.Owned.State != OwnedState.No)
+            marks.Children.Add(Ui.Text(OnlineSearchTexts.Owned, "Caption"));
+        if (card.Alternatives.Count > 0)
+            marks.Children.Add(Ui.Text(OnlineSearchTexts.CopiesCaption(card.Alternatives.Count), "Caption"));
+        if (card.HasBetterCopy)
+            marks.Children.Add(Ui.Text(OnlineSearchTexts.BetterCopy, "Caption"));
+        if (!card.DurationChecked)
+            marks.Children.Add(Ui.Text(OnlineSearchTexts.DurationUnchecked, "Caption"));
+        marks.IsVisible = marks.Children.Count > 0;
+        texts.Children.Add(marks);
+        texts.Children.Add(_status);
+        _status.IsVisible = false;
+
+        // The length has a column of its own, so it never covers the title.
+        var face = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12 };
+        face.Place(Cover, 0);
+        face.Place(texts, 1);
+        var length = Ui.Text(duration, "Subhead");
+        length.VerticalAlignment = VerticalAlignment.Center;
+        face.Place(length, 2);
+        var open1 = new Button { Name = "NetworkTrackOpen", Content = face, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0) };
+        open1.Classes.AddRange(["text", "flat"]);
+        AutomationProperties.SetName(open1, OnlineSearchTexts.SpeakTrack(card));
+        open1.Click += (_, _) => _open(_card);
+        this.Place(open1, 0);
+
+        _button.Click += (_, _) => _act(_card, Current());
+        _button.VerticalAlignment = VerticalAlignment.Center;
+        this.Place(_button, 1);
+        Refresh();
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (_actions is not null)
+                _actions.StatesChanged += Refresh;
+            Refresh();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (_actions is not null)
+                _actions.StatesChanged -= Refresh;
+        };
+    }
+
+    /// <summary>
+    /// Gets the card.
+    /// </summary>
+    public TrackCard Card => _card;
+
+    /// <summary>
+    /// Gets the tile of the cover.
+    /// </summary>
+    public Artwork Cover { get; }
+
+    /// <summary>
+    /// Gets the button.
+    /// </summary>
+    public DownloadButton Button => _button;
+
+    private NetworkDownloadState Current() => _actions?.StateOf(_card) ?? (_card.Owned.State == OwnedState.Yes
+        ? new NetworkDownloadState(NetworkPhase.Done, null, null, _card.Owned.TrackId)
+        : NetworkDownloadState.Idle);
+
+    private void Refresh()
+    {
+        var state = Current();
+        var title = _card.Primary.Title;
+        _button.Show(state.Phase switch
+        {
+            NetworkPhase.Waiting or NetworkPhase.Blocked => DownloadButtonState.Waiting,
+            NetworkPhase.Downloading => DownloadButtonState.Progress,
+            NetworkPhase.Choice => DownloadButtonState.Choice,
+            NetworkPhase.Done when state.TrackId is not null => DownloadButtonState.Play,
+            NetworkPhase.Done => DownloadButtonState.Done,
+            _ => DownloadButtonState.Download,
+        }, state.Progress, title);
+        var preparing = _actions?.PendingPreview == _card.Primary.Ref || _card.Alternatives.Any(a => a.Ref == _actions?.PendingPreview);
+        _status.IsVisible = preparing;
+        _status.Text = preparing ? OnlineSearchTexts.PreparingPreview : "";
+    }
+
+    private static Control Badge(string text)
+    {
+        var label = Ui.Text(text, "Caption");
+        var badge = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1), VerticalAlignment = VerticalAlignment.Center, Child = label };
+        badge.Role(Border.BackgroundProperty, "Surface2");
+        AutomationProperties.SetAccessibilityView(badge, AccessibilityView.Raw);
+        return badge;
+    }
+}

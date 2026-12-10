@@ -9,7 +9,7 @@ namespace PocketMusic.Core.Playback;
 /// Owns playback state on the player's application thread. The engine is driven by transport commands,
 /// player callbacks, committed library changes, and regular ticks from the host.
 /// </summary>
-public sealed class PlaybackCoordinator
+public sealed partial class PlaybackCoordinator
 {
     private readonly IPlaybackPlayer _player;
     private readonly IPlaybackCatalogue _catalogue;
@@ -19,6 +19,7 @@ public sealed class PlaybackCoordinator
     private readonly ILogger _log;
     private readonly ListeningJournal? _journal;
     private readonly ResumePointStore? _resumePoints;
+    private readonly IPreviewMarker? _previewMarker;
     private readonly FocusPolicy _focus;
     private readonly SleepTimer _timer;
     private readonly Dictionary<long, PlaybackTrack?> _tracks = [];
@@ -60,8 +61,9 @@ public sealed class PlaybackCoordinator
     public PlaybackCoordinator(IPlaybackPlayer player, IPlaybackCatalogue catalogue, IPlaylistRepository? playlists,
         IPlaybackSnapshotStore store, TimeProvider clock, ILogger<PlaybackCoordinator> logger,
         LoudnessMode loudnessMode = LoudnessMode.Auto, double preampDb = 0,
-        ListeningJournal? journal = null, ResumePointStore? resumePoints = null)
+        ListeningJournal? journal = null, ResumePointStore? resumePoints = null, IPreviewMarker? previewMarker = null)
     {
+        _previewMarker = previewMarker;
         _player = player;
         _catalogue = catalogue;
         _playlists = playlists;
@@ -87,7 +89,8 @@ public sealed class PlaybackCoordinator
     /// <summary>
     /// Gets the live position when the native and logical entries match.
     /// </summary>
-    public long PositionMs => CurrentPlayerItem()?.Entry.EntryId == _queue.Current?.EntryId && _window.CurrentIndex >= 0
+    public long PositionMs => _preview is not null ? Math.Max(0, _player.PositionMs)
+        : CurrentPlayerItem()?.Entry.EntryId == _queue.Current?.EntryId && _window.CurrentIndex >= 0
         ? Math.Max(0, _player.PositionMs) : _position;
     /// <summary>
     /// Indicates whether playback, an active timer, or a queue write needs periodic attention.
@@ -193,6 +196,7 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void PlayContext(QueueContext context, bool replace = false, bool play = true)
     {
+        DropPreview();
         OnMediaTransition();
         var next = _queue.Start(context, ExcludedTracks(), replace, Random.Shared.Next());
         if (next == _queue)
@@ -222,6 +226,7 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void Insert(IReadOnlyList<long> tracks, bool next, string? title = null)
     {
+        LeavePreview();
         OnMediaTransition();
         var excluded = ExcludedTracks();
         var wasEmpty = _queue.Current is null;
@@ -248,6 +253,7 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void Remove(long entryId)
     {
+        LeavePreview();
         OnMediaTransition();
         var index = _queue.IndexOf(entryId);
         var updated = _queue.RemoveAt(index);
@@ -260,6 +266,7 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void MoveBy(long entryId, int offset)
     {
+        LeavePreview();
         OnMediaTransition();
         var index = _queue.IndexOf(entryId);
         Move(entryId, index + offset - _queue.CurrentIndex - 1);
@@ -270,6 +277,7 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void Move(long entryId, int upcomingIndex)
     {
+        LeavePreview();
         OnMediaTransition();
         var from = _queue.IndexOf(entryId);
         if (upcomingIndex < 0 || upcomingIndex >= _queue.Entries.Length - _queue.CurrentIndex - 1)
@@ -284,6 +292,7 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void Clear()
     {
+        LeavePreview();
         OnMediaTransition();
         var count = _queue.Entries.Length - _queue.CurrentIndex - 1;
         if (count > 0)
@@ -295,6 +304,7 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void Reset()
     {
+        DropPreview();
         OnMediaTransition();
         if (_journal?.HasOpenEvent == true)
             _journal.Stopped(StopReason.Stop, PositionMs);
@@ -328,6 +338,7 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void Undo(Guid token)
     {
+        LeavePreview();
         OnMediaTransition();
         var undo = _undoable.FindLast(record => record.Token == token);
         if (undo is null)
@@ -374,6 +385,7 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void JumpTo(long entryId, bool play = true)
     {
+        DropPreview();
         OnMediaTransition();
         var index = _queue.IndexOf(entryId);
         if (index < 0)
@@ -387,6 +399,8 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void Next()
     {
+        if (_preview is not null)
+            return;
         OnMediaTransition();
         Advance(automatic: false);
     }
@@ -396,6 +410,8 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void Previous()
     {
+        if (_preview is not null)
+            return;
         OnMediaTransition();
         if (_queue.Current is null)
             return;
@@ -421,6 +437,12 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void SeekTo(long positionMs)
     {
+        if (_preview is not null)
+        {
+            SeekPreview(positionMs);
+            return;
+        }
+
         OnMediaTransition();
         if (_player.CurrentIndex >= 0 && !_window.Items.IsEmpty)
         {
@@ -446,6 +468,12 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void Play()
     {
+        if (_preview is not null)
+        {
+            PlayPreviewState(true);
+            return;
+        }
+
         OnMediaTransition();
         if (_queue.Current is null)
             return;
@@ -475,6 +503,12 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void Pause()
     {
+        if (_preview is not null)
+        {
+            PlayPreviewState(false);
+            return;
+        }
+
         OnMediaTransition();
         _focus.Observe(false, false);
         _transientFocusLoss = false;
@@ -490,6 +524,12 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void Stop()
     {
+        if (_preview is not null)
+        {
+            EndPreview(restore: true);
+            return;
+        }
+
         OnMediaTransition();
         _journal?.Stopped(StopReason.Stop, PositionMs);
         // Keep the prepared timeline and its last position for the next explicit Play.
@@ -501,6 +541,7 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void SetShuffle(bool enabled)
     {
+        LeavePreview();
         OnMediaTransition();
         var updated = _queue.SetShuffle(enabled, Random.Shared.Next());
         if (updated == _queue)
@@ -516,6 +557,7 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void SetRepeat(RepeatMode repeat)
     {
+        LeavePreview();
         OnMediaTransition();
         if (_queue.Repeat == repeat)
             return;
@@ -711,6 +753,12 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void OnEnded()
     {
+        if (_preview is not null)
+        {
+            EndPreview(restore: true);
+            return;
+        }
+
         OnMediaTransition();
         if (_queue.Current is null || _ended || _advanceOnPlay)
             return;
@@ -746,6 +794,12 @@ public sealed class PlaybackCoordinator
     /// </summary>
     public void OnPlayerError(PlaybackIssue issue, long? entryId = null, bool play = true)
     {
+        if (_preview is not null)
+        {
+            OnPreviewError(issue);
+            return;
+        }
+
         OnMediaTransition();
         if (!_catalogue.CanReadFiles)
         {
@@ -863,7 +917,7 @@ public sealed class PlaybackCoordinator
         if (_focus.MustPause && _player.WantsPlayback)
             Pause();
 
-        if (_player.IsPlaying)
+        if (_player.IsPlaying && _preview is null)
         {
             if (_lastJournalTick == 0 || _clock.GetElapsedTime(_lastJournalTick) >= TimeSpan.FromMilliseconds(900))
             {
@@ -871,7 +925,7 @@ public sealed class PlaybackCoordinator
                 _journal?.Tick(PositionMs, _player.DurationMs);
             }
         }
-        else
+        else if (_preview is null)
         {
             _journal?.CheckPauseTimeout();
         }
@@ -1068,7 +1122,7 @@ public sealed class PlaybackCoordinator
 
     private void RefreshWindow()
     {
-        if (!_catalogue.CanReadFiles || _queue.Current is null)
+        if (_preview is not null || !_catalogue.CanReadFiles || _queue.Current is null)
             return;
         PrimeWindow();
         // Keep the exact current MediaItem so a catalogue change cannot replace the playing stream.
@@ -1222,6 +1276,8 @@ public sealed class PlaybackCoordinator
     private void Save(bool writeQueue = false, bool skipResumePoint = false)
     {
         _lastWrite = _clock.GetTimestamp();
+        if (_preview is not null)
+            return; // the saved queue is the one before the preview
         var snapshot = new PlaybackSnapshot(_queue, PositionMs, _ended);
         if (_queueHasSounded && !skipResumePoint && !_ended)
             _resumePoints?.OnSnapshotSaved(snapshot);
@@ -1252,7 +1308,7 @@ public sealed class PlaybackCoordinator
         if (!_player.LoudnessAvailable && _loudnessMode != LoudnessMode.Off)
             info = new(LoudnessBasis.Unavailable);
         var state = new PlaybackState(_queue, _player.IsPlaying, PositionMs, _allMissing,
-            _issues, _sleep, _loudnessMode, info, _output, _undo?.Token);
+            _issues, _sleep, _loudnessMode, info, _output, _undo?.Token) { Preview = _preview?.Info };
         if (State != state)
         {
             State = state;

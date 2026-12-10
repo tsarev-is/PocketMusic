@@ -166,7 +166,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     /// </param>
     public DownloadsViewModel(DownloadCoordinator coordinator, INavigator navigator, IAppSettings settings, IStorageAccess? storage = null,
         ISystemPanels? panels = null, IAccessibilityAnnouncer? announcer = null, TimeProvider? time = null, IWishlistSink? wishlist = null,
-        ICandidatePreview? preview = null, ILogger<DownloadsViewModel>? logger = null, ITrackInfoSource? covers = null)
+        ICandidatePreview? preview = null, ILogger<DownloadsViewModel>? logger = null, ITrackInfoSource? covers = null,
+        WishlistStore? wishlistStore = null, WishlistDownloads? wishlistDownloads = null)
     {
         _covers = covers;
         _coordinator = coordinator;
@@ -182,6 +183,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         _segment = settings.Get(SegmentKey) == nameof(DownloadSegment.Wishlist) ? DownloadSegment.Wishlist : DownloadSegment.Downloads;
         _wifiOnly = coordinator.WifiOnly;
         coordinator.Store.Changed += OnStoreChanged;
+        AttachWishlist(wishlistStore, wishlistDownloads);
         _ = RefreshSafeAsync();
     }
 

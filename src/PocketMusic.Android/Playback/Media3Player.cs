@@ -1,6 +1,8 @@
 using Android.OS;
 using AndroidX.Media3.Common;
+using AndroidX.Media3.DataSource;
 using AndroidX.Media3.ExoPlayer;
+using AndroidX.Media3.ExoPlayer.Source;
 using Com.Pocketmusic.Playback;
 using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Playback;
@@ -9,7 +11,7 @@ using Uri = Android.Net.Uri;
 namespace PocketMusic.Android.Playback;
 
 internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor gain,
-    ThumbnailCache artwork, Uri placeholder) : IPlaybackPlayer
+    ThumbnailCache artwork, Uri placeholder) : IPlaybackPlayer, IPreviewPlayer
 {
     private readonly Dictionary<string, (Uri? Uri, long RetryAt)> _artworkUris = new(StringComparer.Ordinal);
 
@@ -59,6 +61,34 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
         var entries = gains.Where(pair => pair.Value.GainDb != 0).ToArray();
         gain.SetGains(entries.Select(pair => pair.Key).ToArray(),
             entries.Select(pair => pair.Value.GainDb).ToArray(), entries.Select(pair => pair.Value.RequiresLimiter).ToArray());
+    }
+
+    public void PlayPreview(PreviewItem item, long positionMs)
+    {
+        // The stream is played from the network and never kept: a source of its own, with the headers that the address needs, no cache.
+        using var factory = new DefaultHttpDataSource.Factory();
+        factory.SetAllowCrossProtocolRedirects(false);
+        if (item.Headers.TryGetValue("User-Agent", out var agent))
+            factory.SetUserAgent(agent);
+        factory.SetDefaultRequestProperties(item.Headers.Where(h => !h.Key.Equals("User-Agent", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(h => h.Key, h => h.Value));
+        using var metadata = new MediaMetadata.Builder()
+            .SetTitle(item.Title)!
+            .SetArtist(item.Artist)!
+            .SetArtworkUri(placeholder)!
+            .SetIsPlayable(Java.Lang.Boolean.True)!
+            .SetIsBrowsable(Java.Lang.Boolean.False)!
+            .Build()!;
+        using var mediaItem = new MediaItem.Builder()
+            .SetMediaId("preview:" + item.Ref)!
+            .SetUri(item.StreamUrl)!
+            .SetMediaMetadata(metadata)!
+            .Build()!;
+        using var sourceFactory = new ProgressiveMediaSource.Factory(factory);
+        player.RepeatMode = BasePlayer.InterfaceConsts.RepeatModeOff;
+        player.SetMediaSource(sourceFactory.CreateMediaSource(mediaItem)!, positionMs);
+        player.Prepare();
+        player.Play();
     }
 
     public MediaItem[] Items(IEnumerable<WindowItem> items) => items.Select(Item).ToArray();

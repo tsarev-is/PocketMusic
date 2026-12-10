@@ -13,4 +13,9 @@ public sealed record PlaybackState(
     public static PlaybackState Empty { get; } = new(PlaybackQueue.Empty, false, 0, false,
         ImmutableDictionary<long, PlaybackIssue>.Empty, SleepState.Off, LoudnessMode.Auto,
         new(LoudnessBasis.NoData), new(OutputKind.Speaker), null);
+
+    /// <summary>
+    /// The preview that plays in place of the queue, or <see langword="null"/>. While it is set, <see cref="Queue"/> is the queue to restore.
+    /// </summary>
+    public PreviewInfo? Preview { get; init; }
 }

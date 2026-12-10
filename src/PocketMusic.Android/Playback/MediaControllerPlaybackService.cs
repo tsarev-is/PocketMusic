@@ -10,7 +10,7 @@ using MediaController = AndroidX.Media3.Session.MediaController;
 
 namespace PocketMusic.Android.Playback;
 
-internal sealed class MediaControllerPlaybackService : IPlaybackService, PocketMusic.Core.DataSafety.Restore.IPlaybackReset
+internal sealed class MediaControllerPlaybackService : IPlaybackService, IPreviewPlayback, PocketMusic.Core.DataSafety.Restore.IPlaybackReset
 {
     internal const string CommandAction = "com.pocketmusic.playback.QUEUE_COMMAND";
     private readonly Context _context;
@@ -107,6 +107,20 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, PocketM
     public Task Undo(Guid token) => Send(PlaybackSessionCommand.Undo, args => args.PutString("token", token.ToString()));
     public Task SaveQueueAsPlaylist(string name) => Send(PlaybackSessionCommand.SavePlaylist, args => args.PutString("title", name));
     public Task Rescan() => Send(PlaybackSessionCommand.Rescan);
+    public Task StartPreview(PreviewItem item) => Send(PlaybackSessionCommand.StartPreview, args => PutPreview(args, item));
+    public Task ReplacePreviewStream(PreviewItem item) => Send(PlaybackSessionCommand.ReplacePreview, args => PutPreview(args, item));
+    public Task EndPreview(bool restore = true) => Send(PlaybackSessionCommand.EndPreview, args => args.PutBoolean("restore", restore));
+
+    private static void PutPreview(Bundle args, PreviewItem item)
+    {
+        args.PutString("ref", item.Ref);
+        args.PutString("url", item.StreamUrl);
+        args.PutString("title", item.Title);
+        args.PutString("artist", item.Artist);
+        if (item.DurationMs is { } duration)
+            args.PutLong("durationMs", duration);
+        args.PutStringArray("headers", item.Headers.SelectMany(pair => new[] { pair.Key, pair.Value }).ToArray());
+    }
 #if DEBUG
     public Task DebugCapture(string name) => Send(PlaybackSessionCommand.DebugCapture, args => args.PutString("name", name));
     public Task DebugRepeat(RepeatMode mode) => Send(PlaybackSessionCommand.DebugRepeat, args => args.PutInt("mode", (int)mode));

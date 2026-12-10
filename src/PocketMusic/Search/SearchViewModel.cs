@@ -8,6 +8,8 @@ using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Index;
+using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Library;
 using PocketMusic.Resources;
@@ -29,11 +31,6 @@ public enum SearchScreenState
     /// An address recognized locally, awaiting the download action.
     /// </summary>
     Link,
-    /// <summary>
-    /// Explicit lookup opened from a channel link.
-    /// </summary>
-    ArtistLookup,
-
     /// <summary>
     /// Results.
     /// </summary>
@@ -64,12 +61,11 @@ public enum SearchScreenState
 /// The root of «Поиск». One instance lives as long as the process, so the query, the type chip, the results and the scroll position
 /// survive a switch to another tab.
 /// </summary>
-public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannelLookupRoot, IDisposable
+public sealed partial class SearchViewModel : ObservableObject, IFindAndDownloadRoot, IChannelLookupRoot, IDisposable
 {
     private readonly SearchService _service;
     private readonly SearchHistory _history;
     private readonly ILinkIntake? _links;
-    private readonly ChannelSearch? _channelSearch;
     private readonly ISearchHost _host;
     private readonly IPlaybackService _playback;
     private readonly ISearchIndexStatus _index;
@@ -122,12 +118,27 @@ public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannel
     /// <param name="logger">
     /// The logger.
     /// </param>
+    /// <param name="links">
+    /// Receives the addresses that the owner downloads.
+    /// </param>
+    /// <param name="online">
+    /// The search of the mode «Найти и скачать»; <see langword="null"/> when the mode is not available.
+    /// </param>
+    /// <param name="settings">
+    /// Remembers the mode.
+    /// </param>
+    /// <param name="session">
+    /// Keeps the results of the mode «Найти и скачать» for the next start.
+    /// </param>
+    /// <param name="network">
+    /// Download, preview and wishlist actions of the found copies.
+    /// </param>
     public SearchViewModel(
         SearchService service, SearchHistory history, ISearchHost host, IPlaybackService playback, ISearchIndexStatus index,
-        TimeProvider clock, ISpeechInput? speech = null, ILogger<SearchViewModel>? logger = null, ILinkIntake? links = null, ChannelSearch? channelSearch = null)
+        TimeProvider clock, ISpeechInput? speech = null, ILogger<SearchViewModel>? logger = null, ILinkIntake? links = null,
+        OnlineSearch? online = null, IAppSettings? settings = null, SearchSessionStore? session = null, NetworkSearchActions? network = null)
     {
         _links = links;
-        _channelSearch = channelSearch;
         _service = service;
         _history = history;
         _host = host;
@@ -141,61 +152,13 @@ public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannel
         _index.Changed += OnIndexChanged;
         _history.Changed += OnHistoryChanged;
         _host.LibraryChanged += OnLibraryChanged;
+        InitializeOnline(online, settings, session, network);
     }
 
     /// <summary>
     /// The locally recognized address displayed on the search card.
     /// </summary>
     public DownloadLink? Link { get; private set; }
-
-    /// <summary>
-    /// The recordings returned for the requested artist.
-    /// </summary>
-    public IReadOnlyList<ArtistTrack> ArtistTracks { get; private set; } = [];
-    /// <summary>
-    /// The localized status of the artist lookup.
-    /// </summary>
-    public string LookupStatus { get; private set; } = "";
-    /// <summary>
-    /// Enqueues a track selected from the artist results.
-    /// </summary>
-    public Task DownloadTrackAsync(ArtistTrack track) => _links?.ReceiveAsync(track.Url) ?? Task.CompletedTask;
-
-    /// <summary>
-    /// Opens artist search and resolves a supplied name.
-    /// </summary>
-    public async Task FindArtistAsync(string? artist)
-    {
-        _searchCancellation?.Cancel();
-        var cancel = _searchCancellation = new CancellationTokenSource();
-        ReplaceQuery(artist ?? "");
-        Link = null;
-        Results = null;
-        ShowSkeleton = false;
-        ArtistTracks = [];
-        LookupStatus = string.IsNullOrWhiteSpace(artist) ? DownloadTexts.EnterArtist : DownloadTexts.FindingTracks;
-        State = SearchScreenState.ArtistLookup;
-        OnPropertyChanged(nameof(ArtistTracks));
-        if (string.IsNullOrWhiteSpace(artist) || _channelSearch is null)
-        {
-            FocusQueryAndSelectAll();
-            return;
-        }
-        try
-        {
-            var tracks = await _channelSearch.FindAsync(artist, cancel.Token);
-            if (cancel.IsCancellationRequested) return;
-            ArtistTracks = tracks;
-            LookupStatus = tracks.Count == 0 ? DownloadTexts.NoArtistTracks : "";
-        }
-        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { return; }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException)
-        {
-            LookupStatus = DownloadTexts.ArtistSearchFailed;
-            _logger.LogInformation("The artist lookup failed ({Error}).", ex.GetType().Name);
-        }
-        OnPropertyChanged(nameof(ArtistTracks));
-    }
 
     /// <summary>
     /// Enqueues the link displayed on the selected card.
@@ -296,7 +259,13 @@ public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannel
     public double ScrollOffset
     {
         get => _scrollOffset;
-        set => SetProperty(ref _scrollOffset, value);
+        set
+        {
+            if (SetProperty(ref _scrollOffset, value))
+            {
+                ScheduleSessionSave();
+            }
+        }
     }
 
     /// <summary>
@@ -351,7 +320,21 @@ public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannel
     /// <returns>
     /// A task that completes when the results were applied or dropped.
     /// </returns>
-    public Task SetQueryAsync(string? text)
+    public Task SetQueryAsync(string? text) => SetQueryAsync(text, SearchInput.Typed);
+
+    /// <summary>
+    /// Takes the text of the field and says how it came: typed text may be sent after a pause, pasted text is sent by «Найти» only.
+    /// </summary>
+    /// <param name="text">
+    /// The text of the field.
+    /// </param>
+    /// <param name="input">
+    /// How the text came.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the results were applied or dropped.
+    /// </returns>
+    public Task SetQueryAsync(string? text, SearchInput input)
     {
         text ??= "";
         if (text == Query)
@@ -359,15 +342,14 @@ public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannel
             return Task.CompletedTask;
         }
 
-        if (State == SearchScreenState.ArtistLookup && DownloadLinks.Extract(text).Count == 0)
+        _ownerTyped = true;
+        if (InOnline)
         {
-            _searchCancellation?.Cancel();
             Query = text;
-            ArtistTracks = [];
-            LookupStatus = DownloadTexts.SubmitArtist;
-            OnPropertyChanged(nameof(ArtistTracks));
-            return Task.CompletedTask;
+            ScrollOffset = 0;
+            return EditOnlineQuery(text, input);
         }
+
         Query = text;
         ScrollOffset = 0;
         return SearchAsync();
@@ -392,6 +374,14 @@ public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannel
         Chip = chip;
         ScrollOffset = 0;
         ScrollToTopRequested?.Invoke();
+        if (InOnline)
+        {
+            // The chips filter what is already found; they send nothing.
+            OnPropertyChanged(nameof(Online));
+            SaveSession();
+            return Task.CompletedTask;
+        }
+
         return SearchAsync();
     }
 
@@ -401,7 +391,7 @@ public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannel
     /// <returns>
     /// A task that completes when the results were applied or dropped.
     /// </returns>
-    public Task RetryAsync() => SearchAsync();
+    public Task RetryAsync() => InOnline ? FindOnlineAsync(SearchTrigger.Find) : SearchAsync();
 
     /// <summary>
     /// Clears the query and shows the recent lists.
@@ -412,7 +402,15 @@ public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannel
     public async Task ClearQueryAsync()
     {
         ReplaceQuery("");
-        await SearchAsync();
+        if (InOnline)
+        {
+            ResetOnline();
+        }
+        else
+        {
+            await SearchAsync();
+        }
+
         FocusRequested?.Invoke(false);
     }
 
@@ -471,8 +469,14 @@ public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannel
     public async Task SubmitAsync()
     {
         _host.HideKeyboard();
-        if (State == SearchScreenState.ArtistLookup) await FindArtistAsync(Query);
-        else if (Link is null) await RememberAsync(null, 0, null);
+        if (InOnline)
+        {
+            await FindOnlineAsync(SearchTrigger.Find);
+        }
+        else if (Link is null)
+        {
+            await RememberAsync(null, 0, null);
+        }
     }
 
     /// <summary>
@@ -582,6 +586,22 @@ public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannel
     }
 
     /// <summary>
+    /// Plays a track of the collection that a found card is already in.
+    /// </summary>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <returns>
+    /// A task that completes after playback was asked to start.
+    /// </returns>
+    public Task PlayOwnedAsync(long trackId)
+    {
+        _host.HideKeyboard();
+        return _playback.PlayContext(new QueueContext(
+            new QueueSource(PlaybackSurfaces.Search, ShownQuery.Trim(), SearchTexts.PlayingFrom(ShownQuery)), [trackId], 0, OriginSurface: PlaybackSurfaces.Search));
+    }
+
+    /// <summary>
     /// Opens the menu of a track.
     /// </summary>
     /// <param name="track">
@@ -655,7 +675,16 @@ public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannel
         {
             case SpeechResult.Recognized when !string.IsNullOrWhiteSpace(outcome.Text):
                 ReplaceQuery(outcome.Text.Trim());
-                await SearchAsync();
+                if (InOnline)
+                {
+                    // A spoken query is sent by «Найти» only.
+                    UnsentOnline();
+                }
+                else
+                {
+                    await SearchAsync();
+                }
+
                 break;
             case SpeechResult.NoPermission:
                 _host.ShowMessage(SearchTexts.NoMicrophone);
@@ -746,7 +775,7 @@ public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannel
     public async Task RefreshAsync()
     {
         await LoadRecentAsync();
-        if (Query.Length > 0 && (State == SearchScreenState.IndexingEmpty || IsPartial))
+        if (!InOnline && Query.Length > 0 && (State == SearchScreenState.IndexingEmpty || IsPartial))
         {
             await SearchAsync();
         }
@@ -760,6 +789,7 @@ public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannel
         _host.LibraryChanged -= OnLibraryChanged;
         _searchCancellation?.Cancel();
         _voiceCancellation?.Cancel();
+        DisposeOnline();
     }
 
     private void ReplaceQuery(string text)
@@ -924,7 +954,11 @@ public sealed class SearchViewModel : ObservableObject, ISearchTabRoot, IChannel
     // Shows the current state of the library: the results of the shown query, or the recent lists and genres.
     private void Refresh()
     {
-        if (Query.Length > 0 && State is not (SearchScreenState.Recent or SearchScreenState.ArtistLookup))
+        if (InOnline)
+        {
+            _ = LoadRecentAsync();
+        }
+        else if (Query.Length > 0 && State is not SearchScreenState.Recent)
         {
             _ = SearchAsync();
         }

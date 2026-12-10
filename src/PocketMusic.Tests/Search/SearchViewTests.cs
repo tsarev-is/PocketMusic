@@ -10,6 +10,7 @@ using PocketMusic.Core.Platform;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Index;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Search;
 using PocketMusic.Shell;
 using PocketMusic.Tests.Shell;
@@ -54,7 +55,8 @@ public sealed class SearchViewTests
     {
         await using var h = await Acquisition.DownloadHarness.CreateAsync();
         Downloads.DownloadsViewModel? downloads = null;
-        var rig = SearchRig.Start(golden: false, configureRoots: (host, roots) =>
+        var source = new FakeSource();
+        var rig = SearchRig.Start(golden: false, online: library => OnlineRig.Create(library, source), configureRoots: (host, roots) =>
         {
             downloads = new(h.Coordinator, host.Navigator, h.Settings, h.Library.Storage, time: h.Library.Time);
             Downloads.DownloadsPages.Root(roots, downloads);
@@ -67,9 +69,11 @@ public sealed class SearchViewTests
         shell.View.FinishTransitions();
         shell.Pump();
         shell.Click("DownloadAction.FindArtist." + id);
-        ShellHarness.PumpUntil(() => rig.Model.State == SearchScreenState.ArtistLookup);
+        ShellHarness.PumpUntil(() => source.Calls.Count == 1);
         Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Search));
+        Assert.That(rig.Model.Mode, Is.EqualTo(SearchMode.FindAndDownload));
         Assert.That(rig.Model.Query, Is.EqualTo("Example"));
+        Assert.That(source.Calls.Single(), Is.EqualTo(("Example", OutboundOperation.SourceSearch)));
         Await(rig, () => HasText(rig, "Найти и скачать"));
     }
 

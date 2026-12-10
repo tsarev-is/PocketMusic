@@ -583,7 +583,7 @@ public sealed class DownloadRunner
                 continue;
             }
 
-            if (track.StagedFile is null && track.CandidateRef is null && Candidates(track).Count > 1)
+            if (track.StagedFile is null && track.CandidateRef is null && Candidates(track).Count > 0)
             {
                 await _store.ApplyAsync(track.Id, DownloadTrigger.NeedsChoice).ConfigureAwait(false);
                 continue;
@@ -695,9 +695,12 @@ public sealed class DownloadRunner
                         {
                             Kind = DownloadKind.Track,
                             SourceId = started.SourceId ?? j.SourceId,
-                            Title = started.Title ?? j.Title,
-                            Artist = started.Artist ?? j.Artist,
-                            Album = j.Link?.AlbumArtist is not null ? j.Album ?? started.Album : started.Album ?? j.Album,
+                            // A copy that the app matched keeps its matched title, artist and album: the title of the video
+                            // («… (Official Video) [4K Remaster]») never reaches the tags or the file name.
+                            Title = j.Link is { Matched: true } ? j.Title : started.Title ?? j.Title,
+                            Artist = j.Link is { Matched: true } ? j.Artist ?? started.Artist : started.Artist ?? j.Artist,
+                            Album = j.Link is { Matched: true } ? j.Album ?? started.Album
+                                : j.Link?.AlbumArtist is not null ? j.Album ?? started.Album : started.Album ?? j.Album,
                             Url = j.Url ?? started.Url,
                             Link = j.Link is not null && started.Metadata is { } metadata ? metadata with
                             {
@@ -705,6 +708,7 @@ public sealed class DownloadRunner
                                 Year = j.Link?.Year ?? metadata.Year,
                                 TrackNumber = j.Link?.TrackNumber ?? metadata.TrackNumber,
                                 EditionMismatch = j.Link?.EditionMismatch ?? false,
+                                Matched = j.Link?.Matched ?? false,
                             } : j.Link,
                             FormatId = started.FormatId,
                             Quality = started.Quality ?? j.Quality,

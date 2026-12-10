@@ -156,8 +156,19 @@ internal sealed class CoordinatorPlayback : IPlaybackService
         public Task RescanAsync() => Task.CompletedTask;
     }
 
-    internal sealed class FakePlayer : IPlaybackPlayer
+    internal sealed class FakePlayer : IPlaybackPlayer, IPreviewPlayer
     {
+        public PreviewItem? Preview { get; private set; }
+
+        public void PlayPreview(PreviewItem item, long positionMs)
+        {
+            Preview = item;
+            Items = [];
+            CurrentIndex = -1;
+            PositionMs = positionMs;
+            IsPlaying = WantsPlayback = true;
+        }
+
         public List<WindowItem> Items { get; private set; } = [];
         public int CurrentIndex { get; private set; } = -1;
         public long PositionMs { get; set; }

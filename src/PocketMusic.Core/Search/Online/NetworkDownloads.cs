@@ -1,0 +1,97 @@
+using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Search.Matching;
+using PocketMusic.Core.Sources;
+using PocketMusic.Core.Text;
+
+namespace PocketMusic.Core.Search.Online;
+
+/// <summary>
+/// Builds the download requests for network copies. A card acts on the copy that was shown at the moment of the tap, so every
+/// request is made from a copy, never from a card that a later result may change.
+/// </summary>
+public static class NetworkDownloads
+{
+    /// <summary>
+    /// Gets the address of a copy.
+    /// </summary>
+    /// <param name="copy">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// The address that the extractor opens.
+    /// </returns>
+    public static string UrlOf(RawResult copy) => copy.Kind == RawKind.Track
+        ? "https://music.youtube.com/watch?v=" + Uri.EscapeDataString(copy.Id)
+        : "https://music.youtube.com/browse/" + Uri.EscapeDataString(copy.Id);
+
+    /// <summary>
+    /// Makes the request that downloads one copy.
+    /// </summary>
+    /// <param name="copy">
+    /// The copy of the card at the moment of the tap.
+    /// </param>
+    /// <returns>
+    /// The request.
+    /// </returns>
+    public static DownloadRequest Track(NormalizedCopy copy)
+    {
+        var raw = copy.Raw;
+        return new DownloadRequest(
+            DownloadKind.Track,
+            new DownloadItem(raw.Source, raw.Id, UrlOf(raw), copy.Title, copy.Artists.Count > 0 ? string.Join(", ", copy.Artists) : null, raw.Album,
+                ExpectedDurationMs: raw.DurationMs)
+            {
+                Link = new LinkMetadata(LinkType.Track, Officiality: raw.Officiality >= 1 ? "music_track" : raw.Officiality >= 0.8 ? "official_channel" : "video",
+                    Matched: true),
+            });
+    }
+
+    /// <summary>
+    /// Makes the request for a known target after stage 1: the accepted copy, or a job that waits for the owner's choice.
+    /// </summary>
+    /// <param name="title">
+    /// The wanted title.
+    /// </param>
+    /// <param name="artist">
+    /// The wanted artist.
+    /// </param>
+    /// <param name="album">
+    /// The wanted album.
+    /// </param>
+    /// <param name="durationMs">
+    /// The wanted duration.
+    /// </param>
+    /// <param name="decision">
+    /// The decision of stage 1.
+    /// </param>
+    /// <returns>
+    /// The request; <see langword="null"/> when no copy fits.
+    /// </returns>
+    public static DownloadRequest? Target(string title, string? artist, string? album, long? durationMs, TargetDecision decision)
+    {
+        switch (decision.Outcome)
+        {
+            case TargetOutcome.Accept:
+                var accepted = Track(decision.Options[0].Copy);
+                return accepted with { Item = accepted.Item with { Title = title, Artist = artist ?? accepted.Item.Artist, Album = album } };
+            case TargetOutcome.Choose:
+                var candidates = decision.Options.Select(o => new DownloadCandidate(
+                    o.Copy.Ref, o.Copy.Title, VersionLabels.Of(o.Version) is { Count: > 0 } labels ? string.Join(" · ", labels) : null, null, o.Copy.Raw.Source,
+                    o.Copy.Raw.DurationMs, UrlOf(o.Copy.Raw))).ToList();
+                return new DownloadRequest(
+                    DownloadKind.Track,
+                    // The identity of the wanted recording: the job waits for a choice and takes the real ID from the chosen copy, but until
+                    // then two different wanted recordings with one title must not collapse into one job.
+                    new DownloadItem("YouTubeMusic", WantedId(title, artist, album, durationMs), null, title, artist, album, ExpectedDurationMs: durationMs)
+                    {
+                        Link = new LinkMetadata(LinkType.Track, Matched: true),
+                    },
+                    Candidates: candidates);
+            default:
+                return null;
+        }
+    }
+
+    private static string WantedId(string title, string? artist, string? album, long? durationMs) =>
+        "target:" + NameNormalizer.Normalize(artist ?? "") + "|" + NameNormalizer.Normalize(title) + "|" + NameNormalizer.Normalize(album ?? "") + "|" + durationMs;
+}

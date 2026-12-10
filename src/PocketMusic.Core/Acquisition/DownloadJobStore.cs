@@ -569,9 +569,10 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
         var id = c.Insert(
             """
             INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, reason,
-                wifi_only, expected_duration_ms, expected_size, quality, track_id, stage_times, created_at, updated_at, finished_at, link_json)
+                wifi_only, expected_duration_ms, expected_size, quality, track_id, stage_times, created_at, updated_at, finished_at, link_json,
+                candidates_json)
             VALUES (@parent, @kind, @target, @source, @sid, @url, @index, @title, @artist, @album, @state, @reason, @wifi, @duration,
-                @size, @quality, @track, @stages, @now, @now, @finished, @link)
+                @size, @quality, @track, @stages, @now, @now, @finished, @link, @candidates)
             """,
             ("@parent", parentId), ("@kind", KindName(importedTrack.HasValue ? DownloadKind.Track : request.Kind)), ("@target", item.TargetRef), ("@source", item.Source),
             ("@sid", item.SourceId), ("@url", item.Url), ("@index", item.Index), ("@title", title), ("@artist", item.Artist),
@@ -579,7 +580,8 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
             ("@reason", reason == DownloadReason.None ? null : Snake(reason.ToString())),
             ("@wifi", request.WifiOnly), ("@duration", item.ExpectedDurationMs), ("@size", item.ExpectedSize), ("@quality", item.Quality),
             ("@track", importedTrack), ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(state)] = now }, DownloadJson.Default.DictionaryStringInt64)),
-            ("@now", now), ("@finished", state is DownloadState.Imported or DownloadState.Failed ? now : null), ("@link", LinkJson(item.Link)));
+            ("@now", now), ("@finished", state is DownloadState.Imported or DownloadState.Failed ? now : null), ("@link", LinkJson(item.Link)),
+            ("@candidates", request.Candidates is { Count: > 0 } offered ? DownloadCandidates.Write(offered) : null));
         if (parentId is { } parent && importedTrack is { } track && item.Index is { } index)
             IncludeInPlaylist(c, parent, index, track);
         foreach (var child in request.Children ?? [])

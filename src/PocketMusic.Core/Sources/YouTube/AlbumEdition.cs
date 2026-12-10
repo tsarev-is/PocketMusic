@@ -9,7 +9,7 @@ namespace PocketMusic.Core.Sources.YouTube;
 /// <summary>
 /// An edition recording and its independent duration in milliseconds.
 /// </summary>
-public sealed record EditionTrack(string? VideoId, long? DurationMs);
+public sealed record EditionTrack(string? VideoId, long? DurationMs, string? Title = null);
 /// <summary>
 /// Edition metadata and the tracks in release order.
 /// </summary>
@@ -20,6 +20,14 @@ public sealed record AlbumEdition(string? Title, string? Artist, int? Year, IRea
 /// </summary>
 public sealed class YouTubeAlbums(YouTubeMusicClient client, ILogger<YouTubeAlbums> logger)
 {
+    /// <summary>
+    /// Reads the page of an album that the owner opened.
+    /// </summary>
+    /// <param name="browseId">The ID of the album.</param>
+    /// <param name="token">Cancels the request.</param>
+    /// <returns>The album with its tracks, or <see langword="null"/> when it could not be read.</returns>
+    public Task<AlbumEdition?> OpenAsync(string browseId, CancellationToken token) => ReadAsync(browseId, OutboundIntent.ArtistDiscography, token);
+
     internal async Task<AlbumEdition?> ReadAsync(string id, OutboundIntent intent, CancellationToken token)
     {
         try
@@ -61,7 +69,9 @@ public sealed class YouTubeAlbums(YouTubeMusicClient client, ILogger<YouTubeAlbu
             var duration = Properties(row, "text").Select(t => t.ToString()).FirstOrDefault(s =>
                 TimeSpan.TryParseExact(s, [@"m\:ss", @"mm\:ss", @"h\:mm\:ss"], CultureInfo.InvariantCulture, out _));
             var ms = duration?.Split(':').Aggregate(0L, (n, part) => n * 60 + int.Parse(part, CultureInfo.InvariantCulture)) * 1000;
-            return new EditionTrack(id, ms);
+            var name = row.TryGetProperty("flexColumns", out var columns) && columns.ValueKind == JsonValueKind.Array && columns.GetArrayLength() > 0
+                ? Properties(columns[0], "text").Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!).FirstOrDefault(t => t.Length > 0) : null;
+            return new EditionTrack(id, ms, name);
         }).ToList();
         return new(title, artist, year, tracks);
     }

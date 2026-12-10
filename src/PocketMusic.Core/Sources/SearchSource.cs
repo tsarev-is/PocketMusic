@@ -1,0 +1,206 @@
+using PocketMusic.Core.Metadata.Outbound;
+
+namespace PocketMusic.Core.Sources;
+
+/// <summary>
+/// What a network search result stands for.
+/// </summary>
+public enum RawKind
+{
+    /// <summary>
+    /// A recording: a song, an art track or a video.
+    /// </summary>
+    Track,
+
+    /// <summary>
+    /// A release.
+    /// </summary>
+    Album,
+
+    /// <summary>
+    /// An artist.
+    /// </summary>
+    Artist,
+}
+
+/// <summary>
+/// The audio format of a copy, when the source reports it in the results.
+/// </summary>
+/// <param name="Codec">
+/// The codec: <c>mp3</c>, <c>aac</c>, <c>opus</c>, <c>flac</c>, <c>vorbis</c> or another name.
+/// </param>
+/// <param name="BitrateKbps">
+/// The bitrate in kbit/s, or <see langword="null"/> when it is not known.
+/// </param>
+public sealed record AudioFormat(string Codec, int? BitrateKbps);
+
+/// <summary>
+/// One answer of a source before it is matched with others.
+/// </summary>
+/// <param name="Kind">
+/// A recording, a release or an artist.
+/// </param>
+/// <param name="Source">
+/// The source name used in references (<c>YouTubeMusic</c>).
+/// </param>
+/// <param name="Id">
+/// The ID in the source: a video ID, an album browse ID or an artist browse ID.
+/// </param>
+/// <param name="Title">
+/// The title as the source shows it.
+/// </param>
+/// <param name="Artists">
+/// The artists as the source shows them; for a video of a user channel, the channel.
+/// </param>
+/// <param name="Album">
+/// The album of a recording, or <see langword="null"/>.
+/// </param>
+/// <param name="DurationMs">
+/// The duration, or <see langword="null"/> when the source does not tell it.
+/// </param>
+/// <param name="Officiality">
+/// 1.0 for a song, an art track or a «Topic» channel; 0.8 for an official channel; 0.2 for anything else.
+/// </param>
+public sealed record RawResult(
+    RawKind Kind,
+    string Source,
+    string Id,
+    string Title,
+    IReadOnlyList<string> Artists,
+    string? Album,
+    long? DurationMs,
+    double Officiality)
+{
+    /// <summary>
+    /// The ID of the album in the source.
+    /// </summary>
+    public string? AlbumId { get; init; }
+
+    /// <summary>
+    /// The ID of the first artist in the source.
+    /// </summary>
+    public string? ArtistId { get; init; }
+
+    /// <summary>
+    /// The year of a release.
+    /// </summary>
+    public int? Year { get; init; }
+
+    /// <summary>
+    /// Views or plays: only compared between copies of one recording.
+    /// </summary>
+    public long? Popularity { get; init; }
+
+    /// <summary>
+    /// The format, when the results tell it.
+    /// </summary>
+    public AudioFormat? Format { get; init; }
+
+    /// <summary>
+    /// Whether <see cref="Artists"/> is the name of the uploader (a video of a user channel), not a credited artist.
+    /// </summary>
+    public bool ArtistIsChannel { get; init; }
+
+    /// <summary>
+    /// The kind of release for an album: «Album», «Single», «EP».
+    /// </summary>
+    public string? ReleaseType { get; init; }
+
+    /// <summary>
+    /// The address of the picture of the result (the cover, the avatar, the frame of a video), as the source gives it.
+    /// </summary>
+    public string? ThumbnailUrl { get; init; }
+
+    /// <summary>
+    /// The reference that identifies the copy: <c>Source:Id</c>.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Ref => Source + ":" + Id;
+}
+
+/// <summary>
+/// Why a source could not answer.
+/// </summary>
+public enum SourceFailure
+{
+    /// <summary>
+    /// The network or the service did not answer.
+    /// </summary>
+    Unreachable,
+
+    /// <summary>
+    /// The owner switched the source off.
+    /// </summary>
+    Disabled,
+
+    /// <summary>
+    /// The service answered in a form the adapter does not understand.
+    /// </summary>
+    Broken,
+}
+
+/// <summary>
+/// A source could not complete a search.
+/// </summary>
+/// <param name="failure">
+/// The reason.
+/// </param>
+/// <param name="inner">
+/// The error that caused it.
+/// </param>
+public sealed class SourceSearchException(SourceFailure failure, Exception? inner = null)
+    : Exception("The source could not complete the search: " + failure, inner)
+{
+    /// <summary>
+    /// The reason.
+    /// </summary>
+    public SourceFailure Failure { get; } = failure;
+}
+
+/// <summary>
+/// A source that answers a search for the owner's text.
+/// </summary>
+public interface ISearchSource
+{
+    /// <summary>
+    /// The ID in references of copies (<c>YouTubeMusic</c>).
+    /// </summary>
+    string Id { get; }
+
+    /// <summary>
+    /// The name shown to the owner («YouTube Music»).
+    /// </summary>
+    string DisplayName { get; }
+
+    /// <summary>
+    /// The provider the requests are journaled under.
+    /// </summary>
+    OutboundProvider Provider { get; }
+
+    /// <summary>
+    /// Whether the owner switched the source on.
+    /// </summary>
+    bool IsEnabled { get; }
+
+    /// <summary>
+    /// Whether a copy of this source has a stream that can be previewed.
+    /// </summary>
+    bool CanPreview { get; }
+
+    /// <summary>
+    /// Searches the source; results come as the answers arrive.
+    /// </summary>
+    /// <param name="query">
+    /// The owner's text.
+    /// </param>
+    /// <param name="intent">
+    /// The label of the explicit trigger that authorizes the request.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the search.
+    /// </param>
+    /// <returns>
+    /// The results; a <see cref="SourceSearchException"/> ends the sequence when the source cannot answer.
+    /// </returns>
+    IAsyncEnumerable<RawResult> SearchAsync(string query, OutboundIntent intent, CancellationToken token);
+}

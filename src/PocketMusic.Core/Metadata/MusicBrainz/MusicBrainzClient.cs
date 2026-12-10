@@ -127,6 +127,24 @@ public sealed class MusicBrainzClient
     /// </returns>
     public Task ForgetSearchAsync(RecordingQuery query) => _cache.DeleteAsync(Provider, SearchKey(query));
 
+    /// <summary>
+    /// Reads a remembered search without any network request: the answer, current or not, or nothing.
+    /// </summary>
+    /// <param name="query">
+    /// The search.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The recordings of the remembered answer; <see langword="null"/> when this search was never made.
+    /// </returns>
+    public async Task<IReadOnlyList<MbRecording>?> TryGetRememberedRecordingsAsync(RecordingQuery query, CancellationToken cancellationToken = default)
+    {
+        var stored = await _cache.TryGetAsync(Provider, SearchKey(query), cancellationToken).ConfigureAwait(false);
+        return stored is { } answer ? MusicBrainzParser.ParseRecordingSearch(answer.Payload) : null;
+    }
+
     private static string SearchKey(RecordingQuery query)
     {
         return "recording-search:" + NameNormalizer.Normalize(query.Title) + "|" + NameNormalizer.Normalize(query.Artist) + "|" + NameNormalizer.Normalize(query.Album);

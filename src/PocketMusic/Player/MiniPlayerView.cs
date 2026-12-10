@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Presentation.Color;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Search;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 
@@ -36,6 +37,9 @@ public sealed class MiniPlayerView : Border
     private readonly TextBlock _title = new() { Name = "MiniTitle", MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = FontWeight.Medium };
     private readonly TextBlock _artist = new() { Name = "MiniArtist", MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly StackPanel _line = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _badge = new() { Name = "MiniPreview", IsVisible = false, FontWeight = FontWeight.Medium };
+    private readonly Button _close;
+    private Button? _next;
     private readonly PlayPauseButton _playPause = new() { Name = "MiniPlayPause" };
     private readonly Border _progress = new() { Name = "MiniProgress", Height = 2, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ScaleTransform _progressScale = new(0, 1);
@@ -66,7 +70,10 @@ public sealed class MiniPlayerView : Border
         _title.Classes.Add("TextBody");
         _artist.Classes.Add("TextSubhead");
         _artist.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-        _line.Children.AddRange([_title, _artist]);
+        _badge.Text = OnlineSearchTexts.PreviewBadge;
+        _badge.Classes.Add("TextCaption");
+        _badge.Role(TextBlock.ForegroundProperty, "Accent");
+        _line.Children.AddRange([_badge, _title, _artist]);
         _increment.Classes.Add("TextSubhead");
         _increment.Role(TextBlock.ForegroundProperty, "Accent");
 
@@ -123,11 +130,16 @@ public sealed class MiniPlayerView : Border
         };
         var next = Ui.IconButton(Icons.SkipNext, ShellTexts.Next, _model.Next);
         next.Name = "MiniNext";
+        _next = next;
+        _close = Ui.IconButton(Icons.Close, OnlineSearchTexts.ClosePreview, _model.ClosePreview);
+        _close.Name = "MiniClosePreview";
+        _close.IsVisible = false;
 
-        var row = new Grid { ColumnDefinitions = new("*,Auto,Auto"), Margin = new Thickness(0, 0, 4, 0) };
+        var row = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto"), Margin = new Thickness(0, 0, 4, 0) };
         row.Place(open, 0);
         row.Place(_playPause, 1);
         row.Place(next, 2);
+        row.Place(_close, 3);
         _progress.Role(BackgroundProperty, "Accent");
 
         // The line grows by a transform: a tick redraws it without a layout pass and without telling the screen reader.
@@ -330,6 +342,7 @@ public sealed class MiniPlayerView : Border
             _title.Text = session.Title;
             _artist.Text = session.Artist;
             _artist.IsVisible = !string.IsNullOrEmpty(session.Artist);
+            ShowPreview(session.IsPreview);
             if (_playPause.Playing != session.IsPlaying)
             {
                 _playPause.Playing = session.IsPlaying;
@@ -346,6 +359,18 @@ public sealed class MiniPlayerView : Border
         if (property is null or nameof(PlaybackSession.PositionMs) or nameof(PlaybackSession.Current))
         {
             UpdateProgress();
+        }
+    }
+
+    // In a preview the cover is a placeholder, «Скачать» takes the place of «следующий» and «Закрыть превью» appears.
+    private void ShowPreview(bool preview)
+    {
+        _badge.IsVisible = preview;
+        _close.IsVisible = preview;
+        if (_next is { } next)
+        {
+            next.Content = new PmIcon { Text = preview ? Icons.Download : Icons.SkipNext };
+            AutomationProperties.SetName(next, preview ? OnlineSearchTexts.Download : ShellTexts.Next);
         }
     }
 

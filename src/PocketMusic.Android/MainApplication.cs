@@ -79,6 +79,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         }
         Services.GetRequiredService<PlaybackSettingsBridge>();
         SettingsPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
+        PocketMusic.Search.NetworkPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Downloads.DownloadsPages.Root(Services.GetRequiredService<TabRootRegistry>(), Services);
         Services.GetRequiredService<AndroidSettingsDiagnostics>().CleanAtStartup();
         HeadingMarker.Install();
@@ -382,6 +383,29 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceScheduler>(sp => sp.GetRequiredService<MaintenanceBatchScheduler>());
         services.AddSingleton<PocketMusic.Android.Downloads.DownloadNotifications>();
         services.AddSingleton<PocketMusic.Downloads.DownloadsViewModel>();
+
+        // Search of the network: sources, the pipeline of results, the wishlist and the preview of a copy.
+        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YtDlpSearchFallback>();
+        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>();
+        services.AddSingleton<PocketMusic.Core.Sources.ISearchSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>());
+        services.AddSingleton<PocketMusic.Core.Sources.IArtworkSource, PocketMusic.Core.Sources.YouTube.YouTubeArtwork>();
+        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeArtistPage>();
+        services.AddSingleton<PocketMusic.Core.Search.Online.AlbumTotals>();
+        services.AddSingleton<PocketMusic.Core.Search.Online.CollectionMatcher>();
+        services.AddSingleton<PocketMusic.Core.Search.Online.IRecordingIdentity, PocketMusic.Core.Search.Online.CachedRecordingIdentity>();
+        services.AddSingleton<PocketMusic.Core.Search.Online.OnlineSearch>();
+        services.AddSingleton<PocketMusic.Core.Search.Online.SearchSessionStore>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.WishlistStore>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.WishlistDownloads>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.NetworkAlbumDownloads>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.NetworkTrackDownloads>();
+        services.AddSingleton<PocketMusic.Downloads.IWishlistSink, PocketMusic.Downloads.WishlistSink>();
+        services.AddSingleton<PocketMusic.Core.Preview.IPreviewStreamResolver, PocketMusic.Core.Sources.YouTube.YouTubeStreamResolver>();
+        services.AddSingleton<PocketMusic.Core.Playback.IPreviewMarker, PocketMusic.Core.Playback.PreviewMarkerStore>();
+        services.AddSingleton<PocketMusic.Core.Playback.IPreviewPlayback>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
+        services.AddSingleton<PocketMusic.Core.Preview.PreviewController>();
+        services.AddSingleton<PocketMusic.Downloads.ICandidatePreview, PocketMusic.Downloads.CandidatePreview>();
+        services.AddSingleton<PocketMusic.Search.NetworkSearchActions>();
 
         // Metadata enrichment: MusicBrainz and Cover Art Archive through the outbound boundary, identification of imported tracks and tag writes.
         services.AddSingleton(PocketMusic.Core.Metadata.MetadataTuning.Default);

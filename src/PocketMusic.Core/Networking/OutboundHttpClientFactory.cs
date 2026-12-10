@@ -82,7 +82,12 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
                         provider == OutboundProvider.CoverArtArchive && r.StatusCode == HttpStatusCode.NotFound, token)
                     .ConfigureAwait(false);
                 if (!IsRedirect(response))
+                {
+                    // As the handler that follows redirects itself does: the response tells the address that answered.
+                    if (hop > 0)
+                        response.RequestMessage = new HttpRequestMessage(HttpMethod.Get, uri);
                     return response;
+                }
 
                 using (response)
                     uri = new Uri(uri, response.Headers.Location!);

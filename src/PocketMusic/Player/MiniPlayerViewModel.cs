@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Preview;
+using PocketMusic.Search;
 using PocketMusic.Texts;
 
 namespace PocketMusic.Player;
@@ -13,6 +15,8 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     private readonly IHaptics? _haptics;
     private readonly ITrackMenuPresenter? _menu;
     private readonly TimeProvider _clock;
+    private readonly PreviewController? _preview;
+    private readonly NetworkSearchActions? _network;
     private ITimer? _incrementTimer;
     private long _incrementGeneration;
 
@@ -37,12 +41,17 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// <param name="menu">
     /// The track menu of a long press.
     /// </param>
-    public MiniPlayerViewModel(PlaybackSession session, TimeProvider clock, IHaptics? haptics = null, ITrackMenuPresenter? menu = null)
+    /// <param name="preview">The preview of a found copy, or <see langword="null"/>.</param>
+    /// <param name="network">Downloads the copy that plays as a preview, or <see langword="null"/>.</param>
+    public MiniPlayerViewModel(PlaybackSession session, TimeProvider clock, IHaptics? haptics = null, ITrackMenuPresenter? menu = null,
+        PreviewController? preview = null, NetworkSearchActions? network = null)
     {
         Session = session;
         _clock = clock;
         _haptics = haptics;
         _menu = menu;
+        _preview = preview;
+        _network = network;
         _isVisible = session.HasCurrent;
         session.PropertyChanged += OnSessionChanged;
     }
@@ -70,7 +79,29 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Gets the name TalkBack reads for the mini player.
     /// </summary>
-    public string AccessibleName => ShellTexts.MiniPlayerName(Session.Title, Session.Artist, Session.IsPlaying);
+    public string AccessibleName => (Session.IsPreview ? OnlineSearchTexts.PreviewBadge.ToLowerInvariant() + ": " : "")
+        + ShellTexts.MiniPlayerName(Session.Title, Session.Artist, Session.IsPlaying);
+
+    /// <summary>
+    /// <see langword="true"/> while a fragment of a found copy plays: «ПРЕВЬЮ», «Скачать» and «Закрыть превью» replace the usual controls.
+    /// </summary>
+    public bool IsPreview => Session.IsPreview;
+
+    /// <summary>
+    /// Downloads the copy that plays as a preview; the preview goes on.
+    /// </summary>
+    public void DownloadPreview()
+    {
+        if (_preview?.Current is { } copy && _network is not null)
+        {
+            _ = _network.DownloadAsync(copy);
+        }
+    }
+
+    /// <summary>
+    /// Ends the preview and gives the queue back.
+    /// </summary>
+    public void ClosePreview() => _ = _preview?.CloseAsync();
 
     /// <summary>
     /// Plays or pauses.
@@ -85,6 +116,12 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// </summary>
     public void Next()
     {
+        if (Session.IsPreview)
+        {
+            DownloadPreview();
+            return;
+        }
+
         Session.ManualChangePending = true;
         _ = Session.Playback.Next();
     }
@@ -97,6 +134,11 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// </param>
     public void Swiped(bool next)
     {
+        if (Session.IsPreview)
+        {
+            return;
+        }
+
         _haptics?.Perform(Haptic.Confirm);
         Session.ManualChangePending = true;
         _ = next ? Session.Playback.Next() : Session.Playback.Previous();
@@ -107,6 +149,11 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// </summary>
     public void Open()
     {
+        if (Session.IsPreview)
+        {
+            return;
+        }
+
         OpenRequested?.Invoke();
     }
 
@@ -115,7 +162,7 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// </summary>
     public void ShowMenu()
     {
-        if (_menu is not null && Session.Queue.Current is { } current)
+        if (_menu is not null && !Session.IsPreview && Session.Queue.Current is { } current)
         {
             _haptics?.Perform(Haptic.LongPress);
             _menu.Show(current.TrackId, TrackMenuContext.NowPlaying);
@@ -165,6 +212,7 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
             var was = IsVisible;
             IsVisible = Session.HasCurrent;
             OnPropertyChanged(nameof(AccessibleName));
+            OnPropertyChanged(nameof(IsPreview));
             if (!was && IsVisible)
             {
                 Appeared?.Invoke();

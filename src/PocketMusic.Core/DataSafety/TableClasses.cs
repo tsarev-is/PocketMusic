@@ -99,6 +99,11 @@ public static class TableClasses
         ["download_job"] = TableClass.Excluded,
         ["source_health"] = TableClass.Excluded,
 
+        // Screen state and the preview snapshot belong to this phone; the wishlist is the owner's list, like a playlist.
+        ["search_session"] = TableClass.Excluded,
+        ["preview_snapshot"] = TableClass.Excluded,
+        ["wishlist_item"] = TableClass.Open,
+
         // The work state and the answers cached on this phone; the identifiers are in the open tables and in the tags.
         ["enrichment_item"] = TableClass.Excluded,
         ["metadata_cache"] = TableClass.Excluded,

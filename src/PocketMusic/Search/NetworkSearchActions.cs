@@ -1,0 +1,360 @@
+using Microsoft.Extensions.DependencyInjection;
+using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Preview;
+using PocketMusic.Core.Search.Matching;
+using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Sources;
+using PocketMusic.DesignSystem;
+using PocketMusic.Downloads;
+using PocketMusic.Shell;
+using PocketMusic.ViewModels;
+
+namespace PocketMusic.Search;
+
+/// <summary>
+/// How a download that started from a card looks on its button.
+/// </summary>
+public enum NetworkPhase
+{
+    /// <summary>
+    /// Nothing was started: «Скачать».
+    /// </summary>
+    Idle,
+
+    /// <summary>
+    /// The job waits or prepares: an indeterminate ring.
+    /// </summary>
+    Waiting,
+
+    /// <summary>
+    /// The job downloads: a ring with progress.
+    /// </summary>
+    Downloading,
+
+    /// <summary>
+    /// The job needs the choice of a copy: «?».
+    /// </summary>
+    Choice,
+
+    /// <summary>
+    /// The job waits for something other than a choice (space, the network, an account): a ring; a tap opens «Загрузки».
+    /// </summary>
+    Blocked,
+
+    /// <summary>
+    /// The job finished and the track is in the collection.
+    /// </summary>
+    Done,
+}
+
+/// <summary>
+/// The state of the button of a card.
+/// </summary>
+/// <param name="Phase">
+/// The phase.
+/// </param>
+/// <param name="Progress">
+/// The share from 0 to 1 while downloading and the size is known.
+/// </param>
+/// <param name="JobId">
+/// The job, when there is one.
+/// </param>
+/// <param name="TrackId">
+/// The track in the collection, when the job imported it.
+/// </param>
+public sealed record NetworkDownloadState(NetworkPhase Phase, double? Progress = null, long? JobId = null, long? TrackId = null)
+{
+    /// <summary>
+    /// Nothing started.
+    /// </summary>
+    public static NetworkDownloadState Idle { get; } = new(NetworkPhase.Idle);
+}
+
+/// <summary>
+/// What the owner can do with a found copy: download, preview, put into the wishlist. The copy of the action is the one the card
+/// showed at the moment of the tap; a better copy that arrives later is only offered.
+/// </summary>
+public sealed class NetworkSearchActions : IDisposable
+{
+    private readonly DownloadCoordinator _downloads;
+    private readonly NetworkTrackDownloads? _trackDownloads;
+    private readonly PreviewController _preview;
+    private readonly WishlistStore _wishlist;
+    private readonly OnlineSearch _search;
+    private readonly SnackbarQueue _messages;
+    private readonly IServiceProvider _services;
+    private readonly TimeProvider _time;
+    private readonly Dictionary<string, long> _jobs = [];
+    private readonly Dictionary<long, DownloadJob> _snapshot = [];
+    private bool _refreshing;
+    private bool _refreshAgain;
+
+    /// <summary>
+    /// Creates the actions.
+    /// </summary>
+    /// <param name="downloads">
+    /// The download queue.
+    /// </param>
+    /// <param name="preview">
+    /// The preview.
+    /// </param>
+    /// <param name="wishlist">
+    /// The wishlist.
+    /// </param>
+    /// <param name="search">
+    /// The online search (for the capabilities of its sources).
+    /// </param>
+    /// <param name="messages">
+    /// The snackbars.
+    /// </param>
+    /// <param name="services">
+    /// The services, for the navigation that «Открыть» does.
+    /// </param>
+    /// <param name="time">
+    /// The clock of the wishlist.
+    /// </param>
+    /// <param name="trackDownloads">
+    /// Downloads a track with the release audio and the matched tags; without it the copy of the card is queued as it is.
+    /// </param>
+    public NetworkSearchActions(DownloadCoordinator downloads, PreviewController preview, WishlistStore wishlist, OnlineSearch search,
+        SnackbarQueue messages, IServiceProvider services, TimeProvider? time = null, NetworkTrackDownloads? trackDownloads = null)
+    {
+        _trackDownloads = trackDownloads;
+        _downloads = downloads;
+        _preview = preview;
+        _wishlist = wishlist;
+        _search = search;
+        _messages = messages;
+        _services = services;
+        _time = time ?? TimeProvider.System;
+        _downloads.Store.Changed += OnStoreChanged;
+        _preview.PendingChanged += OnPreviewChanged;
+        _preview.Unavailable += OnUnavailable;
+    }
+
+    /// <summary>
+    /// Raised when a button of a card may look different: a job moved on, a preview is being prepared.
+    /// </summary>
+    public event Action? StatesChanged;
+
+    /// <summary>
+    /// The reference of the copy whose preview is being prepared.
+    /// </summary>
+    public string? PendingPreview => _preview.PendingRef;
+
+    /// <summary>
+    /// Whether a copy can be previewed.
+    /// </summary>
+    /// <param name="copy">
+    /// The copy.
+    /// </param>
+    /// <returns><see langword="true"/> when its source gives a stream.</returns>
+    public bool CanPreview(NormalizedCopy copy) => _search.CanPreview(copy.Raw.Source);
+
+    /// <summary>
+    /// Gets the state of the button of a card from the jobs started by this screen.
+    /// </summary>
+    /// <param name="card">
+    /// The card.
+    /// </param>
+    /// <returns>
+    /// The state.
+    /// </returns>
+    public NetworkDownloadState StateOf(TrackCard card)
+    {
+        if (card.Owned.State == OwnedState.Yes)
+            return new NetworkDownloadState(NetworkPhase.Done, null, null, card.Owned.TrackId);
+        foreach (var copy in card.Alternatives.Prepend(card.Primary))
+        {
+            if (_jobs.TryGetValue(copy.Ref, out var id) && _snapshot.TryGetValue(id, out var job))
+                return StateOf(job);
+        }
+
+        return NetworkDownloadState.Idle;
+    }
+
+    /// <summary>
+    /// Gets the job that this screen started for the card.
+    /// </summary>
+    /// <param name="card">
+    /// The card.
+    /// </param>
+    /// <returns>The job, or <see langword="null"/>.</returns>
+    public DownloadJob? JobOf(TrackCard card)
+    {
+        foreach (var copy in card.Alternatives.Prepend(card.Primary))
+        {
+            if (_jobs.TryGetValue(copy.Ref, out var id) && _snapshot.TryGetValue(id, out var job))
+                return job;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Takes the copy that the owner chose for a job that waits for the choice.
+    /// </summary>
+    /// <param name="jobId">
+    /// The job.
+    /// </param>
+    /// <param name="candidate">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the job goes on.
+    /// </returns>
+    public Task ChooseAsync(long jobId, DownloadCandidate candidate) => _downloads.ChooseAsync(jobId, candidate);
+
+    /// <summary>
+    /// Takes «Ни один не подходит» for a job that waits for the choice.
+    /// </summary>
+    /// <param name="jobId">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the job ended.
+    /// </returns>
+    public Task RejectAsync(long jobId) => _downloads.RejectCandidatesAsync(jobId);
+
+    /// <summary>
+    /// Enqueues the copy for download.
+    /// </summary>
+    /// <param name="copy">
+    /// The copy of the card at the moment of the tap.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the job is in the queue.
+    /// </returns>
+    public async Task DownloadAsync(NormalizedCopy copy)
+    {
+        if (!_downloads.YouTubeEnabled)
+        {
+            _messages.Show(new SnackbarMessage(OnlineSearchTexts.SourceOff));
+            return;
+        }
+
+        var id = _trackDownloads is null ? await _downloads.EnqueueAsync(NetworkDownloads.Track(copy)).ConfigureAwait(true)
+            : await _trackDownloads.DownloadAsync(copy).ConfigureAwait(true);
+        _jobs[copy.Ref] = id;
+        if (await _downloads.Store.GetAsync(id).ConfigureAwait(true) is { } job)
+            _snapshot[id] = job;
+        StatesChanged?.Invoke();
+        _messages.Show(new SnackbarMessage(OnlineSearchTexts.DownloadStarted));
+    }
+
+    /// <summary>
+    /// Starts the preview of the copy.
+    /// </summary>
+    /// <param name="copy">
+    /// The copy of the card at the moment of the tap.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the preview started or gave up.
+    /// </returns>
+    public Task PreviewAsync(NormalizedCopy copy) => _preview.StartAsync(copy);
+
+    /// <summary>
+    /// Puts the copy into the wishlist.
+    /// </summary>
+    /// <param name="copy">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the item was stored.
+    /// </returns>
+    public async Task AddToWishlistAsync(NormalizedCopy copy)
+    {
+        var item = new WishlistItem(0, copy.Raw.Source, copy.Raw.Id, NetworkDownloads.UrlOf(copy.Raw), copy.Title, copy.Artists.FirstOrDefault(),
+            copy.Raw.Album, copy.Raw.DurationMs, _time.GetUtcNow());
+        var added = await _wishlist.AddAsync(item).ConfigureAwait(true);
+        _messages.Show(new SnackbarMessage(added ? OnlineSearchTexts.AddedToWishlist : OnlineSearchTexts.AlreadyInWishlist,
+            ActionLabel: OnlineSearchTexts.Open, Action: OpenWishlist));
+    }
+
+    /// <summary>
+    /// Opens «Загрузки», where the reason of a wait is told.
+    /// </summary>
+    public void OpenDownloads() => _services.GetService<ShellViewModel>()?.SelectTab(TabId.Downloads);
+
+    /// <summary>
+    /// Opens «Загрузки» on the segment «Желаемое».
+    /// </summary>
+    public void OpenWishlist()
+    {
+        _services.GetService<DownloadsViewModel>()?.SelectSegment(DownloadSegment.Wishlist);
+        _services.GetService<ShellViewModel>()?.SelectTab(TabId.Downloads);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _downloads.Store.Changed -= OnStoreChanged;
+        _preview.PendingChanged -= OnPreviewChanged;
+        _preview.Unavailable -= OnUnavailable;
+    }
+
+    private static NetworkDownloadState StateOf(DownloadJob job) => job.State switch
+    {
+        // The track of the job is the one the import stored, not a lookup by the address of a copy.
+        DownloadState.Imported => new NetworkDownloadState(NetworkPhase.Done, 1, job.Id, job.TrackId),
+        DownloadState.WaitingForUser when DownloadCandidates.Read(job.CandidatesJson).Count > 0 => new NetworkDownloadState(NetworkPhase.Choice, null, job.Id),
+        DownloadState.WaitingForUser => new NetworkDownloadState(NetworkPhase.Blocked, null, job.Id),
+        DownloadState.Downloading => new NetworkDownloadState(NetworkPhase.Downloading,
+            job.BytesTotal is > 0 ? Math.Clamp((double)job.BytesDone / job.BytesTotal.Value, 0, 1) : null, job.Id),
+        DownloadState.Failed or DownloadState.Cancelled => NetworkDownloadState.Idle,
+        _ => new NetworkDownloadState(NetworkPhase.Waiting, null, job.Id),
+    };
+
+    // The store reports from any thread; the jobs and the snapshot belong to the UI thread.
+    private void OnStoreChanged() => UiThread.Run(RequestRefresh);
+
+    private void RequestRefresh()
+    {
+        if (_jobs.Count == 0)
+            return;
+        if (_refreshing)
+        {
+            // A change that arrives while the jobs are being read needs one more read.
+            _refreshAgain = true;
+            return;
+        }
+
+        _refreshing = true;
+        _ = RefreshAsync(_jobs.Values.ToList());
+    }
+
+    private async Task RefreshAsync(List<long> ids)
+    {
+        var fresh = new Dictionary<long, DownloadJob>();
+        try
+        {
+            foreach (var id in ids)
+            {
+                if (await _downloads.Store.GetAsync(id).ConfigureAwait(false) is { } job)
+                    fresh[id] = job;
+            }
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException)
+        {
+            // The next change reads again.
+        }
+
+        UiThread.Run(() =>
+        {
+            foreach (var pair in fresh)
+                _snapshot[pair.Key] = pair.Value;
+            _refreshing = false;
+            StatesChanged?.Invoke();
+            if (_refreshAgain)
+            {
+                _refreshAgain = false;
+                RequestRefresh();
+            }
+        });
+    }
+
+    private void OnPreviewChanged() => UiThread.Run(() => StatesChanged?.Invoke());
+
+    private void OnUnavailable() => UiThread.Run(() => _messages.Show(new SnackbarMessage(OnlineSearchTexts.PreviewUnavailable)));
+}

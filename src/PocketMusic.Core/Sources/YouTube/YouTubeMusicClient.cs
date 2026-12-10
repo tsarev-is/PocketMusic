@@ -11,11 +11,12 @@ namespace PocketMusic.Core.Sources.YouTube;
 /// <summary>
 /// Sends anonymous YouTube Music lookups authorized by the current owner action.
 /// </summary>
-public sealed class YouTubeMusicClient(OutboundHttpClientFactory clients, YouTubeHealth health)
+public sealed class YouTubeMusicClient(OutboundHttpClientFactory clients, YouTubeHealth health, Func<HttpMessageHandler, HttpMessageHandler>? decorate = null)
 {
-    internal async Task<JsonDocument> PostAsync(string endpoint, string key, string value, OutboundIntent intent, CancellationToken token)
+    internal async Task<JsonDocument> PostAsync(string endpoint, string key, string value, OutboundIntent intent, CancellationToken token,
+        string? searchParams = null)
     {
-        using var client = clients.CreateClient();
+        using var client = decorate is null ? clients.CreateClient() : clients.CreateClient(decorate);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         var body = new JsonObject
@@ -24,6 +25,8 @@ public sealed class YouTubeMusicClient(OutboundHttpClientFactory clients, YouTub
                 { ["clientName"] = "WEB_REMIX", ["clientVersion"] = "1.20261123.01.00", ["hl"] = "en" } },
             [key] = value,
         };
+        if (searchParams is not null)
+            body["params"] = searchParams;
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://music.youtube.com/youtubei/v1/" + endpoint)
         { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
         request.Options.Set(OutboundHttpClientFactory.Operation, intent);

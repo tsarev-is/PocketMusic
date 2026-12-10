@@ -20,6 +20,14 @@ internal static class OutboundRegistry
         if (method != HttpMethod.Get)
             return null;
 
+        // The stream of a preview, which the extractor resolved for the copy the owner chose: the media servers of YouTube and nothing else.
+        if (operation == OutboundOperation.Download && uri.IdnHost.EndsWith(".googlevideo.com", StringComparison.Ordinal))
+            return OutboundProvider.YouTubeMusic;
+
+        // The pictures of the results of a search the owner started: the image hosts of YouTube Music and nothing else.
+        if (operation == OutboundOperation.SourceSearch && uri.IdnHost is "yt3.googleusercontent.com" or "lh3.googleusercontent.com" or "yt3.ggpht.com" or "i.ytimg.com")
+            return OutboundProvider.YouTubeMusic;
+
         if (operation is OutboundOperation.ArtistCatalog or OutboundOperation.FileEnrichment)
         {
             if (uri.IdnHost == "musicbrainz.org" && path.StartsWith("/ws/2/", StringComparison.Ordinal))
@@ -48,7 +56,7 @@ internal static class OutboundRegistry
 
     internal static bool AllowsProcess(OutboundOperation operation, OutboundProvider provider) => operation switch
     {
-        OutboundOperation.CopyLookup => provider == OutboundProvider.YouTubeMusic,
+        OutboundOperation.SourceSearch or OutboundOperation.CopyLookup => provider == OutboundProvider.YouTubeMusic,
         OutboundOperation.ArtistCatalog =>
             provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,
         OutboundOperation.Download => provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic

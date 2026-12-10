@@ -53,6 +53,16 @@ public enum RecordingVersion
     /// A remastered recording: a note, not a reason to refuse.
     /// </summary>
     Remaster = 128,
+
+    /// <summary>
+    /// An extended version: a note like <see cref="Remaster"/>, not a reason to refuse.
+    /// </summary>
+    Extended = 256,
+
+    /// <summary>
+    /// A radio edit: a note, not a reason to refuse.
+    /// </summary>
+    RadioEdit = 512,
 }
 
 /// <summary>
@@ -355,8 +365,10 @@ public static partial class RecordingMatcher
         (new Regex(@"\b(instrumental)\b|инструментал|\bминус\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Instrumental),
         (new Regex(@"\b(karaoke)\b|караоке", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Karaoke),
         (new Regex(@"\b(sped up|speed up|slowed|nightcore|8d)\b|\breverb\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Altered),
-        (new Regex(@"\b(acoustic)\b|акустик", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Acoustic),
+        (new Regex(@"\b(acoustic)\b|акустик|акустич", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Acoustic),
         (new Regex(@"\b(remaster|remastered)\b|ремастер", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Remaster),
+        (new Regex(@"\b(extended|extended mix)\b|расширенн", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Extended),
+        (new Regex(@"\bradio (edit|version|mix)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.RadioEdit),
     ];
 
     [GeneratedRegex(@"\s*[\(\[]?\s*\b(?:feat|ft|featuring)\b\.?\s[^\)\]]*[\)\]]?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
