@@ -1,0 +1,641 @@
+namespace PocketMusic.Core.Acquisition;
+
+/// <summary>
+/// Level of a download job (<c>download_job.kind</c>).
+/// </summary>
+public enum DownloadKind
+{
+    /// <summary>
+    /// One track; the only level that produces a file.
+    /// </summary>
+    Track,
+
+    /// <summary>
+    /// An album or a playlist: one extractor process for all of its missing tracks.
+    /// </summary>
+    Album,
+
+    /// <summary>
+    /// The albums of an artist.
+    /// </summary>
+    Discography,
+
+    /// <summary>
+    /// A shared link before it is parsed; it becomes an album or a set of tracks.
+    /// </summary>
+    Link,
+}
+
+/// <summary>
+/// State of a download job (<c>download_job.state</c>).
+/// </summary>
+public enum DownloadState
+{
+    /// <summary>
+    /// «В очереди».
+    /// </summary>
+    Queued,
+
+    /// <summary>
+    /// «Ищем источник»: the source and the format are being resolved.
+    /// </summary>
+    Resolving,
+
+    /// <summary>
+    /// «Ждёт сеть»: «Ждёт Wi-Fi» or «Нет сети».
+    /// </summary>
+    WaitingForNetwork,
+
+    /// <summary>
+    /// «Скачивается».
+    /// </summary>
+    Downloading,
+
+    /// <summary>
+    /// «На паузе»: only «Продолжить» resumes it.
+    /// </summary>
+    Paused,
+
+    /// <summary>
+    /// «Нужно ваше действие» or a wait the owner can end (space, access, sign-in, choice).
+    /// </summary>
+    WaitingForUser,
+
+    /// <summary>
+    /// «Проверяем файл».
+    /// </summary>
+    Verifying,
+
+    /// <summary>
+    /// «Добавляем в коллекцию».
+    /// </summary>
+    Publishing,
+
+    /// <summary>
+    /// «Готово»: final.
+    /// </summary>
+    Imported,
+
+    /// <summary>
+    /// «Ошибка» with a reason.
+    /// </summary>
+    Failed,
+
+    /// <summary>
+    /// «Отменено»: final.
+    /// </summary>
+    Cancelled,
+}
+
+/// <summary>
+/// Why work stopped (<c>download_job.stop_kind</c>): the five stops the owner must be able to tell apart.
+/// </summary>
+public enum StopKind
+{
+    /// <summary>
+    /// Not stopped.
+    /// </summary>
+    None,
+
+    /// <summary>
+    /// «Пауза» of the owner.
+    /// </summary>
+    UserPause,
+
+    /// <summary>
+    /// The network condition of the job is gone (stop reason 7 or a check before the start).
+    /// </summary>
+    Network,
+
+    /// <summary>
+    /// <c>JobScheduler.schedule()</c> refused the download.
+    /// </summary>
+    ScheduleRefused,
+
+    /// <summary>
+    /// The system stopped the job and keeps the right to run it again.
+    /// </summary>
+    SystemStopped,
+
+    /// <summary>
+    /// «Стоп» in the system task manager: the job is gone from JobScheduler.
+    /// </summary>
+    UserStop,
+}
+
+/// <summary>
+/// Reason of a wait or of an error (<c>download_job.reason</c>); each one has its action (<see cref="DownloadActions"/>).
+/// </summary>
+public enum DownloadReason
+{
+    /// <summary>
+    /// No reason.
+    /// </summary>
+    None,
+
+    /// <summary>
+    /// «Ждёт Wi-Fi».
+    /// </summary>
+    WifiRequired,
+
+    /// <summary>
+    /// «Нет сети».
+    /// </summary>
+    NoNetwork,
+
+    /// <summary>
+    /// «Мало места».
+    /// </summary>
+    LowSpace,
+
+    /// <summary>
+    /// «Нужен вход».
+    /// </summary>
+    SignInRequired,
+
+    /// <summary>
+    /// «Нужен доступ к файлам».
+    /// </summary>
+    FileAccessRequired,
+
+    /// <summary>
+    /// «Нужен ваш выбор».
+    /// </summary>
+    ChoiceRequired,
+
+    /// <summary>
+    /// «Система не дала запустить загрузку».
+    /// </summary>
+    ScheduleRefused,
+
+    /// <summary>
+    /// The source is not reachable from the current network.
+    /// </summary>
+    Blocked,
+
+    /// <summary>
+    /// Removed, private or age-restricted.
+    /// </summary>
+    Unavailable,
+
+    /// <summary>
+    /// DRM: a final refusal without «Повторить».
+    /// </summary>
+    Protected,
+
+    /// <summary>
+    /// The extractor could not handle the source: «Обновить yt-dlp».
+    /// </summary>
+    ExtractorBroken,
+
+    /// <summary>
+    /// «Файл не прошёл проверку».
+    /// </summary>
+    VerificationFailed,
+
+    /// <summary>
+    /// The album is downloaded in part: «Повторить альбом».
+    /// </summary>
+    PartialAlbum,
+
+    /// <summary>
+    /// «Файл потерян при импорте».
+    /// </summary>
+    Lost,
+
+    /// <summary>
+    /// «Подходящей копии нет».
+    /// </summary>
+    NoMatchingCopy,
+
+    /// <summary>
+    /// «Уже в коллекции»: the job ended at once with the track that was there.
+    /// </summary>
+    AlreadyInCollection,
+
+    /// <summary>
+    /// Any other failure (network errors after the retries, write errors).
+    /// </summary>
+    Other,
+}
+
+/// <summary>
+/// An event that may move a job to another state (<see cref="DownloadStateMachine"/>).
+/// </summary>
+public enum DownloadTrigger
+{
+    /// <summary>
+    /// The executor takes a queued job.
+    /// </summary>
+    Start,
+
+    /// <summary>
+    /// The source started to send the file.
+    /// </summary>
+    Resolved,
+
+    /// <summary>
+    /// Several equal candidates: the owner chooses.
+    /// </summary>
+    NeedsChoice,
+
+    /// <summary>
+    /// The owner chose a candidate.
+    /// </summary>
+    Chosen,
+
+    /// <summary>
+    /// The file is complete in staging.
+    /// </summary>
+    Downloaded,
+
+    /// <summary>
+    /// The file passed the check.
+    /// </summary>
+    Verified,
+
+    /// <summary>
+    /// The file is published and its track is in the library.
+    /// </summary>
+    Published,
+
+    /// <summary>
+    /// The same item or the same bytes are already in the collection.
+    /// </summary>
+    AlreadyImported,
+
+    /// <summary>
+    /// «Пауза».
+    /// </summary>
+    Pause,
+
+    /// <summary>
+    /// «Продолжить».
+    /// </summary>
+    Resume,
+
+    /// <summary>
+    /// The network the job needs is missing.
+    /// </summary>
+    WaitForNetwork,
+
+    /// <summary>
+    /// The network the job needs is back.
+    /// </summary>
+    NetworkBack,
+
+    /// <summary>
+    /// The job needs something from the owner (space, access, sign-in).
+    /// </summary>
+    WaitForUser,
+
+    /// <summary>
+    /// What the job waited for is there now (space freed, access granted, the system accepted the job).
+    /// </summary>
+    Unblock,
+
+    /// <summary>
+    /// The job failed with a reason.
+    /// </summary>
+    Fail,
+
+    /// <summary>
+    /// «Отменить».
+    /// </summary>
+    Cancel,
+
+    /// <summary>
+    /// «Повторить» of a failed job.
+    /// </summary>
+    Retry,
+
+    /// <summary>
+    /// «Повторить» of the parent: a failed or cancelled child is queued again.
+    /// </summary>
+    RetryChild,
+
+    /// <summary>
+    /// The process that worked on the job is gone: continue from the confirmed step.
+    /// </summary>
+    Recover,
+
+    /// <summary>
+    /// The system stopped the job with a retry.
+    /// </summary>
+    SystemStop,
+
+    /// <summary>
+    /// «Стоп» in the system task manager.
+    /// </summary>
+    UserStop,
+
+    /// <summary>
+    /// <c>schedule()</c> refused the download.
+    /// </summary>
+    ScheduleRefused,
+}
+
+/// <summary>
+/// What a download produces: an item of a source.
+/// </summary>
+/// <param name="Source">
+/// Provider name (<see cref="Metadata.Outbound.OutboundProvider"/>), for example <c>YouTubeMusic</c>.
+/// </param>
+/// <param name="SourceId">
+/// Identifier of the item at the source.
+/// </param>
+/// <param name="Url">
+/// Address the extractor opens.
+/// </param>
+/// <param name="Title">
+/// Title shown in the row.
+/// </param>
+/// <param name="Artist">
+/// Artist shown in the row.
+/// </param>
+/// <param name="Album">
+/// Album of the item.
+/// </param>
+/// <param name="Index">
+/// Position in the playlist of the parent (yt-dlp <c>playlist_index</c>), from 1.
+/// </param>
+/// <param name="ExpectedDurationMs">
+/// Duration the source announced.
+/// </param>
+/// <param name="ExpectedSize">
+/// Size the source announced.
+/// </param>
+/// <param name="Quality">
+/// Quality label, for example «Opus 160».
+/// </param>
+public sealed record DownloadItem(
+    string Source,
+    string? SourceId,
+    string? Url,
+    string Title,
+    string? Artist = null,
+    string? Album = null,
+    int? Index = null,
+    long? ExpectedDurationMs = null,
+    long? ExpectedSize = null,
+    string? Quality = null)
+{
+    /// <summary>
+    /// The identity of the item across retries: «source:id», or the address when the item has no ID.
+    /// </summary>
+    public string TargetRef => SourceId is { Length: > 0 } id ? Source + ":" + id : Url ?? Title;
+}
+
+/// <summary>
+/// A download the owner asked for.
+/// </summary>
+/// <param name="Kind">
+/// Level of the job.
+/// </param>
+/// <param name="Item">
+/// The item: a track, the playlist of an album, the channel of a discography or the link.
+/// </param>
+/// <param name="Children">
+/// Albums of a discography or tracks of an album.
+/// </param>
+/// <param name="WifiOnly">
+/// Whether the download waits for Wi-Fi.
+/// </param>
+public sealed record DownloadRequest(DownloadKind Kind, DownloadItem Item, IReadOnlyList<DownloadRequest>? Children = null, bool WifiOnly = false);
+
+/// <summary>
+/// One copy offered in «Нужен ваш выбор».
+/// </summary>
+/// <param name="Ref">
+/// Reference the job keeps when the copy is chosen.
+/// </param>
+/// <param name="Title">
+/// Title of the copy.
+/// </param>
+/// <param name="Version">
+/// Version label, for example «Концертная запись».
+/// </param>
+/// <param name="Quality">
+/// Quality label.
+/// </param>
+/// <param name="Source">
+/// Source label.
+/// </param>
+/// <param name="DurationMs">
+/// Duration.
+/// </param>
+/// <param name="Url">
+/// Address of the copy.
+/// </param>
+public sealed record DownloadCandidate(string Ref, string Title, string? Version, string? Quality, string Source, long? DurationMs, string? Url = null);
+
+/// <summary>
+/// A row of <c>download_job</c>.
+/// </summary>
+public sealed record DownloadJob
+{
+    /// <summary>
+    /// Gets the ID.
+    /// </summary>
+    public long Id { get; init; }
+
+    /// <summary>
+    /// Gets the parent job.
+    /// </summary>
+    public long? ParentId { get; init; }
+
+    /// <summary>
+    /// Gets the level.
+    /// </summary>
+    public DownloadKind Kind { get; init; }
+
+    /// <summary>
+    /// Gets the identity of the item («source:id» or the address).
+    /// </summary>
+    public string TargetRef { get; init; } = "";
+
+    /// <summary>
+    /// Gets the provider name.
+    /// </summary>
+    public string? Source { get; init; }
+
+    /// <summary>
+    /// Gets the ID at the source.
+    /// </summary>
+    public string? SourceId { get; init; }
+
+    /// <summary>
+    /// Gets the address the extractor opens.
+    /// </summary>
+    public string? Url { get; init; }
+
+    /// <summary>
+    /// Gets the position in the playlist of the parent, from 1.
+    /// </summary>
+    public int? ItemIndex { get; init; }
+
+    /// <summary>
+    /// Gets the title.
+    /// </summary>
+    public string Title { get; init; } = "";
+
+    /// <summary>
+    /// Gets the artist.
+    /// </summary>
+    public string? Artist { get; init; }
+
+    /// <summary>
+    /// Gets the album.
+    /// </summary>
+    public string? Album { get; init; }
+
+    /// <summary>
+    /// Gets the state.
+    /// </summary>
+    public DownloadState State { get; init; }
+
+    /// <summary>
+    /// Gets the reason of a wait or an error.
+    /// </summary>
+    public DownloadReason Reason { get; init; }
+
+    /// <summary>
+    /// Gets why work stopped.
+    /// </summary>
+    public StopKind StopKind { get; init; }
+
+    /// <summary>
+    /// Gets how many times the job was started.
+    /// </summary>
+    public int Attempt { get; init; }
+
+    /// <summary>
+    /// Gets the downloaded bytes.
+    /// </summary>
+    public long BytesDone { get; init; }
+
+    /// <summary>
+    /// Gets the size of the file, when the source told it.
+    /// </summary>
+    public long? BytesTotal { get; init; }
+
+    /// <summary>
+    /// Gets the speed in bytes per second.
+    /// </summary>
+    public long? Speed { get; init; }
+
+    /// <summary>
+    /// Gets the format the extractor chose.
+    /// </summary>
+    public string? FormatId { get; init; }
+
+    /// <summary>
+    /// Gets the quality label, for example «Opus 160».
+    /// </summary>
+    public string? Quality { get; init; }
+
+    /// <summary>
+    /// Gets the extractor version pinned for the job.
+    /// </summary>
+    public string? EngineVersion { get; init; }
+
+    /// <summary>
+    /// Gets the staging folder.
+    /// </summary>
+    public string? StagingPath { get; init; }
+
+    /// <summary>
+    /// Gets the finished download that waits for the check and the publication.
+    /// </summary>
+    public string? StagedFile { get; init; }
+
+    /// <summary>
+    /// Gets the file being moved to <see cref="StagedFile"/>; after a crash the move is finished from it.
+    /// </summary>
+    public string? StagedFrom { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether <see cref="StagedFile"/> passed the check; a resumed publication does not decode it again.
+    /// </summary>
+    public bool Verified { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether a new attempt replaced this cancelled track; such a row is history and is not listed.
+    /// </summary>
+    public bool Superseded { get; init; }
+
+    /// <summary>
+    /// Gets the publication journal row.
+    /// </summary>
+    public long? PublishJobId { get; init; }
+
+    /// <summary>
+    /// Gets the track the job ended with.
+    /// </summary>
+    public long? TrackId { get; init; }
+
+    /// <summary>
+    /// Gets whether the job waits for Wi-Fi.
+    /// </summary>
+    public bool WifiOnly { get; init; }
+
+    /// <summary>
+    /// Gets the chosen copy.
+    /// </summary>
+    public string? CandidateRef { get; init; }
+
+    /// <summary>
+    /// Gets the copies offered for a choice (JSON).
+    /// </summary>
+    public string? CandidatesJson { get; init; }
+
+    /// <summary>
+    /// Gets the announced duration.
+    /// </summary>
+    public long? ExpectedDurationMs { get; init; }
+
+    /// <summary>
+    /// Gets the announced size.
+    /// </summary>
+    public long? ExpectedSize { get; init; }
+
+    /// <summary>
+    /// Gets the technical code shown only in «Подробности».
+    /// </summary>
+    public string? ErrorDetail { get; init; }
+
+    /// <summary>
+    /// Gets the times of the stages (JSON), for «Подробности».
+    /// </summary>
+    public string? StageTimes { get; init; }
+
+    /// <summary>
+    /// Gets when the job was created.
+    /// </summary>
+    public DateTimeOffset CreatedAt { get; init; }
+
+    /// <summary>
+    /// Gets when the job last changed.
+    /// </summary>
+    public DateTimeOffset UpdatedAt { get; init; }
+
+    /// <summary>
+    /// Gets when the job reached a final state.
+    /// </summary>
+    public DateTimeOffset? FinishedAt { get; init; }
+
+    /// <summary>
+    /// Gets whether the job is in a final state.
+    /// </summary>
+    public bool IsFinished => State is DownloadState.Imported or DownloadState.Cancelled or DownloadState.Failed;
+
+    /// <summary>
+    /// Gets whether the job has nothing left to do (imported or cancelled).
+    /// </summary>
+    public bool IsTerminal => DownloadStateMachine.IsTerminal(State);
+
+    /// <summary>
+    /// Gets the provenance ID of the item: «source:id».
+    /// </summary>
+    public string? ProvenanceId => Source is { } source && SourceId is { Length: > 0 } id ? source + ":" + id : null;
+}

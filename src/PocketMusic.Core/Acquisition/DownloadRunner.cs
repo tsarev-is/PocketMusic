@@ -1,0 +1,1080 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.Core.Platform;
+
+namespace PocketMusic.Core.Acquisition;
+
+/// <summary>
+/// Why the executor stopped its processes.
+/// </summary>
+public enum StopCause
+{
+    /// <summary>
+    /// The system stopped the job because its network condition is gone (stop reason 7).
+    /// </summary>
+    Network,
+
+    /// <summary>
+    /// The system stopped the job for another reason and will run it again.
+    /// </summary>
+    System,
+}
+
+/// <summary>
+/// Tuning of the executor.
+/// </summary>
+/// <param name="ProgressInterval">
+/// How often the progress of a track is written.
+/// </param>
+/// <param name="SpaceCheckInterval">
+/// How often the free space is checked during a download.
+/// </param>
+/// <param name="RetryDelay">
+/// The pause before a transient error is retried (multiplied by the attempt).
+/// </param>
+/// <param name="MaxAttempts">
+/// How many processes a track gets for transient errors and expired links.
+/// </param>
+/// <param name="StartupWait">
+/// How long the executor waits for the start of the library (the reconciliation of publications) before it publishes.
+/// </param>
+public sealed record DownloadTuning(TimeSpan ProgressInterval, TimeSpan SpaceCheckInterval, TimeSpan RetryDelay, int MaxAttempts, TimeSpan StartupWait)
+{
+    /// <summary>
+    /// Gets the values of the app.
+    /// </summary>
+    public static DownloadTuning Default { get; } = new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), 3, TimeSpan.FromMinutes(2));
+}
+
+/// <summary>
+/// The executor of the downloads: takes queued tracks from the database by processes (an album is one process), checks the
+/// space, downloads into staging, checks the file, publishes it through the data safety protocol and imports it. Its state is
+/// the database: the process may be killed at any moment and the next executor continues from the confirmed step.
+/// </summary>
+public sealed class DownloadRunner
+{
+    private readonly DownloadJobStore _store;
+    private readonly IDownloadEngine _engine;
+    private readonly IMediaVerifier _verifier;
+    private readonly IPublishRequests _publish;
+    private readonly IStorageAccess _storage;
+    private readonly INetworkStatus _network;
+    private readonly IDownloadFiles _files;
+    private readonly IAppDirectories _directories;
+    private readonly DownloadTuning _tuning;
+    private readonly ILogger<DownloadRunner> _logger;
+    private readonly Func<CancellationToken, Task>? _startupGate;
+    private readonly ConcurrentDictionary<DownloadUnit, UnitRun> _running = new();
+    private readonly Lock _lock = new();
+    private readonly SemaphoreSlim _recovery = new(1, 1);
+    private ExecutorRun? _current;
+    private StopCause? _lastStop;
+    private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _planning;
+    private volatile bool _idle;
+
+    /// <summary>
+    /// Creates the executor.
+    /// </summary>
+    /// <param name="store">
+    /// The jobs.
+    /// </param>
+    /// <param name="engine">
+    /// The extractor processes.
+    /// </param>
+    /// <param name="verifier">
+    /// The decoder check.
+    /// </param>
+    /// <param name="publish">
+    /// The publication protocol.
+    /// </param>
+    /// <param name="storage">
+    /// The access to the collection.
+    /// </param>
+    /// <param name="network">
+    /// The network now.
+    /// </param>
+    /// <param name="files">
+    /// Staging operations.
+    /// </param>
+    /// <param name="directories">
+    /// Private folders of the app.
+    /// </param>
+    /// <param name="logger">
+    /// Log.
+    /// </param>
+    /// <param name="tuning">
+    /// Tuning, or the values of the app.
+    /// </param>
+    /// <param name="startupGate">
+    /// Waits for the start of the library (the reconciliation of the publication journal) before staged files are published.
+    /// </param>
+    public DownloadRunner(DownloadJobStore store, IDownloadEngine engine, IMediaVerifier verifier, IPublishRequests publish,
+        IStorageAccess storage, INetworkStatus network, IDownloadFiles files, IAppDirectories directories, ILogger<DownloadRunner> logger,
+        DownloadTuning? tuning = null, Func<CancellationToken, Task>? startupGate = null)
+    {
+        _store = store;
+        _engine = engine;
+        _verifier = verifier;
+        _publish = publish;
+        _storage = storage;
+        _network = network;
+        _files = files;
+        _directories = directories;
+        _logger = logger;
+        _tuning = tuning ?? DownloadTuning.Default;
+        _startupGate = startupGate;
+        _store.Changed += Wake;
+        // A change of the network is looked at by the executor itself: waiting tracks go on, and a track that may not use the
+        // new network stops (a Wi-Fi-only track under a job that runs on any network).
+        _network.Changed += (_, _) => Wake();
+    }
+
+    /// <summary>
+    /// Gets whether the executor runs in this process and still takes new jobs; a run that has made its last look at the queue,
+    /// or that was stopped, no longer counts, so a new job is scheduled instead of being left to it.
+    /// </summary>
+    public bool IsRunning
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _current is { Finishing: false } run && !run.Task.IsCompleted && !run.Stop.IsCancellationRequested;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the cause of the last stop the system asked for.
+    /// </summary>
+    public StopCause? LastStop => _lastStop;
+
+    /// <summary>
+    /// Gets whether the running executor has nothing to download now and waits (for a network, or for a change of the queue).
+    /// </summary>
+    internal bool IsIdle => _idle;
+
+    /// <summary>
+    /// Runs the executor until nothing is left to download, or returns the running one. A run that is winding down (stopped by
+    /// the system, or past its last look at the queue) is not reused: the new run starts as soon as the old one has finished,
+    /// so a job started again by the system right after a stop does not end without working.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Stops the executor (the system stopped the job).
+    /// </param>
+    /// <returns>
+    /// The run.
+    /// </returns>
+    public Task RunAsync(CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            if (_current is { Finishing: false } current && !current.Task.IsCompleted && !current.Stop.IsCancellationRequested)
+            {
+                return current.Task;
+            }
+
+            var previous = _current?.Task ?? Task.CompletedTask;
+            var run = new ExecutorRun(CancellationTokenSource.CreateLinkedTokenSource(cancellationToken));
+            run.Task = Task.Run(async () =>
+            {
+                await previous.ContinueWith(static _ => { }, TaskScheduler.Default).ConfigureAwait(false);
+                await LoopAsync(run).ConfigureAwait(false);
+            }, CancellationToken.None);
+            _current = run;
+            return run.Task;
+        }
+    }
+
+    /// <summary>
+    /// Stops the running executor (from <c>onStopJob</c>): the processes end and the jobs get the stop kind of the cause.
+    /// </summary>
+    /// <param name="cause">
+    /// Why the system stopped the job.
+    /// </param>
+    public void RequestStop(StopCause cause)
+    {
+        lock (_lock)
+        {
+            _lastStop = cause;
+            if (_current is { } run && !run.Task.IsCompleted)
+            {
+                run.Cause = cause;
+                run.Stop.Cancel();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Restarts the processes that hold any of the given jobs (paused, cancelled or changed): each starts again without them.
+    /// </summary>
+    /// <param name="jobIds">
+    /// The jobs that changed.
+    /// </param>
+    public void Replan(IReadOnlyCollection<long> jobIds)
+    {
+        foreach (var run in RunsOf(jobIds))
+        {
+            run.Replan();
+        }
+
+        Wake();
+    }
+
+    /// <summary>
+    /// Restarts the processes that hold any of the given jobs and waits until they have ended: after this nothing writes into
+    /// their staging any more, and a check that was under way has finished or stopped.
+    /// </summary>
+    /// <param name="jobIds">
+    /// The jobs that were paused or cancelled.
+    /// </param>
+    /// <returns>
+    /// A task that completes when those processes are gone.
+    /// </returns>
+    public async Task ReleaseAsync(IReadOnlyCollection<long> jobIds)
+    {
+        var runs = RunsOf(jobIds);
+        foreach (var run in runs)
+        {
+            run.Replan();
+        }
+
+        Wake();
+        await Task.WhenAll(runs.Select(r => r.Completion)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Lets the running executor look at the queue and the network again.
+    /// </summary>
+    public void Nudge() => Wake();
+
+    /// <summary>
+    /// Puts a job left in a working state by a process that is gone back on its way: a publication the journal confirmed ends
+    /// it, a lost file fails it, and everything else continues from the queue with what staging holds.
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <param name="trigger">
+    /// <see cref="DownloadTrigger.Recover"/>, or <see cref="DownloadTrigger.UserStop"/> after the owner's «Стоп».
+    /// </param>
+    /// <returns>
+    /// A task that completes when the job is updated.
+    /// </returns>
+    public async Task RecoverAsync(DownloadJob job, DownloadTrigger trigger)
+    {
+        job = await CompleteMoveAsync(job).ConfigureAwait(false);
+        if (job.StagedFile is { } staged && job.State is DownloadState.Verifying or DownloadState.Publishing)
+        {
+            var publication = await _store.FindPublicationAsync(staged).ConfigureAwait(false);
+            if (publication is { State: PublishState.Published } published)
+            {
+                await _store.ApplyAsync(job.Id, DownloadTrigger.Published, update: j => j with { TrackId = published.TrackId, PublishJobId = published.Id, StagedFile = null })
+                    .ConfigureAwait(false);
+                DeleteQuietly(TrackFolderOf(job));
+                return;
+            }
+
+            if (publication is { State: PublishState.Failed, ErrorCode: PublishCodes.Lost } || (publication is null && !_files.FileExists(staged)))
+            {
+                await _store.ApplyAsync(job.Id, DownloadTrigger.Fail, DownloadReason.Lost, j => j with { ErrorDetail = PublishCodes.Lost, StagedFile = null })
+                    .ConfigureAwait(false);
+                return;
+            }
+        }
+
+        if (job.StagedFile is { } file && !_files.FileExists(file) && job.ProvenanceId is { } provenance
+            && await _store.FindImportedTrackAsync(provenance).ConfigureAwait(false) is { } track)
+        {
+            await _store.ApplyAsync(job.Id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = track, StagedFile = null }).ConfigureAwait(false);
+            return;
+        }
+
+        await _store.ApplyAsync(job.Id, trigger, update: j => j.StagedFile is { } s && !_files.FileExists(s) ? j with { StagedFile = null } : j)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Recovers jobs left in a working state when no executor plans in this process (the reconciliation at start); while one
+    /// plans, the jobs are its own and nothing is changed.
+    /// </summary>
+    /// <param name="jobs">
+    /// The jobs in a working state.
+    /// </param>
+    /// <param name="trigger">
+    /// How they continue.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> when an executor plans and the jobs were left alone.
+    /// </returns>
+    public async Task<bool> RecoverIfIdleAsync(IReadOnlyList<DownloadJob> jobs, DownloadTrigger trigger)
+    {
+        await _recovery.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_planning)
+            {
+                return false;
+            }
+
+            foreach (var job in jobs)
+            {
+                if (await _store.GetAsync(job.Id).ConfigureAwait(false) is { } current && DownloadStateMachine.IsActive(current.State))
+                {
+                    await RecoverAsync(current, trigger).ConfigureAwait(false);
+                }
+            }
+
+            return true;
+        }
+        finally
+        {
+            _recovery.Release();
+        }
+    }
+
+    private List<UnitRun> RunsOf(IReadOnlyCollection<long> jobIds)
+    {
+        return _running.Where(r => r.Key.Tracks.Any(t => jobIds.Contains(t.Id)) || jobIds.Contains(r.Key.Owner.Id)).Select(r => r.Value).ToList();
+    }
+
+    private async Task LoopAsync(ExecutorRun executor)
+    {
+        var token = executor.Stop.Token;
+        var tasks = new Dictionary<Task, DownloadUnit>();
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = token.Register(() => cancelled.TrySetResult());
+        try
+        {
+            if (_startupGate is not null)
+            {
+                try
+                {
+                    await _startupGate(token).WaitAsync(_tuning.StartupWait, token).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    _logger.LogWarning("The library start did not finish in time; downloads go on.");
+                }
+            }
+
+            // This executor is the only one in the process: a job left in a working state belongs to a process that is gone. The
+            // reconciliation at start does the same under the same lock, so a job is never recovered while a process runs it.
+            await _recovery.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                var jobs = await _store.GetAllAsync(token).ConfigureAwait(false);
+                foreach (var orphan in jobs.Where(j => j.Kind == DownloadKind.Track && DownloadStateMachine.IsActive(j.State)))
+                {
+                    await RecoverAsync(orphan, DownloadTrigger.Recover).ConfigureAwait(false);
+                }
+
+                _planning = true;
+            }
+            finally
+            {
+                _recovery.Release();
+            }
+
+            while (!token.IsCancellationRequested)
+            {
+                var wake = Volatile.Read(ref _wake);
+                var jobs = await _store.GetAllAsync(token).ConfigureAwait(false);
+                if (await FollowNetworkAsync(jobs).ConfigureAwait(false))
+                {
+                    continue;
+                }
+
+                var busy = _running.Keys.SelectMany(u => u.Tracks).Select(t => t.Id).ToHashSet();
+                foreach (var unit in DownloadPlanner.Plan(jobs, busy))
+                {
+                    if (tasks.Count >= DownloadPlanner.MaxProcesses)
+                    {
+                        break;
+                    }
+
+                    var run = new UnitRun(executor);
+                    _running[unit] = run;
+                    tasks[RunUnitAsync(unit, run)] = unit;
+                }
+
+                if (tasks.Count == 0 && !jobs.Any(j => j.Kind == DownloadKind.Track && j.State == DownloadState.WaitingForNetwork))
+                {
+                    // The last look at the queue. A job added after it was read has woken the executor, which then looks again;
+                    // otherwise the run ends here, and from now on a new job is scheduled rather than left to this run.
+                    lock (_lock)
+                    {
+                        if (!wake.Task.IsCompleted)
+                        {
+                            executor.Finishing = true;
+                            break;
+                        }
+                    }
+
+                    Interlocked.CompareExchange(ref _wake, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), wake);
+                    continue;
+                }
+
+                // With nothing to download and tracks waiting for their network, the executor stays (and keeps the system job):
+                // the network coming back, or the owner, wakes it.
+                _idle = tasks.Count == 0;
+                var finished = await Task.WhenAny([.. tasks.Keys, wake.Task, cancelled.Task]).ConfigureAwait(false);
+                _idle = false;
+                if (tasks.TryGetValue(finished, out var done))
+                {
+                    tasks.Remove(finished);
+                    _running.TryRemove(done, out var ended);
+                    ended?.Dispose();
+                }
+                else if (finished == wake.Task)
+                {
+                    Interlocked.CompareExchange(ref _wake, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), wake);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            _logger.LogInformation("The download executor stopped ({Cause}).", executor.Cause);
+        }
+        finally
+        {
+            // Every process that was started has ended (and written its stop) before the run is over, also when the stop came
+            // while the queue was being read.
+            _idle = false;
+            try
+            {
+                await Task.WhenAll(tasks.Keys).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                _logger.LogWarning(exception, "A download process ended with an error while the executor stopped.");
+            }
+
+            foreach (var unit in tasks.Values)
+            {
+                if (_running.TryRemove(unit, out var run))
+                {
+                    run.Dispose();
+                }
+            }
+
+            _planning = false;
+        }
+    }
+
+    private async Task<bool> FollowNetworkAsync(IReadOnlyList<DownloadJob> jobs)
+    {
+        var tracks = jobs.Where(j => j.Kind == DownloadKind.Track).ToList();
+        var back = tracks.Where(j => j.State == DownloadState.WaitingForNetwork && NetworkPolicy.Blocker(j, _network) == DownloadReason.None)
+            .Select(j => j.Id).ToList();
+        var changed = (await _store.ApplyManyAsync(back, DownloadTrigger.NetworkBack).ConfigureAwait(false)).Count > 0;
+
+        // A transfer that may not use the network now (Wi-Fi only on mobile data, or no network) stops and waits; its partial
+        // file stays for the continuation.
+        foreach (var lost in tracks
+            .Where(j => j.State is DownloadState.Resolving or DownloadState.Downloading && j.StagedFile is null)
+            .Select(j => (Job: j, Blocker: NetworkPolicy.Blocker(j, _network)))
+            .Where(x => x.Blocker != DownloadReason.None)
+            .GroupBy(x => x.Blocker))
+        {
+            var stopped = await _store.ApplyManyAsync(lost.Select(x => x.Job.Id), DownloadTrigger.WaitForNetwork, lost.Key).ConfigureAwait(false);
+            if (stopped.Count > 0)
+            {
+                _logger.LogInformation("{Count} downloads wait for the network ({Reason}).", stopped.Count, lost.Key);
+                changed = true;
+                foreach (var run in RunsOf(stopped.Select(j => j.Id).ToList()))
+                {
+                    run.Replan();
+                }
+            }
+        }
+
+        return changed;
+    }
+
+    private void Wake()
+    {
+        Volatile.Read(ref _wake).TrySetResult();
+    }
+
+    private async Task RunUnitAsync(DownloadUnit plan, UnitRun run)
+    {
+        await Task.Yield();
+        try
+        {
+            var unit = await PrepareAsync(plan).ConfigureAwait(false);
+            if (unit is null)
+            {
+                return;
+            }
+
+            run.Token.ThrowIfCancellationRequested();
+            var staged = unit.Tracks.Where(t => t.StagedFile is not null).ToList();
+            foreach (var track in staged)
+            {
+                await FinishAsync(track.Id, run.Token).ConfigureAwait(false);
+            }
+
+            var toDownload = unit.Tracks.Where(t => t.StagedFile is null).ToList();
+            if (toDownload.Count > 0)
+            {
+                await DownloadAsync(unit with { Tracks = toDownload }, run).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Wherever the stop came (pinning the version, the pause before a retry, the check of a staged file, the transfer),
+            // the tracks of this process get their stop kind here, so none is left in a working state without an executor.
+            await StoppedAsync(plan, run).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogError(exception, "A download process failed unexpectedly.");
+            foreach (var track in plan.Tracks)
+            {
+                if (await _store.GetAsync(track.Id).ConfigureAwait(false) is { } now && DownloadStateMachine.IsActive(now.State))
+                {
+                    await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, DownloadReason.Other, j => j with { ErrorDetail = exception.GetType().Name })
+                        .ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            run.Complete();
+        }
+    }
+
+    private async Task<DownloadUnit?> PrepareAsync(DownloadUnit plan)
+    {
+        var ready = new List<DownloadJob>();
+        foreach (var planned in plan.Tracks)
+        {
+            if (await _store.GetAsync(planned.Id).ConfigureAwait(false) is not { State: DownloadState.Queued } track)
+            {
+                continue;
+            }
+
+            if (track.StagedFile is null && track.ProvenanceId is { } provenance
+                && await _store.FindImportedTrackAsync(provenance).ConfigureAwait(false) is { } existing)
+            {
+                await _store.ApplyAsync(track.Id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = existing }).ConfigureAwait(false);
+                DeleteQuietly(TrackFolderOf(track));
+                continue;
+            }
+
+            if (track.StagedFile is null && track.CandidateRef is null && Candidates(track).Count > 1)
+            {
+                await _store.ApplyAsync(track.Id, DownloadTrigger.NeedsChoice).ConfigureAwait(false);
+                continue;
+            }
+
+            if (track.StagedFile is null && NetworkPolicy.Blocker(track, _network) is var blocker and not DownloadReason.None)
+            {
+                await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForNetwork, blocker).ConfigureAwait(false);
+                continue;
+            }
+
+            ready.Add(track);
+        }
+
+        if (ready.Count == 0)
+        {
+            return null;
+        }
+
+        var owner = await _store.GetAsync(plan.Owner.Id).ConfigureAwait(false) ?? plan.Owner;
+        var unit = new DownloadUnit(owner, ready);
+        var root = StagingOf(unit);
+        var downloading = ready.Where(t => t.StagedFile is null).ToList();
+        if (downloading.Count > 0)
+        {
+            var expected = downloading.Sum(SpacePolicy.ExpectedSize);
+            var partial = downloading.Sum(t => _files.SizeOf(YtDlpProtocol.TrackFolder(unit, root, t)));
+            if (!SpacePolicy.IsEnough(expected, partial, _files.FreeSpace(root), _files.FreeSpace(_storage.CollectionRoot)))
+            {
+                _logger.LogInformation("Not enough space for {Count} tracks: they wait.", downloading.Count);
+                await _store.ApplyManyAsync(downloading.Select(t => t.Id), DownloadTrigger.WaitForUser, DownloadReason.LowSpace).ConfigureAwait(false);
+                ready = ready.Except(downloading).ToList();
+                if (ready.Count == 0)
+                {
+                    return null;
+                }
+            }
+        }
+
+        var started = await _store.ApplyManyAsync(ready.Select(t => t.Id), DownloadTrigger.Start,
+            update: j => j with { StagingPath = YtDlpProtocol.TrackFolder(unit, root, j) }).ConfigureAwait(false);
+        return started.Count == 0 ? null : unit with { Tracks = started.OrderBy(t => t.ItemIndex ?? 0).ToList() };
+    }
+
+    private async Task DownloadAsync(DownloadUnit unit, UnitRun run)
+    {
+        var root = StagingOf(unit);
+        _files.EnsureFolder(root);
+        var version = await VersionOfAsync(unit, run.Token).ConfigureAwait(false);
+
+        var results = new Dictionary<long, (EngineError Error, string Code)?>();
+        var lastWrite = new Dictionary<long, DateTimeOffset>();
+        var lastSpaceCheck = _store.Time.GetUtcNow();
+        var postProcessing = new List<Task>();
+        var moved = new HashSet<long>();
+        EngineFailedException? processError = null;
+        try
+        {
+            await foreach (var item in _engine.RunAsync(unit, root, version, run.Token).ConfigureAwait(false))
+            {
+                if (unit.MismatchAt(item.Index, item.SourceId) is { } lostPlace)
+                {
+                    // The list changed since it was read: what stands at this position now is another recording. Nothing of it
+                    // goes to this track; the track is resolved again by its own address.
+                    if (moved.Add(lostPlace.Id))
+                    {
+                        _logger.LogInformation("Track {Job} is no longer at position {Index} of its list; it is resolved again.", lostPlace.Id, item.Index);
+                        results[lostPlace.Id] = lostPlace.Url is null ? (EngineError.Unavailable, "playlist_changed") : (EngineError.ExpiredLink, "playlist_changed");
+                        if (lostPlace.Url is { } own)
+                        {
+                            await _store.UpdateAsync(lostPlace.Id, j => j with { CandidateRef = own }, notify: false).ConfigureAwait(false);
+                        }
+                    }
+
+                    continue;
+                }
+
+                var track = unit.Match(item.Index, item.SourceId);
+                if (track is not null && moved.Contains(track.Id))
+                {
+                    continue;
+                }
+
+                switch (item)
+                {
+                    case ItemStarted started when track is not null:
+                        var switched = track.FormatId is { } previous && previous != started.FormatId;
+                        if (switched)
+                        {
+                            // Another format: the partial file of the old one cannot be continued, and its progress is not this file's.
+                            _files.DeleteOthers(YtDlpProtocol.TrackFolder(unit, root, track), (track.SourceId ?? "") + ".f" + started.FormatId);
+                        }
+
+                        await _store.ApplyAsync(track.Id, DownloadTrigger.Resolved, update: j => j with
+                        {
+                            FormatId = started.FormatId,
+                            Quality = started.Quality ?? j.Quality,
+                            BytesTotal = switched ? started.Size : started.Size ?? j.BytesTotal,
+                            BytesDone = switched ? 0 : j.BytesDone,
+                            ExpectedSize = j.ExpectedSize ?? started.Size,
+                            ExpectedDurationMs = j.ExpectedDurationMs ?? started.DurationMs,
+                        }).ConfigureAwait(false);
+                        break;
+
+                    case ItemProgress progress when track is not null:
+                        var now = _store.Time.GetUtcNow();
+                        if (!lastWrite.TryGetValue(track.Id, out var written) || now - written >= _tuning.ProgressInterval
+                            || progress.BytesTotal is { } total && progress.BytesDone >= total)
+                        {
+                            lastWrite[track.Id] = now;
+                            await _store.UpdateAsync(track.Id, j => j with
+                            {
+                                BytesDone = progress.BytesDone,
+                                BytesTotal = progress.BytesTotal ?? j.BytesTotal,
+                                Speed = progress.Speed,
+                            }).ConfigureAwait(false);
+                        }
+
+                        if (now - lastSpaceCheck >= _tuning.SpaceCheckInterval)
+                        {
+                            lastSpaceCheck = now;
+                            if (SpacePolicy.MustStop(SpacePolicy.ExpectedSize(track), _files.FreeSpace(root), _files.FreeSpace(_storage.CollectionRoot)))
+                            {
+                                _logger.LogInformation("The free space fell below the reserve: the download stops.");
+                                run.StopForSpace();
+                            }
+                        }
+
+                        break;
+
+                    case ItemFinished finished when track is not null:
+                        results[track.Id] = null;
+                        await _store.ApplyAsync(track.Id, DownloadTrigger.Downloaded, update: j => j with
+                        {
+                            StagedFile = finished.FilePath,
+                            BytesDone = Math.Max(j.BytesDone, j.BytesTotal ?? 0),
+                            Speed = null,
+                        }).ConfigureAwait(false);
+                        postProcessing.Add(FinishAsync(track.Id, run.Token));
+                        break;
+
+                    case ItemFailed failed:
+                        var target = track ?? (unit.Tracks.Count == 1 ? unit.Tracks[0] : null);
+                        if (target is not null)
+                        {
+                            results[target.Id] = (failed.Error, failed.Code);
+                        }
+
+                        break;
+                }
+            }
+        }
+        catch (EngineFailedException exception)
+        {
+            processError = exception;
+        }
+        catch (OperationCanceledException) when (run.Token.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.WhenAll(postProcessing).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // A check that was stopped is done again from the staged file.
+            }
+
+            throw;
+        }
+
+        await Task.WhenAll(postProcessing).ConfigureAwait(false);
+        foreach (var track in unit.Tracks)
+        {
+            if (results.TryGetValue(track.Id, out var result) && result is null)
+            {
+                continue;
+            }
+
+            var error = result ?? (processError is not null ? (processError.Error, processError.Code) : (EngineError.Other, "no_output"));
+            await HandleFailureAsync(track, error.Error, error.Code, run.Token).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<string> VersionOfAsync(DownloadUnit unit, CancellationToken token)
+    {
+        // A job keeps the version of the extractor it started with, also after a pause or a new process (the extractor runtime:
+        // a version activated later applies to jobs started after it). The planner puts only tracks of one version together.
+        if (unit.Tracks.Select(t => t.EngineVersion).Distinct().ToList() is [{ } held])
+        {
+            return held;
+        }
+
+        return await _engine.PinVersionAsync(async (id, cancellationToken) =>
+        {
+            foreach (var track in unit.Tracks.Where(t => t.EngineVersion is null))
+            {
+                await _store.UpdateAsync(track.Id, j => j with { EngineVersion = id }, notify: false).ConfigureAwait(false);
+            }
+        }, token).ConfigureAwait(false);
+    }
+
+    private async Task StoppedAsync(DownloadUnit unit, UnitRun run)
+    {
+        foreach (var planned in unit.Tracks)
+        {
+            if (await _store.GetAsync(planned.Id).ConfigureAwait(false) is not { } track || !DownloadStateMachine.IsActive(track.State))
+            {
+                continue;
+            }
+
+            var cause = run.Executor.Cause;
+            if (run.SpaceStop)
+            {
+                await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace).ConfigureAwait(false);
+            }
+            else if (cause == StopCause.Network && track.StagedFile is null)
+            {
+                var reason = track.WifiOnly && _network.IsConnected ? DownloadReason.WifiRequired : DownloadReason.NoNetwork;
+                await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForNetwork, reason).ConfigureAwait(false);
+            }
+            else if (cause is not null || !run.IsReplan)
+            {
+                await _store.ApplyAsync(track.Id, DownloadTrigger.SystemStop).ConfigureAwait(false);
+            }
+            else
+            {
+                await RecoverAsync(track, DownloadTrigger.Recover).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task HandleFailureAsync(DownloadJob planned, EngineError error, string code, CancellationToken token)
+    {
+        if (await _store.GetAsync(planned.Id).ConfigureAwait(false) is not { } track || !DownloadStateMachine.IsActive(track.State))
+        {
+            return;
+        }
+
+        _logger.LogInformation("Track {Job} failed: {Error} ({Code}).", track.Id, error, code);
+        Func<DownloadJob, DownloadJob> detail = j => j with { ErrorDetail = code, Speed = null };
+        switch (error)
+        {
+            case EngineError.Transient or EngineError.ExpiredLink or EngineError.Other:
+                if (error == EngineError.Transient && NetworkPolicy.Blocker(track, _network) is var blocker and not DownloadReason.None)
+                {
+                    await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForNetwork, blocker, detail).ConfigureAwait(false);
+                }
+                else if (track.Attempt < _tuning.MaxAttempts)
+                {
+                    // A new process resolves the item again and gets a fresh link; the partial file continues when the format is the same.
+                    if (error != EngineError.ExpiredLink)
+                    {
+                        await Task.Delay(_tuning.RetryDelay * track.Attempt, token).ConfigureAwait(false);
+                    }
+
+                    await _store.ApplyAsync(track.Id, DownloadTrigger.Recover, update: detail).ConfigureAwait(false);
+                }
+                else
+                {
+                    var reason = error == EngineError.Transient && !_network.IsConnected ? DownloadReason.NoNetwork : DownloadReason.Other;
+                    await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, reason, detail).ConfigureAwait(false);
+                }
+
+                break;
+            case EngineError.InsufficientStorage:
+                await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace, detail).ConfigureAwait(false);
+                break;
+            case EngineError.SignInRequired:
+                await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForUser, DownloadReason.SignInRequired, detail).ConfigureAwait(false);
+                break;
+            default:
+                var final = error switch
+                {
+                    EngineError.Blocked => DownloadReason.Blocked,
+                    EngineError.Unavailable => DownloadReason.Unavailable,
+                    EngineError.Protected => DownloadReason.Protected,
+                    _ => DownloadReason.ExtractorBroken,
+                };
+                await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, final, detail).ConfigureAwait(false);
+                if (final == DownloadReason.Protected)
+                {
+                    DeleteQuietly(TrackFolderOf(track));
+                }
+
+                break;
+        }
+    }
+
+    private async Task<DownloadJob> CompleteMoveAsync(DownloadJob job)
+    {
+        if (job.StagedFrom is not { } from || job.StagedFile is not { } to)
+        {
+            return job;
+        }
+
+        // The process died while the checked file was being moved to its readable name: the move is finished now.
+        if (!_files.FileExists(to) && _files.FileExists(from))
+        {
+            _files.EnsureFolder(Path.GetDirectoryName(to)!);
+            _files.Move(from, to);
+        }
+
+        return await _store.UpdateAsync(job.Id, j => j with { StagedFrom = null }, notify: false).ConfigureAwait(false) ?? job;
+    }
+
+    private async Task FinishAsync(long id, CancellationToken token)
+    {
+        if (await _store.GetAsync(id).ConfigureAwait(false) is not { StagedFile: not null } found)
+        {
+            return;
+        }
+
+        var job = await CompleteMoveAsync(found).ConfigureAwait(false);
+        if (job.StagedFile is not { } staged)
+        {
+            return;
+        }
+
+        if (job.State == DownloadState.Resolving)
+        {
+            await _store.ApplyAsync(id, DownloadTrigger.Downloaded).ConfigureAwait(false);
+        }
+
+        if (!_files.FileExists(staged))
+        {
+            // Nothing to check: the download starts again, without an error for the owner.
+            await _store.ApplyAsync(id, DownloadTrigger.Recover, update: j => j with { StagedFile = null, BytesDone = 0 }).ConfigureAwait(false);
+            return;
+        }
+
+        if (!job.Verified)
+        {
+            var probe = await _verifier.ProbeAsync(staged, token).ConfigureAwait(false);
+            var verdict = FileVerification.Judge(probe, job.ExpectedDurationMs);
+            if (!verdict.Passed)
+            {
+                _logger.LogInformation("Track {Job} did not pass the check ({Code}).", id, verdict.Code);
+                DeleteQuietly(TrackFolderOf(job));
+                await _store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.VerificationFailed,
+                    j => j with { ErrorDetail = verdict.Code, StagedFile = null, BytesDone = 0, FormatId = null }).ConfigureAwait(false);
+                return;
+            }
+        }
+
+        // The commit point: once publishing, the file goes into the collection; a pause or a cancel that came first wins here.
+        if (await _store.ApplyAsync(id, DownloadTrigger.Verified).ConfigureAwait(false) is not { Accepted: true })
+        {
+            return;
+        }
+
+        await PublishAsync(id).ConfigureAwait(false);
+    }
+
+    private async Task PublishAsync(long id)
+    {
+        if (await _store.GetAsync(id).ConfigureAwait(false) is not { StagedFile: { } staged } job)
+        {
+            return;
+        }
+
+        if (!_storage.HasAllFilesAccess)
+        {
+            await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.FileAccessRequired).ConfigureAwait(false);
+            return;
+        }
+
+        var folder = TrackFolderOf(job);
+        var source = staged;
+        if (!DownloadStaging.IsReady(staged))
+        {
+            // The bytes as they came are compared first: a recording the collection already has (also without tags there) is
+            // that file, whatever tags this copy would get.
+            if (await _store.FindPublishedFileAsync(_files.Sha256(staged)).ConfigureAwait(false) is null)
+            {
+                // The file gets the tags of the source and a readable name before the layout reads them. The new path is written
+                // before the move, so a crash in between finishes the move instead of losing the file.
+                var ready = DownloadStaging.ReadyPath(folder, job, staged, Guid.NewGuid().ToString("N"));
+                _files.EnsureFolder(Path.GetDirectoryName(ready)!);
+                await _store.UpdateAsync(id, j => j with { StagedFile = ready, StagedFrom = staged }, notify: false).ConfigureAwait(false);
+                _files.Move(staged, ready);
+                await _store.UpdateAsync(id, j => j with { StagedFrom = null }, notify: false).ConfigureAwait(false);
+                if (!_files.WriteSourceTags(ready, job))
+                {
+                    _logger.LogInformation("Track {Job} keeps its file untagged; the publication takes the tags of the source.", id);
+                }
+
+                source = ready;
+            }
+        }
+
+        var hints = new TagHints(job.Title, job.Artist, job.Album, job.ParentId is not null ? job.ItemIndex : null);
+        var result = await _publish.PublishAsync(new PublishRequest(PublishKind.Download, source, Staging: true,
+            ProvenanceSourceId: job.ProvenanceId, ProvenanceUrl: job.Url, Hints: hints), CancellationToken.None).ConfigureAwait(false);
+        switch (result.Outcome)
+        {
+            case PublishOutcome.Published or PublishOutcome.Duplicate:
+                await _store.ApplyAsync(id, DownloadTrigger.Published, update: j => j with
+                {
+                    TrackId = result.TrackId,
+                    PublishJobId = result.JobId == 0 ? null : result.JobId,
+                    StagedFile = null,
+                    Speed = null,
+                }).ConfigureAwait(false);
+                DeleteQuietly(folder);
+                break;
+            case PublishOutcome.Failed when result.ErrorCode == PublishCodes.NoSpace:
+                await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace,
+                    j => j with { ErrorDetail = result.ErrorCode, PublishJobId = result.JobId == 0 ? null : result.JobId }).ConfigureAwait(false);
+                break;
+            case PublishOutcome.Failed when result.ErrorCode == PublishCodes.Lost:
+                await _store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Lost,
+                    j => j with { ErrorDetail = result.ErrorCode, StagedFile = null }).ConfigureAwait(false);
+                break;
+            case PublishOutcome.Failed when result.ErrorCode is PublishCodes.Unsupported or PublishCodes.Unreadable:
+                // The file decoded and passed the check, which is the only condition of the import: a container the collection
+                // does not take is not «Файл не прошёл проверку», it is an error of the download (the format order avoids it).
+                _logger.LogWarning("Track {Job} passed the check, but the collection does not take its container ({Code}).", id, result.ErrorCode);
+                DeleteQuietly(folder);
+                await _store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Other,
+                    j => j with { ErrorDetail = "container_" + result.ErrorCode, StagedFile = null, BytesDone = 0, FormatId = null }).ConfigureAwait(false);
+                break;
+            default:
+                await _store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Other,
+                    j => j with { ErrorDetail = result.ErrorCode ?? result.Outcome.ToString() }).ConfigureAwait(false);
+                break;
+        }
+    }
+
+    private static List<DownloadCandidate> Candidates(DownloadJob job)
+    {
+        return DownloadCandidates.Read(job.CandidatesJson);
+    }
+
+    private string StagingOf(DownloadUnit unit) => DownloadStaging.Of(_directories.StagingDirectory, unit.Owner.Id);
+
+    private string TrackFolderOf(DownloadJob job)
+    {
+        return job.StagingPath ?? DownloadStaging.Of(_directories.StagingDirectory, job.Id);
+    }
+
+    private void DeleteQuietly(string folder)
+    {
+        try
+        {
+            _files.DeleteTree(folder);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("Staging {Folder} could not be deleted ({Error}).", folder, exception.GetType().Name);
+        }
+    }
+
+    private sealed class ExecutorRun(CancellationTokenSource stop)
+    {
+        public CancellationTokenSource Stop { get; } = stop;
+
+        public Task Task { get; set; } = Task.CompletedTask;
+
+        public StopCause? Cause { get; set; }
+
+        public bool Finishing { get; set; }
+    }
+
+    private sealed class UnitRun : IDisposable
+    {
+        private readonly CancellationTokenSource _source;
+        private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public UnitRun(ExecutorRun executor)
+        {
+            Executor = executor;
+            _source = CancellationTokenSource.CreateLinkedTokenSource(executor.Stop.Token);
+        }
+
+        public ExecutorRun Executor { get; }
+
+        public CancellationToken Token => _source.Token;
+
+        public Task Completion => _completion.Task;
+
+        public bool IsReplan { get; private set; }
+
+        public bool SpaceStop { get; private set; }
+
+        public void Replan()
+        {
+            IsReplan = true;
+            Cancel();
+        }
+
+        public void StopForSpace()
+        {
+            SpaceStop = true;
+            Cancel();
+        }
+
+        public void Complete() => _completion.TrySetResult();
+
+        public void Dispose() => _source.Dispose();
+
+        private void Cancel()
+        {
+            try
+            {
+                _source.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+    }
+}

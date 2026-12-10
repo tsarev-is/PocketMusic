@@ -94,6 +94,9 @@ public static class TableClasses
         ["search_dirty"] = TableClass.Excluded,
         ["playback_state"] = TableClass.Excluded,
         ["queue_entry"] = TableClass.Excluded,
+
+        // Downloads in progress on this phone (staging paths, partial data, JobScheduler state).
+        ["download_job"] = TableClass.Excluded,
     };
 
     /// <summary>

@@ -1,0 +1,956 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Platform;
+using PocketMusic.Library;
+using PocketMusic.Player;
+using PocketMusic.Settings;
+using PocketMusic.Shell;
+using PocketMusic.Texts;
+using PocketMusic.ViewModels;
+
+namespace PocketMusic.Downloads;
+
+/// <summary>
+/// The segments of the root of «Загрузки».
+/// </summary>
+public enum DownloadSegment
+{
+    /// <summary>
+    /// «Загрузки».
+    /// </summary>
+    Downloads,
+
+    /// <summary>
+    /// «Желаемое».
+    /// </summary>
+    Wishlist,
+}
+
+/// <summary>
+/// A section header of the list.
+/// </summary>
+/// <param name="Section">
+/// The section.
+/// </param>
+/// <param name="CanClear">
+/// Whether the header has «Очистить» (the section «Готово»).
+/// </param>
+public sealed record DownloadSectionHeader(DownloadSection Section, bool CanClear)
+{
+    /// <summary>
+    /// Gets the title.
+    /// </summary>
+    public string Title => DownloadTexts.SectionTitle(Section);
+}
+
+/// <summary>
+/// Adds an item to «Желаемое»; without it «В список желаний» is not offered.
+/// </summary>
+public interface IWishlistSink
+{
+    /// <summary>
+    /// Adds the item of a job.
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the item is added.
+    /// </returns>
+    Task AddAsync(DownloadJob job);
+}
+
+/// <summary>
+/// Plays a short fragment of a copy; without it «Послушать фрагмент» is not offered.
+/// </summary>
+public interface ICandidatePreview
+{
+    /// <summary>
+    /// Plays a fragment of a copy, keeping the queue to restore it.
+    /// </summary>
+    /// <param name="candidate">
+    /// The copy.
+    /// </param>
+    void Play(DownloadCandidate candidate);
+}
+
+/// <summary>
+/// The root of «Загрузки»: segments «Загрузки | Желаемое», the banner after «Стоп», the header actions, the sections in the
+/// order «Нужно ваше действие», «Ошибки», «Активные», «Ожидают», «Готово», and the actions of each row.
+/// </summary>
+public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITabBadge, ITabRequests, IDisposable
+{
+    /// <summary>
+    /// The setting that keeps the chosen segment.
+    /// </summary>
+    public const string SegmentKey = "downloads.segment";
+
+    private static readonly TimeSpan RefreshDelay = TimeSpan.FromMilliseconds(200);
+
+    private const int CoverSize = 96;
+
+    private readonly DownloadCoordinator _coordinator;
+    private readonly INavigator _navigator;
+    private readonly IAppSettings _settings;
+    private readonly IStorageAccess? _storage;
+    private readonly ISystemPanels? _panels;
+    private readonly IAccessibilityAnnouncer? _announcer;
+    private readonly TimeProvider _time;
+    private readonly ILogger<DownloadsViewModel> _logger;
+    private readonly HashSet<long> _expanded = [];
+    private readonly Dictionary<long, DownloadRowModel> _rows = [];
+    private Dictionary<long, DownloadJob> _snapshot = [];
+    private readonly ITrackInfoSource? _covers;
+    private int _refreshing;
+    private int _badge;
+    private ITimer? _expiry;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDownloadsSegment))]
+    private DownloadSegment _segment;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PauseAllLabel))]
+    private bool _canResumeAll;
+
+    [ObservableProperty]
+    private bool _hasStopBanner;
+
+    [ObservableProperty]
+    private bool _isEmpty = true;
+
+    [ObservableProperty]
+    private bool _wifiOnly;
+
+    [ObservableProperty]
+    private bool _isLoaded;
+
+    /// <summary>
+    /// Creates the root of «Загрузки».
+    /// </summary>
+    /// <param name="coordinator">
+    /// The downloads.
+    /// </param>
+    /// <param name="navigator">
+    /// Opens albums, settings and other screens in the stack of «Загрузки».
+    /// </param>
+    /// <param name="settings">
+    /// Keeps the segment.
+    /// </param>
+    /// <param name="storage">
+    /// «Дать доступ».
+    /// </param>
+    /// <param name="panels">
+    /// «Настройки сети».
+    /// </param>
+    /// <param name="announcer">
+    /// TalkBack announcements of «готово» and «ошибка».
+    /// </param>
+    /// <param name="time">
+    /// Clock of the section «Готово».
+    /// </param>
+    /// <param name="wishlist">
+    /// «В список желаний».
+    /// </param>
+    /// <param name="preview">
+    /// «Послушать фрагмент».
+    /// </param>
+    /// <param name="logger">
+    /// Log.
+    /// </param>
+    public DownloadsViewModel(DownloadCoordinator coordinator, INavigator navigator, IAppSettings settings, IStorageAccess? storage = null,
+        ISystemPanels? panels = null, IAccessibilityAnnouncer? announcer = null, TimeProvider? time = null, IWishlistSink? wishlist = null,
+        ICandidatePreview? preview = null, ILogger<DownloadsViewModel>? logger = null, ITrackInfoSource? covers = null)
+    {
+        _covers = covers;
+        _coordinator = coordinator;
+        _navigator = navigator;
+        _settings = settings;
+        _storage = storage;
+        _panels = panels;
+        _announcer = announcer;
+        _time = time ?? TimeProvider.System;
+        Wishlist = wishlist;
+        Preview = preview;
+        _logger = logger ?? NullLogger<DownloadsViewModel>.Instance;
+        _segment = settings.Get(SegmentKey) == nameof(DownloadSegment.Wishlist) ? DownloadSegment.Wishlist : DownloadSegment.Downloads;
+        _wifiOnly = coordinator.WifiOnly;
+        coordinator.Store.Changed += OnStoreChanged;
+        _ = RefreshSafeAsync();
+    }
+
+    /// <inheritdoc />
+    public event EventHandler? BadgeCountChanged;
+
+    /// <inheritdoc />
+    public event EventHandler? FindAndDownloadRequested;
+
+    /// <summary>
+    /// Raised when a repeated touch on «Загрузки» asks to scroll to the start.
+    /// </summary>
+    public event Action? ScrollToTopRequested;
+
+    /// <summary>
+    /// Raised when a row asks for the sheet «Нужен ваш выбор».
+    /// </summary>
+    public event Action<DownloadRowModel>? ChoiceRequested;
+
+    /// <summary>
+    /// Raised when the cancel of an album or a discography needs a confirmation; the number is the tracks it stops.
+    /// </summary>
+    public event Action<DownloadRowModel, int>? CancelConfirmationRequested;
+
+    /// <summary>
+    /// Raised when a row asks for «Подробности».
+    /// </summary>
+    public event Action<DownloadRowModel>? DetailsRequested;
+
+    /// <summary>
+    /// Gets the items of the list: section headers and rows, with the tracks of expanded albums below them.
+    /// </summary>
+    public ObservableCollection<object> Items { get; } = [];
+
+    /// <summary>
+    /// Gets «В список желаний», when available.
+    /// </summary>
+    public IWishlistSink? Wishlist { get; }
+
+    /// <summary>
+    /// Gets «Послушать фрагмент», when available.
+    /// </summary>
+    public ICandidatePreview? Preview { get; }
+
+    /// <summary>
+    /// Gets the coordinator.
+    /// </summary>
+    public DownloadCoordinator Coordinator => _coordinator;
+
+    /// <inheritdoc />
+    public int BadgeCount => _badge;
+
+    /// <summary>
+    /// Gets whether the segment «Загрузки» is chosen.
+    /// </summary>
+    public bool IsDownloadsSegment => Segment == DownloadSegment.Downloads;
+
+    /// <summary>
+    /// Gets the label of the header button: «Пауза всех» or «Продолжить все».
+    /// </summary>
+    public string PauseAllLabel => CanResumeAll ? DownloadTexts.ResumeAll : DownloadTexts.PauseAll;
+
+    /// <summary>
+    /// Gets the rows by job ID.
+    /// </summary>
+    public IReadOnlyDictionary<long, DownloadRowModel> Rows => _rows;
+
+    /// <inheritdoc />
+    public void ScrollToTop() => ScrollToTopRequested?.Invoke();
+
+    /// <summary>
+    /// Reads the jobs again and rebuilds the sections.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the list shows the jobs.
+    /// </returns>
+    public async Task RefreshAsync()
+    {
+        var jobs = await _coordinator.Store.GetAllAsync().ConfigureAwait(true);
+        Apply(jobs);
+    }
+
+    /// <summary>
+    /// «Пауза всех» or «Продолжить все».
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the jobs changed.
+    /// </returns>
+    /// <summary>
+    /// The screen became visible again (also on the way back from Settings after «Освободить место» or a sign-in): waits whose
+    /// cause is gone end, and the list is read again.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the list is current.
+    /// </returns>
+    public async Task ActivatedAsync()
+    {
+        try
+        {
+            await _coordinator.RecheckAsync().ConfigureAwait(true);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The downloads could not be checked again.");
+        }
+
+        await RefreshAsync().ConfigureAwait(true);
+    }
+
+    public async Task PauseOrResumeAllAsync()
+    {
+        if (CanResumeAll)
+        {
+            await _coordinator.ResumeAllAsync().ConfigureAwait(true);
+        }
+        else
+        {
+            await _coordinator.PauseAllAsync().ConfigureAwait(true);
+        }
+
+        await RefreshAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Switches «Только по Wi-Fi».
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the jobs follow the rule.
+    /// </returns>
+    public async Task ToggleWifiOnlyAsync()
+    {
+        WifiOnly = !WifiOnly;
+        await _coordinator.SetWifiOnlyAsync(WifiOnly).ConfigureAwait(true);
+        await RefreshAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// «Продолжить» of the banner «Загрузки приостановлены».
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the jobs are queued.
+    /// </returns>
+    public async Task ContinueAfterStopAsync()
+    {
+        await _coordinator.ContinueAfterStopAsync().ConfigureAwait(true);
+        await RefreshAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// «Очистить» of «Готово».
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the section is empty.
+    /// </returns>
+    public async Task ClearDoneAsync()
+    {
+        await _coordinator.ClearDoneAsync().ConfigureAwait(true);
+        await RefreshAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// «Найти музыку»: opens «Поиск» in the mode «Найти и скачать».
+    /// </summary>
+    public void FindMusic() => FindAndDownloadRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
+    /// Chooses a segment; the choice is kept between openings and restarts.
+    /// </summary>
+    /// <param name="segment">
+    /// The segment.
+    /// </param>
+    public void SelectSegment(DownloadSegment segment)
+    {
+        Segment = segment;
+    }
+
+    /// <summary>
+    /// A touch on a row: an album or a discography opens or closes its tracks; a finished track or album opens in the library.
+    /// </summary>
+    /// <param name="row">
+    /// The row.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the touch is handled.
+    /// </returns>
+    public async Task TouchAsync(DownloadRowModel row)
+    {
+        if (row.Job.State == DownloadState.Imported)
+        {
+            await OpenAsync(row.Job).ConfigureAwait(true);
+            return;
+        }
+
+        if (row.IsExpandable)
+        {
+            if (!_expanded.Remove(row.Id))
+            {
+                _expanded.Add(row.Id);
+            }
+
+            Apply(_snapshot.Values.ToList());
+        }
+        else
+        {
+            row.IsDetailOpen = !row.IsDetailOpen;
+        }
+    }
+
+    /// <summary>
+    /// Runs an action of a row.
+    /// </summary>
+    /// <param name="row">
+    /// The row.
+    /// </param>
+    /// <param name="action">
+    /// The action.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the action is done.
+    /// </returns>
+    public async Task ExecuteAsync(DownloadRowModel row, DownloadAction action)
+    {
+        var job = row.Job;
+        if (job.Kind != DownloadKind.Track && action is DownloadAction.ChooseVersion or DownloadAction.SignIn
+            && TrackNeeding(job, job.Reason) is { } track)
+        {
+            // An album that waits for the owner waits for one of its tracks: the choice (its candidates) and the sign-in (its
+            // source) are that track's.
+            row = RowOf(track);
+            job = track;
+        }
+
+        try
+        {
+            switch (action)
+            {
+                case DownloadAction.ChooseVersion:
+                    ChoiceRequested?.Invoke(row);
+                    return;
+                case DownloadAction.OtherSource when DownloadCandidates.Read(job.CandidatesJson).Count > 1:
+                    ChoiceRequested?.Invoke(row);
+                    return;
+                case DownloadAction.OtherSource:
+                    FindMusic();
+                    return;
+                case DownloadAction.Details:
+                    DetailsRequested?.Invoke(row);
+                    return;
+                case DownloadAction.Cancel when job.Kind is DownloadKind.Album or DownloadKind.Discography or DownloadKind.Link:
+                    CancelConfirmationRequested?.Invoke(row, await _coordinator.CountUnfinishedAsync(job.Id).ConfigureAwait(true));
+                    return;
+                case DownloadAction.Cancel:
+                    await _coordinator.CancelAsync(job.Id).ConfigureAwait(true);
+                    break;
+                case DownloadAction.Pause:
+                    await _coordinator.PauseAsync(job.Id).ConfigureAwait(true);
+                    break;
+                case DownloadAction.Resume:
+                    await _coordinator.ResumeAsync(job.Id).ConfigureAwait(true);
+                    break;
+                case DownloadAction.Retry or DownloadAction.RetryAlbum or DownloadAction.DownloadAgain:
+                    await _coordinator.RetryAsync(job.Id).ConfigureAwait(true);
+                    break;
+                case DownloadAction.StartAgain or DownloadAction.ContinueNow:
+                    await _coordinator.StartAgainAsync().ConfigureAwait(true);
+                    break;
+                case DownloadAction.DownloadOverMobile:
+                    await _coordinator.AllowMobileAsync(job.Id).ConfigureAwait(true);
+                    break;
+                case DownloadAction.NetworkSettings:
+                    _panels?.OpenNetworkSettings();
+                    return;
+                case DownloadAction.GrantAccess:
+                    _storage?.RequestAccess();
+                    return;
+                case DownloadAction.FreeSpace:
+                    if (!_navigator.Open(new SettingsStorageRef()))
+                    {
+                        _navigator.Open(new SettingsRef());
+                    }
+
+                    return;
+                case DownloadAction.SignIn:
+                    // The sign-in of the source that asked for it; the jobs go on through DownloadCoordinator.SignedInAsync.
+                    if (job.Source is not { } source || !_navigator.Open(new SourceSignInRef(source)))
+                    {
+                        _navigator.Open(new SettingsExternalServicesRef());
+                    }
+
+                    return;
+                case DownloadAction.UpdateExtractor:
+                    _navigator.Open(new SettingsExtractorRef());
+                    return;
+                case DownloadAction.Remove:
+                    // Only this row: a protected track leaves its album, the rest of the album stays.
+                    await _coordinator.RemoveAsync([job.Id]).ConfigureAwait(true);
+                    break;
+                case DownloadAction.AddToWishlist when Wishlist is not null:
+                    await Wishlist.AddAsync(job).ConfigureAwait(true);
+                    await _coordinator.RemoveAsync([job.Id]).ConfigureAwait(true);
+                    break;
+                case DownloadAction.Open:
+                    await OpenAsync(job).ConfigureAwait(true);
+                    return;
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "Download action {Action} failed.", action);
+        }
+
+        await RefreshAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// The owner confirmed the cancel of an album or a discography.
+    /// </summary>
+    /// <param name="row">
+    /// The row.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the jobs are cancelled.
+    /// </returns>
+    public async Task ConfirmCancelAsync(DownloadRowModel row)
+    {
+        await _coordinator.CancelAsync(row.Id).ConfigureAwait(true);
+        await RefreshAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// The owner chose a copy.
+    /// </summary>
+    /// <param name="row">
+    /// The row.
+    /// </param>
+    /// <param name="candidate">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the job is queued.
+    /// </returns>
+    public async Task ChooseAsync(DownloadRowModel row, DownloadCandidate candidate)
+    {
+        await _coordinator.ChooseAsync(row.Id, candidate).ConfigureAwait(true);
+        await RefreshAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// «Ни один не подходит».
+    /// </summary>
+    /// <param name="row">
+    /// The row.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the job failed.
+    /// </returns>
+    public async Task RejectCandidatesAsync(DownloadRowModel row)
+    {
+        await _coordinator.RejectCandidatesAsync(row.Id).ConfigureAwait(true);
+        await RefreshAsync().ConfigureAwait(true);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _coordinator.Store.Changed -= OnStoreChanged;
+        _expiry?.Dispose();
+    }
+
+    partial void OnSegmentChanged(DownloadSegment value)
+    {
+        _settings.Set(SegmentKey, value.ToString());
+    }
+
+    private async Task OpenAsync(DownloadJob job)
+    {
+        var tracks = (job.Kind == DownloadKind.Track ? new List<DownloadJob> { job } : Descendants(job).Where(j => j.Kind == DownloadKind.Track).ToList())
+            .Select(j => j.TrackId).OfType<long>().Distinct().ToList();
+        if (tracks.Count == 0)
+        {
+            return;
+        }
+
+        var release = await _coordinator.Store.ReleaseOfAsync(tracks[0]).ConfigureAwait(true);
+        // A track opens its album at that track; an album opens its album.
+        var album = release is { } releaseId ? new AlbumRef(releaseId, job.Kind == DownloadKind.Track ? tracks[0] : null) : null;
+        if (album is null || !_navigator.Open(album))
+        {
+            _navigator.Open(new RecentlyAddedRef(tracks));
+        }
+    }
+
+    private IEnumerable<DownloadJob> Descendants(DownloadJob job)
+    {
+        foreach (var child in _snapshot.Values.Where(j => j.ParentId == job.Id))
+        {
+            yield return child;
+            foreach (var below in Descendants(child))
+            {
+                yield return below;
+            }
+        }
+    }
+
+    private DownloadJob? TrackNeeding(DownloadJob parent, DownloadReason reason)
+    {
+        return Descendants(parent).FirstOrDefault(j => j.Kind == DownloadKind.Track && j.State == DownloadState.WaitingForUser && j.Reason == reason);
+    }
+
+    private DownloadRowModel RowOf(DownloadJob job)
+    {
+        if (!_rows.TryGetValue(job.Id, out var row))
+        {
+            row = new DownloadRowModel(this);
+            row.Update(job, null, false, false, 0, Wishlist is not null);
+        }
+
+        return row;
+    }
+
+    private void OnStoreChanged()
+    {
+        if (Interlocked.Exchange(ref _refreshing, 1) == 1)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(RefreshDelay).ConfigureAwait(false);
+            Interlocked.Exchange(ref _refreshing, 0);
+            var jobs = await _coordinator.Store.GetAllAsync().ConfigureAwait(false);
+            UiThread.Run(() => Apply(jobs));
+        });
+    }
+
+    private async Task RefreshSafeAsync()
+    {
+        try
+        {
+            var jobs = await _coordinator.Store.GetAllAsync().ConfigureAwait(false);
+            UiThread.Run(() => Apply(jobs));
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The downloads could not be read.");
+        }
+    }
+
+    private void Apply(IReadOnlyList<DownloadJob> jobs)
+    {
+        var previous = _snapshot;
+        _snapshot = jobs.ToDictionary(j => j.Id);
+        var children = jobs.Where(j => j.ParentId is not null).ToLookup(j => j.ParentId!.Value);
+        var items = new List<object>();
+        var seen = new HashSet<long>();
+        var now = _time.GetUtcNow();
+        foreach (var (section, sectionJobs) in DownloadActions.Group(jobs, now))
+        {
+            items.Add(new DownloadSectionHeader(section, section == DownloadSection.Done));
+            foreach (var job in sectionJobs)
+            {
+                AddRow(items, seen, job, children, 0);
+            }
+        }
+
+        // Only what the list shows is spoken: a collapsed album says «готово» once, not once per track; the tracks of an open
+        // album, and a track listed under «Нужно ваше действие», speak for themselves.
+        if (previous.Count > 0)
+        {
+            foreach (var id in seen)
+            {
+                if (DownloadTexts.Announcement(previous.GetValueOrDefault(id), _snapshot[id]) is { } phrase)
+                {
+                    _announcer?.Announce(phrase);
+                }
+            }
+        }
+
+        foreach (var gone in _rows.Keys.Where(id => !seen.Contains(id)).ToList())
+        {
+            _rows.Remove(gone);
+        }
+
+        Reconcile(items);
+        var badge = jobs.Count(DownloadAggregation.CountsAsActive);
+        if (badge != _badge)
+        {
+            _badge = badge;
+            OnPropertyChanged(nameof(BadgeCount));
+            BadgeCountChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        var tracks = jobs.Where(j => j.Kind == DownloadKind.Track).ToList();
+        HasStopBanner = tracks.Any(j => j.State == DownloadState.Paused && j.StopKind == StopKind.UserStop);
+        // A publishing track cannot be paused (it ends in the collection by itself), so it does not keep «Пауза всех».
+        CanResumeAll = tracks.Any(j => j.State == DownloadState.Paused)
+            && !tracks.Any(j => DownloadStateMachine.IsUnfinished(j.State) && j.State is not (DownloadState.Paused or DownloadState.Publishing));
+        IsEmpty = items.Count == 0;
+        IsLoaded = true;
+        ScheduleExpiry(jobs, now);
+    }
+
+    private void Reconcile(List<object> next)
+    {
+        // Only the changed middle of the list is replaced, so a change of one row does not rebuild a long open playlist.
+        var common = Math.Min(next.Count, Items.Count);
+        var prefix = 0;
+        while (prefix < common && ReferenceEquals(Items[prefix], next[prefix]) || prefix < common && Equals(Items[prefix], next[prefix]))
+        {
+            prefix++;
+        }
+
+        var suffix = 0;
+        while (suffix < common - prefix && Equals(Items[Items.Count - 1 - suffix], next[next.Count - 1 - suffix]))
+        {
+            suffix++;
+        }
+
+        for (var i = Items.Count - suffix - 1; i >= prefix; i--)
+        {
+            Items.RemoveAt(i);
+        }
+
+        for (var i = prefix; i < next.Count - suffix; i++)
+        {
+            Items.Insert(i, next[i]);
+        }
+    }
+
+    private void ScheduleExpiry(IReadOnlyList<DownloadJob> jobs, DateTimeOffset now)
+    {
+        // «Готово» keeps a job for 7 days: the list is read again when the next one leaves, also without any change of the jobs.
+        var next = jobs.Where(j => j.ParentId is null && j.State == DownloadState.Imported)
+            .Select(j => (j.FinishedAt ?? j.UpdatedAt) + DownloadActions.DoneWindow)
+            .Where(t => t > now)
+            .DefaultIfEmpty(DateTimeOffset.MaxValue)
+            .Min();
+        _expiry?.Dispose();
+        _expiry = null;
+        if (next == DateTimeOffset.MaxValue)
+        {
+            return;
+        }
+
+        var due = next - now + TimeSpan.FromSeconds(1);
+        _expiry = _time.CreateTimer(_ => UiThread.Run(() => Apply(_snapshot.Values.ToList())), null, due, Timeout.InfiniteTimeSpan);
+    }
+
+    private void AddRow(List<object> items, HashSet<long> seen, DownloadJob job, ILookup<long, DownloadJob> children, int depth)
+    {
+        if (!seen.Add(job.Id))
+        {
+            // Already listed under «Нужно ваше действие».
+            return;
+        }
+
+        var own = children[job.Id].ToList();
+        var tracks = Tracks(job, children);
+        var progress = job.Kind == DownloadKind.Track ? null
+            : DownloadAggregation.ProgressOf(tracks, job.Kind == DownloadKind.Discography ? own : null);
+        if (!_rows.TryGetValue(job.Id, out var row))
+        {
+            row = new DownloadRowModel(this);
+            _rows[job.Id] = row;
+        }
+
+        row.Update(job, progress, own.Count > 0, _expanded.Contains(job.Id), depth, Wishlist is not null);
+        LoadCover(row, job.TrackId ?? tracks.Select(t => t.TrackId).FirstOrDefault(t => t is not null));
+        items.Add(row);
+        if (row.IsExpanded)
+        {
+            foreach (var child in own.OrderBy(c => c.ItemIndex ?? 0).ThenBy(c => c.Id))
+            {
+                AddRow(items, seen, child, children, depth + 1);
+            }
+        }
+    }
+
+    private void LoadCover(DownloadRowModel row, long? trackId)
+    {
+        if (_covers is null || trackId is not { } id || row.CoverTrackId == id)
+        {
+            return;
+        }
+
+        row.CoverTrackId = id;
+        _ = LoadCoverAsync(row, id);
+    }
+
+    private async Task LoadCoverAsync(DownloadRowModel row, long trackId)
+    {
+        try
+        {
+            var tracks = await _covers!.GetTracksAsync([trackId]).ConfigureAwait(false);
+            if (tracks.GetValueOrDefault(trackId)?.ArtworkHash is not { } hash
+                || await _covers.LoadCoverAsync(hash, CoverSize).ConfigureAwait(false) is not { } bitmap)
+            {
+                return;
+            }
+
+            UiThread.Run(() =>
+            {
+                if (row.CoverTrackId == trackId)
+                {
+                    row.Cover = new CoverImage(bitmap);
+                }
+                else
+                {
+                    bitmap.Dispose();
+                }
+            });
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogDebug(exception, "The cover of track {Track} could not be shown.", trackId);
+        }
+    }
+
+    private static List<DownloadJob> Tracks(DownloadJob job, ILookup<long, DownloadJob> children)
+    {
+        if (job.Kind == DownloadKind.Track)
+        {
+            return [job];
+        }
+
+        var result = new List<DownloadJob>();
+        foreach (var child in children[job.Id])
+        {
+            result.AddRange(Tracks(child, children));
+        }
+
+        return result;
+    }
+}
+
+/// <summary>
+/// One row of «Загрузки»: cover, title, source and quality, short status, progress, the actions; the bytes and the speed only
+/// when the row is open.
+/// </summary>
+public sealed partial class DownloadRowModel : ObservableObject
+{
+    private readonly DownloadsViewModel _owner;
+
+    [ObservableProperty]
+    private DownloadJob _job = new();
+
+    [ObservableProperty]
+    private string _status = "";
+
+    [ObservableProperty]
+    private string _sourceLine = "";
+
+    [ObservableProperty]
+    private string _percent = "";
+
+    [ObservableProperty]
+    private double _progress;
+
+    [ObservableProperty]
+    private bool _showProgress;
+
+    [ObservableProperty]
+    private bool _isIndeterminate;
+
+    [ObservableProperty]
+    private string _transfer = "";
+
+    [ObservableProperty]
+    private bool _isDetailOpen;
+
+    [ObservableProperty]
+    private bool _isExpandable;
+
+    [ObservableProperty]
+    private bool _isExpanded;
+
+    [ObservableProperty]
+    private int _depth;
+
+    [ObservableProperty]
+    private string _accessibleName = "";
+
+    [ObservableProperty]
+    private IReadOnlyList<DownloadAction> _actions = [];
+
+    [ObservableProperty]
+    private Avalonia.Media.IImage? _cover;
+
+    /// <summary>
+    /// Creates a row.
+    /// </summary>
+    /// <param name="owner">
+    /// The screen.
+    /// </param>
+    public DownloadRowModel(DownloadsViewModel owner)
+    {
+        _owner = owner;
+    }
+
+    /// <summary>
+    /// Gets the job ID.
+    /// </summary>
+    public long Id => Job.Id;
+
+    internal long? CoverTrackId { get; set; }
+
+    /// <summary>
+    /// Gets the title.
+    /// </summary>
+    public string Title => Job.Title;
+
+    /// <summary>
+    /// Gets the screen.
+    /// </summary>
+    public DownloadsViewModel Owner => _owner;
+
+    /// <summary>
+    /// Gets whether a reason or an error is shown (the status takes the error color).
+    /// </summary>
+    public bool IsError => Job.State == DownloadState.Failed;
+
+    /// <summary>
+    /// Gets the label of an action.
+    /// </summary>
+    /// <param name="action">
+    /// The action.
+    /// </param>
+    /// <returns>
+    /// The label.
+    /// </returns>
+    public static string LabelOf(DownloadAction action) => DownloadTexts.ActionLabel(action);
+
+    internal void Update(DownloadJob job, DownloadProgress? progress, bool hasChildren, bool expanded, int depth, bool canWishlist)
+    {
+        var stateChanged = Job.State != job.State;
+        Job = job;
+        Depth = depth;
+        IsExpandable = hasChildren;
+        IsExpanded = hasChildren && expanded;
+        Status = DownloadTexts.Status(job, progress);
+        SourceLine = DownloadTexts.SourceLine(job);
+        var downloading = job.State == DownloadState.Downloading;
+        if (progress is { Total: > 0 } parent)
+        {
+            ShowProgress = job.State is not (DownloadState.Imported or DownloadState.Cancelled);
+            IsIndeterminate = false;
+            Progress = parent.Imported / (double)parent.Total;
+            Percent = "";
+            Transfer = DownloadTexts.Transfer(parent.BytesDone, parent.BytesTotal, null);
+        }
+        else
+        {
+            ShowProgress = downloading || job.State is DownloadState.Resolving or DownloadState.Verifying or DownloadState.Publishing;
+            IsIndeterminate = !downloading || job.BytesTotal is not > 0;
+            Progress = job.BytesTotal is > 0 ? Math.Clamp(job.BytesDone / (double)job.BytesTotal.Value, 0, 1) : 0;
+            Percent = downloading ? DownloadTexts.Percent(job.BytesDone, job.BytesTotal) : "";
+            Transfer = downloading || job.BytesDone > 0 ? DownloadTexts.Transfer(job.BytesDone, job.BytesTotal, job.Speed) : "";
+        }
+
+        var actions = DownloadActions.For(job, DownloadCandidates.Read(job.CandidatesJson).Count > 1).ToList();
+        if (!canWishlist)
+        {
+            actions.Remove(DownloadAction.AddToWishlist);
+        }
+
+        Actions = actions;
+        AccessibleName = DownloadTexts.RowName(job, progress);
+        if (stateChanged)
+        {
+            OnPropertyChanged(nameof(IsError));
+            OnPropertyChanged(nameof(Title));
+        }
+    }
+}

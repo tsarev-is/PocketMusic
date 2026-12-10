@@ -19,7 +19,10 @@ public sealed record ArtistRef(long ArtistId) : NavRef;
 /// <param name="ReleaseId">
 /// Album (release) ID.
 /// </param>
-public sealed record AlbumRef(long ReleaseId) : NavRef;
+/// <param name="FocusTrackId">
+/// A track the screen scrolls to when it opens (a finished download), or <see langword="null"/>.
+/// </param>
+public sealed record AlbumRef(long ReleaseId, long? FocusTrackId = null) : NavRef;
 
 /// <summary>
 /// The screen of a playlist.

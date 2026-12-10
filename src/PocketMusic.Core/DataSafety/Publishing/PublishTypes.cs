@@ -1,4 +1,5 @@
 using PocketMusic.Core.Library.Indexing;
+using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.DataSafety.Publishing;
@@ -185,6 +186,11 @@ public sealed record PublishJob(
     string? ProvenanceUrl)
 {
     /// <summary>
+    /// Tags of the origin used where the file has none.
+    /// </summary>
+    public TagHints? Hints { get; init; }
+
+    /// <summary>
     /// Path of the hidden temporary file next to <see cref="TargetPath"/>.
     /// </summary>
     public string PartPath => PartPathOf(TargetPath);
@@ -245,6 +251,9 @@ public sealed record PublishJob(
 /// Tag facts of the other files that come with this one (an import batch) and are not published yet: the rule «Сборник без
 /// признака» decides the folder over all of them together with the library.
 /// </param>
+/// <param name="Hints">
+/// Tags of the origin (a download) used where the file has none; they survive a crash with the journal row.
+/// </param>
 public sealed record PublishRequest(
     PublishKind Kind,
     string SourcePath,
@@ -254,7 +263,46 @@ public sealed record PublishRequest(
     string? ProvenanceSourceId = null,
     string? ProvenanceUrl = null,
     FileStamp? ExpectedStamp = null,
-    IReadOnlyList<TagFacts>? BatchPeers = null);
+    IReadOnlyList<TagFacts>? BatchPeers = null,
+    TagHints? Hints = null);
+
+/// <summary>
+/// Tags the origin of a file knows (the title, artist and album of a download), used where the file itself has none.
+/// </summary>
+/// <param name="Title">
+/// The title.
+/// </param>
+/// <param name="Artist">
+/// The artist.
+/// </param>
+/// <param name="Album">
+/// The album.
+/// </param>
+/// <param name="TrackNumber">
+/// The number of the track in its album.
+/// </param>
+public sealed record TagHints(string? Title, string? Artist, string? Album, int? TrackNumber)
+{
+    /// <summary>
+    /// Fills the empty fields of <paramref name="tags"/> from the hints.
+    /// </summary>
+    /// <param name="tags">
+    /// Tags read from the file.
+    /// </param>
+    /// <returns>
+    /// The tags with the gaps filled.
+    /// </returns>
+    public TagSnapshot Fill(TagSnapshot tags)
+    {
+        return tags with
+        {
+            Title = string.IsNullOrWhiteSpace(tags.Title) && !string.IsNullOrWhiteSpace(Title) ? Title : tags.Title,
+            Artists = tags.Artists.Count == 0 && !string.IsNullOrWhiteSpace(Artist) ? [Artist] : tags.Artists,
+            Album = string.IsNullOrWhiteSpace(tags.Album) && !string.IsNullOrWhiteSpace(Album) ? Album : tags.Album,
+            TrackNumber = tags.TrackNumber ?? TrackNumber,
+        };
+    }
+}
 
 /// <summary>
 /// How a publication ended.

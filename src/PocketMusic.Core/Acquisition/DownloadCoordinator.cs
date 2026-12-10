@@ -1,0 +1,612 @@
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Platform;
+
+namespace PocketMusic.Core.Acquisition;
+
+/// <summary>
+/// The owner's side of the downloads: adds them, pauses, continues, cancels, retries, chooses copies, and asks the system to
+/// run the executor (only from the visible app). At the start of the app it tells «Стоп» of the owner from a restart by the
+/// system.
+/// </summary>
+public sealed class DownloadCoordinator
+{
+    /// <summary>
+    /// The setting «Только по Wi-Fi» of the header of «Загрузки».
+    /// </summary>
+    public const string WifiOnlyKey = "downloads.wifi-only";
+
+    private readonly DownloadJobStore _store;
+    private readonly DownloadRunner _runner;
+    private readonly IBackgroundWork _work;
+    private readonly INetworkStatus _network;
+    private readonly IStorageAccess _storage;
+    private readonly IDownloadFiles _files;
+    private readonly IAppDirectories _directories;
+    private readonly IAppSettings _settings;
+    private readonly ILogger<DownloadCoordinator> _logger;
+    private readonly Lock _gate = new();
+    private Task? _reconciled;
+
+    /// <summary>
+    /// Creates the coordinator.
+    /// </summary>
+    /// <param name="store">
+    /// The jobs.
+    /// </param>
+    /// <param name="runner">
+    /// The executor of this process.
+    /// </param>
+    /// <param name="work">
+    /// The system job of the downloads.
+    /// </param>
+    /// <param name="network">
+    /// The network now.
+    /// </param>
+    /// <param name="storage">
+    /// The access to the collection.
+    /// </param>
+    /// <param name="files">
+    /// Staging operations.
+    /// </param>
+    /// <param name="directories">
+    /// Private folders.
+    /// </param>
+    /// <param name="settings">
+    /// Keeps «Только по Wi-Fi».
+    /// </param>
+    /// <param name="logger">
+    /// Log.
+    /// </param>
+    public DownloadCoordinator(DownloadJobStore store, DownloadRunner runner, IBackgroundWork work, INetworkStatus network,
+        IStorageAccess storage, IDownloadFiles files, IAppDirectories directories, IAppSettings settings, ILogger<DownloadCoordinator> logger)
+    {
+        _store = store;
+        _runner = runner;
+        _work = work;
+        _network = network;
+        _storage = storage;
+        _files = files;
+        _directories = directories;
+        _settings = settings;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Gets the jobs.
+    /// </summary>
+    public DownloadJobStore Store => _store;
+
+    /// <summary>
+    /// Gets whether new downloads wait for Wi-Fi («Только по Wi-Fi», off by default).
+    /// </summary>
+    public bool WifiOnly => _settings.Get(WifiOnlyKey) == "on";
+
+    /// <summary>
+    /// Adds a download the owner asked for and asks the system to run it.
+    /// </summary>
+    /// <param name="request">
+    /// The download.
+    /// </param>
+    /// <returns>
+    /// The root job; an unfinished job for the same item is returned instead of a second one.
+    /// </returns>
+    public async Task<long> EnqueueAsync(DownloadRequest request)
+    {
+        var (id, _) = await _store.EnqueueAsync(request with { WifiOnly = request.WifiOnly || WifiOnly }).ConfigureAwait(false);
+        await ScheduleAsync().ConfigureAwait(false);
+        return id;
+    }
+
+    /// <summary>
+    /// «Пауза» of a job and its tracks.
+    /// </summary>
+    /// <param name="id">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the jobs are paused.
+    /// </returns>
+    public async Task PauseAsync(long id)
+    {
+        var tree = await TreeAsync(id).ConfigureAwait(false);
+        var changed = await _store.ApplyManyAsync(tree.Where(j => j.Kind == DownloadKind.Track).Select(j => j.Id), DownloadTrigger.Pause)
+            .ConfigureAwait(false);
+        await _runner.ReleaseAsync(changed.Select(j => j.Id).ToList()).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// «Продолжить» of a job and its tracks: continues from the saved partial data.
+    /// </summary>
+    /// <param name="id">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the jobs are queued.
+    /// </returns>
+    public async Task ResumeAsync(long id)
+    {
+        var tree = await TreeAsync(id).ConfigureAwait(false);
+        await _store.ApplyManyAsync(tree.Where(j => j.Kind == DownloadKind.Track).Select(j => j.Id), DownloadTrigger.Resume).ConfigureAwait(false);
+        await ScheduleAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// «Пауза всех»: every unfinished job.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the jobs are paused.
+    /// </returns>
+    public async Task PauseAllAsync()
+    {
+        var jobs = await _store.GetAllAsync().ConfigureAwait(false);
+        var changed = await _store.ApplyManyAsync(
+            jobs.Where(j => j.Kind == DownloadKind.Track && DownloadStateMachine.IsUnfinished(j.State) && j.State != DownloadState.Paused).Select(j => j.Id),
+            DownloadTrigger.Pause).ConfigureAwait(false);
+        // A publishing track is past the commit point and ends in the collection by itself; everything else waits for «Продолжить».
+        await _runner.ReleaseAsync(changed.Select(j => j.Id).ToList()).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// «Продолжить все»: lifts only the pauses of the owner (manual and «Стоп»), not the waits.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the jobs are queued.
+    /// </returns>
+    public Task ResumeAllAsync() => ResumeWhereAsync(j => j.StopKind is StopKind.UserPause or StopKind.UserStop);
+
+    /// <summary>
+    /// «Продолжить» of the banner «Загрузки приостановлены»: the jobs stopped by «Стоп» continue from their partial data.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the jobs are queued.
+    /// </returns>
+    public Task ContinueAfterStopAsync() => ResumeWhereAsync(j => j.StopKind == StopKind.UserStop);
+
+    /// <summary>
+    /// «Отменить»: the unfinished tracks of the job are cancelled and their staging is deleted; imported tracks stay.
+    /// </summary>
+    /// <param name="id">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the jobs are cancelled.
+    /// </returns>
+    public async Task CancelAsync(long id)
+    {
+        var tree = await TreeAsync(id).ConfigureAwait(false);
+        var tracks = tree.Where(j => j.Kind == DownloadKind.Track && !j.IsTerminal).ToList();
+        var released = new List<long>();
+        if (tree.FirstOrDefault(j => j.Id == id) is { Kind: not DownloadKind.Track } root)
+        {
+            released.Add(root.Id);
+            // The parent first: once cancelled it stays cancelled, so tracks already imported do not turn it into «Готово».
+            await _store.ApplyAsync(root.Id, DownloadTrigger.Cancel).ConfigureAwait(false);
+        }
+
+        var changed = await _store.ApplyManyAsync(tracks.Select(j => j.Id), DownloadTrigger.Cancel,
+            update: j => j with { StagedFile = null, Speed = null }).ConfigureAwait(false);
+
+        // Staging is deleted only after the processes that held these tracks have ended: a live extractor or a check under way
+        // could still write there. A track already publishing was not cancelled (the commit point) and keeps its files.
+        // A track whose cancel was refused (it is publishing) is not waited for.
+        released.AddRange(changed.Select(j => j.Id));
+        await _runner.ReleaseAsync(released).ConfigureAwait(false);
+        foreach (var job in changed)
+        {
+            DeleteQuietly(job.StagingPath ?? DownloadStaging.Of(_directories.StagingDirectory, job.Id));
+        }
+
+        if (changed.Count == tracks.Count && tree.All(j => j.Kind != DownloadKind.Track || j.IsTerminal || tracks.Contains(j)))
+        {
+            DeleteQuietly(DownloadStaging.Of(_directories.StagingDirectory, id));
+        }
+    }
+
+    /// <summary>
+    /// Counts the tracks a cancel would stop, for the confirmation «Не скачано 7 треков».
+    /// </summary>
+    /// <param name="id">
+    /// The album or discography.
+    /// </param>
+    /// <returns>
+    /// The unfinished tracks below the job.
+    /// </returns>
+    public async Task<int> CountUnfinishedAsync(long id)
+    {
+        var tree = await TreeAsync(id).ConfigureAwait(false);
+        return tree.Count(j => j.Kind == DownloadKind.Track && !j.IsTerminal && j.State != DownloadState.Failed);
+    }
+
+    /// <summary>
+    /// «Повторить»: a failed track is queued again; for an album, a link or a discography only the tracks that failed or were
+    /// cancelled are queued again («Повторить альбом»), imported tracks are never downloaded again.
+    /// </summary>
+    /// <param name="id">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the jobs are queued.
+    /// </returns>
+    public async Task RetryAsync(long id)
+    {
+        var tree = await TreeAsync(id).ConfigureAwait(false);
+        if (tree.FirstOrDefault(j => j.Id == id) is not { } job)
+        {
+            return;
+        }
+
+        if (job.Kind == DownloadKind.Track)
+        {
+            await _store.ApplyAsync(id, DownloadTrigger.Retry).ConfigureAwait(false);
+        }
+        else
+        {
+            await _store.RetryMissingAsync(id).ConfigureAwait(false);
+        }
+
+        await ScheduleAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The owner chose a copy in «Нужен ваш выбор»: the job downloads exactly this copy.
+    /// </summary>
+    /// <param name="id">
+    /// The job.
+    /// </param>
+    /// <param name="candidate">
+    /// The chosen copy.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the job is queued.
+    /// </returns>
+    public async Task ChooseAsync(long id, DownloadCandidate candidate)
+    {
+        // The chosen copy is its own download: its address, its source and its ID (the outbound request and the provenance of
+        // the file name it), and none of the partial data of another copy.
+        var transition = await _store.ApplyAsync(id, DownloadTrigger.Chosen, update: j => j with
+        {
+            CandidateRef = candidate.Url ?? candidate.Ref,
+            Source = candidate.Source,
+            SourceId = DownloadCandidates.SourceIdOf(candidate) ?? j.SourceId,
+            Url = candidate.Url ?? j.Url,
+            ExpectedDurationMs = candidate.DurationMs ?? j.ExpectedDurationMs,
+            Quality = candidate.Quality ?? j.Quality,
+            FormatId = null,
+            BytesDone = 0,
+            BytesTotal = null,
+            StagedFile = null,
+        }).ConfigureAwait(false);
+        if (transition is { Accepted: true, Job.StagingPath: { } staging })
+        {
+            DeleteQuietly(staging);
+        }
+
+        await ScheduleAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The owner signed in to a source: the jobs that waited for it («Нужен вход») continue.
+    /// </summary>
+    /// <param name="source">
+    /// The source, as the jobs name it.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the jobs are queued.
+    /// </returns>
+    public async Task SignedInAsync(string source)
+    {
+        var jobs = await _store.GetAllAsync().ConfigureAwait(false);
+        await _store.ApplyManyAsync(
+            jobs.Where(j => j.Kind == DownloadKind.Track && j.State == DownloadState.WaitingForUser && j.Reason == DownloadReason.SignInRequired
+                && string.Equals(j.Source, source, StringComparison.Ordinal)).Select(j => j.Id),
+            DownloadTrigger.Unblock).ConfigureAwait(false);
+        await ScheduleAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// «Ни один не подходит»: the job ends with «Подходящей копии нет».
+    /// </summary>
+    /// <param name="id">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the job failed.
+    /// </returns>
+    public Task RejectCandidatesAsync(long id) => _store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.NoMatchingCopy);
+
+    /// <summary>
+    /// «Скачать по мобильной сети»: the Wi-Fi rule is lifted for this job only.
+    /// </summary>
+    /// <param name="id">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the job is queued.
+    /// </returns>
+    public async Task AllowMobileAsync(long id)
+    {
+        var tree = await TreeAsync(id).ConfigureAwait(false);
+        foreach (var job in tree)
+        {
+            await _store.UpdateAsync(job.Id, j => j with { WifiOnly = false }, notify: false).ConfigureAwait(false);
+        }
+
+        await _store.ApplyManyAsync(tree.Where(j => j.State == DownloadState.WaitingForNetwork).Select(j => j.Id), DownloadTrigger.NetworkBack)
+            .ConfigureAwait(false);
+        await ScheduleAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Switches «Только по Wi-Fi»: on a mobile network the running downloads stop and wait with «Ждёт Wi-Fi».
+    /// </summary>
+    /// <param name="on">
+    /// The new value.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the jobs follow the rule.
+    /// </returns>
+    public async Task SetWifiOnlyAsync(bool on)
+    {
+        _settings.Set(WifiOnlyKey, on ? "on" : "off");
+        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => DownloadStateMachine.IsUnfinished(j.State)).ToList();
+        foreach (var job in jobs)
+        {
+            await _store.UpdateAsync(job.Id, j => j with { WifiOnly = on }, notify: false).ConfigureAwait(false);
+        }
+
+        if (on && !_network.IsUnmetered)
+        {
+            var waiting = await _store.ApplyManyAsync(
+                jobs.Where(j => j.Kind == DownloadKind.Track && j.StagedFile is null
+                    && j.State is DownloadState.Queued or DownloadState.Resolving or DownloadState.Downloading).Select(j => j.Id),
+                DownloadTrigger.WaitForNetwork, _network.IsConnected ? DownloadReason.WifiRequired : DownloadReason.NoNetwork).ConfigureAwait(false);
+            _runner.Replan(waiting.Select(j => j.Id).ToList());
+        }
+        else if (!on)
+        {
+            await _store.ApplyManyAsync(jobs.Where(j => j.Reason == DownloadReason.WifiRequired).Select(j => j.Id), DownloadTrigger.NetworkBack)
+                .ConfigureAwait(false);
+        }
+
+        await ScheduleAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// «Запустить снова» after <c>schedule()</c> refused, or «Продолжить сейчас» of a job the system stopped.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the system answered.
+    /// </returns>
+    public async Task StartAgainAsync()
+    {
+        var jobs = await _store.GetAllAsync().ConfigureAwait(false);
+        await _store.ApplyManyAsync(jobs.Where(j => j.Reason == DownloadReason.ScheduleRefused).Select(j => j.Id), DownloadTrigger.Unblock)
+            .ConfigureAwait(false);
+        await ScheduleAsync(force: true).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// «Убрать» or «Очистить»: the jobs leave the list; tracks stay in the library.
+    /// </summary>
+    /// <param name="ids">
+    /// Root jobs.
+    /// </param>
+    /// <returns>
+    /// A task that completes when they are removed.
+    /// </returns>
+    public async Task RemoveAsync(IReadOnlyCollection<long> ids)
+    {
+        foreach (var id in ids)
+        {
+            var tree = await TreeAsync(id).ConfigureAwait(false);
+            await _store.ApplyManyAsync(tree.Where(j => !j.IsFinished).Select(j => j.Id), DownloadTrigger.Cancel).ConfigureAwait(false);
+            await _runner.ReleaseAsync(tree.Select(j => j.Id).ToList()).ConfigureAwait(false);
+            DeleteQuietly(DownloadStaging.Of(_directories.StagingDirectory, id));
+            foreach (var job in tree.Where(j => j.StagingPath is not null))
+            {
+                DeleteQuietly(job.StagingPath!);
+            }
+        }
+
+        await _store.RemoveAsync(ids).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// «Очистить» of «Готово»: removes the finished jobs from the list.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when they are removed.
+    /// </returns>
+    public async Task ClearDoneAsync()
+    {
+        var jobs = await _store.GetAllAsync().ConfigureAwait(false);
+        await _store.RemoveAsync(jobs.Where(j => j.ParentId is null && j.State == DownloadState.Imported).Select(j => j.Id).ToList())
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Ends the waits whose cause is gone: space freed, access granted, the network back. Called when the app comes to the front,
+    /// when the access or the network changes. Then asks the system to run what can run.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the jobs are queued.
+    /// </returns>
+    public async Task RecheckAsync()
+    {
+        await ReconcileAtStartAsync().ConfigureAwait(false);
+        var jobs = await _store.GetAllAsync().ConfigureAwait(false);
+        var unblock = new List<long>();
+        foreach (var job in jobs.Where(j => j.Kind == DownloadKind.Track && j.State == DownloadState.WaitingForUser))
+        {
+            var free = job.Reason switch
+            {
+                DownloadReason.FileAccessRequired => _storage.HasAllFilesAccess,
+                DownloadReason.LowSpace => HasSpaceFor(job),
+                _ => false,
+            };
+            if (free)
+            {
+                unblock.Add(job.Id);
+            }
+        }
+
+        await _store.ApplyManyAsync(unblock, DownloadTrigger.Unblock).ConfigureAwait(false);
+        var back = jobs.Where(j => j.State == DownloadState.WaitingForNetwork && NetworkPolicy.Blocker(j, _network) == DownloadReason.None);
+        await _store.ApplyManyAsync(back.Select(j => j.Id), DownloadTrigger.NetworkBack).ConfigureAwait(false);
+        // A running executor looks at the network itself (it stops a Wi-Fi-only transfer on mobile data).
+        _runner.Nudge();
+        await ScheduleAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The check at the start of the app: jobs left in a working state continue on their own when the system still holds the
+    /// download job (it restarts the process and the job within seconds), and are paused with the banner after «Стоп», which
+    /// takes the job out of the system queue. The check never starts a second executor.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the jobs are checked.
+    /// </returns>
+    public Task ReconcileAtStartAsync()
+    {
+        // Once per process, and before anything is scheduled: a resume or a network change that came first would start a job
+        // for the queue and make an interrupted download look like one the system restarts (no banner, no consent).
+        lock (_gate)
+        {
+            return _reconciled ??= ReconcileOnceAsync();
+        }
+    }
+
+    private async Task ReconcileOnceAsync()
+    {
+        if (_runner.IsRunning)
+        {
+            return;
+        }
+
+        var pending = _work.IsDownloadJobPending;
+        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => j.Kind == DownloadKind.Track).ToList();
+        var working = jobs.Where(j => DownloadStateMachine.IsActive(j.State)).ToList();
+        if (pending)
+        {
+            // The system runs the job again by itself; until then the jobs show the queue, not a download.
+            await _runner.RecoverIfIdleAsync(working, DownloadTrigger.Recover).ConfigureAwait(false);
+            return;
+        }
+
+        var stoppedByOwner = working.Count > 0 || jobs.Any(j => j.State == DownloadState.Queued && j.StopKind == StopKind.SystemStopped);
+        if (stoppedByOwner)
+        {
+            _logger.LogInformation("The download job is gone from the system queue: {Count} jobs wait for «Продолжить».", working.Count);
+            if (!await _runner.RecoverIfIdleAsync(working, DownloadTrigger.UserStop).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            await _store.ApplyManyAsync(jobs.Where(j => j.State is DownloadState.Queued or DownloadState.WaitingForNetwork).Select(j => j.Id),
+                DownloadTrigger.UserStop).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Asks the system to run the executor when there is work for it; a refusal moves the queued jobs to «Нужно ваше действие».
+    /// </summary>
+    /// <param name="force">
+    /// Ask even when the executor runs (it is stopped by the system and the job is replaced).
+    /// </param>
+    /// <returns>
+    /// The answer of the system, or <see langword="null"/> when nothing was asked.
+    /// </returns>
+    public async Task<ScheduleResult?> ScheduleAsync(bool force = false)
+    {
+        await ReconcileAtStartAsync().ConfigureAwait(false);
+        if (_runner.IsRunning && !force)
+        {
+            // The running executor takes new jobs itself; scheduling the same job again would stop it.
+            return null;
+        }
+
+        var jobs = await _store.GetAllAsync().ConfigureAwait(false);
+        // The system starts the job only when its network is there, so the wait is shown now: «Ждёт Wi-Fi» with «Скачать по
+        // мобильной сети», or «Нет сети», instead of a queue that seems stuck.
+        foreach (var blocked in jobs
+            .Where(j => j.Kind == DownloadKind.Track && j.State == DownloadState.Queued && j.StagedFile is null)
+            .Select(j => (Job: j, Blocker: NetworkPolicy.Blocker(j, _network)))
+            .Where(x => x.Blocker != DownloadReason.None)
+            .GroupBy(x => x.Blocker))
+        {
+            await _store.ApplyManyAsync(blocked.Select(x => x.Job.Id), DownloadTrigger.WaitForNetwork, blocked.Key).ConfigureAwait(false);
+        }
+
+        jobs = await _store.GetAllAsync().ConfigureAwait(false);
+        var queued = jobs.Where(j => j.Kind == DownloadKind.Track && j.State == DownloadState.Queued).ToList();
+        var wifi = jobs.Where(j => j.Kind == DownloadKind.Track && j.State == DownloadState.WaitingForNetwork).ToList();
+        if (queued.Count == 0 && wifi.Count == 0)
+        {
+            return null;
+        }
+
+        var network = NetworkPolicy.For([.. queued, .. wifi]);
+        var bytes = queued.Concat(wifi).Sum(j => SpacePolicy.ExpectedSize(j) + ResolveOverhead);
+        var result = _work.ScheduleDownloads(network, bytes);
+        if (result == ScheduleResult.Refused)
+        {
+            _logger.LogWarning("The system refused to schedule the downloads.");
+            await _store.ApplyManyAsync(queued.Concat(wifi).Select(j => j.Id), DownloadTrigger.ScheduleRefused).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// The bytes an extractor spends to resolve one track.
+    /// </summary>
+    public const long ResolveOverhead = 1_400_000;
+
+    private bool HasSpaceFor(DownloadJob job)
+    {
+        // A staged file needs its real size in the collection (and nothing more in staging); a download needs its expected size
+        // in both, less what staging already holds.
+        if (job.StagedFile is { } staged)
+        {
+            var size = _files.FileSize(staged);
+            return SpacePolicy.IsEnough(size, size, _files.FreeSpace(_directories.StagingDirectory), _files.FreeSpace(_storage.CollectionRoot));
+        }
+
+        var partial = job.StagingPath is { } folder ? _files.SizeOf(folder) : 0;
+        return SpacePolicy.IsEnough(SpacePolicy.ExpectedSize(job), partial, _files.FreeSpace(_directories.StagingDirectory),
+            _files.FreeSpace(_storage.CollectionRoot));
+    }
+
+    private async Task ResumeWhereAsync(Func<DownloadJob, bool> filter)
+    {
+        var jobs = await _store.GetAllAsync().ConfigureAwait(false);
+        await _store.ApplyManyAsync(jobs.Where(j => j.Kind == DownloadKind.Track && j.State == DownloadState.Paused && filter(j)).Select(j => j.Id),
+            DownloadTrigger.Resume).ConfigureAwait(false);
+        await ScheduleAsync().ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<DownloadJob>> TreeAsync(long id)
+    {
+        var all = await _store.GetAllAsync().ConfigureAwait(false);
+        var children = all.Where(j => j.ParentId is not null).ToLookup(j => j.ParentId!.Value);
+        var result = all.Where(j => j.Id == id).ToList();
+        for (var i = 0; i < result.Count; i++)
+        {
+            result.AddRange(children[result[i].Id]);
+        }
+
+        return result;
+    }
+
+    private void DeleteQuietly(string folder)
+    {
+        try
+        {
+            _files.DeleteTree(folder);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("Staging {Folder} could not be deleted ({Error}).", folder, exception.GetType().Name);
+        }
+    }
+}

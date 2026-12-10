@@ -141,6 +141,12 @@ public sealed class Publisher
             }
 
             tags = _tags.Read(request.SourcePath, sniff);
+            if (request.Hints is { } hints)
+            {
+                // A file that could not be tagged still gets the artist and title its origin knows.
+                tags = hints.Fill(tags);
+            }
+
             sha256 = _files.ComputeSha256(request.SourcePath);
         }
         catch (FileNotFoundException)
@@ -555,6 +561,10 @@ public sealed class Publisher
             stamp = _files.GetStamp(job.TargetPath) ?? throw new FileNotFoundException("The final file is gone.", job.TargetPath);
             sniff = ContainerSniffer.Sniff(job.TargetPath);
             tags = _tags.Read(job.TargetPath, sniff);
+            if (job.Hints is { } hints)
+            {
+                tags = hints.Fill(tags);
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

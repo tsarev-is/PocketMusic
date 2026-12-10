@@ -42,6 +42,11 @@ public sealed record SettingsExternalServicesRef : NavRef;
 public sealed record SettingsOutboundLogRef : NavRef;
 
 /// <summary>
+/// The settings hub opened at «Хранилище» («Освободить место» of a download).
+/// </summary>
+public sealed record SettingsStorageRef : NavRef;
+
+/// <summary>
 /// Registers the Settings routes in the app shell.
 /// </summary>
 public static class SettingsPages
@@ -53,6 +58,8 @@ public static class SettingsPages
     {
         pages.Register<SettingsRef>(_ => services.GetRequiredService<SettingsViewModel>(),
             model => new SettingsView((SettingsViewModel)model), availableWithoutCollection: true);
+        pages.Register<SettingsStorageRef>(_ => services.GetRequiredService<SettingsViewModel>(),
+            model => new SettingsView((SettingsViewModel)model, focusStorage: true), availableWithoutCollection: true);
         pages.Register<SettingsTrashRef>(_ => services.GetRequiredService<StoredItemsViewModel>(),
             model => new StoredItemsView((StoredItemsViewModel)model, trash: true), availableWithoutCollection: true);
         pages.Register<SettingsHiddenRef>(_ => services.GetRequiredService<StoredItemsViewModel>(),

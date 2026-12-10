@@ -166,6 +166,29 @@ The «Поиск» tab searches the collection on the phone only: artists, album
 - Recent queries (20) and recently opened objects (10) stay on the phone, only in the private part of a backup. «Очистить историю» removes both.
 - Voice input uses the recogniser that works on the device (Russian, `createOnDeviceSpeechRecognizer`); the microphone permission is asked at the first touch of the microphone. Without it, or without an installed offline language, the keyboard opens.
 
+## Downloads
+
+The «Загрузки» tab (the fourth) shows every download: albums and playlists with their tracks, single tracks and links.
+Jobs live in the `download_job` table (migration `0013_acquisition`), so a killed process loses nothing; the table is not
+part of backups.
+
+- One executor runs downloads: a user-initiated data transfer job (`DownloadJobService`, job 7003). It is scheduled only
+  from the visible app, with the network of the strictest unfinished job (Wi-Fi only when every job asks for it) and the
+  expected bytes. Its notification («Загрузки», low importance) has «Пауза» and «Открыть»; without the notification
+  permission downloads still run.
+- yt-dlp runs as at most two processes; an album or a playlist is one process with the list of its missing indexes
+  (`-I`), a single track has its own. Files are written to `noBackupFilesDir/staging/downloads/<job>/` and continue from
+  their `.part` after a stop; a new process gets fresh links, and a different format starts the file again.
+- Before a start the free space must cover the rest of the file plus max(500 MB, 10 %); it is checked again during the
+  download. A downloaded file must decode (first and last seconds) and match the expected length within 3 s.
+- Files reach `Library/` only through the publication protocol (kind `download`, provenance `download`/`<source>:<id>`);
+  a track already in the collection is not downloaded again, and a file with the same bytes gives the existing track.
+- At start the jobs are reconciled: a job still scheduled in the system goes on by itself; a job gone from the system
+  queue was stopped by the owner («Стоп» in the task manager) and waits for «Продолжить» under the banner
+  «Загрузки приостановлены».
+- `MaintenanceJobService` also runs automatic work in portions of 50 with a saved cursor (job 7004, battery not low) and
+  defers it when `getThermalHeadroom(30)` reaches 0.9.
+
 ## Backups, playlists and restore
 
 Once a day (and at the start of the app when the last one is older than 36 hours; «Сделать сейчас» does it on demand) the

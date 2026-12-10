@@ -1,0 +1,539 @@
+using System.Globalization;
+using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Text;
+
+namespace PocketMusic.Texts;
+
+/// <summary>
+/// The texts of «Загрузки»: statuses, reasons, actions, the notification and TalkBack. Technical codes
+/// appear only in «Подробности».
+/// </summary>
+public static class DownloadTexts
+{
+    /// <summary>
+    /// The tab and its first segment.
+    /// </summary>
+    public const string Downloads = "Загрузки";
+
+    /// <summary>
+    /// The second segment.
+    /// </summary>
+    public const string Wishlist = "Желаемое";
+
+    /// <summary>
+    /// The header actions.
+    /// </summary>
+    public const string PauseAll = "Пауза всех", ResumeAll = "Продолжить все", WifiOnly = "Только по Wi-Fi";
+
+    /// <summary>
+    /// The banner after «Стоп» in the task manager.
+    /// </summary>
+    public const string StoppedBanner = "Загрузки приостановлены", Continue = "Продолжить";
+
+    /// <summary>
+    /// The empty state of «Загрузки».
+    /// </summary>
+    public const string EmptyTitle = "Загрузок нет", EmptyText = "Скачивайте из поиска или делитесь ссылкой с приложением", FindMusic = "Найти музыку";
+
+    /// <summary>
+    /// The empty state of «Желаемое».
+    /// </summary>
+    public const string WishlistEmptyTitle = "Пока пусто", WishlistEmptyText = "Добавляйте сюда треки и альбомы, которых нет в библиотеке";
+
+    /// <summary>
+    /// «Очистить» of «Готово».
+    /// </summary>
+    public const string Clear = "Очистить";
+
+    /// <summary>
+    /// The sheet «Нужен ваш выбор».
+    /// </summary>
+    public const string ChoiceTitle = "Нужен ваш выбор", NoneFits = "Ни один не подходит", Preview = "Послушать фрагмент";
+
+    /// <summary>
+    /// The confirmation of a cancel.
+    /// </summary>
+    public const string KeepDownloading = "Не отменять", CancelDownload = "Отменить загрузку";
+
+    /// <summary>
+    /// The sheet «Подробности».
+    /// </summary>
+    public const string Details = "Подробности";
+
+    /// <summary>
+    /// The notification channel and its actions.
+    /// </summary>
+    public const string Channel = "Загрузки", Pause = "Пауза", Open = "Открыть";
+
+    /// <summary>
+    /// The parent shows the progress of its tracks: «3 из 12».
+    /// </summary>
+    /// <param name="progress">
+    /// The progress.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string Count(DownloadProgress progress) =>
+        RuNumber.Format(progress.Imported) + " из " + RuNumber.Format(progress.Total);
+
+    /// <summary>
+    /// The title of a section.
+    /// </summary>
+    /// <param name="section">
+    /// The section.
+    /// </param>
+    /// <returns>
+    /// For example «Нужно ваше действие».
+    /// </returns>
+    public static string SectionTitle(DownloadSection section) => section switch
+    {
+        DownloadSection.NeedsAction => "Нужно ваше действие",
+        DownloadSection.Errors => "Ошибки",
+        DownloadSection.Active => "Активные",
+        DownloadSection.Waiting => "Ожидают",
+        _ => "Готово",
+    };
+
+    /// <summary>
+    /// The label of an action.
+    /// </summary>
+    /// <param name="action">
+    /// The action.
+    /// </param>
+    /// <returns>
+    /// A verb for the button.
+    /// </returns>
+    public static string ActionLabel(DownloadAction action) => action switch
+    {
+        DownloadAction.ChooseVersion => "Выбрать версию",
+        DownloadAction.SignIn => "Войти",
+        DownloadAction.FreeSpace => "Освободить место",
+        DownloadAction.GrantAccess => "Дать доступ",
+        DownloadAction.DownloadOverMobile => "Скачать по мобильной сети",
+        DownloadAction.NetworkSettings => "Настройки сети",
+        DownloadAction.Resume => "Продолжить",
+        DownloadAction.Pause => "Пауза",
+        DownloadAction.StartAgain => "Запустить снова",
+        DownloadAction.ContinueNow => "Продолжить сейчас",
+        DownloadAction.Retry => "Повторить",
+        DownloadAction.RetryAlbum => "Повторить альбом",
+        DownloadAction.OtherSource => "Другой источник",
+        DownloadAction.Remove => "Убрать",
+        DownloadAction.UpdateExtractor => "Обновить yt-dlp",
+        DownloadAction.DownloadAgain => "Скачать снова",
+        DownloadAction.AddToWishlist => "В список желаний",
+        DownloadAction.Open => "Открыть",
+        DownloadAction.Cancel => "Отменить",
+        _ => Details,
+    };
+
+    /// <summary>
+    /// The label of a source.
+    /// </summary>
+    /// <param name="source">
+    /// The provider name stored in the job.
+    /// </param>
+    /// <returns>
+    /// For example «YouTube Music».
+    /// </returns>
+    public static string SourceLabel(string? source) => source switch
+    {
+        "YouTubeMusic" => "YouTube Music",
+        "YouTube" => "YouTube",
+        "SoundCloud" => "SoundCloud",
+        null or "" => "Источник",
+        _ => "Сайт",
+    };
+
+    /// <summary>
+    /// The second line of a row: source and quality, «YouTube Music · Opus 160».
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string SourceLine(DownloadJob job) =>
+        job.Quality is { Length: > 0 } quality ? SourceLabel(job.Source) + " · " + quality : SourceLabel(job.Source);
+
+    /// <summary>
+    /// A copy in the sheet «Нужен ваш выбор»: title, version, source, quality and length.
+    /// </summary>
+    /// <param name="candidate">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string CandidateLine(DownloadCandidate candidate)
+    {
+        var parts = new List<string> { candidate.Title };
+        if (candidate.Version is { Length: > 0 } version)
+        {
+            parts.Add(version);
+        }
+
+        parts.Add(SourceLabel(candidate.Source));
+        if (candidate.Quality is { Length: > 0 } quality)
+        {
+            parts.Add(quality);
+        }
+
+        if (candidate.DurationMs is { } ms && ms > 0)
+        {
+            var length = TimeSpan.FromMilliseconds(ms);
+            parts.Add(length.TotalHours >= 1
+                ? length.ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture)
+                : length.ToString(@"m\:ss", CultureInfo.InvariantCulture));
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// The short status of a row, without bytes and speed.
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <param name="progress">
+    /// The progress of a parent, or <see langword="null"/> for a track.
+    /// </param>
+    /// <returns>
+    /// The status.
+    /// </returns>
+    public static string Status(DownloadJob job, DownloadProgress? progress = null) => job.State switch
+    {
+        DownloadState.Queued when job.StopKind == StopKind.SystemStopped => "Приостановлено системой, продолжится само",
+        DownloadState.Queued => "В очереди",
+        DownloadState.Resolving => "Ищем источник",
+        DownloadState.Downloading when progress is not null => Count(progress),
+        DownloadState.Downloading => "Скачивается",
+        DownloadState.Verifying => "Проверяем файл",
+        DownloadState.Publishing => "Добавляем в коллекцию",
+        DownloadState.Imported when job.Reason == DownloadReason.AlreadyInCollection => "Уже в коллекции",
+        DownloadState.Imported when progress is not null => "Готово · " + Count(progress),
+        DownloadState.Imported => "Готово",
+        DownloadState.Paused when job.StopKind == StopKind.UserStop => "Приостановлено",
+        DownloadState.Paused => "На паузе",
+        DownloadState.Cancelled => "Отменено",
+        DownloadState.Failed when job.Reason == DownloadReason.PartialAlbum && progress is not null => "Скачано частично: " + Count(progress),
+        _ => Reason(job.Reason, job.Source),
+    };
+
+    /// <summary>
+    /// What happened, for a wait or an error.
+    /// </summary>
+    /// <param name="reason">
+    /// The reason.
+    /// </param>
+    /// <param name="source">
+    /// The provider name, for «… недоступен из текущей сети».
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string Reason(DownloadReason reason, string? source = null) => reason switch
+    {
+        DownloadReason.WifiRequired => "Ждёт Wi-Fi",
+        DownloadReason.NoNetwork => "Нет сети",
+        DownloadReason.LowSpace => "Мало места",
+        DownloadReason.SignInRequired => "Нужен вход",
+        DownloadReason.FileAccessRequired => "Нужен доступ к файлам",
+        DownloadReason.ChoiceRequired => "Нужен ваш выбор",
+        DownloadReason.ScheduleRefused => "Система не дала запустить загрузку",
+        DownloadReason.Blocked => SourceLabel(source) + " недоступен из текущей сети. Попробуйте позже или выберите другой источник.",
+        DownloadReason.Unavailable => "Удалено или скрыто владельцем",
+        DownloadReason.Protected => "Защищено, скачать нельзя",
+        DownloadReason.ExtractorBroken => "Загрузчик не справился с источником. Обновите yt-dlp.",
+        DownloadReason.VerificationFailed => "Файл не прошёл проверку",
+        DownloadReason.PartialAlbum => "Скачано частично",
+        DownloadReason.Lost => "Файл потерян при импорте",
+        DownloadReason.NoMatchingCopy => "Подходящей копии нет",
+        DownloadReason.AlreadyInCollection => "Уже в коллекции",
+        DownloadReason.Other => "Не удалось скачать. Попробуйте ещё раз.",
+        _ => "",
+    };
+
+    /// <summary>
+    /// The percent of a download whose size is known: «45 %».
+    /// </summary>
+    /// <param name="done">
+    /// Downloaded bytes.
+    /// </param>
+    /// <param name="total">
+    /// The size.
+    /// </param>
+    /// <returns>
+    /// The text, or an empty one when the size is unknown.
+    /// </returns>
+    public static string Percent(long done, long? total) =>
+        total is > 0 ? Math.Clamp((int)(done * 100 / total.Value), 0, 100).ToString(CultureInfo.InvariantCulture) + " %" : "";
+
+    /// <summary>
+    /// The line of an expanded row: «12,4 / 31 МБ · 1,2 МБ/с · ~20 с», or «12,4 МБ · 1,2 МБ/с · размер неизвестен».
+    /// </summary>
+    /// <param name="done">
+    /// Downloaded bytes.
+    /// </param>
+    /// <param name="total">
+    /// The size, when known.
+    /// </param>
+    /// <param name="speed">
+    /// Bytes per second.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string Transfer(long done, long? total, long? speed)
+    {
+        var parts = new List<string>();
+        parts.Add(total is > 0 ? Megabytes(done) + " / " + RuSize.Format(total.Value) : Megabytes(done) + " МБ");
+        if (speed is > 0)
+        {
+            parts.Add(RuSize.Format(speed.Value) + "/с");
+        }
+
+        if (total is > 0 && speed is > 0)
+        {
+            var seconds = Math.Max(1, (total.Value - done) / speed.Value);
+            parts.Add("~" + (seconds < 60 ? seconds.ToString(CultureInfo.InvariantCulture) + " с" : RuDuration.Total(TimeSpan.FromSeconds(seconds))));
+        }
+        else if (total is null or <= 0)
+        {
+            parts.Add("размер неизвестен");
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// The confirmation of a cancel of an album or a discography: «Отменить загрузку альбома?».
+    /// </summary>
+    /// <param name="kind">
+    /// The level of the job.
+    /// </param>
+    /// <returns>
+    /// The question.
+    /// </returns>
+    public static string CancelQuestion(DownloadKind kind) => kind == DownloadKind.Discography
+        ? "Отменить загрузку дискографии?"
+        : "Отменить загрузку альбома?";
+
+    /// <summary>
+    /// How many tracks a cancel stops: «Не скачано 7 треков».
+    /// </summary>
+    /// <param name="tracks">
+    /// Unfinished tracks.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string NotDownloaded(int tracks) => (tracks % 10 == 1 && tracks % 100 != 11 ? "Не скачан " : "Не скачано ") + RuPlural.Track.Count(tracks);
+
+    /// <summary>
+    /// The name of the tab TalkBack reads: «Загрузки, 3 активных».
+    /// </summary>
+    /// <param name="title">
+    /// The title of the tab.
+    /// </param>
+    /// <param name="active">
+    /// Unfinished track jobs.
+    /// </param>
+    /// <returns>
+    /// The name, or the title when nothing is active.
+    /// </returns>
+    public static string TabBadge(string title, int active) =>
+        active > 0 ? title + ", " + RuNumber.Format(active) + " " + (active % 10 == 1 && active % 100 != 11 ? "активная" : "активных") : title;
+
+    /// <summary>
+    /// What TalkBack says when a job changes state: only «готово» and «ошибка», once, never percents.
+    /// </summary>
+    /// <param name="before">
+    /// The job before, or <see langword="null"/> for a new job.
+    /// </param>
+    /// <param name="after">
+    /// The job now.
+    /// </param>
+    /// <returns>
+    /// The phrase, or <see langword="null"/> when nothing is said.
+    /// </returns>
+    public static string? Announcement(DownloadJob? before, DownloadJob after)
+    {
+        if (before is null || before.State == after.State)
+        {
+            return null;
+        }
+
+        return after.State switch
+        {
+            DownloadState.Imported => "„" + after.Title + "“: готово",
+            DownloadState.Failed => "„" + after.Title + "“: ошибка. " + Reason(after.Reason, after.Source),
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// The one phrase of a row for TalkBack: title and state, without percents.
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <param name="progress">
+    /// The progress of a parent.
+    /// </param>
+    /// <returns>
+    /// The phrase.
+    /// </returns>
+    public static string RowName(DownloadJob job, DownloadProgress? progress = null)
+    {
+        var kind = job.Kind switch
+        {
+            DownloadKind.Album => "Альбом",
+            DownloadKind.Discography => "Дискография",
+            DownloadKind.Link => "Ссылка",
+            _ => "Трек",
+        };
+        var status = job.State == DownloadState.Downloading && progress is null ? "скачивается" : Status(job, progress).TrimEnd('.');
+        return kind + " „" + job.Title + "“, " + status;
+    }
+
+    /// <summary>
+    /// The text of the notification of the executor: «Дискография Radiohead: 6/9 альбомов · 71/112 треков» or
+    /// «Скачивается „…“ · 45 %».
+    /// </summary>
+    /// <param name="jobs">
+    /// Every job.
+    /// </param>
+    /// <param name="runStarted">
+    /// When the current run of the executor started: jobs finished since then stay in the totals until the run ends.
+    /// </param>
+    /// <returns>
+    /// The text, or <see langword="null"/> when nothing is downloading or waiting.
+    /// </returns>
+    public static string? Notification(IReadOnlyList<DownloadJob> jobs, DateTimeOffset? runStarted = null)
+    {
+        // The totals are those of the run: what it works on and what it has finished, not what the owner paused or what
+        // waits for the owner's action.
+        var roots = jobs.Where(j => j.ParentId is null && InRun(j, runStarted)).ToList();
+        if (!roots.Any(r => DownloadStateMachine.IsUnfinished(r.State)))
+        {
+            return null;
+        }
+
+        var children = jobs.Where(j => j.ParentId is not null).ToLookup(j => j.ParentId!.Value);
+        List<DownloadJob> TracksOf(DownloadJob root)
+        {
+            if (root.Kind == DownloadKind.Track)
+            {
+                return [root];
+            }
+
+            var tracks = new List<DownloadJob>();
+            foreach (var child in children[root.Id])
+            {
+                tracks.AddRange(TracksOf(child));
+            }
+
+            return tracks;
+        }
+
+        if (roots.Count == 1)
+        {
+            var root = roots[0];
+            var tracks = TracksOf(root);
+            var progress = DownloadAggregation.ProgressOf(tracks, root.Kind == DownloadKind.Discography ? children[root.Id].ToList() : null);
+            switch (root.Kind)
+            {
+                case DownloadKind.Discography:
+                    return "Дискография " + (root.Artist ?? root.Title) + ": " + progress.AlbumsDone + "/" + progress.Albums + " "
+                        + RuPlural.Album.Form(progress.Albums) + " · " + Tracks(progress);
+                case DownloadKind.Track:
+                    var percent = Percent(root.BytesDone, root.BytesTotal);
+                    return "Скачивается „" + root.Title + "“" + (percent.Length > 0 ? " · " + percent : "");
+                default:
+                    return "„" + root.Title + "“: " + Tracks(progress);
+            }
+        }
+
+        var all = roots.SelectMany(TracksOf).ToList();
+        var sum = DownloadAggregation.ProgressOf(all);
+        return "Загрузки: " + Tracks(sum);
+    }
+
+    private static bool InRun(DownloadJob root, DateTimeOffset? runStarted)
+    {
+        if (DownloadStateMachine.IsUnfinished(root.State))
+        {
+            return root.State is not (DownloadState.Paused or DownloadState.WaitingForUser);
+        }
+
+        return root.State == DownloadState.Imported && runStarted is { } since && root.FinishedAt >= since;
+    }
+
+    private static string Tracks(DownloadProgress progress) =>
+        progress.Imported + "/" + progress.Total + " " + RuPlural.Track.Form(progress.Total);
+
+    /// <summary>
+    /// The lines of «Подробности»: the code, the version of yt-dlp and the times of the stages, without addresses or secrets.
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <param name="zone">
+    /// The time zone of the phone.
+    /// </param>
+    /// <returns>
+    /// The lines.
+    /// </returns>
+    public static IReadOnlyList<string> DetailLines(DownloadJob job, TimeZoneInfo? zone = null)
+    {
+        zone ??= TimeZoneInfo.Local;
+        var lines = new List<string>
+        {
+            "Код: " + (job.ErrorDetail is { Length: > 0 } code ? "ACQ-" + job.Reason + "/" + code : "ACQ-" + job.Reason),
+            "Версия yt-dlp: " + (job.EngineVersion ?? "нет"),
+        };
+        if (job.StageTimes is { Length: > 0 } stages)
+        {
+            var map = System.Text.Json.JsonSerializer.Deserialize(stages, DownloadTextJson.Default.DictionaryStringInt64) ?? [];
+            foreach (var (state, at) in map.OrderBy(p => p.Value))
+            {
+                var time = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds(at), zone);
+                lines.Add(StageName(state) + ": " + time.ToString("HH:mm:ss", CultureInfo.InvariantCulture));
+            }
+        }
+
+        return lines;
+    }
+
+    private static string StageName(string state) => state switch
+    {
+        "queued" => "В очереди",
+        "resolving" => "Ищем источник",
+        "downloading" => "Скачивается",
+        "verifying" => "Проверяем файл",
+        "publishing" => "Добавляем в коллекцию",
+        "imported" => "Готово",
+        "paused" => "На паузе",
+        "waiting_for_network" => "Ждёт сеть",
+        "waiting_for_user" => "Ждёт действия",
+        "failed" => "Ошибка",
+        "cancelled" => "Отменено",
+        _ => state,
+    };
+
+    private static string Megabytes(long bytes)
+    {
+        var value = Math.Round(bytes / 1_000_000m, bytes < 10_000_000 ? 1 : bytes < 100_000_000 ? 1 : 0, MidpointRounding.AwayFromZero);
+        return RuNumber.Format(value);
+    }
+}
+
+/// <summary>
+/// Trim-safe JSON of the stage times.
+/// </summary>
+[System.Text.Json.Serialization.JsonSerializable(typeof(Dictionary<string, long>))]
+internal sealed partial class DownloadTextJson : System.Text.Json.Serialization.JsonSerializerContext;

@@ -47,6 +47,9 @@ public class MainActivity : AvaloniaMainActivity
 
         // The navigation mode or the back gesture sensitivity may have changed in the system settings.
         MainApplication.Services.GetRequiredService<AndroidSystemGestureInsets>().Refresh(this);
+
+        // Back in front: queued downloads can be scheduled again (only a visible app may start a user-initiated job).
+        _ = Task.Run(() => MainApplication.RecheckDownloadsAsync(MainApplication.Services));
     }
 
     public override void OnWindowFocusChanged(bool hasFocus)
@@ -72,6 +75,7 @@ public class MainActivity : AvaloniaMainActivity
         MainApplication.Services.GetRequiredService<AndroidSystemGestureInsets>().Attach(this);
         HeadingAccessibility.Attach(this);
         ReceiveFiles(Intent);
+        OpenDownloads(Intent);
 #if DEBUG
         PlaybackDebug.Handle(Intent);
         DataSafetyDebug.Handle(Intent);
@@ -118,10 +122,29 @@ public class MainActivity : AvaloniaMainActivity
         });
     }
 
+    /// <summary>
+    /// «Открыть» of the download notification: the «Загрузки» tab comes to the front.
+    /// </summary>
+    /// <param name="intent">
+    /// The intent that started or came to the activity.
+    /// </param>
+    private static void OpenDownloads(global::Android.Content.Intent? intent)
+    {
+        if (intent?.GetStringExtra(PocketMusic.Android.Downloads.DownloadNotifications.OpenExtra) != PocketMusic.Android.Downloads.DownloadNotifications.OpenDownloads)
+        {
+            return;
+        }
+
+        intent.RemoveExtra(PocketMusic.Android.Downloads.DownloadNotifications.OpenExtra);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            MainApplication.Services.GetRequiredService<PocketMusic.Shell.ShellViewModel>().SelectTab(PocketMusic.Shell.TabId.Downloads));
+    }
+
     protected override void OnNewIntent(global::Android.Content.Intent? intent)
     {
         base.OnNewIntent(intent);
         ReceiveFiles(intent);
+        OpenDownloads(intent);
 #if DEBUG
         PlaybackDebug.Handle(intent);
         DataSafetyDebug.Handle(intent);

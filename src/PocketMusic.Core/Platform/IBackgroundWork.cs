@@ -1,0 +1,151 @@
+namespace PocketMusic.Core.Platform;
+
+/// <summary>
+/// The answer of the system to a request to run the downloads.
+/// </summary>
+public enum ScheduleResult
+{
+    /// <summary>
+    /// The system accepted the job.
+    /// </summary>
+    Accepted,
+
+    /// <summary>
+    /// The system refused it (<c>RESULT_FAILURE</c> or an exception).
+    /// </summary>
+    Refused,
+
+    /// <summary>
+    /// The app is not visible: a user-initiated job cannot be started now; nothing was asked.
+    /// </summary>
+    NotVisible,
+}
+
+/// <summary>
+/// The network condition a download job runs under.
+/// </summary>
+public enum DownloadNetwork
+{
+    /// <summary>
+    /// Any network.
+    /// </summary>
+    Any,
+
+    /// <summary>
+    /// An unmetered network (Wi-Fi).
+    /// </summary>
+    Unmetered,
+}
+
+/// <summary>
+/// Background work of the platform: explicit downloads are a user-initiated data transfer job.
+/// </summary>
+public interface IBackgroundWork
+{
+    /// <summary>
+    /// Gets whether the download job is in the system queue (scheduled or running). After «Стоп» in the task manager it is not.
+    /// </summary>
+    bool IsDownloadJobPending { get; }
+
+    /// <summary>
+    /// Asks the system to run the downloads. Called only from the visible app; does not wait for the executor.
+    /// </summary>
+    /// <param name="network">
+    /// The network condition of the job.
+    /// </param>
+    /// <param name="estimatedBytes">
+    /// The bytes the job is expected to transfer.
+    /// </param>
+    /// <returns>
+    /// The answer of the system.
+    /// </returns>
+    ScheduleResult ScheduleDownloads(DownloadNetwork network, long estimatedBytes);
+
+    /// <summary>
+    /// Removes the download job from the system queue (nothing is left to download, or every job is paused).
+    /// </summary>
+    void CancelDownloads();
+}
+
+/// <summary>
+/// The network the phone has now.
+/// </summary>
+public interface INetworkStatus
+{
+    /// <summary>
+    /// Gets whether any network with internet is connected.
+    /// </summary>
+    bool IsConnected { get; }
+
+    /// <summary>
+    /// Gets whether the connected network is unmetered (Wi-Fi).
+    /// </summary>
+    bool IsUnmetered { get; }
+
+    /// <summary>
+    /// Raised when the network changes.
+    /// </summary>
+    event EventHandler? Changed;
+}
+
+/// <summary>
+/// The thermal state of the phone, for automatic work.
+/// </summary>
+public interface IThermalStatus
+{
+    /// <summary>
+    /// Forecasts the thermal headroom (<c>PowerManager.getThermalHeadroom</c>): 1.0 means throttling starts.
+    /// </summary>
+    /// <param name="forecast">
+    /// How far ahead.
+    /// </param>
+    /// <returns>
+    /// The headroom, or <see langword="null"/> when the phone does not tell.
+    /// </returns>
+    float? Headroom(TimeSpan forecast);
+}
+
+/// <summary>
+/// The result of probing a downloaded file.
+/// </summary>
+/// <param name="Decodes">
+/// Whether an audio track was found and its first and last seconds decode.
+/// </param>
+/// <param name="DurationMs">
+/// The duration of the container.
+/// </param>
+/// <param name="Code">
+/// A technical code of a failed probe, for «Подробности».
+/// </param>
+public sealed record MediaProbe(bool Decodes, long? DurationMs, string? Code = null);
+
+/// <summary>
+/// Opens a downloaded file and decodes its beginning and end (Android: <c>MediaExtractor</c> and <c>MediaCodec</c>).
+/// </summary>
+public interface IMediaVerifier
+{
+    /// <summary>
+    /// Probes a file.
+    /// </summary>
+    /// <param name="path">
+    /// The file in staging.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Stops the probe.
+    /// </param>
+    /// <returns>
+    /// What the probe found.
+    /// </returns>
+    Task<MediaProbe> ProbeAsync(string path, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// System screens the downloads send the owner to.
+/// </summary>
+public interface ISystemPanels
+{
+    /// <summary>
+    /// Opens the system panel of the internet connection («Настройки сети»).
+    /// </summary>
+    void OpenNetworkSettings();
+}

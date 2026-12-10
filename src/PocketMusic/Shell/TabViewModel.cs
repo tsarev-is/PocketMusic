@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Texts;
+using PocketMusic.ViewModels;
 
 namespace PocketMusic.Shell;
 
@@ -12,6 +13,11 @@ public sealed partial class TabViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibleName))]
     private bool _isSelected;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(HasBadge))]
+    private int _badge;
 
     /// <summary>
     /// Creates a tab.
@@ -34,6 +40,11 @@ public sealed partial class TabViewModel : ObservableObject
         Stack = new TabStack(root);
         Position = position;
         Count = count;
+        if (root.ViewModel is ITabBadge badge)
+        {
+            Badge = badge.BadgeCount;
+            badge.BadgeCountChanged += (_, _) => UiThread.Run(() => Badge = badge.BadgeCount);
+        }
     }
 
     /// <summary>
@@ -68,13 +79,19 @@ public sealed partial class TabViewModel : ObservableObject
     {
         TabId.Home => Icons.Home,
         TabId.Search => Icons.Search,
+        TabId.Downloads => Icons.Download,
         _ => Icons.LibraryMusic,
     };
 
     /// <summary>
-    /// Gets the name TalkBack reads: «Поиск, вкладка, 2 из 3».
+    /// Gets whether the circle with the number is shown on the icon.
     /// </summary>
-    public string AccessibleName => ShellTexts.TabName(Title, Position, Count);
+    public bool HasBadge => Badge > 0;
+
+    /// <summary>
+    /// Gets the name TalkBack reads: «Поиск, вкладка, 2 из 4»; with active downloads «Загрузки, 3 активных, вкладка, 4 из 4».
+    /// </summary>
+    public string AccessibleName => ShellTexts.TabName(DownloadTexts.TabBadge(Title, Badge), Position, Count);
 
     /// <summary>
     /// Gets the title of a tab.
@@ -83,12 +100,13 @@ public sealed partial class TabViewModel : ObservableObject
     /// The tab.
     /// </param>
     /// <returns>
-    /// «Главная», «Поиск» or «Библиотека».
+    /// «Главная», «Поиск», «Библиотека» or «Загрузки».
     /// </returns>
     public static string TitleOf(TabId id) => id switch
     {
         TabId.Home => ShellTexts.Home,
         TabId.Search => ShellTexts.Search,
+        TabId.Downloads => DownloadTexts.Downloads,
         _ => ShellTexts.Library,
     };
 }

@@ -1,0 +1,756 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Extractor;
+using PocketMusic.Core.Library.Data;
+
+namespace PocketMusic.Core.Acquisition;
+
+/// <summary>
+/// The jobs in <c>download_job</c>: every change goes through the single writer of the database and, for a state, through
+/// <see cref="DownloadStateMachine"/>; a parent follows its children in the same transaction.
+/// </summary>
+public sealed class DownloadJobStore : IExtractorVersionReferences
+{
+    private const string Columns =
+        "id, parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, reason, stop_kind, attempt, "
+        + "bytes_done, bytes_total, speed, format_id, quality, engine_version, staging_path, staged_file, publish_job_id, track_id, "
+        + "wifi_only, candidate_ref, candidates_json, expected_duration_ms, expected_size, error_detail, stage_times, created_at, "
+        + "updated_at, finished_at, staged_from, verified, superseded";
+
+    private readonly LibraryDbWriter _writer;
+    private readonly TimeProvider _time;
+    private readonly ILogger<DownloadJobStore> _logger;
+
+    /// <summary>
+    /// Creates the store.
+    /// </summary>
+    /// <param name="writer">
+    /// The single writer of the library database.
+    /// </param>
+    /// <param name="time">
+    /// Clock.
+    /// </param>
+    /// <param name="logger">
+    /// Log.
+    /// </param>
+    public DownloadJobStore(LibraryDbWriter writer, TimeProvider time, ILogger<DownloadJobStore> logger)
+    {
+        _writer = writer;
+        _time = time;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Raised after jobs changed, on the writer's thread.
+    /// </summary>
+    public event Action? Changed;
+
+    /// <summary>
+    /// Gets the clock of the store.
+    /// </summary>
+    public TimeProvider Time => _time;
+
+    /// <summary>
+    /// Adds a download. A job for the same item that is not finished is reused; a track that is already in the collection gives
+    /// a job that ends at once with «Уже в коллекции».
+    /// </summary>
+    /// <param name="request">
+    /// The download.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Stops the wait for the writer.
+    /// </param>
+    /// <returns>
+    /// The root job and whether it was created now.
+    /// </returns>
+    public async Task<(long Id, bool Created)> EnqueueAsync(DownloadRequest request, CancellationToken cancellationToken = default)
+    {
+        await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var result = await _writer.ExecuteAsync(c =>
+        {
+            var existing = c.Scalar<long?>(
+                "SELECT id FROM download_job WHERE target_ref = @t AND kind = @k AND state NOT IN ('imported', 'failed', 'cancelled') ORDER BY id LIMIT 1",
+                ("@t", request.Item.TargetRef), ("@k", KindName(request.Kind)));
+            if (existing is { } id)
+            {
+                return (id, false);
+            }
+            var root = Insert(c, request, null);
+            return (root, true);
+        }, cancellationToken).ConfigureAwait(false);
+        Changed?.Invoke();
+        return result;
+    }
+
+    /// <summary>
+    /// Turns a parsed link into an album with its tracks or into a set of tracks.
+    /// </summary>
+    /// <param name="linkId">
+    /// The link job.
+    /// </param>
+    /// <param name="kind">
+    /// <see cref="DownloadKind.Album"/> for an album or a playlist, <see cref="DownloadKind.Link"/> for a set of tracks.
+    /// </param>
+    /// <param name="item">
+    /// The parsed item (the playlist address, title, artist).
+    /// </param>
+    /// <param name="tracks">
+    /// The tracks.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the children are stored.
+    /// </returns>
+    public async Task<bool> ExpandAsync(long linkId, DownloadKind kind, DownloadItem item, IReadOnlyList<DownloadItem> tracks)
+    {
+        var expanded = await _writer.ExecuteAsync(c =>
+        {
+            var link = Load(c, linkId) ?? throw new InvalidOperationException("The link job is gone.");
+            // A link is parsed once: a repeated result changes nothing, and a cancelled or finished link gets no new tracks.
+            if (link.Kind != DownloadKind.Link || link.IsFinished
+                || c.Scalar<long>("SELECT COUNT(*) FROM download_job WHERE parent_id = @id", ("@id", linkId)) > 0)
+            {
+                return false;
+            }
+
+            c.Execute(
+                "UPDATE download_job SET kind = @k, url = COALESCE(@url, url), title = @title, artist = @artist, album = @album, updated_at = @now WHERE id = @id",
+                ("@k", KindName(kind)), ("@url", item.Url), ("@title", item.Title), ("@artist", item.Artist), ("@album", item.Album),
+                ("@now", Now), ("@id", linkId));
+            foreach (var track in tracks)
+            {
+                Insert(c, new DownloadRequest(DownloadKind.Track, track, WifiOnly: link.WifiOnly), linkId);
+            }
+
+            RefreshAncestors(c, linkId);
+            return true;
+        }).ConfigureAwait(false);
+        if (expanded)
+        {
+            Changed?.Invoke();
+        }
+
+        return expanded;
+    }
+
+    /// <summary>
+    /// Reads every job.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Stops the read.
+    /// </param>
+    /// <returns>
+    /// The jobs by ID.
+    /// </returns>
+    public async Task<IReadOnlyList<DownloadJob>> GetAllAsync(CancellationToken cancellationToken = default)
+    {
+        await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => c.Query($"SELECT {Columns} FROM download_job WHERE superseded = 0 ORDER BY id", Map), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reads one job.
+    /// </summary>
+    /// <param name="id">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// The job, or <see langword="null"/> when it is gone.
+    /// </returns>
+    public async Task<DownloadJob?> GetAsync(long id)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => Load(c, id)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Applies a trigger to a job through the state machine. A rejected trigger leaves the job as it is and writes
+    /// <see cref="DownloadStateMachine.RejectedCode"/> to the log.
+    /// </summary>
+    /// <param name="id">
+    /// The job.
+    /// </param>
+    /// <param name="trigger">
+    /// The event.
+    /// </param>
+    /// <param name="reason">
+    /// The reason of a wait or an error.
+    /// </param>
+    /// <param name="update">
+    /// Other fields changed together with the state.
+    /// </param>
+    /// <returns>
+    /// The transition, or <see langword="null"/> when the job is gone.
+    /// </returns>
+    public async Task<DownloadTransition?> ApplyAsync(long id, DownloadTrigger trigger, DownloadReason reason = DownloadReason.None,
+        Func<DownloadJob, DownloadJob>? update = null)
+    {
+        var result = await _writer.ExecuteAsync(c =>
+        {
+            var transition = ApplyCore(c, id, trigger, reason, update);
+            return transition;
+        }).ConfigureAwait(false);
+        if (result is { Accepted: true })
+        {
+            Changed?.Invoke();
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Applies a trigger to several jobs in one transaction; the jobs the trigger does not fit stay as they are.
+    /// </summary>
+    /// <param name="ids">
+    /// The jobs.
+    /// </param>
+    /// <param name="trigger">
+    /// The event.
+    /// </param>
+    /// <param name="reason">
+    /// The reason.
+    /// </param>
+    /// <param name="update">
+    /// Other fields changed with the state.
+    /// </param>
+    /// <returns>
+    /// The jobs that changed.
+    /// </returns>
+    public async Task<IReadOnlyList<DownloadJob>> ApplyManyAsync(IEnumerable<long> ids, DownloadTrigger trigger,
+        DownloadReason reason = DownloadReason.None, Func<DownloadJob, DownloadJob>? update = null)
+    {
+        var list = ids.Distinct().ToList();
+        if (list.Count == 0)
+        {
+            return [];
+        }
+
+        var changed = await _writer.ExecuteAsync(c =>
+        {
+            var done = new List<DownloadJob>();
+            foreach (var id in list)
+            {
+                if (ApplyCore(c, id, trigger, reason, update, quiet: true) is { Accepted: true } transition)
+                {
+                    done.Add(transition.Job);
+                }
+            }
+            return done;
+        }).ConfigureAwait(false);
+        if (changed.Count > 0)
+        {
+            Changed?.Invoke();
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Changes fields other than the state (progress, format, staging, version).
+    /// </summary>
+    /// <param name="id">
+    /// The job.
+    /// </param>
+    /// <param name="update">
+    /// The change; the state, the reason and the stop kind it returns are ignored.
+    /// </param>
+    /// <param name="notify">
+    /// Whether to raise <see cref="Changed"/>.
+    /// </param>
+    /// <returns>
+    /// The job after the change, or <see langword="null"/> when it is gone.
+    /// </returns>
+    public async Task<DownloadJob?> UpdateAsync(long id, Func<DownloadJob, DownloadJob> update, bool notify = true)
+    {
+        var result = await _writer.ExecuteAsync(c =>
+        {
+            if (Load(c, id) is not { } job)
+            {
+                return null;
+            }
+
+            var next = Normalize(update(job) with
+            {
+                State = job.State,
+                Reason = job.Reason,
+                StopKind = job.StopKind,
+                UpdatedAt = _time.GetUtcNow(),
+            });
+            Save(c, next);
+            if (next.ParentId is not null)
+            {
+                RefreshAncestors(c, next.ParentId.Value);
+            }
+            return next;
+        }).ConfigureAwait(false);
+        if (notify && result is not null)
+        {
+            Changed?.Invoke();
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Removes a job with its children from the list (the tracks stay in the library).
+    /// </summary>
+    /// <param name="ids">
+    /// The root jobs to remove.
+    /// </param>
+    /// <returns>
+    /// A task that completes when they are removed.
+    /// </returns>
+    public async Task RemoveAsync(IEnumerable<long> ids)
+    {
+        var list = ids.ToList();
+        await _writer.ExecuteAsync(c =>
+        {
+            foreach (var id in list)
+            {
+                var parent = c.Scalar<long?>("SELECT parent_id FROM download_job WHERE id = @id", ("@id", id));
+                c.Execute(
+                    """
+                    WITH RECURSIVE tree(id) AS (SELECT @id UNION ALL SELECT d.id FROM download_job d JOIN tree t ON d.parent_id = t.id)
+                    DELETE FROM download_job WHERE id IN (SELECT id FROM tree)
+                    """,
+                    ("@id", id));
+                if (parent is { } p)
+                {
+                    RefreshAncestors(c, p);
+                }
+            }
+        }).ConfigureAwait(false);
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Finds the track of an item that is already in the collection: same source and ID.
+    /// </summary>
+    /// <param name="provenanceId">
+    /// «source:id» of the item.
+    /// </param>
+    /// <returns>
+    /// The track, or <see langword="null"/>.
+    /// </returns>
+    public async Task<long?> FindImportedTrackAsync(string provenanceId)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => FindImportedTrack(c, provenanceId)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reads the album of a track, for «Открыть».
+    /// </summary>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <returns>
+    /// The album (release), or <see langword="null"/>.
+    /// </returns>
+    public async Task<long?> ReleaseOfAsync(long trackId)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => c.Scalar<long?>("SELECT release_id FROM track WHERE id = @id", ("@id", trackId)))
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Finds the publication of a staged file in the journal of data safety.
+    /// </summary>
+    /// <param name="stagedFile">
+    /// The file the job gave to the publication.
+    /// </param>
+    /// <returns>
+    /// The last publication of the file, or <see langword="null"/>.
+    /// </returns>
+    public async Task<DownloadPublication?> FindPublicationAsync(string stagedFile)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => c.Query(
+            """
+            SELECT p.id, p.state, p.error_code,
+                (SELECT tf.track_id FROM track_file tf WHERE tf.file_id = p.file_id ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1)
+            FROM publish_job p WHERE p.source_path = @path ORDER BY p.id DESC LIMIT 1
+            """,
+            r => new DownloadPublication(r.GetInt64(0), Enum.Parse<DataSafety.Publishing.PublishState>(r.GetString(1), ignoreCase: true),
+                r.GetStringOrNull(2), r.GetInt64OrNull(3)),
+            ("@path", stagedFile)).FirstOrDefault()).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    /// <summary>
+    /// Finds a published file with the given content.
+    /// </summary>
+    /// <param name="sha256">
+    /// SHA-256 of the content.
+    /// </param>
+    /// <returns>
+    /// The file's ID, or <see langword="null"/> when the collection has no such file.
+    /// </returns>
+    public async Task<long?> FindPublishedFileAsync(string sha256)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => c.Scalar<long?>(
+            "SELECT id FROM file WHERE sha256 = @s AND publish_state = 'published' ORDER BY id LIMIT 1", ("@s", sha256))).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Retries what is missing under a parent («Повторить альбом»): failed tracks are queued again, a cancelled track gets a new
+    /// attempt while its row stays cancelled as history, imported tracks are left alone, and cancelled parents follow their
+    /// tracks again.
+    /// </summary>
+    /// <param name="rootId">
+    /// The album, link or discography.
+    /// </param>
+    /// <returns>
+    /// The number of tracks queued again.
+    /// </returns>
+    public async Task<int> RetryMissingAsync(long rootId)
+    {
+        var count = await _writer.ExecuteAsync(c =>
+        {
+            var tree = Tree(c, rootId);
+            var now = _time.GetUtcNow();
+            foreach (var parent in tree.Where(j => j.Kind != DownloadKind.Track && j.State == DownloadState.Cancelled))
+            {
+                // A parent's state is the sum of its tracks; the owner's cancel kept it cancelled, the retry lets it follow them again.
+                Save(c, parent with { State = DownloadState.Queued, Reason = DownloadReason.None, StopKind = StopKind.None, FinishedAt = null, UpdatedAt = now });
+            }
+
+            var retried = 0;
+            foreach (var track in DownloadAggregation.MissingOf(tree.Where(j => j.Kind == DownloadKind.Track)))
+            {
+                if (track.State == DownloadState.Failed)
+                {
+                    retried += ApplyCore(c, track.Id, DownloadTrigger.RetryChild, DownloadReason.None, null, quiet: true) is { Accepted: true } ? 1 : 0;
+                }
+                else
+                {
+                    InsertAttempt(c, track);
+                    retried++;
+                }
+            }
+
+            foreach (var parent in tree.Where(j => j.Kind != DownloadKind.Track).Reverse())
+            {
+                RefreshAncestors(c, parent.Id);
+            }
+
+            return retried;
+        }).ConfigureAwait(false);
+        Changed?.Invoke();
+        return count;
+    }
+
+    public async Task<IReadOnlyCollection<string>> GetUnfinishedVersionsAsync(CancellationToken cancellationToken)
+    {
+        await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(
+            c => c.Query(
+                "SELECT DISTINCT engine_version FROM download_job WHERE engine_version IS NOT NULL AND state NOT IN ('imported', 'cancelled')",
+                r => r.GetString(0)),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The name of a state in the database.
+    /// </summary>
+    /// <param name="state">
+    /// The state.
+    /// </param>
+    /// <returns>
+    /// For example <c>waiting_for_network</c>.
+    /// </returns>
+    public static string StateName(DownloadState state) => Snake(state.ToString());
+
+    internal static long? FindImportedTrack(SqliteConnection c, string provenanceId)
+    {
+        return c.Scalar<long?>(
+            """
+            SELECT tf.track_id FROM provenance p
+            JOIN file f ON f.id = p.file_id
+            JOIN track_file tf ON tf.file_id = f.id
+            JOIN track t ON t.id = tf.track_id
+            WHERE p.source = 'download' AND p.source_id = @sid AND f.publish_state = 'published' AND t.state = 'active'
+            ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1
+            """,
+            ("@sid", provenanceId));
+    }
+
+    private long Now => _time.GetUtcNow().ToUnixTimeMilliseconds();
+
+    private long Insert(SqliteConnection c, DownloadRequest request, long? parentId)
+    {
+        var item = request.Item;
+        var now = Now;
+        long? importedTrack = null;
+        if (request.Kind == DownloadKind.Track && item.SourceId is { Length: > 0 })
+        {
+            importedTrack = FindImportedTrack(c, item.Source + ":" + item.SourceId);
+        }
+
+        var state = importedTrack is null ? DownloadState.Queued : DownloadState.Imported;
+        var id = c.Insert(
+            """
+            INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, reason,
+                wifi_only, expected_duration_ms, expected_size, quality, track_id, stage_times, created_at, updated_at, finished_at)
+            VALUES (@parent, @kind, @target, @source, @sid, @url, @index, @title, @artist, @album, @state, @reason, @wifi, @duration,
+                @size, @quality, @track, @stages, @now, @now, @finished)
+            """,
+            ("@parent", parentId), ("@kind", KindName(request.Kind)), ("@target", item.TargetRef), ("@source", item.Source),
+            ("@sid", item.SourceId), ("@url", item.Url), ("@index", item.Index), ("@title", item.Title), ("@artist", item.Artist),
+            ("@album", item.Album), ("@state", StateName(state)),
+            ("@reason", importedTrack is null ? null : Snake(nameof(DownloadReason.AlreadyInCollection))),
+            ("@wifi", request.WifiOnly), ("@duration", item.ExpectedDurationMs), ("@size", item.ExpectedSize), ("@quality", item.Quality),
+            ("@track", importedTrack), ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(state)] = now }, DownloadJson.Default.DictionaryStringInt64)),
+            ("@now", now), ("@finished", importedTrack is null ? null : now));
+        foreach (var child in request.Children ?? [])
+        {
+            Insert(c, child with { WifiOnly = request.WifiOnly || child.WifiOnly }, id);
+        }
+
+        if (request.Children is { Count: > 0 })
+        {
+            RefreshAncestors(c, id);
+        }
+
+        return id;
+    }
+
+    private static List<DownloadJob> Tree(SqliteConnection c, long rootId)
+    {
+        return c.Query(
+            $"""
+            WITH RECURSIVE tree(id, depth) AS (SELECT @id, 0 UNION ALL SELECT d.id, t.depth + 1 FROM download_job d JOIN tree t ON d.parent_id = t.id
+                WHERE d.superseded = 0)
+            SELECT {Columns} FROM download_job WHERE id IN (SELECT id FROM tree) ORDER BY (SELECT MIN(depth) FROM tree WHERE tree.id = download_job.id), id
+            """,
+            Map, ("@id", rootId));
+    }
+
+    private void InsertAttempt(SqliteConnection c, DownloadJob cancelled)
+    {
+        var now = Now;
+        c.Execute("UPDATE download_job SET superseded = 1 WHERE id = @id", ("@id", cancelled.Id));
+        c.Execute(
+            """
+            INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, wifi_only,
+                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, stage_times, created_at, updated_at)
+            SELECT parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, 'queued', wifi_only,
+                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, @stages, @now, @now
+            FROM download_job WHERE id = @id
+            """,
+            ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(DownloadState.Queued)] = now }, DownloadJson.Default.DictionaryStringInt64)),
+            ("@now", now), ("@id", cancelled.Id));
+    }
+
+    private DownloadTransition? ApplyCore(SqliteConnection c, long id, DownloadTrigger trigger, DownloadReason reason,
+        Func<DownloadJob, DownloadJob>? update, bool quiet = false)
+    {
+        if (Load(c, id) is not { } job)
+        {
+            return null;
+        }
+
+        var transition = DownloadStateMachine.Apply(job, trigger, reason, _time.GetUtcNow());
+        if (!transition.Accepted)
+        {
+            if (!quiet)
+            {
+                _logger.LogWarning("{Code} Job {Job}: {Trigger} is not allowed in {State}.", DownloadStateMachine.RejectedCode, id, trigger, job.State);
+            }
+
+            return transition;
+        }
+
+        var next = transition.Job;
+        if (update is not null)
+        {
+            var changed = update(next);
+            next = changed with { State = next.State, Reason = next.Reason, StopKind = next.StopKind, FinishedAt = next.FinishedAt };
+        }
+
+        if (trigger == DownloadTrigger.Verified)
+        {
+            next = next with { Verified = true };
+        }
+
+        next = Normalize(next with { StageTimes = Stamp(next.StageTimes, next.State) });
+        Save(c, next);
+        if (next.ParentId is { } parent)
+        {
+            RefreshAncestors(c, parent);
+        }
+
+        return transition with { Job = next };
+    }
+
+    private static DownloadJob Normalize(DownloadJob job)
+    {
+        // The check and the half-done move belong to a staged file: without one there is nothing verified and nothing to move.
+        return job.StagedFile is null ? job with { Verified = false, StagedFrom = null } : job;
+    }
+
+    private string Stamp(string? stages, DownloadState state)
+    {
+        var map = string.IsNullOrEmpty(stages)
+            ? []
+            : JsonSerializer.Deserialize(stages, DownloadJson.Default.DictionaryStringInt64) ?? [];
+        map[StateName(state)] = Now;
+        return JsonSerializer.Serialize(map, DownloadJson.Default.DictionaryStringInt64);
+    }
+
+    /// <summary>
+    /// A parent shows what its children do: the state is written in the same transaction as the change of a child.
+    /// </summary>
+    private void RefreshAncestors(SqliteConnection c, long id)
+    {
+        long? current = id;
+        while (current is { } parentId && Load(c, parentId) is { } parent)
+        {
+            var children = c.Query($"SELECT {Columns} FROM download_job WHERE parent_id = @p AND superseded = 0 ORDER BY id", Map, ("@p", parentId));
+            var (state, reason, stop) = DownloadAggregation.StateOf(parent, children);
+            // A parent the owner cancelled stays cancelled, also while its tracks are being cancelled one by one and when some of
+            // them are in the library; only «Повторить» (RetryChild on the parent itself) brings it back.
+            if (parent.State == DownloadState.Cancelled)
+            {
+                state = DownloadState.Cancelled;
+                reason = DownloadReason.None;
+                stop = parent.StopKind;
+            }
+
+            var bytesDone = children.Sum(ch => ch.BytesDone);
+            if (state != parent.State || reason != parent.Reason || stop != parent.StopKind || bytesDone != parent.BytesDone)
+            {
+                var finished = state is DownloadState.Imported or DownloadState.Cancelled or DownloadState.Failed;
+                Save(c, parent with
+                {
+                    State = state,
+                    Reason = reason,
+                    StopKind = stop,
+                    BytesDone = bytesDone,
+                    UpdatedAt = _time.GetUtcNow(),
+                    FinishedAt = finished ? parent.FinishedAt ?? _time.GetUtcNow() : null,
+                    StageTimes = state != parent.State ? Stamp(parent.StageTimes, state) : parent.StageTimes,
+                });
+            }
+
+            current = parent.ParentId;
+        }
+    }
+
+    private static DownloadJob? Load(SqliteConnection c, long id)
+    {
+        return c.Query($"SELECT {Columns} FROM download_job WHERE id = @id", Map, ("@id", id)).FirstOrDefault();
+    }
+
+    private static void Save(SqliteConnection c, DownloadJob job)
+    {
+        c.Execute(
+            """
+            UPDATE download_job SET kind = @kind, source = @source, source_id = @sid, url = @url, title = @title, artist = @artist, album = @album, state = @state,
+                reason = @reason, stop_kind = @stop, attempt = @attempt, bytes_done = @done, bytes_total = @total, speed = @speed,
+                format_id = @format, quality = @quality, engine_version = @engine, staging_path = @staging, staged_file = @staged,
+                publish_job_id = @publish, track_id = @track, wifi_only = @wifi, candidate_ref = @candidate,
+                candidates_json = @candidates, expected_duration_ms = @duration, expected_size = @size, error_detail = @detail,
+                stage_times = @stages, updated_at = @updated, finished_at = @finished, staged_from = @from, verified = @verified
+            WHERE id = @id
+            """,
+            ("@kind", KindName(job.Kind)), ("@source", job.Source), ("@sid", job.SourceId), ("@url", job.Url), ("@title", job.Title), ("@artist", job.Artist), ("@album", job.Album),
+            ("@state", StateName(job.State)), ("@reason", job.Reason == DownloadReason.None ? null : Snake(job.Reason.ToString())),
+            ("@stop", job.StopKind == StopKind.None ? null : Snake(job.StopKind.ToString())), ("@attempt", job.Attempt),
+            ("@done", job.BytesDone), ("@total", job.BytesTotal), ("@speed", job.Speed), ("@format", job.FormatId),
+            ("@quality", job.Quality), ("@engine", job.EngineVersion), ("@staging", job.StagingPath), ("@staged", job.StagedFile),
+            ("@publish", job.PublishJobId), ("@track", job.TrackId), ("@wifi", job.WifiOnly), ("@candidate", job.CandidateRef),
+            ("@candidates", job.CandidatesJson), ("@duration", job.ExpectedDurationMs), ("@size", job.ExpectedSize),
+            ("@detail", job.ErrorDetail), ("@stages", job.StageTimes), ("@updated", job.UpdatedAt.ToUnixTimeMilliseconds()),
+            ("@finished", job.FinishedAt?.ToUnixTimeMilliseconds()), ("@from", job.StagedFrom), ("@verified", job.Verified), ("@id", job.Id));
+    }
+
+    private static DownloadJob Map(SqliteDataReader r)
+    {
+        return new DownloadJob
+        {
+            Id = r.GetInt64(0),
+            ParentId = r.GetInt64OrNull(1),
+            Kind = Parse<DownloadKind>(r.GetString(2)),
+            TargetRef = r.GetString(3),
+            Source = r.GetStringOrNull(4),
+            SourceId = r.GetStringOrNull(5),
+            Url = r.GetStringOrNull(6),
+            ItemIndex = r.GetInt32OrNull(7),
+            Title = r.GetString(8),
+            Artist = r.GetStringOrNull(9),
+            Album = r.GetStringOrNull(10),
+            State = Parse<DownloadState>(r.GetString(11)),
+            Reason = r.GetStringOrNull(12) is { } reason ? Parse<DownloadReason>(reason) : DownloadReason.None,
+            StopKind = r.GetStringOrNull(13) is { } stop ? Parse<StopKind>(stop) : StopKind.None,
+            Attempt = r.GetInt32(14),
+            BytesDone = r.GetInt64(15),
+            BytesTotal = r.GetInt64OrNull(16),
+            Speed = r.GetInt64OrNull(17),
+            FormatId = r.GetStringOrNull(18),
+            Quality = r.GetStringOrNull(19),
+            EngineVersion = r.GetStringOrNull(20),
+            StagingPath = r.GetStringOrNull(21),
+            StagedFile = r.GetStringOrNull(22),
+            PublishJobId = r.GetInt64OrNull(23),
+            TrackId = r.GetInt64OrNull(24),
+            WifiOnly = r.GetBoolean(25),
+            CandidateRef = r.GetStringOrNull(26),
+            CandidatesJson = r.GetStringOrNull(27),
+            ExpectedDurationMs = r.GetInt64OrNull(28),
+            ExpectedSize = r.GetInt64OrNull(29),
+            ErrorDetail = r.GetStringOrNull(30),
+            StageTimes = r.GetStringOrNull(31),
+            CreatedAt = DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(32)),
+            UpdatedAt = DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(33)),
+            FinishedAt = r.GetInt64OrNull(34) is { } finished ? DateTimeOffset.FromUnixTimeMilliseconds(finished) : null,
+            StagedFrom = r.GetStringOrNull(35),
+            Verified = r.GetBoolean(36),
+            Superseded = r.GetBoolean(37),
+        };
+    }
+
+    private static string KindName(DownloadKind kind) => Snake(kind.ToString());
+
+    private static string Snake(string name)
+    {
+        var builder = new System.Text.StringBuilder();
+        for (var i = 0; i < name.Length; i++)
+        {
+            if (char.IsUpper(name[i]) && i > 0)
+            {
+                builder.Append('_');
+            }
+
+            builder.Append(char.ToLowerInvariant(name[i]));
+        }
+
+        return builder.ToString();
+    }
+
+    private static T Parse<T>(string snake) where T : struct, Enum
+    {
+        var pascal = string.Concat(snake.Split('_').Select(p => p.Length == 0 ? p : char.ToUpperInvariant(p[0]) + p[1..]));
+        return Enum.Parse<T>(pascal);
+    }
+}
+
+/// <summary>
+/// A publication of a staged download in the journal of data safety.
+/// </summary>
+/// <param name="Id">
+/// The journal row.
+/// </param>
+/// <param name="State">
+/// Its state.
+/// </param>
+/// <param name="ErrorCode">
+/// The error of a failed publication.
+/// </param>
+/// <param name="TrackId">
+/// The track of a published file.
+/// </param>
+public sealed record DownloadPublication(long Id, DataSafety.Publishing.PublishState State, string? ErrorCode, long? TrackId);

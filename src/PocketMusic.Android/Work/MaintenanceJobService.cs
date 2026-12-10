@@ -11,7 +11,7 @@ using PocketMusic.Core.Library;
 namespace PocketMusic.Android.Work;
 
 /// <summary>
-/// Runs periodic backup and extractor maintenance. Only the system may bind to the service.
+/// Runs periodic backup, extractor maintenance and automatic work in portions. Only the system may bind to the service.
 /// </summary>
 [Service(Name = "com.pocketmusic.MaintenanceJobService", Permission = "android.permission.BIND_JOB_SERVICE")]
 public class MaintenanceJobService : JobService
@@ -22,7 +22,7 @@ public class MaintenanceJobService : JobService
     /// <inheritdoc />
     public override bool OnStartJob(JobParameters? parameters)
     {
-        if (parameters is null || parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId))
+        if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)))
             return false;
 
         var run = new MaintenanceRun();
@@ -55,13 +55,24 @@ public class MaintenanceJobService : JobService
         {
             if (parameters.JobId == ExtractorUpdateScheduler.JobId)
             {
-                if (IsUnmeteredWifi())
+                if (services.GetRequiredService<PocketMusic.Core.Acquisition.MaintenanceBatches>().IsTooWarm)
+                {
+                    // Automatic work waits while the phone is warm; the check runs again later.
+                    logger.LogInformation("Extractor update check deferred: the phone is warm.");
+                    reschedule = true;
+                }
+                else if (IsUnmeteredWifi())
                     await services.GetRequiredService<ExtractorRuntime>().CheckAutomaticallyAsync(cancellation.Token).ConfigureAwait(false);
                 else
                 {
                     logger.LogInformation("Extractor update check skipped because unmetered Wi-Fi is unavailable.");
                     reschedule = true;
                 }
+            }
+            else if (MaintenanceBatchScheduler.IsBatchJob(parameters.JobId))
+            {
+                // Portions with a saved cursor; a warm phone defers the rest to a later run of the job.
+                reschedule = await services.GetRequiredService<MaintenanceBatchScheduler>().RunAsync(parameters, cancellation.Token).ConfigureAwait(false);
             }
             else
             {

@@ -1,0 +1,404 @@
+using System.ComponentModel;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
+using PocketMusic.Core.Acquisition;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
+using PocketMusic.Shell;
+using PocketMusic.Texts;
+
+namespace PocketMusic.Downloads;
+
+/// <summary>
+/// The root of «Загрузки»: the segments, the banner after «Стоп», the header actions and the list of sections with their rows.
+/// </summary>
+public sealed class DownloadsView : Grid
+{
+    private readonly DownloadsViewModel _model;
+    private readonly ScrollViewer _scroll = new() { Name = "DownloadsScroll" };
+    private readonly ItemsControl _list;
+    private readonly Button _downloadsSegment;
+    private readonly Button _wishlistSegment;
+    private readonly Border _banner;
+    private readonly StackPanel _toolbar;
+    private readonly Button _pauseAll;
+    private readonly SettingsRow _wifiOnly;
+    private readonly EmptyState _empty;
+    private readonly EmptyState _wishlistEmpty;
+
+    /// <summary>
+    /// Creates the view.
+    /// </summary>
+    /// <param name="model">
+    /// The root of «Загрузки».
+    /// </param>
+    public DownloadsView(DownloadsViewModel model)
+    {
+        _model = model;
+        Name = "Downloads";
+        DataContext = model;
+        RowDefinitions = new RowDefinitions("Auto,*");
+
+        var header = new StackPanel { Spacing = 8 };
+        header.Role(Panel.BackgroundProperty, "Bg.Base");
+        header.Children.Add(new RootHeader(DownloadTexts.Downloads, "RootHeader"));
+        _downloadsSegment = Segment(DownloadTexts.Downloads, "SegmentDownloads", DownloadSegment.Downloads);
+        _wishlistSegment = Segment(DownloadTexts.Wishlist, "SegmentWishlist", DownloadSegment.Wishlist);
+        var segments = new UniformGrid { Columns = 2, Margin = new Thickness(16, 0), Children = { _downloadsSegment, _wishlistSegment } };
+        header.Children.Add(segments);
+
+        var continueAfterStop = Ui.Button(DownloadTexts.Continue, () => _ = model.ContinueAfterStopAsync(), "secondary");
+        continueAfterStop.Name = "StopBannerContinue";
+        var bannerText = Ui.Text(DownloadTexts.StoppedBanner, "Body", 2);
+        var bannerLayout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        bannerLayout.Place(bannerText, 0);
+        bannerLayout.Place(continueAfterStop, 1);
+        _banner = new Border { Name = "StopBanner", Child = bannerLayout, Padding = new Thickness(16, 8), Margin = new Thickness(16, 0), CornerRadius = new CornerRadius(12) };
+        _banner.Role(Border.BackgroundProperty, "Surface2");
+        AutomationProperties.SetLiveSetting(_banner, AutomationLiveSetting.Polite);
+        header.Children.Add(_banner);
+
+        _pauseAll = Ui.Button(DownloadTexts.PauseAll, () => _ = model.PauseOrResumeAllAsync(), "secondary");
+        _pauseAll.Name = "PauseAllButton";
+        _pauseAll.HorizontalAlignment = HorizontalAlignment.Left;
+        _wifiOnly = new SettingsRow(DownloadTexts.WifiOnly, Strings.SettingsSwitch, () => _ = model.ToggleWifiOnlyAsync(), Strings.SettingsOn, Strings.SettingsOff)
+        {
+            Name = "WifiOnlyRow",
+        };
+        _toolbar = new StackPanel { Name = "DownloadsToolbar", Margin = new Thickness(16, 0), Children = { _pauseAll, _wifiOnly } };
+        header.Children.Add(_toolbar);
+        this.Place(header, 0);
+
+        _empty = new EmptyState(Icons.Download, DownloadTexts.EmptyTitle, DownloadTexts.EmptyText, DownloadTexts.FindMusic,
+            new RelayCommand(model.FindMusic))
+        {
+            Name = "DownloadsEmpty",
+            Margin = new Thickness(24, 48),
+        };
+        foreach (var button in _empty.Children.OfType<Button>())
+        {
+            button.Name = "FindMusicButton";
+            button.HorizontalAlignment = HorizontalAlignment.Center;
+            AutomationProperties.SetName(button, DownloadTexts.FindMusic);
+        }
+
+        _wishlistEmpty = new EmptyState(Icons.Favorite, DownloadTexts.WishlistEmptyTitle, DownloadTexts.WishlistEmptyText)
+        {
+            Name = "WishlistEmpty",
+            Margin = new Thickness(24, 48),
+        };
+
+        // A flat list of section headers and rows, realized only where it is seen: an open playlist of hundreds of tracks
+        // costs the rows on screen, and a change of one row replaces only that part of the list.
+        _list = new ItemsControl
+        {
+            Name = "DownloadList",
+            ItemsSource = model.Items,
+            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
+            ItemTemplate = new FuncDataTemplate<object>((item, _) => item switch
+            {
+                DownloadSectionHeader header => SectionHeader(header),
+                DownloadRowModel row => new DownloadRowView(row),
+                _ => new Control(),
+            }, supportsRecycling: false),
+        };
+        _scroll.Content = new StackPanel { Children = { _list, _empty, _wishlistEmpty }, Margin = new Thickness(0, 8, 0, 24) };
+        this.Place(_scroll, 0, 1);
+
+        ViewLifetime.Observe(this, model, OnModelChanged);
+        ViewLifetime.While(this, Subscribe, Unsubscribe);
+        // Coming back to the list (from Settings after «Освободить место», for example) ends the waits whose cause is gone.
+        AttachedToVisualTree += (_, _) => _ = model.ActivatedAsync();
+    }
+
+    /// <summary>
+    /// Gets the scroller of the root.
+    /// </summary>
+    public ScrollViewer Scroller => _scroll;
+
+    /// <summary>
+    /// Scrolls to the start.
+    /// </summary>
+    public void ScrollToTop() => _scroll.Offset = default;
+
+    private void Subscribe()
+    {
+        _model.ScrollToTopRequested += ScrollToTop;
+        _model.ChoiceRequested += OpenChoice;
+        _model.CancelConfirmationRequested += OpenCancel;
+        _model.DetailsRequested += OpenDetails;
+    }
+
+    private void Unsubscribe()
+    {
+        _model.ScrollToTopRequested -= ScrollToTop;
+        _model.ChoiceRequested -= OpenChoice;
+        _model.CancelConfirmationRequested -= OpenCancel;
+        _model.DetailsRequested -= OpenDetails;
+    }
+
+    private Button Segment(string label, string name, DownloadSegment segment)
+    {
+        var button = Ui.Button(label, () => _model.SelectSegment(segment), "secondary");
+        button.Name = name;
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.MinHeight = 48;
+        return button;
+    }
+
+    private void OnModelChanged(string? property)
+    {
+        var downloads = _model.IsDownloadsSegment;
+        SetSelected(_downloadsSegment, downloads);
+        SetSelected(_wishlistSegment, !downloads);
+        _banner.IsVisible = downloads && _model.HasStopBanner;
+        _toolbar.IsVisible = downloads && !_model.IsEmpty;
+        _pauseAll.Content = _model.PauseAllLabel;
+        AutomationProperties.SetName(_pauseAll, _model.PauseAllLabel);
+        _wifiOnly.IsOn = _model.WifiOnly;
+        _list.IsVisible = downloads;
+        _empty.IsVisible = downloads && _model.IsLoaded && _model.IsEmpty;
+        _wishlistEmpty.IsVisible = !downloads;
+    }
+
+    private static void SetSelected(Button button, bool selected)
+    {
+        button.Classes.Set("primary", selected);
+        button.Classes.Set("secondary", !selected);
+        AutomationProperties.SetItemStatus(button, selected ? "выбрано" : "");
+    }
+
+    private Control SectionHeader(DownloadSectionHeader header)
+    {
+        var title = Ui.Text(header.Title, "Subhead");
+        title.Name = "Section." + header.Section;
+        AutomationProperties.SetHeadingLevel(title, 2);
+        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(16, 16, 8, 4) };
+        layout.Place(title, 0);
+        if (header.CanClear)
+        {
+            var clear = Ui.Button(DownloadTexts.Clear, () => _ = _model.ClearDoneAsync());
+            clear.Name = "ClearDoneButton";
+            AutomationProperties.SetName(clear, DownloadTexts.Clear);
+            layout.Place(clear, 1);
+        }
+
+        return layout;
+    }
+
+    private void OpenChoice(DownloadRowModel row)
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host)
+        {
+            return;
+        }
+
+        var body = new StackPanel { Name = "ChoiceList", Spacing = 4 };
+        var subtitle = Ui.Text(DownloadTexts.SourceLine(row.Job) is { Length: > 0 } source ? $"{row.Title} · {source}" : row.Title, "Body", 2);
+        subtitle.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        body.Children.Add(subtitle);
+        foreach (var candidate in DownloadCandidates.Read(row.Job.CandidatesJson))
+        {
+            var text = DownloadTexts.CandidateLine(candidate);
+            var option = new Button
+            {
+                Content = Ui.Text(text, "Body", 2),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                MinHeight = 56,
+            };
+            option.Classes.AddRange(["text", "flat"]);
+            AutomationProperties.SetName(option, text);
+            option.Click += async (_, _) =>
+            {
+                host.TryCloseTop();
+                await _model.ChooseAsync(row, candidate);
+            };
+            var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            line.Place(option, 0);
+            if (_model.Preview is { } preview)
+            {
+                line.Place(Ui.IconButton(Icons.PlayArrow, DownloadTexts.Preview, () => preview.Play(candidate)), 1);
+            }
+
+            body.Children.Add(line);
+        }
+
+        var none = Ui.Button(DownloadTexts.NoneFits, () =>
+        {
+            host.TryCloseTop();
+            _ = _model.RejectCandidatesAsync(row);
+        });
+        none.Name = "NoneFitsButton";
+        var heading = Ui.Text(DownloadTexts.ChoiceTitle, "Title2");
+        heading.Name = "ChoiceSheetTitle";
+        host.Show(new BottomSheet(heading, body, none));
+    }
+
+    private void OpenCancel(DownloadRowModel row, int tracks)
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host)
+        {
+            return;
+        }
+
+        var heading = Ui.Text(DownloadTexts.CancelQuestion(row.Job.Kind), "Title2", 2);
+        heading.Name = "CancelSheetTitle";
+        var body = Ui.Text(DownloadTexts.NotDownloaded(tracks), "Body", 2);
+        body.Name = "CancelSheetText";
+        var keep = Ui.Button(DownloadTexts.KeepDownloading, () => host.TryCloseTop(), "secondary");
+        keep.Name = "KeepDownloadingButton";
+        var cancel = Ui.Button(DownloadTexts.CancelDownload, () =>
+        {
+            host.TryCloseTop();
+            _ = _model.ConfirmCancelAsync(row);
+        }, "primary");
+        cancel.Name = "ConfirmCancelButton";
+        var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { keep, cancel } };
+        host.Show(new BottomSheet(heading, body, footer));
+    }
+
+    private void OpenDetails(DownloadRowModel row)
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host)
+        {
+            return;
+        }
+
+        var body = new StackPanel { Name = "DetailsLines", Spacing = 4 };
+        foreach (var text in DownloadTexts.DetailLines(row.Job))
+        {
+            var line = Ui.Text(text, "Body", 4);
+            line.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+            body.Children.Add(line);
+        }
+
+        var heading = Ui.Text(DownloadTexts.Details, "Title2");
+        heading.Name = "DetailsSheetTitle";
+        host.Show(new BottomSheet(heading, body));
+    }
+}
+
+/// <summary>
+/// One row of «Загрузки».
+/// </summary>
+public sealed class DownloadRowView : Border
+{
+    private readonly DownloadRowModel _row;
+    private readonly Button _surface = new() { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly PmIcon _glyph = new();
+    private readonly Image _cover = new() { Width = 48, Height = 48, Stretch = Stretch.UniformToFill };
+    private readonly TextBlock _title = Ui.Text("", "Body");
+    private readonly TextBlock _source = Ui.Text("", "Caption");
+    private readonly TextBlock _status = Ui.Text("", "Caption", 2);
+    private readonly TextBlock _percent = Ui.Text("", "Caption");
+    private readonly ProgressBar _progress = new() { Minimum = 0, Maximum = 1, Height = 4, MinHeight = 4 };
+    private readonly TextBlock _transfer = Ui.Text("", "Caption");
+    private readonly PmIcon _chevron = new();
+    private readonly WrapPanel _actions = new() { Orientation = Orientation.Horizontal };
+
+    /// <summary>
+    /// Creates a row.
+    /// </summary>
+    /// <param name="row">
+    /// The row model.
+    /// </param>
+    public DownloadRowView(DownloadRowModel row)
+    {
+        _row = row;
+        Name = "DownloadRow." + row.Id;
+        _surface.Name = "DownloadRowSurface." + row.Id;
+        _surface.Classes.AddRange(["text", "flat"]);
+        _surface.Click += (_, _) => _ = row.Owner.TouchAsync(row);
+        _source.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        _transfer.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        _transfer.Name = "DownloadTransfer." + row.Id;
+        _percent.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        AutomationProperties.SetAccessibilityView(_glyph, AccessibilityView.Raw);
+        AutomationProperties.SetAccessibilityView(_chevron, AccessibilityView.Raw);
+
+        _cover.Name = "DownloadCover." + row.Id;
+        AutomationProperties.SetAccessibilityView(_cover, AccessibilityView.Raw);
+        var cover = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = new Panel { Children = { _glyph, _cover } } };
+        cover.Role(Border.BackgroundProperty, "Surface2");
+        _glyph.HorizontalAlignment = HorizontalAlignment.Center;
+        _glyph.VerticalAlignment = VerticalAlignment.Center;
+        var statusLine = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        statusLine.Place(_status, 0);
+        statusLine.Place(_percent, 1);
+        var texts = new StackPanel { Spacing = 2, Children = { _title, _source, statusLine, _progress, _transfer } };
+        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
+        layout.Place(cover, 0);
+        layout.Place(texts, 1);
+        layout.Place(_chevron, 2);
+        _surface.Content = layout;
+        _surface.MinHeight = 64;
+
+        Child = new StackPanel { Children = { _surface, _actions } };
+        Padding = new Thickness(16, 4, 8, 4);
+        ViewLifetime.Observe(this, row, _ => Update());
+        Update();
+    }
+
+    private void Update()
+    {
+        var row = _row;
+        Margin = new Thickness(row.Depth * 24, 0, 0, 0);
+        _glyph.Text = row.Job.Kind switch
+        {
+            DownloadKind.Track => Icons.MusicNote,
+            _ => Icons.Album,
+        };
+        // The cover of the album once the library has it; the glyph until then.
+        _cover.Source = row.Cover;
+        _cover.IsVisible = row.Cover is not null;
+        _glyph.IsVisible = row.Cover is null;
+        _title.Text = row.Title;
+        _source.Text = row.SourceLine;
+        _source.IsVisible = row.SourceLine.Length > 0;
+        _status.Text = row.Status;
+        _status.Role(TextBlock.ForegroundProperty, row.IsError ? "State.Error" : "Text.Secondary");
+        _percent.Text = row.Percent;
+        _percent.IsVisible = row.Percent.Length > 0;
+        _progress.IsVisible = row.ShowProgress;
+        _progress.IsIndeterminate = row.IsIndeterminate;
+        _progress.Value = row.Progress;
+        _transfer.Text = row.Transfer;
+        _transfer.IsVisible = row.IsDetailOpen && row.Transfer.Length > 0;
+        _chevron.Text = row.IsExpanded ? Icons.ExpandLess : Icons.ExpandMore;
+        _chevron.IsVisible = row.IsExpandable;
+        AutomationProperties.SetName(_surface, row.AccessibleName);
+        if (row.IsExpandable)
+        {
+            AutomationProperties.SetItemStatus(_surface, row.IsExpanded ? "развёрнуто" : "свёрнуто");
+        }
+
+        var labels = string.Join("|", row.Actions);
+        if (!Equals(_actions.Tag, labels))
+        {
+            _actions.Tag = labels;
+            _actions.Children.Clear();
+            var first = true;
+            foreach (var action in row.Actions)
+            {
+                var label = DownloadRowModel.LabelOf(action);
+                var button = Ui.Button(label, () => _ = row.Owner.ExecuteAsync(row, action), first ? "secondary" : "text");
+                button.Name = $"DownloadAction.{action}.{row.Id}";
+                button.MinHeight = 48;
+                AutomationProperties.SetName(button, $"{label}: {row.Title}");
+                _actions.Children.Add(button);
+                first = false;
+            }
+        }
+
+        _actions.IsVisible = _actions.Children.Count > 0;
+    }
+}

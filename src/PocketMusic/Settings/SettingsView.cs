@@ -47,7 +47,13 @@ public sealed class SettingsView : UserControl
     /// <summary>
     /// Creates the settings hub for the supplied view model.
     /// </summary>
-    public SettingsView(SettingsViewModel model)
+    /// <param name="model">
+    /// The settings.
+    /// </param>
+    /// <param name="focusStorage">
+    /// Whether the page opens at «Хранилище» («Освободить место» of a download that waits for space).
+    /// </param>
+    public SettingsView(SettingsViewModel model, bool focusStorage = false)
     {
         _model = model;
         _loudness = Row(Strings.SettingsLoudness, Strings.SettingsChoice, OpenLoudness);
@@ -68,6 +74,7 @@ public sealed class SettingsView : UserControl
             LongValue(Strings.SettingsCollectionFolder, SettingsText.CollectionFolder),
             WithPlaceholder(_collection, _usageSkeleton, reservedLines: 2), WithPlaceholder(_free, _freeSkeleton),
             WithPlaceholder(_cache, _cacheSkeleton), Row(Strings.SettingsFindMusic, Strings.SettingsOpen, _model.FindMusic), _trash, _hidden);
+        storage.Name = "SettingsStorageGroup";
 
         _runBackup = Row(Strings.SettingsRunBackup, Strings.SettingsAction, async () => await _model.MakeBackupAsync());
         _setPassword = Row(Strings.SettingsBackupToggle, Strings.SettingsAction, () => OpenPassword(false),
@@ -105,6 +112,10 @@ public sealed class SettingsView : UserControl
             UpdatePreferences();
             UpdateStorage();
             UpdateBackup();
+            if (focusStorage)
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => storage.BringIntoView(), Avalonia.Threading.DispatcherPriority.Loaded);
+            }
         };
         DetachedFromVisualTree += (_, _) =>
         {

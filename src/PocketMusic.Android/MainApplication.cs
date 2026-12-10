@@ -79,6 +79,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         }
         Services.GetRequiredService<PlaybackSettingsBridge>();
         SettingsPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
+        PocketMusic.Downloads.DownloadsPages.Root(Services.GetRequiredService<TabRootRegistry>(), Services);
         Services.GetRequiredService<AndroidSettingsDiagnostics>().CleanAtStartup();
         HeadingMarker.Install();
         base.OnCreate();
@@ -346,6 +347,34 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             ActivatorUtilities.CreateInstance<FolderStepViewModel>(sp, ActivatorUtilities.CreateInstance<FolderFinder>(sp), false),
             sp.GetRequiredService<AccessGateViewModel>(), sp.GetRequiredService<IStorageAccess>()));
 
+        // Downloads: jobs in the database, one UIDT executor, the «Загрузки» tab and automatic work in portions.
+        services.AddSingleton<PocketMusic.Core.Acquisition.DownloadJobStore>();
+        services.AddSingleton<PocketMusic.Core.Extractor.IExtractorVersionReferences>(sp => sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>());
+        services.AddSingleton<PocketMusic.Core.Acquisition.IDownloadEngine, PocketMusic.Core.Acquisition.YtDlpDownloadEngine>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.IDownloadFiles, PocketMusic.Core.Acquisition.LocalDownloadFiles>();
+        services.AddSingleton<IMediaVerifier, PocketMusic.Android.Downloads.AndroidMediaVerifier>();
+        services.AddSingleton<INetworkStatus, PocketMusic.Android.Downloads.AndroidNetworkStatus>();
+        services.AddSingleton<IThermalStatus, PocketMusic.Android.Downloads.AndroidThermalStatus>();
+        services.AddSingleton<ISystemPanels, PocketMusic.Android.Downloads.AndroidSystemPanels>();
+        services.AddSingleton<IBackgroundWork, PocketMusic.Android.Downloads.AndroidBackgroundWork>();
+        services.AddSingleton(sp => new PocketMusic.Core.Acquisition.DownloadRunner(
+            sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>(),
+            sp.GetRequiredService<PocketMusic.Core.Acquisition.IDownloadEngine>(),
+            sp.GetRequiredService<IMediaVerifier>(),
+            sp.GetRequiredService<IPublishRequests>(),
+            sp.GetRequiredService<IStorageAccess>(),
+            sp.GetRequiredService<INetworkStatus>(),
+            sp.GetRequiredService<PocketMusic.Core.Acquisition.IDownloadFiles>(),
+            sp.GetRequiredService<IAppDirectories>(),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Acquisition.DownloadRunner>>(),
+            startupGate: token => BackupJobPolicy.WaitForOutcomeAsync(sp.GetRequiredService<ICollectionStatus>(), TimeSpan.FromMinutes(2), token)));
+        services.AddSingleton<PocketMusic.Core.Acquisition.DownloadCoordinator>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.MaintenanceBatches>();
+        services.AddSingleton<MaintenanceBatchScheduler>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceScheduler>(sp => sp.GetRequiredService<MaintenanceBatchScheduler>());
+        services.AddSingleton<PocketMusic.Android.Downloads.DownloadNotifications>();
+        services.AddSingleton<PocketMusic.Downloads.DownloadsViewModel>();
+
         return services.BuildServiceProvider();
     }
 
@@ -373,6 +402,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
 
             // The journal recovery and the ♥ sets wait for the migrations in the same way, not for the scan or the backups.
             _ = RecoverJournalAsync(services, logger);
+
+            // Downloads: what a stopped process left is reconciled once the database is migrated, then the queue runs again.
+            _ = StartDownloadsAsync(services, logger);
 
             // The search index is built in the background once the database is migrated.
             _ = EnsureSearchIndexAsync(services, logger);
@@ -409,6 +441,53 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         catch (Exception exception)
         {
             logger.LogError(exception, "The search index could not be built.");
+        }
+    }
+
+    private static async Task StartDownloadsAsync(IServiceProvider services, ILogger logger)
+    {
+        try
+        {
+            await services.GetRequiredService<LibraryDbWriter>().Ready.ConfigureAwait(false);
+            var downloads = services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>();
+            await downloads.ReconcileAtStartAsync().ConfigureAwait(false);
+
+            // A returned network, a granted access or a freed volume lets waiting jobs go on without a touch.
+            void Recheck(object? sender, EventArgs e) => _ = RecheckDownloadsAsync(services);
+            services.GetRequiredService<INetworkStatus>().Changed += Recheck;
+            services.GetRequiredService<IStorageAccess>().Changed += Recheck;
+            await downloads.RecheckAsync().ConfigureAwait(false);
+            services.GetRequiredService<MaintenanceBatchScheduler>().EnsureScheduled();
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "The downloads could not be reconciled at start.");
+        }
+    }
+
+    /// <summary>
+    /// Lets waiting downloads go on when what they wait for is back; called on resume and on network or storage changes.
+    /// </summary>
+    /// <param name="services">
+    /// The app container.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the jobs are checked.
+    /// </returns>
+    internal static async Task RecheckDownloadsAsync(IServiceProvider services)
+    {
+        try
+        {
+            if (!services.GetRequiredService<LibraryDbWriter>().Ready.IsCompletedSuccessfully)
+            {
+                return;
+            }
+
+            await services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>().RecheckAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            services.GetRequiredService<ILogger<MainApplication>>().LogWarning(exception, "The downloads could not be rechecked.");
         }
     }
 

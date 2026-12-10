@@ -1,0 +1,393 @@
+using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.Core.Platform;
+using PocketMusic.Tests.DataSafety;
+using PocketMusic.Tests.Library;
+
+namespace PocketMusic.Tests.Acquisition;
+
+/// <summary>
+/// The extractor process, played by a script: each call of <see cref="RunAsync"/> takes the next script, or downloads every track
+/// of the unit as a tagged MP3 when no script is left.
+/// </summary>
+internal sealed class FakeEngine : IDownloadEngine
+{
+    public delegate IAsyncEnumerable<EngineEvent> Script(DownloadUnit unit, string root, CancellationToken cancellationToken);
+
+    public Queue<Script> Scripts { get; } = new();
+
+    public List<DownloadUnit> Units { get; } = [];
+
+    public string Format { get; set; } = "251";
+
+    public string ActiveVersion { get; set; } = "2026.11.01";
+
+    public TaskCompletionSource? PinGate { get; set; }
+
+    public int Pins { get; private set; }
+
+    public List<string> Versions { get; } = [];
+
+    public async Task<string> PinVersionAsync(Func<string, CancellationToken, Task> persist, CancellationToken cancellationToken)
+    {
+        Pins++;
+        if (PinGate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellationToken);
+        }
+
+        var version = ActiveVersion;
+        await persist(version, cancellationToken);
+        return version;
+    }
+
+    public IAsyncEnumerable<EngineEvent> RunAsync(DownloadUnit unit, string stagingRoot, string version, CancellationToken cancellationToken)
+    {
+        Units.Add(unit);
+        Versions.Add(version);
+        return Scripts.TryDequeue(out var script) ? script(unit, stagingRoot, cancellationToken) : DownloadAll(unit, stagingRoot, Format, cancellationToken);
+    }
+
+    /// <summary>
+    /// The normal run: every track starts, moves and finishes.
+    /// </summary>
+    public static async IAsyncEnumerable<EngineEvent> DownloadAll(DownloadUnit unit, string root, string format,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        foreach (var track in unit.Tracks)
+        {
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var item in Track(unit, root, track, format))
+            {
+                yield return item;
+            }
+        }
+    }
+
+    public static IEnumerable<EngineEvent> Track(DownloadUnit unit, string root, DownloadJob track, string format)
+    {
+        var folder = YtDlpProtocol.TrackFolder(unit, root, track);
+        var path = Path.Combine(folder, (track.SourceId ?? "x") + ".f" + format + ".mp3");
+        yield return new ItemStarted(format, "mp3", 4000, null, "MP3 128") { Index = track.ItemIndex, SourceId = track.SourceId };
+        yield return new ItemProgress(2000, 4000, 1000, null) { Index = track.ItemIndex, SourceId = track.SourceId };
+        AudioFiles.Tagged(path, track.Title, track.Artist ?? "Кино", track.Album, trackNo: track.ItemIndex);
+        yield return new ItemFinished(path, format) { Index = track.ItemIndex, SourceId = track.SourceId };
+    }
+}
+
+/// <summary>
+/// The decoder check: every file decodes with the given length unless told otherwise.
+/// </summary>
+internal sealed class FakeVerifier : IMediaVerifier
+{
+    public Func<string, MediaProbe> Probe { get; set; } = _ => new MediaProbe(true, null);
+
+    public int Calls { get; private set; }
+
+    public TaskCompletionSource? Gate { get; set; }
+
+    public bool Entered { get; private set; }
+
+    public async Task<MediaProbe> ProbeAsync(string path, CancellationToken cancellationToken)
+    {
+        Calls++;
+        Entered = true;
+        if (Gate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellationToken);
+        }
+
+        return Probe(path);
+    }
+}
+
+internal sealed class FakeNetwork : INetworkStatus
+{
+    public bool IsConnected { get; set; } = true;
+
+    public bool IsUnmetered { get; set; } = true;
+
+    public event EventHandler? Changed;
+
+    public void Raise() => Changed?.Invoke(this, EventArgs.Empty);
+}
+
+internal sealed class FakeBackgroundWork : IBackgroundWork
+{
+    public bool IsDownloadJobPending { get; set; }
+
+    public ScheduleResult Result { get; set; } = ScheduleResult.Accepted;
+
+    public List<(DownloadNetwork Network, long Bytes)> Scheduled { get; } = [];
+
+    public int Cancels { get; private set; }
+
+    public ScheduleResult ScheduleDownloads(DownloadNetwork network, long estimatedBytes)
+    {
+        Scheduled.Add((network, estimatedBytes));
+        return Result;
+    }
+
+    public void CancelDownloads() => Cancels++;
+}
+
+internal sealed class FakeThermal : IThermalStatus
+{
+    public float? Value { get; set; }
+
+    public float? Headroom(TimeSpan forecast) => Value;
+}
+
+/// <summary>
+/// Real staging files with a free space that the test sets.
+/// </summary>
+internal sealed class FakeDownloadFiles : IDownloadFiles
+{
+    private readonly LocalDownloadFiles _inner = new(NullLogger<LocalDownloadFiles>.Instance);
+
+    public Func<string, long> Free { get; set; } = _ => 50L * 1024 * 1024 * 1024;
+
+    public List<string> Tagged { get; } = [];
+
+    public long FreeSpace(string path) => Free(path);
+
+    public long SizeOf(string folder) => _inner.SizeOf(folder);
+
+    public bool FileExists(string path) => _inner.FileExists(path);
+
+    public void EnsureFolder(string folder) => _inner.EnsureFolder(folder);
+
+    public void DeleteTree(string folder) => _inner.DeleteTree(folder);
+
+    public int DeleteOthers(string folder, string keepPrefix) => _inner.DeleteOthers(folder, keepPrefix);
+
+    public void Move(string from, string to)
+    {
+        BeforeMove?.Invoke(from, to);
+        _inner.Move(from, to);
+    }
+
+    public Func<string, DownloadJob, bool>? TagWriter { get; set; }
+
+    public Action<string, string>? BeforeMove { get; set; }
+
+    public bool WriteSourceTags(string path, DownloadJob job)
+    {
+        Tagged.Add(path);
+        return TagWriter is { } writer ? writer(path, job) : _inner.WriteSourceTags(path, job);
+    }
+
+    public string Sha256(string path) => _inner.Sha256(path);
+
+    public long FileSize(string path) => _inner.FileSize(path);
+}
+
+/// <summary>
+/// The publisher as the queue of publications.
+/// </summary>
+internal sealed class DirectPublishing(Func<Publisher> publisher) : IPublishRequests
+{
+    public Func<PublishRequest, PublishResult?>? Override { get; set; }
+
+    public List<PublishRequest> Requests { get; } = [];
+
+    /// <summary>
+    /// Gets whether a simulated crash stopped a publication; the caller then waits forever, like a killed process.
+    /// </summary>
+    public bool Crashed { get; private set; }
+
+    public TaskCompletionSource? Gate { get; set; }
+
+    public bool Entered { get; private set; }
+
+    public async Task<PublishResult> PublishAsync(PublishRequest request, CancellationToken cancellationToken = default)
+    {
+        Requests.Add(request);
+        Entered = true;
+        if (Gate is { } gate)
+        {
+            await gate.Task;
+        }
+
+        if (Override?.Invoke(request) is { } result)
+        {
+            return result;
+        }
+
+        try
+        {
+            return await publisher().PublishAsync(request, cancellationToken);
+        }
+        catch (SimulatedCrash)
+        {
+            Crashed = true;
+            return await new TaskCompletionSource<PublishResult>().Task;
+        }
+    }
+}
+
+/// <summary>
+/// A library with the publication protocol and the download pipeline over it.
+/// </summary>
+internal sealed class DownloadHarness : IAsyncDisposable
+{
+    private DownloadHarness(DataSafetyFixture safety)
+    {
+        Safety = safety;
+        Publishing = new DirectPublishing(() => Safety.Publisher);
+        Store = new DownloadJobStore(Library.Writer, Library.Time, Library.Log.For<DownloadJobStore>());
+        BuildRunner();
+    }
+
+    public DataSafetyFixture Safety { get; }
+
+    public TempLibrary Library => Safety.Library;
+
+    public FakeEngine Engine { get; } = new();
+
+    public FakeVerifier Verifier { get; } = new();
+
+    public FakeNetwork Network { get; } = new();
+
+    public FakeBackgroundWork Work { get; } = new();
+
+    public FakeDownloadFiles Files { get; } = new();
+
+    public MemorySettings Settings { get; } = new();
+
+    public DirectPublishing Publishing { get; }
+
+    public DownloadJobStore Store { get; }
+
+    public DownloadRunner Runner { get; set; } = null!;
+
+    public DownloadCoordinator Coordinator { get; private set; } = null!;
+
+    public static readonly DownloadTuning Fast = new(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero, 3, TimeSpan.FromSeconds(5));
+
+    public static async Task<DownloadHarness> CreateAsync()
+    {
+        return new DownloadHarness(await DataSafetyFixture.CreateAsync());
+    }
+
+    /// <summary>
+    /// A new executor and coordinator over the same database and disk, as after the process was killed.
+    /// </summary>
+    public void BuildRunner()
+    {
+        Runner = new DownloadRunner(Store, Engine, Verifier, Publishing, Library.Storage, Network, Files, Safety.Directories,
+            Library.Log.For<DownloadRunner>(), Fast);
+        Coordinator = new DownloadCoordinator(Store, Runner, Work, Network, Library.Storage, Files, Safety.Directories, Settings,
+            Library.Log.For<DownloadCoordinator>());
+    }
+
+    public static DownloadItem Item(string id, string title, int? index = null, string? album = null, long? durationMs = null) =>
+        new("YouTubeMusic", id, "https://music.youtube.com/watch?v=" + id, title, "Кино", album, index, durationMs);
+
+    public static DownloadRequest Album(string listId, string title, params string[] tracks) =>
+        new(DownloadKind.Album, new DownloadItem("YouTubeMusic", listId, "https://music.youtube.com/playlist?list=" + listId, title, "Кино", title),
+            tracks.Select((t, i) => new DownloadRequest(DownloadKind.Track, Item("v" + listId + i, t, i + 1, title))).ToList());
+
+    public async Task<long> EnqueueTrackAsync(string id, string title, long? durationMs = null, bool wifiOnly = false)
+    {
+        var (job, _) = await Store.EnqueueAsync(new DownloadRequest(DownloadKind.Track, Item(id, title, durationMs: durationMs), WifiOnly: wifiOnly));
+        return job;
+    }
+
+    public async Task<DownloadJob> JobAsync(long id) => (await Store.GetAsync(id))!;
+
+    public async Task<IReadOnlyList<DownloadJob>> ChildrenAsync(long id) => (await Store.GetAllAsync()).Where(j => j.ParentId == id).OrderBy(j => j.ItemIndex).ToList();
+
+    /// <summary>
+    /// Runs the executor until it ends, or until it only waits (for a network) with nothing to download; then it is stopped.
+    /// </summary>
+    public async Task RunAsync()
+    {
+        var run = Runner.RunAsync();
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
+        while (!run.IsCompleted)
+        {
+            if (Runner.IsIdle)
+            {
+                await Task.Delay(50);
+                if (Runner.IsIdle && !run.IsCompleted)
+                {
+                    Runner.RequestStop(StopCause.System);
+                    break;
+                }
+            }
+
+            if (DateTime.UtcNow > deadline)
+            {
+                Assert.Fail("The executor did not finish.");
+            }
+
+            await Task.Delay(10);
+        }
+
+        await run.WaitAsync(TimeSpan.FromSeconds(60));
+    }
+
+    public string StagingOf(long id) => DownloadStaging.Of(Safety.Directories.StagingDirectory, id);
+
+    public static async Task WaitUntilAsync(Func<bool> condition, string what)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                Assert.Fail("Timed out waiting for " + what);
+            }
+
+            await Task.Delay(10);
+        }
+    }
+
+    public async Task WaitForStateAsync(long id, DownloadState state)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        while ((await JobAsync(id)).State != state)
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                Assert.Fail($"Job {id} never reached {state}; it is {(await JobAsync(id)).State}.");
+            }
+
+            await Task.Delay(10);
+        }
+    }
+
+    /// <summary>
+    /// A process that starts a track, writes part of it and keeps going until it is stopped.
+    /// </summary>
+    public static FakeEngine.Script Endless(string format = "251") => Endless(format, null);
+
+    public static FakeEngine.Script Endless(string format, Action? afterStart) => (unit, root, token) => EndlessRun(unit, root, format, afterStart, token);
+
+    private static async IAsyncEnumerable<EngineEvent> EndlessRun(DownloadUnit unit, string root, string format, Action? afterStart,
+        [EnumeratorCancellation] CancellationToken token)
+    {
+        var track = unit.Tracks[0];
+        var folder = YtDlpProtocol.TrackFolder(unit, root, track);
+        Directory.CreateDirectory(folder);
+        yield return new ItemStarted(format, "webm", 4_000_000, null, "Opus 160") { Index = track.ItemIndex, SourceId = track.SourceId };
+        File.WriteAllBytes(Path.Combine(folder, track.SourceId + ".f" + format + ".webm.part"), new byte[1000]);
+        afterStart?.Invoke();
+        var done = 1000L;
+        while (true)
+        {
+            await Task.Delay(5, token);
+            done += 1000;
+            yield return new ItemProgress(done, 4_000_000, 1000, null) { Index = track.ItemIndex, SourceId = track.SourceId };
+        }
+    }
+
+    public string PartOf(long jobId, string sourceId, string format = "251") =>
+        Path.Combine(StagingOf(jobId), sourceId + ".f" + format + ".webm.part");
+
+    public ValueTask DisposeAsync() => Safety.DisposeAsync();
+}

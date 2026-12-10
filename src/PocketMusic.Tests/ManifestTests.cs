@@ -58,11 +58,14 @@ public sealed class ManifestTests
     [Test]
     public void VoiceSearch_AsksForTheMicrophoneOnlyWhenTheButtonIsTouched()
     {
-        // RequestPermissions is called in one place, the speech port, which only a touch of the microphone reaches.
+        // RequestPermissions is called for the microphone in one place, the speech port, which only a touch of the microphone
+        // reaches; the other caller asks only for notifications, when the owner starts a download.
         var android = Directory.EnumerateFiles(RepositoryPaths.File("src", "PocketMusic.Android"), "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains("/obj/", StringComparison.Ordinal) && !f.Contains("/bin/", StringComparison.Ordinal))
-            .Where(f => File.ReadAllText(f).Contains(".RequestPermissions(", StringComparison.Ordinal)).Select(Path.GetFileName).ToList();
-        Assert.That(android, Is.EqualTo(new[] { "AndroidSpeechInput.cs" }));
+            .Where(f => File.ReadAllText(f).Contains(".RequestPermissions(", StringComparison.Ordinal)).Select(Path.GetFileName).Order().ToList();
+        Assert.That(android, Is.EqualTo(new[] { "AndroidBackgroundWork.cs", "AndroidSpeechInput.cs" }));
+        var downloads = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "Downloads", "AndroidBackgroundWork.cs"));
+        Assert.That(downloads, Does.Contain(".RequestPermissions([Manifest.Permission.PostNotifications]").And.Not.Contain("RecordAudio"));
         var speech = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "Search", "AndroidSpeechInput.cs"));
         Assert.That(speech, Does.Contain("CreateOnDeviceSpeechRecognizer"));
         Assert.That(speech, Does.Not.Contain("CreateSpeechRecognizer("), "the cloud recogniser is never used");
@@ -77,6 +80,24 @@ public sealed class ManifestTests
             .Select(e => e.Attribute(Android + "name")?.Value);
 
         Assert.That(permissions, Does.Contain("android.permission.RECEIVE_BOOT_COMPLETED"));
+    }
+
+    [Test]
+    public void Manifest_DeclaresUserInitiatedDownloadsAndTheirNotification()
+    {
+        var permissions = Manifest().Root!.Elements().Where(e => e.Name.LocalName == "uses-permission")
+            .Select(e => e.Attribute(Android + "name")?.Value);
+
+        Assert.That(permissions, Does.Contain("android.permission.RUN_USER_INITIATED_JOBS").And.Contain("android.permission.POST_NOTIFICATIONS"));
+    }
+
+    [Test]
+    public void DownloadJobService_CanBeBoundOnlyByTheSystem()
+    {
+        var source = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "Downloads", "DownloadJobService.cs"));
+
+        Assert.That(source, Does.Contain("[Service(").And.Contain("Permission = \"android.permission.BIND_JOB_SERVICE\""));
+        Assert.That(source, Does.Contain("SetNotification(").And.Contain("return true;"), "the notification is set at once and a stop asks for a retry");
     }
 
     [Test]

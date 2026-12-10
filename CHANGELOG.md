@@ -9,6 +9,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - Bundled yt-dlp runtime with signed updates, version retention, rollback and yt-dlp settings under Sources.
 - Outbound privacy controls, a 30-day journal of what the app sent, encrypted source credentials and diagnostic redaction.
+- «Загрузки» tab: downloads of tracks, albums and playlists in the background with pause, retry, Wi-Fi only and a notification.
+
+### Changed
+
+- Four tabs in the bottom bar: «Загрузки» follows «Библиотека».
 
 ### Fixed
 

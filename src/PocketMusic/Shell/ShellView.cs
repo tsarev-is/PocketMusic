@@ -478,7 +478,7 @@ public sealed class ShellView : UserControl, IShellSurface
                 HorizontalContentAlignment = HorizontalAlignment.Center,
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Padding = new Thickness(0),
-                Content = new StackPanel { Spacing = 2, Children = { icon, label } },
+                Content = new StackPanel { Spacing = 2, Children = { new Panel { Children = { icon, Badge(tab) } }, label } },
             };
             button.Classes.AddRange(["flat", "text"]);
             button.Click += (_, _) => model.SelectTab(tab.Id);
@@ -493,9 +493,17 @@ public sealed class ShellView : UserControl, IShellSurface
 
     private void UpdateTabButton(TabViewModel tab)
     {
-        if (!_tabButtonsById.TryGetValue(tab, out var button) || button.Content is not StackPanel { Children: [PmIcon icon, TextBlock label] })
+        if (!_tabButtonsById.TryGetValue(tab, out var button)
+            || button.Content is not StackPanel { Children: [Panel { Children: [PmIcon icon, Border badge] }, TextBlock label] })
         {
             return;
+        }
+
+        // A static circle with the number of active downloads; hidden at zero, no breathing.
+        badge.IsVisible = tab.HasBadge;
+        if (badge.Child is TextBlock count)
+        {
+            count.Text = tab.Badge > 99 ? "99+" : tab.Badge.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         AutomationProperties.SetName(button, tab.AccessibleName);
@@ -505,6 +513,35 @@ public sealed class ShellView : UserControl, IShellSurface
         icon.Role(TextBlock.ForegroundProperty, color);
         label.Role(TextBlock.ForegroundProperty, color);
         label.FontWeight = tab.IsSelected ? FontWeight.SemiBold : FontWeight.Normal;
+    }
+
+    private static Border Badge(TabViewModel tab)
+    {
+        var text = new TextBlock
+        {
+            FontSize = 10,
+            FontWeight = FontWeight.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        text.Role(TextBlock.ForegroundProperty, "Bg.Base");
+        var badge = new Border
+        {
+            Name = "TabBadge." + tab.Id,
+            MinWidth = 16,
+            Height = 16,
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(4, 0),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(22, -4, 0, 0),
+            IsVisible = false,
+            Child = text,
+        };
+        badge.Role(Border.BackgroundProperty, "Accent");
+        // The number is part of the name of the tab («Загрузки, 3 активных»), not a separate element.
+        AutomationProperties.SetAccessibilityView(badge, AccessibilityView.Raw);
+        return badge;
     }
 
     private void Connect()
@@ -622,7 +659,7 @@ public sealed class ShellView : UserControl, IShellSurface
 
     private void OnTabChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (sender is TabViewModel tab && e.PropertyName is nameof(TabViewModel.IsSelected) or nameof(TabViewModel.AccessibleName))
+        if (sender is TabViewModel tab && e.PropertyName is nameof(TabViewModel.IsSelected) or nameof(TabViewModel.AccessibleName) or nameof(TabViewModel.Badge))
         {
             UpdateTabButton(tab);
         }

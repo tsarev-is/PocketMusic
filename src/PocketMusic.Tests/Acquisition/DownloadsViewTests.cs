@@ -1,0 +1,529 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.NUnit;
+using Avalonia.VisualTree;
+using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Platform;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Downloads;
+using PocketMusic.Shell;
+using PocketMusic.Texts;
+using PocketMusic.Tests.Shell;
+
+namespace PocketMusic.Tests.Acquisition;
+
+/// <summary>
+/// The «Загрузки» tab in the shell and its screen: segments, sections, banner, rows, sheets and the header actions.
+/// </summary>
+public sealed class DownloadsViewTests
+{
+    /// <summary>
+    /// The shell with the «Загрузки» root over the library of the harness.
+    /// </summary>
+    private sealed class Screen : IAsyncDisposable
+    {
+        private Screen(ShellHarness shell, DownloadsViewModel model, DownloadJobStore store, DownloadCoordinator coordinator, FakeBackgroundWork work)
+        {
+            Shell = shell;
+            Model = model;
+            Store = store;
+            Coordinator = coordinator;
+            Work = work;
+        }
+
+        public ShellHarness Shell { get; }
+
+        public DownloadsViewModel Model { get; }
+
+        public DownloadJobStore Store { get; }
+
+        public DownloadCoordinator Coordinator { get; }
+
+        public FakeBackgroundWork Work { get; }
+
+        public static Screen Create(Action<ShellHarness>? before = null)
+        {
+            DownloadsViewModel? model = null;
+            DownloadJobStore? store = null;
+            DownloadCoordinator? coordinator = null;
+            var work = new FakeBackgroundWork();
+            var shell = ShellHarness.Create(configureRoots: (h, roots) =>
+            {
+                before?.Invoke(h);
+                var directories = new AppDirectories(Path.Combine(h.Library.Root, "files"), Path.Combine(h.Library.Root, "nobackup"));
+                var files = new FakeDownloadFiles();
+                var network = new FakeNetwork();
+                store = new DownloadJobStore(h.Library.Writer, h.Library.Time, NullLogger<DownloadJobStore>.Instance);
+                var runner = new DownloadRunner(store, new FakeEngine(), new FakeVerifier(), new DirectPublishing(() => throw new InvalidOperationException()),
+                    h.Library.Storage, network, files, directories, NullLogger<DownloadRunner>.Instance);
+                coordinator = new DownloadCoordinator(store, runner, work, network, h.Library.Storage, files, directories, h.Settings,
+                    NullLogger<DownloadCoordinator>.Instance);
+                model = new DownloadsViewModel(coordinator, h.Navigator, h.Settings, h.Library.Storage, announcer: h.Announcer, time: h.Library.Time);
+                DownloadsPages.Root(roots, model);
+            });
+            return new Screen(shell, model!, store!, coordinator!, work);
+        }
+
+        public async Task RefreshAsync()
+        {
+            await Model.RefreshAsync();
+            Settle();
+        }
+
+        public void Open()
+        {
+            Shell.Click("TabButton.Downloads");
+            Settle();
+        }
+
+        public void Settle()
+        {
+            Shell.View.FinishTransitions();
+            Shell.Pump();
+            ShellHarness.Wait(TimeSpan.FromMilliseconds(30));
+            Shell.Pump();
+        }
+
+        public BottomSheet? Sheet() => Shell.View.GetVisualDescendants().OfType<BottomSheet>().LastOrDefault(s => s.IsEffectivelyVisible && s.IsEnabled);
+
+        public async ValueTask DisposeAsync()
+        {
+            Model.Dispose();
+            await Shell.DisposeAsync();
+        }
+    }
+
+    private static DownloadRequest Track(string id, string title) => new(DownloadKind.Track, DownloadHarness.Item(id, title));
+
+    [AvaloniaTest]
+    public async Task DownloadsTab_IsLastAndBehavesLikeTheOthers()
+    {
+        await using var s = Screen.Create();
+        s.Open();
+        Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Downloads));
+        Assert.That(s.Shell.Find<Control>("Downloads")?.IsEffectivelyVisible, Is.True);
+
+        // A page inside the tab, then a repeated touch: back to the root.
+        s.Shell.Navigator.Open(new SettingsRef());
+        s.Settle();
+        Assert.That(s.Shell.Shell.SelectedTab.Stack.Pages, Has.Count.EqualTo(2));
+        s.Open();
+        Assert.That(s.Shell.Shell.SelectedTab.Stack.Pages, Has.Count.EqualTo(1));
+
+        // On the root a repeated touch scrolls to the top.
+        var scrolled = 0;
+        s.Model.ScrollToTopRequested += () => scrolled++;
+        s.Open();
+        Assert.That(scrolled, Is.EqualTo(1));
+
+        // «Назад» on the root opens «Главная».
+        Assert.That(s.Shell.View.HandleBack(), Is.True);
+        s.Settle();
+        Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Home));
+    }
+
+    [AvaloniaTest]
+    public async Task Badge_ShowsUnfinishedTracksAndHidesAtZero()
+    {
+        await using var s = Screen.Create();
+        var badge = s.Shell.Get<Border>("TabBadge.Downloads");
+        var tab = s.Shell.Get<Button>("TabButton.Downloads");
+        Assert.That(badge.IsVisible, Is.False);
+
+        var (album, _) = await s.Store.EnqueueAsync(DownloadHarness.Album("A", "Группа крови", "Раз", "Два"));
+        await s.Store.EnqueueAsync(Track("v1", "Кукушка"));
+        await s.RefreshAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(badge.IsVisible, Is.True);
+            Assert.That(badge.GetVisualDescendants().OfType<TextBlock>().Single().Text, Is.EqualTo("3"));
+            Assert.That(AutomationProperties.GetName(tab), Does.StartWith("Загрузки, 3 активных"));
+        });
+
+        foreach (var job in await s.Store.GetAllAsync())
+        {
+            if (job.Kind == DownloadKind.Track)
+            {
+                await s.Store.ApplyAsync(job.Id, DownloadTrigger.AlreadyImported);
+            }
+        }
+
+        await s.RefreshAsync();
+        Assert.That(badge.IsVisible, Is.False);
+        Assert.That(album, Is.Positive);
+    }
+
+    [AvaloniaTest]
+    public async Task Segments_StartOnDownloadsAndAreRemembered()
+    {
+        await using var s = Screen.Create();
+        s.Open();
+        Assert.That(s.Model.Segment, Is.EqualTo(DownloadSegment.Downloads));
+        Assert.That(s.Shell.Get<Control>("DownloadsEmpty").IsEffectivelyVisible, Is.True);
+
+        s.Shell.Click("SegmentWishlist");
+        s.Shell.Click("TabButton.Home");
+        s.Settle();
+        s.Open();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Model.Segment, Is.EqualTo(DownloadSegment.Wishlist));
+            Assert.That(s.Shell.Get<Control>("WishlistEmpty").IsEffectivelyVisible, Is.True);
+            Assert.That(s.Shell.Get<Control>("DownloadList").IsEffectivelyVisible, Is.False);
+            Assert.That(s.Shell.Settings.Get(DownloadsViewModel.SegmentKey), Is.EqualTo("Wishlist"));
+            Assert.That(new DownloadsViewModel(s.Coordinator, s.Shell.Navigator, s.Shell.Settings).Segment, Is.EqualTo(DownloadSegment.Wishlist),
+                "the choice survives a restart");
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task EmptyScreen_FindMusicOpensTheSearch()
+    {
+        await using var s = Screen.Create();
+        s.Open();
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Shell.Get<Control>("DownloadsEmpty").IsEffectivelyVisible, Is.True);
+            Assert.That(s.Shell.Get<Control>("DownloadsToolbar").IsEffectivelyVisible, Is.False);
+        });
+
+        s.Shell.Tap(s.Shell.Get<Button>("FindMusicButton"));
+        s.Settle();
+
+        Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Search));
+    }
+
+    [AvaloniaTest]
+    public async Task Sections_AppearInOrderAndEmptyOnesAreLeftOut()
+    {
+        await using var s = Screen.Create();
+        var choice = (await s.Store.EnqueueAsync(Track("v1", "Выбор"))).Id;
+        await s.Store.ApplyAsync(choice, DownloadTrigger.NeedsChoice);
+        var failed = (await s.Store.EnqueueAsync(Track("v2", "Ошибка"))).Id;
+        await s.Store.ApplyAsync(failed, DownloadTrigger.Fail, DownloadReason.Blocked);
+        var active = (await s.Store.EnqueueAsync(Track("v3", "Активная"))).Id;
+        await s.Store.ApplyAsync(active, DownloadTrigger.Start);
+        await s.Store.ApplyAsync(active, DownloadTrigger.Resolved, update: j => j with { BytesDone = 1_000_000, BytesTotal = 4_000_000, Speed = 500_000 });
+        await s.Store.EnqueueAsync(Track("v4", "Ждёт"));
+        var done = (await s.Store.EnqueueAsync(Track("v5", "Готово"))).Id;
+        await s.Store.ApplyAsync(done, DownloadTrigger.AlreadyImported);
+        s.Open();
+        await s.RefreshAsync();
+
+        // The list builds only the rows on the screen: the order is read from its items, the first headers from the screen.
+        var list = s.Shell.Get<Control>("DownloadList");
+        var shown = list.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Name?.StartsWith("Section.", StringComparison.Ordinal) == true)
+            .OrderBy(t => t.TranslatePoint(default, list)?.Y).Select(t => t.Text).ToList();
+        var headers = s.Model.Items.OfType<DownloadSectionHeader>().ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(headers.Select(x => DownloadTexts.SectionTitle(x.Section)),
+                Is.EqualTo(new[] { "Нужно ваше действие", "Ошибки", "Активные", "Ожидают", "Готово" }));
+            Assert.That(shown, Is.Not.Empty);
+            Assert.That(shown, Is.EqualTo(headers.Take(shown.Count).Select(x => DownloadTexts.SectionTitle(x.Section))));
+            Assert.That(s.Shell.Find<Button>("DownloadAction.ChooseVersion." + choice)?.IsEffectivelyVisible, Is.True);
+            Assert.That(s.Model.Rows[failed].Actions, Does.Contain(DownloadAction.Retry));
+            Assert.That(headers[^1].CanClear, Is.True, "«Очистить» of «Готово»");
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task Row_ShowsAShortStatusAndTheBytesOnlyWhenOpened()
+    {
+        await using var s = Screen.Create();
+        var id = (await s.Store.EnqueueAsync(Track("v1", "Кукушка"))).Id;
+        await s.Store.ApplyAsync(id, DownloadTrigger.Start);
+        await s.Store.ApplyAsync(id, DownloadTrigger.Resolved, update: j => j with { BytesDone = 12_400_000, BytesTotal = 31_000_000, Speed = 1_200_000, Quality = "Opus 160" });
+        s.Open();
+        await s.RefreshAsync();
+        var transfer = s.Shell.Get<TextBlock>("DownloadTransfer." + id);
+        var surface = s.Shell.Get<Button>("DownloadRowSurface." + id);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(transfer.IsEffectivelyVisible, Is.False, "bytes and speed are hidden in the closed row");
+            Assert.That(AutomationProperties.GetName(surface), Is.EqualTo("Трек „Кукушка“, скачивается"));
+            Assert.That(AutomationProperties.GetName(surface), Does.Not.Contain("%"));
+            Assert.That(s.Model.Rows[id].Percent, Is.EqualTo("40 %"));
+            Assert.That(s.Model.Rows[id].SourceLine, Is.EqualTo("YouTube Music · Opus 160"));
+        });
+
+        s.Shell.Click(surface);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(transfer.IsEffectivelyVisible, Is.True);
+            Assert.That(transfer.Text, Is.EqualTo("12,4 / 31 МБ · 1,2 МБ/с · ~15 с"));
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task Album_OpensAndClosesItsTracks()
+    {
+        await using var s = Screen.Create();
+        var (album, _) = await s.Store.EnqueueAsync(DownloadHarness.Album("A", "Группа крови", "Раз", "Два"));
+        s.Open();
+        await s.RefreshAsync();
+        var tracks = (await s.Store.GetAllAsync()).Where(j => j.ParentId == album).Select(j => j.Id).ToList();
+        Assert.That(s.Shell.Find<Control>("DownloadRow." + tracks[0]), Is.Null);
+        Assert.That(AutomationProperties.GetItemStatus(s.Shell.Get<Button>("DownloadRowSurface." + album)), Is.EqualTo("свёрнуто"));
+
+        s.Shell.Click("DownloadRowSurface." + album);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Shell.Find<Control>("DownloadRow." + tracks[0])?.IsEffectivelyVisible, Is.True);
+            Assert.That(s.Shell.Find<Control>("DownloadRow." + tracks[1])?.IsEffectivelyVisible, Is.True);
+            Assert.That(AutomationProperties.GetItemStatus(s.Shell.Get<Button>("DownloadRowSurface." + album)), Is.EqualTo("развёрнуто"));
+        });
+
+        s.Shell.Click("DownloadRowSurface." + album);
+        Assert.That(s.Shell.Find<Control>("DownloadRow." + tracks[0]), Is.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task OwnerStop_ShowsTheBannerAndContinueQueuesTheJobs()
+    {
+        await using var s = Screen.Create();
+        var id = (await s.Store.EnqueueAsync(Track("v1", "Кукушка"))).Id;
+        await s.Store.ApplyAsync(id, DownloadTrigger.UserStop);
+        s.Open();
+        await s.RefreshAsync();
+        Assert.That(s.Shell.Get<Control>("StopBanner").IsEffectivelyVisible, Is.True);
+
+        s.Shell.Click("StopBannerContinue");
+        await s.RefreshAsync();
+
+        var continued = await s.Store.GetAsync(id);
+        Assert.Multiple(() =>
+        {
+            Assert.That(continued!.State, Is.EqualTo(DownloadState.Queued));
+            Assert.That(s.Shell.Get<Control>("StopBanner").IsEffectivelyVisible, Is.False);
+            Assert.That(s.Work.Scheduled, Is.Not.Empty);
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task ChoiceSheet_ListsTheCopiesAndTheChoiceQueuesTheJob()
+    {
+        await using var s = Screen.Create();
+        var id = (await s.Store.EnqueueAsync(Track("v1", "Кукушка"))).Id;
+        await s.Store.ApplyAsync(id, DownloadTrigger.NeedsChoice, update: j => j with
+        {
+            CandidatesJson = DownloadCandidates.Write([
+                new DownloadCandidate("c1", "Кукушка", "Альбомная версия", "Opus 160", "YouTubeMusic", 400_000, "https://music.youtube.com/watch?v=c1"),
+                new DownloadCandidate("c2", "Кукушка", "Концерт", "AAC 128", "YouTube", 420_000, "https://youtube.com/watch?v=c2"),
+            ]),
+        });
+        s.Open();
+        await s.RefreshAsync();
+
+        s.Shell.Click("DownloadAction.ChooseVersion." + id);
+        s.Settle();
+        var sheet = s.Sheet();
+        Assert.That(sheet, Is.Not.Null);
+        var options = sheet!.GetVisualDescendants().OfType<Button>().Where(b => AutomationProperties.GetName(b)?.StartsWith("Кукушка", StringComparison.Ordinal) == true).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(sheet.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Нужен ваш выбор"), Is.True);
+            Assert.That(options.Select(AutomationProperties.GetName), Is.EqualTo(new[]
+            {
+                "Кукушка · Альбомная версия · YouTube Music · Opus 160 · 6:40", "Кукушка · Концерт · YouTube · AAC 128 · 7:00",
+            }));
+            Assert.That(sheet.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "NoneFitsButton"), Is.True);
+        });
+
+        s.Shell.Click(options[1]);
+        await s.RefreshAsync();
+
+        var job = await s.Store.GetAsync(id);
+        Assert.Multiple(() =>
+        {
+            Assert.That(job!.State, Is.EqualTo(DownloadState.Queued));
+            Assert.That(job.CandidateRef, Is.EqualTo("https://youtube.com/watch?v=c2"));
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task ChoiceSheet_ClosedWithoutAChoice_KeepsTheJobWaiting_AndNoneFitsEndsIt()
+    {
+        await using var s = Screen.Create();
+        var id = (await s.Store.EnqueueAsync(Track("v1", "Кукушка"))).Id;
+        await s.Store.ApplyAsync(id, DownloadTrigger.NeedsChoice);
+        s.Open();
+        await s.RefreshAsync();
+
+        s.Shell.Click("DownloadAction.ChooseVersion." + id);
+        s.Settle();
+        Assert.That(s.Shell.View.HandleBack(), Is.True);
+        s.Settle();
+        Assert.That((await s.Store.GetAsync(id))!.State, Is.EqualTo(DownloadState.WaitingForUser));
+
+        s.Shell.Click("DownloadAction.ChooseVersion." + id);
+        s.Settle();
+        s.Shell.Click(s.Sheet()!.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "NoneFitsButton"));
+        ShellHarness.PumpUntil(() => s.Store.GetAsync(id).Result!.State == DownloadState.Failed);
+
+        Assert.That((await s.Store.GetAsync(id))!.Reason, Is.EqualTo(DownloadReason.NoMatchingCopy));
+    }
+
+    [AvaloniaTest]
+    public async Task PauseAll_TurnsIntoResumeAll()
+    {
+        await using var s = Screen.Create();
+        await s.Store.EnqueueAsync(Track("v1", "Кукушка"));
+        await s.Store.EnqueueAsync(Track("v2", "Звезда"));
+        s.Open();
+        await s.RefreshAsync();
+        var button = s.Shell.Get<Button>("PauseAllButton");
+        Assert.That(button.Content, Is.EqualTo("Пауза всех"));
+
+        s.Shell.Click(button);
+        ShellHarness.PumpUntil(() => (string?)button.Content == "Продолжить все");
+        Assert.That((await s.Store.GetAllAsync()).Select(j => j.State), Is.All.EqualTo(DownloadState.Paused));
+
+        s.Shell.Click(button);
+        ShellHarness.PumpUntil(() => (string?)button.Content == "Пауза всех");
+        Assert.That((await s.Store.GetAllAsync()).Select(j => j.State), Is.All.EqualTo(DownloadState.Queued));
+    }
+
+    [AvaloniaTest]
+    public async Task WifiOnly_SwitchesTheRuleOfEveryJob()
+    {
+        await using var s = Screen.Create();
+        await s.Store.EnqueueAsync(Track("v1", "Кукушка"));
+        s.Open();
+        await s.RefreshAsync();
+        var row = s.Shell.Get<SettingsRow>("WifiOnlyRow");
+        Assert.That(row.IsOn, Is.False);
+
+        s.Shell.Click(row.FocusTarget as Button ?? row.GetVisualDescendants().OfType<Button>().First());
+        ShellHarness.PumpUntil(() => s.Model.WifiOnly && row.IsOn);
+
+        var jobs = await s.Store.GetAllAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(row.IsOn, Is.True);
+            Assert.That(s.Coordinator.WifiOnly, Is.True);
+            Assert.That(jobs.Single().WifiOnly, Is.True);
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task CancelAlbum_AsksWithTheNumberOfTracks()
+    {
+        await using var s = Screen.Create();
+        var (album, _) = await s.Store.EnqueueAsync(DownloadHarness.Album("A", "Группа крови", "Раз", "Два", "Три"));
+        var first = (await s.Store.GetAllAsync()).First(j => j.ParentId == album).Id;
+        await s.Store.ApplyAsync(first, DownloadTrigger.AlreadyImported);
+        s.Open();
+        await s.RefreshAsync();
+
+        s.Shell.Click("DownloadAction.Cancel." + album);
+        ShellHarness.PumpUntil(() => s.Sheet() is not null);
+        var sheet = s.Sheet()!;
+        var texts = sheet.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+        Assert.That(texts, Does.Contain("Отменить загрузку альбома?").And.Contain("Не скачано 2 трека"));
+
+        s.Shell.Click(sheet.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "KeepDownloadingButton"));
+        s.Settle();
+        Assert.That((await s.Store.GetAsync(album))!.State, Is.Not.EqualTo(DownloadState.Cancelled));
+
+        s.Shell.Click("DownloadAction.Cancel." + album);
+        ShellHarness.PumpUntil(() => s.Sheet() is not null);
+        s.Shell.Click(s.Sheet()!.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ConfirmCancelButton"));
+        ShellHarness.PumpUntil(() => s.Store.GetAsync(album).Result!.State == DownloadState.Cancelled);
+
+        Assert.That((await s.Store.GetAsync(first))!.State, Is.EqualTo(DownloadState.Imported), "a downloaded track stays in the collection");
+    }
+
+    [AvaloniaTest]
+    public async Task Done_KeepsSevenDaysAndClearEmptiesIt()
+    {
+        await using var s = Screen.Create();
+        var old = (await s.Store.EnqueueAsync(Track("v1", "Давно"))).Id;
+        await s.Store.ApplyAsync(old, DownloadTrigger.AlreadyImported);
+        // Eight days ago (the clock of the shell is not moved: its timers would run for every tick of a week).
+        await s.Shell.Library.Writer.ExecuteAsync(c => c.Execute(
+            "UPDATE download_job SET finished_at = finished_at - @d, updated_at = updated_at - @d, created_at = created_at - @d WHERE id = @id",
+            ("@d", (long)TimeSpan.FromDays(8).TotalMilliseconds), ("@id", old)));
+        var recent = (await s.Store.EnqueueAsync(Track("v2", "Недавно"))).Id;
+        await s.Store.ApplyAsync(recent, DownloadTrigger.AlreadyImported);
+        s.Open();
+        await s.RefreshAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Shell.Find<Control>("DownloadRow." + recent)?.IsEffectivelyVisible, Is.True);
+            Assert.That(s.Shell.Find<Control>("DownloadRow." + old), Is.Null, "older than 7 days");
+        });
+
+        s.Shell.Click("ClearDoneButton");
+        ShellHarness.PumpUntil(() => s.Model.IsEmpty);
+
+        var left = await s.Store.GetAllAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(left, Is.Empty);
+            Assert.That(s.Shell.Get<Control>("DownloadsEmpty").IsEffectivelyVisible, Is.True);
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task StateChanges_AreSpokenOnceWithoutProgress()
+    {
+        await using var s = Screen.Create();
+        var id = (await s.Store.EnqueueAsync(Track("v1", "Кукушка"))).Id;
+        s.Open();
+        await s.RefreshAsync();
+        await s.Store.ApplyAsync(id, DownloadTrigger.Start);
+        await s.Store.ApplyAsync(id, DownloadTrigger.Resolved, update: j => j with { BytesDone = 10, BytesTotal = 40 });
+        await s.RefreshAsync();
+        await s.Store.ApplyAsync(id, DownloadTrigger.AlreadyImported);
+        await s.RefreshAsync();
+
+        Assert.That(s.Shell.Announcer.Messages, Is.EqualTo(new[] { "„Кукушка“: готово" }));
+    }
+
+    [AvaloniaTest]
+    public async Task LongList_RealizesOnlyTheVisibleRows()
+    {
+        await using var s = Screen.Create();
+        for (var i = 0; i < 300; i++)
+        {
+            await s.Store.EnqueueAsync(Track("v" + i, "Трек " + i));
+        }
+
+        s.Open();
+        await s.RefreshAsync();
+
+        var realized = s.Shell.Get<Control>("DownloadList").GetVisualDescendants().OfType<Control>()
+            .Count(c => c.Name?.StartsWith("DownloadRow.", StringComparison.Ordinal) == true);
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Model.Rows, Has.Count.EqualTo(300));
+            Assert.That(realized, Is.InRange(1, 60), "rows outside the screen are not built");
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task TrackOfAnOpenAlbum_IsSpokenWhenItIsDone()
+    {
+        await using var s = Screen.Create();
+        var (album, _) = await s.Store.EnqueueAsync(DownloadHarness.Album("A", "Группа крови", "Раз", "Два"));
+        var first = (await s.Store.GetAllAsync()).First(j => j.ParentId == album).Id;
+        s.Open();
+        await s.RefreshAsync();
+        s.Shell.Click("DownloadRowSurface." + album);
+
+        await s.Store.ApplyAsync(first, DownloadTrigger.AlreadyImported);
+        await s.RefreshAsync();
+
+        Assert.That(s.Shell.Announcer.Messages, Does.Contain("„Раз“: готово"));
+    }
+}

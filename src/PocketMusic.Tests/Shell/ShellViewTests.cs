@@ -21,14 +21,14 @@ namespace PocketMusic.Tests.Shell;
 public sealed class ShellViewTests
 {
     [AvaloniaTest]
-    public async Task Launch_ShowsThreeTabsWithHomeSelected_AndTheBarKeepsItsPlaceWhileTheContentScrolls()
+    public async Task Launch_ShowsFourTabsWithHomeSelected_AndTheBarKeepsItsPlaceWhileTheContentScrolls()
     {
         await using var shell = ShellHarness.Create();
         var buttons = shell.Get<Grid>("TabButtons").Children.OfType<Button>().ToList();
 
-        Assert.That(buttons.Select(b => b.Name), Is.EqualTo(new[] { "TabButton.Home", "TabButton.Search", "TabButton.Library" }));
+        Assert.That(buttons.Select(b => b.Name), Is.EqualTo(new[] { "TabButton.Home", "TabButton.Search", "TabButton.Library", "TabButton.Downloads" }));
         Assert.That(buttons.Select(AutomationProperties.GetName),
-            Is.EqualTo(new[] { "Главная, вкладка, 1 из 3", "Поиск, вкладка, 2 из 3", "Библиотека, вкладка, 3 из 3" }));
+            Is.EqualTo(new[] { "Главная, вкладка, 1 из 4", "Поиск, вкладка, 2 из 4", "Библиотека, вкладка, 3 из 4", "Загрузки, вкладка, 4 из 4" }));
         Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Home));
         Assert.That(AutomationProperties.GetItemStatus(buttons[0]), Is.EqualTo("выбрано"));
 

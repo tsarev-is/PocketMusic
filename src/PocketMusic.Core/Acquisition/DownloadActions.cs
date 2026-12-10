@@ -1,0 +1,375 @@
+using System.Text.Json;
+
+namespace PocketMusic.Core.Acquisition;
+
+/// <summary>
+/// What the owner can do with a job (a button of its row).
+/// </summary>
+public enum DownloadAction
+{
+    /// <summary>
+    /// «Выбрать версию»: opens the sheet «Нужен ваш выбор».
+    /// </summary>
+    ChooseVersion,
+
+    /// <summary>
+    /// «Войти» into the source.
+    /// </summary>
+    SignIn,
+
+    /// <summary>
+    /// «Освободить место»: opens the storage settings.
+    /// </summary>
+    FreeSpace,
+
+    /// <summary>
+    /// «Дать доступ»: opens the system screen of «Доступ ко всем файлам».
+    /// </summary>
+    GrantAccess,
+
+    /// <summary>
+    /// «Скачать по мобильной сети»: lifts the Wi-Fi rule for this job only.
+    /// </summary>
+    DownloadOverMobile,
+
+    /// <summary>
+    /// «Настройки сети»: the system panel of the connection.
+    /// </summary>
+    NetworkSettings,
+
+    /// <summary>
+    /// «Продолжить» after a pause.
+    /// </summary>
+    Resume,
+
+    /// <summary>
+    /// «Пауза».
+    /// </summary>
+    Pause,
+
+    /// <summary>
+    /// «Запустить снова» after <c>schedule()</c> refused.
+    /// </summary>
+    StartAgain,
+
+    /// <summary>
+    /// «Продолжить сейчас» of a job the system stopped.
+    /// </summary>
+    ContinueNow,
+
+    /// <summary>
+    /// «Повторить».
+    /// </summary>
+    Retry,
+
+    /// <summary>
+    /// «Повторить альбом»: only the missing tracks.
+    /// </summary>
+    RetryAlbum,
+
+    /// <summary>
+    /// «Другой источник».
+    /// </summary>
+    OtherSource,
+
+    /// <summary>
+    /// «Убрать» from the list.
+    /// </summary>
+    Remove,
+
+    /// <summary>
+    /// «Обновить yt-dlp».
+    /// </summary>
+    UpdateExtractor,
+
+    /// <summary>
+    /// «Скачать снова» after a lost file.
+    /// </summary>
+    DownloadAgain,
+
+    /// <summary>
+    /// «В список желаний».
+    /// </summary>
+    AddToWishlist,
+
+    /// <summary>
+    /// «Открыть» the track or the album in the library.
+    /// </summary>
+    Open,
+
+    /// <summary>
+    /// «Отменить».
+    /// </summary>
+    Cancel,
+
+    /// <summary>
+    /// «Подробности».
+    /// </summary>
+    Details,
+}
+
+/// <summary>
+/// Which section of «Загрузки» a job is in.
+/// </summary>
+public enum DownloadSection
+{
+    /// <summary>
+    /// «Нужно ваше действие».
+    /// </summary>
+    NeedsAction,
+
+    /// <summary>
+    /// «Ошибки».
+    /// </summary>
+    Errors,
+
+    /// <summary>
+    /// «Активные».
+    /// </summary>
+    Active,
+
+    /// <summary>
+    /// «Ожидают».
+    /// </summary>
+    Waiting,
+
+    /// <summary>
+    /// «Готово».
+    /// </summary>
+    Done,
+}
+
+/// <summary>
+/// The table «причина → действие»: every wait and every error has its action.
+/// </summary>
+public static class DownloadActions
+{
+    /// <summary>
+    /// How long «Готово» keeps a finished job.
+    /// </summary>
+    public static readonly TimeSpan DoneWindow = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// The main action of a reason.
+    /// </summary>
+    /// <param name="reason">
+    /// The reason of a wait or an error.
+    /// </param>
+    /// <returns>
+    /// The action, or <see langword="null"/> for <see cref="DownloadReason.None"/>.
+    /// </returns>
+    public static DownloadAction? ForReason(DownloadReason reason) => reason switch
+    {
+        DownloadReason.WifiRequired => DownloadAction.DownloadOverMobile,
+        DownloadReason.NoNetwork => DownloadAction.NetworkSettings,
+        DownloadReason.LowSpace => DownloadAction.FreeSpace,
+        DownloadReason.SignInRequired => DownloadAction.SignIn,
+        DownloadReason.FileAccessRequired => DownloadAction.GrantAccess,
+        DownloadReason.ChoiceRequired => DownloadAction.ChooseVersion,
+        DownloadReason.ScheduleRefused => DownloadAction.StartAgain,
+        DownloadReason.Blocked => DownloadAction.Retry,
+        DownloadReason.Unavailable => DownloadAction.OtherSource,
+        DownloadReason.Protected => DownloadAction.Remove,
+        DownloadReason.ExtractorBroken => DownloadAction.UpdateExtractor,
+        DownloadReason.VerificationFailed => DownloadAction.Retry,
+        DownloadReason.PartialAlbum => DownloadAction.RetryAlbum,
+        DownloadReason.Lost => DownloadAction.DownloadAgain,
+        DownloadReason.NoMatchingCopy => DownloadAction.AddToWishlist,
+        DownloadReason.AlreadyInCollection => DownloadAction.Open,
+        DownloadReason.Other => DownloadAction.Retry,
+        _ => null,
+    };
+
+    /// <summary>
+    /// The actions of a row, the main one first.
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <param name="hasOtherCandidates">
+    /// Whether another copy can be tried («Другой источник»).
+    /// </param>
+    /// <returns>
+    /// The actions.
+    /// </returns>
+    public static IReadOnlyList<DownloadAction> For(DownloadJob job, bool hasOtherCandidates = false)
+    {
+        var actions = new List<DownloadAction>();
+        switch (job.State)
+        {
+            case DownloadState.Imported:
+                actions.Add(DownloadAction.Open);
+                if (job.Kind != DownloadKind.Track && job.Reason == DownloadReason.PartialAlbum)
+                {
+                    actions.Add(DownloadAction.RetryAlbum);
+                }
+
+                return actions;
+            case DownloadState.Publishing:
+                // Past the commit point: the file goes into the collection whatever the owner does now.
+                return actions;
+            case DownloadState.Cancelled:
+                return actions;
+            case DownloadState.Paused:
+                actions.Add(DownloadAction.Resume);
+                actions.Add(DownloadAction.Cancel);
+                return actions;
+            case DownloadState.Queued when job.StopKind == StopKind.SystemStopped:
+                actions.Add(DownloadAction.ContinueNow);
+                actions.Add(DownloadAction.Pause);
+                actions.Add(DownloadAction.Cancel);
+                return actions;
+            case DownloadState.Failed:
+                var parent = job.Kind != DownloadKind.Track;
+                var main = parent && job.Reason != DownloadReason.Protected ? DownloadAction.RetryAlbum : ForReason(job.Reason) ?? DownloadAction.Retry;
+                actions.Add(main);
+                if (job.Reason == DownloadReason.Unavailable)
+                {
+                    actions.Add(DownloadAction.Remove);
+                }
+                else if (job.Reason == DownloadReason.VerificationFailed && hasOtherCandidates)
+                {
+                    actions.Add(DownloadAction.OtherSource);
+                }
+                else if (job.Reason == DownloadReason.Blocked)
+                {
+                    actions.Add(DownloadAction.OtherSource);
+                }
+
+                if (main != DownloadAction.Remove)
+                {
+                    actions.Add(DownloadAction.Remove);
+                }
+
+                actions.Add(DownloadAction.Details);
+                return actions.Distinct().ToList();
+        }
+
+        if (job.Reason != DownloadReason.None && ForReason(job.Reason) is { } action)
+        {
+            actions.Add(action);
+        }
+
+        actions.Add(DownloadAction.Pause);
+        actions.Add(DownloadAction.Cancel);
+        return actions;
+    }
+
+    /// <summary>
+    /// The section of a job.
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// The section, or <see langword="null"/> for a job the list does not show (cancelled).
+    /// </returns>
+    public static DownloadSection? SectionOf(DownloadJob job)
+    {
+        return job.State switch
+        {
+            DownloadState.Imported => DownloadSection.Done,
+            DownloadState.Cancelled => null,
+            DownloadState.Failed => DownloadSection.Errors,
+            DownloadState.WaitingForUser when job.Reason is DownloadReason.LowSpace => DownloadSection.Waiting,
+            DownloadState.WaitingForUser => DownloadSection.NeedsAction,
+            DownloadState.Resolving or DownloadState.Downloading or DownloadState.Verifying or DownloadState.Publishing => DownloadSection.Active,
+            _ => DownloadSection.Waiting,
+        };
+    }
+
+    /// <summary>
+    /// Groups the top-level jobs into the sections of «Загрузки», in order: «Нужно ваше действие», «Ошибки», «Активные»,
+    /// «Ожидают», «Готово» (the last 7 days). Empty sections are left out.
+    /// </summary>
+    /// <param name="jobs">
+    /// Every job.
+    /// </param>
+    /// <param name="now">
+    /// The time now.
+    /// </param>
+    /// <returns>
+    /// The sections with their jobs, newest first inside a section.
+    /// </returns>
+    public static IReadOnlyList<(DownloadSection Section, IReadOnlyList<DownloadJob> Jobs)> Group(IEnumerable<DownloadJob> jobs, DateTimeOffset now)
+    {
+        // A track of an album that needs the owner (a choice, a sign-in) is listed on its own under «Нужно ваше действие», even
+        // while its album is downloading other tracks: the action is the track's, not the album's.
+        return jobs
+            .Where(j => j.ParentId is null || (j.Kind == DownloadKind.Track && SectionOf(j) == DownloadSection.NeedsAction))
+            .Select(j => (Job: j, Section: SectionOf(j)))
+            .Where(x => x.Section is not null)
+            .Where(x => x.Section != DownloadSection.Done || now - (x.Job.FinishedAt ?? x.Job.UpdatedAt) <= DoneWindow)
+            .GroupBy(x => x.Section!.Value)
+            .OrderBy(g => g.Key)
+            .Select(g => (g.Key, (IReadOnlyList<DownloadJob>)g.Select(x => x.Job)
+                .OrderByDescending(j => g.Key == DownloadSection.Done ? j.FinishedAt ?? j.UpdatedAt : j.CreatedAt).ThenBy(j => j.Id).ToList()))
+            .ToList();
+    }
+}
+
+/// <summary>
+/// The copies offered for a choice, stored with the job as JSON.
+/// </summary>
+public static class DownloadCandidates
+{
+    /// <summary>
+    /// Reads the copies of a job.
+    /// </summary>
+    /// <param name="json">
+    /// <see cref="DownloadJob.CandidatesJson"/>.
+    /// </param>
+    /// <returns>
+    /// The copies; empty when there are none or the text is broken.
+    /// </returns>
+    public static List<DownloadCandidate> Read(string? json)
+    {
+        if (string.IsNullOrEmpty(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize(json, DownloadJson.Default.ListDownloadCandidate) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Gets the ID of a candidate in its source: <see cref="DownloadCandidate.Ref"/> is <c>Source:ID</c> or the bare ID.
+    /// </summary>
+    /// <param name="candidate">
+    /// The candidate.
+    /// </param>
+    /// <returns>
+    /// The ID, or <see langword="null"/> when the reference is an address.
+    /// </returns>
+    public static string? SourceIdOf(DownloadCandidate candidate)
+    {
+        var reference = candidate.Ref;
+        if (reference.StartsWith(candidate.Source + ":", StringComparison.Ordinal))
+        {
+            return reference[(candidate.Source.Length + 1)..];
+        }
+
+        return reference.Contains("://", StringComparison.Ordinal) || reference.Length == 0 ? null : reference;
+    }
+
+    /// <summary>
+    /// Writes the copies of a job.
+    /// </summary>
+    /// <param name="candidates">
+    /// The copies.
+    /// </param>
+    /// <returns>
+    /// The JSON.
+    /// </returns>
+    public static string Write(IReadOnlyList<DownloadCandidate> candidates)
+    {
+        return JsonSerializer.Serialize(candidates.ToList(), DownloadJson.Default.ListDownloadCandidate);
+    }
+}

@@ -11,7 +11,7 @@ using PocketMusic.ViewModels;
 namespace PocketMusic.Shell;
 
 /// <summary>
-/// The app shell: three tabs with their stacks, the mini player and «Сейчас играет» over them, the first run, the access screen
+/// The app shell: four tabs with their stacks, the mini player and «Сейчас играет» over them, the first run, the access screen
 /// and the data safety screens, and the one route of «назад».
 /// </summary>
 public sealed partial class ShellViewModel : ObservableObject, INavigationHost, IDisposable
@@ -111,8 +111,12 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         Snackbars = snackbars;
         _lifecycle = lifecycle;
         _logger = logger ?? NullLogger<ShellViewModel>.Instance;
-        var ids = new[] { TabId.Home, TabId.Search, TabId.Library };
+        var ids = new[] { TabId.Home, TabId.Search, TabId.Library, TabId.Downloads };
         Tabs = ids.Select((id, i) => new TabViewModel(id, roots.Create(id), i + 1, ids.Length)).ToList();
+        foreach (var requests in Tabs.Select(t => t.Stack.Root.ViewModel).OfType<ITabRequests>())
+        {
+            requests.FindAndDownloadRequested += (_, _) => OpenFindAndDownload();
+        }
         _selectedTab = Tabs[0];
         _selectedTab.IsSelected = true;
         navigator.Host = this;
@@ -311,6 +315,30 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
                 break;
             default:
                 ScrollToTopRequested?.Invoke(tab);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Opens «Поиск» in the mode «Найти и скачать» with the field in focus («Найти музыку» of an empty «Загрузки»); no request
+    /// is sent.
+    /// </summary>
+    public void OpenFindAndDownload()
+    {
+        var search = Tabs.First(t => t.Id == TabId.Search);
+        if (search != SelectedTab)
+        {
+            SelectTab(TabId.Search);
+        }
+
+        search.Stack.PopToRoot();
+        switch (search.Stack.Root.ViewModel)
+        {
+            case IFindAndDownloadRoot find:
+                find.EnterFindAndDownload();
+                break;
+            case ISearchTabRoot root:
+                root.FocusQueryAndSelectAll();
                 break;
         }
     }

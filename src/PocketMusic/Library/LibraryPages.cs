@@ -14,7 +14,9 @@ public static class LibraryPages
     {
         void Page<T>() where T : NavRef => pages.Register<T>(target => new LibraryScreenModel(services.GetRequiredService<LibraryActions>(), target),
             m => new LibraryScreen((LibraryScreenModel)m));
-        Page<AlbumRef>();
+        // An album opened for one of its tracks (a finished download) scrolls to that track.
+        pages.Register<AlbumRef>(target => new LibraryScreenModel(services.GetRequiredService<LibraryActions>(), target) { AnchorId = target.FocusTrackId },
+            m => new LibraryScreen((LibraryScreenModel)m));
         Page<ArtistRef>();
         Page<PlaylistRef>();
         Page<FavoritesRef>();
