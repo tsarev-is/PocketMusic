@@ -217,6 +217,51 @@ public enum DownloadReason
     /// Any other failure (network errors after the retries, write errors).
     /// </summary>
     Other,
+
+    /// <summary>
+    /// The extractor cannot handle the address.
+    /// </summary>
+    Unsupported,
+    /// <summary>
+    /// Bandcamp requires an unavailable browser impersonation backend.
+    /// </summary>
+    Bandcamp,
+    /// <summary>
+    /// The recognized media has no compatible audio format.
+    /// </summary>
+    FormatUnsupported,
+    /// <summary>
+    /// A live broadcast or upcoming premiere may become available later.
+    /// </summary>
+    Live,
+    /// <summary>
+    /// The recording has no audio stream.
+    /// </summary>
+    NoAudio,
+    /// <summary>
+    /// Audio is available only in a video stream.
+    /// </summary>
+    MuxedOnly,
+    /// <summary>
+    /// A channel can be searched by artist but cannot be downloaded.
+    /// </summary>
+    Channel,
+    /// <summary>
+    /// The source restricts access by age.
+    /// </summary>
+    AgeRestricted,
+    /// <summary>
+    /// The recording was deleted or made private.
+    /// </summary>
+    Private,
+    /// <summary>
+    /// No playlist entry is available.
+    /// </summary>
+    EmptyPlaylist,
+    /// <summary>
+    /// The owner disabled the source.
+    /// </summary>
+    SourceDisabled,
 }
 
 /// <summary>
@@ -381,9 +426,21 @@ public sealed record DownloadItem(
     string? Quality = null)
 {
     /// <summary>
+    /// Source metadata for jobs originating from a shared or pasted link.
+    /// </summary>
+    public LinkMetadata? Link { get; init; }
+
+    /// <summary>
+    /// The locally determined wait or refusal before any source operation.
+    /// </summary>
+    public DownloadReason InitialReason { get; init; }
+
+    /// <summary>
     /// The identity of the item across retries: «source:id», or the address when the item has no ID.
     /// </summary>
-    public string TargetRef => SourceId is { Length: > 0 } id ? Source + ":" + id : Url ?? Title;
+    public string TargetRef => SourceId is { Length: > 0 } id
+        ? (Link?.Type == LinkType.Playlist && Source == "YouTubeMusic" ? "YouTube" : Source) + ":" + id
+        : Url ?? Title;
 }
 
 /// <summary>
@@ -434,6 +491,16 @@ public sealed record DownloadCandidate(string Ref, string Title, string? Version
 /// </summary>
 public sealed record DownloadJob
 {
+    /// <summary>
+    /// Source metadata for jobs originating from a shared or pasted link.
+    /// </summary>
+    public LinkMetadata? Link { get; init; }
+
+    /// <summary>
+    /// Whether the runner can execute this job directly.
+    /// </summary>
+    public bool IsWorkItem => Kind == DownloadKind.Track || Kind == DownloadKind.Link && Link is not null;
+
     /// <summary>
     /// Gets the ID.
     /// </summary>

@@ -36,7 +36,29 @@ public abstract record EngineEvent
 /// <param name="Quality">
 /// Quality label («Opus 160»).
 /// </param>
-public sealed record ItemStarted(string FormatId, string Extension, long? Size, long? DurationMs, string? Quality) : EngineEvent;
+public sealed record ItemStarted(string FormatId, string Extension, long? Size, long? DurationMs, string? Quality) : EngineEvent
+{
+    /// <summary>
+    /// The source title of the recording.
+    /// </summary>
+    public string? Title { get; init; }
+    /// <summary>
+    /// The performing artist from the source.
+    /// </summary>
+    public string? Artist { get; init; }
+    /// <summary>
+    /// The release title supplied by the source.
+    /// </summary>
+    public string? Album { get; init; }
+    /// <summary>
+    /// The canonical recording address reported by the extractor.
+    /// </summary>
+    public string? Url { get; init; }
+    /// <summary>
+    /// Metadata for publishing a link-originated download.
+    /// </summary>
+    public LinkMetadata? Metadata { get; init; }
+}
 
 /// <summary>
 /// Progress of an item.
@@ -126,6 +148,35 @@ public enum EngineError
     /// Anything else.
     /// </summary>
     Other,
+
+    /// <summary>
+    /// The extractor cannot handle the address.
+    /// </summary>
+    Unsupported,
+    /// <summary>
+    /// The recognized media has no compatible audio format.
+    /// </summary>
+    FormatUnsupported,
+    /// <summary>
+    /// A live broadcast or upcoming premiere may become available later.
+    /// </summary>
+    Live,
+    /// <summary>
+    /// The recording has no audio stream.
+    /// </summary>
+    NoAudio,
+    /// <summary>
+    /// Audio is available only in a video stream.
+    /// </summary>
+    MuxedOnly,
+    /// <summary>
+    /// The source restricts access by age.
+    /// </summary>
+    AgeRestricted,
+    /// <summary>
+    /// The owner disabled the source.
+    /// </summary>
+    SourceDisabled,
 }
 
 /// <summary>
@@ -135,17 +186,10 @@ public enum EngineError
 public static class YtDlpProtocol
 {
     /// <summary>
-    /// The format order of M2 when a job has no format yet: lossy audio the phone decodes, FLAC only when there is nothing else.
-    /// Every step names a container the collection takes (MP3, MP4, Ogg, WebM, FLAC), so a file that passes the decoder check
-    /// is never refused by the publication (a WAV or a Matroska file would be).
+    /// The audio-only codec and bitrate profile used for both initial downloads and resumes.
     /// </summary>
-    public const string DefaultFormat =
-        "bestaudio[acodec=opus][ext=webm]/bestaudio[acodec=opus][ext=ogg]/bestaudio[acodec=opus][ext=opus]"
-        + "/bestaudio[ext=m4a][acodec!=ec-3][acodec!=ac-3]/bestaudio[acodec=mp3][ext=mp3]"
-        + "/bestaudio[ext=webm]/bestaudio[ext=ogg]/bestaudio[ext=mp3]/bestaudio[ext=flac]";
+    public static string DefaultFormat => AudioProfile.Selector;
 
-    private const string Started = "PMSTART";
-    private const string Progress = "PMPROG";
     private const string Done = "PMDONE";
 
     /// <summary>
@@ -162,15 +206,16 @@ public static class YtDlpProtocol
     /// </returns>
     public static IReadOnlyList<string> Arguments(DownloadUnit unit, string stagingRoot)
     {
-        var format = FormatOf(unit);
+        var format = DefaultFormat;
         var args = new List<string>
         {
             "--newline", "--progress", "--color", "never", "--continue", "--no-overwrites", "--no-mtime",
-            "-f", format,
-            "--print", "before_dl:" + Started + "\t%(playlist_index|0)d\t%(id)s\t%(format_id)s\t%(ext)s\t%(filesize,filesize_approx|0)d\t%(duration|0)d\t%(acodec)s\t%(abr|0)d",
+            "-f", format, "-S", "abr", "--no-simulate",
+            "--match-filter", "!is_live & live_status!=?is_upcoming",
+            "--print", "pre_process:PMCHECK\t{\"id\":%(id)j,\"live_status\":%(live_status|null)j,\"formats\":%(formats.:.{acodec,vcodec}|[])j}",
+            "--print", "before_dl:PMMETA\t%(.{id,playlist_index,title,track,artist,creators,album,album_artist,track_number,release_year,channel,channel_is_verified,uploader,ext,format_id,filesize,filesize_approx,duration,abr,tbr,acodec,webpage_url})j",
             "--print", "after_move:" + Done + "\t%(playlist_index|0)d\t%(id)s\t%(format_id)s\t%(filepath)s",
-            "--progress-template", "download:" + Progress
-                + "\t%(info.playlist_index|0)d\t%(info.id)s\t%(progress.downloaded_bytes|0)d\t%(progress.total_bytes,progress.total_bytes_estimate|0)d\t%(progress.speed|0)d\t%(progress.eta|0)d",
+            "--progress-template", "download:PMTRANSFER\t%(info.playlist_index|0)d\t%(info.id)s\t%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j",
         };
         if (unit.IsPlaylist)
         {
@@ -180,7 +225,11 @@ public static class YtDlpProtocol
         }
         else
         {
-            args.AddRange(["--no-playlist", "-o", Path.Combine(stagingRoot, "%(id)s.f%(format_id)s.%(ext)s")]);
+            if (unit.Owner is { Kind: DownloadKind.Link, Link.Type: LinkType.Unknown })
+                args.AddRange(["--flat-playlist", "--print", "playlist:PMPLAYLIST\t%(.{entries,title,album,artist,uploader})j"]);
+            else
+                args.Add("--no-playlist");
+            args.AddRange(["-o", Path.Combine(stagingRoot, "%(id)s.f%(format_id)s.%(ext)s")]);
         }
 
         args.Add("--");
@@ -219,33 +268,34 @@ public static class YtDlpProtocol
     /// <param name="stderr">
     /// Whether the line came from the error stream.
     /// </param>
+    /// <param name="owner">
+    /// The job owning this process, for link-specific source metadata.
+    /// </param>
     /// <returns>
     /// The event, or <see langword="null"/> for a line that says nothing about an item.
     /// </returns>
-    public static EngineEvent? Parse(string line, bool stderr = false)
+    public static EngineEvent? Parse(string line, bool stderr = false, DownloadJob? owner = null)
     {
         if (stderr || line.StartsWith("ERROR:", StringComparison.Ordinal))
         {
             return line.StartsWith("ERROR:", StringComparison.Ordinal) ? ParseError(line) : null;
         }
 
+        if (line.StartsWith("PMMETA\t", StringComparison.Ordinal))
+            return LinkOutput.Started(line[7..], owner);
+
         var parts = line.Split('\t');
         switch (parts[0])
         {
-            case Started when parts.Length >= 9:
-                return new ItemStarted(parts[3], parts[4], Positive(parts[5]), Positive(parts[6]) * 1000,
-                    QualityLabel(parts[7], Positive(parts[8])))
+            case "PMTRANSFER" when parts.Length == 4:
+                // The Python encoder emits bare NaN for unavailable measurements. Only numeric values are printed here.
+                using (var doc = System.Text.Json.JsonDocument.Parse(parts[3].Replace("NaN", "null", StringComparison.Ordinal)))
                 {
-                    Index = Index(parts[1]),
-                    SourceId = Id(parts[2]),
-                };
-            case Progress when parts.Length >= 7:
-                return new ItemProgress(Positive(parts[3]) ?? 0, Positive(parts[4]), Positive(parts[5]),
-                    Positive(parts[6]) is { } eta ? TimeSpan.FromSeconds(eta) : null)
-                {
-                    Index = Index(parts[1]),
-                    SourceId = Id(parts[2]),
-                };
+                    var p = doc.RootElement;
+                    return new ItemProgress((long?)p.Number("downloaded_bytes") ?? 0, (long?)(p.Number("total_bytes") ?? p.Number("total_bytes_estimate")),
+                        (long?)p.Number("speed"), p.Number("eta") is { } seconds ? TimeSpan.FromSeconds(seconds) : null)
+                    { Index = Index(parts[1]), SourceId = Id(parts[2]) };
+                }
             case Done when parts.Length >= 5:
                 return new ItemFinished(string.Join('\t', parts[4..]), Id(parts[3]))
                 {
@@ -270,6 +320,20 @@ public static class YtDlpProtocol
     {
         static bool Has(string text, string part) => text.Contains(part, StringComparison.OrdinalIgnoreCase);
 
+        if (Has(message, "no impersonate target") || Has(message, "Unsupported URL") || Has(message, "no video formats found") && Has(message, "[generic]"))
+            return (EngineError.Unsupported, "unsupported");
+        if (Has(message, "live event will begin") || Has(message, "Premieres in"))
+            return (EngineError.Live, "is_upcoming");
+        if (Has(message, "Requested format is not available") || Has(message, "No video formats found"))
+            return (EngineError.FormatUnsupported, "format");
+        if (Has(message, "Sign in to confirm your age") || Has(message, "age-restricted"))
+            return (EngineError.AgeRestricted, "age");
+        if (Has(message, "Join this channel") || Has(message, "channel's members") || Has(message, "members-only"))
+            return (EngineError.Protected, "members");
+        if (Has(message, "HTTP Error 451") || Has(message, "available in your country") || Has(message, "geo restrict"))
+            return (EngineError.Blocked, "region");
+        if (Has(message, "JS challenge") || Has(message, "challenge solving failed"))
+            return (EngineError.ExtractorBroken, "js");
         if (Has(message, "DRM"))
         {
             return (EngineError.Protected, "drm");
@@ -280,8 +344,10 @@ public static class YtDlpProtocol
             return (EngineError.InsufficientStorage, "enospc");
         }
 
-        if (Has(message, "Sign in to confirm your age") || Has(message, "members-only") || Has(message, "Join this channel")
-            || Has(message, "requires authentication") || Has(message, "login required") || Has(message, "Use --cookies"))
+        if (Has(message, "confirm you") && Has(message, "not a bot"))
+            return (EngineError.Blocked, "bot_check");
+
+        if (Has(message, "requires authentication") || Has(message, "login required") || Has(message, "Use --cookies"))
         {
             return (EngineError.SignInRequired, "sign_in");
         }
@@ -293,8 +359,7 @@ public static class YtDlpProtocol
             return (EngineError.Unavailable, "unavailable");
         }
 
-        if (Has(message, "not available in your country") || Has(message, "geo restrict") || Has(message, "blocked it in your country")
-            || Has(message, "confirm you") && Has(message, "not a bot"))
+        if (Has(message, "not available in your country") || Has(message, "geo restrict") || Has(message, "blocked it in your country"))
         {
             return (EngineError.Blocked, "blocked");
         }
@@ -305,19 +370,22 @@ public static class YtDlpProtocol
         }
 
         if (Has(message, "Unable to extract") || Has(message, "Signature extraction failed") || Has(message, "nsig extraction failed")
-            || Has(message, "Unsupported URL") || Has(message, "please report this issue") || Has(message, "Requested format is not available"))
+            || Has(message, "please report this issue"))
         {
             return (EngineError.ExtractorBroken, "extractor");
         }
 
+        if (Has(message, "HTTP Error 429") || Has(message, "HTTP Error 5"))
+            return (EngineError.Transient, "http_retry");
         if (Has(message, "timed out") || Has(message, "Connection reset") || Has(message, "Temporary failure in name resolution")
-            || Has(message, "Unable to download") || Has(message, "HTTP Error 429") || Has(message, "HTTP Error 5")
+            || Has(message, "Connection refused") || Has(message, "No route to host") || Has(message, "Name or service not known")
             || Has(message, "Network is unreachable") || Has(message, "Failed to resolve") || Has(message, "Remote end closed"))
         {
-            return (EngineError.Transient, "network");
+            return (EngineError.Transient, "connection");
         }
+        if (Has(message, "Unable to download")) return (EngineError.Transient, "network");
 
-        return (EngineError.Other, "other");
+        return (EngineError.Unavailable, "unknown");
     }
 
     /// <summary>
@@ -352,14 +420,6 @@ public static class YtDlpProtocol
         return bitrate is > 0 && name != "FLAC" ? name + " " + bitrate.Value.ToString(CultureInfo.InvariantCulture) : name;
     }
 
-    private static string FormatOf(DownloadUnit unit)
-    {
-        // A format chosen before is tried first, so that the partial file continues; when it is gone, the order of M2 picks another
-        // one and the file starts again under another name.
-        var known = unit.Tracks.Select(t => t.FormatId).Where(f => f is { Length: > 0 }).Distinct().ToList();
-        return known.Count == 1 && !unit.IsPlaylist ? known[0] + "/" + DefaultFormat : DefaultFormat;
-    }
-
     private static ItemFailed ParseError(string line)
     {
         var (error, code) = Classify(line);
@@ -376,6 +436,12 @@ public static class YtDlpProtocol
             }
         }
 
+        if (code == "unknown")
+        {
+            var message = id is null ? line["ERROR:".Length..].Trim() : line[(close + 2 + id.Length + 2)..];
+            var safe = Diagnostics.LogRedactor.PathsAndNames(Diagnostics.LogRedactor.Secrets(message));
+            code += "\n" + safe[..Math.Min(safe.Length, 400)];
+        }
         return new ItemFailed(error, code) { SourceId = id };
     }
 
@@ -389,8 +455,5 @@ public static class YtDlpProtocol
         return text is "" or "NA" or "None" ? null : text;
     }
 
-    private static long? Positive(string text)
-    {
-        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value > 0 ? (long)value : null;
-    }
+
 }

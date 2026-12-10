@@ -85,6 +85,12 @@ public static class DownloadAggregation
                 : (DownloadState.Cancelled, DownloadReason.None, StopKind.None);
         }
 
+        if (parent.Link is { Total: > 0 } && failed.Count == children.Count && failed.All(c => c.Reason is DownloadReason.Private or DownloadReason.AgeRestricted or DownloadReason.Unavailable or DownloadReason.Protected))
+            return (DownloadState.Failed, DownloadReason.EmptyPlaylist, StopKind.None);
+
+        if (imported > 0 && failed.All(c => DownloadActions.IsFinalReason(c.Reason)))
+            return (DownloadState.Imported, DownloadReason.PartialAlbum, StopKind.None);
+
         if (imported == 0 && failed.Select(f => f.Reason).Distinct().Count() == 1 && parent.Kind != DownloadKind.Discography)
         {
             return (DownloadState.Failed, failed[0].Reason, StopKind.None);
@@ -130,7 +136,7 @@ public static class DownloadAggregation
     /// </returns>
     public static IReadOnlyList<DownloadJob> MissingOf(IEnumerable<DownloadJob> children)
     {
-        return children.Where(c => c.State is DownloadState.Failed or DownloadState.Cancelled && c.Reason != DownloadReason.Protected).ToList();
+        return children.Where(c => c.State is DownloadState.Failed or DownloadState.Cancelled && !DownloadActions.IsFinalReason(c.Reason)).ToList();
     }
 
     /// <summary>
@@ -144,6 +150,6 @@ public static class DownloadAggregation
     /// </returns>
     public static bool CountsAsActive(DownloadJob job)
     {
-        return job.Kind == DownloadKind.Track && DownloadStateMachine.IsUnfinished(job.State);
+        return job.IsWorkItem && DownloadStateMachine.IsUnfinished(job.State);
     }
 }

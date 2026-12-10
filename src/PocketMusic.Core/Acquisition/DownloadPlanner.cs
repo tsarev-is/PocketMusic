@@ -14,7 +14,7 @@ public sealed record DownloadUnit(DownloadJob Owner, IReadOnlyList<DownloadJob> 
     /// <summary>
     /// Gets whether the process opens a playlist and selects items by index.
     /// </summary>
-    public bool IsPlaylist => Owner.Kind != DownloadKind.Track;
+    public bool IsPlaylist => !Owner.IsWorkItem;
 
     /// <summary>
     /// Gets the playlist indexes of the tracks (<c>-I</c>), in order.
@@ -109,13 +109,13 @@ public static class DownloadPlanner
         var byId = jobs.ToDictionary(j => j.Id);
         var units = new List<DownloadUnit>();
         var ready = jobs
-            .Where(j => j.Kind == DownloadKind.Track && j.State == DownloadState.Queued && busy?.Contains(j.Id) != true)
+            .Where(j => j.IsWorkItem && j.State == DownloadState.Queued && busy?.Contains(j.Id) != true)
             .OrderBy(j => j.CreatedAt).ThenBy(j => j.ParentId ?? j.Id).ThenBy(j => j.ItemIndex ?? 0).ThenBy(j => j.Id);
         var grouped = new Dictionary<(long, string?), List<DownloadJob>>();
         // One transfer per recording: a track that another job (another album, a single request) is already getting waits, and
         // finds the imported track when that one is done.
         var transferring = jobs
-            .Where(j => j.Kind == DownloadKind.Track && (DownloadStateMachine.IsActive(j.State) || busy?.Contains(j.Id) == true))
+            .Where(j => j.IsWorkItem && (DownloadStateMachine.IsActive(j.State) || busy?.Contains(j.Id) == true))
             .Select(j => j.ProvenanceId).OfType<string>().ToHashSet(StringComparer.Ordinal);
         foreach (var track in ready)
         {

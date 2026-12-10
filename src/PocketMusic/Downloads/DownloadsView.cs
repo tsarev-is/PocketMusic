@@ -109,7 +109,7 @@ public sealed class DownloadsView : Grid
                 _ => new Control(),
             }, supportsRecycling: false),
         };
-        _scroll.Content = new StackPanel { Children = { _list, _empty, _wishlistEmpty }, Margin = new Thickness(0, 8, 0, 24) };
+        _scroll.Content = new StackPanel { Children = { _list, _empty, _wishlistEmpty }, Margin = new Thickness(0, 0, 0, 24) };
         this.Place(_scroll, 0, 1);
 
         ViewLifetime.Observe(this, model, OnModelChanged);
@@ -161,6 +161,7 @@ public sealed class DownloadsView : Grid
         SetSelected(_wishlistSegment, !downloads);
         _banner.IsVisible = downloads && _model.HasStopBanner;
         _toolbar.IsVisible = downloads && !_model.IsEmpty;
+        _pauseAll.IsVisible = _model.CanPauseAll || _model.CanResumeAll;
         _pauseAll.Content = _model.PauseAllLabel;
         AutomationProperties.SetName(_pauseAll, _model.PauseAllLabel);
         _wifiOnly.IsOn = _model.WifiOnly;
@@ -178,14 +179,15 @@ public sealed class DownloadsView : Grid
 
     private Control SectionHeader(DownloadSectionHeader header)
     {
-        var title = Ui.Text(header.Title, "Subhead");
+        var title = Ui.Text(header.Title, "Title2", 2);
         title.Name = "Section." + header.Section;
         AutomationProperties.SetHeadingLevel(title, 2);
-        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(16, 16, 8, 4) };
+        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(16, 0, 16, 0) };
         layout.Place(title, 0);
         if (header.CanClear)
         {
-            var clear = Ui.Button(DownloadTexts.Clear, () => _ = _model.ClearDoneAsync());
+            var clear = Ui.Button(DownloadTexts.Clear, () => _ = _model.ClearDoneAsync(), "text");
+            clear.Role(Button.ForegroundProperty, "Accent");
             clear.Name = "ClearDoneButton";
             AutomationProperties.SetName(clear, DownloadTexts.Clear);
             layout.Place(clear, 1);
@@ -339,9 +341,11 @@ public sealed class DownloadRowView : Border
         layout.Place(cover, 0);
         layout.Place(texts, 1);
         layout.Place(_chevron, 2);
+        _surface.Padding = new Thickness(0);
         _surface.Content = layout;
         _surface.MinHeight = 64;
 
+        _actions.Margin = new Thickness(cover.Width + layout.ColumnSpacing, 0, 0, 0);
         Child = new StackPanel { Children = { _surface, _actions } };
         Padding = new Thickness(16, 4, 8, 4);
         ViewLifetime.Observe(this, row, _ => Update());

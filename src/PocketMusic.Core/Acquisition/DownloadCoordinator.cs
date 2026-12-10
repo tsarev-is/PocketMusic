@@ -68,6 +68,7 @@ public sealed class DownloadCoordinator
         _files = files;
         _directories = directories;
         _settings = settings;
+        _sources = new(settings);
         _logger = logger;
     }
 
@@ -80,6 +81,33 @@ public sealed class DownloadCoordinator
     /// Gets whether new downloads wait for Wi-Fi («Только по Wi-Fi», off by default).
     /// </summary>
     public bool WifiOnly => _settings.Get(WifiOnlyKey) == "on";
+
+    private readonly Metadata.Outbound.ExternalServices _sources;
+
+    /// <summary>
+    /// Whether downloads from either YouTube host are enabled.
+    /// </summary>
+    public bool YouTubeEnabled => _sources.IsEnabled(Metadata.Outbound.OutboundProvider.YouTube);
+
+    /// <summary>
+    /// Applies the shared source preference and updates affected jobs.
+    /// </summary>
+    public async Task SetYouTubeAsync(bool enabled)
+    {
+        _sources.SetEnabled(Metadata.Outbound.OutboundProvider.YouTube, enabled);
+        var jobs = (await _store.GetAllAsync().ConfigureAwait(false))
+            .Where(j => j.IsWorkItem && j.Source is "YouTube" or "YouTubeMusic").ToList();
+        if (enabled)
+            await _store.ApplyManyAsync(jobs.Where(j => j.Reason == DownloadReason.SourceDisabled).Select(j => j.Id), DownloadTrigger.Unblock).ConfigureAwait(false);
+        else
+        {
+            var waiting = await _store.ApplyManyAsync(jobs.Where(j => j.StagedFile is null &&
+                j.State is DownloadState.Queued or DownloadState.Resolving or DownloadState.Downloading or DownloadState.WaitingForNetwork).Select(j => j.Id),
+                DownloadTrigger.WaitForUser, DownloadReason.SourceDisabled).ConfigureAwait(false);
+            await _runner.ReleaseAsync(waiting.Select(j => j.Id).ToList()).ConfigureAwait(false);
+        }
+        await ScheduleAsync().ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Adds a download the owner asked for and asks the system to run it.
@@ -98,6 +126,16 @@ public sealed class DownloadCoordinator
     }
 
     /// <summary>
+    /// Receives a shared link and returns its collected track when a download is unnecessary.
+    /// </summary>
+    public async Task<long?> ReceiveLinkAsync(DownloadLink link)
+    {
+        var track = await _store.ReceiveLinkAsync(link.Request(YouTubeEnabled) with { WifiOnly = WifiOnly }).ConfigureAwait(false);
+        if (track is null) await ScheduleAsync().ConfigureAwait(false);
+        return track;
+    }
+
+    /// <summary>
     /// «Пауза» of a job and its tracks.
     /// </summary>
     /// <param name="id">
@@ -109,7 +147,7 @@ public sealed class DownloadCoordinator
     public async Task PauseAsync(long id)
     {
         var tree = await TreeAsync(id).ConfigureAwait(false);
-        var changed = await _store.ApplyManyAsync(tree.Where(j => j.Kind == DownloadKind.Track).Select(j => j.Id), DownloadTrigger.Pause)
+        var changed = await _store.ApplyManyAsync(tree.Where(j => j.IsWorkItem).Select(j => j.Id), DownloadTrigger.Pause)
             .ConfigureAwait(false);
         await _runner.ReleaseAsync(changed.Select(j => j.Id).ToList()).ConfigureAwait(false);
     }
@@ -126,7 +164,7 @@ public sealed class DownloadCoordinator
     public async Task ResumeAsync(long id)
     {
         var tree = await TreeAsync(id).ConfigureAwait(false);
-        await _store.ApplyManyAsync(tree.Where(j => j.Kind == DownloadKind.Track).Select(j => j.Id), DownloadTrigger.Resume).ConfigureAwait(false);
+        await _store.ApplyManyAsync(tree.Where(j => j.IsWorkItem).Select(j => j.Id), DownloadTrigger.Resume).ConfigureAwait(false);
         await ScheduleAsync().ConfigureAwait(false);
     }
 
@@ -140,7 +178,7 @@ public sealed class DownloadCoordinator
     {
         var jobs = await _store.GetAllAsync().ConfigureAwait(false);
         var changed = await _store.ApplyManyAsync(
-            jobs.Where(j => j.Kind == DownloadKind.Track && DownloadStateMachine.IsUnfinished(j.State) && j.State != DownloadState.Paused).Select(j => j.Id),
+            jobs.Where(j => j.IsWorkItem && DownloadStateMachine.IsUnfinished(j.State) && j.State != DownloadState.Paused).Select(j => j.Id),
             DownloadTrigger.Pause).ConfigureAwait(false);
         // A publishing track is past the commit point and ends in the collection by itself; everything else waits for «Продолжить».
         await _runner.ReleaseAsync(changed.Select(j => j.Id).ToList()).ConfigureAwait(false);
@@ -174,9 +212,9 @@ public sealed class DownloadCoordinator
     public async Task CancelAsync(long id)
     {
         var tree = await TreeAsync(id).ConfigureAwait(false);
-        var tracks = tree.Where(j => j.Kind == DownloadKind.Track && !j.IsTerminal).ToList();
+        var tracks = tree.Where(j => j.IsWorkItem && !j.IsTerminal).ToList();
         var released = new List<long>();
-        if (tree.FirstOrDefault(j => j.Id == id) is { Kind: not DownloadKind.Track } root)
+        if (tree.FirstOrDefault(j => j.Id == id) is { IsWorkItem: false } root)
         {
             released.Add(root.Id);
             // The parent first: once cancelled it stays cancelled, so tracks already imported do not turn it into «Готово».
@@ -196,7 +234,7 @@ public sealed class DownloadCoordinator
             DeleteQuietly(job.StagingPath ?? DownloadStaging.Of(_directories.StagingDirectory, job.Id));
         }
 
-        if (changed.Count == tracks.Count && tree.All(j => j.Kind != DownloadKind.Track || j.IsTerminal || tracks.Contains(j)))
+        if (changed.Count == tracks.Count && tree.All(j => !j.IsWorkItem || j.IsTerminal || tracks.Contains(j)))
         {
             DeleteQuietly(DownloadStaging.Of(_directories.StagingDirectory, id));
         }
@@ -214,7 +252,7 @@ public sealed class DownloadCoordinator
     public async Task<int> CountUnfinishedAsync(long id)
     {
         var tree = await TreeAsync(id).ConfigureAwait(false);
-        return tree.Count(j => j.Kind == DownloadKind.Track && !j.IsTerminal && j.State != DownloadState.Failed);
+        return tree.Count(j => j.IsWorkItem && !j.IsTerminal && j.State != DownloadState.Failed);
     }
 
     /// <summary>
@@ -235,7 +273,7 @@ public sealed class DownloadCoordinator
             return;
         }
 
-        if (job.Kind == DownloadKind.Track)
+        if (job.IsWorkItem)
         {
             await _store.ApplyAsync(id, DownloadTrigger.Retry).ConfigureAwait(false);
         }
@@ -297,7 +335,7 @@ public sealed class DownloadCoordinator
     {
         var jobs = await _store.GetAllAsync().ConfigureAwait(false);
         await _store.ApplyManyAsync(
-            jobs.Where(j => j.Kind == DownloadKind.Track && j.State == DownloadState.WaitingForUser && j.Reason == DownloadReason.SignInRequired
+            jobs.Where(j => j.IsWorkItem && j.State == DownloadState.WaitingForUser && j.Reason == DownloadReason.SignInRequired
                 && string.Equals(j.Source, source, StringComparison.Ordinal)).Select(j => j.Id),
             DownloadTrigger.Unblock).ConfigureAwait(false);
         await ScheduleAsync().ConfigureAwait(false);
@@ -357,7 +395,7 @@ public sealed class DownloadCoordinator
         if (on && !_network.IsUnmetered)
         {
             var waiting = await _store.ApplyManyAsync(
-                jobs.Where(j => j.Kind == DownloadKind.Track && j.StagedFile is null
+                jobs.Where(j => j.IsWorkItem && j.StagedFile is null
                     && j.State is DownloadState.Queued or DownloadState.Resolving or DownloadState.Downloading).Select(j => j.Id),
                 DownloadTrigger.WaitForNetwork, _network.IsConnected ? DownloadReason.WifiRequired : DownloadReason.NoNetwork).ConfigureAwait(false);
             _runner.Replan(waiting.Select(j => j.Id).ToList());
@@ -436,12 +474,13 @@ public sealed class DownloadCoordinator
         await ReconcileAtStartAsync().ConfigureAwait(false);
         var jobs = await _store.GetAllAsync().ConfigureAwait(false);
         var unblock = new List<long>();
-        foreach (var job in jobs.Where(j => j.Kind == DownloadKind.Track && j.State == DownloadState.WaitingForUser))
+        foreach (var job in jobs.Where(j => j.IsWorkItem && j.State == DownloadState.WaitingForUser))
         {
             var free = job.Reason switch
             {
                 DownloadReason.FileAccessRequired => _storage.HasAllFilesAccess,
                 DownloadReason.LowSpace => HasSpaceFor(job),
+                DownloadReason.SourceDisabled => YouTubeEnabled,
                 _ => false,
             };
             if (free)
@@ -484,7 +523,7 @@ public sealed class DownloadCoordinator
         }
 
         var pending = _work.IsDownloadJobPending;
-        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => j.Kind == DownloadKind.Track).ToList();
+        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => j.IsWorkItem).ToList();
         var working = jobs.Where(j => DownloadStateMachine.IsActive(j.State)).ToList();
         if (pending)
         {
@@ -529,7 +568,7 @@ public sealed class DownloadCoordinator
         // The system starts the job only when its network is there, so the wait is shown now: «Ждёт Wi-Fi» with «Скачать по
         // мобильной сети», or «Нет сети», instead of a queue that seems stuck.
         foreach (var blocked in jobs
-            .Where(j => j.Kind == DownloadKind.Track && j.State == DownloadState.Queued && j.StagedFile is null)
+            .Where(j => j.IsWorkItem && j.State == DownloadState.Queued && j.StagedFile is null)
             .Select(j => (Job: j, Blocker: NetworkPolicy.Blocker(j, _network)))
             .Where(x => x.Blocker != DownloadReason.None)
             .GroupBy(x => x.Blocker))
@@ -538,8 +577,8 @@ public sealed class DownloadCoordinator
         }
 
         jobs = await _store.GetAllAsync().ConfigureAwait(false);
-        var queued = jobs.Where(j => j.Kind == DownloadKind.Track && j.State == DownloadState.Queued).ToList();
-        var wifi = jobs.Where(j => j.Kind == DownloadKind.Track && j.State == DownloadState.WaitingForNetwork).ToList();
+        var queued = jobs.Where(j => j.IsWorkItem && j.State == DownloadState.Queued).ToList();
+        var wifi = jobs.Where(j => j.IsWorkItem && j.State == DownloadState.WaitingForNetwork).ToList();
         if (queued.Count == 0 && wifi.Count == 0)
         {
             return null;
@@ -580,7 +619,7 @@ public sealed class DownloadCoordinator
     private async Task ResumeWhereAsync(Func<DownloadJob, bool> filter)
     {
         var jobs = await _store.GetAllAsync().ConfigureAwait(false);
-        await _store.ApplyManyAsync(jobs.Where(j => j.Kind == DownloadKind.Track && j.State == DownloadState.Paused && filter(j)).Select(j => j.Id),
+        await _store.ApplyManyAsync(jobs.Where(j => j.IsWorkItem && j.State == DownloadState.Paused && filter(j)).Select(j => j.Id),
             DownloadTrigger.Resume).ConfigureAwait(false);
         await ScheduleAsync().ConfigureAwait(false);
     }

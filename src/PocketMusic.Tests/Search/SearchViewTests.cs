@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using PocketMusic.Core.Library.Data;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -19,6 +21,58 @@ namespace PocketMusic.Tests.Search;
 /// </summary>
 public sealed class SearchViewTests
 {
+    [AvaloniaTest]
+    public async Task PastingALinkOnlyOffersTheDownloadUntilTheCardIsPressed()
+    {
+        await using var h = await Acquisition.DownloadHarness.CreateAsync();
+        using var messages = new DesignSystem.SnackbarQueue(h.Library.Time, new DesignBehaviorTests.Timeout());
+        using var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection().BuildServiceProvider();
+        var intake = new Downloads.LinkIntake(h.Coordinator, messages, services);
+        var rig = SearchRig.Start(golden: false, links: intake);
+        await using var shell = rig.Harness;
+        await intake.ReceiveAsync("Текст без адреса");
+        shell.Pump();
+        Assert.That(messages.Current!.Text, Is.EqualTo("В тексте нет ссылки"));
+        messages.Dismiss(messages.Current!);
+        await rig.Model.SetQueryAsync("https://soundcloud.com/artist/track");
+        Await(rig, () => Find<Button>(rig, b => b.Name == "DownloadLink") != null);
+        var card = Find<Button>(rig, b => b.Name == "DownloadLink")!;
+        Assert.That(card.Content, Is.EqualTo("Скачать по ссылке · SoundCloud"));
+        Assert.That(await h.Store.GetAllAsync(), Is.Empty);
+        Assert.That(await h.Library.Database.ReadAsync(c => c.Scalar<long>("SELECT count(*) FROM outbound_log")), Is.Zero);
+        shell.Click(card);
+        await Task.Yield();
+        ShellHarness.PumpUntil(() => messages.Current is not null);
+        Assert.That(messages.Current!.Text, Is.EqualTo("Ссылка добавлена в загрузки"));
+        Assert.That(messages.Current.ActionLabel, Is.EqualTo("Открыть"));
+        await intake.ReceiveAsync("https://youtu.be/a?si=1 https://youtu.be/a https://youtu.be/b");
+        Assert.That(await h.Store.GetAllAsync(), Has.Count.EqualTo(3));
+    }
+
+    [AvaloniaTest]
+    public async Task ChannelActionOpensFindAndDownloadWithTheArtistName()
+    {
+        await using var h = await Acquisition.DownloadHarness.CreateAsync();
+        Downloads.DownloadsViewModel? downloads = null;
+        var rig = SearchRig.Start(golden: false, configureRoots: (host, roots) =>
+        {
+            downloads = new(h.Coordinator, host.Navigator, h.Settings, h.Library.Storage, time: h.Library.Time);
+            Downloads.DownloadsPages.Root(roots, downloads);
+        });
+        await using var shell = rig.Harness;
+        using var model = downloads!;
+        var id = await h.Coordinator.EnqueueAsync(Core.Acquisition.DownloadLinks.Parse("https://youtube.com/@Example")!.Request(true));
+        shell.Click("TabButton.Downloads");
+        await model.RefreshAsync();
+        shell.View.FinishTransitions();
+        shell.Pump();
+        shell.Click("DownloadAction.FindArtist." + id);
+        ShellHarness.PumpUntil(() => rig.Model.State == SearchScreenState.ArtistLookup);
+        Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Search));
+        Assert.That(rig.Model.Query, Is.EqualTo("Example"));
+        Await(rig, () => HasText(rig, "Найти и скачать"));
+    }
+
     private static IEnumerable<T> All<T>(SearchRig rig) where T : Visual => rig.View.GetVisualDescendants().OfType<T>();
 
     private static T? Find<T>(SearchRig rig, Func<T, bool> match) where T : Control =>

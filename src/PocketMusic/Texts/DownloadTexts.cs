@@ -11,6 +11,45 @@ namespace PocketMusic.Texts;
 public static class DownloadTexts
 {
     /// <summary>
+    /// Snackbar feedback for shared links.
+    /// </summary>
+    internal const string NoLink = "В тексте нет ссылки",
+        LinkAdded = "Ссылка добавлена в загрузки",
+        AlreadyCollected = "Уже в коллекции";
+
+    /// <summary>
+    /// Track provenance labels.
+    /// </summary>
+    internal const string OriginHeading = "Происхождение файла",
+        Source = "Источник",
+        OpenSource = "Открыть источник",
+        ImportedFile = "Импортирован из файла",
+        Official = "официальный",
+        VideoUpload = "перезаливка или видео";
+
+    /// <summary>
+    /// Labels and status messages for an explicit artist lookup.
+    /// </summary>
+    internal const string FindAndDownload = "Найти и скачать",
+        SearchCollection = "Искать в коллекции",
+        Find = "Найти",
+        EnterArtist = "Введите имя исполнителя",
+        FindingTracks = "Ищем треки",
+        NoArtistTracks = "Треки не найдены",
+        ArtistSearchFailed = "Не удалось найти исполнителя",
+        SubmitArtist = "Нажмите «Найти» для поиска по имени";
+
+    internal static string DownloadByLink(string source) => "Скачать по ссылке · " + SourceLabel(source);
+    internal static string DownloadTrack(string title) => "Скачать · " + title;
+
+    internal static string SourceStatus(Core.Sources.YouTube.SourceHealth health)
+    {
+        if (health.Total == 0) return "За сутки операций не было";
+        var state = health.ExtractionErrors ? "ошибки извлечения" : health.Blocked ? "недоступен из текущей сети" : "работает";
+        return $"{state} · {health.SuccessPercent} % успешных за сутки";
+    }
+
+    /// <summary>
     /// The tab and its first segment.
     /// </summary>
     public const string Downloads = "Загрузки";
@@ -106,6 +145,9 @@ public static class DownloadTexts
     /// </returns>
     public static string ActionLabel(DownloadAction action) => action switch
     {
+        DownloadAction.EnableSource => "Включить",
+        DownloadAction.FindArtist => "Найти исполнителя",
+        DownloadAction.RetryLater => "Повторить позже",
         DownloadAction.ChooseVersion => "Выбрать версию",
         DownloadAction.SignIn => "Войти",
         DownloadAction.FreeSpace => "Освободить место",
@@ -143,7 +185,7 @@ public static class DownloadTexts
         "YouTube" => "YouTube",
         "SoundCloud" => "SoundCloud",
         null or "" => "Источник",
-        _ => "Сайт",
+        _ => source,
     };
 
     /// <summary>
@@ -156,7 +198,8 @@ public static class DownloadTexts
     /// The text.
     /// </returns>
     public static string SourceLine(DownloadJob job) =>
-        job.Quality is { Length: > 0 } quality ? SourceLabel(job.Source) + " · " + quality : SourceLabel(job.Source);
+        (job.Quality is { Length: > 0 } quality ? SourceLabel(job.Source) + " · " + quality : SourceLabel(job.Source))
+        + (job.Link?.EditionMismatch == true ? " · Расхождение с изданием" : "");
 
     /// <summary>
     /// A copy in the sheet «Нужен ваш выбор»: title, version, source, quality and length.
@@ -207,13 +250,19 @@ public static class DownloadTexts
     public static string Status(DownloadJob job, DownloadProgress? progress = null) => job.State switch
     {
         DownloadState.Queued when job.StopKind == StopKind.SystemStopped => "Приостановлено системой, продолжится само",
+        DownloadState.Queued or DownloadState.Downloading or DownloadState.Failed or DownloadState.Imported when job.Reason != DownloadReason.EmptyPlaylist && job.Link is { Available: int available, Total: int total } && available < total =>
+            $"Частичный плейлист: {available} из {total} доступны",
         DownloadState.Queued => "В очереди",
+        _ when job.Reason == DownloadReason.Live && job.ErrorDetail == "is_upcoming" => "Ссылка распознана, но премьера ещё не началась",
+        _ when job.Link is not null && job.Reason == DownloadReason.Unavailable => "Недоступно",
+        _ when job.ParentId is not null && job.Reason == DownloadReason.Private => "Удалено или недоступно",
+        DownloadState.Resolving when job.Kind == DownloadKind.Link => "Разбираем ссылку",
         DownloadState.Resolving => "Ищем источник",
         DownloadState.Downloading when progress is not null => Count(progress),
         DownloadState.Downloading => "Скачивается",
         DownloadState.Verifying => "Проверяем файл",
         DownloadState.Publishing => "Добавляем в коллекцию",
-        DownloadState.Imported when job.Reason == DownloadReason.AlreadyInCollection => "Уже в коллекции",
+        DownloadState.Imported when job.Reason == DownloadReason.AlreadyInCollection => AlreadyCollected,
         DownloadState.Imported when progress is not null => "Готово · " + Count(progress),
         DownloadState.Imported => "Готово",
         DownloadState.Paused when job.StopKind == StopKind.UserStop => "Приостановлено",
@@ -252,7 +301,18 @@ public static class DownloadTexts
         DownloadReason.PartialAlbum => "Скачано частично",
         DownloadReason.Lost => "Файл потерян при импорте",
         DownloadReason.NoMatchingCopy => "Подходящей копии нет",
-        DownloadReason.AlreadyInCollection => "Уже в коллекции",
+        DownloadReason.AlreadyInCollection => AlreadyCollected,
+        DownloadReason.SourceDisabled => "Источник YouTube выключен",
+        DownloadReason.Channel => "Ссылка на канал — скачать канал нельзя",
+        DownloadReason.Unsupported => "Ссылка не поддерживается",
+        DownloadReason.Bandcamp => "Bandcamp пока не поддерживается",
+        DownloadReason.EmptyPlaylist => "Ни один элемент плейлиста не доступен",
+        DownloadReason.AgeRestricted => "Недоступно: ограничено по возрасту",
+        DownloadReason.Private => "Недоступно: удалено или приватно",
+        DownloadReason.Live => "Ссылка распознана, но это идущая трансляция",
+        DownloadReason.NoAudio => "Ссылка распознана, но аудио по ней нет",
+        DownloadReason.MuxedOnly => "Ссылка распознана, но отдельной аудиодорожки нет",
+        DownloadReason.FormatUnsupported => "Ссылка распознана, но этот формат не скачивается",
         DownloadReason.Other => "Не удалось скачать. Попробуйте ещё раз.",
         _ => "",
     };
@@ -391,6 +451,7 @@ public static class DownloadTexts
     {
         var kind = job.Kind switch
         {
+            DownloadKind.Album when job.Link?.Type == LinkType.Playlist => "Плейлист",
             DownloadKind.Album => "Альбом",
             DownloadKind.Discography => "Дискография",
             DownloadKind.Link => "Ссылка",

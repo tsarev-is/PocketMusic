@@ -96,6 +96,8 @@ public static class SpacePolicy
             return size;
         }
 
+        if (job.Link is { } metadata)
+            return (long?)((metadata.Bitrate ?? EstimateBitrate / 1000.0) * job.ExpectedDurationMs / 8) ?? 0;
         return job.ExpectedDurationMs is { } ms and > 0 ? EstimateBitrate / 8 * ms / 1000 : UnknownTrackSize;
     }
 

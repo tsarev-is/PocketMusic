@@ -76,6 +76,28 @@ public interface ITabRequests
 }
 
 /// <summary>
+/// The artist name available from the shared channel address.
+/// </summary>
+public sealed class ChannelLookupEventArgs(string? artist) : EventArgs
+{
+    /// <summary>
+    /// The artist to look up, if known.
+    /// </summary>
+    public string? Artist { get; } = artist;
+}
+
+/// <summary>
+/// A search root that accepts explicit channel lookups.
+/// </summary>
+public interface IChannelLookupRoot
+{
+    /// <summary>
+    /// Opens artist search with the supplied name or an empty field.
+    /// </summary>
+    Task FindArtistAsync(string? artist);
+}
+
+/// <summary>
 /// The root of «Поиск» that has the mode «Найти и скачать».
 /// </summary>
 public interface IFindAndDownloadRoot : ISearchTabRoot

@@ -1,3 +1,4 @@
+using PocketMusic.Texts;
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Automation;
@@ -96,7 +97,24 @@ public sealed class SettingsView : UserControl
             Link(Strings.SettingsLicenses, new SettingsLicensesRef()),
             Row(Strings.SettingsDiagnosticExport, Strings.SettingsAction, OpenExport));
 
-        var sources = Group(Strings.SettingsSources, Link(Strings.ExtractorTitle, new SettingsExtractorRef()));
+        var update = Link(DownloadTexts.ActionLabel(Core.Acquisition.DownloadAction.UpdateExtractor), new SettingsExtractorRef());
+        update.IsVisible = false;
+        SettingsRow youtube = null!;
+        youtube = Toggle(DownloadTexts.SourceLabel("YouTube"), async () =>
+        {
+            await model.ToggleYouTubeAsync();
+            await RefreshSource();
+        });
+        youtube.Name = "YouTubeSource";
+        youtube.IsOn = model.YouTubeEnabled;
+        var sources = Group(Strings.SettingsSources, youtube, update, Link(Strings.ExtractorTitle, new SettingsExtractorRef()));
+        async Task RefreshSource()
+        {
+            var health = await model.YouTubeHealthAsync();
+            youtube.IsOn = model.YouTubeEnabled;
+            youtube.Description = DownloadTexts.SourceStatus(health);
+            update.IsVisible = health.ExtractionErrors;
+        }
         var privacy = Group(Strings.SettingsPrivacy,
             Link(Strings.PrivacyServicesTitle, new SettingsExternalServicesRef()),
             Link(Strings.PrivacyLogTitle, new SettingsOutboundLogRef()));
@@ -109,6 +127,7 @@ public sealed class SettingsView : UserControl
         {
             _model.PropertyChanged += ModelChanged;
             _model.StartObserving();
+            _ = RefreshSource();
             UpdatePreferences();
             UpdateStorage();
             UpdateBackup();

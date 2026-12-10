@@ -33,6 +33,28 @@ namespace PocketMusic.Tests.Settings;
 public sealed class SettingsViewTests
 {
     [AvaloniaTest]
+    public async Task YouTubeSourceRowShowsTheDayAndControlsSharedLinks()
+    {
+        await using var h = await Acquisition.DownloadHarness.CreateAsync();
+        var health = new Core.Sources.YouTube.YouTubeHealth(h.Library.Writer, h.Library.Time);
+        await health.RecordAsync(null);
+        await using var shell = ShellHarness.Create();
+        using var settings = new SettingsViewFixture(shell.Navigator, downloads: h.Coordinator, health: health);
+        using var services = Register(shell, settings, new RecordingLibraryCommands());
+        shell.Click("SettingsButton");
+        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var row = Row(page, "YouTube");
+        ShellHarness.PumpUntil(() => row.Description == "работает · 100 % успешных за сутки");
+        shell.Click((Button)row.FocusTarget);
+        ShellHarness.PumpUntil(() => !row.IsOn);
+        Assert.That(h.Coordinator.YouTubeEnabled, Is.False);
+        for (var i = 0; i < 3; i++) await health.RecordAsync(Core.Acquisition.EngineError.ExtractorBroken);
+        shell.Click((Button)row.FocusTarget);
+        ShellHarness.PumpUntil(() => row.IsOn && row.Description == "ошибки извлечения · 25 % успешных за сутки");
+        Assert.That(Row(page, "Обновить yt-dlp").IsEffectivelyVisible, Is.True);
+    }
+
+    [AvaloniaTest]
     public async Task HomeGearOpensSettingsAndBackFromSubpagesRestoresTheScroll()
     {
         await using var shell = ShellHarness.Create();

@@ -317,7 +317,7 @@ public static class SearchIndexWriter
             var (list, parameters) = Sql.InList(part);
             var found = new HashSet<long>();
             var rows = connection.Query(
-                $"SELECT id, name FROM playlist WHERE kind = 'manual' AND id IN {list}",
+                $"SELECT id, name FROM playlist WHERE kind IN ('manual','imported') AND id IN {list}",
                 r => (Id: r.GetInt64(0), Name: r.GetStringOrNull(1)),
                 parameters);
             foreach (var row in rows)

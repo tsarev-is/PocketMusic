@@ -754,6 +754,8 @@ public sealed class NowPlayingViewTests
         shell.Click("FormatButton");
         var texts = AboutTexts(shell);
         Assert.That(texts, Does.Contain("Music/PocketMusic/Library/Long Album Name For Ellipsis Testing Purposes"));
+        Assert.That(texts, Does.Contain("Импортирован из файла"));
+        Assert.That(shell.Find<Button>("OpenTrackSource"), Is.Null);
         Assert.That(texts.Any(t => t.Contains("/storage/", StringComparison.Ordinal)), Is.False);
 
         var body = shell.Get<Control>("AboutBody");
@@ -767,6 +769,20 @@ public sealed class NowPlayingViewTests
         var scroller = body.FindAncestorOfType<ScrollViewer>()!;
         Assert.That(scroller.VerticalScrollBarVisibility, Is.EqualTo(Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden), "no bar at rest");
         Assert.That(TrackInfo.OwnerFolder("/sdcard/Music"), Is.EqualTo("Music"));
+    }
+
+    [AvaloniaTest]
+    public async Task TrackOriginOffersTheSystemLinkOnlyForADownload()
+    {
+        await using var shell = ShellHarness.Create();
+        var url = "https://music.youtube.com/watch?v=abc";
+        shell.Facts.Details[1] = new TrackFileDetails(1, "/sdcard/Music/a.webm", 200, 0, "download", "webm", "Opus",
+            160, 48000, null, 2, null, null, "YouTubeMusic:abc", url, 1773316800000, "Opus 160", "topic");
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+        shell.Click("FormatButton");
+        Assert.That(AboutTexts(shell), Does.Contain("YouTube Music · 12 марта · Opus 160 · официальный"));
+        Assert.That(shell.Find<Button>("OpenTrackSource"), Is.Not.Null);
     }
 
     private static List<string> AboutTexts(ShellHarness shell)

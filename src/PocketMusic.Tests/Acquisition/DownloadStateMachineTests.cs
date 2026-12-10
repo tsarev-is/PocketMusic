@@ -32,7 +32,7 @@ public sealed class DownloadStateMachineTests
         (Downloading, WaitForNetwork, WaitingForNetwork), (WaitingForNetwork, WaitForNetwork, WaitingForNetwork),
         (WaitingForNetwork, NetworkBack, Queued),
         (Queued, WaitForUser, WaitingForUser), (Resolving, WaitForUser, WaitingForUser), (Downloading, WaitForUser, WaitingForUser),
-        (Verifying, WaitForUser, WaitingForUser), (Publishing, WaitForUser, WaitingForUser), (WaitingForUser, WaitForUser, WaitingForUser),
+        (Verifying, WaitForUser, WaitingForUser), (Publishing, WaitForUser, WaitingForUser), (WaitingForUser, WaitForUser, WaitingForUser), (WaitingForNetwork, WaitForUser, WaitingForUser),
         (WaitingForUser, Unblock, Queued),
         (Queued, ScheduleRefused, WaitingForUser), (WaitingForNetwork, ScheduleRefused, WaitingForUser),
         (Queued, Fail, Failed), (Resolving, Fail, Failed), (Downloading, Fail, Failed), (Verifying, Fail, Failed), (Publishing, Fail, Failed),

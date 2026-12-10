@@ -117,6 +117,9 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     private bool _canResumeAll;
 
     [ObservableProperty]
+    private bool _canPauseAll;
+
+    [ObservableProperty]
     private bool _hasStopBanner;
 
     [ObservableProperty]
@@ -415,6 +418,12 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         {
             switch (action)
             {
+                case DownloadAction.EnableSource:
+                    await _coordinator.SetYouTubeAsync(true);
+                    break;
+                case DownloadAction.FindArtist:
+                    FindAndDownloadRequested?.Invoke(this, new ChannelLookupEventArgs(job.Artist));
+                    return;
                 case DownloadAction.ChooseVersion:
                     ChoiceRequested?.Invoke(row);
                     return;
@@ -439,7 +448,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                 case DownloadAction.Resume:
                     await _coordinator.ResumeAsync(job.Id).ConfigureAwait(true);
                     break;
-                case DownloadAction.Retry or DownloadAction.RetryAlbum or DownloadAction.DownloadAgain:
+                case DownloadAction.Retry or DownloadAction.RetryLater or DownloadAction.RetryAlbum or DownloadAction.DownloadAgain:
                     await _coordinator.RetryAsync(job.Id).ConfigureAwait(true);
                     break;
                 case DownloadAction.StartAgain or DownloadAction.ContinueNow:
@@ -555,7 +564,12 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
 
     private async Task OpenAsync(DownloadJob job)
     {
-        var tracks = (job.Kind == DownloadKind.Track ? new List<DownloadJob> { job } : Descendants(job).Where(j => j.Kind == DownloadKind.Track).ToList())
+        if (job.Link?.Type == LinkType.Playlist && job.Url is { } url && await _coordinator.Store.ImportedPlaylistAsync(url) is { } playlist)
+        {
+            _navigator.Open(new PlaylistRef(playlist));
+            return;
+        }
+        var tracks = (job.IsWorkItem ? new List<DownloadJob> { job } : Descendants(job).Where(j => j.Kind == DownloadKind.Track).ToList())
             .Select(j => j.TrackId).OfType<long>().Distinct().ToList();
         if (tracks.Count == 0)
         {
@@ -564,7 +578,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
 
         var release = await _coordinator.Store.ReleaseOfAsync(tracks[0]).ConfigureAwait(true);
         // A track opens its album at that track; an album opens its album.
-        var album = release is { } releaseId ? new AlbumRef(releaseId, job.Kind == DownloadKind.Track ? tracks[0] : null) : null;
+        var album = release is { } releaseId ? new AlbumRef(releaseId, job.IsWorkItem ? tracks[0] : null) : null;
         if (album is null || !_navigator.Open(album))
         {
             _navigator.Open(new RecentlyAddedRef(tracks));
@@ -672,11 +686,10 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
             BadgeCountChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        var tracks = jobs.Where(j => j.Kind == DownloadKind.Track).ToList();
+        var tracks = jobs.Where(j => j.IsWorkItem).ToList();
         HasStopBanner = tracks.Any(j => j.State == DownloadState.Paused && j.StopKind == StopKind.UserStop);
-        // A publishing track cannot be paused (it ends in the collection by itself), so it does not keep «Пауза всех».
-        CanResumeAll = tracks.Any(j => j.State == DownloadState.Paused)
-            && !tracks.Any(j => DownloadStateMachine.IsUnfinished(j.State) && j.State is not (DownloadState.Paused or DownloadState.Publishing));
+        CanPauseAll = tracks.Any(j => DownloadStateMachine.Transitions.ContainsKey((j.State, DownloadTrigger.Pause)));
+        CanResumeAll = !CanPauseAll && tracks.Any(j => j.State == DownloadState.Paused);
         IsEmpty = items.Count == 0;
         IsLoaded = true;
         ScheduleExpiry(jobs, now);
@@ -738,7 +751,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
 
         var own = children[job.Id].ToList();
         var tracks = Tracks(job, children);
-        var progress = job.Kind == DownloadKind.Track ? null
+        var progress = job.IsWorkItem ? null
             : DownloadAggregation.ProgressOf(tracks, job.Kind == DownloadKind.Discography ? own : null);
         if (!_rows.TryGetValue(job.Id, out var row))
         {
@@ -746,7 +759,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
             _rows[job.Id] = row;
         }
 
-        row.Update(job, progress, own.Count > 0, _expanded.Contains(job.Id), depth, Wishlist is not null);
+        row.Update(job, progress, own.Count > 0, _expanded.Contains(job.Id), depth, Wishlist is not null,
+            !job.IsWorkItem && DownloadAggregation.MissingOf(tracks).Count > 0);
         LoadCover(row, job.TrackId ?? tracks.Select(t => t.TrackId).FirstOrDefault(t => t is not null));
         items.Add(row);
         if (row.IsExpanded)
@@ -800,7 +814,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
 
     private static List<DownloadJob> Tracks(DownloadJob job, ILookup<long, DownloadJob> children)
     {
-        if (job.Kind == DownloadKind.Track)
+        if (job.IsWorkItem)
         {
             return [job];
         }
@@ -912,7 +926,7 @@ public sealed partial class DownloadRowModel : ObservableObject
     /// </returns>
     public static string LabelOf(DownloadAction action) => DownloadTexts.ActionLabel(action);
 
-    internal void Update(DownloadJob job, DownloadProgress? progress, bool hasChildren, bool expanded, int depth, bool canWishlist)
+    internal void Update(DownloadJob job, DownloadProgress? progress, bool hasChildren, bool expanded, int depth, bool canWishlist, bool hasRetryableTracks = false)
     {
         var stateChanged = Job.State != job.State;
         Job = job;
@@ -939,7 +953,7 @@ public sealed partial class DownloadRowModel : ObservableObject
             Transfer = downloading || job.BytesDone > 0 ? DownloadTexts.Transfer(job.BytesDone, job.BytesTotal, job.Speed) : "";
         }
 
-        var actions = DownloadActions.For(job, DownloadCandidates.Read(job.CandidatesJson).Count > 1).ToList();
+        var actions = DownloadActions.For(job, DownloadCandidates.Read(job.CandidatesJson).Count > 1, hasRetryableTracks).ToList();
         if (!canWishlist)
         {
             actions.Remove(DownloadAction.AddToWishlist);

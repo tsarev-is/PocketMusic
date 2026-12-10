@@ -281,7 +281,7 @@ public sealed record PublishRequest(
 /// <param name="TrackNumber">
 /// The number of the track in its album.
 /// </param>
-public sealed record TagHints(string? Title, string? Artist, string? Album, int? TrackNumber)
+public sealed record TagHints(string? Title, string? Artist, string? Album, int? TrackNumber, int? Year = null, string? AlbumArtist = null)
 {
     /// <summary>
     /// Fills the empty fields of <paramref name="tags"/> from the hints.
@@ -300,6 +300,8 @@ public sealed record TagHints(string? Title, string? Artist, string? Album, int?
             Artists = tags.Artists.Count == 0 && !string.IsNullOrWhiteSpace(Artist) ? [Artist] : tags.Artists,
             Album = string.IsNullOrWhiteSpace(tags.Album) && !string.IsNullOrWhiteSpace(Album) ? Album : tags.Album,
             TrackNumber = tags.TrackNumber ?? TrackNumber,
+            Year = tags.Year ?? Year,
+            AlbumArtist = tags.AlbumArtist ?? AlbumArtist,
         };
     }
 }

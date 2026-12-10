@@ -10,6 +10,8 @@ internal static class OutboundRegistry
         var path = uri.AbsolutePath;
         if (uri.IdnHost == "music.youtube.com" && method == HttpMethod.Post)
         {
+            if (path == "/youtubei/v1/browse" && operation == OutboundOperation.Download)
+                return OutboundProvider.YouTubeMusic;
             if (path == "/youtubei/v1/search" && operation is OutboundOperation.SourceSearch or OutboundOperation.CopyLookup ||
                 path == "/youtubei/v1/browse" && operation == OutboundOperation.ArtistCatalog)
                 return OutboundProvider.YouTubeMusic;

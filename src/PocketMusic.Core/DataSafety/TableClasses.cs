@@ -97,6 +97,7 @@ public static class TableClasses
 
         // Downloads in progress on this phone (staging paths, partial data, JobScheduler state).
         ["download_job"] = TableClass.Excluded,
+        ["source_health"] = TableClass.Excluded,
     };
 
     /// <summary>

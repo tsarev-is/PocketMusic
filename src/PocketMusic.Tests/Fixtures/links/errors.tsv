@@ -1,0 +1,9 @@
+e01	ERROR: [youtube] pULtael5aao: This video has been removed for violating YouTube's Terms of Service
+e02	ERROR: [youtube] 0-fyjbnwwAU: This video is available to this channel's members on level: LTT Members Plus (or any higher level). Join this channel to get access to members-only content and other exclusive perks.
+e03	ERROR: [youtube] 6kLq3WMV1nU: Sign in to confirm your age. This video may be inappropriate for some users. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies. Also see  https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies  for tips on effectively exporting YouTube cookies
+e04	ERROR: [youtube] c1K5C0MFS1o: The uploader has not made this video available in your country
+bc01	ERROR: [Bandcamp] lanius-battle: The extractor is attempting impersonation, but no impersonate target is available. See  https://github.com/yt-dlp/yt-dlp#impersonation  for information on installing the required dependencies
+e05	ERROR: [youtube] ZTq3pi5Vd2Q: Video unavailable. This video is no longer available because the YouTube account associated with this video has been terminated.
+fmt-missing	ERROR: [youtube] xtxjm7ciwmc: Requested format is not available. Use --list-formats for a list of available formats
+unsupported2	ERROR: Unsupported URL: https://example.com/
+bot-check	ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication.

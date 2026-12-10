@@ -475,6 +475,34 @@ public sealed class DownloadsViewTests
     }
 
     [AvaloniaTest]
+    public async Task FinishedRow_AlignsOpenWithTitleAndShowsOnlyRelevantHeaderActions()
+    {
+        await using var s = Screen.Create();
+        var (id, _) = await s.Store.EnqueueAsync(Track("v1", "Недавно"));
+        s.Open();
+        await s.RefreshAsync();
+        Assert.That(s.Shell.Get<Button>("PauseAllButton").IsEffectivelyVisible, Is.True);
+        await s.Store.ApplyAsync(id, DownloadTrigger.AlreadyImported);
+        await s.RefreshAsync();
+
+        var title = s.Shell.Get<Control>("DownloadRow." + id).GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Недавно");
+        var open = s.Shell.Get<Button>("DownloadAction.Open." + id);
+        var clear = s.Shell.Get<Button>("ClearDoneButton");
+        var heading = s.Shell.Get<TextBlock>("Section.Done");
+        var wifi = s.Shell.Get<Control>("WifiOnlyRow");
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Shell.Get<Button>("PauseAllButton").IsEffectivelyVisible, Is.False);
+            Assert.That(open.TranslatePoint(default, title)!.Value.X, Is.EqualTo(0).Within(1));
+            Assert.That(open.Bounds.Height, Is.GreaterThanOrEqualTo(48));
+            Assert.That(heading.Classes, Does.Contain("TextTitle2"));
+            Assert.That(clear.Classes, Does.Contain("text"));
+            Assert.That(clear.Foreground, Is.Not.EqualTo(title.Foreground));
+            Assert.That(heading.TranslatePoint(default, wifi)!.Value.Y - wifi.Bounds.Height, Is.LessThan(24));
+        });
+    }
+
+    [AvaloniaTest]
     public async Task StateChanges_AreSpokenOnceWithoutProgress()
     {
         await using var s = Screen.Create();

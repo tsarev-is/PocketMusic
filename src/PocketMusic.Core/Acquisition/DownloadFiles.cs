@@ -207,22 +207,27 @@ public sealed class LocalDownloadFiles(ILogger<LocalDownloadFiles> logger) : IDo
         try
         {
             var track = new Track(path);
-            if (string.IsNullOrWhiteSpace(track.Title))
+            if (job.Link is not null || string.IsNullOrWhiteSpace(track.Title))
             {
                 track.Title = job.Title;
             }
 
-            if (string.IsNullOrWhiteSpace(track.Artist) && job.Artist is { Length: > 0 } artist)
+            if ((job.Link is not null || string.IsNullOrWhiteSpace(track.Artist)) && job.Artist is { Length: > 0 } artist)
             {
                 track.Artist = artist;
             }
 
-            if (string.IsNullOrWhiteSpace(track.Album) && job.Album is { Length: > 0 } album)
+            if ((job.Link is not null || string.IsNullOrWhiteSpace(track.Album)) && job.Album is { Length: > 0 } album)
             {
                 track.Album = album;
             }
 
-            if ((track.TrackNumber ?? 0) == 0 && job.ItemIndex is { } index && job.ParentId is not null)
+            if (job.Link is { } metadata)
+            {
+                if (metadata.Year is { } year) track.Year = year;
+                if (metadata.AlbumArtist is { } artistName) track.AlbumArtist = artistName;
+            }
+            if ((job.Link is not null || (track.TrackNumber ?? 0) == 0) && (job.Link?.TrackNumber ?? (job.Link is null ? job.ItemIndex : null)) is { } index)
             {
                 track.TrackNumber = index;
             }
@@ -231,7 +236,7 @@ public sealed class LocalDownloadFiles(ILogger<LocalDownloadFiles> logger) : IDo
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            // Containers ATL cannot write (WebM) keep the name the file gets in staging: the layout falls back to it.
+            // Publication can still fill missing fields from its durable tag hints.
             logger.LogInformation("Source tags were not written into a {Extension} file ({Error}).", Path.GetExtension(path), exception.GetType().Name);
             return false;
         }

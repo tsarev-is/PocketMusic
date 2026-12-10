@@ -144,7 +144,8 @@ internal sealed record SearchRig(ShellHarness Harness, SearchViewModel Model, Te
 {
     public SearchView View => (SearchView)Harness.Shell.SelectedTab.Stack.Top.GetOrCreateView();
 
-    public static SearchRig Start(bool golden = true, double scale = 1, bool speech = true, Action<TempLibrary>? arrange = null)
+    public static SearchRig Start(bool golden = true, double scale = 1, bool speech = true, Action<TempLibrary>? arrange = null, Downloads.ILinkIntake? links = null,
+        Action<ShellHarness, TabRootRegistry>? configureRoots = null)
     {
         SearchViewModel? model = null;
         TestSearchHost? host = null;
@@ -163,8 +164,9 @@ internal sealed record SearchRig(ShellHarness Harness, SearchViewModel Model, Te
             host = new TestSearchHost(h);
             history = new SearchHistory(h.Library.Writer, h.Library.Database, h.Library.Time);
             search = new ControlledSearch(h.Library.Database, index);
-            model = new SearchViewModel(search, history, host, h.Playback, index, h.Playback.Clock, speech ? voice : null);
+            model = new SearchViewModel(search, history, host, h.Playback, index, h.Playback.Clock, speech ? voice : null, links: links);
             SearchPages.Root(roots, model);
+            configureRoots?.Invoke(h, roots);
         });
         harness.Shell.SelectTab(TabId.Search);
         harness.View.FinishTransitions();

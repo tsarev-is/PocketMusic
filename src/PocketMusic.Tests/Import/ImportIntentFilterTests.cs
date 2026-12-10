@@ -45,7 +45,7 @@ public sealed partial class ImportIntentFilterTests
     [Test]
     public void Open_TakesAudioAndArchives()
     {
-        var filter = Filters().Single(f => f.Contains("ActionView", StringComparison.Ordinal));
+        var filter = Filters().Single(f => f.Contains("ActionView", StringComparison.Ordinal) && f.Contains("DataMimeTypes", StringComparison.Ordinal));
 
         Assert.Multiple(() =>
         {
@@ -53,6 +53,16 @@ public sealed partial class ImportIntentFilterTests
             Assert.That(filter, Does.Contain("\"application/zip\""));
             Assert.That(filter, Does.Not.Contain("octet-stream"));
         });
+    }
+
+    [Test]
+    public void WebLinksAreOfferedOnlyByExplicitOpenOrShare()
+    {
+        var launcher = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "Shell", "AndroidSourceLinkLauncher.cs"));
+        Assert.That(launcher, Does.Contain("intent.AddCategory(Intent.CategoryBrowsable)"));
+        var web = Filters().Single(f => f.Contains("DataSchemes", StringComparison.Ordinal));
+        Assert.That(web, Does.Contain("ActionView").And.Contain("\"http\"").And.Contain("\"https\"").And.Not.Contain("Browsable"));
+        Assert.That(Filters().Single(f => f.Contains("\"text/plain\"", StringComparison.Ordinal)), Does.Contain("ActionSend"));
     }
 
     [Test]

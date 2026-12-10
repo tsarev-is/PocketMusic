@@ -64,6 +64,21 @@ public sealed record RecentAlbum(long Id, string Title, string AlbumArtist, long
 /// <param name="AlbumGainDb">
 /// ReplayGain of the album.
 /// </param>
+/// <param name="OriginId">
+/// Source recording identity.
+/// </param>
+/// <param name="OriginUrl">
+/// Address of the source recording.
+/// </param>
+/// <param name="FetchedAt">
+/// Download time in Unix milliseconds.
+/// </param>
+/// <param name="Quality">
+/// Display label of the selected audio stream.
+/// </param>
+/// <param name="Officiality">
+/// Source classification of the recording.
+/// </param>
 public sealed record TrackFileDetails(
     long TrackId,
     string Path,
@@ -77,7 +92,7 @@ public sealed record TrackFileDetails(
     int? BitDepth,
     int? Channels,
     double? TrackGainDb,
-    double? AlbumGainDb);
+    double? AlbumGainDb, string? OriginId = null, string? OriginUrl = null, long? FetchedAt = null, string? Quality = null, string? Officiality = null);
 
 /// <summary>
 /// Reads for the app shell: the home screen and the sheet «О треке».
@@ -136,11 +151,15 @@ public sealed class ShellQueries(LibraryDatabase database)
         return database.ReadAsync(c => c.Query(
             """
             SELECT t.id, f.path, f.size, t.added_at,
-                (SELECT source FROM provenance p WHERE p.file_id = f.id ORDER BY p.fetched_at DESC, p.id DESC LIMIT 1),
-                f.container, f.codec, f.bitrate, f.sample_rate, f.bit_depth, f.channels, f.rg_track_gain, f.rg_album_gain
+                p.source,
+                f.container, f.codec, f.bitrate, f.sample_rate, f.bit_depth, f.channels, f.rg_track_gain, f.rg_album_gain, p.source_id, p.url, p.fetched_at,
+                CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.quality') END,
+                p.officiality, p.original_codec, p.original_bitrate
             FROM track t
             JOIN track_file tf ON tf.track_id = t.id
             JOIN file f ON f.id = tf.file_id
+            LEFT JOIN provenance p ON p.id=(SELECT pr.id FROM provenance pr WHERE pr.file_id=f.id
+                ORDER BY (pr.source='download') DESC, pr.fetched_at DESC, pr.id DESC LIMIT 1)
             LEFT JOIN v_track_playable_file pf ON pf.track_id = t.id AND pf.file_id = f.id
             WHERE t.id = @t
             ORDER BY pf.file_id IS NULL, tf.is_primary DESC, f.id
@@ -149,7 +168,9 @@ public sealed class ShellQueries(LibraryDatabase database)
             r => new TrackFileDetails(
                 r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetInt64(3), r.GetStringOrNull(4), r.GetString(5), r.GetString(6),
                 r.GetInt32OrNull(7), r.GetInt32OrNull(8), r.GetInt32OrNull(9), r.GetInt32OrNull(10), r.GetDoubleOrNull(11),
-                r.GetDoubleOrNull(12)),
+                r.GetDoubleOrNull(12), r.GetStringOrNull(13), r.GetStringOrNull(14), r.GetInt64OrNull(15),
+                r.GetStringOrNull(16) ?? Acquisition.YtDlpProtocol.QualityLabel(r.GetStringOrNull(18),
+                    r.GetDoubleOrNull(19) is { } bitrate ? (long)Math.Round(bitrate) : null), r.GetStringOrNull(17)),
             ("@t", trackId)).FirstOrDefault());
     }
 

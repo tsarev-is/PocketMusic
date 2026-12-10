@@ -98,8 +98,8 @@ public static class DownloadStateMachine
     public static DownloadTransition Apply(DownloadJob job, DownloadTrigger trigger, DownloadReason reason, DateTimeOffset now)
     {
         if (!Table.TryGetValue((job.State, trigger), out var to)
-            || (trigger == DownloadTrigger.Retry && job.Reason == DownloadReason.Protected)
-            || (trigger is DownloadTrigger.RetryChild or DownloadTrigger.Chosen && job.Reason == DownloadReason.Protected))
+            || (trigger == DownloadTrigger.Retry && DownloadActions.IsFinalReason(job.Reason))
+            || (trigger is DownloadTrigger.RetryChild or DownloadTrigger.Chosen && DownloadActions.IsFinalReason(job.Reason)))
         {
             return new DownloadTransition(false, job);
         }
@@ -193,7 +193,7 @@ public static class DownloadStateMachine
         Add(DownloadTrigger.NetworkBack, DownloadState.Queued, DownloadState.WaitingForNetwork);
         Add(DownloadTrigger.WaitForUser, DownloadState.WaitingForUser,
             DownloadState.Queued, DownloadState.Resolving, DownloadState.Downloading, DownloadState.Verifying, DownloadState.Publishing,
-            DownloadState.WaitingForUser);
+            DownloadState.WaitingForUser, DownloadState.WaitingForNetwork);
         Add(DownloadTrigger.Unblock, DownloadState.Queued, DownloadState.WaitingForUser);
         Add(DownloadTrigger.ScheduleRefused, DownloadState.WaitingForUser, DownloadState.Queued, DownloadState.WaitingForNetwork);
 

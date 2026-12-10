@@ -47,6 +47,14 @@ internal static class DataSafetyDebug
         var services = MainApplication.Services;
         switch (command)
         {
+            case "verify-samples":
+                var directory = Path.Combine(global::Android.App.Application.Context.FilesDir!.AbsolutePath, "verify-samples");
+                foreach (var path in Directory.EnumerateFiles(directory))
+                {
+                    var probe = await services.GetRequiredService<IMediaVerifier>().ProbeAsync(path, CancellationToken.None).ConfigureAwait(false);
+                    Log.Info(Tag, $"verify {Path.GetFileName(path)} decodes={probe.Decodes} durationMs={probe.DurationMs} code={probe.Code}");
+                }
+                break;
             case "rename-probe":
                 RenameProbe(argument);
                 break;

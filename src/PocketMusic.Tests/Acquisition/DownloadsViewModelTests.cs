@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Avalonia;
 using Avalonia.Headless.NUnit;
 using Avalonia.Media.Imaging;
@@ -42,6 +43,54 @@ public sealed class DownloadsViewModelTests
 
     private static DownloadsViewModel Model(DownloadHarness h, INavigator navigator, ITrackInfoSource? covers = null) =>
         new(h.Coordinator, navigator, h.Settings, h.Library.Storage, time: h.Library.Time, covers: covers);
+
+    [AvaloniaTest]
+    public async Task SharingAnImportedTrackOffersToOpenTheExistingRecording()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var url = "https://youtu.be/existing";
+        var id = await h.Coordinator.EnqueueAsync(DownloadLinks.Parse(url)!.Request(true));
+        await h.RunAsync();
+        var track = (await h.JobAsync(id)).TrackId!.Value;
+        var nav = new Navigator();
+        using var services = new ServiceCollection().AddSingleton<INavigator>(nav).BuildServiceProvider();
+        using var messages = new DesignSystem.SnackbarQueue(h.Library.Time, new DesignBehaviorTests.Timeout());
+        await new Downloads.LinkIntake(h.Coordinator, messages, services).ReceiveAsync(url);
+        ShellHarness.PumpUntil(() => messages.Current is not null);
+        Assert.That((await h.Store.GetAllAsync()).Select(job => job.Id), Is.EqualTo(new[] { id }));
+        var snackbar = messages.Current!;
+        Assert.That((snackbar.Text, snackbar.ActionLabel), Is.EqualTo(("Уже в коллекции", "Открыть")));
+        messages.Activate(snackbar);
+        var target = nav.Opened.Single();
+        Assert.That(target is AlbumRef album ? album.FocusTrackId : ((RecentlyAddedRef)target).TrackIds.Single(), Is.EqualTo(track));
+        Assert.That(h.Engine.Units, Has.Count.EqualTo(1));
+    }
+
+    [AvaloniaTest]
+    public async Task SharingTwoCollectedTracksAfterClearingHistoryOpensBothWithoutNewJobs()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var first = await h.EnqueueTrackAsync("a", "First");
+        var second = await h.EnqueueTrackAsync("b", "Second");
+        await h.RunAsync();
+        var tracks = new[] { (await h.JobAsync(first)).TrackId!.Value, (await h.JobAsync(second)).TrackId!.Value };
+        await h.Coordinator.ClearDoneAsync();
+
+        var nav = new Navigator();
+        using var services = new ServiceCollection().AddSingleton<INavigator>(nav).BuildServiceProvider();
+        using var messages = new DesignSystem.SnackbarQueue(h.Library.Time, new DesignBehaviorTests.Timeout());
+        await new Downloads.LinkIntake(h.Coordinator, messages, services).ReceiveAsync("https://youtu.be/a https://youtu.be/b");
+        ShellHarness.PumpUntil(() => messages.Current is not null);
+        var snackbar = messages.Current!;
+        Assert.That(snackbar.Text, Is.EqualTo("Уже в коллекции"));
+        messages.Activate(snackbar);
+        Assert.That(((RecentlyAddedRef)nav.Opened.Single()).TrackIds, Is.EqualTo(tracks));
+        Assert.That(await h.Store.GetAllAsync(), Is.Empty);
+        Assert.That(h.Work.Scheduled, Is.Empty);
+
+        var fallback = await h.Coordinator.EnqueueAsync(DownloadLinks.Parse("https://youtu.be/b")!.Request(true));
+        Assert.That((await h.JobAsync(fallback)).Title, Is.EqualTo("Second"));
+    }
 
     [AvaloniaTest]
     public async Task AlbumWaitingForAChoice_OpensTheChoiceOfItsTrack()

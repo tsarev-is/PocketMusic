@@ -36,6 +36,8 @@ namespace PocketMusic.Android;
     [global::Android.Content.Intent.ActionView],
     Categories = [global::Android.Content.Intent.CategoryDefault],
     DataMimeTypes = ["audio/*", "application/zip"])]
+[IntentFilter([global::Android.Content.Intent.ActionSend], Categories = [global::Android.Content.Intent.CategoryDefault], DataMimeType = "text/plain")]
+[IntentFilter([global::Android.Content.Intent.ActionView], Categories = [global::Android.Content.Intent.CategoryDefault], DataSchemes = ["http", "https"])]
 public class MainActivity : AvaloniaMainActivity
 {
     protected override void OnResume()
@@ -91,6 +93,17 @@ public class MainActivity : AvaloniaMainActivity
     /// </param>
     private void ReceiveFiles(global::Android.Content.Intent? intent)
     {
+        if (intent is { Action: global::Android.Content.Intent.ActionSend, Type: "text/plain" }
+            || intent is { Action: global::Android.Content.Intent.ActionView, Data.Scheme: "http" or "https" })
+        {
+            if (!intent.GetBooleanExtra(ReceivedExtra, false))
+            {
+                intent.PutExtra(ReceivedExtra, true);
+                _ = ReceiveTextAsync(intent.Action == global::Android.Content.Intent.ActionView ? intent.DataString : intent.GetStringExtra(global::Android.Content.Intent.ExtraText));
+            }
+            return;
+        }
+
         // Only the addresses are taken here, on the main thread; asking a provider for a name can be slow.
         var uris = ImportIntentReader.Read(intent);
         if (uris.Count == 0)
@@ -120,6 +133,27 @@ public class MainActivity : AvaloniaMainActivity
                 logger.LogError(exception, "Receiving the shared files failed.");
             }
         });
+    }
+
+    private static async Task ReceiveTextAsync(string? text)
+    {
+        try
+        {
+            text ??= "";
+            using var matcher = global::Android.Util.Patterns.WebUrl!.Matcher(text);
+            var urls = new List<string>();
+            while (matcher.Find())
+            {
+                if (matcher.Start() > 0 && text[matcher.Start() - 1] is '@' or '/') continue;
+                if (matcher.Group() is not { Length: > 0 } address) continue;
+                urls.Add(address.Contains("://", StringComparison.Ordinal) ? address : "https://" + address);
+            }
+            await MainApplication.Services.GetRequiredService<PocketMusic.Downloads.ILinkIntake>().ReceiveAsync(string.Join(' ', urls));
+        }
+        catch (Exception exception)
+        {
+            MainApplication.Services.GetRequiredService<ILogger<MainActivity>>().LogError(exception, "Receiving the shared text failed.");
+        }
     }
 
     /// <summary>

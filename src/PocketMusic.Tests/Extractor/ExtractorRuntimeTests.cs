@@ -1,3 +1,5 @@
+using PocketMusic.Core.Sources.YouTube;
+using PocketMusic.Core.Acquisition;
 using System.Net;
 using System.Text.Json;
 using System.Text;
@@ -612,6 +614,81 @@ public sealed class ExtractorRuntimeTests
     }
 
     [Test]
+    public async Task YouTubeSourceRoutesTheDownloadThroughTheBoundaryAndUpdatesItsHealth()
+    {
+        var runtime = CreateRuntime();
+        var health = new YouTubeHealth(_library.Writer, _clock);
+        var albums = new YouTubeAlbums(new(new OutboundHttpClientFactory(_boundary), health), _library.Log.For<YouTubeAlbums>());
+        var source = new YouTubeSource(runtime, albums, health, _library.Log.For<YouTubeSource>());
+        var engine = new YtDlpDownloadEngine(runtime, _library.Log.For<YtDlpDownloadEngine>(), [source]);
+        var job = new DownloadJob { Kind = DownloadKind.Link, Link = new(LinkType.Track), Source = "YouTubeMusic", Url = SelfTestUrl, TargetRef = SelfTestUrl };
+        _host.Failure = "network";
+        Assert.ThrowsAsync<EngineFailedException>(async () =>
+        {
+            await foreach (var _ in engine.RunAsync(new(job, [job]), _root, BundledId, default)) { }
+        });
+        var entry = (await _journal.ReadAsync()).Single();
+        Assert.That((entry.Operation, entry.Provider), Is.EqualTo((OutboundOperation.Download, OutboundProvider.YouTubeMusic)));
+        var state = await health.ReadAsync();
+        Assert.That((state.Total, state.Blocked), Is.EqualTo((1, true)));
+    }
+
+    [Test]
+    public async Task ActiveLiveBroadcastOffersRetryLaterWithoutStartingATransfer()
+    {
+        await using var h = await Acquisition.DownloadHarness.CreateAsync();
+        var engine = new YtDlpDownloadEngine(CreateRuntime(), _library.Log.For<YtDlpDownloadEngine>());
+        h.Runner = new DownloadRunner(h.Store, engine, h.Verifier, h.Publishing, h.Library.Storage, h.Network, h.Files,
+            h.Safety.Directories, h.Library.Log.For<DownloadRunner>(), Acquisition.DownloadHarness.Fast);
+        _host.Output = new(ExtractorStream.Stdout, "PMCHECK\t" + """{"id":"live","live_status":"is_live"}""");
+        var id = await h.Coordinator.EnqueueAsync(DownloadLinks.Parse("https://youtu.be/live")!.Request(true));
+        await h.RunAsync();
+        var job = await h.JobAsync(id);
+        Assert.That((job.State, job.Reason, job.ErrorDetail), Is.EqualTo((DownloadState.Failed, DownloadReason.Live, "is_live")));
+        Assert.That(DownloadActions.For(job).First(), Is.EqualTo(DownloadAction.RetryLater));
+        Assert.That(h.Safety.LibraryFiles(), Is.Empty);
+    }
+
+    [Test]
+    public async Task IndexedStartOnAnUnknownAddressRequestsFlatDiscovery()
+    {
+        var runtime = CreateRuntime();
+        _host.Output = new(ExtractorStream.Stdout, "PMMETA\t" + """{"id":"one","playlist_index":1}""");
+        var job = new DownloadJob { Kind = DownloadKind.Link, Link = new(LinkType.Unknown), Url = "https://example.test/list", Source = "example.test" };
+        var engine = new YtDlpDownloadEngine(runtime, _library.Log.For<YtDlpDownloadEngine>());
+        var events = new List<EngineEvent>();
+        await foreach (var item in engine.RunAsync(new(job, [job]), _root, BundledId, default)) events.Add(item);
+        Assert.That(events.Single(), Is.TypeOf<PlaylistDiscovered>());
+        var args = _host.Runs.Last().Args.ToList();
+        Assert.That(args[args.IndexOf("--playlist-end") + 1], Is.EqualTo((LinkOutput.DiscoveryLimit + 1).ToString()));
+    }
+
+    [TestCase("example.test", OutboundProvider.ExtractorSite)]
+    [TestCase("YouTube", OutboundProvider.YouTube)]
+    public async Task UnsupportedSitesDoNotRollBackThePinnedExtractor(string source, OutboundProvider provider)
+    {
+        var runtime = CreateRuntime();
+        await runtime.RecordExtractionAsync(BundledId, "previous success", ExtractionOutcome.Success);
+        await runtime.CheckForUpdateAsync();
+        _host.Failure = "impersonation";
+        var engine = new YtDlpDownloadEngine(runtime, NullLogger<YtDlpDownloadEngine>.Instance);
+        for (var i = 0; i < 3; i++)
+        {
+            var url = source == "YouTube" ? $"https://youtube.com/watch?v={i}" : $"https://example.test/track/{i}";
+            var job = new DownloadJob { Source = source, TargetRef = url, Url = url, Kind = DownloadKind.Link, Link = new(LinkType.Unknown) };
+            var failure = Assert.ThrowsAsync<EngineFailedException>(async () =>
+            {
+                await foreach (var _ in engine.RunAsync(new(job, [job]), _root, December, default)) { }
+            });
+            Assert.That(failure!.Error, Is.EqualTo(EngineError.Unsupported));
+        }
+        Assert.That(runtime.ActiveVersion.Id, Is.EqualTo(December));
+        var downloads = (await _journal.ReadAsync()).Where(e => e.Operation == OutboundOperation.Download).ToList();
+        Assert.That(downloads, Has.Count.EqualTo(3));
+        Assert.That(downloads.All(e => e.Provider == provider), Is.True);
+    }
+
+    [Test]
     public async Task AutomaticRollbackNeedsThreeDifferentBrokenLinksInLastFiveAndPreviousSuccess()
     {
         var runtime = CreateRuntime();
@@ -702,6 +779,7 @@ public sealed class ExtractorRuntimeTests
         public List<string> Compiled { get; } = [];
         public Func<Run, CancellationToken, Task>? RunHook { get; set; }
         public string? Failure { get; set; }
+        public ExtractorLine? Output { get; set; }
         public int PythonPreparations { get; private set; }
 
         public Task PreparePythonAsync(CancellationToken cancellationToken)
@@ -742,6 +820,18 @@ public sealed class ExtractorRuntimeTests
                 if (Failure == "nonzero")
                     onLine(new ExtractorLine(ExtractorStream.Stderr, "test error"));
                 return Failure is "version" or "nonzero" ? 2 : 0;
+            }
+
+            if (Output is { } output)
+            {
+                onLine(output);
+                return 0;
+            }
+
+            if (Failure == "impersonation")
+            {
+                onLine(new(ExtractorStream.Stderr, "ERROR: The extractor is attempting impersonation, but no impersonate target is available"));
+                return 1;
             }
 
             if (Failure is "resolve" or "network")

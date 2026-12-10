@@ -96,7 +96,7 @@ public sealed class PinService(LibraryDbWriter writer)
         {
             "release" => "SELECT EXISTS(SELECT 1 FROM v_track_visible WHERE release_id=@id)",
             "artist" => "SELECT EXISTS(SELECT 1 FROM v_track_visible t JOIN recording_artist ra ON ra.recording_id=t.recording_id WHERE ra.artist_id=@id)",
-            "playlist" => "SELECT EXISTS(SELECT 1 FROM playlist WHERE id=@id AND kind='manual')",
+            "playlist" => "SELECT EXISTS(SELECT 1 FROM playlist WHERE id=@id AND kind IN ('manual','imported'))",
             _ => throw new ArgumentOutOfRangeException(nameof(target)),
         };
         return c.Scalar<int>(query, ("@id", target.Id)) != 0;

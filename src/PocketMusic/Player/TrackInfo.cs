@@ -31,6 +31,15 @@ public sealed record TrackInfoLine(string Label, string Value);
 /// </param>
 public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<TrackInfoLine> Format, IReadOnlyList<TrackInfoLine> Loudness)
 {
+    /// <summary>
+    /// The source summary shown on the track card.
+    /// </summary>
+    public string Origin { get; init; } = DownloadTexts.ImportedFile;
+    /// <summary>
+    /// The verified HTTP or HTTPS address for the source action.
+    /// </summary>
+    public Uri? SourceUri { get; init; }
+
     private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
 
     /// <summary>
@@ -101,7 +110,22 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
         }
 
         volume.Add(new("Режим", mode == LoudnessMode.Off ? "Выключено" : "Авто"));
-        return new(file, format, volume);
+        var info = new TrackInfo(file, format, volume);
+        if (details?.Provenance != "download") return info;
+        var source = details.OriginId?.Split(':')[0];
+        var official = details.Officiality switch
+        {
+            "topic" or "official_channel" or "music_track" => DownloadTexts.Official,
+            "video" => DownloadTexts.VideoUpload,
+            _ => null,
+        };
+        return info with
+        {
+            Origin = string.Join(" · ", new[] { DownloadTexts.SourceLabel(source),
+                DateTimeOffset.FromUnixTimeMilliseconds(details.FetchedAt ?? details.AddedAt).ToLocalTime().ToString("d MMMM", Russian),
+                details.Quality, official }.OfType<string>()),
+            SourceUri = Uri.TryCreate(details.OriginUrl, UriKind.Absolute, out var url) && url.Scheme is "http" or "https" ? url : null,
+        };
     }
 
     /// <summary>

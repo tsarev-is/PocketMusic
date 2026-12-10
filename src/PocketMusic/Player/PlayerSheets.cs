@@ -100,7 +100,10 @@ internal static class PlayerSheets
     /// <returns>
     /// The sheet.
     /// </returns>
-    public static BottomSheet About(TrackInfo info)
+    /// <param name="sourceLauncher">
+    /// The external source launcher for the platform.
+    /// </param>
+    public static BottomSheet About(TrackInfo info, Core.Platform.ISourceLinkLauncher? sourceLauncher = null)
     {
         var body = new StackPanel { Name = "AboutBody", Spacing = 4 };
         void Section(string title, IReadOnlyList<TrackInfoLine> lines)
@@ -133,6 +136,17 @@ internal static class PlayerSheets
         Section(ShellTexts.FileSection, info.File);
         Section(ShellTexts.FormatSection, info.Format);
         Section(ShellTexts.LoudnessSection, info.Loudness);
+        Section(DownloadTexts.OriginHeading, [new(DownloadTexts.Source, info.Origin)]);
+        if (info.SourceUri is { } uri)
+        {
+            var open = new Button { Content = DownloadTexts.OpenSource, Name = "OpenTrackSource" };
+            open.Click += async (_, _) =>
+            {
+                if (sourceLauncher is not null) sourceLauncher.Open(uri);
+                else if (TopLevel.GetTopLevel(open) is { } top) await top.Launcher.LaunchUriAsync(uri);
+            };
+            body.Children.Add(open);
+        }
         var sheet = new BottomSheet(Header(ShellTexts.AboutTrack), body);
         ScrollIndicator.ShowWhileScrolling(sheet.Body);
         return sheet;

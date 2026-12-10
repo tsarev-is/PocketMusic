@@ -1,0 +1,94 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Metadata.Outbound;
+
+namespace PocketMusic.Core.Sources.YouTube;
+
+/// <summary>
+/// An edition recording and its independent duration in milliseconds.
+/// </summary>
+public sealed record EditionTrack(string? VideoId, long? DurationMs);
+/// <summary>
+/// Edition metadata and the tracks in release order.
+/// </summary>
+public sealed record AlbumEdition(string? Title, string? Artist, int? Year, IReadOnlyList<EditionTrack> Tracks);
+
+/// <summary>
+/// Looks up the edition used to check a downloaded album against its release.
+/// </summary>
+public sealed class YouTubeAlbums(YouTubeMusicClient client, ILogger<YouTubeAlbums> logger)
+{
+    internal async Task<AlbumEdition?> ReadAsync(string id, OutboundIntent intent, CancellationToken token)
+    {
+        try
+        {
+            var browse = id.StartsWith("OLAK", StringComparison.Ordinal) ? "VL" + id : id;
+            using var response = await Browse(browse);
+            // The playlist page may link to the edition's own browse page.
+            var header = Header(response.RootElement);
+            var firstTrack = Rows(response.RootElement).FirstOrDefault();
+            var albumId = Properties(header, "browseId").Concat(Properties(firstTrack, "browseId")).FirstOrDefault(p =>
+                p.ValueKind == JsonValueKind.String && p.GetString()!.StartsWith("MPREb_", StringComparison.Ordinal));
+            if (browse.StartsWith("VL", StringComparison.Ordinal) && albumId.ValueKind == JsonValueKind.String)
+            {
+                using var album = await Browse(albumId.GetString()!);
+                return Parse(album.RootElement);
+            }
+            return Parse(response.RootElement);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            logger.LogInformation("The edition track list was unavailable ({Error}).", ex.GetType().Name);
+            return null;
+        }
+
+        Task<JsonDocument> Browse(string browseId) => client.PostAsync("browse", "browseId", browseId, intent, token);
+    }
+
+    internal static AlbumEdition Parse(JsonElement root)
+    {
+        var header = Header(root);
+        var title = header.ValueKind == JsonValueKind.Object && header.TryGetProperty("title", out var t)
+            ? Properties(t, "text").FirstOrDefault().ToString() : null;
+        var artist = Properties(header, "runs").Where(e => e.ValueKind == JsonValueKind.Array)
+            .SelectMany(e => e.EnumerateArray()).FirstOrDefault(r => Properties(r, "browseId").Any(p => p.ToString().StartsWith("UC", StringComparison.Ordinal))).Text("text");
+        var year = Properties(header, "text").Select(p => int.TryParse(p.ToString(), out var n) && n is >= 1000 and <= 9999 ? (int?)n : null).FirstOrDefault(n => n.HasValue);
+        var tracks = Rows(root).Select(row =>
+        {
+            var id = Properties(row, "videoId").FirstOrDefault().ToString();
+            var duration = Properties(row, "text").Select(t => t.ToString()).FirstOrDefault(s =>
+                TimeSpan.TryParseExact(s, [@"m\:ss", @"mm\:ss", @"h\:mm\:ss"], CultureInfo.InvariantCulture, out _));
+            var ms = duration?.Split(':').Aggregate(0L, (n, part) => n * 60 + int.Parse(part, CultureInfo.InvariantCulture)) * 1000;
+            return new EditionTrack(id, ms);
+        }).ToList();
+        return new(title, artist, year, tracks);
+    }
+
+    private static JsonElement Header(JsonElement root) =>
+        Properties(root, "musicResponsiveHeaderRenderer").Concat(Properties(root, "musicDetailHeaderRenderer")).FirstOrDefault();
+
+    private static IEnumerable<JsonElement> Rows(JsonElement root)
+    {
+        var shelf = Properties(root, "musicPlaylistShelfRenderer").Concat(Properties(root, "musicShelfRenderer")).FirstOrDefault();
+        return Properties(shelf, "musicResponsiveListItemRenderer");
+    }
+
+    internal static IEnumerable<JsonElement> Properties(JsonElement e, string key)
+    {
+        if (e.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var child in e.EnumerateArray())
+                foreach (var match in Properties(child, key)) yield return match;
+        }
+        else if (e.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var p in e.EnumerateObject())
+            {
+                if (p.NameEquals(key)) yield return p.Value;
+                foreach (var match in Properties(p.Value, key)) yield return match;
+            }
+        }
+    }
+}

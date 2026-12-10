@@ -239,7 +239,7 @@ public class SearchService
             SearchKind.Track => ("track", TrackVisible, "e.sort_key"),
             SearchKind.Artist => ("artist", SearchVisibility.ArtistHasTracks("e.id"), "e.sort_name"),
             SearchKind.Album => ("release", "e.hidden_at IS NULL AND " + SearchVisibility.AlbumHasTracks("e.id"), "e.sort_key"),
-            SearchKind.Playlist => ("playlist", "e.kind = 'manual'", "e.sort_key"),
+            SearchKind.Playlist => ("playlist", "e.kind IN ('manual','imported')", "e.sort_key"),
             _ => ("search_folder", "EXISTS (SELECT 1 FROM file f JOIN track_file tf ON tf.file_id = f.id JOIN v_track_visible v ON v.id = tf.track_id WHERE f.path >= e.path || '/' AND f.path < e.path || '0')",
                 "(SELECT n.name FROM search_name n WHERE n.key = e.id * 8 + 4)"),
         };

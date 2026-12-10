@@ -289,6 +289,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<AndroidAppLifecycle>();
         services.AddSingleton<IAppLifecycle>(sp => sp.GetRequiredService<AndroidAppLifecycle>());
         services.AddSingleton<IShareText, AndroidShareText>();
+        services.AddSingleton<ISourceLinkLauncher, AndroidSourceLinkLauncher>();
         services.AddSingleton<AndroidSystemGestureInsets>();
         services.AddSingleton<ISystemGestureInsets>(sp => sp.GetRequiredService<AndroidSystemGestureInsets>());
         services.AddSingleton<ShellQueries>();
@@ -348,6 +349,12 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<AccessGateViewModel>(), sp.GetRequiredService<IStorageAccess>()));
 
         // Downloads: jobs in the database, one UIDT executor, the «Загрузки» tab and automatic work in portions.
+        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeMusicClient>();
+        services.AddSingleton<PocketMusic.Core.Sources.YouTube.ChannelSearch>();
+        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeHealth>();
+        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeAlbums>();
+        services.AddSingleton<PocketMusic.Core.Sources.ISource, PocketMusic.Core.Sources.YouTube.YouTubeSource>();
+        services.AddSingleton<PocketMusic.Downloads.ILinkIntake, PocketMusic.Downloads.LinkIntake>();
         services.AddSingleton<PocketMusic.Core.Acquisition.DownloadJobStore>();
         services.AddSingleton<PocketMusic.Core.Extractor.IExtractorVersionReferences>(sp => sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>());
         services.AddSingleton<PocketMusic.Core.Acquisition.IDownloadEngine, PocketMusic.Core.Acquisition.YtDlpDownloadEngine>();
@@ -367,7 +374,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<PocketMusic.Core.Acquisition.IDownloadFiles>(),
             sp.GetRequiredService<IAppDirectories>(),
             sp.GetRequiredService<ILogger<PocketMusic.Core.Acquisition.DownloadRunner>>(),
-            startupGate: token => BackupJobPolicy.WaitForOutcomeAsync(sp.GetRequiredService<ICollectionStatus>(), TimeSpan.FromMinutes(2), token)));
+            enrichment: sp.GetService<PocketMusic.Core.Acquisition.IDownloadEnrichment>(),
+            startupGate: token => WaitForDownloadStartupAsync(sp, token)));
         services.AddSingleton<PocketMusic.Core.Acquisition.DownloadCoordinator>();
         services.AddSingleton<PocketMusic.Core.Acquisition.MaintenanceBatches>();
         services.AddSingleton<MaintenanceBatchScheduler>();
@@ -442,6 +450,14 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         {
             logger.LogError(exception, "The search index could not be built.");
         }
+    }
+
+    private static async Task WaitForDownloadStartupAsync(IServiceProvider services, CancellationToken token)
+    {
+        var status = await BackupJobPolicy.WaitForOutcomeAsync(services.GetRequiredService<ICollectionStatus>(), TimeSpan.FromMinutes(2), token)
+            .ConfigureAwait(false);
+        if (status == CollectionStatus.Ready)
+            await services.GetRequiredService<Reconciler>().Completion.WaitAsync(token).ConfigureAwait(false);
     }
 
     private static async Task StartDownloadsAsync(IServiceProvider services, ILogger logger)

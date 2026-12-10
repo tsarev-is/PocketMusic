@@ -115,7 +115,12 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         Tabs = ids.Select((id, i) => new TabViewModel(id, roots.Create(id), i + 1, ids.Length)).ToList();
         foreach (var requests in Tabs.Select(t => t.Stack.Root.ViewModel).OfType<ITabRequests>())
         {
-            requests.FindAndDownloadRequested += (_, _) => OpenFindAndDownload();
+            requests.FindAndDownloadRequested += async (_, action) =>
+            {
+                OpenFindAndDownload();
+                if (action is ChannelLookupEventArgs channel && SelectedTab.Stack.Root.ViewModel is IChannelLookupRoot lookup)
+                    await lookup.FindArtistAsync(channel.Artist);
+            };
         }
         _selectedTab = Tabs[0];
         _selectedTab.IsSelected = true;

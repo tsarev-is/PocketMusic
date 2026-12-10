@@ -189,6 +189,22 @@ part of backups.
 - `MaintenanceJobService` also runs automatic work in portions of 50 with a saved cursor (job 7004, battery not low) and
   defers it when `getThermalHeadroom(30)` reaches 0.9.
 
+### Downloads from a link
+
+Share text containing web links with Pocket Music, or paste a link into «Поиск» and tap «Скачать по ссылке».
+A shared text can contain several distinct links. The search card reads the address locally until tapped.
+YouTube Music albums and playlists expand into ordered track jobs. Sharing an imported playlist again adds its missing tracks.
+Channel links offer an explicit artist lookup. For unclassified addresses, collection discovery stops after 100 entries and refuses larger collections. Bandcamp links show their unsupported status locally in M2.
+
+The extractor keeps the original audio container. MP3/AAC from 256 kbps and Opus from 128 kbps take
+priority over FLAC, followed by other supported lossy audio. «Подробнее о треке» shows the source,
+date, format and officiality and opens the original link. «Настройки → Источники → YouTube» controls
+both YouTube hosts and shows their rolling 24-hour success rate.
+
+Migration `0014_link_downloads` extends the existing jobs, playlists and file provenance. Source health
+stays on this phone. A metadata adapter can register `IDownloadEnrichment` in the Android host to
+receive the library track ID after publication, including recovery of a published file.
+
 ## Backups, playlists and restore
 
 Once a day (and at the start of the app when the last one is older than 36 hours; «Сделать сейчас» does it on demand) the

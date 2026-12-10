@@ -517,12 +517,23 @@ public sealed class DownloadPipelineTests
         await DownloadHarness.WaitUntilAsync(() => h.Publishing.Crashed, "the crash");
         h.Runner.RequestStop(StopCause.System);
 
-        // The process starts again: the publication journal is reconciled first, then the jobs.
+        // Android may start the coordinator while the previous process's publication is still in the journal.
         h.Safety.Restart();
-        await h.Safety.Reconciler.ReconcileAsync(CancellationToken.None);
-        h.BuildRunner();
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.BuildRunner(token =>
+        {
+            waiting.TrySetResult();
+            return h.Safety.Reconciler.Completion.WaitAsync(token);
+        });
         h.Work.IsDownloadJobPending = true;
-        await h.Coordinator.ReconcileAtStartAsync();
+        var recovering = h.Coordinator.ReconcileAtStartAsync();
+        if (step != CrashStep.Published)
+        {
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That((await h.JobAsync(id)).State, Is.EqualTo(DownloadState.Publishing));
+        }
+        await h.Safety.Reconciler.ReconcileAsync(CancellationToken.None);
+        await recovering;
         await h.RunAsync();
 
         var job = await h.JobAsync(id);

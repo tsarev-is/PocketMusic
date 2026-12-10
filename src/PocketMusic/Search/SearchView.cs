@@ -31,6 +31,7 @@ public sealed class SearchView : Grid
     private const int WindowMargin = 12;
 
     private readonly SearchViewModel _model;
+    private readonly RootHeader _header = new(ShellTexts.Search, "RootHeader");
     private readonly SearchField _field;
     private readonly ScrollViewer _scroll = new() { Name = "SearchScroll" };
     private readonly StackPanel _content = new() { Name = "SearchContent", Spacing = 20, Margin = new Thickness(0, 12, 0, 24) };
@@ -60,7 +61,7 @@ public sealed class SearchView : Grid
         RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*");
 
         // The header of the shell: a 48 dp row under the status bar (the insets are the shell's), with the slot for its status strip.
-        this.Place(new RootHeader(ShellTexts.Search, "RootHeader"), 0, 0);
+        this.Place(_header, 0, 0);
 
         _field = new SearchField(() => Run(model.ClearQueryAsync), () => Run(model.ListenAsync)) { CanListen = model.CanListen };
         Avalonia.Input.TextInput.TextInputOptions.SetReturnKeyType(_field.Box, Avalonia.Input.TextInput.TextInputReturnKeyType.Search);
@@ -204,7 +205,8 @@ public sealed class SearchView : Grid
         _field.SetListening(_model.IsListening);
         _field.CanListen = _model.CanListen;
         ShowChip(_model.Chip);
-        _chipStrip.IsVisible = _model.State != SearchScreenState.Recent;
+        _header.Title.Text = _model.State == SearchScreenState.ArtistLookup ? DownloadTexts.FindAndDownload : ShellTexts.Search;
+        _chipStrip.IsVisible = _model.State is not (SearchScreenState.Recent or SearchScreenState.Link or SearchScreenState.ArtistLookup);
         if (property is nameof(SearchViewModel.ScrollOffset))
         {
             return;
@@ -247,6 +249,18 @@ public sealed class SearchView : Grid
         {
             switch (_model.State)
             {
+                case SearchScreenState.ArtistLookup:
+                    if (_model.LookupStatus.Length > 0) _content.Children.Add(Ui.Text(_model.LookupStatus));
+                    _content.Children.Add(Ui.Button(DownloadTexts.SearchCollection, () => Run(_model.ClearQueryAsync)));
+                    if (_model.Query.Length > 0) _content.Children.Add(Ui.Button(DownloadTexts.Find, () => Run(_model.SubmitAsync)));
+                    foreach (var track in _model.ArtistTracks)
+                        _content.Children.Add(Ui.Button(DownloadTexts.DownloadTrack(track.Title), () => Run(() => _model.DownloadTrackAsync(track))));
+                    break;
+                case SearchScreenState.Link when _model.Link is { } link:
+                    var download = Ui.Button(DownloadTexts.DownloadByLink(link.Source), () => Run(() => _model.DownloadLinkAsync(link)), "primary");
+                    download.Name = "DownloadLink";
+                    _content.Children.Add(download);
+                    break;
                 case SearchScreenState.Recent:
                     BuildRecent();
                     break;

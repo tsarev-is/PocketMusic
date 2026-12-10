@@ -158,10 +158,10 @@ public sealed class DownloadPlanningTests
     {
         var unit = DownloadPlanner.Plan([Album(), Track(2, 1, 1), Track(3, 1, 2), Track(4, 1, 3)])[0];
 
-        var started = YtDlpProtocol.Parse("PMSTART\t2\tv3\t251\twebm\t3456789\t215\topus\t160")!;
-        var progress = YtDlpProtocol.Parse("PMPROG\t3\tv4\t1000\t5000\t250\t16")!;
+        var started = YtDlpProtocol.Parse("PMMETA\t" + """{"playlist_index":2,"id":"v3","format_id":"251","ext":"webm","filesize":3456789,"duration":215,"acodec":"opus","abr":160}""", owner: unit.Owner)!;
+        var progress = YtDlpProtocol.Parse("PMTRANSFER\t3\tv4\t{\"downloaded_bytes\":1000,\"total_bytes\":5000,\"speed\":250,\"eta\":16}")!;
         var finished = YtDlpProtocol.Parse("PMDONE\t2\tv3\t251\t/staging/downloads/1/2/v3.f251.webm")!;
-        var byIndexOnly = YtDlpProtocol.Parse("PMPROG\t1\tNA\t10\t0\t0\t0")!;
+        var byIndexOnly = YtDlpProtocol.Parse("PMTRANSFER\t1\tNA\t{\"downloaded_bytes\":10}")!;
 
         Assert.Multiple(() =>
         {
@@ -177,7 +177,7 @@ public sealed class DownloadPlanningTests
         });
     }
 
-    [TestCase("ERROR: [youtube] abc: Sign in to confirm your age. This video may be inappropriate", EngineError.SignInRequired)]
+    [TestCase("ERROR: [youtube] abc: Sign in to confirm your age. This video may be inappropriate", EngineError.AgeRestricted)]
     [TestCase("ERROR: [youtube] abc: Video unavailable", EngineError.Unavailable)]
     [TestCase("ERROR: unable to download video data: HTTP Error 403: Forbidden", EngineError.ExpiredLink)]
     [TestCase("ERROR: [youtube] abc: This video is DRM protected", EngineError.Protected)]
@@ -275,7 +275,7 @@ public sealed class DownloadPlanningTests
         Assert.Multiple(() =>
         {
             Assert.That((state, reason), Is.EqualTo((DownloadState.Imported, DownloadReason.PartialAlbum)));
-            Assert.That(DownloadActions.For(album), Is.EqualTo(new[] { DownloadAction.Open, DownloadAction.RetryAlbum }));
+            Assert.That(DownloadActions.For(album, hasRetryableTracks: true), Is.EqualTo(new[] { DownloadAction.Open, DownloadAction.RetryAlbum }));
             Assert.That(DownloadAggregation.StateOf(Album(), [Track(2, 1, 1, DownloadState.Imported)]).Reason, Is.EqualTo(DownloadReason.None));
         });
     }

@@ -15,7 +15,7 @@ public sealed class PublishJournal : IPathReservations
 {
     private const string Columns =
         "id, kind, source_path, source_sha256, source_size, source_mtime, staging, remove_source_after_publish, target_path, part_sha256, " +
-        "state, error_code, media_scanned, cleaned, file_id, provenance_source_id, provenance_url, hint_title, hint_artist, hint_album, hint_track";
+        "state, error_code, media_scanned, cleaned, file_id, provenance_source_id, provenance_url, hint_title, hint_artist, hint_album, hint_track, hint_year, hint_album_artist";
 
     private const string Unfinished = "('copying', 'copied', 'renamed')";
 
@@ -121,12 +121,12 @@ public sealed class PublishJournal : IPathReservations
             {
                 var id = c.Insert(
                     "INSERT INTO publish_job (kind, source_path, source_sha256, source_size, source_mtime, staging, remove_source_after_publish, target_path, state, " +
-                    "provenance_source_id, provenance_url, hint_title, hint_artist, hint_album, hint_track, created_at, updated_at) " +
-                    "VALUES (@k, @sp, @sh, @sz, @mt, @st, @rm, @tp, 'copying', @ps, @pu, @ht, @ha, @hl, @hn, @now, @now)",
+                    "provenance_source_id, provenance_url, hint_title, hint_artist, hint_album, hint_track, hint_year, hint_album_artist, created_at, updated_at) " +
+                    "VALUES (@k, @sp, @sh, @sz, @mt, @st, @rm, @tp, 'copying', @ps, @pu, @ht, @ha, @hl, @hn, @hy, @haa, @now, @now)",
                     ("@k", KindName(request.Kind)), ("@sp", request.SourcePath), ("@sh", sha256), ("@sz", size), ("@mt", mtimeMs),
                     ("@st", request.Staging ? 1 : 0), ("@rm", request.RemoveSourceAfterPublish ? 1 : 0), ("@tp", target),
                     ("@ps", request.ProvenanceSourceId), ("@pu", request.ProvenanceUrl), ("@ht", request.Hints?.Title),
-                    ("@ha", request.Hints?.Artist), ("@hl", request.Hints?.Album), ("@hn", request.Hints?.TrackNumber), ("@now", now));
+                    ("@ha", request.Hints?.Artist), ("@hl", request.Hints?.Album), ("@hn", request.Hints?.TrackNumber), ("@hy", request.Hints?.Year), ("@haa", request.Hints?.AlbumArtist), ("@now", now));
                 return Load(c, id)!;
             }
             catch
@@ -488,7 +488,7 @@ public sealed class PublishJournal : IPathReservations
         {
             Hints = r.IsDBNull(17) && r.IsDBNull(18) && r.IsDBNull(19) && r.IsDBNull(20)
                 ? null
-                : new TagHints(r.GetStringOrNull(17), r.GetStringOrNull(18), r.GetStringOrNull(19), r.GetInt32OrNull(20)),
+                : new TagHints(r.GetStringOrNull(17), r.GetStringOrNull(18), r.GetStringOrNull(19), r.GetInt32OrNull(20), r.GetInt32OrNull(21), r.GetStringOrNull(22)),
         };
     }
 

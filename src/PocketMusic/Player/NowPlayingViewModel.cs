@@ -113,8 +113,9 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         IHaptics? haptics = null,
         ITrackMenuPresenter? menu = null,
         IAccessibilityAnnouncer? announcer = null,
-        ILogger<NowPlayingViewModel>? logger = null)
+        ILogger<NowPlayingViewModel>? logger = null, ISourceLinkLauncher? sourceLauncher = null)
     {
+        SourceLauncher = sourceLauncher;
         Session = session;
         Favorite = favorite;
         Queue = queue;
@@ -137,6 +138,8 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// Raised to close the page («⌄», «назад», a transition to another screen).
     /// </summary>
     public event Action? CloseRequested;
+
+    internal ISourceLinkLauncher? SourceLauncher { get; }
 
     /// <summary>
     /// Raised to open a sheet or the menu over the page.

@@ -33,7 +33,7 @@ public sealed class ExternalServices(IAppSettings settings)
     {
         OutboundProvider.MusicBrainz => "privacy.musicbrainz",
         OutboundProvider.CoverArtArchive => "privacy.cover-art",
-        OutboundProvider.YouTubeMusic => "source.youtube-music",
+        OutboundProvider.YouTubeMusic or OutboundProvider.YouTube => "source.youtube-music",
         _ => null,
     };
 }

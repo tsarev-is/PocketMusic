@@ -16,8 +16,9 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
         "id, parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, reason, stop_kind, attempt, "
         + "bytes_done, bytes_total, speed, format_id, quality, engine_version, staging_path, staged_file, publish_job_id, track_id, "
         + "wifi_only, candidate_ref, candidates_json, expected_duration_ms, expected_size, error_detail, stage_times, created_at, "
-        + "updated_at, finished_at, staged_from, verified, superseded";
+        + "updated_at, finished_at, staged_from, verified, superseded, link_json";
 
+    private readonly Library.Ui.PlaylistService? _playlists;
     private readonly LibraryDbWriter _writer;
     private readonly TimeProvider _time;
     private readonly ILogger<DownloadJobStore> _logger;
@@ -34,8 +35,9 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
     /// <param name="logger">
     /// Log.
     /// </param>
-    public DownloadJobStore(LibraryDbWriter writer, TimeProvider time, ILogger<DownloadJobStore> logger)
+    public DownloadJobStore(LibraryDbWriter writer, TimeProvider time, ILogger<DownloadJobStore> logger, Library.Ui.PlaylistService? playlists = null)
     {
+        _playlists = playlists;
         _writer = writer;
         _time = time;
         _logger = logger;
@@ -66,20 +68,35 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
     /// </returns>
     public async Task<(long Id, bool Created)> EnqueueAsync(DownloadRequest request, CancellationToken cancellationToken = default)
     {
+        var result = await EnqueueCoreAsync(request, false, cancellationToken).ConfigureAwait(false);
+        return (result.Id!.Value, result.Created);
+    }
+
+    internal async Task<long?> ReceiveLinkAsync(DownloadRequest request)
+    {
+        var result = await EnqueueCoreAsync(request, true, default).ConfigureAwait(false);
+        return result.CollectedTrack;
+    }
+
+    private async Task<(long? Id, bool Created, long? CollectedTrack)> EnqueueCoreAsync(DownloadRequest request, bool receivingLink,
+        CancellationToken cancellationToken)
+    {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var result = await _writer.ExecuteAsync(c =>
+        var result = await _writer.ExecuteAsync<(long? Id, bool Created, long? CollectedTrack)>(c =>
         {
+            if (receivingLink && ImportedItem(c, request) is { } track) return (null, false, track);
             var existing = c.Scalar<long?>(
-                "SELECT id FROM download_job WHERE target_ref = @t AND kind = @k AND state NOT IN ('imported', 'failed', 'cancelled') ORDER BY id LIMIT 1",
-                ("@t", request.Item.TargetRef), ("@k", KindName(request.Kind)));
+                "SELECT id FROM download_job WHERE parent_id IS NULL AND target_ref IN (@t,@alias) AND (kind = @k OR (@k = 'link' AND link_json IS NOT NULL)) AND state NOT IN ('imported', 'failed', 'cancelled') ORDER BY id LIMIT 1",
+                ("@t", request.Item.TargetRef), ("@alias", request.Item is { Link.Type: LinkType.Playlist, Source: "YouTube" or "YouTubeMusic", SourceId: { } list }
+                    ? "YouTubeMusic:" + list : request.Item.TargetRef), ("@k", KindName(request.Kind)));
             if (existing is { } id)
             {
-                return (id, false);
+                return (id, false, null);
             }
             var root = Insert(c, request, null);
-            return (root, true);
+            return (root, true, null);
         }, cancellationToken).ConfigureAwait(false);
-        Changed?.Invoke();
+        if (result.Created) Changed?.Invoke();
         return result;
     }
 
@@ -107,19 +124,31 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
         {
             var link = Load(c, linkId) ?? throw new InvalidOperationException("The link job is gone.");
             // A link is parsed once: a repeated result changes nothing, and a cancelled or finished link gets no new tracks.
-            if (link.Kind != DownloadKind.Link || link.IsFinished
+            if (link.Kind != DownloadKind.Link || link.IsFinished || (link.Link is not null && link.State != DownloadState.Resolving)
                 || c.Scalar<long>("SELECT COUNT(*) FROM download_job WHERE parent_id = @id", ("@id", linkId)) > 0)
             {
                 return false;
             }
 
             c.Execute(
-                "UPDATE download_job SET kind = @k, url = COALESCE(@url, url), title = @title, artist = @artist, album = @album, updated_at = @now WHERE id = @id",
+                "UPDATE download_job SET kind = @k, url = COALESCE(@url, url), title = @title, artist = @artist, album = @album, link_json = @link, updated_at = @now WHERE id = @id",
                 ("@k", KindName(kind)), ("@url", item.Url), ("@title", item.Title), ("@artist", item.Artist), ("@album", item.Album),
-                ("@now", Now), ("@id", linkId));
+                ("@now", Now), ("@id", linkId), ("@link", LinkJson(item.Link)));
+            if (item.Link?.Type == LinkType.Playlist && item.Url is not null && tracks.Count > 0)
+            {
+                var key = DownloadLinks.PlaylistKey(item.Url);
+                if (PlaylistId(c, key) is { } existing)
+                    c.Execute("UPDATE playlist SET source=@key WHERE id=@id", ("@key", key), ("@id", existing));
+                else c.Execute("""
+                    INSERT OR IGNORE INTO playlist(name,name_norm,kind,source,created_at,modified_at)
+                    VALUES(@title,@norm,'imported',@source,@now,@now)
+                    """, ("@title", item.Title), ("@norm", Text.NameNormalizer.Normalize(item.Title)), ("@source", key), ("@now", Now));
+            }
             foreach (var track in tracks)
             {
-                Insert(c, new DownloadRequest(DownloadKind.Track, track, WifiOnly: link.WifiOnly), linkId);
+                var child = Insert(c, new DownloadRequest(DownloadKind.Track, track, WifiOnly: link.WifiOnly), linkId);
+                if (link.EngineVersion is not null)
+                    c.Execute("UPDATE download_job SET engine_version=@version WHERE id=@id", ("@version", link.EngineVersion), ("@id", child));
             }
 
             RefreshAncestors(c, linkId);
@@ -127,6 +156,7 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
         }).ConfigureAwait(false);
         if (expanded)
         {
+            if (item.Link?.Type == LinkType.Playlist) _playlists?.Notify();
             Changed?.Invoke();
         }
 
@@ -193,6 +223,7 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
         }).ConfigureAwait(false);
         if (result is { Accepted: true })
         {
+            if (result.Job is { ParentId: not null, State: DownloadState.Imported, Link: not null }) _playlists?.Notify();
             Changed?.Invoke();
         }
 
@@ -472,39 +503,85 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
             JOIN file f ON f.id = p.file_id
             JOIN track_file tf ON tf.file_id = f.id
             JOIN track t ON t.id = tf.track_id
-            WHERE p.source = 'download' AND p.source_id = @sid AND f.publish_state = 'published' AND t.state = 'active'
+            WHERE p.source = 'download' AND p.source_id IN (@sid, @alias) AND f.publish_state = 'published' AND t.state = 'active'
             ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1
             """,
-            ("@sid", provenanceId));
+            ("@sid", provenanceId), ("@alias", provenanceId.Split(':', 2) switch
+            {
+                ["YouTubeMusic", var id] => "YouTube:" + id,
+                ["YouTube", var id] => "YouTubeMusic:" + id,
+                _ => provenanceId,
+            }));
+    }
+
+    /// <summary>
+    /// Looks up the library playlist imported from this address, including alternate YouTube hosts.
+    /// </summary>
+    public Task<long?> ImportedPlaylistAsync(string url) => _writer.Database.ReadAsync(c =>
+        PlaylistId(c, DownloadLinks.PlaylistKey(url)));
+
+    private static long? PlaylistId(SqliteConnection c, string key)
+    {
+        if (c.Scalar<long?>("SELECT id FROM playlist WHERE source=@key", ("@key", key)) is { } id) return id;
+        // An earlier import may still carry the originating host and share parameters.
+        return c.Query("SELECT id,source FROM playlist WHERE kind='imported' AND source IS NOT NULL ORDER BY id",
+                r => (Id: r.GetInt64(0), Url: r.GetString(1)))
+            .Where(p => DownloadLinks.PlaylistKey(p.Url) == key).Select(p => (long?)p.Id).FirstOrDefault();
     }
 
     private long Now => _time.GetUtcNow().ToUnixTimeMilliseconds();
+
+    private static long? ImportedItem(SqliteConnection c, DownloadRequest request)
+    {
+        var item = request.Item;
+        long? importedTrack = null;
+        if ((request.Kind == DownloadKind.Track || item.Link?.Type == LinkType.Track) && item.SourceId is { Length: > 0 })
+        {
+            importedTrack = FindImportedTrack(c, item.Source + ":" + item.SourceId);
+        }
+
+        if (item.Link?.Type == LinkType.Unknown && item.Url is { } url)
+            importedTrack = c.Scalar<long?>("""
+                SELECT tf.track_id FROM provenance p JOIN file f ON f.id=p.file_id JOIN track_file tf ON tf.file_id=f.id
+                JOIN track t ON t.id=tf.track_id WHERE p.source='download' AND p.url=@url AND f.publish_state='published'
+                AND t.state='active' ORDER BY tf.is_primary DESC LIMIT 1
+                """, ("@url", url));
+        return importedTrack;
+    }
+
+    private static string? ImportedTitle(SqliteConnection c, long track) =>
+        c.Scalar<string>("SELECT coalesce(t.title_override,r.title) FROM track t JOIN recording r ON r.id=t.recording_id WHERE t.id=@id", ("@id", track));
 
     private long Insert(SqliteConnection c, DownloadRequest request, long? parentId)
     {
         var item = request.Item;
         var now = Now;
-        long? importedTrack = null;
-        if (request.Kind == DownloadKind.Track && item.SourceId is { Length: > 0 })
+        var importedTrack = ImportedItem(c, request);
+        var title = importedTrack is { } existing ? ImportedTitle(c, existing) ?? item.Title : item.Title;
+        var reason = importedTrack is null ? item.InitialReason : DownloadReason.AlreadyInCollection;
+        var state = reason switch
         {
-            importedTrack = FindImportedTrack(c, item.Source + ":" + item.SourceId);
-        }
-
-        var state = importedTrack is null ? DownloadState.Queued : DownloadState.Imported;
+            DownloadReason.None => DownloadState.Queued,
+            DownloadReason.AlreadyInCollection => DownloadState.Imported,
+            DownloadReason.SourceDisabled => DownloadState.WaitingForUser,
+            _ => DownloadState.Failed,
+        };
         var id = c.Insert(
             """
             INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, reason,
-                wifi_only, expected_duration_ms, expected_size, quality, track_id, stage_times, created_at, updated_at, finished_at)
+                wifi_only, expected_duration_ms, expected_size, quality, track_id, stage_times, created_at, updated_at, finished_at, link_json)
             VALUES (@parent, @kind, @target, @source, @sid, @url, @index, @title, @artist, @album, @state, @reason, @wifi, @duration,
-                @size, @quality, @track, @stages, @now, @now, @finished)
+                @size, @quality, @track, @stages, @now, @now, @finished, @link)
             """,
-            ("@parent", parentId), ("@kind", KindName(request.Kind)), ("@target", item.TargetRef), ("@source", item.Source),
-            ("@sid", item.SourceId), ("@url", item.Url), ("@index", item.Index), ("@title", item.Title), ("@artist", item.Artist),
+            ("@parent", parentId), ("@kind", KindName(importedTrack.HasValue ? DownloadKind.Track : request.Kind)), ("@target", item.TargetRef), ("@source", item.Source),
+            ("@sid", item.SourceId), ("@url", item.Url), ("@index", item.Index), ("@title", title), ("@artist", item.Artist),
             ("@album", item.Album), ("@state", StateName(state)),
-            ("@reason", importedTrack is null ? null : Snake(nameof(DownloadReason.AlreadyInCollection))),
+            ("@reason", reason == DownloadReason.None ? null : Snake(reason.ToString())),
             ("@wifi", request.WifiOnly), ("@duration", item.ExpectedDurationMs), ("@size", item.ExpectedSize), ("@quality", item.Quality),
             ("@track", importedTrack), ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(state)] = now }, DownloadJson.Default.DictionaryStringInt64)),
-            ("@now", now), ("@finished", importedTrack is null ? null : now));
+            ("@now", now), ("@finished", state is DownloadState.Imported or DownloadState.Failed ? now : null), ("@link", LinkJson(item.Link)));
+        if (parentId is { } parent && importedTrack is { } track && item.Index is { } index)
+            IncludeInPlaylist(c, parent, index, track);
         foreach (var child in request.Children ?? [])
         {
             Insert(c, child with { WifiOnly = request.WifiOnly || child.WifiOnly }, id);
@@ -536,9 +613,9 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
         c.Execute(
             """
             INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, wifi_only,
-                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, stage_times, created_at, updated_at)
+                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, stage_times, created_at, updated_at, link_json)
             SELECT parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, 'queued', wifi_only,
-                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, @stages, @now, @now
+                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, @stages, @now, @now, link_json
             FROM download_job WHERE id = @id
             """,
             ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(DownloadState.Queued)] = now }, DownloadJson.Default.DictionaryStringInt64)),
@@ -571,6 +648,9 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
             next = changed with { State = next.State, Reason = next.Reason, StopKind = next.StopKind, FinishedAt = next.FinishedAt };
         }
 
+        if (trigger == DownloadTrigger.AlreadyImported && next.TrackId is { } existing)
+            next = next with { Title = ImportedTitle(c, existing) ?? next.Title };
+
         if (trigger == DownloadTrigger.Verified)
         {
             next = next with { Verified = true };
@@ -578,12 +658,44 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
 
         next = Normalize(next with { StageTimes = Stamp(next.StageTimes, next.State) });
         Save(c, next);
+        if (next.State == DownloadState.Imported && next.TrackId is { } track)
+        {
+            if (next.ParentId is { } list && next.ItemIndex is { } index)
+                IncludeInPlaylist(c, list, index, track);
+            if (trigger == DownloadTrigger.Published && next.Link is { } metadata)
+                c.Execute("""
+                    UPDATE provenance SET original_format=@format, original_codec=@codec, original_bitrate=@abr,
+                        officiality=@official, engine_version=@engine,
+                        verification_json=json_set(coalesce(verification_json,'{}'),'$.quality',@quality)
+                    WHERE source='download' AND source_id=@sid AND file_id=(SELECT file_id FROM publish_job WHERE id=@publication)
+                    """, ("@format", metadata.Container), ("@codec", next.Quality?.Split(' ')[0]), ("@abr", metadata.Bitrate), ("@quality", next.Quality),
+                    ("@official", metadata.Officiality), ("@engine", next.EngineVersion), ("@sid", next.ProvenanceId), ("@publication", next.PublishJobId));
+        }
         if (next.ParentId is { } parent)
         {
             RefreshAncestors(c, parent);
         }
 
         return transition with { Job = next };
+    }
+
+    private void IncludeInPlaylist(SqliteConnection c, long parent, int index, long track)
+    {
+        if (Load(c, parent) is not { Link.Type: LinkType.Playlist, Url: { } url }
+            || PlaylistId(c, DownloadLinks.PlaylistKey(url)) is not { } list || c.Scalar<long>(
+                "SELECT COUNT(*) FROM playlist_item WHERE playlist_id=@list AND track_id=@track", ("@list", list), ("@track", track)) > 0)
+            return;
+        // A later track may have finished first. Open a position before it, preserving the unique position constraint.
+        var position = c.Scalar<int?>("""
+            SELECT min(p.pos) FROM download_job j JOIN playlist_item p ON p.track_id=j.track_id
+            WHERE j.parent_id=@parent AND j.item_index>@index AND p.playlist_id=@list
+            """, ("@parent", parent), ("@index", index), ("@list", list))
+            ?? c.Scalar<int>("SELECT coalesce(max(pos)+1,0) FROM playlist_item WHERE playlist_id=@list", ("@list", list));
+        c.Execute("UPDATE playlist_item SET pos=-pos-1 WHERE playlist_id=@list AND pos>=@pos", ("@list", list), ("@pos", position));
+        c.Execute("UPDATE playlist_item SET pos=-pos WHERE playlist_id=@list AND pos<0", ("@list", list));
+        c.Execute("INSERT INTO playlist_item(playlist_id,pos,track_id,added_at) VALUES(@list,@pos,@track,@now)",
+            ("@list", list), ("@pos", position), ("@track", track), ("@now", Now));
+        c.Execute("UPDATE playlist SET modified_at=@now WHERE id=@list", ("@list", list), ("@now", Now));
     }
 
     private static DownloadJob Normalize(DownloadJob job)
@@ -620,8 +732,12 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
                 stop = parent.StopKind;
             }
 
+            var metadata = parent.Link;
+            if (metadata is { Total: not null })
+                metadata = metadata with { Total = children.Count, Available = children.Count(c =>
+                    c.Reason != DownloadReason.Unavailable && !DownloadActions.IsFinalReason(c.Reason)) };
             var bytesDone = children.Sum(ch => ch.BytesDone);
-            if (state != parent.State || reason != parent.Reason || stop != parent.StopKind || bytesDone != parent.BytesDone)
+            if (state != parent.State || reason != parent.Reason || stop != parent.StopKind || bytesDone != parent.BytesDone || metadata != parent.Link)
             {
                 var finished = state is DownloadState.Imported or DownloadState.Cancelled or DownloadState.Failed;
                 Save(c, parent with
@@ -629,6 +745,7 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
                     State = state,
                     Reason = reason,
                     StopKind = stop,
+                    Link = metadata,
                     BytesDone = bytesDone,
                     UpdatedAt = _time.GetUtcNow(),
                     FinishedAt = finished ? parent.FinishedAt ?? _time.GetUtcNow() : null,
@@ -654,7 +771,7 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
                 format_id = @format, quality = @quality, engine_version = @engine, staging_path = @staging, staged_file = @staged,
                 publish_job_id = @publish, track_id = @track, wifi_only = @wifi, candidate_ref = @candidate,
                 candidates_json = @candidates, expected_duration_ms = @duration, expected_size = @size, error_detail = @detail,
-                stage_times = @stages, updated_at = @updated, finished_at = @finished, staged_from = @from, verified = @verified
+                stage_times = @stages, updated_at = @updated, finished_at = @finished, staged_from = @from, verified = @verified, link_json = @link
             WHERE id = @id
             """,
             ("@kind", KindName(job.Kind)), ("@source", job.Source), ("@sid", job.SourceId), ("@url", job.Url), ("@title", job.Title), ("@artist", job.Artist), ("@album", job.Album),
@@ -665,8 +782,10 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
             ("@publish", job.PublishJobId), ("@track", job.TrackId), ("@wifi", job.WifiOnly), ("@candidate", job.CandidateRef),
             ("@candidates", job.CandidatesJson), ("@duration", job.ExpectedDurationMs), ("@size", job.ExpectedSize),
             ("@detail", job.ErrorDetail), ("@stages", job.StageTimes), ("@updated", job.UpdatedAt.ToUnixTimeMilliseconds()),
-            ("@finished", job.FinishedAt?.ToUnixTimeMilliseconds()), ("@from", job.StagedFrom), ("@verified", job.Verified), ("@id", job.Id));
+            ("@finished", job.FinishedAt?.ToUnixTimeMilliseconds()), ("@from", job.StagedFrom), ("@verified", job.Verified), ("@link", LinkJson(job.Link)), ("@id", job.Id));
     }
+
+    private static string? LinkJson(LinkMetadata? info) => info is null ? null : JsonSerializer.Serialize(info, DownloadJson.Default.LinkMetadata);
 
     private static DownloadJob Map(SqliteDataReader r)
     {
@@ -710,6 +829,7 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
             StagedFrom = r.GetStringOrNull(35),
             Verified = r.GetBoolean(36),
             Superseded = r.GetBoolean(37),
+            Link = r.GetStringOrNull(38) is { } json ? JsonSerializer.Deserialize(json, DownloadJson.Default.LinkMetadata) : null,
         };
     }
 

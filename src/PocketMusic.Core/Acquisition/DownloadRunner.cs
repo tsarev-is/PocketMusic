@@ -54,6 +54,7 @@ public sealed record DownloadTuning(TimeSpan ProgressInterval, TimeSpan SpaceChe
 /// </summary>
 public sealed class DownloadRunner
 {
+    private readonly IDownloadEnrichment? _enrichment;
     private readonly DownloadJobStore _store;
     private readonly IDownloadEngine _engine;
     private readonly IMediaVerifier _verifier;
@@ -112,8 +113,9 @@ public sealed class DownloadRunner
     /// </param>
     public DownloadRunner(DownloadJobStore store, IDownloadEngine engine, IMediaVerifier verifier, IPublishRequests publish,
         IStorageAccess storage, INetworkStatus network, IDownloadFiles files, IAppDirectories directories, ILogger<DownloadRunner> logger,
-        DownloadTuning? tuning = null, Func<CancellationToken, Task>? startupGate = null)
+        DownloadTuning? tuning = null, Func<CancellationToken, Task>? startupGate = null, IDownloadEnrichment? enrichment = null)
     {
+        _enrichment = enrichment;
         _store = store;
         _engine = engine;
         _verifier = verifier;
@@ -260,20 +262,36 @@ public sealed class DownloadRunner
     /// <param name="trigger">
     /// <see cref="DownloadTrigger.Recover"/>, or <see cref="DownloadTrigger.UserStop"/> after the owner's «Стоп».
     /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the wait for journal reconciliation.
+    /// </param>
     /// <returns>
     /// A task that completes when the job is updated.
     /// </returns>
-    public async Task RecoverAsync(DownloadJob job, DownloadTrigger trigger)
+    public async Task RecoverAsync(DownloadJob job, DownloadTrigger trigger, CancellationToken cancellationToken = default)
     {
         job = await CompleteMoveAsync(job).ConfigureAwait(false);
         if (job.StagedFile is { } staged && job.State is DownloadState.Verifying or DownloadState.Publishing)
         {
             var publication = await _store.FindPublicationAsync(staged).ConfigureAwait(false);
+            // The coordinator can recover a row before the executor starts. Its staged file belongs to
+            // the publication journal until reconciliation has finished moving and importing it.
+            if (publication is { State: PublishState.Copying or PublishState.Copied or PublishState.Renamed } && _startupGate is not null)
+            {
+                if (!_storage.HasAllFilesAccess || !_storage.IsMounted)
+                {
+                    await _store.ApplyAsync(job.Id, DownloadTrigger.WaitForUser, DownloadReason.FileAccessRequired).ConfigureAwait(false);
+                    return;
+                }
+                await _startupGate(cancellationToken).ConfigureAwait(false);
+                publication = await _store.FindPublicationAsync(staged).ConfigureAwait(false);
+            }
             if (publication is { State: PublishState.Published } published)
             {
                 await _store.ApplyAsync(job.Id, DownloadTrigger.Published, update: j => j with { TrackId = published.TrackId, PublishJobId = published.Id, StagedFile = null })
                     .ConfigureAwait(false);
                 DeleteQuietly(TrackFolderOf(job));
+                await NotifyPublishedAsync(published.TrackId).ConfigureAwait(false);
                 return;
             }
 
@@ -366,9 +384,9 @@ public sealed class DownloadRunner
             try
             {
                 var jobs = await _store.GetAllAsync(token).ConfigureAwait(false);
-                foreach (var orphan in jobs.Where(j => j.Kind == DownloadKind.Track && DownloadStateMachine.IsActive(j.State)))
+                foreach (var orphan in jobs.Where(j => j.IsWorkItem && DownloadStateMachine.IsActive(j.State)))
                 {
-                    await RecoverAsync(orphan, DownloadTrigger.Recover).ConfigureAwait(false);
+                    await RecoverAsync(orphan, DownloadTrigger.Recover, token).ConfigureAwait(false);
                 }
 
                 _planning = true;
@@ -400,7 +418,7 @@ public sealed class DownloadRunner
                     tasks[RunUnitAsync(unit, run)] = unit;
                 }
 
-                if (tasks.Count == 0 && !jobs.Any(j => j.Kind == DownloadKind.Track && j.State == DownloadState.WaitingForNetwork))
+                if (tasks.Count == 0 && !jobs.Any(j => j.IsWorkItem && j.State == DownloadState.WaitingForNetwork))
                 {
                     // The last look at the queue. A job added after it was read has woken the executor, which then looks again;
                     // otherwise the run ends here, and from now on a new job is scheduled rather than left to this run.
@@ -466,7 +484,7 @@ public sealed class DownloadRunner
 
     private async Task<bool> FollowNetworkAsync(IReadOnlyList<DownloadJob> jobs)
     {
-        var tracks = jobs.Where(j => j.Kind == DownloadKind.Track).ToList();
+        var tracks = jobs.Where(j => j.IsWorkItem).ToList();
         var back = tracks.Where(j => j.State == DownloadState.WaitingForNetwork && NetworkPolicy.Blocker(j, _network) == DownloadReason.None)
             .Select(j => j.Id).ToList();
         var changed = (await _store.ApplyManyAsync(back, DownloadTrigger.NetworkBack).ConfigureAwait(false)).Count > 0;
@@ -651,6 +669,20 @@ public sealed class DownloadRunner
 
                 switch (item)
                 {
+                    case PlaylistDiscovered:
+                        await _store.ApplyAsync(unit.Owner.Id, DownloadTrigger.Recover,
+                            update: j => j with { Link = new(LinkType.Playlist) }).ConfigureAwait(false);
+                        results[unit.Owner.Id] = null;
+                        break;
+
+                    case LinkCollection collection:
+                        if (collection.Tracks.Count == 0)
+                            await _store.ApplyAsync(unit.Owner.Id, DownloadTrigger.Fail, DownloadReason.EmptyPlaylist).ConfigureAwait(false);
+                        else
+                            await _store.ExpandAsync(unit.Owner.Id, DownloadKind.Album, collection.Parent, collection.Tracks).ConfigureAwait(false);
+                        results[unit.Owner.Id] = null;
+                        break;
+
                     case ItemStarted started when track is not null:
                         var switched = track.FormatId is { } previous && previous != started.FormatId;
                         if (switched)
@@ -659,15 +691,31 @@ public sealed class DownloadRunner
                             _files.DeleteOthers(YtDlpProtocol.TrackFolder(unit, root, track), (track.SourceId ?? "") + ".f" + started.FormatId);
                         }
 
-                        await _store.ApplyAsync(track.Id, DownloadTrigger.Resolved, update: j => j with
+                        var resolved = await _store.ApplyAsync(track.Id, DownloadTrigger.Resolved, update: j => j with
                         {
+                            Kind = DownloadKind.Track,
+                            SourceId = started.SourceId ?? j.SourceId,
+                            Title = started.Title ?? j.Title,
+                            Artist = started.Artist ?? j.Artist,
+                            Album = j.Link?.AlbumArtist is not null ? j.Album ?? started.Album : started.Album ?? j.Album,
+                            Url = j.Url ?? started.Url,
+                            Link = j.Link is not null && started.Metadata is { } metadata ? metadata with
+                            {
+                                AlbumArtist = j.Link?.AlbumArtist ?? metadata.AlbumArtist,
+                                Year = j.Link?.Year ?? metadata.Year,
+                                TrackNumber = j.Link?.TrackNumber ?? metadata.TrackNumber,
+                                EditionMismatch = j.Link?.EditionMismatch ?? false,
+                            } : j.Link,
                             FormatId = started.FormatId,
                             Quality = started.Quality ?? j.Quality,
                             BytesTotal = switched ? started.Size : started.Size ?? j.BytesTotal,
                             BytesDone = switched ? 0 : j.BytesDone,
-                            ExpectedSize = j.ExpectedSize ?? started.Size,
-                            ExpectedDurationMs = j.ExpectedDurationMs ?? started.DurationMs,
+                            ExpectedSize = started.Size ?? (long?)(started.Metadata?.Bitrate * started.DurationMs / 8) ?? j.ExpectedSize,
+                            ExpectedDurationMs = started.DurationMs ?? j.ExpectedDurationMs,
                         }).ConfigureAwait(false);
+                        if (resolved is { Accepted: true, Job.Link: not null } &&
+                            !SpacePolicy.IsEnough(SpacePolicy.ExpectedSize(resolved.Job), resolved.Job.BytesDone, _files.FreeSpace(root), _files.FreeSpace(_storage.CollectionRoot)))
+                            run.StopForSpace();
                         break;
 
                     case ItemProgress progress when track is not null:
@@ -697,6 +745,12 @@ public sealed class DownloadRunner
                         break;
 
                     case ItemFinished finished when track is not null:
+                        if (!Path.IsPathFullyQualified(finished.FilePath) || Path.GetDirectoryName(Path.GetFullPath(finished.FilePath))
+                            != Path.GetFullPath(YtDlpProtocol.TrackFolder(unit, root, track)))
+                        {
+                            results[track.Id] = (EngineError.Unavailable, "invalid_staging_path");
+                            break;
+                        }
                         results[track.Id] = null;
                         await _store.ApplyAsync(track.Id, DownloadTrigger.Downloaded, update: j => j with
                         {
@@ -804,7 +858,7 @@ public sealed class DownloadRunner
             return;
         }
 
-        _logger.LogInformation("Track {Job} failed: {Error} ({Code}).", track.Id, error, code);
+        _logger.LogInformation("Track {Job} failed: {Error} ({Code}).", track.Id, error, code.Split('\n')[0]);
         Func<DownloadJob, DownloadJob> detail = j => j with { ErrorDetail = code, Speed = null };
         switch (error)
         {
@@ -825,10 +879,19 @@ public sealed class DownloadRunner
                 }
                 else
                 {
-                    var reason = error == EngineError.Transient && !_network.IsConnected ? DownloadReason.NoNetwork : DownloadReason.Other;
+                    if (error == EngineError.Transient && !_network.IsConnected)
+                    {
+                        await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForNetwork, DownloadReason.NoNetwork, detail).ConfigureAwait(false);
+                        break;
+                    }
+                    var reason = code == "connection" && track.Link is not null && track.Source is "YouTube" or "YouTubeMusic"
+                        ? DownloadReason.Blocked : DownloadReason.Other;
                     await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, reason, detail).ConfigureAwait(false);
                 }
 
+                break;
+            case EngineError.SourceDisabled:
+                await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForUser, DownloadReason.SourceDisabled, detail).ConfigureAwait(false);
                 break;
             case EngineError.InsufficientStorage:
                 await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace, detail).ConfigureAwait(false);
@@ -840,7 +903,13 @@ public sealed class DownloadRunner
                 var final = error switch
                 {
                     EngineError.Blocked => DownloadReason.Blocked,
-                    EngineError.Unavailable => DownloadReason.Unavailable,
+                    EngineError.Unavailable => track.Link is not null && code == "unavailable" ? DownloadReason.Private : DownloadReason.Unavailable,
+                    EngineError.AgeRestricted => DownloadReason.AgeRestricted,
+                    EngineError.Unsupported => DownloadReason.Unsupported,
+                    EngineError.NoAudio => DownloadReason.NoAudio,
+                    EngineError.MuxedOnly => DownloadReason.MuxedOnly,
+                    EngineError.Live => DownloadReason.Live,
+                    EngineError.FormatUnsupported => DownloadReason.FormatUnsupported,
                     EngineError.Protected => DownloadReason.Protected,
                     _ => DownloadReason.ExtractorBroken,
                 };
@@ -956,7 +1025,7 @@ public sealed class DownloadRunner
             }
         }
 
-        var hints = new TagHints(job.Title, job.Artist, job.Album, job.ParentId is not null ? job.ItemIndex : null);
+        var hints = new TagHints(job.Title, job.Artist, job.Album, job.Link?.TrackNumber ?? (job.Link is null ? job.ItemIndex : null), job.Link?.Year, job.Link?.AlbumArtist);
         var result = await _publish.PublishAsync(new PublishRequest(PublishKind.Download, source, Staging: true,
             ProvenanceSourceId: job.ProvenanceId, ProvenanceUrl: job.Url, Hints: hints), CancellationToken.None).ConfigureAwait(false);
         switch (result.Outcome)
@@ -970,6 +1039,7 @@ public sealed class DownloadRunner
                     Speed = null,
                 }).ConfigureAwait(false);
                 DeleteQuietly(folder);
+                await NotifyPublishedAsync(result.TrackId).ConfigureAwait(false);
                 break;
             case PublishOutcome.Failed when result.ErrorCode == PublishCodes.NoSpace:
                 await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace,
@@ -991,6 +1061,16 @@ public sealed class DownloadRunner
                 await _store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Other,
                     j => j with { ErrorDetail = result.ErrorCode ?? result.Outcome.ToString() }).ConfigureAwait(false);
                 break;
+        }
+    }
+
+    private async Task NotifyPublishedAsync(long? trackId)
+    {
+        if (_enrichment is null || trackId is not { } id) return;
+        try { await _enrichment.AfterPublicationAsync(id, CancellationToken.None).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.LogWarning(ex, "Could not notify enrichment of published track {TrackId}.", id);
         }
     }
 

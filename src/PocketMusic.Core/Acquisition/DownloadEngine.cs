@@ -1,3 +1,5 @@
+using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.YouTube;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Extractor;
@@ -15,7 +17,7 @@ namespace PocketMusic.Core.Acquisition;
 /// <param name="Code">
 /// The technical code.
 /// </param>
-public sealed class EngineFailedException(EngineError Error, string Code) : IOException("The download process failed: " + Code + ".")
+public sealed class EngineFailedException(EngineError Error, string Code) : IOException("The download process failed: " + Code.Split('\n')[0] + ".")
 {
     /// <summary>
     /// Gets the class of the error.
@@ -71,7 +73,7 @@ public interface IDownloadEngine
 /// <summary>
 /// The engine of M2: yt-dlp in the APK, every process through the outbound boundary with the operation «Download».
 /// </summary>
-public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlpDownloadEngine> logger) : IDownloadEngine
+public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlpDownloadEngine> logger, IEnumerable<ISource>? sources = null) : IDownloadEngine
 {
     /// <inheritdoc />
     public async Task<string> PinVersionAsync(Func<string, CancellationToken, Task> persist, CancellationToken cancellationToken)
@@ -81,15 +83,33 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
     }
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<EngineEvent> RunAsync(DownloadUnit unit, string stagingRoot, string version,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+    public IAsyncEnumerable<EngineEvent> RunAsync(DownloadUnit unit, string stagingRoot, string version, CancellationToken cancellationToken)
+    {
+        var capability = unit.Owner.Kind == DownloadKind.Link ? SourceCapabilities.Resolve : SourceCapabilities.Download;
+        var source = sources?.FirstOrDefault(s => s.Handles(ProviderOf(unit.Owner.Source)) && s.Capabilities.HasFlag(capability));
+        return source?.RunAsync(unit, stagingRoot, version, cancellationToken)
+            ?? RunExtractorAsync(runtime, logger, unit, stagingRoot, version, cancellationToken);
+    }
+
+    internal static async IAsyncEnumerable<EngineEvent> RunExtractorAsync(IExtractorRuntime runtime, ILogger logger,
+        DownloadUnit unit, string stagingRoot, string version, [EnumeratorCancellation] CancellationToken cancellationToken,
+        AlbumEdition? edition = null, Func<EngineError?, Task>? recordHealth = null)
     {
         var provider = ProviderOf(unit.Owner.Source);
         // The label is created by the owner's action and carries its network condition through every retry.
         var intent = OutboundIntent.SelectedDownload(unit.WifiOnly);
-        var lines = runtime.RunAsync(intent, provider, YtDlpProtocol.Arguments(unit, stagingRoot), stagingRoot, version, cancellationToken);
+        var owner = unit.Owner;
+        var listing = owner.Kind == DownloadKind.Link && owner.Link?.Type is LinkType.Playlist or LinkType.Album;
+        var args = listing ? new List<string> { "--flat-playlist", "--dump-single-json", "--", owner.Url! }
+            : YtDlpProtocol.Arguments(unit, stagingRoot).ToList();
+        var unknownCollection = owner.Kind == DownloadKind.Link && owner.Url is { } url && DownloadLinks.Parse(url)?.Type == LinkType.Unknown;
+        if (unknownCollection)
+            args.InsertRange(0, ["--playlist-end", (LinkOutput.DiscoveryLimit + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        var lines = runtime.RunAsync(intent, provider, args, stagingRoot, version, cancellationToken);
         await using var enumerator = lines.GetAsyncEnumerator(cancellationToken);
-        string? lastError = null;
+        ItemFailed? lastError = null;
+        var problems = new Dictionary<string, EngineError>();
+        var completed = false;
         while (true)
         {
             EngineEvent? item;
@@ -97,20 +117,54 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
             {
                 if (!await enumerator.MoveNextAsync().ConfigureAwait(false))
                 {
+                    if (!completed && lastError is null)
+                        lastError = new(EngineError.Unavailable, "no_output");
+                    await RecordAsync(lastError?.Error, lastError?.Code).ConfigureAwait(false);
+                    if (!completed && lastError is not null)
+                        throw new EngineFailedException(lastError.Error, lastError.Code);
                     break;
                 }
 
                 var line = enumerator.Current;
-                item = YtDlpProtocol.Parse(line.Text, line.Stream == ExtractorStream.Stderr);
-                if (line.Text.StartsWith("ERROR:", StringComparison.Ordinal))
+                var output = line.Text;
+                if (line.Stream == ExtractorStream.Stdout && (listing && output.StartsWith('{') || output.StartsWith("PMPLAYLIST\t", StringComparison.Ordinal)))
+                    item = LinkOutput.Collection(listing ? output : output[11..], owner, edition);
+                else if (line.Stream == ExtractorStream.Stdout && output.StartsWith("PMCHECK\t", StringComparison.Ordinal))
                 {
-                    lastError = line.Text;
+                    EngineEvent? diagnostic = null;
+                    using var doc = System.Text.Json.JsonDocument.Parse(output[8..]);
+                    var key = doc.RootElement.Text("id") ?? "";
+                    if (LinkOutput.FormatProblem(doc.RootElement) is { } problem)
+                    {
+                        problems[key] = problem;
+                        if (problem == EngineError.Live)
+                        {
+                            lastError = new(problem, doc.RootElement.Text("live_status")!) { SourceId = key };
+                            diagnostic = lastError;
+                        }
+                    }
+                    item = diagnostic;
                 }
+                else
+                    item = YtDlpProtocol.Parse(output, line.Stream == ExtractorStream.Stderr, owner);
+                if (line.Stream == ExtractorStream.Stderr && output.Contains("no impersonate target", StringComparison.OrdinalIgnoreCase))
+                    lastError = new(EngineError.Unsupported, "impersonation");
+                if (item is ItemFailed failed)
+                {
+                    if (lastError?.Code == "impersonation") failed = failed with { Error = EngineError.Unsupported, Code = "impersonation" };
+                    if (failed.Error == EngineError.FormatUnsupported && problems.TryGetValue(failed.SourceId ?? (problems.Count == 1 ? problems.Keys.First() : ""), out var problem))
+                        failed = failed with { Error = problem };
+                    lastError = failed;
+                    item = failed;
+                }
+                completed |= item is ItemFinished or LinkCollection;
             }
             catch (ExtractorProcessException exception)
             {
-                var (error, code) = lastError is null ? (EngineError.Other, "exit_" + exception.ExitCode) : YtDlpProtocol.Classify(lastError);
-                logger.LogInformation("Download process ended with {ExitCode} ({Code}).", exception.ExitCode, code);
+                var error = lastError?.Error ?? EngineError.Unavailable;
+                var code = lastError?.Code ?? "exit_" + exception.ExitCode;
+                await RecordAsync(error, code).ConfigureAwait(false);
+                logger.LogInformation("Download process ended with {ExitCode} ({Code}).", exception.ExitCode, code.Split('\n')[0]);
                 throw new EngineFailedException(error, code);
             }
             catch (OutboundWifiRequiredException)
@@ -119,7 +173,7 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
             }
             catch (OutboundServiceDisabledException)
             {
-                throw new EngineFailedException(EngineError.Blocked, "service_disabled");
+                throw new EngineFailedException(EngineError.SourceDisabled, "service_disabled");
             }
             catch (OutboundBlockedException)
             {
@@ -128,8 +182,30 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
 
             if (item is not null)
             {
+                // Some generic extractors return full video entries even in flat mode. Stop the
+                // discovery process before a collection item can be attributed to the single link.
+                if (owner is { Kind: DownloadKind.Link, Link.Type: LinkType.Unknown } && item is ItemStarted { Index: > 0 })
+                {
+                    yield return new PlaylistDiscovered();
+                    yield break;
+                }
                 yield return item;
             }
+        }
+
+        async Task RecordAsync(EngineError? error, string? code)
+        {
+            var outcome = error switch
+            {
+                null => ExtractionOutcome.Success,
+                EngineError.ExtractorBroken => ExtractionOutcome.ExtractorBroken,
+                EngineError.Transient => ExtractionOutcome.Network,
+                EngineError.Blocked => ExtractionOutcome.Blocked,
+                _ => ExtractionOutcome.Other,
+            };
+            await runtime.RecordExtractionAsync(version, owner.TargetRef, outcome, cancellationToken).ConfigureAwait(false);
+            if (recordHealth is not null)
+                await recordHealth(error == EngineError.Transient && code == "connection" ? EngineError.Blocked : error).ConfigureAwait(false);
         }
     }
 
@@ -144,6 +220,12 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
     /// </returns>
     public static OutboundProvider ProviderOf(string? source)
     {
-        return Enum.TryParse<OutboundProvider>(source, out var provider) && Enum.IsDefined(provider) ? provider : OutboundProvider.ExtractorSite;
+        return source switch
+        {
+            "YouTube" => OutboundProvider.YouTube,
+            "YouTubeMusic" => OutboundProvider.YouTubeMusic,
+            "SoundCloud" => OutboundProvider.SoundCloud,
+            _ => OutboundProvider.ExtractorSite,
+        };
     }
 }

@@ -1,0 +1,86 @@
+[
+  {
+    "format_id": "251",
+    "acodec": "opus",
+    "vcodec": "none",
+    "abr": 97
+  },
+  {
+    "format_id": "328",
+    "acodec": "ec-3",
+    "vcodec": "none",
+    "abr": 384
+  },
+  {
+    "format_id": "380",
+    "acodec": "ac-3",
+    "vcodec": "none",
+    "abr": 384
+  },
+  {
+    "format_id": "140",
+    "acodec": "mp4a.40.2",
+    "vcodec": "none",
+    "abr": 130
+  },
+  {
+    "format_id": "opus160",
+    "acodec": "opus",
+    "vcodec": "none",
+    "abr": 160
+  },
+  {
+    "format_id": "opus96",
+    "acodec": "opus",
+    "vcodec": "none",
+    "abr": 96
+  },
+  {
+    "format_id": "aac128",
+    "acodec": "mp4a.40.2",
+    "vcodec": "none",
+    "abr": 128
+  },
+  {
+    "format_id": "aac256",
+    "acodec": "mp4a.40.2",
+    "vcodec": "none",
+    "abr": 256
+  },
+  {
+    "format_id": "mp3320",
+    "acodec": "mp3",
+    "vcodec": "none",
+    "abr": 320
+  },
+  {
+    "format_id": "mp3256",
+    "acodec": "mp3",
+    "vcodec": "none",
+    "abr": 256
+  },
+  {
+    "format_id": "mp3128",
+    "acodec": "mp3",
+    "vcodec": "none",
+    "abr": 128
+  },
+  {
+    "format_id": "flac",
+    "acodec": "flac",
+    "vcodec": "none",
+    "abr": 900
+  },
+  {
+    "format_id": "vorbis320",
+    "acodec": "vorbis",
+    "vcodec": "none",
+    "abr": 320
+  },
+  {
+    "format_id": "video",
+    "acodec": "mp4a.40.2",
+    "vcodec": "avc1",
+    "abr": 320
+  }
+]

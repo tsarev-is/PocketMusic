@@ -20,8 +20,32 @@ namespace PocketMusic.Settings;
 public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings storage, IStorageAccess access,
     IBackupService backups, ISettingsRestore restore, INavigator navigator, ISettingsDiagnostics diagnostics,
     InstalledVersion version, SnackbarQueue messages, LibraryEvents library, TimeProvider clock,
-    ILogger<SettingsViewModel> logger) : ObservableObject
+    ILogger<SettingsViewModel> logger, Core.Acquisition.DownloadCoordinator? downloads = null, Core.Sources.YouTube.YouTubeHealth? health = null) : ObservableObject
 {
+    /// <summary>
+    /// Whether either YouTube host can be used.
+    /// </summary>
+    public bool YouTubeEnabled => downloads?.YouTubeEnabled ?? true;
+    /// <summary>
+    /// Changes the shared YouTube preference and updates waiting jobs.
+    /// </summary>
+    public Task ToggleYouTubeAsync() => downloads?.SetYouTubeAsync(!YouTubeEnabled) ?? Task.CompletedTask;
+    /// <summary>
+    /// Reads the source outcomes for the settings row.
+    /// </summary>
+    public async Task<Core.Sources.YouTube.SourceHealth> YouTubeHealthAsync()
+    {
+        if (health is not null)
+        {
+            try { return await health.ReadAsync().ConfigureAwait(false); }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or InvalidOperationException)
+            {
+                logger.LogWarning(ex, "YouTube health is unavailable.");
+            }
+        }
+        return new(0, 0, 0, false);
+    }
+
     private bool _clearing;
     private bool _makingBackup;
     private bool _openingRestore;

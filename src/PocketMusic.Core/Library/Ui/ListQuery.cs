@@ -191,7 +191,7 @@ internal sealed class ListQuery
 
     private void Playlists(ListSpec s)
     {
-        conditions.Add("p.kind='manual'");
+        conditions.Add("p.kind IN ('manual','imported')");
         if (s.Playlist != null) conditions.Add("p.id=" + Param(s.Playlist));
         Search(s, "p.id");
         body = $"""

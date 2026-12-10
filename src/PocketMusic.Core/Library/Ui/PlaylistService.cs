@@ -166,9 +166,9 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
         {
             var restore = await writer.ExecuteAsync<Action<SqliteConnection>>(c =>
             {
-                var info = c.Query("SELECT name,name_norm,description,cover_path,created_at,modified_at FROM playlist WHERE id=@id AND kind='manual'",
+                var info = c.Query("SELECT name,name_norm,description,cover_path,created_at,modified_at,kind,source FROM playlist WHERE id=@id AND kind IN ('manual','imported')",
                     r => (Name: r.GetString(0), Norm: r.GetStringOrNull(1), Description: r.GetStringOrNull(2), Cover: r.GetStringOrNull(3),
-                        Created: r.GetInt64OrNull(4), Modified: r.GetInt64(5)), ("@id", id)).Single();
+                        Created: r.GetInt64OrNull(4), Modified: r.GetInt64(5), Kind: r.GetString(6), Source: r.GetStringOrNull(7)), ("@id", id)).Single();
                 var tracks = Items(c, id);
                 var pin = PinService.Remove(c, new("playlist", id));
                 original = info.Cover;
@@ -182,10 +182,10 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
                 return db =>
                 {
                     db.Execute("""
-                        INSERT INTO playlist(id,name,name_norm,description,cover_path,created_at,modified_at)
-                        VALUES(@id,@name,@norm,@description,@cover,@created,@modified)
+                        INSERT INTO playlist(id,name,name_norm,description,cover_path,created_at,modified_at,kind,source)
+                        VALUES(@id,@name,@norm,@description,@cover,@created,@modified,@kind,@source)
                         """, ("@id", id), ("@name", info.Name), ("@norm", info.Norm), ("@description", info.Description),
-                        ("@cover", info.Cover), ("@created", info.Created), ("@modified", info.Modified));
+                        ("@cover", info.Cover), ("@created", info.Created), ("@modified", info.Modified), ("@kind", info.Kind), ("@source", info.Source));
                     Rewrite(db, id, tracks);
                     if (pin != null) PinService.Restore(db, pin);
                     if (stored != null && original != null) File.Move(stored, original);
@@ -224,7 +224,7 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
 
     private void Touch(SqliteConnection c, long id) => c.Execute("UPDATE playlist SET modified_at=@now WHERE id=@id", ("@id", id), ("@now", Now));
 
-    private void Notify()
+    internal void Notify()
     {
         resume?.NotifyChanged();
         Changed?.Invoke();

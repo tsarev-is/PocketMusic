@@ -1195,7 +1195,7 @@ public sealed class ShellView : UserControl, IShellSurface
             case NowPlayingLayer.About when trackId is { } id:
                 try
                 {
-                    _sheets.Show(PlayerSheets.About(await nowPlaying.LoadTrackInfoAsync(id)));
+                    _sheets.Show(PlayerSheets.About(await nowPlaying.LoadTrackInfoAsync(id), nowPlaying.SourceLauncher));
                 }
                 catch (Exception exception) when (exception is not OutOfMemoryException)
                 {

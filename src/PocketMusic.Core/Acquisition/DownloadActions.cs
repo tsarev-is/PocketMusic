@@ -106,6 +106,18 @@ public enum DownloadAction
     /// «Подробности».
     /// </summary>
     Details,
+    /// <summary>
+    /// Enable the source and resume its waiting jobs.
+    /// </summary>
+    EnableSource,
+    /// <summary>
+    /// Open an explicit artist lookup for a channel.
+    /// </summary>
+    FindArtist,
+    /// <summary>
+    /// Queue another attempt for time-dependent media.
+    /// </summary>
+    RetryLater,
 }
 
 /// <summary>
@@ -150,6 +162,13 @@ public static class DownloadActions
     public static readonly TimeSpan DoneWindow = TimeSpan.FromDays(7);
 
     /// <summary>
+    /// Whether another attempt would leave the refusal unchanged.
+    /// </summary>
+    public static bool IsFinalReason(DownloadReason reason) => reason is DownloadReason.Protected or DownloadReason.Private or
+        DownloadReason.AgeRestricted or DownloadReason.Unsupported or DownloadReason.FormatUnsupported or DownloadReason.Bandcamp or
+        DownloadReason.Channel or DownloadReason.EmptyPlaylist or DownloadReason.NoAudio or DownloadReason.MuxedOnly;
+
+    /// <summary>
     /// The main action of a reason.
     /// </summary>
     /// <param name="reason">
@@ -176,6 +195,11 @@ public static class DownloadActions
         DownloadReason.Lost => DownloadAction.DownloadAgain,
         DownloadReason.NoMatchingCopy => DownloadAction.AddToWishlist,
         DownloadReason.AlreadyInCollection => DownloadAction.Open,
+        DownloadReason.Live => DownloadAction.RetryLater,
+        DownloadReason.SourceDisabled => DownloadAction.EnableSource,
+        DownloadReason.Channel => DownloadAction.FindArtist,
+        DownloadReason.Private or DownloadReason.AgeRestricted or DownloadReason.Unsupported or DownloadReason.FormatUnsupported
+            or DownloadReason.NoAudio or DownloadReason.MuxedOnly or DownloadReason.Bandcamp or DownloadReason.EmptyPlaylist => DownloadAction.Remove,
         DownloadReason.Other => DownloadAction.Retry,
         _ => null,
     };
@@ -192,14 +216,14 @@ public static class DownloadActions
     /// <returns>
     /// The actions.
     /// </returns>
-    public static IReadOnlyList<DownloadAction> For(DownloadJob job, bool hasOtherCandidates = false)
+    public static IReadOnlyList<DownloadAction> For(DownloadJob job, bool hasOtherCandidates = false, bool hasRetryableTracks = false)
     {
         var actions = new List<DownloadAction>();
         switch (job.State)
         {
             case DownloadState.Imported:
                 actions.Add(DownloadAction.Open);
-                if (job.Kind != DownloadKind.Track && job.Reason == DownloadReason.PartialAlbum)
+                if (hasRetryableTracks && job.Kind != DownloadKind.Track && job.Reason == DownloadReason.PartialAlbum)
                 {
                     actions.Add(DownloadAction.RetryAlbum);
                 }
@@ -220,8 +244,10 @@ public static class DownloadActions
                 actions.Add(DownloadAction.Cancel);
                 return actions;
             case DownloadState.Failed:
-                var parent = job.Kind != DownloadKind.Track;
-                var main = parent && job.Reason != DownloadReason.Protected ? DownloadAction.RetryAlbum : ForReason(job.Reason) ?? DownloadAction.Retry;
+                var parent = !job.IsWorkItem && job.Reason != DownloadReason.EmptyPlaylist;
+                var main = parent
+                    ? hasRetryableTracks ? DownloadAction.RetryAlbum : DownloadAction.Remove
+                    : ForReason(job.Reason) ?? DownloadAction.Retry;
                 actions.Add(main);
                 if (job.Reason == DownloadReason.Unavailable)
                 {
