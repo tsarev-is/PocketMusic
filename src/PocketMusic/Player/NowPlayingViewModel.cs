@@ -55,6 +55,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     private readonly INavigator _navigator;
     private readonly ITrackFacts? _facts;
     private readonly IHaptics? _haptics;
+    private readonly Core.Analysis.AnalysisStore? _analysis;
     private readonly ITrackEnrichment? _enrichment;
     private readonly ITrackMenuPresenter? _menu;
     private readonly IAccessibilityAnnouncer? _announcer;
@@ -117,8 +118,9 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         IAccessibilityAnnouncer? announcer = null,
         ILogger<NowPlayingViewModel>? logger = null,
         ISourceLinkLauncher? sourceLauncher = null,
-        ITrackEnrichment? enrichment = null)
+        ITrackEnrichment? enrichment = null, Core.Analysis.AnalysisStore? analysis = null)
     {
+        _analysis = analysis;
         SourceLauncher = sourceLauncher;
         _enrichment = enrichment;
         Session = session;
@@ -575,7 +577,12 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
             _logger.LogWarning(exception, "The MusicBrainz state of track {Track} could not be read.", trackId);
         }
 
-        return TrackInfo.Build(details, loudness, Session.State.LoudnessMode) with { MusicBrainz = row };
+        return TrackInfo.Build(details, loudness, Session.State.LoudnessMode) with
+        {
+            MusicBrainz = row,
+            CheckAgain = details is { AnalysisState: Core.Analysis.AnalysisState.Failed or Core.Analysis.AnalysisState.Unsupported } && _analysis != null ? () => _analysis.CheckAgainAsync(details.FileId) : null,
+            Recognize = details is { CanRecognize: true } && _analysis != null ? () => _analysis.RecognizeAsync(details.FileId) : null,
+        };
     }
 
     /// <inheritdoc />

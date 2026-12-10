@@ -105,6 +105,8 @@ public static class TableClasses
 
         // The work state and the answers cached on this phone; the identifiers are in the open tables and in the tags.
         ["enrichment_item"] = TableClass.Excluded,
+        ["schema_migration"] = TableClass.Open,
+        ["file_analysis"] = TableClass.Open,
         ["metadata_cache"] = TableClass.Excluded,
 
         // Imported listening history is private.
@@ -124,6 +126,7 @@ public static class TableClasses
     public static IReadOnlyList<RowFilter> OpenFilters { get; } =
     [
         new("file", "publish_state <> 'publishing'"),
+        new("file_analysis", "file_id IN (SELECT id FROM file)"),
         new("track_file", "file_id IN (SELECT id FROM file)"),
         new("provenance", "file_id IN (SELECT id FROM file)"),
         new("playlist", "kind <> 'generated'"),

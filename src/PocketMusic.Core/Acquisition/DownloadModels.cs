@@ -440,6 +440,11 @@ public sealed record DownloadItem(
     internal long? ExistingTrackId { get; init; }
 
     /// <summary>
+    /// The target recording of a selected copy, when known before publication.
+    /// </summary>
+    public string? TargetRecordingMbid { get; init; }
+
+    /// <summary>
     /// The identity of the item across retries: «source:id», or the address when the item has no ID.
     /// </summary>
     public string TargetRef => SourceId is { Length: > 0 } id
@@ -525,6 +530,11 @@ public sealed record DownloadJob
     /// Gets the level.
     /// </summary>
     public DownloadKind Kind { get; init; }
+
+    /// <summary>
+    /// Whether AcoustID found a different recording for the published file.
+    /// </summary>
+    public bool OtherRecording { get; init; }
 
     /// <summary>
     /// Gets the identity of the item («source:id» or the address).

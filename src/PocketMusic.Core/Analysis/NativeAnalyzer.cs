@@ -1,0 +1,68 @@
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+namespace PocketMusic.Core.Analysis;
+
+/// <summary>
+/// Owns the native measurement state for a single PCM stream on its decoding thread.
+/// </summary>
+internal sealed unsafe partial class NativeAnalyzer : SafeHandleZeroOrMinusOneIsInvalid
+{
+    private readonly int _channels;
+    private readonly int _rate;
+    private long _frames;
+
+    internal NativeAnalyzer(int rate, int channels) : base(true)
+    {
+        if (rate is < 8000 or > 384000 || channels is < 1 or > 8)
+            throw new NotSupportedException("Unsupported PCM geometry.");
+        SetHandle(pm_analyzer_new((uint)rate, (uint)channels));
+        if (IsInvalid) throw new InvalidOperationException("The native analyzer could not start.");
+        _channels = channels;
+        _rate = rate;
+    }
+
+    internal void Feed(ReadOnlySpan<float> pcm)
+    {
+        if (pcm.Length % _channels != 0) throw new InvalidDataException("Incomplete PCM frame.");
+        var frames = pcm.Length / _channels;
+        fixed (float* samples = pcm)
+            if (pm_feed(this, samples, (nuint)frames) != 0) throw new InvalidOperationException("Analyzer feed failed.");
+        _frames += frames;
+    }
+
+    internal AudioMeasurements Finish()
+    {
+        if (_frames == 0) throw new InvalidDataException("Empty PCM stream.");
+        if (pm_finish(this, out var output) != 0 || output.Version != 1
+            || output.Length > 65536 || output.Histogram == null)
+            throw new InvalidOperationException("Incomplete analyzer result.");
+        var encoded = new ReadOnlySpan<byte>(output.Fingerprint, (int)output.Length);
+        return new(double.IsFinite(output.Lufs) ? output.Lufs : null, output.Peak,
+            double.IsFinite(output.BandHz) ? (int)Math.Round(output.BandHz) : null,
+            encoded.IsEmpty ? null : System.Buffers.Text.Base64Url.EncodeToString(encoded),
+            (long)Math.Round(_frames * 1000d / _rate),
+            new ReadOnlySpan<uint>(output.Histogram, AnalysisTuning.HistogramBins).ToArray()) { AnalyzerVersion = (int)output.Version };
+    }
+
+    protected override bool ReleaseHandle() => pm_free(handle) == 0;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Output
+    {
+        public uint Version;
+        public double Lufs, Peak, BandHz;
+        public byte* Fingerprint;
+        public nuint Length;
+        public uint* Histogram;
+    }
+
+    [LibraryImport("pmaudio")]
+    private static partial nint pm_analyzer_new(uint rate, uint channels);
+    [LibraryImport("pmaudio")]
+    private static partial int pm_feed(NativeAnalyzer handle, float* pcm, nuint frames);
+    [LibraryImport("pmaudio")]
+    private static partial int pm_finish(NativeAnalyzer handle, out Output output);
+    [LibraryImport("pmaudio")]
+    private static partial int pm_free(nint handle);
+}

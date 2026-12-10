@@ -433,6 +433,21 @@ public sealed class PlaybackCoordinatorTests
     }
 
     [Test]
+    public void CompletingAnalysisKeepsThePlayingGainUntilTheTrackStartsAgain()
+    {
+        var setup = new Setup(1);
+        setup.Catalogue.Gain = new(null, null, null, null);
+        setup.Start();
+        var entry = setup.Engine.State.Queue.Current!.EntryId;
+        var before = setup.Player.Gains[entry];
+        setup.Catalogue.Gain = new(-10, .8, null, null);
+        setup.Engine.OnMeasurementsChanged([1]);
+        Assert.That(setup.Player.Gains[entry], Is.EqualTo(before));
+        setup.Start();
+        Assert.That(setup.Engine.State.Loudness, Is.EqualTo(new LoudnessInfo(LoudnessBasis.Track, -10, .8)));
+    }
+
+    [Test]
     public void InsertingAnotherAlbumFreezesCurrentGainUntilSettingsChange()
     {
         var setup = new Setup(3);
@@ -544,6 +559,7 @@ public sealed class PlaybackCoordinatorTests
         public HashSet<long> Excluded { get; } = [];
         public HashSet<long> Missing { get; } = [];
         public bool CanReadFiles { get; set; } = true;
+        public ReplayGainTags Gain { get; set; } = new(-3, .5, -7.2, .8);
         public Dictionary<long, long> Releases { get; } = [];
         public int TrackReads { get; private set; }
         public int FileReads { get; private set; }
@@ -559,7 +575,7 @@ public sealed class PlaybackCoordinatorTests
         {
             TrackReads += trackIds.Count;
             return trackIds.ToDictionary(id => id, id => new PlaybackTrack(id, $"Track {id}", id.ToString(),
-                ReleaseId: Releases.GetValueOrDefault(id, 1), Gain: new(-3, .5, -7.2, .8)));
+                ReleaseId: Releases.GetValueOrDefault(id, 1), Gain: Gain));
         }
         public bool FileExists(string path)
         {

@@ -73,6 +73,7 @@ public sealed class SafeMigratorTests
                     last_checkpoint_at_utc, counted)
                 VALUES (1, 1, 'm1', 42, 0, 43, 1000, 1000, 1000, 'completed', 'tracks', 'user', 'speaker', 43, 1);
                 """);
+            connection.Execute($"DROP TABLE {MigrationRunner.RecordTable}");
             Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(10));
         }
         var before = Rows(_path);
@@ -94,6 +95,72 @@ public sealed class SafeMigratorTests
             Assert.That(after["source_account"], Is.Empty);
             Assert.That(upgraded.Query("SELECT name FROM pragma_table_info('outbound_log')", row => row.GetString(0)),
                 Does.Contain("run_id").And.Contain("attempts").And.Contain("unsuccessful"));
+            Assert.That(TableClasses.FindUnclassified(upgraded), Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task Migrate_Release030WithoutLedger_PreservesDiscographyWishlistAndPlaybackHistory()
+    {
+        var migrations = Embedded().Where(m => m.Version <= 21).ToList();
+        var runner = new MigrationRunner(migrations);
+        const string trackPlan = """
+            {"position":1,"track":{"position":1,"disc":1,"number":1,"title":"Song","durationMs":225000,"recordingMbid":"d5d9c2c0-637a-4055-a07e-b6704fe9b51b"}}
+            """;
+        const string edition = """{"id":"edition","title":"Album"}""";
+        using (var released = Open(_path))
+        {
+            // Release 0.3.0 applied the SQL directly and tracked only PRAGMA user_version.
+            foreach (var script in migrations.Where(m => m.Version <= 19)) released.Execute(script.Sql);
+            released.Execute("""
+                PRAGMA user_version=19;
+                INSERT INTO recording(id,title) VALUES(3,'Song');
+                INSERT INTO track(id,recording_id,title_norm,added_at) VALUES(5,3,'song',100);
+                INSERT INTO file(id,path,size,mtime,container,codec,tags_read_at) VALUES(9,'Song.mp3',4000,100,'mp3','mp3',100);
+                INSERT INTO track_file(track_id,file_id,is_primary) VALUES(5,9,1);
+                INSERT INTO download_job(id,kind,target_ref,title,state,created_at,updated_at,discography_json)
+                VALUES(12,'track','edition-track-1','Song','queued',100,100,@plan);
+                INSERT INTO external_item(id,source,source_id,title,artist,created_at,origin,search_state,copy_count)
+                VALUES(21,'YouTubeMusic','video','Song','Artist',100,'search','Found',2);
+                INSERT INTO external_item(id,source,source_id,title,artist,created_at,kind,origin,edition_json)
+                VALUES(22,'Edition','edition','Album','Artist',101,'release','discography',@edition);
+                INSERT INTO play_event(id,track_id,recording_id,session_id,started_at_utc,tz_offset_min,ended_at_utc,
+                    duration_ms,played_ms,max_pos_ms,end_reason,surface_type,initiated_by,route,last_checkpoint_at_utc,counted)
+                VALUES(31,5,3,'previous-session',1000,180,226000,225000,225000,225000,'completed','tracks','user','speaker',226000,1);
+                """, ("@plan", trackPlan), ("@edition", edition));
+            Assert.That(UpgradeDatabasePreview.RequiresFolderGrant(new LibraryDatabase(_path)), Is.True);
+            Assert.That(Tables(_path), Does.Not.Contain(MigrationRunner.RecordTable));
+            Assert.That(runner.GetPending(released).Select(m => (m.Version, m.Name)),
+                Is.EqualTo(new[] { (20, "history_imports"), (21, "audio_analysis") }));
+        }
+
+        var result = await Migrator(runner).MigrateAsync();
+
+        Assert.That(result.Status, Is.EqualTo(MigrationStatus.Ready), result.Error);
+        Assert.That(Version(result.CopyPath!), Is.EqualTo(19));
+        Assert.That(Tables(result.CopyPath!), Does.Not.Contain(MigrationRunner.RecordTable));
+        using var upgraded = Open(_path);
+        Assert.Multiple(() =>
+        {
+            Assert.That(MigrationRunner.GetVersion(upgraded), Is.EqualTo(21));
+            Assert.That(runner.GetPending(upgraded), Is.Empty);
+            Assert.That(upgraded.Query("SELECT file_id,state,lookup_requested,priority FROM file_analysis",
+                r => (r.GetInt32(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3))), Is.EqualTo(new[] { (9, "pending", 0, 0) }));
+            Assert.That(upgraded.Query("SELECT state,discography_json,target_recording_mbid FROM download_job WHERE id=12",
+                r => (r.GetString(0), r.GetString(1), r.GetString(2))),
+                Is.EqualTo(new[] { ("queued", trackPlan, "d5d9c2c0-637a-4055-a07e-b6704fe9b51b") }));
+            Assert.That(upgraded.Scalar<long>("""
+                SELECT copy_count FROM external_item WHERE id=21 AND source_id='video' AND title='Song'
+                    AND origin='search' AND search_state='Found' AND import_batches='{}'
+                """), Is.EqualTo(2));
+            Assert.That(upgraded.Scalar<string>("""
+                SELECT edition_json FROM external_item WHERE id=22 AND kind='release' AND origin='discography' AND source_id='edition'
+                """), Is.EqualTo(edition));
+            Assert.That(upgraded.Scalar<long>("""
+                SELECT played_ms FROM play_event WHERE id=31 AND track_id=5 AND recording_id=3 AND session_id='previous-session'
+                    AND started_at_utc=1000 AND ended_at_utc=226000 AND route='speaker' AND counted=1
+                    AND history_import_id IS NULL AND import_weight IS NULL AND import_batch IS NULL
+                """), Is.EqualTo(225000));
             Assert.That(TableClasses.FindUnclassified(upgraded), Is.Empty);
         });
     }
@@ -345,6 +412,8 @@ public sealed class SafeMigratorTests
         using var connection = Open(_path);
         var runner = new MigrationRunner(Embedded().Where(m => m.Version == 1));
         runner.ApplyAsync(connection, CancellationToken.None).GetAwaiter().GetResult();
+        // Released schemas predate the per-script migration record.
+        connection.Execute($"DROP TABLE {MigrationRunner.RecordTable}");
         connection.Execute("INSERT INTO artist (id, name, name_norm, sort_name) VALUES (1, 'Кино', 'кино', 'кино')");
         connection.Execute("INSERT INTO recording (id, title) VALUES (1, 'Кукушка')");
         connection.Execute("INSERT INTO track (id, recording_id, title_norm, added_at) VALUES (1, 1, 'кукушка', 5)");

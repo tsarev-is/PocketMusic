@@ -86,6 +86,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
     {
         var operation = entry.Operation switch
         {
+            OutboundOperation.AcoustIdLookup => Strings.PrivacyAcoustIdLookup,
             OutboundOperation.SourceSearch => Strings.PrivacySourceSearch,
             OutboundOperation.ArtistCatalog => Strings.PrivacyArtistCatalog,
             OutboundOperation.CopyLookup => Strings.PrivacyCopyLookup,

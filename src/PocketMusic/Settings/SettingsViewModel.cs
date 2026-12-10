@@ -20,7 +20,8 @@ namespace PocketMusic.Settings;
 public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings storage, IStorageAccess access,
     IBackupService backups, ISettingsRestore restore, INavigator navigator, ISettingsDiagnostics diagnostics,
     InstalledVersion version, SnackbarQueue messages, LibraryEvents library, TimeProvider clock,
-    ILogger<SettingsViewModel> logger, Core.Acquisition.DownloadCoordinator? downloads = null, Core.Sources.YouTube.YouTubeHealth? health = null) : ObservableObject
+    ILogger<SettingsViewModel> logger, Core.Acquisition.DownloadCoordinator? downloads = null, Core.Sources.YouTube.YouTubeHealth? health = null,
+    Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null) : ObservableObject
 {
     /// <summary>
     /// Whether either YouTube host can be used.
@@ -44,6 +45,36 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
             }
         }
         return new(0, 0, 0, false);
+    }
+
+    /// <summary>
+    /// Whether background collection analysis requires external power.
+    /// </summary>
+    public bool AnalysisOnlyCharging
+    {
+        get => analysisPreferences?.OnlyCharging ?? true;
+        set
+        {
+            if (analysisPreferences != null) analysisPreferences.OnlyCharging = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    /// Localized file counts while analysis is incomplete.
+    /// </summary>
+    public string? AnalysisProgress { get; private set; }
+
+    private async Task RefreshProgressAsync()
+    {
+        if (analysis == null) return;
+        await GuardAsync(async () =>
+        {
+            var (done, total) = await analysis.ProgressAsync();
+            AnalysisProgress = done == total ? null : string.Format(System.Globalization.CultureInfo.GetCultureInfo("ru-RU"),
+                PocketMusic.Resources.Strings.AnalysisProgress, done, total);
+            OnPropertyChanged(nameof(AnalysisProgress));
+        });
     }
 
     private bool _clearing;
@@ -137,7 +168,9 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         restore.Restored += OnRestored;
         access.Changed += OnAccessChanged;
         library.Changed += OnLibraryChanged;
+        library.AnalysisChanged += OnAnalysisChanged;
         _ = RefreshUsageAsync();
+        _ = RefreshProgressAsync();
         _ = RefreshCacheAsync();
         _ = RefreshBackupAsync();
     }
@@ -154,6 +187,7 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         restore.Restored -= OnRestored;
         access.Changed -= OnAccessChanged;
         library.Changed -= OnLibraryChanged;
+        library.AnalysisChanged -= OnAnalysisChanged;
     }
 
     /// <summary>
@@ -351,9 +385,13 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         OnPropertyChanged(nameof(HasAccess));
         _ = RefreshUsageAsync();
     });
+    private void OnAnalysisChanged(IReadOnlyList<long> tracks, bool measurements)
+    {
+        if (measurements) UiThread.Run(() => { if (_observing) _ = RefreshProgressAsync(); });
+    }
     private void OnLibraryChanged(object? sender, LibraryChange e) => UiThread.Run(() =>
     {
-        if (_observing) _libraryRefresh.Schedule(() => _ = RefreshUsageAsync());
+        if (_observing) _libraryRefresh.Schedule(() => { _ = RefreshUsageAsync(); _ = RefreshProgressAsync(); });
     });
     private void OnBackupChanged() => UiThread.Run(() => _ = RefreshBackupAsync());
     private void OnRestored(object? sender, EventArgs e) => UiThread.Run(() =>

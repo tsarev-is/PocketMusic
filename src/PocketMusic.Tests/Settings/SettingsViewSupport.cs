@@ -27,13 +27,14 @@ internal sealed class SettingsViewFixture : IDisposable
     internal SettingsViewModel Model { get; }
 
     internal SettingsViewFixture(INavigator? navigator = null, FakeStorageAccess? access = null, ISettingsStore? store = null,
-        Core.Acquisition.DownloadCoordinator? downloads = null, Core.Sources.YouTube.YouTubeHealth? health = null)
+        Core.Acquisition.DownloadCoordinator? downloads = null, Core.Sources.YouTube.YouTubeHealth? health = null,
+        Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null, LibraryEvents? library = null)
     {
         Store = store ?? new TestSettingsStore();
         Access = access ?? new FakeStorageAccess("/storage/emulated/0/Music/PocketMusic");
         Messages = new SnackbarQueue(Clock, new DesignBehaviorTests.Timeout());
         Model = new SettingsViewModel(Store, Usage, Access, Backup, Restore, navigator ?? new NoNavigation(), Diagnostics,
-            new InstalledVersion("0.2.0", 200), Messages, Library, Clock, NullLogger<SettingsViewModel>.Instance, downloads, health);
+            new InstalledVersion("0.2.0", 200), Messages, library ?? Library, Clock, NullLogger<SettingsViewModel>.Instance, downloads, health, analysisPreferences, analysis);
     }
 
     public void Dispose() => Messages.Dispose();

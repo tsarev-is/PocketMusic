@@ -577,6 +577,58 @@
   </data>
   <data name="ExtractorStable" xml:space="preserve"><value>Стабильный</value></data>
   <data name="ExtractorNightly" xml:space="preserve"><value>Ночной</value></data>
+    <data name="AnalysisCharging" xml:space="preserve"><value>Анализ только на зарядке</value></data>
+    <data name="AnalysisProgress" xml:space="preserve"><value>Анализ библиотеки: {0:N0} из {1:N0}</value></data>
+    <data name="AnalysisLoudness" xml:space="preserve"><value>Громкость</value></data>
+    <data name="AnalysisTagged" xml:space="preserve"><value>из тегов</value></data>
+    <data name="AnalysisCalculated" xml:space="preserve"><value>рассчитано</value></data>
+    <data name="AnalysisUndefined" xml:space="preserve"><value>не определена</value></data>
+    <data name="AnalysisUnavailable" xml:space="preserve"><value>измерение недоступно</value></data>
+    <data name="AnalysisWaiting" xml:space="preserve"><value>ещё не рассчитана</value></data>
+    <data name="AnalysisTitle" xml:space="preserve"><value>Анализ</value></data>
+    <data name="AnalysisFailed" xml:space="preserve"><value>Файл не декодируется</value></data>
+    <data name="AnalysisUnsupported" xml:space="preserve"><value>Формат не поддерживается</value></data>
+    <data name="AnalysisBand" xml:space="preserve"><value>Полоса частот</value></data>
+    <data name="AnalysisBandCut" xml:space="preserve"><value>Срез на {0:0.#} кГц</value></data>
+    <data name="AnalysisBandLow" xml:space="preserve"><value> — возможно, из 128 кбит/с</value></data>
+    <data name="AnalysisBandMedium" xml:space="preserve"><value> — возможно, из 192–256 кбит/с</value></data>
+    <data name="VerificationConfirmed" xml:space="preserve"><value>Проверено AcoustID</value></data>
+    <data name="VerificationUnknown" xml:space="preserve"><value>Не распознано</value></data>
+    <data name="VerificationMismatch" xml:space="preserve"><value>Возможно, другая запись</value></data>
+    <data name="VerificationDeferred" xml:space="preserve"><value>Отложено: сервис недоступен</value></data>
+    <data name="VerificationInvalid" xml:space="preserve"><value>Сервис не принял отпечаток</value></data>
+    <data name="VerificationKey" xml:space="preserve"><value>Нужен ключ AcoustID</value></data>
+    <data name="VerificationDisabled" xml:space="preserve"><value>Выключено</value></data>
+    <data name="VerificationTitle" xml:space="preserve"><value>Проверка</value></data>
+    <data name="AnalysisIdentity" xml:space="preserve"><value>Идентичность</value></data>
+    <data name="AnalysisFingerprint" xml:space="preserve"><value>по отпечатку</value></data>
+    <data name="AnalysisNoData" xml:space="preserve"><value>нет данных</value></data>
+    <data name="AnalysisRecheck" xml:space="preserve"><value>Проверить снова</value></data>
+    <data name="AnalysisRecognize" xml:space="preserve"><value>Распознать</value></data>
+    <data name="AnalysisQueued" xml:space="preserve"><value>В очереди</value></data>
+    <data name="DownloadVerificationMismatch" xml:space="preserve"><value>Проверьте: возможно, другая запись</value></data>
+    <data name="AcoustIdTitle" xml:space="preserve"><value>AcoustID</value></data>
+    <data name="AcoustIdData" xml:space="preserve"><value>Отпечаток и длительность файла — после импорта, скачивания или по кнопке «Распознать»</value></data>
+    <data name="AcoustIdAdd" xml:space="preserve"><value>Добавить ключ</value></data>
+    <data name="AcoustIdEdit" xml:space="preserve"><value>Изменить ключ</value></data>
+    <data name="AcoustIdInput" xml:space="preserve"><value>Ключ AcoustID</value></data>
+    <data name="AcoustIdRejected" xml:space="preserve"><value>Ключ AcoustID не принят. Проверьте ключ на сайте AcoustID</value></data>
+    <data name="AcoustIdRequired" xml:space="preserve"><value>Нужен бесплатный ключ AcoustID</value></data>
+    <data name="AcoustIdApplication" xml:space="preserve"><value>Распознавание AcoustID недоступно в этой версии приложения</value></data>
+    <data name="AcoustIdSaved" xml:space="preserve"><value>Ключ AcoustID сохранён</value></data>
+    <data name="AcoustIdOptional" xml:space="preserve"><value>Необязательный ключ AcoustID</value></data>
+    <data name="AcoustIdLoadError" xml:space="preserve"><value>Не удалось прочитать состояние ключа</value></data>
+    <data name="AcoustIdSaveError" xml:space="preserve"><value>Не удалось сохранить ключ AcoustID</value></data>
+    <data name="AnalysisBandUpperLimit" xml:space="preserve"><value>До {0:0.#} кГц</value></data>
+    <data name="AnalysisTrackGain" xml:space="preserve"><value>Трек</value></data>
+    <data name="AnalysisAlbumGain" xml:space="preserve"><value>Альбом</value></data>
+    <data name="AnalysisMode" xml:space="preserve"><value>Режим</value></data>
+    <data name="AnalysisModeOff" xml:space="preserve"><value>Выкл</value></data>
+    <data name="AnalysisModeAuto" xml:space="preserve"><value>Авто</value></data>
+    <data name="AnalysisRetry" xml:space="preserve"><value>Повторить</value></data>
+    <data name="PrivacyAcoustIdLookup" xml:space="preserve"><value>Lookup AcoustID</value></data>
+    <data name="AnalysisApplied" xml:space="preserve"><value>Применено</value></data>
+    <data name="AnalysisGainSource" xml:space="preserve"><value>Источник</value></data>
   <data name="PrivacyCancelled" xml:space="preserve">
     <value>Отменено</value>
   </data>

@@ -22,6 +22,9 @@ internal static class OutboundRegistry
         if (method != HttpMethod.Get)
             return null;
 
+        if (!redirect && operation == OutboundOperation.AcoustIdLookup && uri.IdnHost == "api.acoustid.org" && path == "/v2/lookup")
+            return OutboundProvider.AcoustID;
+
         // The stream of a preview, which the extractor resolved for the copy the owner chose: the media servers of YouTube and nothing else.
         if (operation == OutboundOperation.Download && uri.IdnHost.EndsWith(".googlevideo.com", StringComparison.Ordinal))
             return OutboundProvider.YouTubeMusic;

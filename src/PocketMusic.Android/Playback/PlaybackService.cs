@@ -134,6 +134,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _observer = new(this);
         _observation = new(_player, _observer);
         _library.Changed += OnLibraryChange;
+        _library.AnalysisChanged += OnAnalysisChanged;
         _access.Changed += OnAccessChange;
         _output = new(this, _handler, _engine.SetOutput, _log);
     }
@@ -146,6 +147,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _handler.RemoveCallbacks(_tick);
         _handler.RemoveCallbacks(_pauseTimeout);
         _library.Changed -= OnLibraryChange;
+        _library.AnalysisChanged -= OnAnalysisChanged;
         _access.Changed -= OnAccessChange;
         _output.Close();
         _engine.StateChanged -= Publish;
@@ -424,6 +426,11 @@ public sealed class PlaybackService : PlaybackLibraryService
     private void LogDebugMessage(object? sender, PlaybackMessage message)
         => _log.LogDebug("PM_NOTICE {Kind} track={Track} {Title}", message.Kind, message.TrackId, message.Title);
 #endif
+
+    private void OnAnalysisChanged(IReadOnlyList<long> tracks, bool measurements)
+    {
+        if (measurements) Post(() => { if (_restored) _engine.OnMeasurementsChanged(tracks); });
+    }
 
     private void OnLibraryChange(object? sender, LibraryChange change) => Post(() =>
     {

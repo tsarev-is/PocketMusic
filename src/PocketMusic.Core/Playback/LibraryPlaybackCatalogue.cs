@@ -1,3 +1,4 @@
+using PocketMusic.Core.DataSafety.Migrations;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Scanning;
 using PocketMusic.Core.Platform;
@@ -11,7 +12,7 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
     : IPlaybackCatalogue
 {
     private T Read<T>(Func<Microsoft.Data.Sqlite.SqliteConnection, T> read) =>
-        access.AwaitingUpgradeGrant ? UpgradePlaybackPreview.Read(database, read) : database.Read(read);
+        access.AwaitingUpgradeGrant ? UpgradeDatabasePreview.Read(database, read) : database.Read(read);
 
     public bool CanReadFiles => access.HasCollectionAccess && access.IsMounted;
 
@@ -33,7 +34,8 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
                     SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
                     WHERE ra.recording_id = t.recording_id ORDER BY ra.position)),
                 r.title, art.sha256, coalesce(f.duration_ms, rec.duration_ms),
-                f.rg_track_gain, f.rg_track_peak, f.rg_album_gain, f.rg_album_peak,
+                coalesce(f.rg_track_gain,a.rg_track_gain_calc), coalesce(f.rg_track_peak,a.true_peak),
+                coalesce(f.rg_album_gain,r.rg_album_gain_calc), coalesce(f.rg_album_peak,r.rg_album_peak_calc),
                 t.recording_id
             FROM track t
             JOIN recording rec ON rec.id = t.recording_id
@@ -41,6 +43,7 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
             LEFT JOIN file f ON f.id = (
                 SELECT p.file_id FROM v_track_playable_file p WHERE p.track_id = t.id
             )
+            LEFT JOIN file_analysis a ON a.file_id=f.id AND a.state='done'
             LEFT JOIN artwork art ON art.id = coalesce(r.artwork_id, f.folder_artwork_id, f.artwork_id)
             WHERE t.id IN
             """ + list, reader => new PlaybackTrack(reader.GetInt64(0), reader.GetString(1),

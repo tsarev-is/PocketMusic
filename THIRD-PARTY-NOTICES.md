@@ -69,3 +69,10 @@ Release APKs build for arm64-v8a by default. Debug and explicit single-RID Relea
 [Bouncy Castle Cryptography](https://www.bouncycastle.org/licence.html) 2.7.0 verifies OpenPGP signatures using the
 [yt-dlp signing key](https://github.com/yt-dlp/yt-dlp/blob/master/public.key) pinned to fingerprint
 `AC0CBBE6848D6A873464AF4E57CF65933B5A7581`.
+
+## Audio analyzer
+
+The native analyzer uses [ebur128 0.1.11](https://crates.io/crates/ebur128/0.1.11) (MIT),
+[rusty-chromaprint 0.3.0](https://crates.io/crates/rusty-chromaprint/0.3.0) (MIT) and
+[RustFFT 6.4.1](https://crates.io/crates/rustfft/6.4.1) (MIT or Apache-2.0).
+The complete resolved dependency versions are in `native/pmaudio/Cargo.lock`.

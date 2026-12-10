@@ -34,4 +34,9 @@ public enum OutboundOperation
     /// Check or validate the extractor release.
     /// </summary>
     ExtractorUpdate,
+
+    /// <summary>
+    /// Look up a file fingerprint and duration.
+    /// </summary>
+    AcoustIdLookup,
 }

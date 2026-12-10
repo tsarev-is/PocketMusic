@@ -41,6 +41,7 @@ public static class NetworkDownloads
             new DownloadItem(raw.Source, raw.Id, UrlOf(raw), copy.Title, copy.Artists.Count > 0 ? string.Join(", ", copy.Artists) : null, raw.Album,
                 ExpectedDurationMs: raw.DurationMs)
             {
+                TargetRecordingMbid = copy.Mbid,
                 Link = new LinkMetadata(LinkType.Track, Officiality: raw.Officiality >= 1 ? "music_track" : raw.Officiality >= 0.8 ? "official_channel" : "video",
                     Matched: true),
             });

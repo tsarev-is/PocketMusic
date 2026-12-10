@@ -110,7 +110,7 @@ public sealed class PrivacyScreenTests
         try
         {
             var switches = view.GetVisualDescendants().OfType<SettingsRow>().ToList();
-            Assert.That(switches, Has.Count.EqualTo(3));
+            Assert.That(switches, Has.Count.EqualTo(4));
             foreach (var row in switches)
             {
                 Assert.That(row.IsOn, Is.True);
@@ -121,6 +121,8 @@ public sealed class PrivacyScreenTests
                 var hint = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == row.Description);
                 Assert.That(hint.IsEffectivelyVisible, Is.True);
             }
+            ((Button)switches[3].FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.That(services.IsEnabled(OutboundProvider.AcoustID), Is.False);
             var music = switches[0];
             Assert.That(AutomationProperties.GetName(music.FocusTarget), Does.StartWith("MusicBrainz")
                 .And.Contain("Теги и MBID скачанных треков, после импорта"));

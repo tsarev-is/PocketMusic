@@ -48,6 +48,32 @@ A release build is signed with `~/.android/pocketmusic-release.keystore` and the
 `~/.android/pocketmusic-upload.keystore`; without them the build warns and falls back to the debug key.
 Logs: `adb logcat -s PocketMusic`.
 
+### Audio analyzer build
+
+The Android host builds the Rust library in `native/pmaudio` for the APK's selected ABIs. Use stable Rust, cargo-ndk 4.1.2 and NDK r28 or newer. CI uses NDK 29.0.14206865. To reuse a toolchain installed on an external disk, set the directories before building.
+
+```bash
+export RUSTUP_HOME=/path/to/external/rust/rustup
+export CARGO_HOME=/path/to/external/rust/cargo
+export PATH="$CARGO_HOME/bin:$PATH"
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+cargo ndk --version
+rustup target list --installed
+```
+
+Android builds need the Rust targets `aarch64-linux-android` and `x86_64-linux-android` for arm64 and emulator packages respectively. Release defaults to arm64. The build checks each native LOAD segment for 16 KB alignment. A Debug solution build without cargo-ndk builds the desktop projects and compiles the Android C# sources. APK packaging requires the native toolchain. Direct Android builds require cargo-ndk.
+
+Desktop tests use a decoder test double. On Linux, run the native measurement tests as well by building the host library from the repository root.
+
+```bash
+export CARGO_TARGET_DIR="$PWD/src/obj/pmaudio-host"
+cargo test --release --locked --manifest-path native/pmaudio/Cargo.toml
+cargo build --release --locked --manifest-path native/pmaudio/Cargo.toml
+LD_LIBRARY_PATH="$CARGO_TARGET_DIR/release" POCKETMUSIC_NATIVE_TESTS=1 dotnet test src/PocketMusic.Tests
+```
+
+The optional `AcoustIdClient` MSBuild property supplies the application key from a private build environment. Set the environment variable of the same name before building. Without an application key, the app shows «Распознавание AcoustID недоступно в этой версии приложения» and sends no lookup. Owners can enter their separate user key under «Настройки → Приватность → Внешние сервисы → AcoustID». Only the encrypted secret store holds that key.
+
 ## Design system gallery
 
 The [component gallery](src/PocketMusic/DesignSystem/Gallery/DesignSystemGalleryView.cs) is available in Debug builds. With a Debug build installed, this command opens the gallery on the selected emulator.
@@ -236,6 +262,18 @@ mirrors them as pending, done, partial, failed).
   once the volume can be read. A track the player holds is rewritten after it changes. The folder template may move the file; the track keeps its ID.
 - A cover from Cover Art Archive is fetched only for an album that has none and goes through `AlbumCoverPublisher`.
 - WebM files are identified but their tags stay as they are (ATL does not write them).
+
+## Audio analysis
+
+After publication, the Android decoder reads each supported file once. The library stores integrated loudness, true peak, gated R128 block counts, a frequency-band observation and a Chromaprint fingerprint for files with measurable gated loudness and at least five seconds of decoded audio. Tagged ReplayGain takes precedence at playback. Calculated gain targets −18 LUFS and takes effect the next time the track starts. Album gain and peak are shared by all tracks of the edition once every active track has a result. Changing membership reuses stored histograms.
+
+Audio decoding waits for the collection folder grant and startup file recovery, while AcoustID can look up stored fingerprints once the database and network are available. New imports can be analyzed on battery. Collection analysis defaults to charging only under «Настройки → Качество и место». Each portion processes up to 25 files or four minutes. Work pauses between files on heat and during playback when recent analysis times exceed the 3.5 s p95 budget. Track details show the outcome and let the owner repeat the analysis.
+
+AcoustID lookup has its own service switch and network job. Downloads and non-local imports are eligible for automatic identification after analysis. Local scans and the existing collection at upgrade wait for «Распознать». A mismatch on a completed download opens track details for review. Fingerprint-based identification updates the catalogue and leaves file tags intact.
+
+The device decoder matrix includes HE-AAC with an early output-format change and a deliberately truncated stream.
+
+The desktop references in `tests/data/analysis/` contain 16-second mono 11.025 kHz and stereo 48 kHz extracts of generated audio with their FFmpeg EBU R128 summary and raw fpcalc fingerprint. Acceptance is within 0.1 LU and 0.2 dBTP, with at least 95% of fingerprint bits matching. For Opus true peak, compare measurements on the same Android-decoded PCM. The decoder's treatment of clipped peaks can differ from FFmpeg.
 
 ## Backups, playlists and restore
 

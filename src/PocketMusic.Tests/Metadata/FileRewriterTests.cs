@@ -63,6 +63,44 @@ public sealed class FileRewriterTests
 
     private async Task<(long FileId, long TrackId, string Path)> ImportAsync() => await _rig.ImportAsync("Karma Police", "Radiohead", "OK Computer (Remastered)", 2009);
 
+    [Test]
+    public async Task FingerprintIdentificationCanEnrichTheCatalogueWithoutAnAutomaticTagWrite()
+    {
+        var (fileId, trackId, path) = await ImportAsync();
+        var originalSha = Sha(path);
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE file_analysis SET acoustid_state='confirmed',identity_by_fingerprint=1,
+                acoustid_recording_mbid=@mbid WHERE file_id=@id
+            """, ("@id", fileId), ("@mbid", IdentifiersOnly.RecordingMbid)));
+        Assert.That(await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, "OK Computer", default, automatic: true), Is.EqualTo(FileRewriter.ApplyResult.CatalogueOnly));
+        Assert.That(JournalOf(fileId), Is.EqualTo("none"));
+        Assert.That(Sha(path), Is.EqualTo(originalSha));
+        Assert.That(_rig.TagsOf(path).RecordingMbid, Is.Null);
+        Assert.That(_rig.Library.Read(c => c.Scalar<string>("""
+            SELECT r.mbid FROM track t JOIN recording r ON r.id=t.recording_id WHERE t.id=@track
+            """, ("@track", trackId))), Is.EqualTo(IdentifiersOnly.RecordingMbid));
+    }
+
+    [Test]
+    public async Task SupersededAutomaticIdentityStopsCoverAndTagWorkAndRecordsTheOutcome()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        var before = Sha(path);
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE file_analysis SET acoustid_state='confirmed',identity_by_fingerprint=1,
+                acoustid_recording_mbid='00000000-0000-0000-0000-000000000001' WHERE file_id=@id
+            """, ("@id", fileId)));
+        Assert.That(await _rig.Rewriter.RejectSupersededAsync(fileId, IdentifiersOnly, default), Is.True);
+        Assert.That(await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: true),
+            Is.EqualTo(FileRewriter.ApplyResult.Superseded));
+        Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT enrichment_state FROM file WHERE id=@id", ("@id", fileId))),
+            Is.EqualTo("partial"));
+        Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT outcome FROM enrichment_item WHERE file_id=@id", ("@id", fileId))),
+            Is.EqualTo("needs_review"));
+        Assert.That(JournalOf(fileId), Is.EqualTo("none"));
+        Assert.That(Sha(path), Is.EqualTo(before));
+    }
+
     // The write
 
     [Test]
@@ -71,7 +109,7 @@ public sealed class FileRewriterTests
         var (fileId, trackId, path) = await ImportAsync();
         var before = Sha(path);
 
-        Assert.That(await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, "OK Computer (1997)", default), Is.True);
+        Assert.That(await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, "OK Computer (1997)", default, automatic: false), Is.EqualTo(FileRewriter.ApplyResult.Write));
         var result = await _rig.Rewriter.RunAsync(fileId, default);
 
         Assert.Multiple(() =>
@@ -95,7 +133,7 @@ public sealed class FileRewriterTests
     {
         var (fileId, trackId, path) = await ImportAsync();
 
-        await _rig.Rewriter.ApplyAsync(fileId, Edition, "OK Computer (1997)", default);
+        await _rig.Rewriter.PlanAsync(fileId, Edition, "OK Computer (1997)", default, automatic: false);
 
         // The database is derived from the tags and shows the new ones at once; the file is rewritten after.
         Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT title FROM release WHERE id = (SELECT release_id FROM track WHERE id = @t)", ("@t", trackId))), Is.EqualTo("OK Computer"));
@@ -112,13 +150,13 @@ public sealed class FileRewriterTests
     public async Task Rewrite_TagsAlreadyThere_ChangeNothing()
     {
         var (fileId, _, path) = await ImportAsync();
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         await _rig.Rewriter.RunAsync(fileId, default);
         var sha = Sha(path);
 
-        var again = await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        var again = await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
 
-        Assert.That(again, Is.False);
+        Assert.That(again, Is.EqualTo(FileRewriter.ApplyResult.CatalogueOnly));
         Assert.That(Sha(path), Is.EqualTo(sha));
     }
 
@@ -128,7 +166,7 @@ public sealed class FileRewriterTests
     public async Task VerifiedRewriteHashesOriginalOnlyOnce()
     {
         var (fileId, _, path) = await ImportAsync();
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         _rig.Files.Replacements = new Core.DataSafety.Publishing.ReplacementJournal(_rig.Library.Root, new Core.Platform.NoCrashPoint());
         _rig.Files.Hashed.Clear();
         Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.Done));
@@ -139,7 +177,7 @@ public sealed class FileRewriterTests
     public async Task ReindexRecoveredSiblingAndLeaveTheConcurrentFileAlone()
     {
         var (id, _, path) = await ImportAsync();
-        await _rig.Rewriter.ApplyAsync(id, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(id, IdentifiersOnly, null, default, automatic: false);
         var journal = new Core.DataSafety.Publishing.ReplacementJournal(_rig.Library.Root, new ThrowingCrashPoint("replace-deleted"));
         _rig.Files.Replacements = journal;
         Assert.ThrowsAsync<SimulatedCrash>(() => _rig.Rewriter.RunAsync(id, default));
@@ -159,7 +197,7 @@ public sealed class FileRewriterTests
     {
         var (fileId, trackId, path) = await ImportAsync();
         var original = Sha(path);
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         _rig.Files.Replacements = new Core.DataSafety.Publishing.ReplacementJournal(_rig.Library.Root, new ThrowingCrashPoint(step));
         Assert.ThrowsAsync<SimulatedCrash>(() => _rig.Rewriter.RunAsync(fileId, default));
 
@@ -183,7 +221,7 @@ public sealed class FileRewriterTests
     {
         var (fileId, trackId, path) = await ImportAsync();
         var folder = Path.GetDirectoryName(path)!;
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         _rig.Build(new ThrowingCrashPoint(step));
 
         Assert.ThrowsAsync<SimulatedCrash>(() => _rig.Rewriter.RunAsync(fileId, default));
@@ -217,7 +255,7 @@ public sealed class FileRewriterTests
     {
         var (fileId, trackId, path) = await ImportAsync();
         var target = _rig.Library.Lib("Radiohead", "1997 - OK Computer", "06 - Karma Police.mp3");
-        await _rig.Rewriter.ApplyAsync(fileId, Edition, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, Edition, null, default, automatic: false);
         _rig.Build(new ThrowingCrashPoint(step));
 
         Assert.ThrowsAsync<SimulatedCrash>(() => _rig.Rewriter.RunAsync(fileId, default));
@@ -243,7 +281,7 @@ public sealed class FileRewriterTests
     {
         var (fileId, _, path) = await ImportAsync();
         var before = Sha(path);
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         _rig.Files.CopyFailure = new IOException("No space left");
 
         var result = await _rig.Rewriter.RunAsync(fileId, default);
@@ -263,7 +301,7 @@ public sealed class FileRewriterTests
     {
         var (fileId, _, path) = await ImportAsync();
         var before = Sha(path);
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         _rig.Files.CorruptCopies = 1;
 
         var result = await _rig.Rewriter.RunAsync(fileId, default);
@@ -278,7 +316,7 @@ public sealed class FileRewriterTests
     {
         var (fileId, _, path) = await ImportAsync();
         var before = Sha(path);
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         // The copy cannot be put in place: the rename of the part always fails.
         _rig.Files.BeforeMove = (from, _) =>
         {
@@ -305,7 +343,7 @@ public sealed class FileRewriterTests
         var (fileId, trackId, path) = await ImportAsync();
         var before = Sha(path);
         _rig.Playing.Tracks.Add(trackId);
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
 
         var result = await _rig.Rewriter.RunAsync(fileId, default);
 
@@ -340,7 +378,7 @@ public sealed class FileRewriterTests
     {
         var (fileId, path) = await IndexFixtureAsync(fixture, name);
 
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         var result = await _rig.Rewriter.RunAsync(fileId, default);
 
         var tags = _rig.TagsOf(path);
@@ -357,7 +395,7 @@ public sealed class FileRewriterTests
         var (fileId, path) = await IndexFixtureAsync("webm-opus.webm", "Clip.webm");
         var before = Sha(path);
 
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         var result = await _rig.Rewriter.RunAsync(fileId, default);
 
         Assert.That(result, Is.EqualTo(RewriteResult.Unwritable));
@@ -383,7 +421,7 @@ public sealed class FileRewriterTests
         });
         var target = _rig.Library.Lib("Radiohead", "1997 - OK Computer", "06 - Karma Police.mp3");
 
-        await _rig.Rewriter.ApplyAsync(fileId, Edition, "OK Computer (1997)", default);
+        await _rig.Rewriter.PlanAsync(fileId, Edition, "OK Computer (1997)", default, automatic: false);
         var result = await _rig.Rewriter.RunAsync(fileId, default);
 
         Assert.Multiple(() =>
@@ -409,7 +447,7 @@ public sealed class FileRewriterTests
         Library.AudioFiles.Tagged(target, "Other song", "Radiohead", "OK Computer", trackNo: 6, year: 1997);
         var occupant = Sha(target);
 
-        await _rig.Rewriter.ApplyAsync(fileId, Edition, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, Edition, null, default, automatic: false);
         await _rig.Rewriter.RunAsync(fileId, default);
 
         Assert.That(Sha(target), Is.EqualTo(occupant), "the other file is not replaced");
@@ -425,7 +463,7 @@ public sealed class FileRewriterTests
     {
         var (fileId, trackId, path) = await ImportAsync();
         var before = Sha(path);
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         // The player takes the track while the copy and the tags are being written: the check before the copy was long past.
         _rig.Files.CopyHook = () => _rig.Playing.Tracks.Add(trackId);
 
@@ -450,7 +488,7 @@ public sealed class FileRewriterTests
     public async Task SamePlace_TheFileIsReplacedInOneRename_ThePathIsNeverEmpty()
     {
         var (fileId, _, path) = await ImportAsync();
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         var seen = new List<bool>();
         _rig.Files.BeforeMove = (_, to) => seen.Add(File.Exists(to));
         _rig.Files.AfterMove = (_, to) => seen.Add(File.Exists(to));
@@ -468,7 +506,7 @@ public sealed class FileRewriterTests
         var (fileId, _, path) = await ImportAsync();
         var target = _rig.Library.Lib("Radiohead", "1997 - OK Computer", "06 - Karma Police.mp3");
         var other = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
-        await _rig.Rewriter.ApplyAsync(fileId, Edition, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, Edition, null, default, automatic: false);
         // A file arrives at the old path between the move and the cleanup (the owner copied one in, another program wrote it).
         _rig.Files.AfterMove = (_, to) =>
         {
@@ -503,7 +541,7 @@ public sealed class FileRewriterTests
             return 0;
         });
 
-        await _rig.Rewriter.ApplyAsync(fileId, Edition, "OK Computer (1997)", default);
+        await _rig.Rewriter.PlanAsync(fileId, Edition, "OK Computer (1997)", default, automatic: false);
         await _rig.Rewriter.RunAsync(fileId, default);
 
         var newRecording = _rig.Library.Read(c => c.Scalar<long>("SELECT recording_id FROM track WHERE id = @t", ("@t", trackId)));
@@ -523,7 +561,7 @@ public sealed class FileRewriterTests
     public async Task VolumeNotMounted_RecoveryChangesNothing_AndTheJournalStays()
     {
         var (fileId, _, path) = await ImportAsync();
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         _rig.Build(new ThrowingCrashPoint(FileRewriter.CrashCopied));
         Assert.ThrowsAsync<SimulatedCrash>(() => _rig.Rewriter.RunAsync(fileId, default));
         _rig.Build(null);
@@ -545,7 +583,7 @@ public sealed class FileRewriterTests
     public async Task ThePartOfARewrite_IsNotTakenByTheStartupReconciliation()
     {
         var (fileId, _, path) = await ImportAsync();
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         _rig.Build(new ThrowingCrashPoint(FileRewriter.CrashCopied));
         Assert.ThrowsAsync<SimulatedCrash>(() => _rig.Rewriter.RunAsync(fileId, default));
         var part = AudioFilesOf(Path.GetDirectoryName(path)!).Single(f => f != path);
@@ -561,7 +599,7 @@ public sealed class FileRewriterTests
     {
         var (fileId, _, path) = await ImportAsync();
         var before = Sha(path);
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         _rig.Files.CopyHook = () => throw new IOException("The volume is read-only");
 
         for (var i = 1; i < 5; i++)
@@ -580,7 +618,7 @@ public sealed class FileRewriterTests
     {
         var (fileId, _, path) = await ImportAsync();
         var before = Sha(path);
-        await _rig.Rewriter.ApplyAsync(fileId, IdentifiersOnly, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
         _rig.Files.CopyHook = () => throw new Core.Library.DocumentNameRejectedException("temporary");
         Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.Unwritable));
         Assert.That(Sha(path), Is.EqualTo(before));

@@ -79,6 +79,21 @@ public sealed class SettingsView : UserControl
             WithPlaceholder(_collection, _usageSkeleton, reservedLines: 2), WithPlaceholder(_free, _freeSkeleton),
             WithPlaceholder(_cache, _cacheSkeleton), Row(Strings.SettingsFindMusic, Strings.SettingsOpen, _model.FindMusic), _trash, _hidden,
             Link(PocketMusic.Texts.HistoryImportTexts.SettingsEntry, new PocketMusic.Imports.HistoryImportRef()));
+        var charging = Toggle(Strings.AnalysisCharging, () => model.AnalysisOnlyCharging = !model.AnalysisOnlyCharging);
+        charging.IsOn = model.AnalysisOnlyCharging;
+        var progress = SettingsLayout.Text(model.AnalysisProgress ?? string.Empty);
+        progress.IsVisible = model.AnalysisProgress != null;
+        storage.Children.Add(charging);
+        storage.Children.Add(progress);
+        void AnalysisChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            charging.IsOn = model.AnalysisOnlyCharging;
+            progress.Text = model.AnalysisProgress;
+            AutomationProperties.SetName(progress, model.AnalysisProgress ?? string.Empty);
+            progress.IsVisible = model.AnalysisProgress != null;
+        }
+        AttachedToVisualTree += (_, _) => { model.PropertyChanged += AnalysisChanged; AnalysisChanged(null, new(null)); };
+        DetachedFromVisualTree += (_, _) => model.PropertyChanged -= AnalysisChanged;
         storage.Name = "SettingsStorageGroup";
 
         _runBackup = Row(Strings.SettingsRunBackup, Strings.SettingsAction, async () => await _model.MakeBackupAsync());

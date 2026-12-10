@@ -20,11 +20,13 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     private readonly Lock _startLock = new();
     private TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task? _consumer;
+    private readonly Action<SqliteConnection>[] _afterWrite;
 
-    public LibraryDbWriter(LibraryDatabase database, ILogger<LibraryDbWriter> logger)
+    public LibraryDbWriter(LibraryDatabase database, ILogger<LibraryDbWriter> logger, IEnumerable<Action<SqliteConnection>>? afterWrite = null)
     {
         _database = database;
         _logger = logger;
+        _afterWrite = afterWrite?.ToArray() ?? [];
     }
 
     /// <summary>
@@ -109,6 +111,8 @@ public sealed class LibraryDbWriter : IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             using var transaction = connection.BeginTransaction(deferred: false);
             var result = work(connection);
+
+            foreach (var flush in _afterWrite) flush(connection);
 
             // The search entries of what this transaction changed are written with it, so they never lag behind the library.
             if (!SearchIndexWriter.Flush(connection))

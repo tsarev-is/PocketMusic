@@ -409,7 +409,7 @@ public sealed class ShellLogicTests
         var album = TrackInfo.Build(details, new LoudnessInfo(LoudnessBasis.Album, -7.2), LoudnessMode.Auto);
         var noTags = TrackInfo.Build(details with { TrackGainDb = null, AlbumGainDb = null }, null, LoudnessMode.Auto);
         var unavailable = TrackInfo.Build(details, new LoudnessInfo(LoudnessBasis.Unavailable), LoudnessMode.Auto);
-        string Loudness(TrackInfo info) => info.Loudness.Single(line => line.Label == ShellTexts.LoudnessSection).Value;
+        string Loudness(TrackInfo info) => info.Loudness.Single(line => line.Label == "Применено").Value;
         Assert.Multiple(() =>
         {
             Assert.That(Loudness(album), Is.EqualTo("По альбому, применено −7,2 дБ"));
@@ -429,7 +429,7 @@ public sealed class ShellLogicTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(other.Loudness.Select(l => l.Label), Does.Not.Contain(ShellTexts.LoudnessSection), "the gain is applied only to what plays");
+            Assert.That(other.Loudness.Select(l => l.Label), Does.Not.Contain("Применено"), "the gain is applied only to what plays");
             Assert.That(other.Loudness.Single(l => l.Label == "Трек").Value, Is.EqualTo("−6,1 дБ"));
             Assert.That(other.Loudness.Single(l => l.Label == "Альбом").Value, Is.EqualTo("нет данных"));
         });

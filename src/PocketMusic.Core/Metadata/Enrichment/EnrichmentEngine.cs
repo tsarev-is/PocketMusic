@@ -146,6 +146,10 @@ public sealed class EnrichmentEngine
             return;
         }
 
+        var fingerprintMbid = await _writer.Database.ReadAsync(c => c.Scalar<string>(
+            "SELECT acoustid_recording_mbid FROM file_analysis WHERE file_id=@id AND identity_by_fingerprint=1 AND acoustid_state='confirmed'",
+            ("@id", fileId)), cancellationToken).ConfigureAwait(false);
+        if (fingerprintMbid != null && tags.RecordingMbid == null) tags = tags with { RecordingMbid = fingerprintMbid };
         var intent = OutboundIntent.AfterImport;
         try
         {
@@ -153,7 +157,7 @@ public sealed class EnrichmentEngine
             switch (result)
             {
                 case IdentifyResult.Found found:
-                    await ApplyAsync(subject, found.Identification, true, intent, cancellationToken).ConfigureAwait(false);
+                    await ApplyAsync(subject, found.Identification, intent, cancellationToken, automatic: true, holdOnCoverFailure: true).ConfigureAwait(false);
                     break;
                 case IdentifyResult.NeedsReview review:
                     await _store.SaveCandidatesAsync(fileId, review.Candidates).ConfigureAwait(false);
@@ -268,7 +272,7 @@ public sealed class EnrichmentEngine
                 return false;
             }
 
-            await ApplyAsync(subject, identification, false, intent, cancellationToken).ConfigureAwait(false);
+            await ApplyAsync(subject, identification, intent, cancellationToken, automatic: false, holdOnCoverFailure: false).ConfigureAwait(false);
             return true;
         }
         catch (Exception exception) when (exception is MetadataUnavailableException or OutboundServiceDisabledException or IOException or UnauthorizedAccessException)
@@ -278,7 +282,7 @@ public sealed class EnrichmentEngine
         }
     }
 
-    private async Task ApplyAsync(EnrichmentSubject subject, Identification identification, bool holdOnCoverFailure, OutboundIntent intent, CancellationToken cancellationToken)
+    private async Task ApplyAsync(EnrichmentSubject subject, Identification identification, OutboundIntent intent, CancellationToken cancellationToken, bool automatic, bool holdOnCoverFailure)
     {
         var edit = identification.ToTagEdit();
         var summary = EnrichmentStore.Summary(identification.Release?.Title, identification.Release?.Date);
@@ -289,6 +293,7 @@ public sealed class EnrichmentEngine
         if (edit.ReleaseMbid is { } mbid && subject.TrackId is { } track && !await HasCoverAsync(track, cancellationToken).ConfigureAwait(false)
             && _services.IsEnabled(OutboundProvider.CoverArtArchive))
         {
+            if (automatic && await _rewriter.RejectSupersededAsync(subject.FileId, edit, cancellationToken).ConfigureAwait(false)) return;
             switch (await FetchCoverAsync(mbid, intent, cancellationToken).ConfigureAwait(false))
             {
                 case (CoverStep.Unavailable, _) when holdOnCoverFailure:
@@ -300,8 +305,9 @@ public sealed class EnrichmentEngine
             }
         }
 
-        var needsWrite = await _rewriter.ApplyAsync(subject.FileId, edit, summary, cancellationToken).ConfigureAwait(false);
-        if (needsWrite)
+        var result = await _rewriter.PlanAsync(subject.FileId, edit, summary, cancellationToken, automatic).ConfigureAwait(false);
+        if (result == FileRewriter.ApplyResult.Superseded) return;
+        if (result == FileRewriter.ApplyResult.Write)
         {
             await _rewriter.RunAsync(subject.FileId, cancellationToken).ConfigureAwait(false);
         }

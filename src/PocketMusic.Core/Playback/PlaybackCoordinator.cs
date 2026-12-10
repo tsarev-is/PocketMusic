@@ -833,6 +833,15 @@ public sealed partial class PlaybackCoordinator
     }
 
     /// <summary>
+    /// Invalidates measured gains without publishing an unrelated library or player-state change.
+    /// </summary>
+    public void OnMeasurementsChanged(IReadOnlyList<long> tracks)
+    {
+        foreach (var id in tracks) _tracks.Remove(id);
+        if (_window.Items.Any(item => tracks.Contains(item.Entry.TrackId))) RefreshWindow();
+    }
+
+    /// <summary>
     /// Invalidates catalogue data and updates the window after a committed library change.
     /// </summary>
     public void OnLibraryChange(LibraryChange change)

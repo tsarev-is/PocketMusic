@@ -1,3 +1,5 @@
+using PocketMusic.Resources;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Settings;
@@ -18,11 +20,32 @@ public sealed class ExternalServicesView : UserControl
         var musicBrainz = Toggle(model.MusicBrainz, model.MusicBrainzHint, () => model.MusicBrainzEnabled = !model.MusicBrainzEnabled);
         var coverArt = Toggle(model.CoverArt, model.CoverArtHint, () => model.CoverArtEnabled = !model.CoverArtEnabled);
         var automatic = Toggle(model.Automatic, model.AutomaticHint, () => model.AutomaticEnabled = !model.AutomaticEnabled);
-        Content = SettingsLayout.Page(model.Title, musicBrainz, coverArt, automatic);
-
+        var acoustId = Toggle(Strings.AcoustIdTitle, Strings.AcoustIdData, () => model.AcoustIdEnabled = !model.AcoustIdEnabled);
+        var hint = SettingsLayout.Text(string.Empty, "Subhead");
+        hint.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        var edit = new Button { Command = model.EditKeyCommand };
+        edit.Classes.Add("text");
+        var input = new TextBox { PasswordChar = '●', PlaceholderText = Strings.AcoustIdInput };
+        AutomationProperties.SetName(input, Strings.AcoustIdInput);
+        input.TextChanged += (_, _) => model.KeyInput = input.Text ?? string.Empty;
+        var save = new Button { Content = Strings.SettingsSave, Command = model.SaveKeyCommand };
+        save.Classes.Add("primary");
+        AutomationProperties.SetName(save, Strings.SettingsSave);
+        var key = new StackPanel { Spacing = 8, IsVisible = model.HasAccount, Children = { hint, edit, input, save } };
+        Content = SettingsLayout.Page(model.Title, musicBrainz, coverArt, automatic, acoustId, key);
         void Refresh(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => ReadStates();
         void ReadStates()
         {
+            hint.Text = model.KeyHint;
+            AutomationProperties.SetName(hint, model.KeyHint);
+            edit.Content = model.KeyAction;
+            AutomationProperties.SetName(edit, model.KeyAction);
+            edit.IsVisible = model.CanEditKey && !model.EditingKey;
+            if (input.Text != model.KeyInput) input.Text = model.KeyInput;
+            var focus = model.EditingKey && !input.IsVisible;
+            input.IsVisible = save.IsVisible = model.EditingKey;
+            if (focus) input.Focus();
+            acoustId.IsOn = model.AcoustIdEnabled;
             musicBrainz.IsOn = model.MusicBrainzEnabled;
             coverArt.IsOn = model.CoverArtEnabled;
             automatic.IsOn = model.AutomaticEnabled;
@@ -32,9 +55,15 @@ public sealed class ExternalServicesView : UserControl
         AttachedToVisualTree += (_, _) =>
         {
             model.PropertyChanged += Refresh;
+            model.StartObserving();
             ReadStates();
         };
-        DetachedFromVisualTree += (_, _) => model.PropertyChanged -= Refresh;
+        DetachedFromVisualTree += (_, _) =>
+        {
+            model.PropertyChanged -= Refresh;
+            model.StopObserving();
+            input.Text = string.Empty;
+        };
     }
 
     private static SettingsRow Toggle(string label, string description, Action action)

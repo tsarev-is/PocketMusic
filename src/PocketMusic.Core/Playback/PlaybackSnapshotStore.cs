@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.DataSafety.Migrations;
 using PocketMusic.Core.Library.Data;
 
 namespace PocketMusic.Core.Playback;
@@ -15,7 +16,7 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
     public async Task<PlaybackSnapshot> ReadAsync()
     {
         if (storage?.AwaitingUpgradeGrant == true)
-            return await Task.Run(() => UpgradePlaybackPreview.Read(writer.Database, connection =>
+            return await Task.Run(() => UpgradeDatabasePreview.Read(writer.Database, connection =>
             {
                 var version = MigrationRunner.GetVersion(connection);
                 return version < 2 ? PlaybackSnapshot.Empty : ReadSnapshot(connection, version < 5);

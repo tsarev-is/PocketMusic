@@ -1,0 +1,161 @@
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Platform;
+
+namespace PocketMusic.Core.Analysis;
+
+/// <summary>
+/// Device conditions checked between files in a background portion.
+/// </summary>
+public interface IAnalysisConditions
+{
+    /// <summary>
+    /// Whether the collection is mounted and readable.
+    /// </summary>
+    bool CanRead { get; }
+    /// <summary>
+    /// Whether the phone is currently charging.
+    /// </summary>
+    bool Charging { get; }
+    /// <summary>
+    /// Whether the thermal status or headroom requires analysis to pause.
+    /// </summary>
+    bool Hot { get; }
+    /// <summary>
+    /// Whether audio playback is active.
+    /// </summary>
+    bool Playing { get; }
+}
+
+/// <summary>
+/// Persists the collection analysis charging policy.
+/// </summary>
+public sealed class AnalysisPreferences(IAppSettings settings)
+{
+    /// <summary>
+    /// Raised when the charging policy changes.
+    /// </summary>
+    public event Action? Changed;
+    /// <summary>
+    /// Whether collection jobs must run on external power.
+    /// </summary>
+    public bool OnlyCharging
+    {
+        get => settings.Get("analysis.charging") != "off";
+        set
+        {
+            settings.Set("analysis.charging", value ? "on" : "off");
+            Changed?.Invoke();
+        }
+    }
+}
+
+/// <summary>
+/// Signals a device-wide decoder resource failure that a different file cannot resolve.
+/// </summary>
+internal sealed class AnalysisEnvironmentException(string message, Exception cause) : Exception(message, cause);
+
+/// <summary>
+/// Serializes decodes and persists each file outcome before advancing the portion.
+/// </summary>
+public sealed class AnalysisWork(AnalysisStore store, IAudioAnalyzer analyzer, IAnalysisConditions device,
+    AnalysisPreferences preferences, TimeProvider time, ILogger<AnalysisWork> logger)
+{
+    private readonly SemaphoreSlim _decoder = new(1, 1);
+    private readonly Queue<double> _durations = new();
+
+    internal static readonly TimeSpan ThermalRetry = TimeSpan.FromMinutes(5);
+    private volatile bool _slow;
+    /// <summary>
+    /// Whether representative decode times exceed the playback budget while music is playing.
+    /// </summary>
+    public bool WaitingForPause => _slow && device.Playing;
+
+    /// <summary>
+    /// Processes a bounded portion and returns the minimum delay before another portion.
+    /// </summary>
+    public async Task<TimeSpan> RunAsync(bool priority, CancellationToken token, CancellationToken? activeFileToken = null)
+    {
+        var decodeToken = activeFileToken ?? token;
+        await _decoder.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var start = time.GetTimestamp();
+            foreach (var (id, path, generation) in await store.PendingAsync(priority, 25).ConfigureAwait(false))
+            {
+                token.ThrowIfCancellationRequested();
+                if (device.Hot) return ThermalRetry;
+                if (!device.CanRead || (!priority && preferences.OnlyCharging && !device.Charging)) return TimeSpan.FromMinutes(1);
+                if (WaitingForPause) break;
+                if (time.GetElapsedTime(start) >= TimeSpan.FromMinutes(4)) break;
+
+                var attempt = await store.BeginAsync(id, generation).ConfigureAwait(false);
+                if (attempt == 0) continue;
+                if (attempt > 3)
+                {
+                    await store.CompleteAsync(id, generation, null, AnalysisState.Failed, token, "interrupted_repeatedly").ConfigureAwait(false);
+                    continue;
+                }
+                var fileStart = time.GetTimestamp();
+                AudioMeasurements? result = null;
+                string state = AnalysisState.Done;
+                string? error = null;
+                try
+                {
+                    result = await Task.Run(() => analyzer.Analyze(path, decodeToken), decodeToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (!device.CanRead && ex is IOException or UnauthorizedAccessException)
+                {
+                    // A provider can report a missing document when the volume or its grant disappears.
+                    // Retry on the next access change, even if the scanner sees the same file.
+                    await store.RetryAsync(id, generation, countFailure: false, delay: false).ConfigureAwait(false);
+                    return TimeSpan.Zero;
+                }
+                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    // The scanner wakes the row when the file is indexed again.
+                    await store.WaitForScannerAsync(id, path, generation).ConfigureAwait(false);
+                    continue;
+                }
+                catch (NotSupportedException) { state = AnalysisState.Unsupported; error = "unsupported_codec"; }
+                catch (InvalidDataException) { state = AnalysisState.Failed; error = "invalid_stream"; }
+                catch (OperationCanceledException) when (decodeToken.IsCancellationRequested)
+                {
+                    await store.RetryAsync(id, generation, countFailure: false, delay: false).ConfigureAwait(false);
+                    throw;
+                }
+                catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+                {
+                    bool systemic = !device.CanRead || IsEnvironmentFailure(ex);
+                    await store.RetryAsync(id, generation, countFailure: !systemic, delay: true).ConfigureAwait(false);
+                    logger.LogWarning("Audio analysis failed for file {FileId} ({ErrorType}).", id, ex.GetType().Name);
+                    if (systemic) return TimeSpan.FromMinutes(1);
+                    continue;
+                }
+
+                if (result?.DurationMs is >= 180000 and <= 300000)
+                {
+                    if (_durations.Count == 20) _durations.Dequeue();
+                    _durations.Enqueue(time.GetElapsedTime(fileStart).TotalSeconds);
+                    _slow = Slow();
+                }
+                await store.CompleteAsync(id, generation, result, state, CancellationToken.None, error).ConfigureAwait(false);
+            }
+            return TimeSpan.Zero;
+        }
+        finally { _decoder.Release(); }
+    }
+
+    private static bool IsEnvironmentFailure(Exception exception)
+    {
+        // A storage provider may wrap an access denial or supply the Java cause of the denial.
+        for (Exception? cause = exception; cause != null; cause = cause.InnerException)
+        {
+            if (cause is UnauthorizedAccessException or DllNotFoundException or EntryPointNotFoundException
+                or BadImageFormatException or AnalysisEnvironmentException) return true;
+        }
+        return false;
+    }
+
+    private bool Slow() => _durations.Count == 20 &&
+        _durations.Order().ElementAt((int)Math.Ceiling(_durations.Count * 0.95) - 1) > 3.5;
+}

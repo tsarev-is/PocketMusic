@@ -1,3 +1,4 @@
+using PocketMusic.Core.Networking;
 using System.Net;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
@@ -7,7 +8,7 @@ namespace PocketMusic.Core.Metadata.MusicBrainz;
 /// <summary>
 /// The one queue of the requests to MusicBrainz for every feature of the app (enrichment, discography, artist search): one request
 /// at a time in the order they came, and a 503 or 429 is repeated after a growing pause while the other requests wait. The interval
-/// between two requests is kept by <see cref="MusicBrainzSpacing"/> at the transport, where every request and redirect passes.
+/// between two requests is kept by <see cref="HostRequestSpacing"/> at the transport, where every request and redirect passes.
 /// </summary>
 public sealed class MusicBrainzQueue : IAsyncDisposable
 {

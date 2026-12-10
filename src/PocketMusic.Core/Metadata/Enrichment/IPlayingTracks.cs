@@ -22,6 +22,11 @@ public interface IPlayingTracks
     /// <see langword="true"/> when the track is the current one of the queue (playing or paused).
     /// </returns>
     bool IsInUse(long trackId);
+
+    /// <summary>
+    /// The actively playing track. Network verification can resume when playback pauses.
+    /// </summary>
+    long? PlayingTrackId { get; }
 }
 
 /// <summary>
@@ -53,6 +58,9 @@ public sealed class PlaybackInUse : IPlayingTracks, IDisposable
 
     /// <inheritdoc />
     public void Dispose() => _playback.StateChanged -= OnStateChanged;
+
+    /// <inheritdoc />
+    public long? PlayingTrackId => _playback.State.IsPlaying ? Current : null;
 
     private long? Current => _playback.State.Queue.Current?.TrackId;
 

@@ -62,6 +62,10 @@ internal sealed class AndroidThermalStatus(Context context) : IThermalStatus
     internal static float? DebugHeadroom { get; set; }
 #endif
 
+    private readonly Lock _sampleLock = new();
+    private long _nextSample;
+    private float? _headroom;
+
     /// <inheritdoc />
     public float? Headroom(TimeSpan forecast)
     {
@@ -76,8 +80,17 @@ internal sealed class AndroidThermalStatus(Context context) : IThermalStatus
             return null;
         }
 
-        var value = power.GetThermalHeadroom((int)Math.Clamp(forecast.TotalSeconds, 0, 60));
-        return float.IsNaN(value) ? null : value;
+        lock (_sampleLock)
+        {
+            long now = SystemClock.ElapsedRealtime();
+            if (now >= _nextSample)
+            {
+                var value = power.GetThermalHeadroom((int)Math.Clamp(forecast.TotalSeconds, 0, 60));
+                _headroom = float.IsNaN(value) ? null : value;
+                _nextSample = now + 10_000;
+            }
+            return _headroom;
+        }
     }
 }
 

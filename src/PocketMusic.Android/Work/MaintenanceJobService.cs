@@ -1,3 +1,4 @@
+using PocketMusic.Android.Analysis;
 using Android.App;
 using Android.App.Job;
 using Android.Net;
@@ -22,7 +23,7 @@ public class MaintenanceJobService : JobService
     /// <inheritdoc />
     public override bool OnStartJob(JobParameters? parameters)
     {
-        if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)))
+        if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId) && parameters.JobId is not (>= AnalysisJobs.Imports and <= AnalysisJobs.Lookup)))
             return false;
 
         var run = new MaintenanceRun();
@@ -39,7 +40,12 @@ public class MaintenanceJobService : JobService
         lock (_jobs)
         {
             if (parameters is not null && _jobs.Remove(parameters.JobId, out var run))
-                run.Stopping = run.Cancellation.CancelAsync();
+            {
+                bool finishFile = parameters.JobId is AnalysisJobs.Imports or AnalysisJobs.Collection &&
+                    (StopReason)parameters.StopReason is StopReason.ConstraintCharging or StopReason.ConstraintBatteryNotLow;
+                run.Stopping = finishFile ? run.Cancellation.CancelAsync() :
+                    Task.WhenAll(run.Cancellation.CancelAsync(), run.ActiveFile.CancelAsync());
+            }
         }
 
         return true;
@@ -48,9 +54,11 @@ public class MaintenanceJobService : JobService
     private async Task RunAsync(JobParameters parameters, MaintenanceRun run)
     {
         using var cancellation = run.Cancellation;
+        using var activeFile = run.ActiveFile;
         var services = MainApplication.Services;
         var logger = services.GetRequiredService<ILogger<MaintenanceJobService>>();
         var reschedule = false;
+        TimeSpan? analysisDelay = null;
         try
         {
             if (parameters.JobId == ExtractorUpdateScheduler.JobId)
@@ -68,6 +76,12 @@ public class MaintenanceJobService : JobService
                     logger.LogInformation("Extractor update check skipped because unmetered Wi-Fi is unavailable.");
                     reschedule = true;
                 }
+            }
+            else if (parameters.JobId is >= AnalysisJobs.Imports and <= AnalysisJobs.Lookup)
+            {
+                reschedule = true;
+                analysisDelay = await services.GetRequiredService<AnalysisJobs>().RunAsync(parameters.JobId, cancellation.Token, activeFile.Token).ConfigureAwait(false);
+                reschedule = false;
             }
             else if (MaintenanceBatchScheduler.IsBatchJob(parameters.JobId))
             {
@@ -95,6 +109,7 @@ public class MaintenanceJobService : JobService
                 {
                     _jobs.Remove(parameters.JobId);
                     JobFinished(parameters, reschedule);
+                    if (analysisDelay is { } delay) services.GetRequiredService<AnalysisJobs>().Refresh(parameters.JobId, delay);
                 }
             }
 
@@ -112,6 +127,7 @@ public class MaintenanceJobService : JobService
     private sealed class MaintenanceRun
     {
         public CancellationTokenSource Cancellation { get; } = new();
+        public CancellationTokenSource ActiveFile { get; } = new();
         public Task Stopping { get; set; } = Task.CompletedTask;
     }
 

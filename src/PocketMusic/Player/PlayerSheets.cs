@@ -1,3 +1,4 @@
+using PocketMusic.Resources;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -105,8 +106,60 @@ internal static class PlayerSheets
     /// </param>
     public static BottomSheet About(TrackInfo info, Core.Platform.ISourceLinkLauncher? sourceLauncher = null)
     {
-        var body = new StackPanel { Name = "AboutBody", Spacing = 4 };
-        void Section(string title, IReadOnlyList<TrackInfoLine> lines)
+        var body = new AboutBody(info, sourceLauncher);
+        var sheet = new BottomSheet(Header(ShellTexts.AboutTrack), body);
+        ScrollIndicator.ShowWhileScrolling(sheet.Body);
+        return sheet;
+    }
+
+    internal sealed class AboutBody : StackPanel
+    {
+        private TrackInfo _info;
+        private readonly Core.Platform.ISourceLinkLauncher? _sourceLauncher;
+        private readonly Dictionary<string, Button> _feedback = [];
+
+        internal AboutBody(TrackInfo info, Core.Platform.ISourceLinkLauncher? sourceLauncher)
+        {
+            Name = "AboutBody";
+            Spacing = 4;
+            _sourceLauncher = sourceLauncher;
+            _info = info;
+            Update(info);
+        }
+
+        internal void Update(TrackInfo info)
+        {
+            _info = info;
+            Children.Clear();
+            Section(ShellTexts.FileSection, info.File);
+            ActionButton(Strings.AnalysisRecognize, info.Recognize);
+            Section(ShellTexts.FormatSection, info.Format);
+            ActionButton(Strings.AnalysisRecheck, info.CheckAgain);
+            Section(ShellTexts.LoudnessSection, info.Loudness);
+            Section(DownloadTexts.OriginHeading, [new(DownloadTexts.Source, info.Origin)]);
+            if (info.SourceUri is { } uri)
+            {
+                var open = new Button { Content = DownloadTexts.OpenSource, Name = "OpenTrackSource" };
+                open.Click += async (_, _) =>
+                {
+                    if (_sourceLauncher is not null) _sourceLauncher.Open(uri);
+                    else if (TopLevel.GetTopLevel(open) is { } top) await top.Launcher.LaunchUriAsync(uri);
+                };
+                Children.Add(open);
+            }
+
+            if (info.MusicBrainz is { } musicBrainz)
+            {
+                var heading = Ui.Text(ShellTexts.MusicBrainzSection, "Headline");
+                heading.Margin = new Thickness(0, 12, 0, 4);
+                AutomationProperties.SetHeadingLevel(heading, 2);
+                Children.Add(heading);
+                Children.Add(new MusicBrainzRow(musicBrainz));
+            }
+
+        }
+
+        private void Section(string title, IReadOnlyList<TrackInfoLine> lines)
         {
             if (lines.Count == 0)
             {
@@ -116,7 +169,7 @@ internal static class PlayerSheets
             var heading = Ui.Text(title, "Headline");
             heading.Margin = new Thickness(0, 12, 0, 4);
             AutomationProperties.SetHeadingLevel(heading, 2);
-            body.Children.Add(heading);
+            Children.Add(heading);
             foreach (var line in lines)
             {
                 var row = new Grid { ColumnDefinitions = new("2*,3*"), ColumnSpacing = 12, MinHeight = 32 };
@@ -129,37 +182,46 @@ internal static class PlayerSheets
                 row.Place(label, 0);
                 row.Place(value, 1);
                 AutomationProperties.SetName(row, line.Label + ": " + line.Value);
-                body.Children.Add(row);
+                Children.Add(row);
             }
         }
 
-        Section(ShellTexts.FileSection, info.File);
-        Section(ShellTexts.FormatSection, info.Format);
-        Section(ShellTexts.LoudnessSection, info.Loudness);
-        Section(DownloadTexts.OriginHeading, [new(DownloadTexts.Source, info.Origin)]);
-        if (info.SourceUri is { } uri)
+        private void ActionButton(string label, Func<Task>? action)
         {
-            var open = new Button { Content = DownloadTexts.OpenSource, Name = "OpenTrackSource" };
-            open.Click += async (_, _) =>
+            if (_feedback.TryGetValue(label, out var previous))
             {
-                if (sourceLauncher is not null) sourceLauncher.Open(uri);
-                else if (TopLevel.GetTopLevel(open) is { } top) await top.Launcher.LaunchUriAsync(uri);
+                Children.Add(previous);
+                return;
+            }
+            if (action == null) return;
+            var button = new Button { Content = label };
+            button.Classes.Add("text");
+            AutomationProperties.SetName(button, label);
+            button.Click += async (_, _) =>
+            {
+                _feedback[label] = button;
+                button.IsEnabled = false;
+                try
+                {
+                    await action();
+                    button.Content = Strings.AnalysisQueued;
+                    AutomationProperties.SetName(button, Strings.AnalysisQueued);
+                    Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+                    {
+                        _feedback.Remove(label);
+                        Update(_info);
+                    }, TimeSpan.FromSeconds(3));
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    _feedback.Remove(label);
+                    button.IsEnabled = true;
+                    button.Content = Strings.AnalysisRetry;
+                    AutomationProperties.SetName(button, Strings.AnalysisRetry);
+                }
             };
-            body.Children.Add(open);
+            Children.Add(button);
         }
-
-        if (info.MusicBrainz is { } musicBrainz)
-        {
-            var heading = Ui.Text(ShellTexts.MusicBrainzSection, "Headline");
-            heading.Margin = new Thickness(0, 12, 0, 4);
-            AutomationProperties.SetHeadingLevel(heading, 2);
-            body.Children.Add(heading);
-            body.Children.Add(new MusicBrainzRow(musicBrainz));
-        }
-
-        var sheet = new BottomSheet(Header(ShellTexts.AboutTrack), body);
-        ScrollIndicator.ShowWhileScrolling(sheet.Body);
-        return sheet;
     }
 
     /// <summary>

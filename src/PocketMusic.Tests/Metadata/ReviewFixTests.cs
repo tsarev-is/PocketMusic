@@ -369,7 +369,7 @@ public sealed class ReviewFixTests
     public async Task StorageBack_TheRewritesThatWereLeftAreSettledThen()
     {
         var (fileId, _, path) = await _rig.ImportAsync("Karma Police", "Radiohead", "OK Computer (Remastered)", 2009);
-        await _rig.Rewriter.ApplyAsync(fileId, new TagEdit { RecordingMbid = MusicBrainzAnswers.KarmaPoliceRecording }, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, new TagEdit { RecordingMbid = MusicBrainzAnswers.KarmaPoliceRecording }, null, default, automatic: false);
         _rig.Build(new PocketMusic.Tests.DataSafety.ThrowingCrashPoint(FileRewriter.CrashCopied));
         Assert.ThrowsAsync<PocketMusic.Tests.DataSafety.SimulatedCrash>(() => _rig.Rewriter.RunAsync(fileId, default));
         _rig.Build(null);
@@ -493,7 +493,7 @@ public sealed class ReviewFixTests
         Assert.That(new TagEdit { Date = "1997-05-21" }.Date, Is.EqualTo("1997-05-21"));
         Assert.That(new TagEdit { Date = "nonsense" }.Date, Is.Null);
 
-        await _rig.Rewriter.ApplyAsync(fileId, edit, null, default);
+        await _rig.Rewriter.PlanAsync(fileId, edit, null, default, automatic: false);
         var result = await _rig.Rewriter.RunAsync(fileId, default);
 
         Assert.That(result, Is.EqualTo(RewriteResult.Done));

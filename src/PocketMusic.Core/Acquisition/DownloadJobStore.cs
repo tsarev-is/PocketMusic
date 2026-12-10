@@ -16,7 +16,10 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         "id, parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, reason, stop_kind, attempt, "
         + "bytes_done, bytes_total, speed, format_id, quality, engine_version, staging_path, staged_file, publish_job_id, track_id, "
         + "wifi_only, candidate_ref, candidates_json, expected_duration_ms, expected_size, error_detail, stage_times, created_at, "
-        + "updated_at, finished_at, staged_from, verified, superseded, link_json";
+        + "updated_at, finished_at, staged_from, verified, superseded, link_json, "
+        + "EXISTS(SELECT 1 FROM file_analysis a WHERE a.file_id=coalesce("
+        + "(SELECT file_id FROM publish_job WHERE id=download_job.publish_job_id),"
+        + "(SELECT file_id FROM v_track_playable_file WHERE track_id=download_job.track_id)) AND a.acoustid_state='other_recording')";
     private const string Columns = BaseColumns + ", discography_json";
 
     private readonly Library.Ui.PlaylistService? _playlists;
@@ -48,6 +51,15 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
     /// Raised after jobs changed, on the writer's thread.
     /// </summary>
     public event Action? Changed;
+    /// <summary>
+    /// Raised after a publication transition commits and analysis scheduling can run.
+    /// </summary>
+    public event Action? FileImported;
+
+    /// <summary>
+    /// Refreshes download rows after verification changes a warning.
+    /// </summary>
+    internal void VerificationChanged() => Changed?.Invoke();
 
     /// <summary>
     /// Gets the clock of the store.
@@ -255,6 +267,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         }).ConfigureAwait(false);
         if (result is { Accepted: true })
         {
+            if (result.Job.State == DownloadState.Imported) FileImported?.Invoke();
             if (result.Job is { ParentId: not null, State: DownloadState.Imported, Link: not null }) _playlists?.Notify();
             Changed?.Invoke();
         }
@@ -303,6 +316,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         }).ConfigureAwait(false);
         if (changed.Count > 0)
         {
+            if (changed.Any(job => job.State == DownloadState.Imported)) FileImported?.Invoke();
             Changed?.Invoke();
         }
 
@@ -610,9 +624,9 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             """
             INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, reason,
                 wifi_only, expected_duration_ms, expected_size, quality, track_id, stage_times, created_at, updated_at, finished_at, link_json,
-                candidates_json, discography_json)
+                candidates_json, discography_json, target_recording_mbid)
             VALUES (@parent, @kind, @target, @source, @sid, @url, @index, @title, @artist, @album, @state, @reason, @wifi, @duration,
-                @size, @quality, @track, @stages, @now, @now, @finished, @link, @candidates, @discography)
+                @size, @quality, @track, @stages, @now, @now, @finished, @link, @candidates, @discography, @mbid)
             """,
             ("@parent", parentId), ("@kind", KindName(importedTrack.HasValue ? DownloadKind.Track : request.Kind)), ("@target", item.TargetRef), ("@source", item.Source),
             ("@sid", item.SourceId), ("@url", item.Url), ("@index", item.Index), ("@title", title), ("@artist", item.Artist),
@@ -622,7 +636,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             ("@track", importedTrack), ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(state)] = now }, DownloadJson.Default.DictionaryStringInt64)),
             ("@now", now), ("@finished", state is DownloadState.Imported or DownloadState.Failed ? now : null), ("@link", LinkJson(item.Link)),
             ("@candidates", request.Candidates is { Count: > 0 } offered ? DownloadCandidates.Write(offered) : null),
-            ("@discography", DiscographyJsonOf(item.Discography)));
+            ("@mbid", item.TargetRecordingMbid ?? item.Discography?.TrackDetails?.RecordingMbid), ("@discography", DiscographyJsonOf(item.Discography)));
         if (parentId is { } parent && importedTrack is { } track && item.Index is { } index)
             IncludeInPlaylist(c, parent, index, track);
         foreach (var child in request.Children ?? [])
@@ -656,9 +670,9 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         c.Execute(
             """
             INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, wifi_only,
-                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, stage_times, created_at, updated_at, link_json, discography_json)
+                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, stage_times, created_at, updated_at, link_json, discography_json, target_recording_mbid)
             SELECT parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, 'queued', wifi_only,
-                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, @stages, @now, @now, link_json, discography_json
+                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, @stages, @now, @now, link_json, discography_json, target_recording_mbid
             FROM download_job WHERE id = @id
             """,
             ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(DownloadState.Queued)] = now }, DownloadJson.Default.DictionaryStringInt64)),
@@ -703,6 +717,14 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         Save(c, next);
         if (next.State == DownloadState.Imported && next.TrackId is { } track)
         {
+            if (trigger == DownloadTrigger.Published)
+                c.Execute("""
+                    UPDATE file_analysis SET target_mbid=(SELECT target_recording_mbid FROM download_job WHERE id=@job),
+                      lookup_requested=1,acoustid_state='none',retry_at=0
+                    WHERE file_id=coalesce((SELECT file_id FROM publish_job WHERE id=@publication),
+                        (SELECT file_id FROM v_track_playable_file WHERE track_id=@track))
+                      AND (SELECT target_recording_mbid FROM download_job WHERE id=@job) IS NOT NULL
+                    """, ("@job", next.Id), ("@track", track), ("@publication", next.PublishJobId));
             if (next.ParentId is { } list && next.ItemIndex is { } index)
                 IncludeInPlaylist(c, list, index, track);
             if (trigger == DownloadTrigger.Published && next.Link is { } metadata)
@@ -837,6 +859,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
     {
         return new DownloadJob
         {
+            OtherRecording = r.GetBoolean(39),
             Id = r.GetInt64(0),
             ParentId = r.GetInt64OrNull(1),
             Kind = Parse<DownloadKind>(r.GetString(2)),
@@ -875,7 +898,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             StagedFrom = r.GetStringOrNull(35),
             Verified = r.GetBoolean(36),
             Superseded = r.GetBoolean(37),
-            Discography = ReadDiscography(r.GetStringOrNull(39)),
+            Discography = ReadDiscography(r.GetStringOrNull(40)),
             Link = r.GetStringOrNull(38) is { } json ? JsonSerializer.Deserialize(json, DownloadJson.Default.LinkMetadata) : null,
         };
     }

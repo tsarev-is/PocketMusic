@@ -1,3 +1,4 @@
+using PocketMusic.Core.Analysis;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
 using PocketMusic.Core.Library;
@@ -29,7 +30,7 @@ internal sealed class TempLibrary : IAsyncDisposable
         Directory.CreateDirectory(InboxRoot);
         Storage = new FakeStorageAccess(CollectionRoot);
         Database = new LibraryDatabase(Path.Combine(root, "files", "db", "library.db"));
-        Writer = new LibraryDbWriter(Database, Log.For<LibraryDbWriter>());
+        Writer = new LibraryDbWriter(Database, Log.For<LibraryDbWriter>(), [new AlbumAnalysisRefresh(Log.For<AlbumAnalysisRefresh>()).Flush]);
         AppState = new AppStateStore(Writer);
         Events.Changed += (_, change) =>
         {

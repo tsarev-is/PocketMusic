@@ -138,43 +138,51 @@ public sealed class FileRewriter
         _logger = logger;
     }
 
-    /// <summary>
-    /// Puts the found tags into the library and queues the rewrite of the file.
-    /// </summary>
-    /// <param name="fileId">
-    /// The file.
-    /// </param>
-    /// <param name="edit">
-    /// The tags.
-    /// </param>
-    /// <param name="summary">
-    /// The album and year shown as «найдено».
-    /// </param>
-    /// <param name="cancellationToken">
-    /// Gives up.
-    /// </param>
-    /// <returns>
-    /// <see langword="true"/> when the file has to be rewritten; <see langword="false"/> when it already carries the tags.
-    /// </returns>
-    public async Task<bool> ApplyAsync(long fileId, TagEdit edit, string? summary, CancellationToken cancellationToken)
+    internal enum ApplyResult { CatalogueOnly, Write, Superseded }
+
+    private static string? FingerprintIdentity(SqliteConnection c, long fileId) => c.Scalar<string>("""
+        SELECT acoustid_recording_mbid FROM file_analysis WHERE file_id=@f AND identity_by_fingerprint=1
+        """, ("@f", fileId));
+
+    private static bool RejectSuperseded(SqliteConnection c, long fileId, TagEdit edit, string? identity, long now)
+    {
+        if (identity == null || string.Equals(edit.RecordingMbid, identity, StringComparison.OrdinalIgnoreCase)) return false;
+        EnrichmentStore.SetOutcome(c, fileId, EnrichmentOutcome.NeedsReview, null, false, now);
+        return true;
+    }
+
+    // Check before fetching artwork and again in the final catalogue transaction in case a lookup finished in between.
+    internal Task<bool> RejectSupersededAsync(long fileId, TagEdit edit, CancellationToken token) =>
+        _writer.ExecuteAsync(c => RejectSuperseded(c, fileId, edit, FingerprintIdentity(c, fileId),
+            _time.GetUtcNow().ToUnixTimeMilliseconds()), token);
+
+    internal async Task<ApplyResult> PlanAsync(long fileId, TagEdit edit, string? summary, CancellationToken cancellationToken, bool automatic)
     {
         var editPlan = await ReadEditAsync(fileId, edit, cancellationToken).ConfigureAwait(false);
         if (editPlan is null)
-            return false;
+            return ApplyResult.Superseded;
 
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
-        if (editPlan.AlreadyTagged)
-        {
-            await _writer.ExecuteAsync(c => EnrichmentStore.SetOutcome(c, fileId, EnrichmentOutcome.Found, summary, false, now), cancellationToken).ConfigureAwait(false);
-            return false;
-        }
-
         var json = JsonSerializer.Serialize(edit, TagEditJson.Default.TagEdit);
-        var (outcome, assembled) = await _writer.ExecuteAsync(c => QueueEdit(c, fileId, editPlan, json, summary, now),
-            cancellationToken).ConfigureAwait(false);
-        LibraryIndexer.RaiseEvents(_events, [outcome]);
-        LibraryIndexer.RaiseAssembled(_events, assembled);
-        return true;
+        var (outcome, assembled, result) = await _writer.ExecuteAsync(c =>
+        {
+            var identity = automatic ? FingerprintIdentity(c, fileId) : null;
+            if (RejectSuperseded(c, fileId, edit, identity, now))
+                return ((IndexOutcome?)null, (IReadOnlyList<long>)Array.Empty<long>(), ApplyResult.Superseded);
+            if (editPlan.AlreadyTagged)
+            {
+                EnrichmentStore.SetOutcome(c, fileId, EnrichmentOutcome.Found, summary, false, now);
+                return (null, Array.Empty<long>(), ApplyResult.CatalogueOnly);
+            }
+            var (indexed, tracks) = QueueEdit(c, fileId, editPlan, json, summary, now, writeTags: identity == null);
+            return (indexed, tracks, identity == null ? ApplyResult.Write : ApplyResult.CatalogueOnly);
+        }, cancellationToken).ConfigureAwait(false);
+        if (outcome != null)
+        {
+            LibraryIndexer.RaiseEvents(_events, [outcome]);
+            LibraryIndexer.RaiseAssembled(_events, assembled);
+        }
+        return result;
     }
 
     internal async Task<bool> ApplyAlbumBindingAsync(long releaseId, TagEdit edit, string? summary)
@@ -269,16 +277,19 @@ public sealed class FileRewriter
     }
 
     private static (IndexOutcome Outcome, IReadOnlyList<long> Assembled) QueueEdit(
-        SqliteConnection c, long fileId, EditPlan plan, string json, string? summary, long now)
+        SqliteConnection c, long fileId, EditPlan plan, string json, string? summary, long now, bool writeTags = true)
     {
         var indexed = EnrichmentStore.Reindex(c, plan.Request, fileId, now);
-        c.Execute(
-            """
-            UPDATE enrichment_item SET write_state = 'pending', write_tags = @t, write_target = NULL, write_part = NULL, write_old = NULL, write_sha = NULL,
-                write_old_sha = NULL, write_failures = 0
-            WHERE file_id = @f
-            """,
-            ("@t", json), ("@f", fileId));
+        if (writeTags)
+        {
+            c.Execute(
+                """
+                UPDATE enrichment_item SET write_state = 'pending', write_tags = @t, write_target = NULL, write_part = NULL, write_old = NULL, write_sha = NULL,
+                    write_old_sha = NULL, write_failures = 0
+                WHERE file_id = @f
+                """,
+                ("@t", json), ("@f", fileId));
+        }
         EnrichmentStore.SetOutcome(c, fileId, EnrichmentOutcome.Found, summary, false, now);
         return indexed;
     }

@@ -1,3 +1,4 @@
+using PocketMusic.Core.Networking;
 using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -68,7 +69,7 @@ public sealed class MusicBrainzQueueTests
         _time = new FakeTimeProvider();
         _queue = new MusicBrainzQueue(MetadataTuning.Default, _time, NullLogger<MusicBrainzQueue>.Instance);
         _transport = new Transport(_time);
-        _client = new HttpClient(new SlowAudit(new MusicBrainzSpacing(_transport, MetadataTuning.Default.RequestInterval, _time), _time)) { Timeout = Timeout.InfiniteTimeSpan };
+        _client = new HttpClient(new SlowAudit(new HostRequestSpacing(_transport, MetadataTuning.Default.RequestInterval, _time, "musicbrainz.org"), _time)) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
     [TearDown]
@@ -203,7 +204,7 @@ public sealed class MusicBrainzQueueTests
     [Test]
     public async Task OtherHosts_AreNotPaced()
     {
-        using var client = new HttpClient(new MusicBrainzSpacing(_transport, TimeSpan.FromSeconds(1), _time));
+        using var client = new HttpClient(new HostRequestSpacing(_transport, TimeSpan.FromSeconds(1), _time, "musicbrainz.org"));
 
         await Task.WhenAll(client.GetAsync("https://coverartarchive.org/a"), client.GetAsync("https://coverartarchive.org/b"));
 

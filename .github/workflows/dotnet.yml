@@ -34,6 +34,17 @@ jobs:
           dotnet-version: 10.0.x
           workloads: android
 
+      - name: Install analyzer toolchain
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          cargo build --release --locked --manifest-path ../native/pmaudio/Cargo.toml
+          echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/native/pmaudio/target/release" >> "$GITHUB_ENV"
+          echo "POCKETMUSIC_NATIVE_TESTS=1" >> "$GITHUB_ENV"
+          cargo test --release --locked --manifest-path ../native/pmaudio/Cargo.toml
+
       - name: Restore
         run: dotnet restore PocketMusic.sln
 

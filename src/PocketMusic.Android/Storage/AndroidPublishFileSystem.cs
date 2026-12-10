@@ -202,9 +202,18 @@ internal sealed class AndroidPublishFileSystem(Context context, AndroidStorageAc
         return Open(uri, truncate ? "rwt" : "rw", FileAccess.ReadWrite);
     }
 
+    /// <summary>
+    /// Opens a seekable collection document for a native decoder through the granted tree.
+    /// The caller owns the returned descriptor.
+    /// </summary>
+    internal ParcelFileDescriptor OpenAudioDocument(string path) => OpenDescriptor(Document(Require(path).Id), "r");
+
+    private ParcelFileDescriptor OpenDescriptor(Uri uri, string mode) =>
+        Provider(() => _resolver.OpenFileDescriptor(uri, mode)) ?? throw new IOException("Cannot open the document.");
+
     private FileStream Open(Uri uri, string mode, FileAccess access)
     {
-        using var parcel = Provider(() => _resolver.OpenFileDescriptor(uri, mode)) ?? throw new IOException("Cannot open the document.");
+        using var parcel = OpenDescriptor(uri, mode);
         return new FileStream(new SafeFileHandle(parcel.DetachFd(), ownsHandle: true), access);
     }
 

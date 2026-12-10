@@ -27,7 +27,7 @@ public interface IMigrationRunner
     int LatestVersion { get; }
 
     /// <summary>
-    /// Scripts newer than the database's <c>user_version</c>, in order.
+    /// Scripts the database has yet to apply, in version order.
     /// </summary>
     /// <param name="connection">
     /// Open connection to the database.

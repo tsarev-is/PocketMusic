@@ -184,7 +184,7 @@ public sealed class ScopedImportTests
         await using var fx = await ImportFixture.CreateAsync();
         await using var metadata = Metadata.MetadataRig.Over(fx.Library);
         var (id, _, _) = await metadata.ImportAsync("Song", "Artist");
-        await metadata.Rewriter.ApplyAsync(id, new Core.Metadata.Enrichment.TagEdit { RecordingMbid = Metadata.MusicBrainzAnswers.KarmaPoliceRecording }, null, default);
+        await metadata.Rewriter.PlanAsync(id, new Core.Metadata.Enrichment.TagEdit { RecordingMbid = Metadata.MusicBrainzAnswers.KarmaPoliceRecording }, null, default, automatic: false);
         metadata.Build(new DataSafety.ThrowingCrashPoint(Core.Metadata.Enrichment.FileRewriter.CrashCopied));
         Assert.ThrowsAsync<DataSafety.SimulatedCrash>(() => metadata.Rewriter.RunAsync(id, default));
         var part = fx.Library.Read(c => c.Scalar<string>( "SELECT write_part FROM enrichment_item WHERE file_id = @id", ("@id", id)))!;

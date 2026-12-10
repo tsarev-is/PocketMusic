@@ -23,6 +23,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <None Include="../../tests/data/analysis/*" Link="Fixtures/analysis/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
         <None Update="Resources/ReplayGain/*" CopyToOutputDirectory="PreserveNewest" />
         <None Update="Resources/Search/**/*" CopyToOutputDirectory="PreserveNewest" />
         <None Update="Resources/YouTubeMusic/*" CopyToOutputDirectory="PreserveNewest" />

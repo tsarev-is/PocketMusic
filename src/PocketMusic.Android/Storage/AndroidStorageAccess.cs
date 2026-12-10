@@ -1,7 +1,10 @@
 using Android.Content;
 using Android.OS;
 using Android.Provider;
+using Microsoft.Data.Sqlite;
+using PocketMusic.Core.DataSafety.Migrations;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
 
@@ -16,25 +19,34 @@ internal sealed class AndroidStorageAccess : IStorageAccess
     internal const int TreeRequest = 5101;
     private const ActivityFlags GrantFlags = ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission;
 
-    private readonly bool _existingInstall;
+    private volatile bool _awaitingUpgradeGrant;
     private readonly Context _context;
     private readonly ILogger<AndroidStorageAccess> _logger;
     private readonly Lock _lock = new();
     private volatile bool _access;
     private bool _mounted;
 
-    public AndroidStorageAccess(Context context, ILogger<AndroidStorageAccess> logger)
+    public AndroidStorageAccess(Context context, LibraryDatabase database, ILogger<AndroidStorageAccess> logger)
     {
         _context = context;
         _logger = logger;
         var music = global::Android.OS.Environment.GetExternalStoragePublicDirectory(global::Android.OS.Environment.DirectoryMusic)!;
         CollectionRoot = Path.Combine(music.AbsolutePath, "PocketMusic");
-        var databaseFolder = Path.Combine(context.FilesDir!.AbsolutePath, "db");
-        _existingInstall = File.Exists(Path.Combine(databaseFolder, "library.db")) ||
-            File.Exists(Path.Combine(databaseFolder, Core.DataSafety.Restore.RestoreSwitcher.StateFileName));
         EnsureFolders();
         _access = ReadAccess();
         _mounted = ReadMounted();
+        if (!_access)
+        {
+            try
+            {
+                _awaitingUpgradeGrant = UpgradeDatabasePreview.RequiresFolderGrant(database);
+            }
+            catch (Exception exception) when (exception is SqliteException or IOException or UnauthorizedAccessException)
+            {
+                _awaitingUpgradeGrant = true;
+                _logger.LogWarning(exception, "Could not read the library version before the collection folder grant.");
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -50,7 +62,7 @@ internal sealed class AndroidStorageAccess : IStorageAccess
     public string CollectionRoot { get; }
 
     /// <inheritdoc />
-    public bool AwaitingUpgradeGrant => _existingInstall && !HasCollectionAccess;
+    public bool AwaitingUpgradeGrant => _awaitingUpgradeGrant;
 
     /// <inheritdoc />
     public bool WrongFolderSelected { get; private set; }
@@ -132,6 +144,7 @@ internal sealed class AndroidStorageAccess : IStorageAccess
                 _logger.LogInformation("Storage access {Access}, mounted {Mounted}.", access, mounted);
             }
 
+            if (access) _awaitingUpgradeGrant = false;
             _access = access;
             _mounted = mounted;
         }

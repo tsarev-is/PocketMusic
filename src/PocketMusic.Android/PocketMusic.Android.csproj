@@ -95,6 +95,7 @@
     </ItemGroup>
 
     <Import Project="..\..\build\extractor.targets" />
+    <Import Project="..\..\build\pmaudio.targets" />
 
     <!-- Computes ApplicationVersion (versionCode) from ApplicationDisplayVersion; must stay the last import. -->
     <Import Project="..\..\build\Versioning.targets" />

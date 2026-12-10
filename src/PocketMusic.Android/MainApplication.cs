@@ -111,6 +111,19 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<OutboundJournal>();
         services.AddSingleton(sp => new OutboundBoundary(sp.GetRequiredService<OutboundJournal>(), sp.GetRequiredService<ExternalServices>(),
             () => ExtractorUpdateScheduler.HasWifi(context), sp.GetRequiredService<ILogger<OutboundBoundary>>()));
+        services.AddSingleton<PocketMusic.Core.Analysis.IAudioAnalyzer, Analysis.MediaCodecDecoder>();
+        services.AddSingleton<PocketMusic.Core.Analysis.IAnalysisConditions, Analysis.AnalysisConditions>();
+        services.AddSingleton<PocketMusic.Core.Analysis.AnalysisPreferences>();
+        services.AddSingleton<PocketMusic.Core.Analysis.AnalysisStore>();
+        services.AddSingleton<PocketMusic.Core.Analysis.AnalysisWork>();
+        services.AddSingleton<PocketMusic.Core.Analysis.AnalysisJobQueue>();
+        services.AddSingleton<Analysis.AnalysisJobs>();
+        services.AddSingleton(new PocketMusic.Core.Metadata.AcoustId.AcoustIdConfiguration(
+            System.Reflection.CustomAttributeExtensions.GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>(typeof(MainApplication).Assembly)
+                .FirstOrDefault(a => a.Key == "AcoustIdClient")?.Value));
+        services.AddSingleton<PocketMusic.Core.Metadata.AcoustId.IAcoustIdLookup, PocketMusic.Core.Metadata.AcoustId.AcoustIdClient>();
+        services.AddSingleton<PocketMusic.Core.Metadata.AcoustId.AcoustIdAccount>();
+        services.AddSingleton<PocketMusic.Core.Metadata.AcoustId.AcoustIdWork>();
         services.AddSingleton<ExternalServices>();
         services.AddTransient<ExternalServicesViewModel>();
         services.AddTransient<OutboundLogViewModel>();
@@ -156,6 +169,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<IInboxSink, LoggingInboxSink>();
         services.AddSingleton<IStartupReconciliation, CompletedStartupReconciliation>();
         services.AddSingleton(_ => new LibraryDatabase(Path.Combine(context.FilesDir!.AbsolutePath, "db", "library.db")));
+        services.AddSingleton<PocketMusic.Core.Analysis.AlbumAnalysisRefresh>();
+        services.AddSingleton<Action<Microsoft.Data.Sqlite.SqliteConnection>>(sp => sp.GetRequiredService<PocketMusic.Core.Analysis.AlbumAnalysisRefresh>().Flush);
         services.AddSingleton<LibraryDbWriter>();
         // Explicit: the container would pick the constructor taking IEnumerable<Migration> and pass an empty list.
         services.AddSingleton<IMigrationRunner>(_ => new MigrationRunner());
@@ -437,7 +452,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzQueue>();
         services.AddSingleton(sp => new PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzClient(
             sp.GetRequiredService<PocketMusic.Core.Networking.OutboundHttpClientFactory>().CreateClient(transport =>
-                new PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzSpacing(transport, sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataTuning>().RequestInterval, sp.GetRequiredService<TimeProvider>())),
+                new PocketMusic.Core.Networking.HostRequestSpacing(transport, sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataTuning>().RequestInterval, sp.GetRequiredService<TimeProvider>(), "musicbrainz.org")),
             sp.GetRequiredService<PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzQueue>(),
             sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataCache>(),
             sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataUserAgent>(),
@@ -550,6 +565,12 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         try
         {
             await services.GetRequiredService<LibraryDbWriter>().Ready.ConfigureAwait(false);
+            services.GetRequiredService<PocketMusic.Core.Metadata.AcoustId.AcoustIdWork>().ResultsChanged +=
+                services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>().VerificationChanged;
+            var analysisJobs = services.GetRequiredService<Analysis.AnalysisJobs>();
+            services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>().FileImported += () => analysisJobs.Refresh();
+            analysisJobs.Start();
+
             var downloads = services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>();
             await downloads.ReconcileAtStartAsync().ConfigureAwait(false);
 
@@ -561,6 +582,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             services.GetRequiredService<PocketMusic.Core.Acquisition.WishlistOwnership>().Start();
             // Imported tracks wait for MusicBrainz; the coordinator also settles the tag writes a killed process left.
             await services.GetRequiredService<Reconciler>().Completion.ConfigureAwait(false);
+            services.GetRequiredService<PocketMusic.Core.Metadata.AcoustId.AcoustIdWork>().Identified +=
+                services.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>().FingerprintIdentified;
             await services.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>().StartAsync().ConfigureAwait(false);
             var maintenance = services.GetRequiredService<MaintenanceBatchScheduler>();
             var storage = services.GetRequiredService<IStorageAccess>();

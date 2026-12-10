@@ -252,6 +252,21 @@ public sealed class ScopedStorageTests
     }
 
     [Test]
+    public void AndroidAnalyzerFeedsMediaExtractorFromTheGrantedDocumentDescriptor()
+    {
+        var configuration = new DirectoryInfo(TestContext.CurrentContext.TestDirectory).Parent!.Name;
+        var path = RepositoryPaths.File("src", "PocketMusic.Android", "bin", configuration, "net10.0-android", "PocketMusic.Android.dll");
+        if (!File.Exists(path)) Assert.Ignore("Build the Android host to inspect the decoder.");
+        using var module = ModuleDefinition.ReadModule(path);
+        var calls = module.Types.Single(t => t.Name == "MediaCodecDecoder").Methods.Where(m => m.HasBody)
+            .SelectMany(m => m.Body.Instructions).Select(i => i.Operand).OfType<MethodReference>().ToList();
+        Assert.That(calls.Any(m => m.DeclaringType.Name == "AndroidPublishFileSystem" && m.Name == "OpenAudioDocument"), Is.True);
+        Assert.That(calls.Where(m => m.DeclaringType.Name == "MediaExtractor" && m.Name == "SetDataSource")
+            .Select(m => m.Parameters[0].ParameterType.Name), Is.EqualTo(new[] { "FileDescriptor" }));
+        Assert.That(calls.Any(m => m.DeclaringType.FullName == "System.IO.File"), Is.False);
+    }
+
+    [Test]
     public void CollectionWritersUseStoragePorts()
     {
         using var module = ModuleDefinition.ReadModule(typeof(Publisher).Assembly.Location);

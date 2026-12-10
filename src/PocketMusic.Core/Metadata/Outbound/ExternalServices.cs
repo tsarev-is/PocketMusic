@@ -41,6 +41,7 @@ public sealed class ExternalServices(IAppSettings settings)
 
     private static string? Preference(OutboundProvider provider) => provider switch
     {
+        OutboundProvider.AcoustID => "privacy.acoustid",
         OutboundProvider.MusicBrainz => "privacy.musicbrainz",
         OutboundProvider.CoverArtArchive => "privacy.cover-art",
         OutboundProvider.YouTubeMusic or OutboundProvider.YouTube => "source.youtube-music",

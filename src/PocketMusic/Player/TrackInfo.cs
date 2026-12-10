@@ -1,3 +1,6 @@
+using PocketMusic.Resources;
+using PocketMusic.Core.Analysis;
+using PocketMusic.Core.Metadata.AcoustId;
 using System.Globalization;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Metadata.Enrichment;
@@ -54,6 +57,24 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
     /// The verified HTTP or HTTPS address for the source action.
     /// </summary>
     public Uri? SourceUri { get; init; }
+
+    /// <summary>
+    /// Queues a new analysis of the failed file.
+    /// </summary>
+    public Func<Task>? CheckAgain { get; init; }
+    /// <summary>
+    /// Requests recognition of an existing fingerprint.
+    /// </summary>
+    public Func<Task>? Recognize { get; init; }
+
+    internal static string BandLabel(int hz, string codec, int? bitrate, int? sampleRate)
+    {
+        if (sampleRate > 0 && hz >= sampleRate / 2 - 100)
+            return string.Format(Russian, Strings.AnalysisBandUpperLimit, sampleRate / 2000d);
+        string label = string.Format(Russian, Strings.AnalysisBandCut, hz / 1000d);
+        if (!AnalysisTuning.SuspectedUpscale(hz, codec, bitrate, sampleRate)) return label;
+        return label + (hz <= AnalysisTuning.LowCutoff ? Strings.AnalysisBandLow : Strings.AnalysisBandMedium);
+    }
 
     private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
 
@@ -114,22 +135,44 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
                 format.Add(new("Каналы", ShellTexts.Channels(channels)));
             }
 
-            volume.Add(new("Трек", details.TrackGainDb is { } track ? ShellTexts.Decibels(track) : "нет данных"));
-            volume.Add(new("Альбом", details.AlbumGainDb is { } album ? ShellTexts.Decibels(album) : "нет данных"));
+            var sourceLabel = details.TrackGainDb != null || details.AlbumGainDb != null ? Strings.AnalysisTagged
+                : details.AnalysisState == AnalysisState.Done ? details.CalculatedTrackGain == null ? Strings.AnalysisUndefined : Strings.AnalysisCalculated
+                : details.AnalysisState is AnalysisState.Failed or AnalysisState.Unsupported ? Strings.AnalysisUnavailable : Strings.AnalysisWaiting;
+            volume.Add(new(Strings.AnalysisGainSource, sourceLabel));
+            if (details.AnalysisState is AnalysisState.Failed or AnalysisState.Unsupported)
+                format.Add(new(Strings.AnalysisTitle, details.AnalysisState == AnalysisState.Failed ? Strings.AnalysisFailed : Strings.AnalysisUnsupported));
+            if (details.AnalysisState == AnalysisState.Done && details.BandLimitHz is { } hz)
+                format.Add(new(Strings.AnalysisBand, BandLabel(hz, details.Codec, details.BitrateKbps, details.SampleRate)));
+            var verification = details.Verification switch
+            {
+                VerificationState.Confirmed => Strings.VerificationConfirmed,
+                VerificationState.Unrecognized => Strings.VerificationUnknown,
+                VerificationState.OtherRecording => Strings.VerificationMismatch,
+                VerificationState.Deferred => Strings.VerificationDeferred,
+                VerificationState.UnavailableInBuild => Strings.AcoustIdApplication,
+                VerificationState.KeyRequired => Strings.VerificationKey,
+                VerificationState.Disabled => Strings.VerificationDisabled,
+                VerificationState.InvalidRequest => Strings.VerificationInvalid,
+                _ => null,
+            };
+            if (verification != null) file.Add(new(Strings.VerificationTitle, verification));
+            if (details.FingerprintIdentity) file.Add(new(Strings.AnalysisIdentity, Strings.AnalysisFingerprint));
+            volume.Add(new(Strings.AnalysisTrackGain, (details.TrackGainDb ?? (details.AnalysisState == AnalysisState.Done ? details.CalculatedTrackGain : null)) is { } track ? ShellTexts.Decibels(track) : Strings.AnalysisNoData));
+            volume.Add(new(Strings.AnalysisAlbumGain, (details.AlbumGainDb ?? details.CalculatedAlbumGain) is { } album ? ShellTexts.Decibels(album) : Strings.AnalysisNoData));
         }
 
         // The applied gain is the player's, so only the current track has it; another track shows only its stored tags, and
         // without any tags the sheet says there is no data and no gain.
         if (loudness is { } applied)
         {
-            volume.Add(new(ShellTexts.LoudnessSection, ShellTexts.Loudness(applied)));
+            volume.Add(new(Strings.AnalysisApplied, ShellTexts.Loudness(applied)));
         }
-        else if (details is not { TrackGainDb: not null } and not { AlbumGainDb: not null })
+        else if (details?.CalculatedTrackGain == null && details?.CalculatedAlbumGain == null && details is not { TrackGainDb: not null } and not { AlbumGainDb: not null })
         {
-            volume.Add(new(ShellTexts.LoudnessSection, ShellTexts.Loudness(new LoudnessInfo(LoudnessBasis.NoData))));
+            volume.Add(new(Strings.AnalysisApplied, ShellTexts.Loudness(new LoudnessInfo(LoudnessBasis.NoData))));
         }
 
-        volume.Add(new("Режим", mode == LoudnessMode.Off ? "Выключено" : "Авто"));
+        volume.Add(new(Strings.AnalysisMode, mode == LoudnessMode.Off ? Strings.AnalysisModeOff : Strings.AnalysisModeAuto));
         var info = new TrackInfo(file, format, volume);
         if (details?.Provenance != "download") return info;
         var source = details.OriginId?.Split(':')[0];

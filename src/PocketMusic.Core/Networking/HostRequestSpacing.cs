@@ -1,14 +1,15 @@
 using System.Net.Http;
 
-namespace PocketMusic.Core.Metadata.MusicBrainz;
+namespace PocketMusic.Core.Networking;
 
 /// <summary>
-/// Keeps the requests that reach the network apart: never two requests to <c>musicbrainz.org</c> closer than the interval, counted on
+/// Keeps the requests that reach the network apart: never two requests to the configured host closer than the interval, counted on
 /// the moment the request is handed to the transport. It sits below the outbound audit, so the time spent in the audit does not count,
 /// and a request that follows a redirect to the same host is paced like any other.
 /// </summary>
-public sealed class MusicBrainzSpacing : DelegatingHandler
+public sealed class HostRequestSpacing : DelegatingHandler
 {
+    private readonly string _host;
     private readonly TimeSpan _interval;
     private readonly TimeProvider _time;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -26,9 +27,13 @@ public sealed class MusicBrainzSpacing : DelegatingHandler
     /// <param name="time">
     /// The clock; the interval is measured on its monotonic timestamps.
     /// </param>
-    public MusicBrainzSpacing(HttpMessageHandler inner, TimeSpan interval, TimeProvider time)
+    /// <param name="host">
+    /// The provider whose requests share this interval.
+    /// </param>
+    public HostRequestSpacing(HttpMessageHandler inner, TimeSpan interval, TimeProvider time, string host)
         : base(inner)
     {
+        _host = host;
         _interval = interval;
         _time = time;
     }
@@ -42,7 +47,7 @@ public sealed class MusicBrainzSpacing : DelegatingHandler
     /// <inheritdoc />
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (request.RequestUri is { Host: var host } && (host == "musicbrainz.org" || host.EndsWith(".musicbrainz.org", StringComparison.Ordinal)))
+        if (request.RequestUri is { Host: var host } && (host == _host || host.EndsWith("." + _host, StringComparison.Ordinal)))
         {
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try

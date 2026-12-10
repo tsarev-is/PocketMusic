@@ -656,8 +656,9 @@ public sealed class HistoryImportReviewTests
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
-        var runner = new MigrationRunner();
-        await new MigrationRunner(MigrationRunner.LoadEmbedded().Where(m => m.Version <= 19)).ApplyAsync(connection, default);
+        var scripts = MigrationRunner.LoadEmbedded();
+        var runner = new MigrationRunner(scripts.Where(m => m.Version <= 20));
+        await new MigrationRunner(scripts.Where(m => m.Version <= 19)).ApplyAsync(connection, default);
         connection.Execute("""
             INSERT INTO external_item(id,source,source_id,title,artist,created_at,origin,search_state,copy_count)
             VALUES(42,'YouTubeMusic','old','Song','Artist',1,'search','Found',2),
@@ -668,6 +669,7 @@ public sealed class HistoryImportReviewTests
         Assert.That(runner.GetPending(connection).Select(m => m.Version), Is.EqualTo(new[] { 20 }));
         await runner.ApplyAsync(connection, default);
         Assert.That(runner.GetPending(connection), Is.Empty);
+        await new MigrationRunner().ApplyAsync(connection, default);
         Assert.That(connection.Scalar<long>("SELECT copy_count FROM external_item WHERE id=42 AND origin='search' AND search_state='Found'"), Is.EqualTo(2));
         Assert.That(connection.Scalar<string>("SELECT edition_json FROM external_item WHERE id=43 AND kind='release' AND origin='discography'"),
             Is.EqualTo("""{"Id":"saved","Title":"Album"}"""));

@@ -137,11 +137,13 @@ public sealed class SafeMigrator
 
         int version;
         bool empty;
+        bool current;
         try
         {
             using var probe = Open(SqliteOpenMode.ReadOnly);
             version = MigrationRunner.GetVersion(probe);
             empty = probe.Scalar<long>("SELECT COUNT(*) FROM sqlite_master") == 0;
+            current = version == latest && _runner.GetPending(probe).Count == 0;
         }
         catch (SqliteException exception)
         {
@@ -155,7 +157,7 @@ public sealed class SafeMigrator
             return new MigrationResult(MigrationStatus.NewerSchema, version, latest);
         }
 
-        if (version == latest || empty)
+        if (current || empty)
         {
             return new MigrationResult(MigrationStatus.Ready, version, latest);
         }

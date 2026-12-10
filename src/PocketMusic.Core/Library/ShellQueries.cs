@@ -92,7 +92,41 @@ public sealed record TrackFileDetails(
     int? BitDepth,
     int? Channels,
     double? TrackGainDb,
-    double? AlbumGainDb, string? OriginId = null, string? OriginUrl = null, long? FetchedAt = null, string? Quality = null, string? Officiality = null);
+    double? AlbumGainDb, string? OriginId = null, string? OriginUrl = null, long? FetchedAt = null, string? Quality = null, string? Officiality = null)
+{
+    /// <summary>
+    /// Published file displayed in the details sheet.
+    /// </summary>
+    public long FileId { get; init; }
+    /// <summary>
+    /// Persistent local analysis outcome.
+    /// </summary>
+    public string? AnalysisState { get; init; }
+    /// <summary>
+    /// Measured ReplayGain for this file, in dB.
+    /// </summary>
+    public double? CalculatedTrackGain { get; init; }
+    /// <summary>
+    /// ReplayGain calculated for the complete edition, in dB.
+    /// </summary>
+    public double? CalculatedAlbumGain { get; init; }
+    /// <summary>
+    /// Observed upper frequency limit, in Hz.
+    /// </summary>
+    public int? BandLimitHz { get; init; }
+    /// <summary>
+    /// Verification outcome for the selected file.
+    /// </summary>
+    public string? Verification { get; init; }
+    /// <summary>
+    /// Whether identification came from the calculated fingerprint.
+    /// </summary>
+    public bool FingerprintIdentity { get; init; }
+    /// <summary>
+    /// Whether the owner can explicitly request fingerprint recognition.
+    /// </summary>
+    public bool CanRecognize { get; init; }
+}
 
 /// <summary>
 /// Reads for the app shell: the home screen and the sheet «О треке».
@@ -154,10 +188,14 @@ public sealed class ShellQueries(LibraryDatabase database)
                 p.source,
                 f.container, f.codec, f.bitrate, f.sample_rate, f.bit_depth, f.channels, f.rg_track_gain, f.rg_album_gain, p.source_id, p.url, p.fetched_at,
                 CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.quality') END,
-                p.officiality, p.original_codec, p.original_bitrate
+                p.officiality, p.original_codec, p.original_bitrate, f.id, a.state, a.rg_track_gain_calc,
+                rel.rg_album_gain_calc, a.band_limit_hz, CASE WHEN a.error_code IN ('invalid_request','application_key_unavailable') AND a.acoustid_state IN ('unrecognized','key_required') THEN a.error_code ELSE a.acoustid_state END, a.identity_by_fingerprint,
+                a.lookup_requested=0 AND a.fingerprint IS NOT NULL
             FROM track t
             JOIN track_file tf ON tf.track_id = t.id
             JOIN file f ON f.id = tf.file_id
+            LEFT JOIN file_analysis a ON a.file_id=f.id
+            LEFT JOIN release rel ON rel.id=t.release_id
             LEFT JOIN provenance p ON p.id=(SELECT pr.id FROM provenance pr WHERE pr.file_id=f.id
                 ORDER BY (pr.source='download') DESC, pr.fetched_at DESC, pr.id DESC LIMIT 1)
             LEFT JOIN v_track_playable_file pf ON pf.track_id = t.id AND pf.file_id = f.id
@@ -170,7 +208,13 @@ public sealed class ShellQueries(LibraryDatabase database)
                 r.GetInt32OrNull(7), r.GetInt32OrNull(8), r.GetInt32OrNull(9), r.GetInt32OrNull(10), r.GetDoubleOrNull(11),
                 r.GetDoubleOrNull(12), r.GetStringOrNull(13), r.GetStringOrNull(14), r.GetInt64OrNull(15),
                 r.GetStringOrNull(16) ?? Acquisition.YtDlpProtocol.QualityLabel(r.GetStringOrNull(18),
-                    r.GetDoubleOrNull(19) is { } bitrate ? (long)Math.Round(bitrate) : null), r.GetStringOrNull(17)),
+                    r.GetDoubleOrNull(19) is { } bitrate ? (long)Math.Round(bitrate) : null), r.GetStringOrNull(17))
+            {
+                FileId = r.GetInt64(20), AnalysisState = r.GetStringOrNull(21),
+                CalculatedTrackGain = r.GetDoubleOrNull(22), CalculatedAlbumGain = r.GetDoubleOrNull(23),
+                BandLimitHz = r.GetInt32OrNull(24), Verification = r.GetStringOrNull(25),
+                FingerprintIdentity = !r.IsDBNull(26) && r.GetBoolean(26), CanRecognize = !r.IsDBNull(27) && r.GetBoolean(27),
+            },
             ("@t", trackId)).FirstOrDefault());
     }
 

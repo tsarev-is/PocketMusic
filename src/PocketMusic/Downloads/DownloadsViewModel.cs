@@ -105,6 +105,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     private readonly HashSet<long> _expanded = [];
     private readonly Dictionary<long, DownloadRowModel> _rows = [];
     private Dictionary<long, DownloadJob> _snapshot = [];
+    private readonly ITrackDetailsPresenter? _details;
     private readonly ITrackInfoSource? _covers;
     private int _refreshing;
     private long _readVersion;
@@ -171,8 +172,10 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     public DownloadsViewModel(DownloadCoordinator coordinator, INavigator navigator, IAppSettings settings, IStorageAccess? storage = null,
         ISystemPanels? panels = null, IAccessibilityAnnouncer? announcer = null, TimeProvider? time = null, IWishlistSink? wishlist = null,
         ICandidatePreview? preview = null, ILogger<DownloadsViewModel>? logger = null, ITrackInfoSource? covers = null,
-        WishlistStore? wishlistStore = null, WishlistDownloads? wishlistDownloads = null, DiscographyPages? discographyPages = null)
+        WishlistStore? wishlistStore = null, WishlistDownloads? wishlistDownloads = null, DiscographyPages? discographyPages = null,
+        ITrackDetailsPresenter? details = null)
     {
+        _details = details;
         _covers = covers;
         _coordinator = coordinator;
         _navigator = navigator;
@@ -380,6 +383,11 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     {
         if (row.Job.State == DownloadState.Imported)
         {
+            if (row.Job.OtherRecording && row.Job.TrackId is { } track && _details != null)
+            {
+                _details.Show(track);
+                return;
+            }
             await OpenAsync(row.Job).ConfigureAwait(true);
             return;
         }
@@ -1005,7 +1013,7 @@ public sealed partial class DownloadRowModel : ObservableObject
         Depth = depth;
         IsExpandable = hasChildren;
         IsExpanded = hasChildren && expanded;
-        Status = DownloadTexts.Status(job, progress);
+        Status = job is { State: DownloadState.Imported, OtherRecording: true } ? PocketMusic.Resources.Strings.DownloadVerificationMismatch : DownloadTexts.Status(job, progress);
         SourceLine = DownloadTexts.SourceLine(job);
         var downloading = job.State == DownloadState.Downloading;
         if (progress is { Total: > 0 } parent)

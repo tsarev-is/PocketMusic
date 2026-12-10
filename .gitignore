@@ -91,3 +91,5 @@ Thumbs.db
 Desktop.ini
 .directory
 *.swp
+
+/native/pmaudio/target/

@@ -1,5 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
+using PocketMusic.Core.DataSafety.Migrations;
+using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Scanning;
@@ -82,6 +84,24 @@ public sealed class CollectionLifecycleTests
         _storage.RaiseChanged();
         await boot;
         Assert.That(_calls, Is.EqualTo(new[] { "migrate", "reconcile", "scan:full", "purge" }));
+    }
+
+    [Test]
+    public async Task RevokedGrantOnAColdStartKeepsMigratedDatabaseAvailableForLookup()
+    {
+        using (var connection = _database.OpenConnection())
+        {
+            await new MigrationRunner().ApplyAsync(connection, default);
+        }
+        _storage.HasCollectionAccess = false;
+        _storage.AwaitingUpgradeGrant = UpgradeDatabasePreview.RequiresFolderGrant(_database);
+        using var startup = CreateStartup(out _);
+        await startup.StartAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(_writer.Ready.IsCompletedSuccessfully, Is.True);
+        Assert.That(_calls, Is.EqualTo(new[] { "migrate" }));
+        Assert.That(startup.Status, Is.EqualTo(CollectionStatus.WaitingForAccess));
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(_database.Path)!, RestoreSwitcher.StateFileName), "switching");
+        Assert.That(UpgradeDatabasePreview.RequiresFolderGrant(_database), Is.True);
     }
 
     [Test]

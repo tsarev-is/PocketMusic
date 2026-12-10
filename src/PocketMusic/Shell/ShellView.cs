@@ -1197,7 +1197,33 @@ public sealed class ShellView : UserControl, IShellSurface
             case NowPlayingLayer.About when trackId is { } id:
                 try
                 {
-                    _sheets.Show(PlayerSheets.About(await nowPlaying.LoadTrackInfoAsync(id), nowPlaying.SourceLauncher));
+                    var sheet = PlayerSheets.About(await nowPlaying.LoadTrackInfoAsync(id), nowPlaying.SourceLauncher);
+                    if (Ui.Service<Core.Library.LibraryEvents>() is { } events)
+                    {
+                        int revision = 0;
+                        void Changed(IReadOnlyList<long> tracks, bool measurements)
+                        {
+                            if (!tracks.Contains(id)) return;
+                            var wanted = Interlocked.Increment(ref revision);
+                            Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
+                            {
+                                if (_sheets.Current != sheet) return;
+                                try
+                                {
+                                    var updated = await nowPlaying.LoadTrackInfoAsync(id);
+                                    if (_sheets.Current != sheet || wanted != Volatile.Read(ref revision)) return;
+                                    ((PlayerSheets.AboutBody)sheet.Body.Content!).Update(updated);
+                                }
+                                catch (Exception ex) when (ex is not OutOfMemoryException)
+                                {
+                                    Ui.Service<ILoggerFactory>()?.CreateLogger<ShellView>().LogWarning(ex, "Track details refresh failed.");
+                                }
+                            });
+                        }
+                        events.AnalysisChanged += Changed;
+                        sheet.DetachedFromVisualTree += (_, _) => events.AnalysisChanged -= Changed;
+                    }
+                    _sheets.Show(sheet);
                 }
                 catch (Exception exception) when (exception is not OutOfMemoryException)
                 {

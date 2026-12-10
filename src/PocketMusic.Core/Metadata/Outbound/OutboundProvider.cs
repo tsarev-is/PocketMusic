@@ -39,4 +39,9 @@ public enum OutboundProvider
     /// GitHub release metadata and assets.
     /// </summary>
     GitHub,
+
+    /// <summary>
+    /// AcoustID recording verification.
+    /// </summary>
+    AcoustID,
 }

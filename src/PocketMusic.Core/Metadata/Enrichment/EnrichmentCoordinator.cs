@@ -367,6 +367,8 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
 
     private void OnEngineChanged(object? sender, EventArgs e) => Changed?.Invoke(this, EventArgs.Empty);
 
+    internal void FingerprintIdentified() => _ = QueueAsync(retryUnavailable: false);
+
     private void OnEngineRequeued(object? sender, EventArgs e) => Schedule();
 
     private void OnRetryScheduled(object? sender, DateTimeOffset at) => ArmRetry(at);

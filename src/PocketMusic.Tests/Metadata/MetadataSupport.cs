@@ -212,6 +212,7 @@ internal sealed class FakePlaying : IPlayingTracks
 
     public event EventHandler? Changed;
 
+    public long? PlayingTrackId => Tracks.Cast<long?>().FirstOrDefault();
     public bool IsInUse(long trackId) => Tracks.Contains(trackId);
 
     public void Release()
@@ -274,7 +275,7 @@ internal sealed class MetadataRig : IAsyncDisposable
         Network = new FakeWeb(library.Time);
         var boundary = new OutboundBoundary(Journal, Services, () => true, library.Log.For<OutboundBoundary>());
         Tuning = tuning ?? new MetadataTuning { RequestInterval = TimeSpan.Zero, RetryPauses = [], UnavailableBackoff = TimeSpan.Zero };
-        _http = new OutboundHttpClientFactory(boundary).CreateClient(new MusicBrainzSpacing(Network, Tuning.RequestInterval, library.Time));
+        _http = new OutboundHttpClientFactory(boundary).CreateClient(new HostRequestSpacing(Network, Tuning.RequestInterval, library.Time, "musicbrainz.org"));
         Agent = new MetadataUserAgent("0.3.0", "https://example.org/pocketmusic");
         Cache = new MetadataCache(library.Writer, library.Time, library.Log.For<MetadataCache>());
         Queue = new MusicBrainzQueue(Tuning, library.Time, library.Log.For<MusicBrainzQueue>());

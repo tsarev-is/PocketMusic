@@ -20,6 +20,11 @@ namespace PocketMusic.Tests.Acquisition;
 /// </summary>
 public sealed class DownloadsViewTests
 {
+    private sealed class DetailsPresenter(Func<Player.ITrackDetailsPresenter> presenter) : Player.ITrackDetailsPresenter
+    {
+        public void Show(long trackId) => presenter().Show(trackId);
+    }
+
     /// <summary>
     /// The shell with the «Загрузки» root over the library of the harness.
     /// </summary>
@@ -61,7 +66,7 @@ public sealed class DownloadsViewTests
                     h.Library.Storage, network, files, directories, NullLogger<DownloadRunner>.Instance);
                 coordinator = new DownloadCoordinator(store, runner, work, network, h.Library.Storage, files, directories, h.Settings,
                     NullLogger<DownloadCoordinator>.Instance);
-                model = new DownloadsViewModel(coordinator, h.Navigator, h.Settings, h.Library.Storage, announcer: h.Announcer, time: h.Library.Time);
+                model = new DownloadsViewModel(coordinator, h.Navigator, h.Settings, h.Library.Storage, announcer: h.Announcer, time: h.Library.Time, details: new DetailsPresenter(() => h.NowPlaying));
                 DownloadsPages.Root(roots, model);
             });
             return new Screen(shell, model!, store!, coordinator!, work);
@@ -396,14 +401,15 @@ public sealed class DownloadsViewTests
     public async Task WifiOnly_SwitchesTheRuleOfEveryJob()
     {
         await using var s = Screen.Create();
-        await s.Store.EnqueueAsync(Track("v1", "Кукушка"));
+        var id = (await s.Store.EnqueueAsync(Track("v1", "Кукушка"))).Id;
         s.Open();
         await s.RefreshAsync();
         var row = s.Shell.Get<SettingsRow>("WifiOnlyRow");
         Assert.That(row.IsOn, Is.False);
 
         s.Shell.Click(row.FocusTarget as Button ?? row.GetVisualDescendants().OfType<Button>().First());
-        ShellHarness.PumpUntil(() => s.Model.WifiOnly && row.IsOn);
+        // The switch updates immediately. Its click handler persists the policy asynchronously.
+        ShellHarness.PumpUntil(() => s.Model.WifiOnly && row.IsOn && s.Store.GetAsync(id).Result!.WifiOnly);
 
         var jobs = await s.Store.GetAllAsync();
         Assert.Multiple(() =>
@@ -472,6 +478,24 @@ public sealed class DownloadsViewTests
             Assert.That(left, Is.Empty);
             Assert.That(s.Shell.Get<Control>("DownloadsEmpty").IsEffectivelyVisible, Is.True);
         });
+    }
+
+    [AvaloniaTest]
+    public async Task DoneRowShowsTheAcoustIdMismatchAndOpensTrackDetails()
+    {
+        await using var s = Screen.Create();
+        var library = s.Shell.Library;
+        var track = await library.IndexAsync(library.Lib("verified.mp3"), new Core.Library.Tags.TagSnapshot { Title = "Песня" });
+        var (job, _) = await s.Store.EnqueueAsync(Track("different", "Песня"));
+        await s.Store.ApplyAsync(job, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = track.TrackId });
+        await library.Writer.ExecuteAsync(c => c.Execute("UPDATE file_analysis SET acoustid_state='other_recording' WHERE file_id=@id", ("@id", track.FileId)));
+        s.Open();
+        await s.RefreshAsync();
+        var row = s.Shell.Get<Control>("DownloadRow." + job);
+        Assert.That(row.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain("Проверьте: возможно, другая запись"));
+        await s.Model.TouchAsync(s.Model.Items.OfType<DownloadRowModel>().Single(r => r.Id == job));
+        ShellHarness.PumpUntil(() => s.Sheet() != null);
+        Assert.That(s.Sheet()!.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain(ShellTexts.AboutTrack));
     }
 
     [AvaloniaTest]

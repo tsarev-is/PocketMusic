@@ -1,0 +1,18 @@
+<Project>
+    <!-- With no Rust toolchain the Debug solution still checks Android C#.
+         Direct Android builds and Release builds always require the native library. -->
+    <Target Name="SelectAndroidBuildMode" BeforeTargets="Build" Condition="'$(Configuration)' != 'Release'">
+        <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../build/pmaudio.sh&quot; --check-toolchain" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
+              StandardOutputImportance="Low" StandardErrorImportance="Low">
+            <Output TaskParameter="ExitCode" PropertyName="_PmCargoNdkResult" />
+        </Exec>
+        <ItemGroup Condition="'$(_PmCargoNdkResult)' != '0'">
+            <_PmAndroidCompile Include="@(ProjectReference)" Condition="'%(Filename)' == 'PocketMusic.Android'" />
+            <ProjectReference Remove="@(_PmAndroidCompile)" />
+        </ItemGroup>
+    </Target>
+    <Target Name="CompileAndroidWithoutRust" AfterTargets="Build" Condition="'@(_PmAndroidCompile)' != ''">
+        <Message Importance="High" Text="Compiling Android C# only. Packaging the APK requires Rust and cargo-ndk as described in README.md." />
+        <MSBuild Projects="@(_PmAndroidCompile)" Targets="CompileManagedAndroid" Properties="Configuration=$(Configuration);BuildProjectReferences=false" />
+    </Target>
+</Project>

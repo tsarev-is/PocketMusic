@@ -1,0 +1,17 @@
+<Project>
+    <PropertyGroup>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <PmAudioDir>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)pmaudio</PmAudioDir>
+    </PropertyGroup>
+    <ItemGroup>
+        <PmAudioAbi Include="arm64-v8a" Condition="'$(_ExtractorArm64)' == 'true'" />
+        <PmAudioAbi Include="x86_64" Condition="'$(_ExtractorX64)' == 'true'" />
+        <AndroidNativeLibrary Include="@(PmAudioAbi->'$(PmAudioDir)/%(Identity)/libpmaudio.so')" />
+        <AssemblyMetadata Include="AcoustIdClient" Value="$(AcoustIdClient)" />
+    </ItemGroup>
+    <!-- Android's build preparation generates the managed bindings for the project's Java sources. -->
+    <Target Name="CompileManagedAndroid" DependsOnTargets="$(_AndroidBuildDependsOn);PrepareForBuild;ResolveReferences;PrepareResources;Compile;CopyFilesToOutputDirectory" />
+    <Target Name="BuildPmAudio" BeforeTargets="BeforeBuild">
+        <Exec Command="bash &quot;$(MSBuildThisFileDirectory)pmaudio.sh&quot; &quot;$(PmAudioDir)&quot; @(PmAudioAbi, ' ')" />
+    </Target>
+</Project>

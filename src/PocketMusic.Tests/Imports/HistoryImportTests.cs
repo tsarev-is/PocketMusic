@@ -167,7 +167,7 @@ public sealed class HistoryMigrationTests
             {
                 Assert.Multiple(() =>
                 {
-                    Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(20));
+                    Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(new MigrationRunner().LatestVersion));
                     Assert.That(connection.Scalar<long>("SELECT COUNT(*) FROM playlist WHERE name = 'Keep'"), Is.EqualTo(1));
                     Assert.That(connection.Scalar<long>("SELECT COUNT(*) FROM playlist_item WHERE track_id = 1"), Is.EqualTo(1));
                     Assert.That(connection.Scalar<string>("SELECT surface FROM feedback WHERE kind = 'like'"), Is.EqualTo("library"));

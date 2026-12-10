@@ -63,6 +63,13 @@ public sealed record LibraryChange(IReadOnlyList<long> TrackIds, LibraryChangeKi
 public sealed class LibraryEvents
 {
     /// <summary>
+    /// Analysis or verification changed for these tracks. The flag indicates a change to local measurement state and library analysis progress.
+    /// </summary>
+    public event Action<IReadOnlyList<long>, bool>? AnalysisChanged;
+
+    internal void RaiseAnalysis(IReadOnlyList<long> tracks, bool measurements) => AnalysisChanged?.Invoke(tracks, measurements);
+
+    /// <summary>
     /// Raised after every committed change.
     /// </summary>
     public event EventHandler<LibraryChange>? Changed;

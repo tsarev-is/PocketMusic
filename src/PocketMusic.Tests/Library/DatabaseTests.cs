@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using PocketMusic.Core.DataSafety;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library.Data;
 
@@ -25,6 +26,51 @@ public sealed class DatabaseTests
         {
             Directory.Delete(_directory, recursive: true);
         }
+    }
+
+    [Test]
+    public void Migrations_EmbeddedScripts_AreNumberedFromOneWithoutGapsOrRepeats()
+    {
+        var versions = MigrationRunner.LoadEmbedded().Select(m => m.Version).ToList();
+        Assert.That(versions, Is.EqualTo(Enumerable.Range(1, versions.Count)));
+    }
+
+    [Test]
+    public async Task StageM3Version20WithoutALedgerUpgradesToAudioAnalysis()
+    {
+        using var c = Open();
+        var scripts = MigrationRunner.LoadEmbedded();
+        // The stage/m3 runner tracked the version with PRAGMA user_version alone.
+        foreach (var script in scripts.Where(m => m.Version <= 20)) c.Execute(script.Sql);
+        c.Execute("""
+            PRAGMA user_version=20;
+            INSERT INTO file(path,size,mtime,container,codec,tags_read_at) VALUES('old',1,1,'mp3','mp3',1);
+            INSERT INTO download_job(kind,target_ref,title,state,created_at,updated_at,discography_json)
+            VALUES('track','pending-copy','Song','queued',1,1,'{"track":{"recordingMbid":"target-recording"}}');
+            """);
+        var runner = new MigrationRunner();
+        Assert.That(runner.GetPending(c).First(), Is.EqualTo(scripts.Single(m => m.Version == 21 && m.Name == "audio_analysis")));
+        await runner.ApplyAsync(c, default);
+        Assert.That(MigrationRunner.GetVersion(c), Is.EqualTo(runner.LatestVersion));
+        Assert.That(runner.GetPending(c), Is.Empty);
+        Assert.That(c.Scalar<string>("SELECT target_recording_mbid FROM download_job"), Is.EqualTo("target-recording"));
+        Assert.That(c.Scalar<string>("SELECT state || ':' || lookup_requested || ':' || priority FROM file_analysis"), Is.EqualTo("pending:0:0"));
+        Assert.That(TableClasses.FindUnclassified(c), Is.Empty);
+    }
+
+    [Test]
+    public async Task LateScriptsAndRenumberedScriptsApplyOnce()
+    {
+        using var c = Open();
+        Migration first = new(1, "first", "CREATE TABLE first(id);");
+        Migration early = new(3, "early", "CREATE TABLE early(id);");
+        await new MigrationRunner([first, early]).ApplyAsync(c, default);
+        var merged = new MigrationRunner([first, new(2, "second", "CREATE TABLE second(id);"),
+            new(3, "third", "CREATE TABLE third(id);"), early with { Version = 4 }]);
+        await merged.ApplyAsync(c, default);
+        Assert.That(merged.GetPending(c), Is.Empty);
+        Assert.That(MigrationRunner.GetVersion(c), Is.EqualTo(4));
+        Assert.That(c.Scalar<int>("SELECT count(*) FROM sqlite_master WHERE name IN ('first','second','third','early')"), Is.EqualTo(4));
     }
 
     [Test]
@@ -133,7 +179,7 @@ public sealed class DatabaseTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(runner.LatestVersion, Is.GreaterThanOrEqualTo(1));
+            Assert.That(connection.Scalar<string>("SELECT name FROM schema_migration WHERE version=21"), Is.EqualTo("audio_analysis"));
             Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(runner.LatestVersion));
             Assert.That(runner.GetPending(connection), Is.Empty);
         });
@@ -175,18 +221,20 @@ public sealed class DatabaseTests
     }
 
     [Test]
-    public void Migrations_EmbeddedScripts_AreNumberedFromOneWithoutGapsOrRepeats()
+    public void Migrations_RejectAmbiguousIdentitiesAndMissingFirstScript()
     {
-        var versions = MigrationRunner.LoadEmbedded().Select(m => m.Version).ToList();
-
-        Assert.That(versions, Is.EqualTo(Enumerable.Range(1, versions.Count)));
+        Migration first = new(1, "first", "");
+        Assert.Throws<ArgumentException>(() => new MigrationRunner([first with { Version = 2 }]));
+        Assert.Throws<ArgumentException>(() => new MigrationRunner([first, first with { Name = "second" }]));
+        Assert.Throws<ArgumentException>(() => new MigrationRunner([first, first with { Version = 2 }]));
     }
 
     [Test]
-    public void Migrations_GapInNumbers_IsRejected()
+    public void Migrations_EmbeddedScripts_StartAtOneAndDoNotRepeatNumbers()
     {
-        Assert.Throws<ArgumentException>(() => _ = new MigrationRunner([new Migration(1, "a", ""), new Migration(3, "c", "")]));
-        Assert.Throws<ArgumentException>(() => _ = new MigrationRunner([new Migration(1, "a", ""), new Migration(1, "b", "")]));
+        var versions = MigrationRunner.LoadEmbedded().Select(m => m.Version).ToList();
+        Assert.That(versions[0], Is.EqualTo(1));
+        Assert.That(versions, Is.Ordered.Ascending.And.Unique);
     }
 
     [Test]
