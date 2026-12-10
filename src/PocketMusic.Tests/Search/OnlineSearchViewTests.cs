@@ -377,6 +377,48 @@ public sealed class OnlineSearchViewTests
     }
 
     [AvaloniaTest]
+    public async Task OnlySoundCloudOnAndFailing_NamesSoundCloudNotYouTube()
+    {
+        var soundCloud = new FakeSource { Id = "SoundCloud", DisplayName = "SoundCloud", Failure = SourceFailure.Blocked };
+        await using var s = new Setup(src => src.IsEnabled = false, extra: soundCloud);
+
+        await s.Model.SubmitAsyncWith("burial");
+        s.Until(() => s.Model.OnlineState == OnlineScreenState.Unreachable);
+
+        Assert.That(s.HasText("SoundCloud недоступен из текущей сети"), Is.True);
+        Assert.That(s.HasText("SoundCloud · недоступен из текущей сети"), Is.True, "the line of the source from the snapshot");
+        Assert.That(s.View.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? ""),
+            Has.None.Contains("YouTube Music"), "the source that is switched off is not named");
+    }
+
+    [AvaloniaTest]
+    public async Task OnlySoundCloudOnAndSwitchedOffMeanwhile_SaysThatSoundCloudIsOff()
+    {
+        var soundCloud = new FakeSource { Id = "SoundCloud", DisplayName = "SoundCloud", Failure = SourceFailure.Disabled };
+        await using var s = new Setup(src => src.IsEnabled = false, extra: soundCloud);
+
+        await s.Model.SubmitAsyncWith("burial");
+        s.Until(() => s.Model.OnlineState == OnlineScreenState.Disabled);
+
+        Assert.That(s.HasText("SoundCloud выключен в настройках"), Is.True);
+        Assert.That(s.HasText(OnlineSearchTexts.Disabled), Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task NothingFoundAnywhere_ShowsTheCountOfEverySource()
+    {
+        var soundCloud = new FakeSource { Id = "SoundCloud", DisplayName = "SoundCloud" };
+        await using var s = new Setup(extra: soundCloud);
+
+        await s.Model.SubmitAsyncWith("zzqqxx");
+        s.Until(() => s.Model.OnlineState == OnlineScreenState.NothingFound);
+
+        Assert.That(s.HasText(OnlineSearchTexts.NothingFoundTitle), Is.True);
+        Assert.That(s.HasText("YouTube Music · 0"), Is.True);
+        Assert.That(s.HasText("SoundCloud · 0"), Is.True);
+    }
+
+    [AvaloniaTest]
     public async Task BandcampAndYouTubeFailuresShareAHeadingAndInsetSourceDetails()
     {
         var bandcamp = new FakeSource { Id = SourceIds.Bandcamp, DisplayName = SourceIds.Bandcamp, Failure = SourceFailure.Unreachable };

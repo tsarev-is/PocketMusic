@@ -163,6 +163,7 @@ public sealed class ExternalServices
         OutboundProvider.CoverArtArchive => "privacy.cover-art",
         OutboundProvider.Lrclib => "privacy.lrclib",
         OutboundProvider.YouTubeMusic or OutboundProvider.YouTube => "source.youtube-music",
+        OutboundProvider.SoundCloud => "source.soundcloud",
         OutboundProvider.Bandcamp => "source.bandcamp",
         _ => null,
     };

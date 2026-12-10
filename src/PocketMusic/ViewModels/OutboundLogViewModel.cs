@@ -91,9 +91,9 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.ArtistCatalog => Strings.PrivacyArtistCatalog,
             OutboundOperation.CopyLookup => Strings.PrivacyCopyLookup,
             OutboundOperation.Download => Strings.PrivacyDownload,
-            OutboundOperation.Preview => "Предпрослушивание",
             OutboundOperation.FileEnrichment => Strings.PrivacyFileEnrichment,
             OutboundOperation.ExtractorUpdate => Strings.PrivacyExtractorUpdate,
+            OutboundOperation.Preview => Strings.PrivacyPreview,
             OutboundOperation.CoverFromSources => Strings.CoverSourcesTitle,
             _ => Strings.PrivacyUnknownOperation,
         };

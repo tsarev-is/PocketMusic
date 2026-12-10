@@ -78,6 +78,7 @@
         <PackageReference Include="Microsoft.Extensions.Logging" />
         <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer" />
         <PackageReference Include="Xamarin.AndroidX.Media3.Session" />
+        <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer.Hls" />
         <PackageReference Include="Xamarin.AndroidX.Annotation" />
         <PackageReference Include="Xamarin.AndroidX.Collection" />
         <PackageReference Include="Xamarin.AndroidX.Concurrent.Futures" />

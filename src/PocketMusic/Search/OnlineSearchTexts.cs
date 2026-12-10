@@ -215,6 +215,16 @@ public static class OnlineSearchTexts
     public const string StatusSearching = "ищем…";
 
     /// <summary>
+    /// The status of a source that the network blocks, in the line of the sources.
+    /// </summary>
+    public const string StatusBlocked = "недоступен из текущей сети";
+
+    /// <summary>
+    /// The status of a source that did not answer in its time, in the line of the sources.
+    /// </summary>
+    public const string StatusNoAnswer = "не ответил";
+
+    /// <summary>
     /// The action that searches the network for the artist by the name when the copy has no page of the artist.
     /// </summary>
     public const string FindArtist = "Найти исполнителя";
@@ -371,7 +381,37 @@ public static class OnlineSearchTexts
     /// <returns>
     /// The caption.
     /// </returns>
-    public static string OfficialityCaption(double officiality) => officiality >= 0.8 ? Official : Reupload;
+    public static string OfficialityCaption(double officiality) => officiality >= 0.8 ? Official : officiality >= 0.7 ? ArtistAccount : Reupload;
+
+    /// <summary>
+    /// Gets the line of the sheet of a SoundCloud album or playlist: the source, the kind, the account and how many tracks it has.
+    /// </summary>
+    /// <param name="set">
+    /// The album or playlist.
+    /// </param>
+    /// <returns>
+    /// «SoundCloud · Плейлист · Patros15 · 12 треков».
+    /// </returns>
+    public static string SetLine(RawResult set) => string.Join(" · ", new[]
+    {
+        "SoundCloud", ReleaseKind(set.ReleaseType), set.Artists.FirstOrDefault() ?? "",
+        set.TrackCount is > 0 and var count ? Core.Text.RuPlural.Track.Count(count) : "",
+    }.Where(p => p.Length > 0));
+
+    /// <summary>
+    /// Gets the spoken officiality of a copy of a source: SoundCloud has no videos, so its copy of another account is a reupload.
+    /// </summary>
+    /// <param name="officiality">
+    /// The officiality.
+    /// </param>
+    /// <param name="source">
+    /// The source of the copy.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string OfficialityCaption(double officiality, string source) =>
+        source == "SoundCloud" && officiality < 0.7 ? ReuploadLabel : OfficialityCaption(officiality);
 
     /// <summary>
     /// Gets the compact label of the officiality of a copy, shown after the title.
@@ -382,7 +422,69 @@ public static class OnlineSearchTexts
     /// <returns>
     /// The label.
     /// </returns>
-    public static string OfficialityLabel(double officiality) => officiality >= 0.8 ? Official : ReuploadLabel;
+    public static string OfficialityLabel(double officiality) => officiality >= 0.8 ? Official : officiality >= 0.7 ? ArtistAccount : ReuploadLabel;
+
+    /// <summary>
+    /// The label of a copy uploaded by the account of the artist (SoundCloud).
+    /// </summary>
+    public const string ArtistAccount = "аккаунт исполнителя";
+
+    /// <summary>
+    /// The reason of a copy that only a subscription of SoundCloud plays.
+    /// </summary>
+    public const string SubscriptionOnly = "Только по подписке SoundCloud";
+
+    /// <summary>
+    /// The reason of a copy that the region does not get.
+    /// </summary>
+    public const string RegionRestricted = "Недоступен в вашем регионе";
+
+    /// <summary>
+    /// The hint of a SoundCloud track whose uploader allowed the download of the original.
+    /// </summary>
+    public const string OriginalOnSite = "Оригинал автора есть на сайте SoundCloud (нужен вход)";
+
+    /// <summary>
+    /// The action that opens the page of a SoundCloud copy in the browser.
+    /// </summary>
+    public const string OpenInSoundCloud = "Открыть в SoundCloud";
+
+    /// <summary>
+    /// The action that opens the account of a SoundCloud copy.
+    /// </summary>
+    public const string ToAccount = "К аккаунту SoundCloud";
+
+    /// <summary>
+    /// The action that downloads a SoundCloud playlist.
+    /// </summary>
+    public const string DownloadPlaylist = "Скачать плейлист";
+
+    /// <summary>
+    /// Gets the reason why a copy cannot be had, or <see langword="null"/>.
+    /// </summary>
+    /// <param name="restriction">
+    /// The restriction of the copy.
+    /// </param>
+    /// <returns>
+    /// «Только по подписке SoundCloud», «Недоступен в вашем регионе» or <see langword="null"/>.
+    /// </returns>
+    public static string? RestrictionText(SourceRestriction restriction) => restriction switch
+    {
+        SourceRestriction.SubscriptionOnly => SubscriptionOnly,
+        SourceRestriction.Region => RegionRestricted,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Gets the name of a source for the rows: «YouTube Music», «SoundCloud».
+    /// </summary>
+    /// <param name="source">
+    /// The ID of the source in references.
+    /// </param>
+    /// <returns>
+    /// The name.
+    /// </returns>
+    public static string SourceNameOf(string source) => SourceLabel(source);
 
     /// <summary>
     /// Gets the kind of a release in Russian.
@@ -398,6 +500,8 @@ public static class OnlineSearchTexts
         "ALBUM" => "Альбом",
         "SINGLE" => "Сингл",
         "EP" => "EP",
+        "PLAYLIST" => "Плейлист",
+        "COMPILATION" => "Сборник",
         null or "" => "",
         _ => releaseType!,
     };
@@ -420,9 +524,29 @@ public static class OnlineSearchTexts
             SourceFailure.Unreachable when state.Name == SourceIds.Bandcamp => "не ответил",
             SourceFailure.Broken when state.Name == SourceIds.Bandcamp => StatusUnreachable,
             SourceFailure.Broken => StatusBroken,
+            SourceFailure.Blocked => StatusBlocked,
+            SourceFailure.NoAnswer => StatusNoAnswer,
             _ => StatusUnreachable,
         },
         _ => state.Found.ToString(System.Globalization.CultureInfo.InvariantCulture),
+    };
+
+    /// <summary>
+    /// Gets the title of the screen when a search found nothing because a source failed: the source by its name.
+    /// </summary>
+    /// <param name="state">
+    /// The failed source.
+    /// </param>
+    /// <returns>
+    /// «SoundCloud недоступен из текущей сети», «YouTube Music выключен в настройках»…
+    /// </returns>
+    public static string FailureTitle(SourceState state) => state.Failure switch
+    {
+        SourceFailure.Disabled => $"{state.Name} выключен в настройках",
+        SourceFailure.Broken => $"{state.Name} ответил непонятно",
+        SourceFailure.SiteChanged => $"{state.Name} изменил сайт",
+        SourceFailure.NoAnswer => $"{state.Name} не ответил",
+        _ => $"{state.Name} недоступен из текущей сети",
     };
 
     /// <summary>
@@ -434,7 +558,8 @@ public static class OnlineSearchTexts
     /// <returns>
     /// «Opus 160», or an empty string when the quality is not known.
     /// </returns>
-    public static string QualityCaption(AudioFormat? format) => format is null ? "" : format.BitrateKbps is { } kbps ? $"{(format.Codec == "mp3" ? "MP3" : format.Codec)} {kbps}" : format.Codec;
+    public static string QualityCaption(AudioFormat? format) => format is null ? ""
+        : Core.Acquisition.YtDlpProtocol.QualityLabel(format.Codec, format.BitrateKbps) ?? "";
 
     /// <summary>
     /// Gets the line of a source under the results.
@@ -451,9 +576,13 @@ public static class OnlineSearchTexts
         SourceStatus.Failed => state.Failure switch
         {
             { } failure when state.Name == SourceIds.Bandcamp => BandcampFailure(failure),
-            SourceFailure.Disabled => Disabled,
-            SourceFailure.Broken => Broken,
-            _ => Unreachable,
+            SourceFailure.Disabled => $"{state.Name} выключен в настройках",
+            SourceFailure.Broken => $"{state.Name} ответил непонятно",
+            SourceFailure.SiteChanged => $"{state.Name} изменил сайт. Попробуйте позже или обновите приложение",
+            SourceFailure.Blocked => $"{state.Name} недоступен из текущей сети. Попробуйте позже или выберите другой источник",
+            // A source that did not answer in its time is told in the line of the sources only, not over the results.
+            SourceFailure.NoAnswer => "",
+            _ => $"{state.Name} недоступен из текущей сети",
         },
         _ => "",
     };
@@ -512,7 +641,8 @@ public static class OnlineSearchTexts
     /// </returns>
     public static string SpeakTrack(TrackCard card)
     {
-        var parts = new List<string> { card.Primary.Title, card.Primary.Artists.FirstOrDefault() ?? "", SourceLabel(card.Primary.Raw.Source), OfficialityCaption(card.Primary.Raw.Officiality) };
+        var parts = new List<string> { card.Primary.Title, card.Primary.Artists.FirstOrDefault() ?? "", SourceNameOf(card.Primary.Raw.Source),
+            OfficialityCaption(card.Primary.Raw.Officiality, card.Primary.Raw.Source), RestrictionText(card.Primary.Raw.Restriction) ?? "" };
         if (QualityCaption(card.Primary.Raw.Format) is { Length: > 0 } quality)
             parts.Add(quality);
         parts.AddRange(Badges(card.Version).Select(Spoken));

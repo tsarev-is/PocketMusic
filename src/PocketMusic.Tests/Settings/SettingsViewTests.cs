@@ -55,6 +55,73 @@ public sealed class SettingsViewTests
     }
 
     [AvaloniaTest]
+    public async Task SoundCloudRowSwitchesTheSourceItsWifiAndShowsItsState()
+    {
+        await using var h = await Acquisition.DownloadHarness.CreateAsync();
+        var health = new Core.Sources.SoundCloud.SoundCloudHealth(h.Library.Writer, h.Library.Time);
+        await using var shell = ShellHarness.Create();
+        using var settings = new SettingsViewFixture(shell.Navigator, downloads: h.Coordinator, soundCloud: health);
+        using var services = Register(shell, settings, new RecordingLibraryCommands());
+        shell.Click("SettingsButton");
+        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var row = Row(page, "SoundCloud");
+        var wifi = page.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "SoundCloudWifiOnly");
+        ShellHarness.PumpUntil(() => row.Description == "За сутки операций не было");
+        Assert.That(row.IsOn, Is.True, "SoundCloud is on by default");
+        Assert.That(wifi.IsOn, Is.False, "it inherits «Только по Wi-Fi» of the downloads");
+
+        // The last search ended with a block of the network: the row tells it and the time of the attempt.
+        await health.RecordAsync(Core.Sources.SoundCloud.SoundCloudError.Blocked);
+        var time = TimeZoneInfo.ConvertTime(h.Library.Time.GetUtcNow(), TimeZoneInfo.Local).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        shell.Click((Button)wifi.FocusTarget);
+        ShellHarness.PumpUntil(() => wifi.IsOn && row.Description == "Недоступен из текущей сети · 0 % успешных за сутки · последняя попытка в " + time);
+        Assert.That(h.Coordinator.SoundCloudWifiOnly, Is.True);
+
+        // Switched off: the search does not call SoundCloud at all.
+        shell.Click((Button)row.FocusTarget);
+        ShellHarness.PumpUntil(() => !row.IsOn && !wifi.IsEffectivelyVisible);
+        Assert.That(h.Coordinator.SoundCloudEnabled, Is.False);
+        ShellHarness.PumpUntil(() => row.Description == "Выключен");
+        Assert.That(row.Description, Is.EqualTo("Выключен"), "a source that is off does not say «Работает»");
+        await using var rig = await Sources.SoundCloudRig.CreateAsync();
+        var soundCloud = new Core.Sources.SoundCloud.SoundCloudSearch(rig.Client, new Core.Metadata.Outbound.ExternalServices(h.Settings),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Core.Sources.SoundCloud.SoundCloudSearch>.Instance);
+        var youtube = new Search.FakeSource { Results = _ => [Search.Raws.Track("vid00000001", "Archangel", "Burial")] };
+        var results = await Search.OnlineRig.RunAsync(Search.OnlineRig.Create(rig.Library, [youtube, soundCloud]), "Burial Archangel");
+        Assert.That(results.Sources.Select(s => s.Name), Is.EqualTo(new[] { "YouTube Music" }));
+        Assert.That(rig.Web.Requests, Is.Empty, "the source is not called");
+
+        shell.Click((Button)row.FocusTarget);
+        ShellHarness.PumpUntil(() => row.IsOn && wifi.IsEffectivelyVisible);
+        Assert.That(soundCloud.IsEnabled, Is.True, "the next search includes SoundCloud without a restart");
+    }
+
+    [AvaloniaTest]
+    public async Task ASourceSwitchedOnInDownloads_IsOnInTheOpenSettings()
+    {
+        await using var h = await Acquisition.DownloadHarness.CreateAsync();
+        await using var shell = ShellHarness.Create();
+        using var settings = new SettingsViewFixture(shell.Navigator, downloads: h.Coordinator);
+        using var services = Register(shell, settings, new RecordingLibraryCommands());
+        shell.Click("SettingsButton");
+        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var row = Row(page, "SoundCloud");
+        ShellHarness.PumpUntil(() => row.IsOn);
+
+        // «Включить источник» of a job in «Загрузки» while «Настройки» stays open.
+        await h.Coordinator.SetSoundCloudAsync(false);
+        ShellHarness.PumpUntil(() => !row.IsOn);
+        Assert.That(row.IsOn, Is.False, "the open page heard the switch");
+        await h.Coordinator.SetSoundCloudAsync(true);
+        ShellHarness.PumpUntil(() => row.IsOn);
+
+        Assert.That(row.IsOn, Is.True, "the switch shows what is stored, so a tap does not turn the source off");
+        shell.Click((Button)row.FocusTarget);
+        ShellHarness.PumpUntil(() => !row.IsOn);
+        Assert.That(h.Coordinator.SoundCloudEnabled, Is.False, "the tap turns it off, as the switch showed");
+    }
+
+    [AvaloniaTest]
     [TestCase(true)]
     [TestCase(false)]
     public async Task FolderAccessExplainsBothGrants(bool audio)

@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Bandcamp search, artist and label discographies, previews and MP3 128 downloads, with browser links for free archives.
 - Bandcamp archive provenance and a format hint for ZIPs containing only unsupported audio.
 - Import of Spotify, YouTube Music and plain track-list exports into playlists, hearts, listening history and the wishlist, without a network request.
+- SoundCloud source: search of tracks, albums, playlists and accounts in «Найти и скачать», account pages, previews of HLS streams, downloads of the best free stream (never the original or a Go+ snippet), its own reasons, provenance, and a switch with Wi-Fi only and state in «Источники».
 - Album artwork refresh with larger Cover Art Archive images, a YouTube Music fallback, and provenance that protects covers supplied by the owner.
 - Album details show artwork from another edition and offer a larger matching cover when one is already available.
 - On-device loudness, true peak, Chromaprint and frequency-band analysis, calculated track and album ReplayGain, and optional AcoustID verification of downloads.

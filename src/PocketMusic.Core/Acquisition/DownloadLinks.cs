@@ -61,7 +61,7 @@ public sealed record DownloadLink(string Url, string Source, LinkType Type, stri
     /// <summary>
     /// Builds the initial job, including local refusals and source preferences.
     /// </summary>
-    public DownloadRequest Request(bool youtubeEnabled)
+    public DownloadRequest Request(bool youtubeEnabled, bool soundCloudEnabled = true)
     {
         var reason = Type switch
         {
@@ -69,12 +69,33 @@ public sealed record DownloadLink(string Url, string Source, LinkType Type, stri
             LinkType.Channel => DownloadReason.Channel,
             LinkType.Bandcamp => DownloadReason.Bandcamp,
             _ when Source is "YouTube" or "YouTubeMusic" && !youtubeEnabled => DownloadReason.SourceDisabled,
+            _ when Source == "SoundCloud" && !soundCloudEnabled => DownloadReason.SourceDisabled,
             _ => DownloadReason.None,
         };
-        return new(DownloadKind.Link, new(Source, Id, Url, Source == "YouTubeMusic" ? "YouTube Music" : Source, Artist)
+        var title = Source == "SoundCloud" && SoundCloudTitle(Url) is { } named ? named : Source == "YouTubeMusic" ? "YouTube Music" : Source;
+        return new(DownloadKind.Link, new(Source, Id, Url, title, Artist)
         {
             Link = new(Type), InitialReason = reason,
         });
+    }
+
+    // The address of a SoundCloud track or set names it (soundcloud.com/<account>/<name>, …/sets/<name>): until SoundCloud is asked,
+    // or when it is switched off, the job shows that name rather than the name of the source.
+    private static string? SoundCloudTitle(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return null;
+        var path = uri.AbsolutePath.Trim('/').Split('/');
+        var slug = path switch
+        {
+            [_, "sets", var set, ..] => set,
+            [_, var track, ..] => track,
+            _ => null,
+        };
+        if (slug is null)
+            return null;
+        var words = Uri.UnescapeDataString(slug).Replace('-', ' ').Replace('_', ' ').Trim();
+        return words.Length == 0 ? null : char.ToUpperInvariant(words[0]) + words[1..];
     }
 }
 
@@ -187,4 +208,15 @@ public static partial class DownloadLinks
 /// </param>
 public sealed record LinkMetadata(LinkType Type, string? AlbumArtist = null, int? Year = null, int? TrackNumber = null,
     string? Officiality = null, bool EditionMismatch = false, string? Container = null, double? Bitrate = null,
-    int? Available = null, int? Total = null, bool Matched = false, string? BandId = null, string? ReleaseId = null, string? SourcePage = null);
+    int? Available = null, int? Total = null, bool Matched = false, string? BandId = null, string? ReleaseId = null, string? SourcePage = null)
+{
+    /// <summary>
+    /// The account of the source that uploaded the item (SoundCloud), kept in the provenance.
+    /// </summary>
+    public string? Account { get; init; }
+
+    /// <summary>
+    /// How the file came: <c>stream</c> for a stream of the source (SoundCloud gives no original without an account).
+    /// </summary>
+    public string? Delivery { get; init; }
+}

@@ -48,9 +48,9 @@ public sealed class OnlineRowViewTests
                     Raws.Track("vid00000003", "Creep", "Radiohead", durationMs: 239_000, officiality: 0.2),
                 ],
             };
+            // The browser the test gives, or one that records what it was asked to open.
             var services = new ServiceCollection();
-            if (browser is not null)
-                services.AddSingleton(browser);
+            services.AddSingleton(browser ?? Links);
             _actionServices = services.BuildServiceProvider();
             Settings = new MemorySettings();
             Settings.Set(SearchViewModel.ModeKey, "FindAndDownload");
@@ -69,6 +69,8 @@ public sealed class OnlineRowViewTests
         }
 
         public DownloadHarness Downloads { get; }
+
+        public RecordingLinks Links { get; } = new();
 
         public FakeSource Source { get; }
 
@@ -133,6 +135,92 @@ public sealed class OnlineRowViewTests
             await _snackbarServices.DisposeAsync();
             await _actionServices.DisposeAsync();
         }
+    }
+
+    internal sealed class RecordingLinks : ISourceLinkLauncher
+    {
+        public List<Uri> Opened { get; } = [];
+
+        public void Open(Uri address) => Opened.Add(address);
+    }
+
+    private static RawResult SoundCloud(string fixture) => Core.Sources.SoundCloud.SoundCloudResults.Track(
+        Core.Sources.SoundCloud.SoundCloudParser.Track(Sources.SoundCloudFixtures.Read(fixture)));
+
+    [AvaloniaTest]
+    public async Task ASoundCloudCardWhoseOriginalIsAllowed_TellsItAndOpensThePageOfTheTrack()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads);
+        scene.Source.Results = _ => [SoundCloud("track-downloadable.json"), SoundCloud("track-mp3.json")];
+        await scene.Rig.Model.SetQueryAsync("archangel", SearchInput.Pasted);
+        await scene.Rig.Model.SubmitAsync();
+        scene.Until(() => scene.Row("161335611") is not null && scene.Row("1954602163") is not null);
+
+        var row = scene.Row("161335611")!;
+        Assert.That(row.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain("SoundCloud").And.Contain("AAC 160"), "the quality is written as everywhere else: «AAC 160»");
+        scene.OpenMenu("161335611");
+
+        Assert.That(scene.Rig.Harness.Window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible &&
+            t.Text?.Contains(OnlineSearchTexts.OriginalOnSite, StringComparison.Ordinal) == true), Is.True);
+        Assert.That(scene.MenuButton(OnlineSearchTexts.OpenInSoundCloud), Is.Not.Null);
+        Assert.That(scene.MenuButton(OnlineSearchTexts.Download), Is.Not.Null, "the stream is downloaded, not the original");
+        scene.Choose(OnlineSearchTexts.OpenInSoundCloud);
+        scene.Until(() => scene.MenuButton(OnlineSearchTexts.OpenInSoundCloud) is null);
+        Assert.That(scene.Links.Opened, Is.EqualTo(new[] { new Uri("https://soundcloud.com/burial-uk-1/archangel") }),
+            "the page of the track is opened once, by its permalink");
+
+        scene.OpenMenu("1954602163");
+        scene.Until(() => scene.MenuButton(OnlineSearchTexts.Download) is not null);
+        Assert.That(scene.MenuButton(OnlineSearchTexts.OpenInSoundCloud), Is.Null, "no hint when the uploader did not allow the original");
+        Assert.That(scene.Rig.Harness.Window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible &&
+            t.Text?.Contains(OnlineSearchTexts.OriginalOnSite, StringComparison.Ordinal) == true), Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task ASoundCloudReuploadAndASoundCloudSet_SayTheirSourceInTheirOwnWords()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads);
+        var set = Core.Sources.SoundCloud.SoundCloudResults.Playlist(Core.Sources.SoundCloud.SoundCloudParser.Page(
+            Sources.SoundCloudFixtures.Read("user-albums.json"), Core.Sources.SoundCloud.SoundCloudParser.Playlist).Items[0]);
+        scene.Source.Results = _ => [SoundCloud("track-downloadable.json"), set];
+        await scene.Rig.Model.SetQueryAsync("archangel", SearchInput.Pasted);
+        await scene.Rig.Model.SubmitAsync();
+        scene.Until(() => scene.Row("161335611") is not null);
+
+        var open = scene.Row("161335611")!.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "NetworkTrackOpen");
+        var spoken = AutomationProperties.GetName(open);
+        Assert.That(spoken, Does.Contain("SoundCloud, перезаливка"));
+        Assert.That(spoken, Does.Not.Contain("видео"), "SoundCloud has no videos");
+        var card = scene.Rig.Harness.Window.GetVisualDescendants().OfType<PocketMusic.DesignSystem.Controls.AlbumCard>().Single();
+        Assert.That(AutomationProperties.GetName(card), Does.Contain("SoundCloud"));
+        Assert.That(card.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains("SoundCloud", StringComparison.Ordinal) == true), Is.True,
+            "the set says it is from SoundCloud on the card too");
+        Assert.That(OnlineSearchTexts.SetLine(set), Is.EqualTo("SoundCloud · Альбом · After The Burial · 2 трека"), "the sheet of the set tells its size");
+    }
+
+    [AvaloniaTest]
+    public async Task ASoundCloudCopyOnlyBySubscription_IsMutedWithItsReasonAndNoDownload()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads);
+        scene.Source.Results = _ => [SoundCloud("track-snip.json")];
+        await scene.Rig.Model.SetQueryAsync("gods plan", SearchInput.Pasted);
+        await scene.Rig.Model.SubmitAsync();
+        scene.Until(() => scene.Row("386265671") is not null);
+
+        var row = scene.Row("386265671")!;
+        Assert.That(row.Restricted, Is.True);
+        Assert.That(row.Button.IsVisible, Is.False, "no «Скачать»");
+        Assert.That(row.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == OnlineSearchTexts.SubscriptionOnly), Is.True);
+        Assert.That(row.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "NetworkTrackOpen").Content is Control { Opacity: < 1 }, Is.True,
+            "the copy is muted");
+        scene.OpenMenu("386265671");
+        Assert.That(scene.MenuButton(OnlineSearchTexts.Download), Is.Null);
+        Assert.That(scene.MenuButton(OnlineSearchTexts.Preview), Is.Null, "no «Послушать фрагмент»");
+        Assert.That(scene.Rig.Harness.Window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible &&
+            t.Text?.Contains(OnlineSearchTexts.SubscriptionOnly, StringComparison.Ordinal) == true), Is.True);
     }
 
     private sealed class Layered(IServiceProvider own, IServiceProvider? fallback) : IServiceProvider

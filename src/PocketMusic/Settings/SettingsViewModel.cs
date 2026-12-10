@@ -26,8 +26,53 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     ILogger<SettingsViewModel> logger, Core.Acquisition.DownloadCoordinator? downloads = null, Core.Sources.YouTube.YouTubeHealth? health = null,
     Core.Sources.Bandcamp.BandcampClient? bandcamp = null, Core.Preview.PreviewController? preview = null, INetworkStatus? network = null,
     Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null,
-    CoverPolicy? covers = null, ExternalServices? externalServices = null) : ObservableObject
+    CoverPolicy? covers = null, ExternalServices? externalServices = null, Core.Sources.SoundCloud.SoundCloudHealth? soundCloud = null) : ObservableObject
 {
+    /// <summary>
+    /// Whether SoundCloud is switched on.
+    /// </summary>
+    public bool SoundCloudEnabled => downloads?.SoundCloudEnabled ?? true;
+
+    /// <summary>
+    /// Switches SoundCloud on or off; the next search follows without a restart.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the waiting downloads follow.
+    /// </returns>
+    public Task ToggleSoundCloudAsync() => downloads?.SetSoundCloudAsync(!SoundCloudEnabled) ?? Task.CompletedTask;
+
+    /// <summary>
+    /// Whether the downloads of SoundCloud wait for Wi-Fi.
+    /// </summary>
+    public bool SoundCloudWifiOnly => downloads?.SoundCloudWifiOnly ?? false;
+
+    /// <summary>
+    /// Switches «Только по Wi-Fi» of SoundCloud.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the downloads follow.
+    /// </returns>
+    public Task ToggleSoundCloudWifiOnlyAsync() => downloads?.SetSoundCloudWifiOnlyAsync(!SoundCloudWifiOnly) ?? Task.CompletedTask;
+
+    /// <summary>
+    /// Reads the state of SoundCloud for its row.
+    /// </summary>
+    /// <returns>
+    /// The state from the last operation.
+    /// </returns>
+    public async Task<Core.Sources.SoundCloud.SoundCloudState> SoundCloudStateAsync()
+    {
+        if (soundCloud is not null)
+        {
+            try { return await soundCloud.ReadAsync().ConfigureAwait(false); }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or InvalidOperationException)
+            {
+                logger.LogWarning(ex, "SoundCloud health is unavailable.");
+            }
+        }
+        return Core.Sources.SoundCloud.SoundCloudState.None;
+    }
+
     /// <summary>
     /// Whether either YouTube host can be used.
     /// </summary>
@@ -273,6 +318,8 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         restore.Restored += OnRestored;
         access.Changed += OnAccessChanged;
         library.Changed += OnLibraryChanged;
+        if (downloads is not null)
+            downloads.Sources.Toggled += OnSourceToggled;
         if (externalServices is not null)
         {
             externalServices.Toggled += OnExternalServiceChanged;
@@ -300,6 +347,8 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         restore.Restored -= OnRestored;
         access.Changed -= OnAccessChanged;
         library.Changed -= OnLibraryChanged;
+        if (downloads is not null)
+            downloads.Sources.Toggled -= OnSourceToggled;
         if (externalServices is not null)
         {
             externalServices.Toggled -= OnExternalServiceChanged;
@@ -313,6 +362,13 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     private void OnBandcampNetworkChanged(object? sender, EventArgs args) => OnBandcampHealthChanged();
 
     private void OnBandcampHealthChanged() => UiThread.Run(() => OnPropertyChanged(nameof(BandcampStatus)));
+
+    /// <summary>
+    /// Raised when a source was switched on or off anywhere in the app (in «Загрузки» too): the rows of the sources follow.
+    /// </summary>
+    public event EventHandler? SourcesChanged;
+
+    private void OnSourceToggled(object? sender, Core.Metadata.Outbound.ServiceToggledEventArgs e) => SourcesChanged?.Invoke(this, EventArgs.Empty);
 
     /// <summary>
     /// Applies and saves a preference.

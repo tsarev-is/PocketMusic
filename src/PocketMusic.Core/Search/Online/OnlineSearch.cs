@@ -157,7 +157,10 @@ public sealed class OnlineSearch(
         var found = new Dictionary<string, int>(StringComparer.Ordinal);
         var running = 0;
         var channel = Channel.CreateUnbounded<Signal>();
-        foreach (var source in _sources.Where(s => s.IsEnabled || s.Provider != OutboundProvider.Bandcamp))
+        // A source the owner switched off is not in the line of the sources while another one searches; when every source is off, the
+        // line says so, without Bandcamp, which is never listed while it is off.
+        var anyEnabled = _sources.Any(s => s.IsEnabled);
+        foreach (var source in _sources.Where(s => s.IsEnabled || !anyEnabled && s.Provider != OutboundProvider.Bandcamp))
         {
             builder.SetSource(source.IsEnabled
                 ? new SourceState(source.DisplayName, SourceStatus.Searching, null, 0)
@@ -270,6 +273,20 @@ public sealed class OnlineSearch(
     private async Task Pump(ISearchSource source, string query, OutboundIntent intent, ChannelWriter<Signal> writer, CancellationToken token)
     {
         SourceFailure? failure = null;
+        // What the source needs once (a key of its web API) is not counted in the time of its answer.
+        try
+        {
+            await source.PrepareAsync(intent, token).ConfigureAwait(false);
+        }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogInformation("SRCH-SOURCE The source {Source} could not prepare ({Error}).", source.DisplayName, ex.GetType().Name);
+        }
+
         using var limit = new CancellationTokenSource(_tuning.SourceTimeout, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, limit.Token);
         try

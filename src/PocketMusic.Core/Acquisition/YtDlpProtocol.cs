@@ -97,7 +97,23 @@ public sealed record ItemFinished(string FilePath, string? FormatId) : EngineEve
 /// <param name="Code">
 /// A short technical code for «Подробности».
 /// </param>
-public sealed record ItemFailed(EngineError Error, string Code) : EngineEvent;
+public sealed record ItemFailed(EngineError Error, string Code) : EngineEvent
+{
+    /// <summary>
+    /// The title of the item, when the source read it before it refused it.
+    /// </summary>
+    public string? Title { get; init; }
+
+    /// <summary>
+    /// The artist of the item, when the source read it.
+    /// </summary>
+    public string? Artist { get; init; }
+
+    /// <summary>
+    /// The page of the item, when the source read it.
+    /// </summary>
+    public string? Url { get; init; }
+}
 
 /// <summary>
 /// Classes of the errors of a source.
@@ -178,6 +194,13 @@ public enum EngineError
     /// </summary>
     SourceDisabled,
     /// <summary>
+    /// Without a subscription of the source only a snippet plays: «Только по подписке SoundCloud».
+    /// </summary>
+    SubscriptionOnly,
+    /// <summary>
+    /// The source does not give the item in the region of the request: «Недоступен в вашем регионе».
+    /// </summary>
+    RegionRestricted,
     /// Bandcamp offers the track only with purchase.
     /// </summary>
     PurchaseRequired,

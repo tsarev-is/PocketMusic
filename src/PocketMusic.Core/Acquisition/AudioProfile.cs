@@ -1,5 +1,8 @@
 namespace PocketMusic.Core.Acquisition;
 
+/// <summary>
+/// The bands of the quality profile as format selectors of yt-dlp.
+/// </summary>
 internal static class AudioProfile
 {
     // Each alternative selects the best audio-only stream in one quality band. yt-dlp
@@ -17,17 +20,47 @@ internal static class AudioProfile
 
     public static readonly string Selector = Select(Bands);
 
+    // SoundCloud: the same bands, with every AAC stream before the MP3 128 of an old upload (AAC 160, then AAC 96, then MP3 128).
+    private static readonly (string Codec, int Minimum)[] SoundCloudBands =
+        [.. Bands.TakeWhile(b => b != (Mp3, 128)), (Aac, 0), .. Bands.SkipWhile(b => b != (Mp3, 128)).Where(b => b != (Aac, 0))];
+
+    /// <summary>
+    /// The place of a stream in the bands of SoundCloud: the stream with the lower place is the one the app takes.
+    /// </summary>
+    /// <param name="codec">
+    /// <c>aac</c>, <c>mp3</c>, <c>opus</c>, <c>flac</c> or <c>vorbis</c>.
+    /// </param>
+    /// <param name="kbps">
+    /// The bitrate, or <see langword="null"/>.
+    /// </param>
+    /// <returns>
+    /// The place, or <see cref="int.MaxValue"/> for a format no band takes.
+    /// </returns>
+    public static int SoundCloudPlace(string codec, int? kbps)
+    {
+        var fragment = Fragment(codec);
+        for (var i = 0; i < SoundCloudBands.Length; i++)
+        {
+            if (SoundCloudBands[i].Codec == fragment && (kbps ?? 0) >= SoundCloudBands[i].Minimum)
+                return i;
+        }
+
+        return int.MaxValue;
+    }
+
+    private static string? Fragment(string? name) => name?.ToLowerInvariant() switch
+    {
+        "aac" => Aac,
+        "mp3" => Mp3,
+        "opus" => Opus,
+        "flac" => "[acodec=flac]",
+        "vorbis" => "[acodec=vorbis]",
+        _ => null,
+    };
+
     public static string? ForCodec(string? name, string fallback)
     {
-        var codec = name?.ToLowerInvariant() switch
-        {
-            "aac" => Aac,
-            "mp3" => Mp3,
-            "opus" => Opus,
-            "flac" => "[acodec=flac]",
-            "vorbis" => "[acodec=vorbis]",
-            _ => null,
-        };
+        var codec = Fragment(name);
         return codec is null ? null : Select(Bands.Where(b => b.Codec == codec)) + "/" + fallback;
     }
 

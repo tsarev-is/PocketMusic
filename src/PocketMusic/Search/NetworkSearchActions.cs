@@ -151,7 +151,55 @@ public sealed class NetworkSearchActions : IDisposable
     /// The copy.
     /// </param>
     /// <returns><see langword="true"/> when its source gives a stream.</returns>
-    public bool CanPreview(NormalizedCopy copy) => copy.Raw.StreamAvailable != false && _search.CanPreview(copy.Raw.Source);
+    public bool CanPreview(NormalizedCopy copy) => CanDownload(copy) && _search.CanPreview(copy.Raw.Source);
+
+    /// <summary>
+    /// Whether a copy can be downloaded: its source gives it without an account.
+    /// </summary>
+    /// <param name="copy">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> for a snippet of a subscription, a copy closed for the region, or a copy whose source said it has no stream.
+    /// </returns>
+    public static bool CanDownload(NormalizedCopy copy) => copy.Raw.Restriction == Core.Sources.SourceRestriction.None && copy.Raw.StreamAvailable != false;
+
+    /// <summary>
+    /// Downloads an album or a playlist of SoundCloud by its address, through the shared pipeline of links: the same choice of the stream,
+    /// the same check of the whole track and the same provenance as a track from the search.
+    /// </summary>
+    /// <param name="result">
+    /// The album or the playlist.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the job is in the queue.
+    /// </returns>
+    public async Task DownloadCollectionAsync(Core.Sources.RawResult result)
+    {
+        if (!_downloads.SoundCloudEnabled)
+        {
+            _messages.Show(new SnackbarMessage(OnlineSearchTexts.SourceOff));
+            return;
+        }
+
+        if (DownloadLinks.Parse(NetworkDownloads.UrlOf(result)) is { } link)
+        {
+            await _downloads.ReceiveLinkAsync(link).ConfigureAwait(true);
+            _messages.Show(new SnackbarMessage(OnlineSearchTexts.DownloadStarted));
+        }
+    }
+
+    /// <summary>
+    /// Opens the page of a copy on the site of its source in the browser.
+    /// </summary>
+    /// <param name="address">
+    /// The page.
+    /// </param>
+    public void OpenPage(string? address)
+    {
+        if (Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+            _services.GetService<Core.Platform.ISourceLinkLauncher>()?.Open(uri);
+    }
 
     /// <summary>
     /// Gets the state of the button of a card from the jobs started by this screen.
@@ -229,16 +277,20 @@ public sealed class NetworkSearchActions : IDisposable
     /// </returns>
     public async Task DownloadAsync(NormalizedCopy copy)
     {
-        if (copy.Raw.StreamAvailable == false)
+        var soundCloud = copy.Raw.Source == Core.Sources.SoundCloud.SoundCloudParser.SourceName;
+        if (!CanDownload(copy))
             return;
 
-        if (copy.Raw.Source == SourceIds.Bandcamp ? !_downloads.BandcampEnabled : !_downloads.YouTubeEnabled)
+        if (soundCloud ? !_downloads.SoundCloudEnabled : copy.Raw.Source == SourceIds.Bandcamp ? !_downloads.BandcampEnabled : !_downloads.YouTubeEnabled)
         {
             _messages.Show(new SnackbarMessage(OnlineSearchTexts.SourceOff));
             return;
         }
 
-        var id = _trackDownloads is null || copy.Raw.Source == SourceIds.Bandcamp ? await _downloads.EnqueueAsync(NetworkDownloads.Track(copy)).ConfigureAwait(true)
+        // The release audio of YouTube Music is looked for only for its own copies; a copy of SoundCloud or Bandcamp is downloaded as it was
+        // shown.
+        var id = _trackDownloads is null || soundCloud || copy.Raw.Source == SourceIds.Bandcamp
+            ? await _downloads.EnqueueAsync(NetworkDownloads.Track(copy)).ConfigureAwait(true)
             : await _trackDownloads.DownloadAsync(copy).ConfigureAwait(true);
         _jobs[copy.Ref] = id;
         if (await _downloads.Store.GetAsync(id).ConfigureAwait(true) is { } job)

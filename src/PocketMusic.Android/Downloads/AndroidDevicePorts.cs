@@ -31,7 +31,11 @@ internal sealed class AndroidNetworkStatus : ConnectivityManager.NetworkCallback
     public bool IsConnected => Capabilities()?.HasCapability(NetCapability.Internet) == true;
 
     /// <inheritdoc />
-    public bool IsUnmetered => Capabilities()?.HasCapability(NetCapability.NotMetered) == true;
+    /// <remarks>
+    /// The transport, not the meter: «Только по Wi-Fi» is the same condition for the job scheduler, the outbound boundary at the start of
+    /// every request and a transfer that runs (an unmetered mobile network is not Wi-Fi, a metered Wi-Fi is).
+    /// </remarks>
+    public bool IsUnmetered => Capabilities()?.HasTransport(TransportType.Wifi) == true;
 
     /// <inheritdoc />
     public override void OnAvailable(Network network) => Changed?.Invoke(this, EventArgs.Empty);

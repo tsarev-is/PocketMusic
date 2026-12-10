@@ -21,7 +21,13 @@ namespace PocketMusic.Core.Playback;
 /// <param name="DurationMs">
 /// The duration, when known.
 /// </param>
-public sealed record PreviewItem(string Ref, string StreamUrl, IReadOnlyDictionary<string, string> Headers, string Title, string? Artist, long? DurationMs);
+public sealed record PreviewItem(string Ref, string StreamUrl, IReadOnlyDictionary<string, string> Headers, string Title, string? Artist, long? DurationMs)
+{
+    /// <summary>
+    /// Whether the address is an HLS playlist (SoundCloud), which the player opens with its HLS source.
+    /// </summary>
+    public bool Hls { get; init; }
+}
 
 /// <summary>
 /// What the screens know about the preview that plays.

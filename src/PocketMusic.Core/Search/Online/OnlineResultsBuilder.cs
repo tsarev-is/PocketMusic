@@ -108,6 +108,12 @@ public sealed class OnlineResultsBuilder
             if (better)
                 cluster.Primary = copy;
         }
+        else if (cluster.Primary.Raw.Restriction != SourceRestriction.None && copy.Raw.Restriction == SourceRestriction.None)
+        {
+            // A shown card whose copy cannot be had without an account takes the first copy that can: the card keeps its place and
+            // its identity, and «Скачать» and «Послушать фрагмент» act on a copy that works.
+            cluster.Primary = copy;
+        }
         else if (better)
         {
             cluster.HasBetter = true;
@@ -131,6 +137,8 @@ public sealed class OnlineResultsBuilder
             var typical = CardOrder.Typical(_clusters.Select(c => c.Primary));
             var ordered = _clusters.Select((c, i) => (c, i))
                 .OrderBy(x => CardOrder.IsMix(x.c.Primary, typical) ? 1 : 0)
+                // A copy that cannot be had without an account is shown, muted, after the others.
+                .ThenBy(x => x.c.Primary.Raw.Restriction == SourceRestriction.None ? 0 : 1)
                 .ThenByDescending(x => CardOrder.Tier(x.c.Primary))
                 .ThenByDescending(x => CardOrder.Relevance(_query, x.c.Primary))
                 .ThenBy(x => x.i)

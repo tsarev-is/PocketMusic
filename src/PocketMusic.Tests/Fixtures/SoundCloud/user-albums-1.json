@@ -1,0 +1,518 @@
+{
+ "collection": [
+  {
+   "id": 2030986269,
+   "kind": "playlist",
+   "title": "Embrace the Infinity",
+   "duration": 526655,
+   "is_album": true,
+   "set_type": "album",
+   "track_count": 2,
+   "release_date": "2023-03-30T00:00:00Z",
+   "created_at": "2025-06-02T22:28:54Z",
+   "display_date": "2023-03-30T00:00:00Z",
+   "published_at": "2023-03-30T00:00:00Z",
+   "permalink_url": "https://soundcloud.com/after-the-burial/sets/embrace-the-infinity-1",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   },
+   "tracks": [
+    {
+     "id": 1475483302,
+     "kind": "track",
+     "title": "Nothing Gold",
+     "duration": 256557,
+     "full_duration": 256549,
+     "genre": "Metal",
+     "created_at": "2023-03-23T06:31:57Z",
+     "display_date": "2023-03-30T00:00:00Z",
+     "release_date": "2023-03-30T00:00:00Z",
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 11821,
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/after-the-burial/nothing-gold",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 1475483302,
+      "artist": "After The Burial",
+      "album_title": "Embrace the Infinity",
+      "release_title": "Nothing Gold",
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475483302/4dc1693f-f4d6-4a51-8dc5-a02cc7a5c8db/stream/cbc-encrypted-hls",
+        "preset": "aac_160k",
+        "duration": 256557,
+        "snipped": false,
+        "format": {
+         "protocol": "cbc-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475483302/4dc1693f-f4d6-4a51-8dc5-a02cc7a5c8db/stream/ctr-encrypted-hls",
+        "preset": "aac_160k",
+        "duration": 256557,
+        "snipped": false,
+        "format": {
+         "protocol": "ctr-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475483302/517e8c40-b316-4ddf-99da-736071ccc1bf/stream/cbc-encrypted-hls",
+        "preset": "aac_96k",
+        "duration": 256557,
+        "snipped": false,
+        "format": {
+         "protocol": "cbc-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475483302/517e8c40-b316-4ddf-99da-736071ccc1bf/stream/ctr-encrypted-hls",
+        "preset": "aac_96k",
+        "duration": 256557,
+        "snipped": false,
+        "format": {
+         "protocol": "ctr-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475483302/8b9e6e2b-143b-41e8-8410-87dff099ace3/stream/cbc-encrypted-hls",
+        "preset": "abr_sq",
+        "duration": 256557,
+        "snipped": false,
+        "format": {
+         "protocol": "cbc-encrypted-hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475483302/8b9e6e2b-143b-41e8-8410-87dff099ace3/stream/ctr-encrypted-hls",
+        "preset": "abr_sq",
+        "duration": 256557,
+        "snipped": false,
+        "format": {
+         "protocol": "ctr-encrypted-hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 203406920,
+     "user": {
+      "id": 203406920,
+      "kind": "user",
+      "username": "After The Burial",
+      "full_name": "",
+      "verified": false,
+      "permalink": "after-the-burial",
+      "permalink_url": "https://soundcloud.com/after-the-burial",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 3974
+     }
+    },
+    {
+     "id": 1475484250,
+     "kind": "track",
+     "title": "Death Keeps Us From Living",
+     "duration": 270104,
+     "full_duration": 270106,
+     "genre": "Metal",
+     "created_at": "2023-03-23T06:32:42Z",
+     "display_date": "2023-03-30T00:00:00Z",
+     "release_date": "2023-03-30T00:00:00Z",
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 21654,
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/after-the-burial/death-keeps-us-from-living",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 1475484250,
+      "artist": "After The Burial",
+      "album_title": "Embrace the Infinity",
+      "release_title": "Death Keeps Us From Living",
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475484250/9e199e6d-e1e6-46d9-94b7-192dcfed1b99/stream/cbc-encrypted-hls",
+        "preset": "aac_160k",
+        "duration": 270104,
+        "snipped": false,
+        "format": {
+         "protocol": "cbc-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475484250/9e199e6d-e1e6-46d9-94b7-192dcfed1b99/stream/ctr-encrypted-hls",
+        "preset": "aac_160k",
+        "duration": 270104,
+        "snipped": false,
+        "format": {
+         "protocol": "ctr-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475484250/698c9959-73c2-4903-bba9-e50ebfe84208/stream/cbc-encrypted-hls",
+        "preset": "aac_96k",
+        "duration": 270104,
+        "snipped": false,
+        "format": {
+         "protocol": "cbc-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475484250/698c9959-73c2-4903-bba9-e50ebfe84208/stream/ctr-encrypted-hls",
+        "preset": "aac_96k",
+        "duration": 270104,
+        "snipped": false,
+        "format": {
+         "protocol": "ctr-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475484250/3dd14efd-2f15-41c9-9714-f12f77a915f5/stream/cbc-encrypted-hls",
+        "preset": "abr_sq",
+        "duration": 270104,
+        "snipped": false,
+        "format": {
+         "protocol": "cbc-encrypted-hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475484250/3dd14efd-2f15-41c9-9714-f12f77a915f5/stream/ctr-encrypted-hls",
+        "preset": "abr_sq",
+        "duration": 270104,
+        "snipped": false,
+        "format": {
+         "protocol": "ctr-encrypted-hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 203406920,
+     "user": {
+      "id": 203406920,
+      "kind": "user",
+      "username": "After The Burial",
+      "full_name": "",
+      "verified": false,
+      "permalink": "after-the-burial",
+      "permalink_url": "https://soundcloud.com/after-the-burial",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 3974
+     }
+    }
+   ]
+  },
+  {
+   "id": 1589118721,
+   "kind": "playlist",
+   "title": "Embrace the Infinity",
+   "duration": 526655,
+   "is_album": true,
+   "set_type": "album",
+   "track_count": 2,
+   "release_date": "2023-03-30T00:00:00Z",
+   "created_at": "2023-03-23T07:34:25Z",
+   "display_date": "2023-03-30T00:00:00Z",
+   "published_at": "2023-03-30T00:00:00Z",
+   "permalink_url": "https://soundcloud.com/after-the-burial/sets/embrace-the-infinity",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   },
+   "tracks": [
+    {
+     "id": 1475483302,
+     "kind": "track",
+     "title": "Nothing Gold",
+     "duration": 256557,
+     "full_duration": 256549,
+     "genre": "Metal",
+     "created_at": "2023-03-23T06:31:57Z",
+     "display_date": "2023-03-30T00:00:00Z",
+     "release_date": "2023-03-30T00:00:00Z",
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 11821,
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/after-the-burial/nothing-gold",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 1475483302,
+      "artist": "After The Burial",
+      "album_title": "Embrace the Infinity",
+      "release_title": "Nothing Gold",
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475483302/4dc1693f-f4d6-4a51-8dc5-a02cc7a5c8db/stream/cbc-encrypted-hls",
+        "preset": "aac_160k",
+        "duration": 256557,
+        "snipped": false,
+        "format": {
+         "protocol": "cbc-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475483302/4dc1693f-f4d6-4a51-8dc5-a02cc7a5c8db/stream/ctr-encrypted-hls",
+        "preset": "aac_160k",
+        "duration": 256557,
+        "snipped": false,
+        "format": {
+         "protocol": "ctr-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475483302/517e8c40-b316-4ddf-99da-736071ccc1bf/stream/cbc-encrypted-hls",
+        "preset": "aac_96k",
+        "duration": 256557,
+        "snipped": false,
+        "format": {
+         "protocol": "cbc-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475483302/517e8c40-b316-4ddf-99da-736071ccc1bf/stream/ctr-encrypted-hls",
+        "preset": "aac_96k",
+        "duration": 256557,
+        "snipped": false,
+        "format": {
+         "protocol": "ctr-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475483302/8b9e6e2b-143b-41e8-8410-87dff099ace3/stream/cbc-encrypted-hls",
+        "preset": "abr_sq",
+        "duration": 256557,
+        "snipped": false,
+        "format": {
+         "protocol": "cbc-encrypted-hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475483302/8b9e6e2b-143b-41e8-8410-87dff099ace3/stream/ctr-encrypted-hls",
+        "preset": "abr_sq",
+        "duration": 256557,
+        "snipped": false,
+        "format": {
+         "protocol": "ctr-encrypted-hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 203406920,
+     "user": {
+      "id": 203406920,
+      "kind": "user",
+      "username": "After The Burial",
+      "full_name": "",
+      "verified": false,
+      "permalink": "after-the-burial",
+      "permalink_url": "https://soundcloud.com/after-the-burial",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 3974
+     }
+    },
+    {
+     "id": 1475484250,
+     "kind": "track",
+     "title": "Death Keeps Us From Living",
+     "duration": 270104,
+     "full_duration": 270106,
+     "genre": "Metal",
+     "created_at": "2023-03-23T06:32:42Z",
+     "display_date": "2023-03-30T00:00:00Z",
+     "release_date": "2023-03-30T00:00:00Z",
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 21654,
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/after-the-burial/death-keeps-us-from-living",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 1475484250,
+      "artist": "After The Burial",
+      "album_title": "Embrace the Infinity",
+      "release_title": "Death Keeps Us From Living",
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475484250/9e199e6d-e1e6-46d9-94b7-192dcfed1b99/stream/cbc-encrypted-hls",
+        "preset": "aac_160k",
+        "duration": 270104,
+        "snipped": false,
+        "format": {
+         "protocol": "cbc-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475484250/9e199e6d-e1e6-46d9-94b7-192dcfed1b99/stream/ctr-encrypted-hls",
+        "preset": "aac_160k",
+        "duration": 270104,
+        "snipped": false,
+        "format": {
+         "protocol": "ctr-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475484250/698c9959-73c2-4903-bba9-e50ebfe84208/stream/cbc-encrypted-hls",
+        "preset": "aac_96k",
+        "duration": 270104,
+        "snipped": false,
+        "format": {
+         "protocol": "cbc-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475484250/698c9959-73c2-4903-bba9-e50ebfe84208/stream/ctr-encrypted-hls",
+        "preset": "aac_96k",
+        "duration": 270104,
+        "snipped": false,
+        "format": {
+         "protocol": "ctr-encrypted-hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475484250/3dd14efd-2f15-41c9-9714-f12f77a915f5/stream/cbc-encrypted-hls",
+        "preset": "abr_sq",
+        "duration": 270104,
+        "snipped": false,
+        "format": {
+         "protocol": "cbc-encrypted-hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1475484250/3dd14efd-2f15-41c9-9714-f12f77a915f5/stream/ctr-encrypted-hls",
+        "preset": "abr_sq",
+        "duration": 270104,
+        "snipped": false,
+        "format": {
+         "protocol": "ctr-encrypted-hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 203406920,
+     "user": {
+      "id": 203406920,
+      "kind": "user",
+      "username": "After The Burial",
+      "full_name": "",
+      "verified": false,
+      "permalink": "after-the-burial",
+      "permalink_url": "https://soundcloud.com/after-the-burial",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 3974
+     }
+    }
+   ]
+  }
+ ],
+ "next_href": "https://api-v2.soundcloud.com/users/203406920/albums?offset=2&limit=2&linked_partitioning=1",
+ "query_urn": "soundcloud:search:fixture"
+}

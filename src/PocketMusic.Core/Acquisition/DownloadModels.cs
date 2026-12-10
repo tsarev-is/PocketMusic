@@ -263,6 +263,13 @@ public enum DownloadReason
     /// </summary>
     SourceDisabled,
     /// <summary>
+    /// Without a subscription of the source only a snippet plays: «Только по подписке SoundCloud».
+    /// </summary>
+    SubscriptionOnly,
+    /// <summary>
+    /// The source does not give the item in the region of the request: «Недоступен в вашем регионе».
+    /// </summary>
+    RegionRestricted,
     /// Only available with a Bandcamp purchase.
     /// </summary>
     PurchaseRequired,

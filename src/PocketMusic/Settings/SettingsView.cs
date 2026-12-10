@@ -130,6 +130,8 @@ public sealed class SettingsView : UserControl
 
         var update = Link(DownloadTexts.ActionLabel(Core.Acquisition.DownloadAction.UpdateExtractor), new SettingsExtractorRef());
         update.IsVisible = false;
+        SettingsRow soundCloud = null!;
+        SettingsRow soundCloudWifi = null!;
         SettingsRow youtube = null!;
         youtube = Toggle(DownloadTexts.SourceLabel("YouTube"), async () =>
         {
@@ -138,6 +140,22 @@ public sealed class SettingsView : UserControl
         });
         youtube.Name = "YouTubeSource";
         youtube.IsOn = model.YouTubeEnabled;
+        soundCloud = Toggle(DownloadTexts.SourceLabel("SoundCloud"), async () =>
+        {
+            await model.ToggleSoundCloudAsync();
+            await RefreshSource();
+        });
+        soundCloud.Name = "SoundCloudSource";
+        soundCloud.IsOn = model.SoundCloudEnabled;
+        soundCloudWifi = Toggle(DownloadTexts.WifiOnly, async () =>
+        {
+            await model.ToggleSoundCloudWifiOnlyAsync();
+            await RefreshSource();
+        });
+        soundCloudWifi.Name = "SoundCloudWifiOnly";
+        soundCloudWifi.Description = "Для загрузок из SoundCloud";
+        soundCloudWifi.IsOn = model.SoundCloudWifiOnly;
+        soundCloudWifi.IsVisible = model.SoundCloudEnabled;
         SettingsRow bandcamp = null!;
         SettingsRow bandcampWifi = null!;
         void RefreshBandcamp()
@@ -160,13 +178,18 @@ public sealed class SettingsView : UserControl
         });
         bandcampWifi.Name = "BandcampWifiOnly";
         RefreshBandcamp();
-        var sources = Group(Strings.SettingsSources, youtube, bandcamp, bandcampWifi, update, Link(Strings.ExtractorTitle, new SettingsExtractorRef()));
+        var sources = Group(Strings.SettingsSources, youtube, soundCloud, soundCloudWifi, bandcamp, bandcampWifi, update, Link(Strings.ExtractorTitle, new SettingsExtractorRef()));
         async Task RefreshSource()
         {
             var health = await model.YouTubeHealthAsync();
             youtube.IsOn = model.YouTubeEnabled;
             youtube.Description = DownloadTexts.SourceStatus(health);
             update.IsVisible = health.ExtractionErrors;
+            var state = await model.SoundCloudStateAsync();
+            soundCloud.IsOn = model.SoundCloudEnabled;
+            soundCloud.Description = DownloadTexts.SoundCloudStatus(state, model.SoundCloudEnabled);
+            soundCloudWifi.IsOn = model.SoundCloudWifiOnly;
+            soundCloudWifi.IsVisible = model.SoundCloudEnabled;
         }
         var privacy = Group(Strings.SettingsPrivacy,
             Link(Strings.PrivacyServicesTitle, new SettingsExternalServicesRef()),
@@ -176,9 +199,15 @@ public sealed class SettingsView : UserControl
         UpdatePreferences();
         UpdateStorage();
         UpdateBackup();
+        void SourcesChanged(object? sender, EventArgs e) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            _ = RefreshSource();
+            RefreshBandcamp();
+        });
         AttachedToVisualTree += (_, _) =>
         {
             _model.PropertyChanged += ModelChanged;
+            _model.SourcesChanged += SourcesChanged;
             _model.PropertyChanged += BandcampChanged;
             _model.StartObserving();
             _ = RefreshSource();
@@ -194,6 +223,7 @@ public sealed class SettingsView : UserControl
         DetachedFromVisualTree += (_, _) =>
         {
             _model.PropertyChanged -= ModelChanged;
+            _model.SourcesChanged -= SourcesChanged;
             _model.PropertyChanged -= BandcampChanged;
             _model.StopObserving();
         };

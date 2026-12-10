@@ -1,0 +1,1814 @@
+{
+ "collection": [
+  {
+   "id": 254438121,
+   "kind": "track",
+   "title": "A Vicious Reforming Of Features",
+   "duration": 351179,
+   "full_duration": 351164,
+   "genre": "Metal",
+   "created_at": "2016-03-23T13:33:56Z",
+   "display_date": "2009-09-15T00:00:00Z",
+   "release_date": "2009-09-15T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 2512,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/a-vicious-reforming-of",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254438121,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "A Vicious Reforming Of Features",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438121/fac9b053-3a6c-4f02-89fb-3ed17d4102d1/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 351179,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438121/fac9b053-3a6c-4f02-89fb-3ed17d4102d1/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 351179,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438121/767a5630-1efd-4ad5-a47a-c9b7959d50b6/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 351179,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438121/767a5630-1efd-4ad5-a47a-c9b7959d50b6/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 351179,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438121/5efae9b7-702d-4b49-bb59-61159cbbf15b/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 351179,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438121/5efae9b7-702d-4b49-bb59-61159cbbf15b/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 351179,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254438061,
+   "kind": "track",
+   "title": "Berzerker",
+   "duration": 340793,
+   "full_duration": 340793,
+   "genre": "Metal",
+   "created_at": "2016-03-23T13:33:47Z",
+   "display_date": "2009-09-15T00:00:00Z",
+   "release_date": "2009-09-15T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 18724,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/berzerker",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254438061,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "Berzerker",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438061/7211f64d-0885-431f-8099-0cd7b551e85d/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 340793,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438061/7211f64d-0885-431f-8099-0cd7b551e85d/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 340793,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438061/df4df6b9-a11b-476f-a6bc-3de95993c6de/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 340793,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438061/df4df6b9-a11b-476f-a6bc-3de95993c6de/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 340793,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438061/0e2af9d8-a623-4757-9aac-07baa1b74ac0/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 340793,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438061/0e2af9d8-a623-4757-9aac-07baa1b74ac0/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 340793,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254438019,
+   "kind": "track",
+   "title": "Ometh",
+   "duration": 255539,
+   "full_duration": 255530,
+   "genre": "Metal",
+   "created_at": "2016-03-23T13:33:44Z",
+   "display_date": "2009-09-15T00:00:00Z",
+   "release_date": "2009-09-15T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 2643,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/ometh-1",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254438019,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "Ometh",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438019/1aeb2e05-5335-4556-a134-7ee87330c5c8/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 255539,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438019/1aeb2e05-5335-4556-a134-7ee87330c5c8/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 255539,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438019/55c3e0a5-9b9c-49bc-a7e1-c71318434fd7/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 255539,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438019/55c3e0a5-9b9c-49bc-a7e1-c71318434fd7/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 255539,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438019/18c61077-5a34-4eb2-9ee0-20289905ea0f/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 255539,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438019/18c61077-5a34-4eb2-9ee0-20289905ea0f/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 255539,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254437998,
+   "kind": "track",
+   "title": "Cursing Akhenaten",
+   "duration": 243979,
+   "full_duration": 243984,
+   "genre": "Metal",
+   "created_at": "2016-03-23T13:33:44Z",
+   "display_date": "2009-09-15T00:00:00Z",
+   "release_date": "2009-09-15T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 10121,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/cursing-akhenaten-1",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254437998,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "Cursing Akhenaten",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437998/a0a83a1f-e9a2-46b3-9bae-5c68f3df7737/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 243979,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437998/a0a83a1f-e9a2-46b3-9bae-5c68f3df7737/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 243979,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437998/7b8e5da1-36f3-4f25-aaa3-421d559e2d4c/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 243979,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437998/7b8e5da1-36f3-4f25-aaa3-421d559e2d4c/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 243979,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437998/3516e83a-638c-4757-bb90-a66f0bb15c01/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 243979,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437998/3516e83a-638c-4757-bb90-a66f0bb15c01/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 243979,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254437995,
+   "kind": "track",
+   "title": "Aspiration",
+   "duration": 280779,
+   "full_duration": 280764,
+   "genre": "Rock",
+   "created_at": "2016-03-23T13:33:44Z",
+   "display_date": "2009-09-15T00:00:00Z",
+   "release_date": "2009-09-15T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 11892,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/aspiration",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254437995,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "Aspiration",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437995/95e846b4-7ec7-4024-a820-0ca9bcab0d6a/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 280779,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437995/95e846b4-7ec7-4024-a820-0ca9bcab0d6a/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 280779,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437995/8b93e43d-91fb-403b-883e-b7841d050922/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 280779,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437995/8b93e43d-91fb-403b-883e-b7841d050922/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 280779,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437995/c59e7d59-e467-4939-a2a1-7b52f390ff64/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 280779,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437995/c59e7d59-e467-4939-a2a1-7b52f390ff64/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 280779,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254437990,
+   "kind": "track",
+   "title": "Drifts",
+   "duration": 249633,
+   "full_duration": 249626,
+   "genre": "Metal",
+   "created_at": "2016-03-23T13:33:44Z",
+   "display_date": "2009-09-15T00:00:00Z",
+   "release_date": "2009-09-15T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 3378,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/drifts",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254437990,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "Drifts",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437990/56364494-1989-467b-b02d-d57c59d8c287/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 249633,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437990/56364494-1989-467b-b02d-d57c59d8c287/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 249633,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437990/e35741ce-799c-4cb1-854b-e4d78ea5f816/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 249633,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437990/e35741ce-799c-4cb1-854b-e4d78ea5f816/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 249633,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437990/cdf43764-782a-4d91-96b0-30f50e6a3e8f/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 249633,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437990/cdf43764-782a-4d91-96b0-30f50e6a3e8f/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 249633,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254437907,
+   "kind": "track",
+   "title": "Rareform",
+   "duration": 183366,
+   "full_duration": 183353,
+   "genre": "Metal",
+   "created_at": "2016-03-23T13:33:39Z",
+   "display_date": "2009-09-15T00:00:00Z",
+   "release_date": "2009-09-15T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 4410,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/rareform-1",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254437907,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "Rareform",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437907/8aaa1656-381b-4787-b52c-7342cfda7cdb/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 183366,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437907/8aaa1656-381b-4787-b52c-7342cfda7cdb/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 183366,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437907/dc9f5de2-502a-48f8-a585-3571147c59be/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 183366,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437907/dc9f5de2-502a-48f8-a585-3571147c59be/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 183366,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437907/6b2bfada-a3d1-4925-a0e4-7f47c5f7cd47/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 183366,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437907/6b2bfada-a3d1-4925-a0e4-7f47c5f7cd47/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 183366,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254437904,
+   "kind": "track",
+   "title": "The Fractal Effect",
+   "duration": 230766,
+   "full_duration": 230766,
+   "genre": "Metal",
+   "created_at": "2016-03-23T13:33:39Z",
+   "display_date": "2009-09-15T00:00:00Z",
+   "release_date": "2009-09-15T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 3471,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/the-fractal-effect",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254437904,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "The Fractal Effect",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437904/0c31a756-9524-435c-826b-807a19f55dca/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 230766,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437904/0c31a756-9524-435c-826b-807a19f55dca/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 230766,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437904/fa9802e5-891e-4acd-a2e1-26549c2bc82f/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 230766,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437904/fa9802e5-891e-4acd-a2e1-26549c2bc82f/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 230766,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437904/5b3965ea-1ca7-4bdd-9171-d540782b4d4f/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 230766,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437904/5b3965ea-1ca7-4bdd-9171-d540782b4d4f/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 230766,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254438283,
+   "kind": "track",
+   "title": "A Vicious Reforming Of Features",
+   "duration": 349539,
+   "full_duration": 349544,
+   "genre": "Rock",
+   "created_at": "2016-03-23T13:33:59Z",
+   "display_date": "2008-07-22T00:00:00Z",
+   "release_date": "2008-07-22T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 759,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/a-vicious-reforming-of-1",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254438283,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "A Vicious Reforming Of Features",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438283/f4dae006-471d-4dca-bc7d-e90d70844064/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 349539,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438283/f4dae006-471d-4dca-bc7d-e90d70844064/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 349539,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438283/710c2b6b-2701-44d6-b70a-992f9e8510ed/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 349539,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438283/710c2b6b-2701-44d6-b70a-992f9e8510ed/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 349539,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438283/844ed541-73f5-4d9f-82ca-2c25edf28bac/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 349539,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438283/844ed541-73f5-4d9f-82ca-2c25edf28bac/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 349539,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254438066,
+   "kind": "track",
+   "title": "Berzerker",
+   "duration": 336286,
+   "full_duration": 336274,
+   "genre": "Rock",
+   "created_at": "2016-03-23T13:33:47Z",
+   "display_date": "2008-07-22T00:00:00Z",
+   "release_date": "2008-07-22T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 1248,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/berzerker-1",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254438066,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "Berzerker",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438066/4c5c1a5a-6297-4bba-b6bf-614dc7e98552/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 336286,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438066/4c5c1a5a-6297-4bba-b6bf-614dc7e98552/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 336286,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438066/8c3fea3e-1a20-4aa6-b771-5c0d621d9b1f/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 336286,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438066/8c3fea3e-1a20-4aa6-b771-5c0d621d9b1f/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 336286,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438066/fcbb62d0-6cd8-4f5d-b3a0-860fa2c172c0/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 336286,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438066/fcbb62d0-6cd8-4f5d-b3a0-860fa2c172c0/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 336286,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254438063,
+   "kind": "track",
+   "title": "The Fractal Effect",
+   "duration": 228606,
+   "full_duration": 228598,
+   "genre": "Rock",
+   "created_at": "2016-03-23T13:33:47Z",
+   "display_date": "2008-07-22T00:00:00Z",
+   "release_date": "2008-07-22T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 587,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/the-fractal-effect-1",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254438063,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "The Fractal Effect",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438063/178cb243-8a26-4925-b5e0-f368905c07cf/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 228606,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438063/178cb243-8a26-4925-b5e0-f368905c07cf/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 228606,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438063/d74107f7-a360-4ced-bd43-85b02f86e933/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 228606,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438063/d74107f7-a360-4ced-bd43-85b02f86e933/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 228606,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438063/d77a18a7-f042-4a0b-b53b-67bcbc978358/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 228606,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438063/d77a18a7-f042-4a0b-b53b-67bcbc978358/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 228606,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254438052,
+   "kind": "track",
+   "title": "Aspiration",
+   "duration": 276553,
+   "full_duration": 276558,
+   "genre": "Rock",
+   "created_at": "2016-03-23T13:33:46Z",
+   "display_date": "2008-07-22T00:00:00Z",
+   "release_date": "2008-07-22T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 760,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/aspiration-1",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254438052,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "Aspiration",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438052/c56395ce-ab5a-47bd-bce9-5b386413b355/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 276553,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438052/c56395ce-ab5a-47bd-bce9-5b386413b355/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 276553,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438052/a6dcd6ff-9cf8-494c-a06a-159a7a5d6fe4/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 276553,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438052/a6dcd6ff-9cf8-494c-a06a-159a7a5d6fe4/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 276553,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438052/a916fe97-774e-4d77-9205-ed308892156c/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 276553,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438052/a916fe97-774e-4d77-9205-ed308892156c/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 276553,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254438026,
+   "kind": "track",
+   "title": "Drifts",
+   "duration": 249339,
+   "full_duration": 249339,
+   "genre": "Rock",
+   "created_at": "2016-03-23T13:33:45Z",
+   "display_date": "2008-07-22T00:00:00Z",
+   "release_date": "2008-07-22T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 650,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/drifts-1",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254438026,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "Drifts",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438026/7429dee0-5eed-4d3a-ba3b-10d60518bdb1/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 249339,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438026/7429dee0-5eed-4d3a-ba3b-10d60518bdb1/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 249339,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438026/1f1e4e91-ca1a-4dd8-a947-bb52be4f91d8/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 249339,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438026/1f1e4e91-ca1a-4dd8-a947-bb52be4f91d8/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 249339,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438026/cfda061e-1119-445e-8db0-5ebd50f5040b/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 249339,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254438026/cfda061e-1119-445e-8db0-5ebd50f5040b/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 249339,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254437979,
+   "kind": "track",
+   "title": "Cursing Akhenaten",
+   "duration": 243846,
+   "full_duration": 243827,
+   "genre": "Rock",
+   "created_at": "2016-03-23T13:33:43Z",
+   "display_date": "2008-07-22T00:00:00Z",
+   "release_date": "2008-07-22T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 1129,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/cursing-akhenaten",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254437979,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "Cursing Akhenaten",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437979/390420a2-762c-4ad8-a4ce-250e09ba84b2/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 243846,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437979/390420a2-762c-4ad8-a4ce-250e09ba84b2/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 243846,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437979/7afdf4db-3018-4b85-bb23-d18f9e9b5747/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 243846,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437979/7afdf4db-3018-4b85-bb23-d18f9e9b5747/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 243846,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437979/b87c528f-8eeb-4b36-ad9a-8ee40abf4428/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 243846,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437979/b87c528f-8eeb-4b36-ad9a-8ee40abf4428/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 243846,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254437976,
+   "kind": "track",
+   "title": "Ometh",
+   "duration": 251686,
+   "full_duration": 251690,
+   "genre": "Rock",
+   "created_at": "2016-03-23T13:33:43Z",
+   "display_date": "2008-07-22T00:00:00Z",
+   "release_date": "2008-07-22T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 497,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/ometh",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254437976,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "Ometh",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437976/811afc27-f7db-48ca-9be3-6cd1089b349f/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 251686,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437976/811afc27-f7db-48ca-9be3-6cd1089b349f/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 251686,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437976/d12e621b-1b4a-4bf8-9e98-0324042351c9/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 251686,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437976/d12e621b-1b4a-4bf8-9e98-0324042351c9/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 251686,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437976/596cf69a-f654-468f-9e35-eaaf4138019a/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 251686,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437976/596cf69a-f654-468f-9e35-eaaf4138019a/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 251686,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  },
+  {
+   "id": 254437903,
+   "kind": "track",
+   "title": "Rareform",
+   "duration": 182339,
+   "full_duration": 182335,
+   "genre": "Rock",
+   "created_at": "2016-03-23T13:33:39Z",
+   "display_date": "2008-07-22T00:00:00Z",
+   "release_date": "2008-07-22T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 667,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/after-the-burial/rareform",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 254437903,
+    "artist": "After The Burial",
+    "album_title": "Rareform",
+    "release_title": "Rareform",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437903/d7400ce9-8c61-4e3d-8341-9204dbe35600/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 182339,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437903/d7400ce9-8c61-4e3d-8341-9204dbe35600/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 182339,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437903/f0bec4f2-4aed-4bd0-a28b-59b17f84ff7e/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 182339,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437903/f0bec4f2-4aed-4bd0-a28b-59b17f84ff7e/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 182339,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437903/203dff4d-e5e2-49c8-8931-1d293da649b3/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 182339,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:254437903/203dff4d-e5e2-49c8-8931-1d293da649b3/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 182339,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 203406920,
+   "user": {
+    "id": 203406920,
+    "kind": "user",
+    "username": "After The Burial",
+    "full_name": "",
+    "verified": false,
+    "permalink": "after-the-burial",
+    "permalink_url": "https://soundcloud.com/after-the-burial",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": null,
+    "playlist_count": null,
+    "followers_count": 3974
+   }
+  }
+ ],
+ "next_href": "https://api-v2.soundcloud.com/users/203406920/tracks?offset=2008-07-22T00%3A00%3A00.000Z%2Ctracks%2C00000000000254437903&limit=50",
+ "query_urn": "soundcloud:search:fixture"
+}

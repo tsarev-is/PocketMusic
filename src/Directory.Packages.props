@@ -45,6 +45,7 @@
         <PackageVersion Include="Xamarin.AndroidX.Media3.DataSource" Version="1.11.1" />
         <PackageVersion Include="Xamarin.AndroidX.Media3.Decoder" Version="1.11.1" />
         <PackageVersion Include="Xamarin.AndroidX.Media3.Extractor" Version="1.11.1" />
+        <PackageVersion Include="Xamarin.AndroidX.Media3.ExoPlayer.Hls" Version="1.11.1" />
         <!-- Shared AndroidX requirements resolved with Media3.Session and the Avalonia host. -->
         <PackageVersion Include="Xamarin.AndroidX.Annotation" Version="1.11.0" />
         <PackageVersion Include="Xamarin.AndroidX.Collection" Version="1.7.0" />

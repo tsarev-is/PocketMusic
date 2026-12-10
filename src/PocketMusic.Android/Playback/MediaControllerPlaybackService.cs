@@ -120,6 +120,7 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
         if (item.DurationMs is { } duration)
             args.PutLong("durationMs", duration);
         args.PutStringArray("headers", item.Headers.SelectMany(pair => new[] { pair.Key, pair.Value }).ToArray());
+        args.PutBoolean("hls", item.Hls);
     }
 #if DEBUG
     public Task DebugCapture(string name) => Send(PlaybackSessionCommand.DebugCapture, args => args.PutString("name", name));

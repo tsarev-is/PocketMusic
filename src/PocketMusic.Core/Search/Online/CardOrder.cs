@@ -40,7 +40,7 @@ public static partial class CardOrder
     }
 
     /// <summary>
-    /// Tells the tier of a copy: 2 for the release audio, 1 for the official video, 0 for the rest.
+    /// Tells the tier of a copy: 2 for the release audio, 1 for the official video or the account of the artist, 0 for the rest.
     /// </summary>
     /// <param name="copy">
     /// The copy.
@@ -48,7 +48,11 @@ public static partial class CardOrder
     /// <returns>
     /// The tier.
     /// </returns>
-    public static int Tier(NormalizedCopy copy) => copy.Raw.Officiality >= 1.0 ? 2 : copy.Raw.Officiality >= 0.8 ? 1 : 0;
+    public static int Tier(NormalizedCopy copy) => copy.Raw.Officiality >= 1.0 ? 2 : copy.Raw.Officiality >= OfficialChannel ? 1 : 0;
+
+    // The official channel of YouTube (0.8) and the account of the artist on SoundCloud (0.7) are one tier: above a reupload, below the
+    // release audio.
+    private const double OfficialChannel = 0.7;
 
     /// <summary>
     /// Tells whether a copy is a mix or a compilation: far longer than a track.

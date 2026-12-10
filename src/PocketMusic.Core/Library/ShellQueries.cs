@@ -95,6 +95,16 @@ public sealed record TrackFileDetails(
     double? AlbumGainDb, string? OriginId = null, string? OriginUrl = null, long? FetchedAt = null, string? Quality = null, string? Officiality = null)
 {
     /// <summary>
+    /// The account of the source that uploaded the file (SoundCloud).
+    /// </summary>
+    public string? Account { get; init; }
+
+    /// <summary>
+    /// How the file came: <c>stream</c> for a stream of the source.
+    /// </summary>
+    public string? Delivery { get; init; }
+
+    /// <summary>
     /// The public page of the artist or label that supplied the copy.
     /// </summary>
     public string? SourcePage { get; init; }
@@ -207,7 +217,9 @@ public sealed class ShellQueries(LibraryDatabase database)
                 p.officiality, p.original_codec, p.original_bitrate, f.id, a.state, a.rg_track_gain_calc,
                 rel.rg_album_gain_calc, a.band_limit_hz, CASE WHEN a.error_code IN ('invalid_request','application_key_unavailable') AND a.acoustid_state IN ('unrecognized','key_required') THEN a.error_code ELSE a.acoustid_state END, a.identity_by_fingerprint,
                 a.lookup_requested=0 AND a.fingerprint IS NOT NULL,
-                CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.sourcePage') END
+                CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.sourcePage') END,
+                CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.account') END,
+                CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.delivery') END
             FROM track t
             JOIN track_file tf ON tf.track_id = t.id
             JOIN file f ON f.id = tf.file_id
@@ -232,6 +244,7 @@ public sealed class ShellQueries(LibraryDatabase database)
                 BandLimitHz = r.GetInt32OrNull(24), Verification = r.GetStringOrNull(25),
                 FingerprintIdentity = !r.IsDBNull(26) && r.GetBoolean(26), CanRecognize = !r.IsDBNull(27) && r.GetBoolean(27),
                 SourcePage = r.GetStringOrNull(28),
+                Account = r.GetStringOrNull(29), Delivery = r.GetStringOrNull(30),
             },
             ("@t", trackId)).FirstOrDefault());
     }

@@ -83,14 +83,33 @@ internal static class LinkOutput
             ? music ? "music_track" : e.Text("channel")?.EndsWith(" - Topic", StringComparison.Ordinal) == true ? "topic"
                 : e.TryGetProperty("channel_is_verified", out var verified) && verified.ValueKind == JsonValueKind.True ? "official_channel" : "video"
             : null;
+        var soundCloud = owner?.Source == Sources.SoundCloud.SoundCloudParser.SourceName;
+        if (soundCloud)
+            officiality = SoundCloudOfficiality(e);
         return new(e.Text("format_id") ?? "", e.Text("ext") ?? "", (long?)(e.Number("filesize") ?? e.Number("filesize_approx")),
             (long?)(e.Number("duration") * 1000), YtDlpProtocol.QualityLabel(e.Text("acodec"), (long?)Math.Round(bitrate ?? 0)))
         {
             Index = (int?)e.Number("playlist_index"), SourceId = e.Text("id"), Title = e.Text("track") ?? e.Text("title"),
             Artist = Artist(e), Album = e.Text("album"), Url = e.Text("webpage_url"),
-            Metadata = owner?.Link is null ? null : new(LinkType.Track, e.Text("album_artist"), (int?)e.Number("release_year"), (int?)e.Number("track_number"), officiality,
-                Container: e.Text("ext"), Bitrate: bitrate),
+            Metadata = owner?.Link is null ? null : new LinkMetadata(LinkType.Track, e.Text("album_artist"), (int?)e.Number("release_year"), (int?)e.Number("track_number"), officiality,
+                Container: e.Text("ext"), Bitrate: bitrate)
+            {
+                Account = soundCloud ? e.Text("uploader") : null,
+                Delivery = soundCloud ? "stream" : null,
+            },
         };
+    }
+
+    // The uploader of a SoundCloud link is the account of the artist when it is verified or its name is the artist of the title.
+    private static string SoundCloudOfficiality(JsonElement e)
+    {
+        var uploader = e.Text("uploader") ?? e.Text("channel");
+        var verified = e.ValueKind == JsonValueKind.Object && e.TryGetProperty("channel_is_verified", out var v) && v.ValueKind == JsonValueKind.True;
+        var account = uploader is null ? null : new Sources.SoundCloud.SoundCloudUser(0, uploader, null, verified, null, null);
+        var title = e.Text("title") ?? "";
+        var dash = title.IndexOf(" - ", StringComparison.Ordinal);
+        string[] artists = e.Text("artist") is { Length: > 0 } artist ? [artist] : dash > 0 ? [title[..dash]] : [];
+        return Sources.SoundCloud.SoundCloudOfficiality.Label(Sources.SoundCloud.SoundCloudOfficiality.Of(account, artists));
     }
 
     public static EngineError? FormatProblem(JsonElement e)

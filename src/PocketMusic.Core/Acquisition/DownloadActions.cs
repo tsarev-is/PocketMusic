@@ -176,7 +176,8 @@ public static class DownloadActions
     /// </summary>
     public static bool IsFinalReason(DownloadReason reason) => reason is DownloadReason.Protected or DownloadReason.Private or
         DownloadReason.AgeRestricted or DownloadReason.Unsupported or DownloadReason.FormatUnsupported or DownloadReason.Bandcamp or
-        DownloadReason.Channel or DownloadReason.EmptyPlaylist or DownloadReason.NoAudio or DownloadReason.MuxedOnly or DownloadReason.PurchaseRequired;
+        DownloadReason.Channel or DownloadReason.EmptyPlaylist or DownloadReason.NoAudio or DownloadReason.MuxedOnly or
+        DownloadReason.SubscriptionOnly or DownloadReason.RegionRestricted or DownloadReason.PurchaseRequired;
 
     /// <summary>
     /// The main action of a reason.
@@ -197,7 +198,7 @@ public static class DownloadActions
         DownloadReason.ChoiceRequired => DownloadAction.ChooseVersion,
         DownloadReason.ScheduleRefused => DownloadAction.StartAgain,
         DownloadReason.Blocked => DownloadAction.Retry,
-        DownloadReason.Unavailable => DownloadAction.OtherSource,
+        DownloadReason.Unavailable or DownloadReason.SubscriptionOnly or DownloadReason.RegionRestricted => DownloadAction.OtherSource,
         DownloadReason.Protected => DownloadAction.Remove,
         DownloadReason.ExtractorBroken => DownloadAction.UpdateExtractor,
         DownloadReason.VerificationFailed => DownloadAction.Retry,
@@ -273,7 +274,7 @@ public static class DownloadActions
                     ? hasRetryableTracks ? DownloadAction.RetryAlbum : DownloadAction.Remove
                     : ForReason(job.Reason) ?? DownloadAction.Retry;
                 actions.Add(main);
-                if (job.Reason == DownloadReason.Unavailable)
+                if (job.Reason is DownloadReason.Unavailable or DownloadReason.SubscriptionOnly or DownloadReason.RegionRestricted)
                 {
                     actions.Add(DownloadAction.Remove);
                 }

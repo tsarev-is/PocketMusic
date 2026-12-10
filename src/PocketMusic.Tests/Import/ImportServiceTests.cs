@@ -38,6 +38,22 @@ public sealed class ImportServiceTests
     }
 
     [Test]
+    public async Task Share_TheOriginalOfASoundCloudUploader_IsAnOrdinaryImportAndNotADownload()
+    {
+        // The owner downloaded the original on the site of SoundCloud and shared the file with the app.
+        await _fx.ShareAsync(_fx.Source("Burial - Archangel (Original).mp3", _fx.Mp3("Archangel", "Burial")));
+
+        var item = (await _fx.ItemsAsync()).Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(item.State, Is.EqualTo(ImportItemState.Done), "the file has its result in the sheet «Импорт»");
+            Assert.That(_fx.Library.Count("SELECT COUNT(*) FROM provenance WHERE source = 'share'"), Is.EqualTo(1));
+            Assert.That(_fx.Library.Count("SELECT COUNT(*) FROM download_job"), Is.Zero, "no download job of SoundCloud");
+            Assert.That(_fx.Library.Count("SELECT COUNT(*) FROM outbound_log"), Is.Zero, "nothing is sent to SoundCloud");
+        });
+    }
+
+    [Test]
     public async Task Picker_RecordsThePickerAsTheOrigin()
     {
         var batch = await _fx.Service.ReceiveAsync(ImportOrigin.Picker, [_fx.Source("a.mp3", _fx.Mp3("Звезда"))]);

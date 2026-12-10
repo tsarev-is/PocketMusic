@@ -59,6 +59,11 @@ ff -f lavfi -i "$(sine 1 48000)" -ac 1 -c:a libopus -b:a 16k -flags:a +bitexact 
 # Several short clusters give the download regression fixture a seek table.
 ff -f lavfi -i "$(sine 2 48000)" -ac 1 -c:a libopus -b:a 64k -flags:a +bitexact -cluster_time_limit 400 -map_metadata -1 "$out/download-cues.webm"
 
+# An HLS stream with fMP4 segments as yt-dlp without ffmpeg writes it (SoundCloud AAC): the init segment and the segments end to end.
+ff -f lavfi -i "$(sine 6 44100)" -ac 1 -c:a aac -b:a 32k -flags:a +bitexact -f hls -hls_time 2 -hls_segment_type fmp4 -hls_playlist_type vod \
+    -hls_fmp4_init_filename init.mp4 -hls_segment_filename "$work/hls%d.m4s" "$work/hls.m3u8"
+cat "$work/init.mp4" "$work"/hls[0-9].m4s > "$out/hls-fmp4.m4a"
+
 "$python" - "$out" <<'PY'
 import os
 import shutil

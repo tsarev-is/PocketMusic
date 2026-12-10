@@ -31,12 +31,29 @@ internal sealed class DiscographyRig : IAsyncDisposable
         Search = new(client, fallback, Metadata.Services, work.Library.Log.For<YouTubeMusicSearch>());
         YouTube = new(Runtime, work.Safety.Directories, Search, youTubeAlbums, Metadata.Cache, work.Library.Time, work.Library.Log.For<YouTubeDiscography>());
         Store = new(work.Library.Writer, work.Library.Events, Metadata.Rewriter);
-        Catalog = new(Store, Metadata.Client, Metadata.Covers, YouTube, youTubeAlbums, Metadata.Cache, work.Library.Log.For<DiscographyCatalog>(), new YouTubeArtistPage(client, work.Library.Log.For<YouTubeArtistPage>()), bandcamp);
+        _albums = youTubeAlbums;
+        _artistPage = new YouTubeArtistPage(client, work.Library.Log.For<YouTubeArtistPage>());
+        _bandcamp = bandcamp;
+        Catalog = new(Store, Metadata.Client, Metadata.Covers, YouTube, youTubeAlbums, Metadata.Cache, work.Library.Log.For<DiscographyCatalog>(), _artistPage, bandcamp);
         Downloads = new(Store, Catalog, YouTube, Search, work.Coordinator, work.Files, work.Library.Storage,
             work.Safety.Directories, work.Library.Log.For<DiscographyDownloads>());
         Wishlist = new(work.Library.Writer, work.Library.Time);
         WishlistDownloads = new(Wishlist, Search, work.Coordinator, Metadata.Cache, Downloads,
             new CollectionMatcher(work.Library.Database, new AlbumTotals()));
+    }
+
+    private readonly YouTubeAlbums _albums;
+    private readonly YouTubeArtistPage _artistPage;
+    private readonly PocketMusic.Core.Sources.Bandcamp.BandcampDiscography? _bandcamp;
+
+    /// <summary>
+    /// Gives the catalog and the downloads the releases of SoundCloud.
+    /// </summary>
+    internal void UseSoundCloud(Core.Sources.SoundCloud.SoundCloudCatalog soundCloud)
+    {
+        Catalog = new(Store, Metadata.Client, Metadata.Covers, YouTube, _albums, Metadata.Cache, Work.Library.Log.For<DiscographyCatalog>(), _artistPage, _bandcamp, soundCloud);
+        Downloads = new(Store, Catalog, YouTube, Search, Work.Coordinator, Work.Files, Work.Library.Storage,
+            Work.Safety.Directories, Work.Library.Log.For<DiscographyDownloads>());
     }
 
     internal DownloadHarness Work { get; }
@@ -45,8 +62,8 @@ internal sealed class DiscographyRig : IAsyncDisposable
     internal YouTubeMusicSearch Search { get; }
     internal YouTubeDiscography YouTube { get; }
     internal DiscographyStore Store { get; }
-    internal DiscographyCatalog Catalog { get; }
-    internal DiscographyDownloads Downloads { get; }
+    internal DiscographyCatalog Catalog { get; private set; }
+    internal DiscographyDownloads Downloads { get; private set; }
     internal WishlistStore Wishlist { get; }
     internal WishlistDownloads WishlistDownloads { get; }
 

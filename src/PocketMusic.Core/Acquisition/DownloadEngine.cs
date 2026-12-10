@@ -93,16 +93,17 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
 
     internal static async IAsyncEnumerable<EngineEvent> RunExtractorAsync(IExtractorRuntime runtime, ILogger logger,
         DownloadUnit unit, string stagingRoot, string version, [EnumeratorCancellation] CancellationToken cancellationToken,
-        AlbumEdition? edition = null, Func<EngineError?, Task>? recordHealth = null)
+        AlbumEdition? edition = null, Func<EngineError?, Task>? recordHealth = null, IReadOnlyList<string>? arguments = null)
     {
         var provider = ProviderOf(unit.Owner.Source);
         // The label is created by the owner's action and carries its network condition through every retry.
         var intent = OutboundIntent.SelectedDownload(unit.WifiOnly);
         var owner = unit.Owner;
-        var listing = owner.Kind == DownloadKind.Link && owner.Link?.Type is LinkType.Playlist or LinkType.Album;
-        var args = listing ? new List<string> { "--flat-playlist", "--dump-single-json", "--", owner.Url! }
-            : YtDlpProtocol.Arguments(unit, stagingRoot).ToList();
-        var unknownCollection = owner.Kind == DownloadKind.Link && owner.Url is { } url && DownloadLinks.Parse(url)?.Type == LinkType.Unknown;
+        // A source that resolved the item itself gives the whole command; the extractor then only transfers what it was given.
+        var listing = arguments is null && owner.Kind == DownloadKind.Link && owner.Link?.Type is LinkType.Playlist or LinkType.Album;
+        var args = arguments?.ToList() ?? (listing ? new List<string> { "--flat-playlist", "--dump-single-json", "--", owner.Url! }
+            : YtDlpProtocol.Arguments(unit, stagingRoot).ToList());
+        var unknownCollection = arguments is null && owner.Kind == DownloadKind.Link && owner.Url is { } url && DownloadLinks.Parse(url)?.Type == LinkType.Unknown;
         if (unknownCollection)
             args.InsertRange(0, ["--playlist-end", (LinkOutput.DiscoveryLimit + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)]);
         var lines = runtime.RunAsync(intent, provider, args, stagingRoot, version, cancellationToken);

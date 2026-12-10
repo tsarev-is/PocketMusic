@@ -76,6 +76,8 @@ public sealed class DownloadRunner
     private readonly ConcurrentDictionary<DownloadUnit, UnitRun> _running = new();
     private readonly Lock _lock = new();
     private readonly SemaphoreSlim _recovery = new(1, 1);
+    // Publication of a recording known by its source ID: one job at a time checks the collection and publishes (see PublishAsync).
+    private readonly SemaphoreSlim _claim = new(1, 1);
     private ExecutorRun? _current;
     private StopCause? _lastStop;
     private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -804,6 +806,12 @@ public sealed class DownloadRunner
                         if (target is not null)
                         {
                             results[target.Id] = (failed.Error, failed.Code);
+                            // A source that read the item before it refused it names it: the job of a link shows the track, not the address.
+                            if (failed.Title is { Length: > 0 } title && target.Discography is null)
+                            {
+                                await _store.UpdateAsync(target.Id, j => j with { Title = title, Artist = failed.Artist ?? j.Artist, Url = j.Url ?? failed.Url },
+                                    notify: false).ConfigureAwait(false);
+                            }
                         }
 
                         break;
@@ -952,6 +960,8 @@ public sealed class DownloadRunner
                     EngineError.Live => DownloadReason.Live,
                     EngineError.FormatUnsupported => DownloadReason.FormatUnsupported,
                     EngineError.Protected => DownloadReason.Protected,
+                    EngineError.SubscriptionOnly => DownloadReason.SubscriptionOnly,
+                    EngineError.RegionRestricted => DownloadReason.RegionRestricted,
                     EngineError.PurchaseRequired => DownloadReason.PurchaseRequired,
                     EngineError.ResponseBroken => DownloadReason.ResponseBroken,
                     _ => DownloadReason.ExtractorBroken,
@@ -1023,10 +1033,13 @@ public sealed class DownloadRunner
             var verdict = FileVerification.Judge(probe, job.ExpectedDurationMs);
             if (!verdict.Passed)
             {
-                _logger.LogInformation("Track {Job} did not pass the check ({Code}).", id, verdict.Code);
+                // A SoundCloud stream of about 30 s for a track of minutes is the snippet of a subscription, not a broken file: it is never
+                // published and its reason sends the owner to another source.
+                var snippet = job.Source == "SoundCloud" && FileVerification.IsSnippet(probe, job.ExpectedDurationMs);
+                _logger.LogInformation("Track {Job} did not pass the check ({Code}).", id, snippet ? "snippet" : verdict.Code);
                 DeleteQuietly(TrackFolderOf(job));
-                await _store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.VerificationFailed,
-                    j => j with { ErrorDetail = verdict.Code, StagedFile = null, BytesDone = 0, FormatId = null }).ConfigureAwait(false);
+                await _store.ApplyAsync(id, DownloadTrigger.Fail, snippet ? DownloadReason.SubscriptionOnly : DownloadReason.VerificationFailed,
+                    j => j with { ErrorDetail = snippet ? "snippet" : verdict.Code, StagedFile = null, BytesDone = 0, FormatId = null }).ConfigureAwait(false);
                 return;
             }
         }
@@ -1098,6 +1111,37 @@ public sealed class DownloadRunner
             DeleteQuietly(folder);
             return;
         }
+
+        if (job.Discography is not null || job.ProvenanceId is null)
+        {
+            await PublishClaimedAsync(id, job, staged, folder).ConfigureAwait(false);
+            return;
+        }
+
+        // The ID of the recording is known only now for a shared address (the source gave it when it resolved the address): two
+        // addresses of one recording, or two jobs of it at once, publish one file. The ID is claimed, and the collection is asked
+        // again under the claim.
+        await _claim.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (await _store.FindImportedTrackAsync(job.ProvenanceId).ConfigureAwait(false) is { } imported)
+            {
+                _logger.LogInformation("Track {Job} is a recording the collection already has; nothing is published.", id);
+                await _store.ApplyAsync(id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = imported, StagedFile = null }).ConfigureAwait(false);
+                DeleteQuietly(folder);
+                return;
+            }
+
+            await PublishClaimedAsync(id, job, staged, folder).ConfigureAwait(false);
+        }
+        finally
+        {
+            _claim.Release();
+        }
+    }
+
+    private async Task PublishClaimedAsync(long id, DownloadJob job, string staged, string folder)
+    {
 
         var edition = job.Discography is null ? null : await _store.AlbumEditionAsync(job).ConfigureAwait(false);
         var edit = DiscographyDownloads.Tags(job, edition);

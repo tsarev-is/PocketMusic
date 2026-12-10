@@ -5,6 +5,7 @@ using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Metadata.MusicBrainz;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Sources.SoundCloud;
 using PocketMusic.Core.Sources.YouTube;
 using PocketMusic.Core.Sources.Bandcamp;
 using PocketMusic.Core.Text;
@@ -15,9 +16,15 @@ namespace PocketMusic.Core.Acquisition.Discography;
 /// Loads a catalog only for an opened artist, and editions for opened or selected releases.
 /// </summary>
 public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient musicBrainz, CoverArtClient covers,
-    YouTubeDiscography youtube, YouTubeAlbums albums, MetadataCache cache, ILogger<DiscographyCatalog> logger, YouTubeArtistPage? artistPage = null, BandcampDiscography? bandcamp = null)
+    YouTubeDiscography youtube, YouTubeAlbums albums, MetadataCache cache, ILogger<DiscographyCatalog> logger, YouTubeArtistPage? artistPage = null,
+    BandcampDiscography? bandcamp = null, SoundCloudCatalog? soundCloud = null)
 {
     private const string ChannelProvider = "youtube-discography";
+
+    /// <summary>
+    /// The prefix of the IDs of the releases of SoundCloud in a catalog.
+    /// </summary>
+    public const string SoundCloudPrefix = "soundcloud:";
 
     public async Task<ArtistCatalog> OpenAsync(DiscographyArtist artist, DiscographyOptions options, bool chooseAgain, CancellationToken token, ArtistPage? network = null)
     {
@@ -48,21 +55,28 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
 
         if (mbid is null)
         {
+            // An artist without an MBID: the releases of its YouTube channel, of Bandcamp and of its SoundCloud account. A failed channel is
+            // passed over when another source found releases.
             var channelTask = ChannelAsync(artist.Name, OutboundIntent.ArtistDiscography, token);
             var bandcampTask = artist.NetworkId is null
                 ? FindBandcampAsync(artist.Name, token) : Task.FromResult<IReadOnlyList<CatalogRelease>>([]);
+            var soundCloudTask = SoundCloudReleasesAsync(artist.Name, token);
 
-            try { await Task.WhenAll(channelTask, bandcampTask).ConfigureAwait(false); }
-            catch (Exception ex) when (channelTask.IsFaulted && bandcampTask.IsCompletedSuccessfully &&
-                bandcampTask.Result.Count > 0 && DiscographyDownloads.IsSourceFailure(ex))
+            try { await Task.WhenAll(channelTask, bandcampTask, soundCloudTask).ConfigureAwait(false); }
+            catch (Exception ex) when (channelTask.IsFaulted && bandcampTask.IsCompletedSuccessfully && soundCloudTask.IsCompletedSuccessfully &&
+                bandcampTask.Result.Count + soundCloudTask.Result.Count > 0 && DiscographyDownloads.IsSourceFailure(ex))
             {
                 logger.LogInformation("The YouTube discography could not be opened ({Error}).", ex.GetType().Name);
             }
 
-            // Keep each source's edition until the shared copy chooser can compare their tracklists.
+            // Keep each source's edition until the shared copy chooser can compare their tracklists; a release of SoundCloud that
+            // YouTube Music or Bandcamp already gives is listed once, from them (YouTube Music, Bandcamp, SoundCloud).
             IReadOnlyList<CatalogRelease> youtubeReleases = channelTask.IsCompletedSuccessfully ? channelTask.Result : [];
-            var channel = youtubeReleases.DistinctBy(r => DiscographyMatching.AlbumKey(r.Title))
+            var listed = youtubeReleases.DistinctBy(r => DiscographyMatching.AlbumKey(r.Title))
                 .Concat(bandcampTask.Result.DistinctBy(r => (DiscographyMatching.AlbumKey(r.Title), r.SourceType))).ToList();
+            var keys = listed.Select(r => DiscographyMatching.AlbumKey(r.Title)).ToHashSet(StringComparer.Ordinal);
+            var channel = listed.Concat(soundCloudTask.Result.Where(r => !keys.Contains(DiscographyMatching.AlbumKey(r.Title)))
+                .DistinctBy(r => DiscographyMatching.AlbumKey(r.Title))).ToList();
             return new(null, channel, channel.Count, [], YouTube: true);
         }
         var result = await musicBrainz.BrowseDiscographyAsync(mbid, options.IncludeUnofficial, token).ConfigureAwait(false);
@@ -169,6 +183,8 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
             return [];
         if (release.Source == SourceIds.Bandcamp)
             return bandcamp is not null && await bandcamp.EditionAsync(release, token).ConfigureAwait(false) is { } selected ? [selected] : [];
+        if (release.Source == SoundCloudParser.SourceName || release.Id.StartsWith(SoundCloudPrefix, StringComparison.Ordinal))
+            return await SoundCloudEditionsAsync(artist, release, token).ConfigureAwait(false);
         var fromChannel = release.Id.StartsWith("OLAK5uy", StringComparison.Ordinal);
         var album = await albums.OpenAsync(release.Id, token).ConfigureAwait(false);
         if (album is { Tracks.Count: > 0 })
@@ -181,6 +197,52 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         var source = (await youtube.SourceEditionAsync(release, artist.Name, token).ConfigureAwait(false)).FirstOrDefault();
         return source is null ? [] : [new(release.Id, release.Id, release.Title, artist.Name, null, null, true,
             source.Tracks.Select((t, i) => new DiscographyTrack(i + 1, 1, i + 1, t.Title, t.DurationMs, VideoId: t.Id)).ToList())];
+    }
+
+    // The releases of the account of the artist on SoundCloud; nothing when SoundCloud is off, has no such account or does not answer.
+    private async Task<IReadOnlyList<CatalogRelease>> SoundCloudReleasesAsync(string artist, CancellationToken token)
+    {
+        if (soundCloud is not { IsEnabled: true } source)
+            return [];
+        try
+        {
+            // Finding the account and reading its releases is one action of the owner: one row of the journal.
+            var intent = OutboundIntent.ArtistDiscography;
+            if (await source.FindAccountAsync(artist, token, intent).ConfigureAwait(false) is not { } account)
+                return [];
+            var catalog = await source.OpenAsync(account.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), token, intent)
+                .ConfigureAwait(false);
+            return catalog.Albums.Select(a => new CatalogRelease(SoundCloudPrefix + a.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), a.Title,
+                ReleaseTypes.None, a.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture), PrimaryType: SoundCloudResults.Playlist(a).ReleaseType)
+            {
+                Source = SoundCloudParser.SourceName,
+                SourceId = a.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            }).ToList();
+        }
+        catch (Exception ex) when (ex is SoundCloudException or SoundCloudFormatException)
+        {
+            logger.LogInformation("The artist's SoundCloud releases could not be read ({Error}).", ex.GetType().Name);
+            return [];
+        }
+    }
+
+    // A release of SoundCloud is one edition: its tracks read whole (the tail the answer gave as IDs is read by its IDs). A track that
+    // can be had without an account carries its ID; a Go+ track, a track closed for the region or one SoundCloud no longer gives does not.
+    private async Task<IReadOnlyList<DiscographyEdition>> SoundCloudEditionsAsync(DiscographyArtist artist, CatalogRelease release, CancellationToken token)
+    {
+        if (soundCloud is null)
+            return [];
+        var playlist = await soundCloud.ReleaseAsync(release.Id[SoundCloudPrefix.Length..], token).ConfigureAwait(false);
+        var tracks = playlist.Tracks.Select((t, i) => new DiscographyTrack(i + 1, 1, i + 1, t.IsStub ? $"Трек {i + 1}" : t.Title, t.DurationMs,
+            VideoId: SoundCloudCatalog.Available(t) ? t.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) : null)).ToList();
+        if (tracks.Count == 0)
+            return [];
+        return [new(release.Id, release.Id, playlist.Title, playlist.User?.Username ?? artist.Name, playlist.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            null, true, tracks, CoverUrl: SoundCloudResults.Picture(playlist.ArtworkUrl))
+        {
+            Source = SoundCloudParser.SourceName,
+            SourceUrl = playlist.PermalinkUrl,
+        }];
     }
 
     internal static DiscographyEdition FromMusicBrainz(MbRelease release, CatalogRelease group, DiscographyArtist artist, string? mbid,

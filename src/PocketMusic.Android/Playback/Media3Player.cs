@@ -11,7 +11,7 @@ using Uri = Android.Net.Uri;
 namespace PocketMusic.Android.Playback;
 
 internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor gain,
-    ThumbnailCache artwork, Uri placeholder, Func<string, Uri> mediaUri) : IPlaybackPlayer, IPreviewPlayer
+    ThumbnailCache artwork, Uri placeholder, Func<string, Uri> mediaUri, IStreamPolicy previews) : IPlaybackPlayer, IPreviewPlayer
 {
     private readonly Dictionary<string, (Uri? Uri, long RetryAt)> _artworkUris = new(StringComparer.Ordinal);
 
@@ -80,19 +80,25 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
         player.RepeatMode = BasePlayer.InterfaceConsts.RepeatModeOff;
         if (PreviewStreamPolicy.IsBandcamp(item.StreamUrl))
         {
+            // Bandcamp: the reader of its client behind the outbound boundary, through the default source of the player.
             player.SetMediaItem(mediaItem, positionMs);
         }
         else
         {
             // The stream is played from the network and never kept: a source of its own, with the headers that the address needs, no cache.
-            using var factory = new DefaultHttpDataSource.Factory();
-            factory.SetAllowCrossProtocolRedirects(false);
-            if (item.Headers.TryGetValue("User-Agent", out var agent))
-                factory.SetUserAgent(agent);
-            factory.SetDefaultRequestProperties(item.Headers.Where(h => !h.Key.Equals("User-Agent", StringComparison.OrdinalIgnoreCase))
-                .ToDictionary(h => h.Key, h => h.Value));
-            using var sourceFactory = new ProgressiveMediaSource.Factory(factory);
-            player.SetMediaSource(sourceFactory.CreateMediaSource(mediaItem)!, positionMs);
+            // Every request it sends (the playlist, its child playlists and segments, each redirect) is checked by the policy first.
+            var factory = PreviewSources.Create(previews, item.Headers.ToDictionary(h => h.Key, h => h.Value))!;
+            if (item.Hls)
+            {
+                // SoundCloud gives its streams as HLS playlists: the HLS source of Media3 reads the playlist and its segments.
+                using var hls = new AndroidX.Media3.ExoPlayer.Hls.HlsMediaSource.Factory(factory);
+                player.SetMediaSource(hls.CreateMediaSource(mediaItem)!, positionMs);
+            }
+            else
+            {
+                using var sourceFactory = new ProgressiveMediaSource.Factory(factory);
+                player.SetMediaSource(sourceFactory.CreateMediaSource(mediaItem)!, positionMs);
+            }
         }
         player.Prepare();
         player.Play();

@@ -59,8 +59,13 @@ public sealed class DownloadCoordinator
     /// <param name="logger">
     /// Log.
     /// </param>
+    /// <param name="services">
+    /// The switches of the sources the whole app shares, so that a switch turned here is heard by every screen; a private copy over
+    /// <paramref name="settings"/> when <see langword="null"/>.
+    /// </param>
     public DownloadCoordinator(DownloadJobStore store, DownloadRunner runner, IBackgroundWork work, INetworkStatus network,
-        IStorageAccess storage, IDownloadFiles files, IAppDirectories directories, IAppSettings settings, ILogger<DownloadCoordinator> logger)
+        IStorageAccess storage, IDownloadFiles files, IAppDirectories directories, IAppSettings settings, ILogger<DownloadCoordinator> logger,
+        Metadata.Outbound.ExternalServices? services = null)
     {
         _store = store;
         _runner = runner;
@@ -70,7 +75,7 @@ public sealed class DownloadCoordinator
         _files = files;
         _directories = directories;
         _settings = settings;
-        _sources = new(settings);
+        _sources = services ?? new(settings);
         _logger = logger;
     }
 
@@ -78,6 +83,11 @@ public sealed class DownloadCoordinator
     /// Gets the jobs.
     /// </summary>
     public DownloadJobStore Store => _store;
+
+    /// <summary>
+    /// Gets the switches of the sources.
+    /// </summary>
+    public Metadata.Outbound.ExternalServices Sources => _sources;
 
     /// <summary>
     /// Gets whether new downloads wait for Wi-Fi («Только по Wi-Fi», off by default).
@@ -115,8 +125,12 @@ public sealed class DownloadCoordinator
     {
         _sources.SetEnabled(provider, enabled);
         var jobs = (await _store.GetAllAsync().ConfigureAwait(false))
-            .Where(j => j.IsWorkItem && (provider == Metadata.Outbound.OutboundProvider.Bandcamp
-                ? j.Source == SourceIds.Bandcamp : j.Source is "YouTube" or "YouTubeMusic")).ToList();
+            .Where(j => j.IsWorkItem && provider switch
+            {
+                Metadata.Outbound.OutboundProvider.Bandcamp => j.Source == SourceIds.Bandcamp,
+                Metadata.Outbound.OutboundProvider.SoundCloud => j.Source == SoundCloudSource,
+                _ => j.Source is "YouTube" or "YouTubeMusic",
+            }).ToList();
         if (enabled)
             await _store.ApplyManyAsync(jobs.Where(j => j.Reason == DownloadReason.SourceDisabled).Select(j => j.Id), DownloadTrigger.Unblock).ConfigureAwait(false);
         else
@@ -154,7 +168,7 @@ public sealed class DownloadCoordinator
     private DownloadRequest WithPreferences(DownloadRequest request)
     {
         request = WithBandcampPreferences(request);
-        return request with { WifiOnly = request.WifiOnly || request.Item.Discography is null && WifiOnly };
+        return request with { WifiOnly = request.WifiOnly || request.Item.Discography is null && WifiOnlyFor(request.Item.Source) };
     }
 
     private DownloadRequest WithBandcampPreferences(DownloadRequest request)
@@ -174,7 +188,7 @@ public sealed class DownloadCoordinator
     /// </summary>
     public async Task<long?> ReceiveLinkAsync(DownloadLink link)
     {
-        var track = await _store.ReceiveLinkAsync(link.Request(YouTubeEnabled) with { WifiOnly = WifiOnly }).ConfigureAwait(false);
+        var track = await _store.ReceiveLinkAsync(link.Request(YouTubeEnabled, SoundCloudEnabled) with { WifiOnly = WifiOnlyFor(link.Source) }).ConfigureAwait(false);
         if (track is null) await ScheduleAsync().ConfigureAwait(false);
         return track;
     }
@@ -432,8 +446,74 @@ public sealed class DownloadCoordinator
     public async Task SetWifiOnlyAsync(bool on)
     {
         _settings.Set(WifiOnlyKey, on ? "on" : "off");
-        await RefreshWifiAsync(bandcampOnly: false).ConfigureAwait(false);
+        // A source with its own «Только по Wi-Fi» keeps it; the others follow this one.
+        await RefreshWifiAsync(only: null).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The own «Только по Wi-Fi» of SoundCloud in «Настройки → Источники»; without it the downloads of SoundCloud follow the setting of
+    /// «Загрузки».
+    /// </summary>
+    public const string SoundCloudWifiKey = "source.soundcloud.wifi-only";
+
+    private const string SoundCloudSource = "SoundCloud";
+
+    /// <summary>
+    /// Gets whether the downloads of SoundCloud wait for Wi-Fi.
+    /// </summary>
+    public bool SoundCloudWifiOnly => WifiOnlyFor(SoundCloudSource);
+
+    /// <summary>
+    /// Gets whether SoundCloud is switched on.
+    /// </summary>
+    public bool SoundCloudEnabled => _sources.IsEnabled(Metadata.Outbound.OutboundProvider.SoundCloud);
+
+    /// <summary>
+    /// Tells whether a new download of a source waits for Wi-Fi.
+    /// </summary>
+    /// <param name="source">
+    /// The source of the download.
+    /// </param>
+    /// <returns>
+    /// The own setting of SoundCloud when it has one; for Bandcamp its «Только по Wi-Fi» or the setting of «Загрузки»; the setting of
+    /// «Загрузки» otherwise.
+    /// </returns>
+    public bool WifiOnlyFor(string? source) => source == SoundCloudSource && _settings.Get(SoundCloudWifiKey) is { } own and ("on" or "off")
+        ? own == "on"
+        : WifiOnly || source == SourceIds.Bandcamp && BandcampWifiOnly;
+
+    /// <summary>
+    /// Switches «Только по Wi-Fi» of SoundCloud: its unfinished downloads follow at once.
+    /// </summary>
+    /// <param name="on">
+    /// The new value.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the jobs follow the rule.
+    /// </returns>
+    public async Task SetSoundCloudWifiOnlyAsync(bool on)
+    {
+        _settings.Set(SoundCloudWifiKey, on ? "on" : "off");
+        await RefreshWifiAsync(j => j.Source == SoundCloudSource).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Switches SoundCloud on or off: its waiting downloads go on, or wait with «Источник SoundCloud выключен».
+    /// </summary>
+    /// <param name="enabled">
+    /// Whether SoundCloud is on.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the jobs follow.
+    /// </returns>
+    public Task SetSoundCloudAsync(bool enabled) => SetSourceAsync(Metadata.Outbound.OutboundProvider.SoundCloud, enabled);
+
+    private bool SourceEnabled(string? source) => source switch
+    {
+        SoundCloudSource => SoundCloudEnabled,
+        SourceIds.Bandcamp => BandcampEnabled,
+        _ => YouTubeEnabled,
+    };
 
     /// <summary>
     /// Changes the network condition of unfinished Bandcamp transfers.
@@ -441,13 +521,13 @@ public sealed class DownloadCoordinator
     public async Task SetBandcampWifiOnlyAsync(bool on)
     {
         _settings.Set(BandcampWifiOnlyKey, on ? "on" : "off");
-        await RefreshWifiAsync(bandcampOnly: true).ConfigureAwait(false);
+        await RefreshWifiAsync(j => j.Source == SourceIds.Bandcamp).ConfigureAwait(false);
     }
 
-    private async Task RefreshWifiAsync(bool bandcampOnly)
+    private async Task RefreshWifiAsync(Func<DownloadJob, bool>? only)
     {
-        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => DownloadStateMachine.IsUnfinished(j.State) && (!bandcampOnly || j.Source == SourceIds.Bandcamp)).ToList();
-        bool RequiresWifi(DownloadJob job) => WifiOnly || job.Source == SourceIds.Bandcamp && BandcampWifiOnly;
+        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => DownloadStateMachine.IsUnfinished(j.State) && (only is null || only(j))).ToList();
+        bool RequiresWifi(DownloadJob job) => WifiOnlyFor(job.Source);
         foreach (var job in jobs)
         {
             await _store.UpdateAsync(job.Id, j => j with { WifiOnly = RequiresWifi(j) }, notify: false).ConfigureAwait(false);
@@ -538,7 +618,7 @@ public sealed class DownloadCoordinator
             {
                 DownloadReason.FileAccessRequired => _storage.HasCollectionAccess,
                 DownloadReason.LowSpace => HasSpaceFor(job),
-                DownloadReason.SourceDisabled => job.Source == SourceIds.Bandcamp ? BandcampEnabled : YouTubeEnabled,
+                DownloadReason.SourceDisabled => SourceEnabled(job.Source),
                 _ => false,
             };
             if (free)

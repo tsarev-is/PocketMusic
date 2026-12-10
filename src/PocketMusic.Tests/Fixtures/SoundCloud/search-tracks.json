@@ -1,0 +1,1521 @@
+{
+ "collection": [
+  {
+   "id": 3419282,
+   "kind": "track",
+   "title": "Burial-Archangel",
+   "duration": 242484,
+   "full_duration": 242639,
+   "genre": "Electronic",
+   "created_at": "2010-06-12T19:11:08Z",
+   "display_date": "2010-06-12T19:11:08Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 471459,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/trashpixels/burial-archangel",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": null,
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:3419282/b09478f6-d7f5-4d13-aed2-1069cdfb841b/stream/hls",
+      "preset": "aac_160k",
+      "duration": 242484,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:3419282/244a91df-9f33-4453-8894-3b1ea4157ad2/stream/hls",
+      "preset": "aac_96k",
+      "duration": 242484,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:3419282/03328989-78ff-417c-91e8-1f8dc229f7ad/stream/hls",
+      "preset": "abr_sq",
+      "duration": 242484,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 812008,
+   "user": {
+    "id": 812008,
+    "kind": "user",
+    "username": "trashpixels",
+    "full_name": "",
+    "verified": false,
+    "permalink": "trashpixels",
+    "permalink_url": "https://soundcloud.com/trashpixels",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 7,
+    "playlist_count": 0,
+    "followers_count": 419
+   }
+  },
+  {
+   "id": 161335611,
+   "kind": "track",
+   "title": "Archangel",
+   "duration": 242473,
+   "full_duration": 242542,
+   "genre": "Dubstep",
+   "created_at": "2014-08-02T02:07:04Z",
+   "display_date": "2014-08-02T02:07:04Z",
+   "release_date": null,
+   "downloadable": true,
+   "has_downloads_left": true,
+   "playback_count": 16308,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/burial-uk-1/archangel",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": null,
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:161335611/823dd562-0fc0-4dad-a9d5-d856c1810218/stream/hls",
+      "preset": "aac_160k",
+      "duration": 242473,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:161335611/4b30cfd6-9857-47b3-bbe8-98f6a26bdcbf/stream/hls",
+      "preset": "aac_96k",
+      "duration": 242473,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:161335611/207ff927-1027-4ea4-8473-11afc458f784/stream/hls",
+      "preset": "abr_sq",
+      "duration": 242473,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 107167738,
+   "user": {
+    "id": 107167738,
+    "kind": "user",
+    "username": "Burial Uk",
+    "full_name": "",
+    "verified": false,
+    "permalink": "burial-uk-1",
+    "permalink_url": "https://soundcloud.com/burial-uk-1",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 2,
+    "playlist_count": 0,
+    "followers_count": 358
+   }
+  },
+  {
+   "id": 1913109299,
+   "kind": "track",
+   "title": "Burial - Archangel (Pagan Edit)",
+   "duration": 262760,
+   "full_duration": 262766,
+   "genre": "techno",
+   "created_at": "2024-09-09T13:31:41Z",
+   "display_date": "2024-09-12T09:25:04Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 59289,
+   "policy": "ALLOW",
+   "monetization_model": "NOT_APPLICABLE",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/musicofpagan/burial-archangel-pagan-edit-radio-edit",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 1913109299,
+    "artist": "Pagan",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1913109299/996c4576-1f11-484c-9b81-9b47ab91b453/stream/hls",
+      "preset": "aac_160k",
+      "duration": 262760,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1913109299/96f56708-15c8-4413-b2ac-b467d3ed0516/stream/hls",
+      "preset": "aac_96k",
+      "duration": 262760,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1913109299/bb9da606-70cf-4708-b0da-10b33c5d4137/stream/hls",
+      "preset": "abr_sq",
+      "duration": 262760,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 22444634,
+   "user": {
+    "id": 22444634,
+    "kind": "user",
+    "username": "Pagan",
+    "full_name": "",
+    "verified": true,
+    "permalink": "musicofpagan",
+    "permalink_url": "https://soundcloud.com/musicofpagan",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 31,
+    "playlist_count": 14,
+    "followers_count": 6574
+   }
+  },
+  {
+   "id": 351477145,
+   "kind": "track",
+   "title": "Burial - Archangel (Ecepta Remix)",
+   "duration": 238361,
+   "full_duration": 238389,
+   "genre": "Ambient/Garage",
+   "created_at": "2017-11-05T15:49:59Z",
+   "display_date": "2017-11-05T15:49:59Z",
+   "release_date": "2017-11-05T00:00:00Z",
+   "downloadable": true,
+   "has_downloads_left": true,
+   "playback_count": 25234,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/ecepta/burial-archangel-ecepta-remix",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 351477145,
+    "artist": "Burial",
+    "album_title": "Untrue (Ecepta Remixes)"
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477145/790b5cea-b789-4bd7-82af-ee3167a9e08a/stream/hls",
+      "preset": "aac_160k",
+      "duration": 238361,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477145/9d9af006-dea3-405e-8895-6d08b625b987/stream/hls",
+      "preset": "aac_96k",
+      "duration": 238361,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477145/1e95194d-290b-43df-92d4-878779701955/stream/hls",
+      "preset": "abr_sq",
+      "duration": 238361,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 34605840,
+   "user": {
+    "id": 34605840,
+    "kind": "user",
+    "username": "Ecepta",
+    "full_name": "",
+    "verified": true,
+    "permalink": "ecepta",
+    "permalink_url": "https://soundcloud.com/ecepta",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 51,
+    "playlist_count": 11,
+    "followers_count": 6052
+   }
+  },
+  {
+   "id": 1739569710,
+   "kind": "track",
+   "title": "Burial - Archangel (Kasbo Club Edit)",
+   "duration": 243969,
+   "full_duration": 243958,
+   "genre": "Electronic",
+   "created_at": "2024-02-06T17:40:05Z",
+   "display_date": "2024-02-07T16:57:49Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 28754,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/kasbomusic/burial-archangel-kasbo-club-edit",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 1739569710,
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1739569710/6803d576-cdfb-4ba1-a38c-03833e003dc5/stream/hls",
+      "preset": "aac_160k",
+      "duration": 243969,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1739569710/47484c0d-7002-4c2a-b481-bc3ed87348f1/stream/hls",
+      "preset": "aac_96k",
+      "duration": 243969,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1739569710/7304711a-4bae-486d-8b1e-95c3ef2f51ce/stream/hls",
+      "preset": "abr_sq",
+      "duration": 243969,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 11908863,
+   "user": {
+    "id": 11908863,
+    "kind": "user",
+    "username": "Kasbo",
+    "full_name": "",
+    "verified": true,
+    "permalink": "kasbomusic",
+    "permalink_url": "https://soundcloud.com/kasbomusic",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 115,
+    "playlist_count": 34,
+    "followers_count": 138578
+   }
+  },
+  {
+   "id": 270407720,
+   "kind": "track",
+   "title": "Burial - Archangel (Aether Remix)",
+   "duration": 185672,
+   "full_duration": 185695,
+   "genre": "Ambient",
+   "created_at": "2016-06-22T23:20:16Z",
+   "display_date": "2016-06-22T23:20:16Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 133833,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/aetheraudio/burial-archangel-aether-remix",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 270407720
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:270407720/e9846278-e6dd-4434-9b32-7bd9420260d1/stream/hls",
+      "preset": "aac_160k",
+      "duration": 185672,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:270407720/4d1a9dbb-26a2-4b68-bfa2-cd3b05743bf4/stream/hls",
+      "preset": "aac_96k",
+      "duration": 185672,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:270407720/ae500c27-93dc-48ab-82f3-c13a6b665b8a/stream/hls",
+      "preset": "abr_sq",
+      "duration": 185672,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 5767674,
+   "user": {
+    "id": 5767674,
+    "kind": "user",
+    "username": "Aether",
+    "full_name": "",
+    "verified": true,
+    "permalink": "aetheraudio",
+    "permalink_url": "https://soundcloud.com/aetheraudio",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 198,
+    "playlist_count": 22,
+    "followers_count": 30567
+   }
+  },
+  {
+   "id": 2288851451,
+   "kind": "track",
+   "title": "Burial - Archangel (DJ Maphilindo Jungle Dutch Remix)",
+   "duration": 184054,
+   "full_duration": 184058,
+   "genre": "Jungle Dutch",
+   "created_at": "2026-03-23T07:51:59Z",
+   "display_date": "2026-03-23T07:51:59Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 3328,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-1/burial-archangel-dj-maphilindo",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 2288851451,
+    "artist": "DJ Maphilindo"
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2288851451/1c60715b-abf4-4eed-b1a3-dc0495246d83/stream/hls",
+      "preset": "aac_160k",
+      "duration": 184054,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2288851451/a3a41a9a-8286-421e-bbc2-5c1bf242f780/stream/hls",
+      "preset": "aac_96k",
+      "duration": 184054,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2288851451/779a6a66-4cb1-4e5f-93ed-53a74394303b/stream/hls",
+      "preset": "abr_sq",
+      "duration": 184054,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 1405957338,
+   "user": {
+    "id": 1405957338,
+    "kind": "user",
+    "username": "uploader 1",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-1",
+    "permalink_url": "https://soundcloud.com/uploader-1",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 7,
+    "playlist_count": 0,
+    "followers_count": 83
+   }
+  },
+  {
+   "id": 225501097,
+   "kind": "track",
+   "title": "Burial \"Archangel\" (Mercy Remix)",
+   "duration": 253892,
+   "full_duration": 253932,
+   "genre": "Burial",
+   "created_at": "2015-09-25T09:21:42Z",
+   "display_date": "2015-09-25T09:21:42Z",
+   "release_date": null,
+   "downloadable": true,
+   "has_downloads_left": false,
+   "playback_count": 187872,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-2/burial-archangel-mercy-remix",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 225501097
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:225501097/19308256-2f61-4b70-ab1f-d3c10e1f2849/stream/hls",
+      "preset": "aac_160k",
+      "duration": 253892,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:225501097/4ba2f00e-0a38-430c-b92c-6cc22ae1aed6/stream/hls",
+      "preset": "aac_96k",
+      "duration": 253892,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:225501097/5944dc98-cb6e-4aca-8d47-7cf4f0e3eb28/stream/hls",
+      "preset": "abr_sq",
+      "duration": 253892,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 794342,
+   "user": {
+    "id": 794342,
+    "kind": "user",
+    "username": "uploader 2",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-2",
+    "permalink_url": "https://soundcloud.com/uploader-2",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 17,
+    "playlist_count": 3,
+    "followers_count": 5991
+   }
+  },
+  {
+   "id": 1455952015,
+   "kind": "track",
+   "title": "(FREE DL) BURIAL - ARCHANGEL (NONEOHONE UKG EDIT)",
+   "duration": 281189,
+   "full_duration": 281182,
+   "genre": "Electronic",
+   "created_at": "2023-02-26T00:21:15Z",
+   "display_date": "2023-02-26T00:21:15Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 42300,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-3/free-dl-burial-archangel-noneohone-ukg-edit",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 1455952015,
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1455952015/71805461-238c-483f-8a88-7b184278f331/stream/hls",
+      "preset": "aac_160k",
+      "duration": 281189,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1455952015/3156e9f9-0eb6-4211-af6e-6e75bf6ba3e8/stream/hls",
+      "preset": "aac_96k",
+      "duration": 281189,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1455952015/7ba9ca16-2ffe-476e-986e-2b83d75f99f1/stream/hls",
+      "preset": "abr_sq",
+      "duration": 281189,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 807314524,
+   "user": {
+    "id": 807314524,
+    "kind": "user",
+    "username": "uploader 3",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-3",
+    "permalink_url": "https://soundcloud.com/uploader-3",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 24,
+    "playlist_count": 5,
+    "followers_count": 2489
+   }
+  },
+  {
+   "id": 225342741,
+   "kind": "track",
+   "title": "BURIAL - ARCHANGEL [SERIOUS VERSION]",
+   "duration": 69479,
+   "full_duration": 69491,
+   "genre": "TRUE DUBSTEP",
+   "created_at": "2015-09-24T09:43:32Z",
+   "display_date": "2015-09-24T09:43:32Z",
+   "release_date": null,
+   "downloadable": true,
+   "has_downloads_left": false,
+   "playback_count": 105967,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-4/burial-archangel-serious-version",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 225342741
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:225342741/4a133564-925f-49f2-bb26-aa2a5d0928be/stream/hls",
+      "preset": "aac_160k",
+      "duration": 69479,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:225342741/7dd71ed4-32c2-44c8-85c7-e9e10e3aa037/stream/hls",
+      "preset": "aac_96k",
+      "duration": 69479,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:225342741/8a5aeecb-7b5c-4125-9139-a313559c1727/stream/hls",
+      "preset": "abr_sq",
+      "duration": 69479,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 597758,
+   "user": {
+    "id": 597758,
+    "kind": "user",
+    "username": "uploader 4",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-4",
+    "permalink_url": "https://soundcloud.com/uploader-4",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 69,
+    "playlist_count": 5,
+    "followers_count": 6387
+   }
+  },
+  {
+   "id": 2689640,
+   "kind": "track",
+   "title": "Burial - Archangel (Mt Eden Dubstep Remix)",
+   "duration": 196078,
+   "full_duration": 196149,
+   "genre": "Dubstep",
+   "created_at": "2010-04-30T17:13:38Z",
+   "display_date": "2010-04-30T17:13:38Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 75813,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-5/burial-archangel-mt-eden-dubstep-remix",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": null,
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2689640/646a2a44-eb62-4e2e-8e5d-eb2a7a84eedf/stream/hls",
+      "preset": "aac_160k",
+      "duration": 196078,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2689640/1d122cf5-63ec-414c-b0c7-729e8ea1ca3b/stream/hls",
+      "preset": "aac_96k",
+      "duration": 196078,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2689640/e0928acf-af03-40bf-a079-aac549eeacc9/stream/hls",
+      "preset": "abr_sq",
+      "duration": 196078,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 912070,
+   "user": {
+    "id": 912070,
+    "kind": "user",
+    "username": "uploader 5",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-5",
+    "permalink_url": "https://soundcloud.com/uploader-5",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 25,
+    "playlist_count": 0,
+    "followers_count": 343
+   }
+  },
+  {
+   "id": 352360806,
+   "kind": "track",
+   "title": "Archangel (quest?onmarq edit) - Burial",
+   "duration": 198862,
+   "full_duration": 198888,
+   "genre": "?",
+   "created_at": "2017-11-07T13:24:37Z",
+   "display_date": "2017-11-07T13:24:37Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 38559,
+   "policy": "ALLOW",
+   "monetization_model": "NOT_APPLICABLE",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/iamquestionmarc/archangel-questonmarc-edit-burial",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 352360806,
+    "artist": "Burial",
+    "album_title": "AW18"
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:352360806/a2eb72d0-5409-4a41-b5ec-cdda12009e70/stream/hls",
+      "preset": "aac_160k",
+      "duration": 198862,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:352360806/805ccf9e-5cd7-4bcd-8c1b-a4e4118a2611/stream/hls",
+      "preset": "aac_96k",
+      "duration": 198862,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:352360806/a319fb63-a4e0-46df-be65-ad6ba3f554d6/stream/hls",
+      "preset": "abr_sq",
+      "duration": 198862,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 10605715,
+   "user": {
+    "id": 10605715,
+    "kind": "user",
+    "username": "quest?onmarq & Mars Morningstar",
+    "full_name": "",
+    "verified": true,
+    "permalink": "iamquestionmarc",
+    "permalink_url": "https://soundcloud.com/iamquestionmarc",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 70,
+    "playlist_count": 30,
+    "followers_count": 7067
+   }
+  },
+  {
+   "id": 1965458783,
+   "kind": "track",
+   "title": "Burial - Archangel (RUFFEKT Remix)",
+   "duration": 142659,
+   "full_duration": 142655,
+   "genre": "Uk Garage",
+   "created_at": "2024-11-23T18:24:32Z",
+   "display_date": "2024-11-23T18:24:32Z",
+   "release_date": "2024-11-27T00:00:00Z",
+   "downloadable": true,
+   "has_downloads_left": true,
+   "playback_count": 1758,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-6/burial-archangel-e99-remix",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 1965458783,
+    "artist": "RUFFEKT Burial"
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1965458783/f4736603-fda0-438a-9b41-87f2d1490fe9/stream/hls",
+      "preset": "aac_160k",
+      "duration": 142659,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1965458783/850e89b2-ebec-43d0-8708-95a25a356507/stream/hls",
+      "preset": "aac_96k",
+      "duration": 142659,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1965458783/04075bd9-4e30-4154-b324-1d205acc0610/stream/hls",
+      "preset": "abr_sq",
+      "duration": 142659,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 103080901,
+   "user": {
+    "id": 103080901,
+    "kind": "user",
+    "username": "uploader 6",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-6",
+    "permalink_url": "https://soundcloud.com/uploader-6",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 37,
+    "playlist_count": 0,
+    "followers_count": 511
+   }
+  },
+  {
+   "id": 2073759168,
+   "kind": "track",
+   "title": "Burial-Archangel (VHOOR FLIP)",
+   "duration": 147742,
+   "full_duration": 147722,
+   "genre": "",
+   "created_at": "2025-04-08T15:45:10Z",
+   "display_date": "2025-04-08T15:45:10Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 8493,
+   "policy": "ALLOW",
+   "monetization_model": "NOT_APPLICABLE",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/vhoor/burial-archangel-vhoor-flip",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 2073759168,
+    "artist": "VHOOR"
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2073759168/6203afb7-acae-4a2e-8d2e-52850276478c/stream/hls",
+      "preset": "aac_160k",
+      "duration": 147742,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2073759168/2d631950-3fba-4530-b530-4bfa871aa5cf/stream/hls",
+      "preset": "aac_96k",
+      "duration": 147742,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2073759168/d2696632-a83d-4b9e-bb65-601a08da6894/stream/hls",
+      "preset": "abr_sq",
+      "duration": 147742,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 244605545,
+   "user": {
+    "id": 244605545,
+    "kind": "user",
+    "username": "VHOOR",
+    "full_name": "",
+    "verified": true,
+    "permalink": "vhoor",
+    "permalink_url": "https://soundcloud.com/vhoor",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 230,
+    "playlist_count": 23,
+    "followers_count": 42145
+   }
+  },
+  {
+   "id": 2248791413,
+   "kind": "track",
+   "title": "Burial - Archangel (Silk Static Flip)",
+   "duration": 198863,
+   "full_duration": 198844,
+   "genre": "Smooth Noise",
+   "created_at": "2026-01-16T19:19:07Z",
+   "display_date": "2026-01-16T19:19:07Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 5110,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-7/archangel-flip",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 2248791413,
+    "artist": "Silk Static"
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2248791413/91d8a1bf-1229-480b-a40a-74ee51742290/stream/hls",
+      "preset": "aac_160k",
+      "duration": 198863,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2248791413/802dd5c4-6b45-4a42-afe2-765faeefeb35/stream/hls",
+      "preset": "aac_96k",
+      "duration": 198863,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2248791413/6205db67-6969-4d79-9ba6-b540f47ee539/stream/hls",
+      "preset": "abr_sq",
+      "duration": 198863,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 770141524,
+   "user": {
+    "id": 770141524,
+    "kind": "user",
+    "username": "uploader 7",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-7",
+    "permalink_url": "https://soundcloud.com/uploader-7",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 91,
+    "playlist_count": 19,
+    "followers_count": 2921
+   }
+  },
+  {
+   "id": 2398199478,
+   "kind": "track",
+   "title": "Archangel (Dubfreq Remix) [FREE DOWNLOAD]",
+   "duration": 281202,
+   "full_duration": 281156,
+   "genre": "Dubstep",
+   "created_at": "2026-09-10T19:20:58Z",
+   "display_date": "2026-09-10T20:19:11Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 1289,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-8/archangel",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 2398199478,
+    "artist": "Burial"
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2398199478/55011ef2-ba4d-4257-9960-1e4cc43ab7d2/stream/hls",
+      "preset": "aac_160k",
+      "duration": 281202,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2398199478/2e39d8ed-aea3-4653-a4d7-152fe68c2e03/stream/hls",
+      "preset": "aac_96k",
+      "duration": 281202,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2398199478/6ba38ec6-2cd0-491d-8552-8177a0d45da6/stream/hls",
+      "preset": "abr_sq",
+      "duration": 281202,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 1638205301,
+   "user": {
+    "id": 1638205301,
+    "kind": "user",
+    "username": "uploader 8",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-8",
+    "permalink_url": "https://soundcloud.com/uploader-8",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 8,
+    "playlist_count": 7,
+    "followers_count": 878
+   }
+  },
+  {
+   "id": 234956710,
+   "kind": "track",
+   "title": "Burial - Archangel",
+   "duration": 238473,
+   "full_duration": 238546,
+   "genre": "Burial",
+   "created_at": "2015-11-27T14:39:20Z",
+   "display_date": "2015-11-27T14:39:20Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 2281,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-9/burial-archangel",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": null,
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:234956710/dfd80b23-e1c4-49b6-bad7-812d2298b5ca/stream/hls",
+      "preset": "aac_160k",
+      "duration": 238473,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:234956710/295074cb-111a-44c8-9fd3-77d5c22c0e75/stream/hls",
+      "preset": "aac_96k",
+      "duration": 238473,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:234956710/b13840a7-9557-4e71-a282-08a52a7e6c87/stream/hls",
+      "preset": "abr_sq",
+      "duration": 238473,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 47547038,
+   "user": {
+    "id": 47547038,
+    "kind": "user",
+    "username": "uploader 9",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-9",
+    "permalink_url": "https://soundcloud.com/uploader-9",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 24,
+    "playlist_count": 6,
+    "followers_count": 445
+   }
+  },
+  {
+   "id": 1858089294,
+   "kind": "track",
+   "title": "archangel (burial) goopsteppa flip",
+   "duration": 191046,
+   "full_duration": 191033,
+   "genre": "140",
+   "created_at": "2024-06-27T20:07:27Z",
+   "display_date": "2024-06-27T20:07:27Z",
+   "release_date": null,
+   "downloadable": true,
+   "has_downloads_left": true,
+   "playback_count": 10678,
+   "policy": "ALLOW",
+   "monetization_model": "NOT_APPLICABLE",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-10/archangel-burial-goopsteppa-flip",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 1858089294,
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1858089294/1d13975b-20a3-43b2-8142-8aa45629625f/stream/hls",
+      "preset": "aac_160k",
+      "duration": 191046,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1858089294/6396af24-0b1e-44e3-8998-2665c880bbf9/stream/hls",
+      "preset": "aac_96k",
+      "duration": 191046,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1858089294/0923bc45-dfae-4a45-b81a-79798fe07111/stream/hls",
+      "preset": "abr_sq",
+      "duration": 191046,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 5761943,
+   "user": {
+    "id": 5761943,
+    "kind": "user",
+    "username": "uploader 10",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-10",
+    "permalink_url": "https://soundcloud.com/uploader-10",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 103,
+    "playlist_count": 15,
+    "followers_count": 32286
+   }
+  },
+  {
+   "id": 2072429180,
+   "kind": "track",
+   "title": "yung beef x burial- archangel effy",
+   "duration": 149389,
+   "full_duration": 149394,
+   "genre": "",
+   "created_at": "2025-04-06T22:58:34Z",
+   "display_date": "2025-04-06T22:58:34Z",
+   "release_date": "2025-04-07T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 1230,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-11/burial-x-yung-beef-archangel-effy",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 2072429180,
+    "artist": "whitelxck"
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2072429180/e4b29e9e-c627-4dcb-84db-9749f22fcef9/stream/hls",
+      "preset": "aac_160k",
+      "duration": 149389,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2072429180/69f34198-c680-4909-8a77-f21aba0135a3/stream/hls",
+      "preset": "aac_96k",
+      "duration": 149389,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2072429180/bbf4266b-7678-44a6-8d00-b54d56e4285e/stream/hls",
+      "preset": "abr_sq",
+      "duration": 149389,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 778417210,
+   "user": {
+    "id": 778417210,
+    "kind": "user",
+    "username": "uploader 11",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-11",
+    "permalink_url": "https://soundcloud.com/uploader-11",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 56,
+    "playlist_count": 3,
+    "followers_count": 706
+   }
+  },
+  {
+   "id": 104893761,
+   "kind": "track",
+   "title": "Burial - Archangel (Uppermost Rework)",
+   "duration": 240111,
+   "full_duration": 240139,
+   "genre": "Chillstep",
+   "created_at": "2013-08-11T02:19:39Z",
+   "display_date": "2013-08-11T02:19:39Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 40315,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-12/burial-archangel-uppermost",
+   "artwork_url": null,
+   "publisher_metadata": null,
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:104893761/ea2885d4-fcc9-4328-bcb0-7c2ccc944362/stream/hls",
+      "preset": "aac_96k",
+      "duration": 240111,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:104893761/0f1bda90-15af-48f1-b1eb-205da1e46c0f/stream/hls",
+      "preset": "abr_sq",
+      "duration": 240111,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 41977376,
+   "user": {
+    "id": 41977376,
+    "kind": "user",
+    "username": "uploader 12",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-12",
+    "permalink_url": "https://soundcloud.com/uploader-12",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 22,
+    "playlist_count": 53,
+    "followers_count": 144
+   }
+  }
+ ],
+ "total_results": 1102,
+ "next_href": "https://api-v2.soundcloud.com/search/tracks?query_urn=soundcloud%3Asearch%3Afixture&limit=20&offset=20&q=Burial%20Archangel",
+ "query_urn": "soundcloud:search:fixture"
+}

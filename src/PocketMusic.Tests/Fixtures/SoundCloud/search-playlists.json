@@ -1,0 +1,1584 @@
+{
+ "collection": [
+  {
+   "id": 1889575658,
+   "kind": "playlist",
+   "title": "Burial-Archangel",
+   "duration": 14970288,
+   "is_album": false,
+   "set_type": "",
+   "track_count": 44,
+   "release_date": null,
+   "created_at": "2024-10-13T04:35:39Z",
+   "display_date": "2024-10-13T04:35:39Z",
+   "published_at": "2024-10-13T04:35:39Z",
+   "permalink_url": "https://soundcloud.com/uploader-15/sets/burial-archangel",
+   "artwork_url": null,
+   "user": {
+    "id": 1382217177,
+    "kind": "user",
+    "username": "uploader 15",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-15",
+    "permalink_url": "https://soundcloud.com/uploader-15",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 0,
+    "playlist_count": 3,
+    "followers_count": 0
+   },
+   "tracks": [
+    {
+     "id": 3419282,
+     "kind": "track",
+     "title": "Burial-Archangel",
+     "duration": 242484,
+     "full_duration": 242639,
+     "genre": "Electronic",
+     "created_at": "2010-06-12T19:11:08Z",
+     "display_date": "2010-06-12T19:11:08Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 471459,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/trashpixels/burial-archangel",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": null,
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:3419282/b09478f6-d7f5-4d13-aed2-1069cdfb841b/stream/hls",
+        "preset": "aac_160k",
+        "duration": 242484,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:3419282/244a91df-9f33-4453-8894-3b1ea4157ad2/stream/hls",
+        "preset": "aac_96k",
+        "duration": 242484,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:3419282/03328989-78ff-417c-91e8-1f8dc229f7ad/stream/hls",
+        "preset": "abr_sq",
+        "duration": 242484,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 812008,
+     "user": {
+      "id": 812008,
+      "kind": "user",
+      "username": "trashpixels",
+      "full_name": "",
+      "verified": false,
+      "permalink": "trashpixels",
+      "permalink_url": "https://soundcloud.com/trashpixels",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 419
+     }
+    },
+    {
+     "id": 3271058,
+     "kind": "track",
+     "title": "Burial - Ghost Hardware",
+     "duration": 297139,
+     "full_duration": 297333,
+     "genre": "Dubstep",
+     "created_at": "2010-06-04T08:10:27Z",
+     "display_date": "2010-06-04T08:10:27Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 245455,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-16/burial-ghost-hardware",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 3271058
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:3271058/fcfaffa2-1ed3-436e-8475-f1bb1ed8eca3/stream/hls",
+        "preset": "aac_160k",
+        "duration": 297139,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:3271058/8a42f14f-fae9-45b8-a976-04a46b1a0664/stream/hls",
+        "preset": "aac_96k",
+        "duration": 297139,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:3271058/198785bd-0c6b-4645-a45d-2ea21cdaacec/stream/hls",
+        "preset": "abr_sq",
+        "duration": 297139,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 1126672,
+     "user": {
+      "id": 1126672,
+      "kind": "user",
+      "username": "uploader 16",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-16",
+      "permalink_url": "https://soundcloud.com/uploader-16",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 490
+     }
+    },
+    {
+     "id": 234956708,
+     "kind": "track",
+     "title": "Burial - Raver",
+     "duration": 299886,
+     "full_duration": 299965,
+     "genre": "Burial",
+     "created_at": "2015-11-27T14:39:20Z",
+     "display_date": "2015-11-27T14:39:20Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 17376,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-9/burial-raver",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": null,
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:234956708/c0178460-62b0-45f7-9297-bce612d107eb/stream/hls",
+        "preset": "aac_160k",
+        "duration": 299886,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:234956708/3a9e0ef7-7ae9-4ce2-a131-1c0513da9fe0/stream/hls",
+        "preset": "aac_96k",
+        "duration": 299886,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:234956708/ca5731f3-36f2-4922-82b4-6da2131d2b62/stream/hls",
+        "preset": "abr_sq",
+        "duration": 299886,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 47547038,
+     "user": {
+      "id": 47547038,
+      "kind": "user",
+      "username": "uploader 9",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-9",
+      "permalink_url": "https://soundcloud.com/uploader-9",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 445
+     }
+    },
+    {
+     "id": 2276976,
+     "kind": "track",
+     "title": "Burial - Gutted",
+     "duration": 282978,
+     "full_duration": 283091,
+     "genre": "",
+     "created_at": "2010-04-04T00:08:18Z",
+     "display_date": "2010-04-04T00:08:18Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 47483,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-17/burial-gutted",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": null,
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2276976/2c0bf2f4-e75a-4a2e-a759-eb46a6d164de/stream/hls",
+        "preset": "aac_160k",
+        "duration": 282978,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2276976/6c1dbaaa-9a8b-409e-8db1-4909254960a7/stream/hls",
+        "preset": "aac_96k",
+        "duration": 282978,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2276976/0bbdb2dd-8886-4dd0-acaf-7a3fd0c470db/stream/hls",
+        "preset": "abr_sq",
+        "duration": 282978,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 815250,
+     "user": {
+      "id": 815250,
+      "kind": "user",
+      "username": "uploader 17",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-17",
+      "permalink_url": "https://soundcloud.com/uploader-17",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 295
+     }
+    },
+    {
+     "id": 110730099,
+     "kind": "track",
+     "title": "Parallel Jalebi",
+     "duration": 233929,
+     "full_duration": 234000,
+     "genre": "",
+     "created_at": "2013-09-16T13:42:37Z",
+     "display_date": "2013-09-16T13:42:37Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 1476991,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/four-tet/parallel-jalebi",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": null,
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:110730099/426542f3-f281-421d-91c9-c7417fe61060/stream/hls",
+        "preset": "aac_160k",
+        "duration": 233929,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:110730099/6c32d971-6eed-47a6-8fed-c12b884584ee/stream/hls",
+        "preset": "aac_96k",
+        "duration": 233929,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:110730099/f272c766-1612-4d8b-a56b-2a8ff6b07b8a/stream/hls",
+        "preset": "abr_sq",
+        "duration": 233929,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 430558,
+     "user": {
+      "id": 430558,
+      "kind": "user",
+      "username": "Four Tet",
+      "full_name": "",
+      "verified": true,
+      "permalink": "four-tet",
+      "permalink_url": "https://soundcloud.com/four-tet",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 1121788
+     }
+    },
+    {
+     "id": 234957113,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 262126467,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 3286331,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 234957112,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 12713849,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 1100503597,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 1209147733,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 1374993796,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 55846156,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 234956722,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 52698426,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 116175487,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 660183107,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 72827164,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 170191807,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 922765348,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 19458222,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 969204157,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 1441375894,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 154001216,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 59722173,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 298021407,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 768048226,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 1160311219,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 59731192,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 262790791,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 4713890,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 306751278,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 234956527,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 294220175,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 1441376191,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 1801036071,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 815276527,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 1002313795,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 1148564269,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 18239809,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 100586129,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 1132713415,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 1286523175,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    }
+   ]
+  },
+  {
+   "id": 850386794,
+   "kind": "playlist",
+   "title": "Burial - Archangel (T-Mass Remix)",
+   "duration": 3529544,
+   "is_album": false,
+   "set_type": "",
+   "track_count": 8,
+   "release_date": null,
+   "created_at": "2019-08-19T15:50:36Z",
+   "display_date": "2019-08-19T15:50:36Z",
+   "published_at": "2019-08-19T15:50:36Z",
+   "permalink_url": "https://soundcloud.com/uploader-18/sets/burial-archangel-t-mass-remix",
+   "artwork_url": null,
+   "user": {
+    "id": 640124181,
+    "kind": "user",
+    "username": "uploader 18",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-18",
+    "permalink_url": "https://soundcloud.com/uploader-18",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 9,
+    "playlist_count": 1507,
+    "followers_count": 841
+   },
+   "tracks": [
+    {
+     "id": 624860706,
+     "kind": "track",
+     "title": "Iggy Azalea - Started (SVRRIC Remix) (Bass Boosted)",
+     "duration": 209809,
+     "full_duration": 209835,
+     "genre": "",
+     "created_at": "2019-05-22T17:36:10Z",
+     "display_date": "2019-05-22T17:36:10Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 358291,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-18/iggy-azalea-started-svrric-remix-bass-boosted",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 624860706,
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:624860706/5a1afd74-5caa-4029-baac-1d712dbdbe3d/stream/hls",
+        "preset": "aac_160k",
+        "duration": 209809,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:624860706/30a920f2-5f71-43b2-8350-218c85a4c810/stream/hls",
+        "preset": "aac_96k",
+        "duration": 209809,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:624860706/c1866902-9999-46d8-8788-1894c716234a/stream/hls",
+        "preset": "abr_sq",
+        "duration": 209809,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 640124181,
+     "user": {
+      "id": 640124181,
+      "kind": "user",
+      "username": "uploader 18",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-18",
+      "permalink_url": "https://soundcloud.com/uploader-18",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 841
+     }
+    },
+    {
+     "id": 632884890,
+     "kind": "track",
+     "title": "Children of Distance X Karola - Még nem múlt el (Bass Boosted)",
+     "duration": 215530,
+     "full_duration": 215556,
+     "genre": "",
+     "created_at": "2019-06-06T22:33:33Z",
+     "display_date": "2019-06-06T22:33:33Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 52995,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-18/children-of-distance-x-karola-meg-nem-mult-el-bass-boosted",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 632884890,
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:632884890/27fcafef-42a2-410a-91c6-5cf691e3779a/stream/hls",
+        "preset": "aac_160k",
+        "duration": 215530,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:632884890/23b0c8f1-d418-44be-9bc5-11960719ba9b/stream/hls",
+        "preset": "aac_96k",
+        "duration": 215530,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:632884890/cc773c25-2da8-4886-a3db-e1ecd7ad39b5/stream/hls",
+        "preset": "abr_sq",
+        "duration": 215530,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 640124181,
+     "user": {
+      "id": 640124181,
+      "kind": "user",
+      "username": "uploader 18",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-18",
+      "permalink_url": "https://soundcloud.com/uploader-18",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 841
+     }
+    },
+    {
+     "id": 629641182,
+     "kind": "track",
+     "title": "The Chainsmokers, Bebe Rexha - Call You Mine nightcore",
+     "duration": 209548,
+     "full_duration": 209572,
+     "genre": "",
+     "created_at": "2019-05-31T17:51:19Z",
+     "display_date": "2019-05-31T17:51:19Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 204914,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-18/the-chainsmokers-bebe-rexha-call-you-mine-nightcore",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 629641182,
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:629641182/d42800a9-603f-47cd-a1cb-7a138a47cccb/stream/hls",
+        "preset": "aac_160k",
+        "duration": 209548,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:629641182/45a84737-94eb-4f2f-8f9a-7c2f134eb2b9/stream/hls",
+        "preset": "aac_96k",
+        "duration": 209548,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:629641182/b3950aa8-3311-455e-8d2c-e5ddc1029574/stream/hls",
+        "preset": "abr_sq",
+        "duration": 209548,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 640124181,
+     "user": {
+      "id": 640124181,
+      "kind": "user",
+      "username": "uploader 18",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-18",
+      "permalink_url": "https://soundcloud.com/uploader-18",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 841
+     }
+    },
+    {
+     "id": 629241939,
+     "kind": "track",
+     "title": "ROSALÍA - Aute Cuture nightcore",
+     "duration": 156337,
+     "full_duration": 156357,
+     "genre": "",
+     "created_at": "2019-05-30T22:32:41Z",
+     "display_date": "2019-05-30T22:32:41Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 96061,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-18/rosalia-aute-cuture-nightcore",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 629241939,
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:629241939/8e114210-d92a-4b58-a933-ee9255723ae7/stream/hls",
+        "preset": "aac_160k",
+        "duration": 156337,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:629241939/4b310f6a-f9e4-444e-9eef-99ac4626bb1a/stream/hls",
+        "preset": "aac_96k",
+        "duration": 156337,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:629241939/8b54a7fd-715c-4dd5-9d4d-599a1a78f69d/stream/hls",
+        "preset": "abr_sq",
+        "duration": 156337,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 640124181,
+     "user": {
+      "id": 640124181,
+      "kind": "user",
+      "username": "uploader 18",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-18",
+      "permalink_url": "https://soundcloud.com/uploader-18",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 841
+     }
+    },
+    {
+     "id": 629216307,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 629209791,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 624809223,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 624804264,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    }
+   ]
+  },
+  {
+   "id": 237063073,
+   "kind": "playlist",
+   "title": "Burial - Archangel (Aether Remix)Video link in description",
+   "duration": 185695,
+   "is_album": false,
+   "set_type": "",
+   "track_count": 1,
+   "release_date": null,
+   "created_at": "2016-06-28T18:49:24Z",
+   "display_date": "2016-06-28T18:49:24Z",
+   "published_at": "2016-06-28T18:49:24Z",
+   "permalink_url": "https://soundcloud.com/uploader-19/sets/burial-archangel-aether-remix",
+   "artwork_url": null,
+   "user": {
+    "id": 1832624,
+    "kind": "user",
+    "username": "uploader 19",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-19",
+    "permalink_url": "https://soundcloud.com/uploader-19",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 42,
+    "playlist_count": 858,
+    "followers_count": 277
+   },
+   "tracks": [
+    {
+     "id": 270407720,
+     "kind": "track",
+     "title": "Burial - Archangel (Aether Remix)",
+     "duration": 185672,
+     "full_duration": 185695,
+     "genre": "Ambient",
+     "created_at": "2016-06-22T23:20:16Z",
+     "display_date": "2016-06-22T23:20:16Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 133833,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/aetheraudio/burial-archangel-aether-remix",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 270407720
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:270407720/e9846278-e6dd-4434-9b32-7bd9420260d1/stream/hls",
+        "preset": "aac_160k",
+        "duration": 185672,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:270407720/4d1a9dbb-26a2-4b68-bfa2-cd3b05743bf4/stream/hls",
+        "preset": "aac_96k",
+        "duration": 185672,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:270407720/ae500c27-93dc-48ab-82f3-c13a6b665b8a/stream/hls",
+        "preset": "abr_sq",
+        "duration": 185672,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 5767674,
+     "user": {
+      "id": 5767674,
+      "kind": "user",
+      "username": "Aether",
+      "full_name": "",
+      "verified": true,
+      "permalink": "aetheraudio",
+      "permalink_url": "https://soundcloud.com/aetheraudio",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 30567
+     }
+    }
+   ]
+  },
+  {
+   "id": 1399897777,
+   "kind": "playlist",
+   "title": "Related tracks: Free Download: Burial - Archangel (Mike Tohr 2021 WR Edit)",
+   "duration": 7115024,
+   "is_album": false,
+   "set_type": "",
+   "track_count": 14,
+   "release_date": null,
+   "created_at": "2022-02-23T11:38:37Z",
+   "display_date": "2022-02-23T11:38:37Z",
+   "published_at": "2022-02-23T11:38:37Z",
+   "permalink_url": "https://soundcloud.com/uploader-20/sets/related-tracks-free-download",
+   "artwork_url": null,
+   "user": {
+    "id": 46227064,
+    "kind": "user",
+    "username": "uploader 20",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-20",
+    "permalink_url": "https://soundcloud.com/uploader-20",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 13,
+    "playlist_count": 4,
+    "followers_count": 56
+   },
+   "tracks": [
+    {
+     "id": 1136945023,
+     "kind": "track",
+     "title": "Free Download: Burial - Archangel (Mike Tohr 2021 WR Edit)",
+     "duration": 340709,
+     "full_duration": 340689,
+     "genre": "Deep House",
+     "created_at": "2021-10-06T13:29:20Z",
+     "display_date": "2021-11-03T14:00:24Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 9546,
+     "policy": "ALLOW",
+     "monetization_model": "NOT_APPLICABLE",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/deephousesessionsofficial/free-download-burial-archangel-mike-tohr-2021-wr-edit",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 1136945023,
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1136945023/2226cd5a-ed99-4d3c-aa54-3bf69f3b2a64/stream/hls",
+        "preset": "aac_160k",
+        "duration": 340709,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1136945023/b9fc13ce-f480-406f-9223-7c9bec3c423d/stream/hls",
+        "preset": "aac_96k",
+        "duration": 340709,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1136945023/29b08996-07c3-4027-8288-a7eb6264ecde/stream/hls",
+        "preset": "abr_sq",
+        "duration": 340709,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 169517685,
+     "user": {
+      "id": 169517685,
+      "kind": "user",
+      "username": "Deep House Sessions",
+      "full_name": "",
+      "verified": true,
+      "permalink": "deephousesessionsofficial",
+      "permalink_url": "https://soundcloud.com/deephousesessionsofficial",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 114387
+     }
+    },
+    {
+     "id": 1158098140,
+     "kind": "track",
+     "title": "FREE DOWNLOAD: Eleven Sins - Oscillate",
+     "duration": 379030,
+     "full_duration": 379011,
+     "genre": "Melodic",
+     "created_at": "2021-11-11T14:42:38Z",
+     "display_date": "2021-11-11T14:42:38Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 10591,
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/manual-music/free-download-eleven-sins-oscillate",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 1158098140,
+      "artist": "Eleven Sins",
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1158098140/484ef4b3-c518-4b59-95ee-ed61d1aa7d87/stream/hls",
+        "preset": "aac_160k",
+        "duration": 379030,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1158098140/cb9562f9-8bad-4aa6-bb0e-8d7da0cee161/stream/hls",
+        "preset": "aac_96k",
+        "duration": 379030,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1158098140/cedb4b71-8f1c-431c-9629-1cb075d12ff2/stream/hls",
+        "preset": "abr_sq",
+        "duration": 379030,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 16975,
+     "user": {
+      "id": 16975,
+      "kind": "user",
+      "username": "Manual Music",
+      "full_name": "",
+      "verified": true,
+      "permalink": "manual-music",
+      "permalink_url": "https://soundcloud.com/manual-music",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 92070
+     }
+    },
+    {
+     "id": 1124087221,
+     "kind": "track",
+     "title": "FREE DOWNLOAD: Sasha - Xpander (Cut Knob Tribute)",
+     "duration": 550528,
+     "full_duration": 550531,
+     "genre": "electronic",
+     "created_at": "2021-09-13T21:06:18Z",
+     "display_date": "2021-10-26T15:00:04Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 8627,
+     "policy": "ALLOW",
+     "monetization_model": "NOT_APPLICABLE",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/bloom-records/free-download-sasha-xpander-cut-knob-tribute",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 1124087221,
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1124087221/8544c36a-12bc-4f22-bb04-fdf697a53def/stream/hls",
+        "preset": "aac_160k",
+        "duration": 550528,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1124087221/ee730aaa-e867-4d64-a33f-e177e6fe3136/stream/hls",
+        "preset": "aac_96k",
+        "duration": 550528,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1124087221/cba3d05b-cf20-4cdd-b735-8e81023d70f6/stream/hls",
+        "preset": "abr_sq",
+        "duration": 550528,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 20185414,
+     "user": {
+      "id": 20185414,
+      "kind": "user",
+      "username": "Underground Bloom Records",
+      "full_name": "",
+      "verified": true,
+      "permalink": "bloom-records",
+      "permalink_url": "https://soundcloud.com/bloom-records",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 29473
+     }
+    },
+    {
+     "id": 1156866466,
+     "kind": "track",
+     "title": "Premiere: D-Nox - Paradise ft. LENN V (Shai T Remix) [Beat Boutique]",
+     "duration": 444676,
+     "full_duration": 444656,
+     "genre": "Deep House",
+     "created_at": "2021-11-09T15:25:21Z",
+     "display_date": "2021-11-09T15:25:21Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 18792,
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/when-we-dip/premiere-d-nox-paradise-ft-lenn-v-shai-t-remix-beat-boutique",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 1156866466,
+      "artist": "When We Dip",
+      "album_title": "D-Nox feat. LENN V - Paradise EP (Incl. Shai T Remix)",
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1156866466/4979358f-3a86-4d8f-a08c-f2d2f913f90d/stream/hls",
+        "preset": "aac_160k",
+        "duration": 444676,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1156866466/f00dc700-7ae2-40f6-843a-859d402f793e/stream/hls",
+        "preset": "aac_96k",
+        "duration": 444676,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1156866466/b6fe14f0-8def-460a-b772-8bfca325d811/stream/hls",
+        "preset": "abr_sq",
+        "duration": 444676,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 13473387,
+     "user": {
+      "id": 13473387,
+      "kind": "user",
+      "username": "When We Dip",
+      "full_name": "",
+      "verified": true,
+      "permalink": "when-we-dip",
+      "permalink_url": "https://soundcloud.com/when-we-dip",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 233010
+     }
+    },
+    {
+     "id": 1146691765,
+     "kind": "track",
+     "title": "DHB Premiere: Lupe Republic - Find Me (RYAN Remix)[Random Rec]",
+     "duration": 376631,
+     "full_duration": 376633,
+     "genre": "Deep House",
+     "created_at": "2021-10-23T16:35:56Z",
+     "display_date": "2021-11-08T06:00:04Z",
+     "release_date": "2021-11-12T00:00:00Z",
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 8084,
+     "policy": "ALLOW",
+     "monetization_model": "NOT_APPLICABLE",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-21/dhb-premiere-lupe-republic-find-me-ryan-remix-random-rec",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 1146691765,
+      "artist": "Ryan",
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1146691765/2a586b12-c194-491e-a57e-b2a7aa749daf/stream/hls",
+        "preset": "aac_160k",
+        "duration": 376631,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1146691765/c21eba74-811c-4e95-9177-257bb553de87/stream/hls",
+        "preset": "aac_96k",
+        "duration": 376631,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1146691765/2bc1da41-3f96-4c17-8821-b9c2269de436/stream/hls",
+        "preset": "abr_sq",
+        "duration": 376631,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 148570571,
+     "user": {
+      "id": 148570571,
+      "kind": "user",
+      "username": "uploader 21",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-21",
+      "permalink_url": "https://soundcloud.com/uploader-21",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 31160
+     }
+    },
+    {
+     "id": 1151849353,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 1155488302,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 1172192881,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 1154370520,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 1162439800,
+     "kind": "track",
+     "policy": "ALLOW",
+     "monetization_model": "NOT_APPLICABLE"
+    },
+    {
+     "id": 1160895907,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 1147565875,
+     "kind": "track",
+     "policy": "ALLOW",
+     "monetization_model": "NOT_APPLICABLE"
+    },
+    {
+     "id": 1148474482,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "AD_SUPPORTED"
+    },
+    {
+     "id": 1161273565,
+     "kind": "track",
+     "policy": "ALLOW",
+     "monetization_model": "NOT_APPLICABLE"
+    }
+   ]
+  }
+ ],
+ "total_results": 24,
+ "next_href": "https://api-v2.soundcloud.com/search/playlists?query_urn=soundcloud%3Asearch%3Afixture&limit=20&offset=20&q=Burial%20Archangel",
+ "query_urn": "soundcloud:search:fixture"
+}

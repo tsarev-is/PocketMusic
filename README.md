@@ -10,7 +10,7 @@ Pocket Music plays the music you keep in the phone's own folder `Music/PocketMus
 
 - Four tabs: «Главная» (Continue, recently added, Favorites; the gear opens the settings), «Поиск», «Библиотека» and «Загрузки». A mini player opens «Сейчас играет».
 - Library: playlists (Favorites ♥ among them), artists, albums, tracks and folders with artist and album pages, sorting, filters, pinned items, batch selection and editable playlists; tracks hidden or moved to the trash stay recoverable.
-- Search: the collection on the phone, with transliteration, keyboard layout fix, typos, recent queries and on-device voice input, and «Найти и скачать» in YouTube Music with previews, downloads and the wishlist (see "Search").
+- Search: the collection on the phone, with transliteration, keyboard layout fix, typos, recent queries and on-device voice input, and «Найти и скачать» in YouTube Music and SoundCloud with previews, downloads and the wishlist (see "Search").
 - Downloads: tracks, albums, playlists and artist discographies from YouTube Music or a shared link, in the background, with pause, retry, Wi-Fi only and a notification; the bundled yt-dlp updates itself (see "Downloads" and "yt-dlp runtime").
 - Metadata: MusicBrainz identification and Cover Art Archive covers for imported tracks (see "Metadata enrichment").
 - Privacy: every network request has a named purpose and goes into the 30-day journal «Что приложение отправляло» (see "Privacy and outbound requests").
@@ -202,6 +202,52 @@ The segment «Найти и скачать» under the field searches YouTube Mu
 - One card per recording: the shown copy is fixed, later copies go to «Другие копии» and a better one only sets «Есть копия лучше». «Скачать» uses the copy the card showed at the tap. The ring, the check and «?» (the choice of a copy) follow the job of «Загрузки». «есть» marks what the collection already has (a track by the copy of a download, MBID, or artist, title and length within 3 seconds).
 - «Послушать фрагмент» plays the stream in the main player. The queue, the position and the modes are kept in memory and in `preview_snapshot`, the mini player shows «ПРЕВЬЮ» with «Скачать» and «Закрыть превью», and the queue comes back as it was (paused if it was paused). A preview never enters the listening journal. The address is resolved by yt-dlp (one row «Загрузка» in the journal); when it expires it is resolved once more, then «Фрагмент недоступен».
 - «В список желаний» keeps a copy in `external_item` (part of the open backup); «Загрузки» → «Желаемое» downloads it after a search for copies, or asks to choose when several fit.
+
+### SoundCloud
+
+SoundCloud is searched next to YouTube Music through the public web API of the site (api-v2); its official API needs
+Artist Pro and is not used. «Настройки → Источники → SoundCloud» switches it (on by default), has its own «Только по
+Wi-Fi» for its downloads (without it the setting of «Загрузки» applies) and shows its state: «Работает», «Недоступен из
+текущей сети», «Не отвечает» or «Ошибка ответа» with the time of the last attempt (table `source_health`, source
+`soundcloud`).
+
+- The public key of the web API (`client_id`) is read from the last scripts of `https://soundcloud.com/` and kept in
+  `metadata_cache` (`soundcloud-key`). A 401 renews it once, shared by the requests that were refused together, and
+  repeats the request once; a second 401 is «не ответил». A page without the key is «SoundCloud изменил сайт». A search
+  without a stored key reads it before the time of the source starts. All requests share one client, so connections
+  (HTTP/2 where the site speaks it) are reused instead of a TLS handshake per request.
+- Requests to one host are 0.5 s apart; a 429, a 5xx or a reset connection waits 1, 2, 4 s… within the time of the
+  operation (5 s in the shared search, 60 s for catalogs and previews). A connection that stays broken is «недоступен из
+  текущей сети». The state in «Источники» is written once per operation, after its answers were read.
+- One search asks tracks, accounts, albums and playlists (20 of each); a Cyrillic query is also sent in Latin letters
+  and a track of both answers is shown once; the names of the artists of the collection and their aliases count for the
+  officiality. Accounts go to «Исполнители» and open an account page (one virtualized list: releases as cards with
+  «есть», tracks page by page, 50 per page, «Аккаунт SoundCloud не найден» for a closed account). An album or playlist
+  offers «Скачать альбом» or «Скачать плейлист» (the shared link pipeline) and «Открыть в SoundCloud». An artist without
+  an MBID also gets the releases of its SoundCloud account in the discography.
+- A copy is «аккаунт исполнителя» (0.7) when SoundCloud verified the account or its name is the artist of the record by
+  normalised name and transliteration key; otherwise a reupload (0.2). A Go+ track (policy `SNIP`) or a track closed
+  for the region (`BLOCK`) is muted with «Только по подписке SoundCloud» or «Недоступен в вашем регионе», has no
+  «Скачать» or «Послушать фрагмент» and is never the best copy of its record.
+- «Послушать фрагмент» reads the track again, resolves its best stream to an HLS playlist (Media3 HLS) of the media
+  servers of SoundCloud and checks it through the outbound boundary (journal row «Превью»); an address that answers 403
+  is resolved once more. The player asks before every request of the stream (child playlists, segments, redirects)
+  whether the host is a media server and the source is on; switching SoundCloud off stops its preview.
+- Downloads: the app reads the track through api-v2 itself (its policy, its whole duration, its free streams), picks
+  the stream by the quality profile (AAC 160, then AAC 96, then MP3 128 of old uploads, HLS first) and gives yt-dlp
+  only the address of that media (generic extractor), so the original of the uploader (`tracks/{id}/download`) and the
+  snippets are never asked for. yt-dlp without ffmpeg writes an HLS stream of AAC as a fragmented MP4 whose header says
+  0 s; the app rewrites it as a plain MP4 (one sample table, the real duration) before the check, so MediaStore and other
+  players see the whole track. When the
+  uploader allowed the original, the card says «Оригинал автора есть на сайте SoundCloud (нужен вход)» and opens the
+  page in the browser; a file shared back with the app is an ordinary import. A file of 25 to 35 s for a longer track
+  is a snippet: it is not published and the job ends with «Только по подписке SoundCloud». A deleted track is
+  «Удалён или закрыт автором», a region block «Недоступен в вашем регионе», both with «Другой источник». Shared
+  SoundCloud links follow the same rules.
+- The provenance keeps `SoundCloud:<id>`, the page, the account, the bitrate and `поток · AAC 160`; «О треке» shows
+  «SoundCloud · <аккаунт> · дата · поток · AAC 160». The same ID again gives the track that is there, also when two
+  addresses of one track are shared (the ID is checked again before the file is published).
+- Test fixtures are recorded, anonymised answers in `src/PocketMusic.Tests/Fixtures/SoundCloud`; no test reaches the site.
 
 ## Downloads
 

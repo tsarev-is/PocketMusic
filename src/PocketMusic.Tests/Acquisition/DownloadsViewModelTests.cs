@@ -135,6 +135,30 @@ public sealed class DownloadsViewModelTests
     }
 
     [AvaloniaTest]
+    public async Task EnablingTheSourceOfAJob_EnablesOnlyItsSourceAndItsJobGoesOn()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var youtube = await h.EnqueueTrackAsync("v1", "Кукушка");
+        var (soundCloud, _) = await h.Store.EnqueueAsync(new DownloadRequest(DownloadKind.Track,
+            new DownloadItem("SoundCloud", "161335611", "https://soundcloud.com/burial-uk-1/archangel", "Archangel", "Burial")));
+        await h.Coordinator.SetYouTubeAsync(false);
+        await h.Coordinator.SetSoundCloudAsync(false);
+        Assert.That((await h.JobAsync(soundCloud)).Reason, Is.EqualTo(DownloadReason.SourceDisabled));
+        using var model = Model(h, new Navigator());
+        await model.RefreshAsync();
+
+        await model.ExecuteAsync(model.Rows[soundCloud], DownloadAction.EnableSource);
+
+        var resumed = await h.JobAsync(soundCloud);
+        var other = await h.JobAsync(youtube);
+        Assert.That(h.Coordinator.SoundCloudEnabled, Is.True);
+        Assert.That(h.Coordinator.YouTubeEnabled, Is.False, "the other source stays switched off");
+        Assert.That(resumed.Reason, Is.Not.EqualTo(DownloadReason.SourceDisabled), "the job of SoundCloud goes on");
+        Assert.That(resumed.State, Is.Not.EqualTo(DownloadState.WaitingForUser));
+        Assert.That(other.Reason, Is.EqualTo(DownloadReason.SourceDisabled), "the job of YouTube still waits");
+    }
+
+    [AvaloniaTest]
     public async Task SignInAndFreeSpace_OpenTheirOwnPages()
     {
         await using var h = await DownloadHarness.CreateAsync();

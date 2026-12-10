@@ -438,7 +438,10 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
             switch (action)
             {
                 case DownloadAction.EnableSource:
-                    if (job.Source == SourceIds.Bandcamp)
+                    // The source of this job, and only it: the other switches stay as the owner left them.
+                    if (job.Source == "SoundCloud")
+                        await _coordinator.SetSoundCloudAsync(true);
+                    else if (job.Source == SourceIds.Bandcamp)
                         await _coordinator.SetBandcampAsync(true);
                     else
                         await _coordinator.SetYouTubeAsync(true);

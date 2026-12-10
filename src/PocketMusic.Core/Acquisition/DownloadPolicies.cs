@@ -58,6 +58,34 @@ public static class FileVerification
 
         return new VerificationResult(true, null);
     }
+
+    /// <summary>
+    /// The shortest file that may be the snippet a source gives without its subscription.
+    /// </summary>
+    public static readonly TimeSpan SnippetFrom = TimeSpan.FromSeconds(25);
+
+    /// <summary>
+    /// The longest file that may be the snippet a source gives without its subscription.
+    /// </summary>
+    public static readonly TimeSpan SnippetTo = TimeSpan.FromSeconds(35);
+
+    /// <summary>
+    /// Tells whether a file is the 30-second snippet of a longer track: it lasts 25 to 35 s and is shorter than the announced duration
+    /// by more than the tolerance.
+    /// </summary>
+    /// <param name="probe">
+    /// What the decoder found.
+    /// </param>
+    /// <param name="expectedDurationMs">
+    /// The duration the source announced.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> for a snippet.
+    /// </returns>
+    public static bool IsSnippet(MediaProbe probe, long? expectedDurationMs) =>
+        probe is { Decodes: true, DurationMs: { } actual } && expectedDurationMs is { } expected
+        && actual >= SnippetFrom.TotalMilliseconds && actual <= SnippetTo.TotalMilliseconds
+        && expected - actual > Tolerance.TotalMilliseconds;
 }
 
 /// <summary>

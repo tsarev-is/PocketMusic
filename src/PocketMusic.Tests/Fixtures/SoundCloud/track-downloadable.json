@@ -1,0 +1,74 @@
+{
+ "id": 161335611,
+ "kind": "track",
+ "title": "Archangel",
+ "duration": 242473,
+ "full_duration": 242542,
+ "genre": "Dubstep",
+ "created_at": "2014-08-02T02:07:04Z",
+ "display_date": "2014-08-02T02:07:04Z",
+ "release_date": null,
+ "downloadable": true,
+ "has_downloads_left": true,
+ "playback_count": 16308,
+ "policy": "MONETIZE",
+ "monetization_model": "BLACKBOX",
+ "streamable": true,
+ "public": true,
+ "sharing": "public",
+ "permalink_url": "https://soundcloud.com/burial-uk-1/archangel",
+ "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+ "publisher_metadata": null,
+ "media": {
+  "transcodings": [
+   {
+    "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:161335611/823dd562-0fc0-4dad-a9d5-d856c1810218/stream/hls",
+    "preset": "aac_160k",
+    "duration": 242473,
+    "snipped": false,
+    "format": {
+     "protocol": "hls",
+     "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+    },
+    "quality": "sq"
+   },
+   {
+    "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:161335611/4b30cfd6-9857-47b3-bbe8-98f6a26bdcbf/stream/hls",
+    "preset": "aac_96k",
+    "duration": 242473,
+    "snipped": false,
+    "format": {
+     "protocol": "hls",
+     "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+    },
+    "quality": "lq"
+   },
+   {
+    "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:161335611/207ff927-1027-4ea4-8473-11afc458f784/stream/hls",
+    "preset": "abr_sq",
+    "duration": 242473,
+    "snipped": false,
+    "format": {
+     "protocol": "hls",
+     "mime_type": "audio/mpegurl"
+    },
+    "quality": "sq"
+   }
+  ]
+ },
+ "track_authorization": "redacted",
+ "user_id": 107167738,
+ "user": {
+  "id": 107167738,
+  "kind": "user",
+  "username": "Burial Uk",
+  "full_name": "",
+  "verified": false,
+  "permalink": "burial-uk-1",
+  "permalink_url": "https://soundcloud.com/burial-uk-1",
+  "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+  "track_count": null,
+  "playlist_count": null,
+  "followers_count": 358
+ }
+}

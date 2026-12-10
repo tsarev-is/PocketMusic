@@ -63,7 +63,14 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
                 edition.Source == SourceIds.Bandcamp ? BandcampDiscography.Candidates(edition) : []);
         }
 
-        var missing = selections.Where(s => s.Edition.Source != SourceIds.Bandcamp && !albums[s.Edition.Id].Presence.Complete).ToList();
+        // A release of SoundCloud is its own copy: its tracks name their IDs; no other source is searched for it, as for Bandcamp.
+        foreach (var (edition, _) in selections.Where(s => IsSoundCloud(s.Edition) && !albums[s.Edition.Id].Presence.Complete).DistinctBy(s => s.Edition.Id))
+        {
+            var own = RankWithOpenedAlbum(edition, []);
+            albums[edition.Id] = albums[edition.Id] with { Candidates = own };
+        }
+
+        var missing = selections.Where(s => s.Edition.Source != SourceIds.Bandcamp && !IsSoundCloud(s.Edition) && !albums[s.Edition.Id].Presence.Complete).ToList();
         if (missing.Count == 0)
             return albums;
 
@@ -140,8 +147,15 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         // Some album browse pages expose those recordings without a public playlist ID.
         var tracks = edition.Tracks.Where(t => !string.IsNullOrWhiteSpace(t.VideoId))
             .Select(t => new AlbumCopyTrack(t.Position, t.VideoId!, t.Title, t.DurationMs)).ToList();
-        return DiscographyMatching.Rank(edition, [new(edition.Id, edition.Title, edition.Artist, tracks, 1, IsPlaylist: false)]);
+        var own = new AlbumCopy(edition.Id, edition.Title, edition.Artist, tracks, 1, Source: edition.Source, IsPlaylist: false);
+        // A release of SoundCloud is the copy of itself, whatever part of it can be had: each track that can is its own match, and
+        // the others keep the reason of SoundCloud.
+        if (IsSoundCloud(edition))
+            return tracks.Count == 0 ? [] : [new AlbumCandidate(own, tracks.ToDictionary(t => t.Index), edition.Tracks.Count, tracks.Count)];
+        return DiscographyMatching.Rank(edition, [own]);
     }
+
+    private static bool IsSoundCloud(DiscographyEdition edition) => edition.Source == Sources.SoundCloud.SoundCloudParser.SourceName;
 
     public async Task<long?> StartAsync(DiscographyArtist artist, string? mbid, IReadOnlyList<PreparedAlbum> selected, bool wifiOnly, bool albumOnly)
     {
@@ -223,13 +237,17 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             var present = album.Presence.Tracks.GetValueOrDefault(track.Position);
             var source = match is null ? single?.Item.Source ?? "YouTubeMusic" : copy!.Copy.Source;
             var id = match?.Id ?? single?.Item.SourceId;
-            var url = match is not null ? "https://music.youtube.com/watch?v=" + Uri.EscapeDataString(match.Id) : single?.Item.Url;
+            var url = match is null ? single?.Item.Url
+                : source == Sources.SoundCloud.SoundCloudParser.SourceName ? Sources.SoundCloud.SoundCloudSource.TrackAddress + Uri.EscapeDataString(match.Id)
+                : "https://music.youtube.com/watch?v=" + Uri.EscapeDataString(match.Id);
             var child = new DownloadItem(source, id, url, track.Title, track.Artist ?? edition.Artist, edition.Title,
                 copy?.Copy.IsPlaylist == true ? match?.Index : null, match?.DurationMs ?? track.DurationMs,
                 match is not null ? DiscographyMatching.TrackEstimate(match.DurationMs, copy?.Copy.Format?.BitrateKbps ?? 160) : single?.Item.ExpectedSize)
             {
                 InitialReason = present is not null ? DownloadReason.AlreadyInCollection :
                     id is not null || single?.Candidates is { Count: > 0 } ? DownloadReason.None :
+                    // A track of a SoundCloud release without an ID is one SoundCloud gives only with a subscription (or not here).
+                    IsSoundCloud(edition) ? DownloadReason.SubscriptionOnly :
                     album.SearchFailed ? DownloadReason.Other : DownloadReason.NoMatchingCopy,
                 ExistingTrackId = present?.Id,
                 Discography = new(Position: track.Position, Track: track),

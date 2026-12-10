@@ -49,6 +49,8 @@ internal static class OutboundRegistry
         if (method != HttpMethod.Get)
             return null;
 
+        if (SoundCloudProvider(operation, uri, redirect) is { } soundCloud)
+            return soundCloud;
         if (operation == OutboundOperation.CoverFromSources && path.Length > 1 && uri.Query.Length == 0 &&
             uri.IdnHost.EndsWith(".googleusercontent.com", StringComparison.Ordinal))
             return OutboundProvider.YouTubeMusic;
@@ -101,6 +103,57 @@ internal static class OutboundRegistry
 
         return null;
     }
+
+    // SoundCloud: the page of the site and the scripts of its web app, for the public key of the web API
+    // (nothing of the owner goes with them); the search for the owner's text; the catalog of an account; the stream of a selected copy
+    // for its preview; the track and its stream for a download; the pictures of the results.
+    private static OutboundProvider? SoundCloudProvider(OutboundOperation? operation, Uri uri, bool redirect)
+    {
+        var host = uri.IdnHost;
+        var path = uri.AbsolutePath;
+        var asks = operation is OutboundOperation.SourceSearch or OutboundOperation.ArtistCatalog or OutboundOperation.Preview or OutboundOperation.Download;
+        if (asks && !redirect && uri.Query.Length == 0 &&
+            (host == "soundcloud.com" && path == "/" ||
+             host == "a-v2.sndcdn.com" && path.StartsWith("/assets/", StringComparison.Ordinal) && path.EndsWith(".js", StringComparison.Ordinal)))
+            return OutboundProvider.SoundCloud;
+
+        if (host == "api-v2.soundcloud.com" && !redirect)
+        {
+            var parts = path.Split('/');
+            var allowed = operation switch
+            {
+                OutboundOperation.SourceSearch => parts is ["", "search", "tracks" or "users" or "albums" or "playlists"],
+                OutboundOperation.ArtistCatalog => parts is ["", "users", var user] && IsNumber(user) ||
+                    parts is ["", "users", var owner, "tracks" or "albums" or "playlists_without_albums"] && IsNumber(owner) ||
+                    parts is ["", "playlists", var release] && IsNumber(release) ||
+                    parts is ["", "tracks"] && uri.Query.Contains("ids=", StringComparison.Ordinal) ||
+                    parts is ["", "search", "users"],
+                OutboundOperation.Preview => parts is ["", "tracks", var track] && IsNumber(track) ||
+                    parts is ["", "media", var urn, _, "stream" or "preview", "hls" or "progressive"] && urn.StartsWith("soundcloud:tracks:", StringComparison.Ordinal),
+                // A download the owner chose: the track (by its ID or by its shared address), the tracks of a shared set, and the stream
+                // of the track; never its original (tracks/{id}/download) and never a preview.
+                OutboundOperation.Download => parts is ["", "tracks", var item] && IsNumber(item) ||
+                    parts is ["", "resolve"] && uri.Query.Contains("url=", StringComparison.Ordinal) ||
+                    parts is ["", "tracks"] && uri.Query.Contains("ids=", StringComparison.Ordinal) ||
+                    parts is ["", "media", var media, _, "stream", "hls" or "progressive"] && media.StartsWith("soundcloud:tracks:", StringComparison.Ordinal),
+                _ => false,
+            };
+            return allowed ? OutboundProvider.SoundCloud : null;
+        }
+
+        // The stream of a preview the app resolved for the copy the owner chose: the media servers of SoundCloud and nothing else.
+        if (operation == OutboundOperation.Preview && Playback.PreviewStreamPolicy.IsSoundCloudMedia(host))
+            return OutboundProvider.SoundCloud;
+
+        if (operation is OutboundOperation.SourceSearch or OutboundOperation.ArtistCatalog && !redirect && uri.Query.Length == 0 &&
+            host.EndsWith(".sndcdn.com", StringComparison.Ordinal) && host.Length > ".sndcdn.com".Length && host[0] == 'i' &&
+            (path.StartsWith("/artworks-", StringComparison.Ordinal) || path.StartsWith("/avatars-", StringComparison.Ordinal)))
+            return OutboundProvider.SoundCloud;
+
+        return null;
+    }
+
+    private static bool IsNumber(string text) => text.Length is > 0 and < 20 && text.All(char.IsAsciiDigit);
 
     internal static bool AllowsProcess(OutboundOperation operation, OutboundProvider provider) => operation switch
     {

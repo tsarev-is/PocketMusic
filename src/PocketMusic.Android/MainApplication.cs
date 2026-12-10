@@ -452,6 +452,17 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Downloads.ICandidatePreview, PocketMusic.Downloads.CandidatePreview>();
         services.AddSingleton<PocketMusic.Search.NetworkSearchActions>();
 
+        // SoundCloud: search, account catalog and preview through api-v2, downloads of streams through yt-dlp.
+        services.AddSingleton<PocketMusic.Core.Sources.SoundCloud.SoundCloudHealth>();
+        services.AddSingleton<PocketMusic.Core.Sources.SoundCloud.SoundCloudClient>();
+        services.AddSingleton<PocketMusic.Core.Sources.SoundCloud.SoundCloudSearch>();
+        services.AddSingleton<PocketMusic.Core.Sources.ISearchSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.SoundCloud.SoundCloudSearch>());
+        services.AddSingleton<PocketMusic.Core.Sources.SoundCloud.SoundCloudCatalog>();
+        services.AddSingleton<PocketMusic.Core.Sources.ISource, PocketMusic.Core.Sources.SoundCloud.SoundCloudSource>();
+        services.AddSingleton<PocketMusic.Core.Preview.ISourcePreviewResolver, PocketMusic.Core.Sources.SoundCloud.SoundCloudStreamResolver>();
+        services.AddSingleton<PocketMusic.Core.Sources.IArtistAliases, PocketMusic.Core.Sources.LibraryArtistAliases>();
+        services.AddSingleton<PocketMusic.Core.Preview.PreviewStreamGuard>();
+
         // Metadata enrichment: MusicBrainz and Cover Art Archive through the outbound boundary, identification of imported tracks and tag writes.
         services.AddSingleton(PocketMusic.Core.Metadata.MetadataTuning.Default);
         services.AddSingleton(sp => PocketMusic.Core.Metadata.MetadataUserAgent.ForBuild(sp.GetRequiredService<InstalledVersion>().Name));

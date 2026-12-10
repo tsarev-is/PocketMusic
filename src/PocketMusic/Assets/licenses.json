@@ -276,6 +276,12 @@
     "resource": "Licenses/AndroidBindings.txt"
   },
   {
+    "name": "Xamarin.AndroidX.Media3.ExoPlayer.Hls",
+    "version": "1.11.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
     "name": "Xamarin.AndroidX.Media3.Session",
     "version": "1.11.1",
     "spdx": "MIT AND Apache-2.0",

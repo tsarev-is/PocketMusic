@@ -102,7 +102,10 @@ public static class QualityProfile
 /// <param name="Popularity">
 /// Views or plays.
 /// </param>
-public sealed record CopyRank(double Officiality, AudioFormat? Format = null, double Availability = 1, long Popularity = 0);
+/// <param name="Restricted">
+/// Whether the copy cannot be had without an account (a snippet of a subscription, a block of the region): it is never the best.
+/// </param>
+public sealed record CopyRank(double Officiality, AudioFormat? Format = null, double Availability = 1, long Popularity = 0, bool Restricted = false);
 
 /// <summary>
 /// Stage 2 of the matching: which copy of one confirmed recording is better. The order is lexicographic: officiality, the quality group
@@ -131,6 +134,8 @@ public sealed class CopyRanking : IComparer<CopyRank>
     {
         if (x is null || y is null)
             return (x is null ? 1 : 0) - (y is null ? 1 : 0);
+        if (x.Restricted != y.Restricted)
+            return x.Restricted ? 1 : -1;
         var byOfficiality = y.Officiality.CompareTo(x.Officiality);
         if (byOfficiality != 0)
             return byOfficiality;
@@ -157,5 +162,5 @@ public sealed class CopyRanking : IComparer<CopyRank>
     /// <returns>
     /// The rank.
     /// </returns>
-    public static CopyRank Of(RawResult raw) => new(raw.Officiality, raw.Format, 1, raw.Popularity ?? 0);
+    public static CopyRank Of(RawResult raw) => new(raw.Officiality, raw.Format, 1, raw.Popularity ?? 0, raw.Restriction != SourceRestriction.None);
 }

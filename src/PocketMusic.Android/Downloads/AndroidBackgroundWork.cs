@@ -90,7 +90,7 @@ internal sealed class AndroidBackgroundWork : IBackgroundWork
             // Foreground, startup, and network callbacks can all ask for the same transfer.
             // Replacing an equivalent UIDT job cancels the running executor on Android.
             if (scheduler.GetPendingJob(DownloadJobService.JobId)?.RequiredNetwork is { } pending &&
-                pending.HasCapability(NetCapability.NotMetered) == (network == DownloadNetwork.Unmetered))
+                pending.HasTransport(TransportType.Wifi) == (network == DownloadNetwork.Unmetered))
                 return ScheduleResult.Accepted;
 
             AskForNotificationsOnce();
@@ -99,7 +99,8 @@ internal sealed class AndroidBackgroundWork : IBackgroundWork
             networkBuilder.AddCapability(NetCapability.Internet);
             if (network == DownloadNetwork.Unmetered)
             {
-                networkBuilder.AddCapability(NetCapability.NotMetered);
+                // Wi-Fi by its transport, as the outbound boundary and the running transfer check it.
+                networkBuilder.AddTransportType(TransportType.Wifi);
             }
 
             using var request = networkBuilder.Build();

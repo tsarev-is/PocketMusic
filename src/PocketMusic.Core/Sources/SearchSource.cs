@@ -112,6 +112,11 @@ public sealed record RawResult(
     public string? ThumbnailUrl { get; init; }
 
     /// <summary>
+    /// The page of the result on the site of the source, for «Открыть в …»; <see langword="null"/> when the source has none to give.
+    /// </summary>
+    public string? PageUrl { get; init; }
+
+    /// <summary>
     /// The public link to this item.
     /// </summary>
     public string? Url { get; init; }
@@ -142,10 +147,41 @@ public sealed record RawResult(
     public int? TrackCount { get; init; }
 
     /// <summary>
+    /// Why the copy cannot be downloaded or previewed without an account; such a copy is shown muted and never chosen.
+    /// </summary>
+    public SourceRestriction Restriction { get; init; }
+
+    /// <summary>
+    /// Whether the uploader allowed the download of the original file, which the site gives only to a signed-in user.
+    /// </summary>
+    public bool OriginalOnSite { get; init; }
+
+    /// <summary>
     /// The reference that identifies the copy: <c>Source:Id</c>.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public string Ref => Source + ":" + Id;
+}
+
+/// <summary>
+/// Why a copy of a source is not available without an account.
+/// </summary>
+public enum SourceRestriction
+{
+    /// <summary>
+    /// Available.
+    /// </summary>
+    None,
+
+    /// <summary>
+    /// Only a snippet without a subscription of the source: «Только по подписке SoundCloud».
+    /// </summary>
+    SubscriptionOnly,
+
+    /// <summary>
+    /// Not available in the region of the request: «Недоступен в вашем регионе».
+    /// </summary>
+    Region,
 }
 
 /// <summary>
@@ -169,9 +205,20 @@ public enum SourceFailure
     Broken,
 
     /// <summary>
-    /// The service refused requests from the current network.
+    /// The service refused requests from the current network, or the connection breaks the way a block of the provider does:
+    /// «недоступен из текущей сети».
     /// </summary>
     Blocked,
+
+    /// <summary>
+    /// The service kept refusing (429, or 401 after a new key) within the time of the source: «не ответил».
+    /// </summary>
+    NoAnswer,
+
+    /// <summary>
+    /// The site changed so that the adapter cannot start (the key of the web API is not on the page): «недоступен».
+    /// </summary>
+    SiteChanged,
 }
 
 /// <summary>
@@ -238,4 +285,19 @@ public interface ISearchSource
     /// The results; a <see cref="SourceSearchException"/> ends the sequence when the source cannot answer.
     /// </returns>
     IAsyncEnumerable<RawResult> SearchAsync(string query, OutboundIntent intent, CancellationToken token);
+
+    /// <summary>
+    /// Prepares what every search of the source needs once (SoundCloud: the key of its web API), before the time of the source for the
+    /// search starts. Nothing by default.
+    /// </summary>
+    /// <param name="intent">
+    /// The label of the explicit trigger that authorizes the request.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the preparation.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the source is ready, or when it could not be prepared (the search then says why).
+    /// </returns>
+    Task PrepareAsync(OutboundIntent intent, CancellationToken token) => Task.CompletedTask;
 }

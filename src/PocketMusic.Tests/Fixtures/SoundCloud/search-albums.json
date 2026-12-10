@@ -1,0 +1,1334 @@
+{
+ "collection": [
+  {
+   "id": 367606876,
+   "kind": "playlist",
+   "title": "Burial - Untrue (Ecepta Remixes)",
+   "duration": 2360895,
+   "is_album": true,
+   "set_type": "album",
+   "track_count": 13,
+   "release_date": "2017-11-05T00:00:00Z",
+   "created_at": "2017-11-05T15:51:55Z",
+   "display_date": "2017-11-05T15:53:28Z",
+   "published_at": "2017-11-05T15:53:28Z",
+   "permalink_url": "https://soundcloud.com/ecepta/sets/burial-untrue-ecepta-remixes",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "user": {
+    "id": 34605840,
+    "kind": "user",
+    "username": "Ecepta",
+    "full_name": "",
+    "verified": true,
+    "permalink": "ecepta",
+    "permalink_url": "https://soundcloud.com/ecepta",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 51,
+    "playlist_count": 11,
+    "followers_count": 6052
+   },
+   "tracks": [
+    {
+     "id": 351477118,
+     "kind": "track",
+     "title": "Burial - Untitled (Ecepta Remix)",
+     "duration": 46413,
+     "full_duration": 46422,
+     "genre": "Ambient/Garage",
+     "created_at": "2017-11-05T15:49:53Z",
+     "display_date": "2017-11-05T15:49:53Z",
+     "release_date": "2017-11-05T00:00:00Z",
+     "downloadable": true,
+     "has_downloads_left": true,
+     "playback_count": 8282,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/ecepta/burial-untitled-ecepta-remix",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 351477118,
+      "artist": "Burial",
+      "album_title": "Untrue (Ecepta Remixes)"
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477118/13906a34-adcc-42da-a4c2-6286a0b013f8/stream/hls",
+        "preset": "aac_160k",
+        "duration": 46413,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477118/03c7f568-d96d-4fa8-b32b-7790a87d7240/stream/hls",
+        "preset": "aac_96k",
+        "duration": 46413,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477118/78266b2b-e8b6-407f-aebc-1158e8f5e6cb/stream/hls",
+        "preset": "abr_sq",
+        "duration": 46413,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 34605840,
+     "user": {
+      "id": 34605840,
+      "kind": "user",
+      "username": "Ecepta",
+      "full_name": "",
+      "verified": true,
+      "permalink": "ecepta",
+      "permalink_url": "https://soundcloud.com/ecepta",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 6052
+     }
+    },
+    {
+     "id": 351477145,
+     "kind": "track",
+     "title": "Burial - Archangel (Ecepta Remix)",
+     "duration": 238361,
+     "full_duration": 238389,
+     "genre": "Ambient/Garage",
+     "created_at": "2017-11-05T15:49:59Z",
+     "display_date": "2017-11-05T15:49:59Z",
+     "release_date": "2017-11-05T00:00:00Z",
+     "downloadable": true,
+     "has_downloads_left": true,
+     "playback_count": 25234,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/ecepta/burial-archangel-ecepta-remix",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 351477145,
+      "artist": "Burial",
+      "album_title": "Untrue (Ecepta Remixes)"
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477145/790b5cea-b789-4bd7-82af-ee3167a9e08a/stream/hls",
+        "preset": "aac_160k",
+        "duration": 238361,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477145/9d9af006-dea3-405e-8895-6d08b625b987/stream/hls",
+        "preset": "aac_96k",
+        "duration": 238361,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477145/1e95194d-290b-43df-92d4-878779701955/stream/hls",
+        "preset": "abr_sq",
+        "duration": 238361,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 34605840,
+     "user": {
+      "id": 34605840,
+      "kind": "user",
+      "username": "Ecepta",
+      "full_name": "",
+      "verified": true,
+      "permalink": "ecepta",
+      "permalink_url": "https://soundcloud.com/ecepta",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 6052
+     }
+    },
+    {
+     "id": 351477178,
+     "kind": "track",
+     "title": "Burial - Near Dark (Ecepta Remix)",
+     "duration": 190113,
+     "full_duration": 190136,
+     "genre": "Ambient/Garage",
+     "created_at": "2017-11-05T15:50:02Z",
+     "display_date": "2017-11-05T15:50:02Z",
+     "release_date": "2017-11-05T00:00:00Z",
+     "downloadable": true,
+     "has_downloads_left": true,
+     "playback_count": 11570,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/ecepta/burial-near-dark-ecepta-remix",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 351477178,
+      "artist": "Burial",
+      "album_title": "Untrue (Ecepta Remixes)"
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477178/158ba230-3775-4f90-a9cf-10cd6e3fc1c1/stream/hls",
+        "preset": "aac_160k",
+        "duration": 190113,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477178/645b1260-a562-4ef5-82cc-2c8587d3694a/stream/hls",
+        "preset": "aac_96k",
+        "duration": 190113,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477178/89f36cab-f776-449e-97b2-045f8d9a11a7/stream/hls",
+        "preset": "abr_sq",
+        "duration": 190113,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 34605840,
+     "user": {
+      "id": 34605840,
+      "kind": "user",
+      "username": "Ecepta",
+      "full_name": "",
+      "verified": true,
+      "permalink": "ecepta",
+      "permalink_url": "https://soundcloud.com/ecepta",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 6052
+     }
+    },
+    {
+     "id": 351477220,
+     "kind": "track",
+     "title": "Burial - Ghost Hardware (Ecepta Remix)",
+     "duration": 182720,
+     "full_duration": 182742,
+     "genre": "Ambient/Garage",
+     "created_at": "2017-11-05T15:50:08Z",
+     "display_date": "2017-11-05T15:50:08Z",
+     "release_date": "2017-11-05T00:00:00Z",
+     "downloadable": true,
+     "has_downloads_left": true,
+     "playback_count": 10834,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/ecepta/burial-ghost-hardware-ecepta-remix",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 351477220,
+      "artist": "Burial",
+      "album_title": "Untrue (Ecepta Remixes)"
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477220/05ad85e4-7cd0-4aba-b190-925c68d8a0c4/stream/hls",
+        "preset": "aac_160k",
+        "duration": 182720,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477220/9113ae79-eb25-4eb4-9924-96af24b62501/stream/hls",
+        "preset": "aac_96k",
+        "duration": 182720,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477220/450c1fb9-5327-42f3-8a4f-5e4e3d5a11f8/stream/hls",
+        "preset": "abr_sq",
+        "duration": 182720,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 34605840,
+     "user": {
+      "id": 34605840,
+      "kind": "user",
+      "username": "Ecepta",
+      "full_name": "",
+      "verified": true,
+      "permalink": "ecepta",
+      "permalink_url": "https://soundcloud.com/ecepta",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 6052
+     }
+    },
+    {
+     "id": 351477238,
+     "kind": "track",
+     "title": "Burial - Endorphin (Ecepta Remix)",
+     "duration": 100304,
+     "full_duration": 100319,
+     "genre": "Ambient/Garage",
+     "created_at": "2017-11-05T15:50:11Z",
+     "display_date": "2017-11-05T15:50:11Z",
+     "release_date": "2017-11-05T00:00:00Z",
+     "downloadable": true,
+     "has_downloads_left": true,
+     "playback_count": 7386,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/ecepta/burial-endorphin-ecepta-remix",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 351477238,
+      "artist": "Burial",
+      "album_title": "Untrue (Ecepta Remixes)"
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477238/37e88950-87cd-4941-9427-fd0f592f4ebb/stream/hls",
+        "preset": "aac_160k",
+        "duration": 100304,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477238/eb1b6e65-b677-4a1b-9ac2-7f07ff8e4068/stream/hls",
+        "preset": "aac_96k",
+        "duration": 100304,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:351477238/979ab091-e983-46e4-84e6-ef84e04758fe/stream/hls",
+        "preset": "abr_sq",
+        "duration": 100304,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 34605840,
+     "user": {
+      "id": 34605840,
+      "kind": "user",
+      "username": "Ecepta",
+      "full_name": "",
+      "verified": true,
+      "permalink": "ecepta",
+      "permalink_url": "https://soundcloud.com/ecepta",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 6052
+     }
+    },
+    {
+     "id": 351477271,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 351477295,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 351477304,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 351477316,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 351477328,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 351477343,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 351477364,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 351477394,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    }
+   ]
+  },
+  {
+   "id": 1338831307,
+   "kind": "playlist",
+   "title": "Arceusism Vol.1 FULL",
+   "duration": 1656842,
+   "is_album": true,
+   "set_type": "album",
+   "track_count": 5,
+   "release_date": "2021-11-07T00:00:00Z",
+   "created_at": "2021-10-29T17:15:04Z",
+   "display_date": "2021-11-07T09:44:36Z",
+   "published_at": "2021-11-07T09:44:36Z",
+   "permalink_url": "https://soundcloud.com/uploader-22/sets/arceusism-vol-1-full",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "user": {
+    "id": 910202719,
+    "kind": "user",
+    "username": "uploader 22",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-22",
+    "permalink_url": "https://soundcloud.com/uploader-22",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 38,
+    "playlist_count": 4,
+    "followers_count": 95
+   },
+   "tracks": [
+    {
+     "id": 1147539898,
+     "kind": "track",
+     "title": "Arceus",
+     "duration": 306689,
+     "full_duration": 306678,
+     "genre": "Mashup",
+     "created_at": "2021-10-25T09:58:07Z",
+     "display_date": "2021-10-25T18:44:50Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 1544,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-22/arceus-probably-final",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 1147539898,
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1147539898/a38cee8a-3772-4c6f-852f-b7da3549b5c2/stream/hls",
+        "preset": "aac_160k",
+        "duration": 306689,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1147539898/e9f2fcca-6e96-4420-ba23-a12527d252f0/stream/hls",
+        "preset": "aac_96k",
+        "duration": 306689,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1147539898/304b3739-ee4d-46de-ba3a-47a4bf450477/stream/hls",
+        "preset": "abr_sq",
+        "duration": 306689,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 910202719,
+     "user": {
+      "id": 910202719,
+      "kind": "user",
+      "username": "uploader 22",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-22",
+      "permalink_url": "https://soundcloud.com/uploader-22",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 95
+     }
+    },
+    {
+     "id": 1147606339,
+     "kind": "track",
+     "title": "Hoopa",
+     "duration": 266335,
+     "full_duration": 266318,
+     "genre": "Mashup",
+     "created_at": "2021-10-25T13:19:37Z",
+     "display_date": "2021-10-25T18:45:24Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 642,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-22/hoopa",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 1147606339,
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1147606339/d4c8d0f3-064a-438c-a4d8-ba5dedbf3b3d/stream/hls",
+        "preset": "aac_160k",
+        "duration": 266335,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1147606339/02e7f8d2-1b1e-4a83-aa77-26a05842d524/stream/hls",
+        "preset": "aac_96k",
+        "duration": 266335,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1147606339/afc1661a-f4ba-4e47-ba37-1bfa5e26e7d5/stream/hls",
+        "preset": "abr_sq",
+        "duration": 266335,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 910202719,
+     "user": {
+      "id": 910202719,
+      "kind": "user",
+      "username": "uploader 22",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-22",
+      "permalink_url": "https://soundcloud.com/uploader-22",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 95
+     }
+    },
+    {
+     "id": 1147539841,
+     "kind": "track",
+     "title": "Dialga",
+     "duration": 270387,
+     "full_duration": 270367,
+     "genre": "Mashup",
+     "created_at": "2021-10-25T09:57:52Z",
+     "display_date": "2021-11-07T09:39:35Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 351,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-22/dialgo-probably-final",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 1147539841,
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1147539841/d1af7a6d-8ad2-45db-b798-111cf3a9b315/stream/hls",
+        "preset": "aac_160k",
+        "duration": 270387,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1147539841/2a089f10-9148-4240-83f7-7a0f7faf1b23/stream/hls",
+        "preset": "aac_96k",
+        "duration": 270387,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1147539841/3248fd37-e899-469d-afad-9290a20eeaa9/stream/hls",
+        "preset": "abr_sq",
+        "duration": 270387,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 910202719,
+     "user": {
+      "id": 910202719,
+      "kind": "user",
+      "username": "uploader 22",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-22",
+      "permalink_url": "https://soundcloud.com/uploader-22",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 95
+     }
+    },
+    {
+     "id": 1152050212,
+     "kind": "track",
+     "title": "Genesect / Giratina",
+     "duration": 553435,
+     "full_duration": 553430,
+     "genre": "Mashup",
+     "created_at": "2021-11-01T19:56:46Z",
+     "display_date": "2021-11-07T09:42:06Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 423,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-22/genesect-giratina",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 1152050212,
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1152050212/c6884b18-e990-4d8f-b329-e2f72211e8cc/stream/hls",
+        "preset": "aac_160k",
+        "duration": 553435,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1152050212/8ae55b2b-ae0f-4051-bfba-e934e4132796/stream/hls",
+        "preset": "aac_96k",
+        "duration": 553435,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1152050212/416526b7-4c71-4972-93bb-7daf51d3ea26/stream/hls",
+        "preset": "abr_sq",
+        "duration": 553435,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 910202719,
+     "user": {
+      "id": 910202719,
+      "kind": "user",
+      "username": "uploader 22",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-22",
+      "permalink_url": "https://soundcloud.com/uploader-22",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 95
+     }
+    },
+    {
+     "id": 1153304890,
+     "kind": "track",
+     "title": "Xerneas, Yveltal / Zygarde",
+     "duration": 260046,
+     "full_duration": 260049,
+     "genre": "Mashup",
+     "created_at": "2021-11-03T18:29:52Z",
+     "display_date": "2021-11-07T09:43:38Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 264,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-22/xerneas-yveltal-zygarde",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 1153304890,
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1153304890/df2c3781-ca1a-4d65-8c87-7740ebb61920/stream/hls",
+        "preset": "aac_160k",
+        "duration": 260046,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1153304890/0a5a66e1-d0f3-4ef9-91ae-99cac20c1558/stream/hls",
+        "preset": "aac_96k",
+        "duration": 260046,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1153304890/947ef78e-78e1-470e-b8c5-f2c33f37c96c/stream/hls",
+        "preset": "abr_sq",
+        "duration": 260046,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 910202719,
+     "user": {
+      "id": 910202719,
+      "kind": "user",
+      "username": "uploader 22",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-22",
+      "permalink_url": "https://soundcloud.com/uploader-22",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 95
+     }
+    }
+   ]
+  },
+  {
+   "id": 621083361,
+   "kind": "playlist",
+   "title": "Classic Trap. Too Future. Guest Mix 106: Duskus",
+   "duration": 2193158,
+   "is_album": true,
+   "set_type": "single",
+   "track_count": 1,
+   "release_date": "2018-10-11T00:00:00Z",
+   "created_at": "2018-10-11T18:23:45Z",
+   "display_date": "2018-10-11T18:23:45Z",
+   "published_at": "2018-10-11T18:23:45Z",
+   "permalink_url": "https://soundcloud.com/uploader-23/sets/classic-trap-too-future-guest",
+   "artwork_url": null,
+   "user": {
+    "id": 16424542,
+    "kind": "user",
+    "username": "uploader 23",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-23",
+    "permalink_url": "https://soundcloud.com/uploader-23",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 0,
+    "playlist_count": 482,
+    "followers_count": 1271
+   },
+   "tracks": [
+    {
+     "id": 511374822,
+     "kind": "track",
+     "title": "Too Future. Guest Mix 106: Duskus",
+     "duration": 2192947,
+     "full_duration": 2193158,
+     "genre": "",
+     "created_at": "2018-10-08T18:45:29Z",
+     "display_date": "2018-10-08T18:45:29Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 68926,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-24/too-future-guest-mix-106-duskus",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 511374822,
+      "artist": "DUSKUS Presents",
+      "contains_music": true
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:511374822/1fb99517-13e6-4e46-95b3-71912b0277d1/stream/hls",
+        "preset": "aac_96k",
+        "duration": 2192947,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:511374822/2918c001-45b5-469c-82b0-16da14d26efe/stream/hls",
+        "preset": "abr_sq",
+        "duration": 2192947,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 168171707,
+     "user": {
+      "id": 168171707,
+      "kind": "user",
+      "username": "uploader 24",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-24",
+      "permalink_url": "https://soundcloud.com/uploader-24",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 65219
+     }
+    }
+   ]
+  },
+  {
+   "id": 20918563,
+   "kind": "playlist",
+   "title": "Chillstep Selection #1",
+   "duration": 3382781,
+   "is_album": true,
+   "set_type": "compilation",
+   "track_count": 11,
+   "release_date": null,
+   "created_at": "2014-01-22T20:13:24Z",
+   "display_date": "2014-01-22T20:13:24Z",
+   "published_at": null,
+   "permalink_url": "https://soundcloud.com/uploader-25/sets/chillstep-selection-1",
+   "artwork_url": null,
+   "user": {
+    "id": 24658735,
+    "kind": "user",
+    "username": "uploader 25",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-25",
+    "permalink_url": "https://soundcloud.com/uploader-25",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 7,
+    "playlist_count": 16,
+    "followers_count": 15
+   },
+   "tracks": [
+    {
+     "id": 60034163,
+     "kind": "track",
+     "title": "Stenchman - Free Will",
+     "duration": 229950,
+     "full_duration": 229950,
+     "genre": "Chillstep",
+     "created_at": "2012-09-16T08:49:33Z",
+     "display_date": "2012-09-16T08:49:33Z",
+     "release_date": null,
+     "downloadable": true,
+     "has_downloads_left": false,
+     "playback_count": 45423,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-26/stenchman-free-will",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": null,
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:60034163/615db497-c9e1-49f9-804f-66f57c9f4da5/stream/hls",
+        "preset": "aac_96k",
+        "duration": 229950,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:60034163/a8cd824d-a947-4bbe-ad06-e250309eb0a0/stream/hls",
+        "preset": "abr_sq",
+        "duration": 229950,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 23008376,
+     "user": {
+      "id": 23008376,
+      "kind": "user",
+      "username": "uploader 26",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-26",
+      "permalink_url": "https://soundcloud.com/uploader-26",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 12
+     }
+    },
+    {
+     "id": 7231789,
+     "kind": "track",
+     "title": "Zero 7 - Destiny (Fresh Direct's Chillstep Remix)",
+     "duration": 281541,
+     "full_duration": 281653,
+     "genre": "Dubstep",
+     "created_at": "2010-11-21T03:04:01Z",
+     "display_date": "2010-11-21T03:04:01Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 108463,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-27/zero-7-destiny-fresh-directs-chillstep-remix",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": {
+      "id": 7231789
+     },
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:7231789/b62e9286-b703-475b-b060-bc0ac10a2199/stream/hls",
+        "preset": "aac_160k",
+        "duration": 281541,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:7231789/c4391720-d975-4d59-bf1f-a447a1156c54/stream/hls",
+        "preset": "aac_96k",
+        "duration": 281541,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:7231789/7cc1f136-b27c-433b-b1a6-b652726b10fa/stream/hls",
+        "preset": "abr_sq",
+        "duration": 281541,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 1436490,
+     "user": {
+      "id": 1436490,
+      "kind": "user",
+      "username": "uploader 27",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-27",
+      "permalink_url": "https://soundcloud.com/uploader-27",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 10414
+     }
+    },
+    {
+     "id": 115785194,
+     "kind": "track",
+     "title": "Burial - Archangel (Uppermost Rework)",
+     "duration": 217698,
+     "full_duration": 217698,
+     "genre": "Chillstep",
+     "created_at": "2013-10-17T16:31:38Z",
+     "display_date": "2013-10-17T16:31:38Z",
+     "release_date": null,
+     "downloadable": false,
+     "has_downloads_left": false,
+     "playback_count": 3435,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-28/archangel",
+     "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+     "publisher_metadata": null,
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:115785194/e69d87ef-6e84-4dec-bf0c-2add4f908435/stream/hls",
+        "preset": "aac_160k",
+        "duration": 217698,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:115785194/0194cd6a-2365-43dc-b68d-3a8d6e363af1/stream/hls",
+        "preset": "aac_96k",
+        "duration": 217698,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+        },
+        "quality": "lq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:115785194/ee4a7ed7-724b-429d-a4de-f950ec2247c6/stream/hls",
+        "preset": "abr_sq",
+        "duration": 217698,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpegurl"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 62265800,
+     "user": {
+      "id": 62265800,
+      "kind": "user",
+      "username": "uploader 28",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-28",
+      "permalink_url": "https://soundcloud.com/uploader-28",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 43
+     }
+    },
+    {
+     "id": 8223164,
+     "kind": "track",
+     "title": "Breathe (Mimosa Remix)",
+     "duration": 123971,
+     "full_duration": 123971,
+     "genre": "Dubstep",
+     "created_at": "2010-12-19T20:34:02Z",
+     "display_date": "2010-12-19T20:34:02Z",
+     "release_date": null,
+     "downloadable": true,
+     "has_downloads_left": false,
+     "playback_count": 2497,
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX",
+     "streamable": true,
+     "public": true,
+     "sharing": "public",
+     "permalink_url": "https://soundcloud.com/uploader-29/breathe-mimosa-remix",
+     "artwork_url": null,
+     "publisher_metadata": null,
+     "media": {
+      "transcodings": [
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:8223164/4cb2f7b6-697d-4a02-9cbd-24cd49e3ccc0/stream/hls",
+        "preset": "mp3_0_0",
+        "duration": 123971,
+        "snipped": false,
+        "format": {
+         "protocol": "hls",
+         "mime_type": "audio/mpeg"
+        },
+        "quality": "sq"
+       },
+       {
+        "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:8223164/4cb2f7b6-697d-4a02-9cbd-24cd49e3ccc0/stream/progressive",
+        "preset": "mp3_0_0",
+        "duration": 123971,
+        "snipped": false,
+        "format": {
+         "protocol": "progressive",
+         "mime_type": "audio/mpeg"
+        },
+        "quality": "sq"
+       }
+      ]
+     },
+     "track_authorization": "redacted",
+     "user_id": 2349387,
+     "user": {
+      "id": 2349387,
+      "kind": "user",
+      "username": "uploader 29",
+      "full_name": "",
+      "verified": false,
+      "permalink": "uploader-29",
+      "permalink_url": "https://soundcloud.com/uploader-29",
+      "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+      "track_count": null,
+      "playlist_count": null,
+      "followers_count": 58
+     }
+    },
+    {
+     "id": 130865179,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 88211258,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 4333999,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 13775187,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 98550299,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 12826206,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    },
+    {
+     "id": 130869293,
+     "kind": "track",
+     "policy": "MONETIZE",
+     "monetization_model": "BLACKBOX"
+    }
+   ]
+  }
+ ],
+ "total_results": 4,
+ "query_urn": "soundcloud:search:fixture"
+}

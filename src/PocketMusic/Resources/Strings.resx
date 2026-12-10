@@ -549,6 +549,7 @@
     <data name="PrivacyDownload" xml:space="preserve"><value>Загрузка</value></data>
     <data name="PrivacyFileEnrichment" xml:space="preserve"><value>Обогащение файла</value></data>
     <data name="PrivacyExtractorUpdate" xml:space="preserve"><value>Обновление yt-dlp</value></data>
+    <data name="PrivacyPreview" xml:space="preserve"><value>Превью</value></data>
     <data name="PrivacyUnknownOperation" xml:space="preserve"><value>Неизвестная операция</value></data>
     <data name="PrivacyUnknownProvider" xml:space="preserve"><value>Неизвестный сервис</value></data>
     <data name="PrivacyExtractorSite" xml:space="preserve"><value>Сайт yt-dlp</value></data>

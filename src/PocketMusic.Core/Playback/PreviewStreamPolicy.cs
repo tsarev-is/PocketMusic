@@ -29,9 +29,23 @@ public static class PreviewStreamPolicy
     /// The address of the stream.
     /// </param>
     /// <returns>
-    /// <see langword="true"/> when the address is HTTPS on the default port, has no credentials and belongs to <c>googlevideo.com</c>.
+    /// <see langword="true"/> when the address is HTTPS on the default port, has no credentials and belongs to the media servers of a
+    /// source: <c>googlevideo.com</c> of YouTube, <c>sndcdn.com</c> and <c>media-streaming.soundcloud.cloud</c> of SoundCloud.
     /// </returns>
     public static bool IsAllowed(string? address) =>
         Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0
-        && uri.IdnHost.EndsWith(".googlevideo.com", StringComparison.Ordinal);
+        && (uri.IdnHost.EndsWith(".googlevideo.com", StringComparison.Ordinal) || IsSoundCloudMedia(uri.IdnHost));
+
+    /// <summary>
+    /// Tells whether a host is a media server of SoundCloud (HLS playlists and their segments).
+    /// </summary>
+    /// <param name="host">
+    /// The host.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> for <c>*.sndcdn.com</c> and <c>*.media-streaming.soundcloud.cloud</c>.
+    /// </returns>
+    public static bool IsSoundCloudMedia(string host) =>
+        host.EndsWith(".sndcdn.com", StringComparison.Ordinal) && !host.StartsWith("a-v2.", StringComparison.Ordinal)
+        || host.EndsWith(".media-streaming.soundcloud.cloud", StringComparison.Ordinal);
 }

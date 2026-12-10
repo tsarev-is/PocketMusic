@@ -105,7 +105,8 @@ public sealed class PlaybackService : PlaybackLibraryService
         _player.SetWakeMode(C.WakeModeLocal);
         _player.ShuffleModeEnabled = false;
 
-        _adapter = new(_player, _gain, services.GetRequiredService<ThumbnailCache>(), MakePlaceholder(), documents.MediaUri);
+        _adapter = new(_player, _gain, services.GetRequiredService<ThumbnailCache>(), MakePlaceholder(), documents.MediaUri,
+            new PreviewRequests(services.GetRequiredService<PocketMusic.Core.Preview.PreviewStreamGuard>()));
         var settings = services.GetRequiredService<ISettingsStore>();
         var mode = settings.Get(SettingsKeys.LoudnessMode);
         var preamp = (double)settings.Get(SettingsKeys.Preamp);
@@ -193,7 +194,10 @@ public sealed class PlaybackService : PlaybackLibraryService
         for (var i = 0; i + 1 < pairs.Length; i += 2)
             headers[pairs[i]] = pairs[i + 1];
         return new PreviewItem(args.GetString("ref") ?? "", args.GetString("url") ?? "", headers, args.GetString("title") ?? "", args.GetString("artist"),
-            args.ContainsKey("durationMs") ? args.GetLong("durationMs") : null);
+            args.ContainsKey("durationMs") ? args.GetLong("durationMs") : null)
+        {
+            Hls = args.GetBoolean("hls"),
+        };
     }
 
     private async Task HandleCommandCoreAsync(PlaybackSessionCommand command, Bundle args)

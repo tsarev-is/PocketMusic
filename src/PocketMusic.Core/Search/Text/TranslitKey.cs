@@ -76,6 +76,41 @@ public static class TranslitKey
         return Collapse(builder.ToString());
     }
 
+    /// <summary>
+    /// Spells Cyrillic letters in Latin, keeping the case and everything else, for a query a source understands («Сплин» → «Splin»).
+    /// </summary>
+    /// <param name="text">
+    /// The text.
+    /// </param>
+    /// <returns>
+    /// The Latin spelling, or the text itself when it has no Cyrillic letter.
+    /// </returns>
+    public static string Romanize(string text)
+    {
+        var builder = new StringBuilder(text.Length + 8);
+        foreach (var c in text)
+        {
+            var lower = char.ToLowerInvariant(c);
+            if (Map.TryGetValue(lower, out var letters))
+                builder.Append(c != lower && letters.Length > 0 ? char.ToUpperInvariant(letters[0]) + letters[1..] : letters);
+            else
+                builder.Append(c);
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// Tells whether a text has a Cyrillic letter.
+    /// </summary>
+    /// <param name="text">
+    /// The text.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when it has one.
+    /// </returns>
+    public static bool HasCyrillic(string text) => text.Any(c => Map.ContainsKey(char.ToLowerInvariant(c)));
+
     private static string Collapse(string value)
     {
         var builder = new StringBuilder(value.Length);

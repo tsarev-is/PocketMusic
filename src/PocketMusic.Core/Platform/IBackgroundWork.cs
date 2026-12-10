@@ -104,7 +104,8 @@ public interface INetworkStatus
     bool IsConnected { get; }
 
     /// <summary>
-    /// Gets whether the connected network is unmetered (Wi-Fi).
+    /// Gets whether the connected network is Wi-Fi, by its transport: the condition of «Только по Wi-Fi» for scheduling, for the outbound
+    /// boundary and for a running transfer alike.
     /// </summary>
     bool IsUnmetered { get; }
 

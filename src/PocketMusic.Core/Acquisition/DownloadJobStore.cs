@@ -146,9 +146,9 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             }
 
             c.Execute(
-                "UPDATE download_job SET kind = @k, url = COALESCE(@url, url), title = @title, artist = @artist, album = @album, link_json = @link, updated_at = @now WHERE id = @id",
+                "UPDATE download_job SET kind = @k, url = COALESCE(@url, url), title = @title, artist = @artist, album = @album, link_json = @link, quality = COALESCE(@quality, quality), updated_at = @now WHERE id = @id",
                 ("@k", KindName(kind)), ("@url", item.Url), ("@title", item.Title), ("@artist", item.Artist), ("@album", item.Album),
-                ("@now", Now), ("@id", linkId), ("@link", LinkJson(item.Link)));
+                ("@now", Now), ("@id", linkId), ("@link", LinkJson(item.Link)), ("@quality", item.Quality));
             if (item.Link?.Type == LinkType.Playlist && item.Url is not null && tracks.Count > 0)
             {
                 var key = DownloadLinks.PlaylistKey(item.Url);
@@ -788,6 +788,12 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                     """, ("@format", metadata.Container), ("@codec", next.Quality?.Split(' ')[0]), ("@abr", metadata.Bitrate), ("@quality", next.Quality),
                     ("@official", metadata.Officiality), ("@release", metadata.ReleaseId ?? (next.Source == SourceIds.Bandcamp ? next.SourceId : null)),
                     ("@page", metadata.SourcePage), ("@engine", next.EngineVersion), ("@sid", next.ProvenanceId), ("@publication", next.PublishJobId));
+            // The account that uploaded the file and the way it came («поток»), for «О треке» (SoundCloud).
+            if (trigger == DownloadTrigger.Published && next.Link is { } upload && (upload.Account is not null || upload.Delivery is not null))
+                c.Execute("""
+                    UPDATE provenance SET verification_json=json_set(coalesce(verification_json,'{}'),'$.account',@account,'$.delivery',@delivery)
+                    WHERE source='download' AND source_id=@sid AND file_id=(SELECT file_id FROM publish_job WHERE id=@publication)
+                    """, ("@account", upload.Account), ("@delivery", upload.Delivery), ("@sid", next.ProvenanceId), ("@publication", next.PublishJobId));
         }
         if (next.ParentId is { } parent)
         {

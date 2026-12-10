@@ -27,6 +27,16 @@ runs every file of this folder through `SafeMigrator` up to the current schema a
 When playlists, favourites and listening history appear in the schema, the generator is extended to fill them, so the
 fixture of that release carries them.
 
+## `SoundCloud/`
+
+Answers of the SoundCloud web API (api-v2) and the page of the site, recorded on 10.12.2026 and anonymised: accounts that
+SoundCloud does not verify and that are not the artist or band names the tests use are renamed `uploader N`, full names,
+descriptions and avatars are dropped, `track_authorization` is `redacted`, and the key in `app-key.js` is a fake one.
+Only the fields the parser reads are kept. `track-block.json` is `track-downloadable.json` with policy `BLOCK` and no
+streams (no blocked track was found from the recording network); `home-changed.html` and `app-nokey.js` are written by
+hand for the «site changed» case. `user-albums-1.json` and `user-albums-2.json` are `user-albums.json` split into two
+pages (the second repeats one release of the first) for the paging of releases. The tests never reach the site.
+
 ## `lrclib/` and `musicbrainz/recording-credits-*.json`
 
 Saved answers of LRCLIB (`/api/get`: synced, plain only, instrumental, not found; `/api/search`: several editions, another

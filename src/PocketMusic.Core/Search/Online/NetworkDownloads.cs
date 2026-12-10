@@ -20,9 +20,16 @@ public static class NetworkDownloads
     /// <returns>
     /// The address that the extractor opens.
     /// </returns>
-    public static string UrlOf(RawResult copy) => copy.Url ?? (copy.Kind == RawKind.Track
-        ? "https://music.youtube.com/watch?v=" + Uri.EscapeDataString(copy.Id)
-        : "https://music.youtube.com/browse/" + Uri.EscapeDataString(copy.Id));
+    public static string UrlOf(RawResult copy) => copy.Source switch
+    {
+        // The page of the track; yt-dlp opens a SoundCloud track by its ID too.
+        Sources.SoundCloud.SoundCloudParser.SourceName => copy.PageUrl ?? copy.Url ?? (copy.Kind == RawKind.Track
+            ? "https://api.soundcloud.com/tracks/" + Uri.EscapeDataString(copy.Id)
+            : "https://api.soundcloud.com/playlists/" + Uri.EscapeDataString(copy.Id)),
+        _ => copy.Url ?? (copy.Kind == RawKind.Track
+            ? "https://music.youtube.com/watch?v=" + Uri.EscapeDataString(copy.Id)
+            : "https://music.youtube.com/browse/" + Uri.EscapeDataString(copy.Id)),
+    };
 
     /// <summary>
     /// Makes the request that downloads one copy.
@@ -42,7 +49,9 @@ public static class NetworkDownloads
                 ExpectedDurationMs: raw.DurationMs, Quality: raw.Source == SourceIds.Bandcamp ? "MP3 128" : null)
             {
                 TargetRecordingMbid = copy.Mbid,
-                Link = new LinkMetadata(LinkType.Track, Officiality: raw.Officiality >= 1 ? "music_track" : raw.Officiality >= 0.8 ? "official_channel" : "video",
+                Link = new LinkMetadata(LinkType.Track, Officiality: raw.Source == Sources.SoundCloud.SoundCloudParser.SourceName
+                    ? Sources.SoundCloud.SoundCloudOfficiality.Label(raw.Officiality)
+                    : raw.Officiality >= 1 ? "music_track" : raw.Officiality >= 0.8 ? "official_channel" : "video",
                     Matched: raw.Source != SourceIds.Bandcamp, BandId: raw.Source == SourceIds.Bandcamp ? raw.ArtistId : null,
                     ReleaseId: raw.Source == SourceIds.Bandcamp ? raw.AlbumId : null, SourcePage: raw.SourcePage),
             });

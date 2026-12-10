@@ -218,11 +218,17 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
         {
             "topic" or "official_channel" or "music_track" => DownloadTexts.Official,
             "video" => DownloadTexts.VideoUpload,
+            "artist_account" => DownloadTexts.ArtistAccount,
+            "reupload" => DownloadTexts.Reupload,
             _ => null,
         };
-        var summary = string.Join(" · ", new[] { DownloadTexts.SourceLabel(source),
-            DateTimeOffset.FromUnixTimeMilliseconds(details.FetchedAt ?? details.AddedAt).ToLocalTime().ToString("d MMMM", Russian),
-            details.Quality, official }.OfType<string>());
+        var date = DateTimeOffset.FromUnixTimeMilliseconds(details.FetchedAt ?? details.AddedAt).ToLocalTime().ToString("d MMMM", Russian);
+        // SoundCloud: «SoundCloud · <аккаунт> · дата · поток · AAC 160».
+        var parts = source == "SoundCloud"
+            ? new[] { details.Account is { Length: > 0 } account ? DownloadTexts.SourceLabel(source) + " · " + account : DownloadTexts.SourceLabel(source), date,
+                details.Delivery == "stream" && details.Quality is { } stream ? DownloadTexts.Stream + " · " + stream : details.Quality, official }
+            : new[] { DownloadTexts.SourceLabel(source), date, details.Quality, official };
+        var summary = string.Join(" · ", parts.OfType<string>());
         var link = Uri.TryCreate(details.OriginUrl, UriKind.Absolute, out var url) && url.Scheme is "http" or "https" ? url : null;
         return info with { Origin = summary, SourceUri = link, Provenance = ProvenanceLines(details, summary, link, received) };
     }

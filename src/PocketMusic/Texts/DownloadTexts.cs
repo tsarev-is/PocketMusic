@@ -27,7 +27,10 @@ public static class DownloadTexts
         OpenSource = "Открыть источник",
         ImportedFile = "Импортирован из файла",
         Official = "официальный",
-        VideoUpload = "перезаливка или видео";
+        VideoUpload = "перезаливка или видео",
+        ArtistAccount = "аккаунт исполнителя",
+        Reupload = "перезаливка",
+        Stream = "поток";
 
     /// <summary>
     /// Labels and status messages for an explicit artist lookup.
@@ -43,6 +46,47 @@ public static class DownloadTexts
 
     internal static string DownloadByLink(string source) => "Скачать по ссылке · " + SourceLabel(source);
     internal static string DownloadTrack(string title) => "Скачать · " + title;
+
+    /// <summary>
+    /// The reason of a SoundCloud track that is deleted, private or closed.
+    /// </summary>
+    public const string SoundCloudRemoved = "Удалён или закрыт автором";
+
+    /// <summary>
+    /// The state of SoundCloud in «Настройки → Источники»: the state of the last operation (the words of the spec), the share of the
+    /// operations of the day that worked, as the row of YouTube says it, and the time of the last attempt; «Выключен» when it is off.
+    /// </summary>
+    /// <param name="state">
+    /// The state from the operations of the day.
+    /// </param>
+    /// <param name="enabled">
+    /// Whether SoundCloud is switched on.
+    /// </param>
+    /// <param name="zone">
+    /// The time zone of the phone, or the local one.
+    /// </param>
+    /// <returns>
+    /// «Работает · 100 % успешных за сутки · последняя попытка в 18:05», «Недоступен из текущей сети · …», «Выключен», or that nothing
+    /// was asked.
+    /// </returns>
+    public static string SoundCloudStatus(Core.Sources.SoundCloud.SoundCloudState state, bool enabled = true, TimeZoneInfo? zone = null)
+    {
+        if (!enabled)
+            return "Выключен";
+        var text = state.Status switch
+        {
+            Core.Sources.SoundCloud.SoundCloudStatus.Working => "Работает",
+            Core.Sources.SoundCloud.SoundCloudStatus.Blocked => "Недоступен из текущей сети",
+            Core.Sources.SoundCloud.SoundCloudStatus.NoAnswer => "Не отвечает",
+            Core.Sources.SoundCloud.SoundCloudStatus.Broken => "Ошибка ответа",
+            _ => null,
+        };
+        if (text is null || state.LastAttempt is not { } at)
+            return "За сутки операций не было";
+        var local = TimeZoneInfo.ConvertTime(at, zone ?? TimeZoneInfo.Local);
+        var share = state.Total > 0 ? $" · {state.Ok * 100 / state.Total} % успешных за сутки" : "";
+        return $"{text}{share} · последняя попытка в {local.ToString("HH:mm", CultureInfo.InvariantCulture)}";
+    }
 
     internal static string SourceStatus(Core.Sources.YouTube.SourceHealth health)
     {
@@ -273,6 +317,7 @@ public static class DownloadTexts
             $"Частичный плейлист: {available} из {total} доступны",
         DownloadState.Queued => "В очереди",
         _ when job.Reason == DownloadReason.Live && job.ErrorDetail == "is_upcoming" => "Ссылка распознана, но премьера ещё не началась",
+        _ when job.Source == "SoundCloud" && job.Reason is DownloadReason.Unavailable or DownloadReason.Private => SoundCloudRemoved,
         _ when job.Link is not null && job.Reason == DownloadReason.Unavailable => "Недоступно",
         _ when job.ParentId is not null && job.Reason == DownloadReason.Private => "Удалено или недоступно",
         DownloadState.Resolving when job.Kind == DownloadKind.Link => "Разбираем ссылку",
@@ -305,6 +350,10 @@ public static class DownloadTexts
     /// </returns>
     public static string Reason(DownloadReason reason, string? source = null) => reason switch
     {
+        DownloadReason.Unavailable or DownloadReason.Private when source == "SoundCloud" => SoundCloudRemoved,
+        DownloadReason.SourceDisabled when source == "SoundCloud" => "Источник SoundCloud выключен",
+        DownloadReason.SubscriptionOnly => "Только по подписке " + SourceLabel(source is null or "" ? "SoundCloud" : source),
+        DownloadReason.RegionRestricted => "Недоступен в вашем регионе",
         DownloadReason.WifiRequired => "Ждёт Wi-Fi",
         DownloadReason.NoNetwork when source == SourceIds.Bandcamp => "Ждёт сети",
         DownloadReason.NoNetwork => "Нет сети",

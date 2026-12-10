@@ -101,31 +101,37 @@ public sealed partial class SearchView
 
                 break;
             case OnlineScreenState.NothingFound:
+                // Each source says what it found (none), and a source that failed says so.
                 _content.Children.Add(Notice("OnlineNothingFound", Icons.Search, OnlineSearchTexts.NothingFoundTitle, OnlineSearchTexts.NothingFoundText));
+                AddSourcesSummary();
                 break;
             case OnlineScreenState.Unreachable:
-                _content.Children.Add(Notice("OnlineUnreachable", Icons.CloudOff,
-                    FailureHeading(_model.Online, OnlineSearchTexts.Unreachable, OnlineSearchTexts.SourcesDidNotRespond), "", OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
+                _content.Children.Add(Notice("OnlineUnreachable", Icons.CloudOff, FailureTitle(OnlineSearchTexts.Unreachable, OnlineSearchTexts.SourcesDidNotRespond), "",
+                    OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
+                AddSourcesSummary();
                 break;
             case OnlineScreenState.Disabled:
-                _content.Children.Add(Notice("OnlineDisabled", Icons.Block, OnlineSearchTexts.Disabled, ""));
+                _content.Children.Add(Notice("OnlineDisabled", Icons.Block, FailureTitle(), ""));
+                AddSourcesSummary();
                 break;
             case OnlineScreenState.Broken:
-                _content.Children.Add(Notice("OnlineBroken", Icons.Error,
-                    FailureHeading(_model.Online, OnlineSearchTexts.Broken, OnlineSearchTexts.SourcesFailed), "", OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
+                _content.Children.Add(Notice("OnlineBroken", Icons.Error, FailureTitle(OnlineSearchTexts.Broken, OnlineSearchTexts.SourcesFailed), "",
+                    OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
+                AddSourcesSummary();
                 break;
             default:
                 BuildOnlineResults(_model.Online!);
                 break;
         }
 
-        if (_model.OnlineState is OnlineScreenState.NothingFound or OnlineScreenState.Unreachable or OnlineScreenState.Broken &&
-            _model.Online is { } empty && empty.Sources.Any(s => s.Name == SourceIds.Bandcamp))
+        if (HasSourceDetails)
         {
+            var empty = _model.Online!;
             _content.Children.Add(OnlineStatusRow(empty.Sources));
             if (empty.Sources.Count > 1)
             {
-                foreach (var source in empty.Sources.Where(s => s.Name == SourceIds.Bandcamp && s.Status == SourceStatus.Failed))
+                foreach (var source in empty.Sources.Where(s => s.Name is SourceIds.Bandcamp or "SoundCloud" && s.Status == SourceStatus.Failed
+                    && OnlineSearchTexts.SourceLine(s).Length > 0))
                 {
                     var detail = Ui.Paragraph(OnlineSearchTexts.SourceLine(source), "Subhead");
                     detail.Margin = new Thickness(16, 4);
@@ -140,6 +146,40 @@ public sealed partial class SearchView
         if (snapshot?.Sources.Any(s => s.Name == SourceIds.Bandcamp) != true)
             return fallback;
         return snapshot.Sources.Count == 1 ? OnlineSearchTexts.SourceLine(snapshot.Sources[0]) : multiple;
+    }
+
+    // The title of a failed search names the source that failed, from the snapshot: never a source that was not asked. With Bandcamp in
+    // the line, the heading of the search of several sources.
+    private string FailureTitle(string? fallback = null, string? multiple = null) =>
+        fallback is not null && multiple is not null && _model.Online?.Sources.Any(s => s.Name == SourceIds.Bandcamp) == true
+            ? FailureHeading(_model.Online, fallback, multiple)
+            : _model.Online?.Sources.FirstOrDefault(s => s.Status == SourceStatus.Failed) is { } failed
+                ? OnlineSearchTexts.FailureTitle(failed)
+                : OnlineSearchTexts.Unreachable;
+
+    // With Bandcamp in the line, the empty and failed screens show the line of the sources and the details of the failed ones below.
+    private bool HasSourceDetails => _model.OnlineState is OnlineScreenState.NothingFound or OnlineScreenState.Unreachable or OnlineScreenState.Broken &&
+        _model.Online is { } empty && empty.Sources.Any(s => s.Name == SourceIds.Bandcamp);
+
+    // Otherwise each source says what it found, or how it failed, under the notice.
+    private void AddSourcesSummary()
+    {
+        if (!HasSourceDetails)
+            _content.Children.Add(SourcesSummary());
+    }
+
+    private Control SourcesSummary()
+    {
+        var lines = new StackPanel { Name = "OnlineSourcesSummary", Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(24, 0) };
+        foreach (var source in _model.Online?.Sources ?? [])
+        {
+            var line = Ui.Text(OnlineSearchTexts.StatusLine(source), "Subhead");
+            line.HorizontalAlignment = HorizontalAlignment.Center;
+            lines.Children.Add(line);
+        }
+
+        lines.IsVisible = lines.Children.Count > 0;
+        return lines;
     }
 
     private static Control Notice(string name, string glyph, string title, string text, string? action = null, Action? click = null)
@@ -322,12 +362,16 @@ public sealed partial class SearchView
             tile.AddBadge(SourceIds.Bandcamp);
         AutomationProperties.SetName(tile, AlbumPhrase(card));
         LoadNetworkCover(tile, raw.ThumbnailUrl, 144, image => tile.Cover.Source = image);
-        tile.Click += (_, _) => _model.Host.Open(new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault(), raw.Source, raw.ArtistId, raw.ThumbnailUrl));
+        tile.Click += (_, _) => OpenAlbum(raw);
         return tile;
     }
 
+    // A release of SoundCloud says where it is from on the card (a Bandcamp card has its badge; the spoken phrase names every source).
+    private static string AlbumSource(OnlineAlbumCard card) => card.Raw.Source == "SoundCloud" ? OnlineSearchTexts.SourceNameOf(card.Raw.Source) : "";
+
     private static string AlbumLine(OnlineAlbumCard card) => string.Join(" · ",
-        new[] { card.Raw.Artists.FirstOrDefault() ?? "", OnlineSearchTexts.ReleaseKind(card.Raw.ReleaseType), card.Raw.Year?.ToString() ?? "", OnlineSearchTexts.OwnedLine(card.Owned) }
+        new[] { card.Raw.Artists.FirstOrDefault() ?? "", OnlineSearchTexts.ReleaseKind(card.Raw.ReleaseType), card.Raw.Year?.ToString() ?? "", AlbumSource(card),
+            OnlineSearchTexts.OwnedLine(card.Owned) }
             .Where(p => p.Length > 0));
 
     private static string AlbumPhrase(OnlineAlbumCard card) =>
@@ -511,15 +555,52 @@ public sealed partial class SearchView
             mark += " · " + OnlineSearchTexts.OwnedArtist;
             phrase += ", " + OnlineSearchTexts.OwnedArtist;
         }
-        return ObjectRow(raw.Title, mark, phrase, null, true, () => _model.Host.Open(new NetworkArtistRef(raw.Id, raw.Title, raw.ThumbnailUrl, raw.Source)), networkCover: raw.ThumbnailUrl);
+        // A SoundCloud account opens its own page; the artists of the other sources open the page of the network artist.
+        return ObjectRow(raw.Title, mark, phrase, null, true, () => _model.Host.Open(raw.Source == "SoundCloud"
+            ? new SoundCloudAccountRef(raw.Id, raw.Title, raw.ThumbnailUrl)
+            : new NetworkArtistRef(raw.Id, raw.Title, raw.ThumbnailUrl, raw.Source)), networkCover: raw.ThumbnailUrl);
     }
 
     private Control OnlineAlbumRow(OnlineAlbumCard card)
     {
         var raw = card.Raw;
-        return ObjectRow(raw.Title, AlbumLine(card), AlbumPhrase(card), null, false,
-            () => _model.Host.Open(new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault(), raw.Source, raw.ArtistId, raw.ThumbnailUrl)), networkCover: raw.ThumbnailUrl,
+        return ObjectRow(raw.Title, AlbumLine(card), AlbumPhrase(card), null, false, () => OpenAlbum(raw), networkCover: raw.ThumbnailUrl,
             badge: raw.Source == SourceIds.Bandcamp ? SourceIds.Bandcamp : null);
+    }
+
+    // A release of YouTube Music or Bandcamp opens its page; a SoundCloud album or playlist offers its download as a link and its page on
+    // the site.
+    private void OpenAlbum(RawResult raw)
+    {
+        if (raw.Source != "SoundCloud")
+        {
+            _model.Host.Open(new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault(), raw.Source, raw.ArtistId, raw.ThumbnailUrl));
+            return;
+        }
+
+        if (this.FindAncestorOfType<SheetHost>() is not { } host || Ui.Service<SnackbarQueue>() is not { } messages)
+            return;
+        var network = _model.Network;
+        var playlist = raw.ReleaseType == "Playlist";
+        var actions = new List<MenuAction>
+        {
+            new(playlist ? OnlineSearchTexts.DownloadPlaylist : OnlineSearchTexts.DownloadAlbum, Icons.Download, () =>
+            {
+                Run(() => network!.DownloadCollectionAsync(raw));
+                return null;
+            }, network is not null),
+            new(OnlineSearchTexts.OpenInSoundCloud, Icons.Share, () =>
+            {
+                network?.OpenPage(raw.PageUrl);
+                return null;
+            }, network is not null && raw.PageUrl is not null),
+            new(OnlineSearchTexts.ToAccount, Icons.Person, () =>
+            {
+                _model.Host.Open(new SoundCloudAccountRef(raw.ArtistId!, raw.Artists.FirstOrDefault() ?? ""));
+                return null;
+            }, raw.ArtistId is not null),
+        };
+        host.Show(ActionMenu.Create(raw.Title, OnlineSearchTexts.SetLine(raw), null, [actions], host, messages));
     }
 
     // The button at the end of a card acts on the primary copy that the card shows at this moment.
@@ -567,13 +648,15 @@ public sealed partial class SearchView
         var network = _model.Network;
         var owned = card.Owned.State == OwnedState.Yes;
         var artist = copy.Artists.FirstOrDefault();
+        var soundCloud = copy.Raw.Source == "SoundCloud";
+        var available = NetworkSearchActions.CanDownload(copy);
         var actions = new List<MenuAction>
         {
             new(OnlineSearchTexts.Download, Icons.Download, () =>
             {
                 Run(() => network!.DownloadAsync(copy));
                 return null;
-            }, network is not null && !owned && copy.Raw.StreamAvailable != false),
+            }, network is not null && !owned && available),
             new(OnlineSearchTexts.OpenBandcamp, Icons.ChevronRight, () =>
             {
                 network?.OpenBandcamp(copy.Raw.ReleaseUrl ?? copy.Raw.Url);
@@ -594,11 +677,22 @@ public sealed partial class SearchView
                 ShowCopies(card);
                 return null;
             }, card.Alternatives.Count > 0 && ReferenceEquals(copy, card.Primary)),
+            // The original of the uploader is only on the site, for a signed-in user: the page opens in the browser.
+            new(OnlineSearchTexts.OpenInSoundCloud, Icons.Share, () =>
+            {
+                network?.OpenPage(copy.Raw.PageUrl);
+                return null;
+            }, soundCloud && copy.Raw.OriginalOnSite && copy.Raw.PageUrl is not null),
             new(OnlineSearchTexts.ToArtist, Icons.Person, () =>
             {
                 _model.Host.Open(new NetworkArtistRef(copy.Raw.ArtistId!, artist ?? "", Source: copy.Raw.Source));
                 return null;
-            }, copy.Raw.ArtistId is not null),
+            }, copy.Raw.ArtistId is not null && !soundCloud),
+            new(OnlineSearchTexts.ToAccount, Icons.Person, () =>
+            {
+                _model.Host.Open(new SoundCloudAccountRef(copy.Raw.ArtistId!, ""));
+                return null;
+            }, copy.Raw.ArtistId is not null && soundCloud),
             // A channel upload or a reserve result has no page of the artist; the name that was recovered goes to the explicit search.
             new(OnlineSearchTexts.FindArtist, Icons.Person, () =>
             {
@@ -606,7 +700,19 @@ public sealed partial class SearchView
                 return null;
             }, copy.Raw.ArtistId is null && !string.IsNullOrWhiteSpace(artist)),
         };
-        host.Show(ActionMenu.Create(copy.Title, string.Join(" · ", new[] { OnlineSearchTexts.SourceLabel(copy.Raw.Source), artist ?? "", copy.Raw.StreamAvailable == false ? OnlineSearchTexts.BandcampPurchase : "" }.Where(p => p.Length > 0)), null, [actions], host, messages));
+        host.Show(ActionMenu.Create(copy.Title, CopySubtitle(copy, artist), null, [actions], host, messages));
+    }
+
+    // The source and the artist (for Bandcamp, that a purchase is needed); for SoundCloud also why the copy cannot be had, or that the original of the uploader is on the site.
+    private static string CopySubtitle(NormalizedCopy copy, string? artist)
+    {
+        var line = string.Join(" · ", new[]
+        {
+            OnlineSearchTexts.SourceLabel(copy.Raw.Source), artist ?? "", copy.Raw.StreamAvailable == false ? OnlineSearchTexts.BandcampPurchase : "",
+        }.Where(p => p.Length > 0));
+        var note = OnlineSearchTexts.RestrictionText(copy.Raw.Restriction)
+            ?? (copy.Raw.Source == "SoundCloud" && copy.Raw.OriginalOnSite ? OnlineSearchTexts.OriginalOnSite : null);
+        return note is null ? line : line + "\n" + note;
     }
 
     private void ShowCopies(TrackCard card)

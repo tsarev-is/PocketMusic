@@ -70,6 +70,11 @@ public sealed class NetworkTrackRow : Grid
 
         // The marks of the card share one line, which is there only when there is a mark.
         var marks = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        // A copy of another source than YouTube Music says where it is from.
+        if (card.Primary.Raw.Source == "SoundCloud")
+            marks.Children.Add(Badge(OnlineSearchTexts.SourceNameOf(card.Primary.Raw.Source)));
+        if (OnlineSearchTexts.RestrictionText(card.Primary.Raw.Restriction) is { } restriction)
+            marks.Children.Add(Ui.Text(restriction, "Caption"));
         if (OnlineSearchTexts.QualityCaption(card.Primary.Raw.Format) is { Length: > 0 } quality)
             marks.Children.Add(Ui.Text(quality, "Caption"));
         if (card.Owned.State != OwnedState.No)
@@ -101,6 +106,12 @@ public sealed class NetworkTrackRow : Grid
         _button.Click += (_, _) => _act(_card, Current());
         _button.VerticalAlignment = VerticalAlignment.Center;
         this.Place(_button, 1);
+        // A copy that cannot be had without an account is muted and has no «Скачать».
+        if (Restricted)
+        {
+            face.Opacity = 0.5;
+            _button.IsVisible = false;
+        }
         Refresh();
         AttachedToVisualTree += (_, _) =>
         {
@@ -119,6 +130,11 @@ public sealed class NetworkTrackRow : Grid
     /// Gets the card.
     /// </summary>
     public TrackCard Card => _card;
+
+    /// <summary>
+    /// Whether the copy of the row cannot be downloaded or previewed without an account.
+    /// </summary>
+    public bool Restricted => _card.Primary.Raw.Restriction != Core.Sources.SourceRestriction.None;
 
     /// <summary>
     /// Gets the tile of the cover.
@@ -149,7 +165,9 @@ public sealed class NetworkTrackRow : Grid
         }, state.Progress, title);
         var preparing = _actions?.PendingPreview == _card.Primary.Ref || _card.Alternatives.Any(a => a.Ref == _actions?.PendingPreview);
         var closed = _card.Primary.Raw.StreamAvailable == false;
-        _button.IsVisible = !closed || state.Phase == NetworkPhase.Done;
+        // A copy that cannot be had without an account (SoundCloud) has no button; a Bandcamp copy without a stream keeps it only to play the
+        // track the collection has.
+        _button.IsVisible = !Restricted && (!closed || state.Phase == NetworkPhase.Done);
         _status.IsVisible = preparing || closed;
         _status.Text = closed ? OnlineSearchTexts.BandcampPurchase : preparing ? OnlineSearchTexts.PreparingPreview : "";
     }

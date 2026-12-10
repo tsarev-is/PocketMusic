@@ -1,6 +1,7 @@
 using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.Bandcamp;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Search.Online;
 
@@ -27,6 +28,23 @@ public interface IPreviewStreamResolver
 }
 
 /// <summary>
+/// Resolves the streams of the copies of one source; the controller asks it before the default resolver.
+/// </summary>
+public interface ISourcePreviewResolver : IPreviewStreamResolver
+{
+    /// <summary>
+    /// Tells whether the resolver serves the copy.
+    /// </summary>
+    /// <param name="copy">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the copy is of its source.
+    /// </returns>
+    bool Handles(NormalizedCopy copy);
+}
+
+/// <summary>
 /// Starts previews: shows that the stream is being resolved while the music goes on, plays it, resolves the address once more when it
 /// expired, and reports a preview that cannot play. The queue is saved and restored by the playback service.
 /// </summary>
@@ -42,13 +60,19 @@ public interface IPreviewStreamResolver
 /// <param name="logger">
 /// The log.
 /// </param>
+/// <param name="sources">
+/// The resolvers of single sources (SoundCloud), asked first.
+/// </param>
 public sealed class PreviewController : IDisposable
 {
     private readonly IPlaybackService _playback;
     private readonly IPreviewPlayback _preview;
     private readonly IPreviewStreamResolver _resolver;
+    private readonly IReadOnlyList<ISourcePreviewResolver> _sources;
     private readonly ILogger<PreviewController> _logger;
+    private readonly ExternalServices? _services;
     private CancellationTokenSource? _resolving;
+    private NormalizedCopy? _resolvingCopy;
     private readonly Dictionary<string, NormalizedCopy> _copies = [];
     private readonly Queue<string> _order = new();
     private int _session;
@@ -58,13 +82,18 @@ public sealed class PreviewController : IDisposable
     /// <summary>
     /// Creates the controller and listens to the notices of the playback.
     /// </summary>
-    public PreviewController(IPlaybackService playback, IPreviewPlayback preview, IPreviewStreamResolver resolver, ILogger<PreviewController> logger)
+    public PreviewController(IPlaybackService playback, IPreviewPlayback preview, IPreviewStreamResolver resolver, ILogger<PreviewController> logger,
+        IEnumerable<ISourcePreviewResolver>? sources = null, ExternalServices? services = null)
     {
         _playback = playback;
         _preview = preview;
         _resolver = resolver;
+        _sources = sources?.ToList() ?? [];
         _logger = logger;
+        _services = services;
         _playback.Message += OnMessage;
+        if (_services is not null)
+            _services.Toggled += OnToggled;
     }
 
     /// <summary>
@@ -105,10 +134,11 @@ public sealed class PreviewController : IDisposable
     {
         _resolving?.Cancel();
         var source = _resolving = new CancellationTokenSource();
+        _resolvingCopy = copy;
         SetPending(copy.Ref);
         try
         {
-            var item = await _resolver.ResolveAsync(copy, source.Token).ConfigureAwait(true);
+            var item = await ResolverOf(copy).ResolveAsync(copy, source.Token).ConfigureAwait(true);
             if (source.IsCancellationRequested)
                 return;
             Remember(copy);
@@ -131,6 +161,7 @@ public sealed class PreviewController : IDisposable
             if (ReferenceEquals(_resolving, source))
             {
                 _resolving = null;
+                _resolvingCopy = null;
                 SetPending(null);
             }
         }
@@ -153,8 +184,33 @@ public sealed class PreviewController : IDisposable
     public void Dispose()
     {
         _playback.Message -= OnMessage;
+        if (_services is not null)
+            _services.Toggled -= OnToggled;
         _resolving?.Cancel();
     }
+
+    // A source the owner switched off plays nothing more: its preview stops, and a stream of it that is being resolved is dropped.
+    private void OnToggled(object? sender, ServiceToggledEventArgs e)
+    {
+        if (e.Enabled)
+            return;
+        if (_resolvingCopy is { } waiting && ProviderOf(waiting) == e.Provider)
+            _resolving?.Cancel();
+        if (Current is { } playing && ProviderOf(playing) == e.Provider)
+        {
+            _logger.LogInformation("PREVIEW-OFF The source of the preview was switched off; the preview stops.");
+            _ = CloseAsync();
+        }
+    }
+
+    private static OutboundProvider ProviderOf(NormalizedCopy copy) => copy.Raw.Source switch
+    {
+        "SoundCloud" => OutboundProvider.SoundCloud,
+        Sources.SourceIds.Bandcamp => OutboundProvider.Bandcamp,
+        _ => OutboundProvider.YouTubeMusic,
+    };
+
+    private IPreviewStreamResolver ResolverOf(NormalizedCopy copy) => _sources.FirstOrDefault(s => s.Handles(copy)) ?? _resolver;
 
     private void SetPending(string? reference)
     {
@@ -206,7 +262,7 @@ public sealed class PreviewController : IDisposable
                 throw new InvalidOperationException("The stream expired again.");
             _retriedSession = session;
             using var source = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var item = await _resolver.ResolveAsync(copy, source.Token).ConfigureAwait(true);
+            var item = await ResolverOf(copy).ResolveAsync(copy, source.Token).ConfigureAwait(true);
             if (session != _session)
                 return;
             await _preview.ReplacePreviewStream(item).ConfigureAwait(true);

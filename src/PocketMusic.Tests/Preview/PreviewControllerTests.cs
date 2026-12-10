@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Preview;
 using PocketMusic.Core.Search.Online;
@@ -225,6 +227,134 @@ public sealed class PreviewControllerTests
         Assert.That(_preview.Calls, Is.EqualTo(calls), "no replace and no end from the stale renewal");
         Assert.That(_unavailable, Is.Zero);
         Assert.That(_controller.Current?.Raw.Id, Is.EqualTo("vid00000002"));
+    }
+
+    [Test]
+    public async Task ASoundCloudCopy_PlaysItsHlsStreamAndAnExpiredAddressIsResolvedAgain()
+    {
+        await using var rig = await Sources.SoundCloudRig.CreateAsync();
+        rig.Answer("/tracks/161335611", "track-downloadable.json");
+        rig.Web.Route(u => u.AbsolutePath.StartsWith("/media/soundcloud:tracks:161335611/", StringComparison.Ordinal),
+            _ => Metadata.FakeWeb.JsonAnswer(Sources.SoundCloudFixtures.Read("stream-hls.json")));
+        rig.Web.Route(u => u.Host == "playback.media-streaming.soundcloud.cloud", _ => new HttpResponseMessage(System.Net.HttpStatusCode.OK));
+        var soundCloud = new Core.Sources.SoundCloud.SoundCloudStreamResolver(rig.Client, rig.Services);
+        using var controller = new PreviewController(_playback, _preview, _resolver, NullLogger<PreviewController>.Instance, [soundCloud]);
+        var copy = ResultNormalizer.Normalize(Core.Sources.SoundCloud.SoundCloudResults.Track(
+            Core.Sources.SoundCloud.SoundCloudParser.Track(Sources.SoundCloudFixtures.Read("track-downloadable.json"))));
+
+        await controller.StartAsync(copy);
+
+        Assert.That(_preview.Calls, Is.EqualTo(new[] { "Start:SoundCloud:161335611" }));
+        Assert.That(_resolver.Resolved, Is.Zero, "the copy of SoundCloud is resolved by its own source");
+        Assert.That(_playback.State.Preview, Is.Not.Null);
+        Assert.That(rig.Web.Requests.Select(r => r.Uri.AbsolutePath).Where(p => p.StartsWith("/media/", StringComparison.Ordinal)).Single(),
+            Does.Contain("823dd562"), "the stream of AAC 160");
+
+        _playback.Raise(new PlaybackMessage(PlaybackMessageKind.PreviewStreamExpired));
+        await _preview.Replaced.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.That(_preview.Calls[1], Does.StartWith("Replace:https://playback.media-streaming.soundcloud.cloud/"));
+        Assert.That(rig.Api.Count(u => u.AbsolutePath == "/tracks/161335611"), Is.EqualTo(2), "a new address is resolved without the owner");
+        var rows = await rig.Journal.ReadAsync();
+        Assert.That(rows.Select(r => (r.Operation, r.Provider)).Distinct(),
+            Is.EqualTo(new[] { ((OutboundOperation?)OutboundOperation.Preview, (OutboundProvider?)OutboundProvider.SoundCloud) }));
+    }
+
+    [Test]
+    public async Task TheResolverOfSoundCloud_GivesAnHlsItemOfTheMediaServers()
+    {
+        await using var rig = await Sources.SoundCloudRig.CreateAsync();
+        rig.Answer("/tracks/161335611", "track-downloadable.json");
+        rig.Web.Route(u => u.AbsolutePath.StartsWith("/media/", StringComparison.Ordinal),
+            _ => Metadata.FakeWeb.JsonAnswer(Sources.SoundCloudFixtures.Read("stream-hls.json")));
+        rig.Web.Route(u => u.Host == "playback.media-streaming.soundcloud.cloud", _ => new HttpResponseMessage(System.Net.HttpStatusCode.OK));
+        var resolver = new Core.Sources.SoundCloud.SoundCloudStreamResolver(rig.Client, rig.Services);
+        var copy = ResultNormalizer.Normalize(Core.Sources.SoundCloud.SoundCloudResults.Track(
+            Core.Sources.SoundCloud.SoundCloudParser.Track(Sources.SoundCloudFixtures.Read("track-downloadable.json"))));
+
+        var item = await resolver.ResolveAsync(copy, CancellationToken.None);
+
+        Assert.That(item.Hls, Is.True);
+        Assert.That(PreviewStreamPolicy.IsAllowed(item.StreamUrl), Is.True);
+        Assert.That(item.Headers.Keys, Is.EqualTo(new[] { "User-Agent" }), "no cookie and nothing of the owner");
+        Assert.That(rig.Api.Single(u => u.AbsolutePath.StartsWith("/media/", StringComparison.Ordinal)).Query, Does.Contain("track_authorization="));
+        Assert.That(resolver.Handles(copy), Is.True);
+        Assert.That(resolver.Handles(Copy()), Is.False);
+    }
+
+    [Test]
+    public async Task SwitchingSoundCloudOff_StopsItsPreview()
+    {
+        await using var rig = await Sources.SoundCloudRig.CreateAsync();
+        rig.Answer("/tracks/161335611", "track-downloadable.json");
+        rig.Web.Route(u => u.AbsolutePath.StartsWith("/media/", StringComparison.Ordinal),
+            _ => Metadata.FakeWeb.JsonAnswer(Sources.SoundCloudFixtures.Read("stream-hls.json")));
+        rig.Web.Route(u => u.Host == "playback.media-streaming.soundcloud.cloud", _ => new HttpResponseMessage(System.Net.HttpStatusCode.OK));
+        var soundCloud = new Core.Sources.SoundCloud.SoundCloudStreamResolver(rig.Client, rig.Services);
+        using var controller = new PreviewController(_playback, _preview, _resolver, NullLogger<PreviewController>.Instance, [soundCloud], rig.Services);
+        var copy = ResultNormalizer.Normalize(Core.Sources.SoundCloud.SoundCloudResults.Track(
+            Core.Sources.SoundCloud.SoundCloudParser.Track(Sources.SoundCloudFixtures.Read("track-downloadable.json"))));
+        await controller.StartAsync(copy);
+        var guard = new PreviewStreamGuard(rig.Services);
+        var segment = "https://playback.media-streaming.soundcloud.cloud/x/aac_160k/segment-1.m4s";
+        Assert.That(guard.Allows(segment, redirect: false), Is.True);
+
+        rig.Services.SetEnabled(OutboundProvider.SoundCloud, false);
+
+        Assert.That(_preview.Calls.Last(), Is.EqualTo("End:True"), "the preview of a switched-off source stops");
+        Assert.That(guard.Allows(segment, redirect: false), Is.False, "and the player sends no more request of its stream");
+    }
+
+    [Test]
+    public void SwitchingAnotherSourceOff_LeavesThePreview()
+    {
+        var settings = new MemorySettings();
+        var services = new ExternalServices(settings);
+        using var controller = new PreviewController(_playback, _preview, _resolver, NullLogger<PreviewController>.Instance, null, services);
+
+        services.SetEnabled(OutboundProvider.SoundCloud, false);
+
+        Assert.That(_preview.Calls, Has.None.StartsWith("End"));
+    }
+
+    [Test]
+    public async Task SwitchingBandcampOff_StopsABandcampPreviewAndNotForAnotherSource()
+    {
+        var services = new ExternalServices(new MemorySettings());
+        using var controller = new PreviewController(_playback, _preview, _resolver, NullLogger<PreviewController>.Instance, null, services);
+        var copy = Copy();
+        await controller.StartAsync(copy with { Raw = copy.Raw with { Source = PocketMusic.Core.Sources.SourceIds.Bandcamp } });
+
+        services.SetEnabled(OutboundProvider.YouTubeMusic, false);
+        Assert.That(_preview.Calls, Has.None.StartsWith("End"), "a Bandcamp preview is not YouTube Music");
+
+        services.SetEnabled(OutboundProvider.Bandcamp, false);
+        Assert.That(_preview.Calls.Last(), Is.EqualTo("End:True"));
+    }
+
+    [TestCase("https://playback.media-streaming.soundcloud.cloud/x/playlist.m3u8", false, true, TestName = "The media server of SoundCloud: allowed")]
+    [TestCase("https://cf-hls-media.sndcdn.com/media/0/1/x.m3u8", true, true, TestName = "A redirect to another media server of SoundCloud: allowed")]
+    [TestCase("https://evil.example/segment.ts", true, false, TestName = "A redirect to a foreign host: refused")]
+    [TestCase("http://playback.media-streaming.soundcloud.cloud/x/playlist.m3u8", false, false, TestName = "Plain HTTP: refused")]
+    [TestCase("https://a-v2.sndcdn.com/assets/app.js", false, false, TestName = "The scripts of the site are not media: refused")]
+    [TestCase("https://rr1---sn-x.googlevideo.com/videoplayback?x=1", false, true, TestName = "The media server of YouTube: allowed")]
+    public void TheGuardOfThePlayer_ChecksEveryRequest(string address, bool redirect, bool allowed)
+    {
+        var guard = new PreviewStreamGuard(new ExternalServices(new MemorySettings()));
+
+        Assert.That(guard.Allows(address, redirect), Is.EqualTo(allowed));
+    }
+
+    [Test]
+    public async Task ACopyOnlyBySubscription_IsNotResolved()
+    {
+        await using var rig = await Sources.SoundCloudRig.CreateAsync();
+        var resolver = new Core.Sources.SoundCloud.SoundCloudStreamResolver(rig.Client, rig.Services);
+        var copy = ResultNormalizer.Normalize(Core.Sources.SoundCloud.SoundCloudResults.Track(
+            Core.Sources.SoundCloud.SoundCloudParser.Track(Sources.SoundCloudFixtures.Read("track-snip.json"))));
+
+        Assert.ThrowsAsync<Core.Sources.SoundCloud.SoundCloudException>(() => resolver.ResolveAsync(copy, CancellationToken.None));
+        Assert.That(rig.Web.Requests, Is.Empty);
     }
 
     private sealed class FakeResolver : IPreviewStreamResolver

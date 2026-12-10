@@ -55,8 +55,14 @@ public static class NetworkPages
     /// <param name="services">
     /// The services.
     /// </param>
-    public static void Register(PageRegistry pages, IServiceProvider services) =>
+    public static void Register(PageRegistry pages, IServiceProvider services)
+    {
         services.GetRequiredService<PocketMusic.Discography.DiscographyPages>().Register(pages);
+        pages.Register<SoundCloudAccountRef>(target => new SoundCloudAccountViewModel(target,
+                services.GetRequiredService<Core.Sources.SoundCloud.SoundCloudCatalog>(), services.GetService<Core.Search.Online.CollectionMatcher>(),
+                services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SoundCloudAccountViewModel>>(), services.GetService<Core.Search.Online.AlbumTotals>()),
+            context => new SoundCloudAccountView((SoundCloudAccountViewModel)context, services));
+    }
 }
 
 internal static class NetworkPageParts
