@@ -331,6 +331,8 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
     /// <inheritdoc />
     public void EnableCoverArt() => _services.SetEnabled(OutboundProvider.CoverArtArchive, true);
 
+    internal Task SchedulePendingAsync() => QueueAsync(retryUnavailable: false);
+
     private void OnLibraryChanged(object? sender, LibraryChange change)
     {
         if (change.Kind == LibraryChangeKind.Added)

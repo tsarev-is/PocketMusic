@@ -307,7 +307,7 @@ public sealed partial class SearchView
 
     // Covers of the network load while the row is on screen, from the memory of the screen or through the search that was started;
     // a row asks for the size it shows, and the picture is released when the row leaves.
-    private void LoadNetworkCover(Control visual, string? url, double sizeDp, Action<Bitmap?> set)
+    private void LoadNetworkCover(Control visual, string? url, double sizeDp, Action<Bitmap?> set, bool trimPadding = false)
     {
         if (url is null)
         {
@@ -329,7 +329,7 @@ public sealed partial class SearchView
             {
                 if (await _model.LoadArtworkAsync(url, (int)Math.Ceiling(sizeDp * scale), mine.Token) is { } bytes)
                 {
-                    image = await Task.Run(() => Decode(bytes), mine.Token);
+                    image = await Task.Run(() => Decode(bytes, trimPadding), mine.Token);
                 }
             }
             catch (OperationCanceledException)
@@ -359,11 +359,11 @@ public sealed partial class SearchView
     }
 
     // The bytes come from a server: a picture that cannot be read leaves the placeholder.
-    private static Bitmap? Decode(byte[] bytes)
+    private static Bitmap? Decode(byte[] bytes, bool trimPadding = false)
     {
         try
         {
-            using var stream = new MemoryStream(bytes);
+            using var stream = new MemoryStream(trimPadding ? ArtistImagePadding.Trim(bytes) : bytes);
             return new Bitmap(stream);
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or NotSupportedException or IOException)
@@ -476,7 +476,7 @@ public sealed partial class SearchView
         var raw = card.Raw;
         var mark = card.Owned.State == OwnedState.No ? "YouTube Music" : OnlineSearchTexts.OwnedArtist;
         var phrase = SearchTexts.SpeakArtist(raw.Title) + (card.Owned.State == OwnedState.No ? "" : ", " + OnlineSearchTexts.OwnedArtist);
-        return ObjectRow(raw.Title, mark, phrase, null, true, () => _model.Host.Open(new NetworkArtistRef(raw.Id, raw.Title)), networkCover: raw.ThumbnailUrl);
+        return ObjectRow(raw.Title, mark, phrase, null, true, () => _model.Host.Open(new NetworkArtistRef(raw.Id, raw.Title, raw.ThumbnailUrl)), networkCover: raw.ThumbnailUrl);
     }
 
     private Control OnlineAlbumRow(OnlineAlbumCard card)

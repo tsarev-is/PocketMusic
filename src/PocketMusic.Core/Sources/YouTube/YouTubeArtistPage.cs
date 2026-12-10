@@ -8,7 +8,9 @@ namespace PocketMusic.Core.Sources.YouTube;
 /// <summary>
 /// An album or a single of an artist.
 /// </summary>
-/// <param name="BrowseId">The ID of its page (<c>MPREb_…</c>).</param>
+/// <param name="BrowseId">
+/// The ID of its page (<c>MPREb_…</c>).
+/// </param>
 /// <param name="Title">
 /// The title.
 /// </param>
@@ -29,7 +31,13 @@ public sealed record ArtistRelease(string BrowseId, string Title, int? Year, str
 /// <param name="Releases">
 /// The albums, singles and EPs.
 /// </param>
-public sealed record ArtistPage(string? Name, IReadOnlyList<ArtistRelease> Releases);
+/// <param name="Description">
+/// The description supplied by YouTube Music.
+/// </param>
+/// <param name="ImageUrl">
+/// The artist picture supplied by YouTube Music.
+/// </param>
+public sealed record ArtistPage(string? Name, IReadOnlyList<ArtistRelease> Releases, string? Description = null, string? ImageUrl = null);
 
 /// <summary>
 /// Reads the page of an artist of YouTube Music. It is read when the owner opens the artist or repeats it.
@@ -45,11 +53,15 @@ public sealed class YouTubeArtistPage(YouTubeMusicClient client, ILogger<YouTube
     /// <summary>
     /// Reads the page of an artist.
     /// </summary>
-    /// <param name="browseId">The ID of the artist (<c>UC…</c>).</param>
+    /// <param name="browseId">
+    /// The ID of the artist (<c>UC…</c>).
+    /// </param>
     /// <param name="token">
     /// Cancels the request.
     /// </param>
-    /// <returns>The page, or <see langword="null"/> when it could not be read.</returns>
+    /// <returns>
+    /// The page, or <see langword="null"/> when it could not be read.
+    /// </returns>
     public async Task<ArtistPage?> OpenAsync(string browseId, CancellationToken token)
     {
         try
@@ -88,6 +100,15 @@ public sealed class YouTubeArtistPage(YouTubeMusicClient client, ILogger<YouTube
             releases.Add(new ArtistRelease(id, text, year, type));
         }
 
-        return new ArtistPage(string.IsNullOrWhiteSpace(name) ? null : name, releases);
+        var description = YouTubeAlbums.Properties(header, "description")
+            .Concat(YouTubeAlbums.Properties(root, "musicDescriptionShelfRenderer").SelectMany(shelf => YouTubeAlbums.Properties(shelf, "description")))
+            .Select(value => string.Concat(YouTubeAlbums.Properties(value, "text").Select(t => t.ToString())))
+            .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));
+        var image = YouTubeAlbums.Properties(header, "thumbnails").Where(t => t.ValueKind == JsonValueKind.Array)
+            .SelectMany(t => t.EnumerateArray())
+            .Select(t => t.TryGetProperty("url", out var url) ? url.GetString() : null)
+            .LastOrDefault(u => Uri.TryCreate(u, UriKind.Absolute, out var address) && address.Scheme == "https" &&
+                address.IdnHost is "yt3.googleusercontent.com" or "yt3.ggpht.com" or "lh3.googleusercontent.com");
+        return new ArtistPage(string.IsNullOrWhiteSpace(name) ? null : name, releases, description, image);
     }
 }

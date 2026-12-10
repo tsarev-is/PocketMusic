@@ -95,6 +95,19 @@ public sealed class TrackRow : TemplatedControl
     /// </summary>
     public TrackRowModel Model { get => GetValue(ModelProperty); set => SetValue(ModelProperty, value); }
 
+    /// <summary>
+    /// Controls whether playback and row menu actions are available.
+    /// </summary>
+    public bool ShowActions
+    {
+        get => more.IsVisible;
+        set
+        {
+            more.IsVisible = play.IsVisible = value;
+            (ControlAutomationPeer.FromElement(this) as RowPeer)?.Refresh();
+        }
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -186,7 +199,7 @@ public sealed class TrackRow : TemplatedControl
 
     private sealed class RowPeer(TrackRow row) : ControlAutomationPeer(row)
     {
-        protected override IReadOnlyList<AutomationPeer> GetChildrenCore() => row.handle is { IsVisible: true }
+        protected override IReadOnlyList<AutomationPeer> GetChildrenCore() => !row.ShowActions ? [] : row.handle is { IsVisible: true }
             ? [CreatePeerForElement(row.play), CreatePeerForElement(row.handle), CreatePeerForElement(row.more)]
             : [CreatePeerForElement(row.play), CreatePeerForElement(row.more)];
         internal void Refresh() => InvalidateChildren();

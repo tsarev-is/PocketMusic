@@ -24,7 +24,7 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
     }
 
     internal async Task<T> SendAsync<T>(OutboundIntent intent, OutboundProvider provider, Func<Task<T>> send,
-        Func<T, bool> succeeded, CancellationToken token)
+        Func<T, bool> succeeded, CancellationToken token, CancellationToken ownerCancellation = default)
     {
         CheckPreferences(intent, provider);
         // Commit before dispatch so a killed process or failed transport still leaves an audit record.
@@ -40,7 +40,17 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
             throw;
         }
 
-        var result = await send().ConfigureAwait(false);
+        T result;
+        try
+        {
+            result = await send().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ownerCancellation.IsCancellationRequested)
+        {
+            await journal.CancelAsync(id).ConfigureAwait(false);
+            throw;
+        }
+
         if (succeeded(result))
         {
             try

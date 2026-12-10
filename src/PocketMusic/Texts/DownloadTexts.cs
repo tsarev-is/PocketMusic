@@ -160,6 +160,7 @@ public static class DownloadTexts
         DownloadAction.ContinueNow => "Продолжить сейчас",
         DownloadAction.Retry => "Повторить",
         DownloadAction.RetryAlbum => "Повторить альбом",
+        DownloadAction.DownloadMissingTracks => "Скачать недостающие треки",
         DownloadAction.OtherSource => "Другой источник",
         DownloadAction.Remove => "Убрать",
         DownloadAction.UpdateExtractor => "Обновить yt-dlp",
@@ -181,6 +182,7 @@ public static class DownloadTexts
     /// </returns>
     public static string SourceLabel(string? source) => source switch
     {
+        "Discography" => "Дискография",
         "YouTubeMusic" => "YouTube Music",
         "YouTube" => "YouTube",
         "SoundCloud" => "SoundCloud",
@@ -249,6 +251,16 @@ public static class DownloadTexts
     /// </returns>
     public static string Status(DownloadJob job, DownloadProgress? progress = null) => job.State switch
     {
+        DownloadState.Failed when job.ErrorDetail == "album_format_mismatch" => "Формат трека отличается от формата альбома",
+        _ when job is { Kind: DownloadKind.Discography, Discography: not null, State: DownloadState.Failed or DownloadState.Imported }
+            && progress is { } result => $"Скачано {result.AlbumsDone} из {result.Albums}" +
+                (result.NotFound > 0 ? $" · {result.NotFound} {(result.NotFound == 1 ? "не найден" : "не найдено")}" : ""),
+        _ when job is { Kind: DownloadKind.Discography, Discography: not null, State: DownloadState.Downloading }
+            && progress is { } batch => $"{batch.AlbumsDone}/{batch.Albums} {RuPlural.Album.Form(batch.Albums)} · {Tracks(batch)}",
+        _ when job is { Kind: DownloadKind.Album, Discography.Handled: true } => "Убрано из ошибок",
+        _ when job is { Kind: DownloadKind.Album, Discography: not null, Reason: DownloadReason.NoMatchingCopy } => "Нет источника",
+        _ when job is { Kind: DownloadKind.Album, Discography: not null, Reason: DownloadReason.PartialAlbum }
+            && progress is { } partial => $"{partial.Imported} из {partial.Total}",
         DownloadState.Queued when job.StopKind == StopKind.SystemStopped => "Приостановлено системой, продолжится само",
         DownloadState.Queued or DownloadState.Downloading or DownloadState.Failed or DownloadState.Imported when job.Reason != DownloadReason.EmptyPlaylist && job.Link is { Available: int available, Total: int total } && available < total =>
             $"Частичный плейлист: {available} из {total} доступны",
@@ -501,9 +513,11 @@ public static class DownloadTexts
             return tracks;
         }
 
-        if (roots.Count == 1)
+        var discography = roots.FirstOrDefault(r => r is { Kind: DownloadKind.Discography, Discography: not null } &&
+            DownloadStateMachine.IsUnfinished(r.State));
+        if (discography is not null || roots.Count == 1)
         {
-            var root = roots[0];
+            var root = discography ?? roots[0];
             var tracks = TracksOf(root);
             var progress = DownloadAggregation.ProgressOf(tracks, root.Kind == DownloadKind.Discography ? children[root.Id].ToList() : null);
             switch (root.Kind)

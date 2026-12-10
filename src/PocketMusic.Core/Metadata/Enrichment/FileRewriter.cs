@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
@@ -156,46 +157,129 @@ public sealed class FileRewriter
     /// </returns>
     public async Task<bool> ApplyAsync(long fileId, TagEdit edit, string? summary, CancellationToken cancellationToken)
     {
-        var row = await _writer.Database.ReadAsync(c => c.Query(
+        var editPlan = await ReadEditAsync(fileId, edit, cancellationToken).ConfigureAwait(false);
+        if (editPlan is null)
+            return false;
+
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        if (editPlan.AlreadyTagged)
+        {
+            await _writer.ExecuteAsync(c => EnrichmentStore.SetOutcome(c, fileId, EnrichmentOutcome.Found, summary, false, now), cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+
+        var json = JsonSerializer.Serialize(edit, TagEditJson.Default.TagEdit);
+        var (outcome, assembled) = await _writer.ExecuteAsync(c => QueueEdit(c, fileId, editPlan, json, summary, now),
+            cancellationToken).ConfigureAwait(false);
+        LibraryIndexer.RaiseEvents(_events, [outcome]);
+        LibraryIndexer.RaiseAssembled(_events, assembled);
+        return true;
+    }
+
+    internal async Task<bool> ApplyAlbumBindingAsync(long releaseId, TagEdit edit, string? summary)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        await _gate.WaitAsync().ConfigureAwait(false);
+        IReadOnlyList<long> files;
+        try
+        {
+            var album = await _writer.Database.ReadAsync(c => AlbumFiles(c, releaseId)).ConfigureAwait(false);
+            files = album.Select(f => f.Id).ToArray();
+            if (files.Count == 0 || !StorageReady)
+                return false;
+            // A shared file has only one set of tags and the indexer keeps its separate album links.
+            if (album.Any(f => f.Links != 1))
+                return false;
+            var plans = new List<(long File, EditPlan Plan)>();
+            foreach (var fileId in files)
+            {
+                var plan = await ReadEditAsync(fileId, edit, default).ConfigureAwait(false);
+                if (plan is null || !TagWriter.CanWrite(plan.Request.Facts.Container.Container))
+                    return false;
+                plans.Add((fileId, plan));
+            }
+
+            var json = JsonSerializer.Serialize(edit, TagEditJson.Default.TagEdit);
+            var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+            var indexed = await _writer.ExecuteAsync(c =>
+            {
+                if (!album.SequenceEqual(AlbumFiles(c, releaseId)))
+                    return null;
+                // Keep the local album's identity when reindexing has no existing copy of this edition to merge into.
+                c.Execute("""
+                    UPDATE release AS local SET mbid=@edition WHERE local.id=@id AND NOT EXISTS (
+                        SELECT 1 FROM release tagged WHERE tagged.mbid=@edition
+                        AND tagged.album_artist_id=local.album_artist_id AND tagged.title_norm=local.title_norm)
+                    """, ("@id", releaseId), ("@edition", edit.ReleaseMbid));
+                return plans.Select(item =>
+                {
+                    c.Execute("""
+                        INSERT OR IGNORE INTO enrichment_item(file_id,outcome,created_at,updated_at)
+                        VALUES(@file,'found',@now,@now)
+                        """, ("@file", item.File), ("@now", now));
+                    return QueueEdit(c, item.File, item.Plan, json, summary, now);
+                }).ToList();
+            }).ConfigureAwait(false);
+            if (indexed is null)
+                return false;
+            LibraryIndexer.RaiseEvents(_events, indexed.Select(i => i.Outcome).ToList());
+            LibraryIndexer.RaiseAssembled(_events, indexed.SelectMany(i => i.Assembled).Distinct().ToList());
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        var writable = true;
+        foreach (var fileId in files)
+            writable &= await RunAsync(fileId, default).ConfigureAwait(false) != RewriteResult.Unwritable;
+        return writable;
+    }
+
+    private static IReadOnlyList<(long Id, int Links)> AlbumFiles(SqliteConnection c, long releaseId) => c.Query("""
+        SELECT DISTINCT f.id, (SELECT count(*) FROM track_file links WHERE links.file_id=f.id)
+        FROM release l LEFT JOIN release_group g ON g.id=l.release_group_id
+        JOIN track t ON t.release_id=l.id JOIN track_file tf ON tf.track_id=t.id JOIN file f ON f.id=tf.file_id
+        WHERE l.id=@id AND l.mbid IS NULL AND g.mbid IS NULL AND t.state='active' AND f.publish_state='published'
+        ORDER BY f.id
+        """, r => (r.GetInt64(0), r.GetInt32(1)), ("@id", releaseId));
+
+    private sealed record EditPlan(IndexRequest Request, bool AlreadyTagged);
+
+    private async Task<EditPlan?> ReadEditAsync(long fileId, TagEdit edit, CancellationToken token)
+    {
+        var rows = await _writer.Database.ReadAsync(c => c.Query(
             """
             SELECT f.path, f.size, f.mtime, f.sha256, a.source_path, a.sha256, a.mime, a.width, a.height
             FROM file f LEFT JOIN artwork a ON a.id = f.folder_artwork_id WHERE f.id = @f
             """,
             r => (Path: r.GetString(0), Size: r.GetInt64(1), Mtime: r.GetInt64(2), Sha: r.GetStringOrNull(3),
                 Folder: r.GetStringOrNull(4) is { } folder ? new FolderArtwork(folder, new ArtworkFacts(r.GetString(5), r.GetString(6), r.GetInt32OrNull(7), r.GetInt32OrNull(8))) : null),
-            ("@f", fileId)), cancellationToken).ConfigureAwait(false);
-        if (row.Count == 0)
-        {
-            return false;
-        }
+            ("@f", fileId)), token).ConfigureAwait(false);
+        if (rows.Count == 0 || !_files.FileExists(rows[0].Path))
+            return null;
 
-        var sniff = ContainerSniffer.Sniff(row[0].Path);
-        var tags = _reader.Read(row[0].Path, sniff);
-        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
-        if (edit.IsAlreadyIn(tags))
-        {
-            await _writer.ExecuteAsync(c => EnrichmentStore.SetOutcome(c, fileId, EnrichmentOutcome.Found, summary, false, now), cancellationToken).ConfigureAwait(false);
-            return false;
-        }
+        var row = rows[0];
+        var sniff = ContainerSniffer.Sniff(row.Path);
+        var tags = _reader.Read(row.Path, sniff);
+        var request = new IndexRequest(new FileFacts(row.Path, row.Size, row.Mtime, sniff, row.Folder),
+            edit.ApplyTo(tags), row.Sha, Provenance.LocalScan);
+        return new(request, edit.IsAlreadyIn(tags));
+    }
 
-        var request = new IndexRequest(new FileFacts(row[0].Path, row[0].Size, row[0].Mtime, sniff, row[0].Folder), edit.ApplyTo(tags), row[0].Sha, Provenance.LocalScan);
-        var json = JsonSerializer.Serialize(edit, TagEditJson.Default.TagEdit);
-        var (outcome, assembled) = await _writer.ExecuteAsync(c =>
-        {
-            var (indexed, assembledTracks) = EnrichmentStore.Reindex(c, request, fileId, now);
-            c.Execute(
-                """
-                UPDATE enrichment_item SET write_state = 'pending', write_tags = @t, write_target = NULL, write_part = NULL, write_old = NULL, write_sha = NULL,
-                    write_old_sha = NULL, write_failures = 0
-                WHERE file_id = @f
-                """,
-                ("@t", json), ("@f", fileId));
-            EnrichmentStore.SetOutcome(c, fileId, EnrichmentOutcome.Found, summary, false, now);
-            return (indexed, assembledTracks);
-        }, cancellationToken).ConfigureAwait(false);
-        LibraryIndexer.RaiseEvents(_events, [outcome]);
-        LibraryIndexer.RaiseAssembled(_events, assembled);
-        return true;
+    private static (IndexOutcome Outcome, IReadOnlyList<long> Assembled) QueueEdit(
+        SqliteConnection c, long fileId, EditPlan plan, string json, string? summary, long now)
+    {
+        var indexed = EnrichmentStore.Reindex(c, plan.Request, fileId, now);
+        c.Execute(
+            """
+            UPDATE enrichment_item SET write_state = 'pending', write_tags = @t, write_target = NULL, write_part = NULL, write_old = NULL, write_sha = NULL,
+                write_old_sha = NULL, write_failures = 0
+            WHERE file_id = @f
+            """,
+            ("@t", json), ("@f", fileId));
+        EnrichmentStore.SetOutcome(c, fileId, EnrichmentOutcome.Found, summary, false, now);
+        return indexed;
     }
 
     /// <summary>

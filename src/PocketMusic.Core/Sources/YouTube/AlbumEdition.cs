@@ -13,7 +13,10 @@ public sealed record EditionTrack(string? VideoId, long? DurationMs, string? Tit
 /// <summary>
 /// Edition metadata and the tracks in release order.
 /// </summary>
-public sealed record AlbumEdition(string? Title, string? Artist, int? Year, IReadOnlyList<EditionTrack> Tracks);
+public sealed record AlbumEdition(string? Title, string? Artist, int? Year, IReadOnlyList<EditionTrack> Tracks)
+{
+    internal string? CoverUrl { get; init; }
+}
 
 /// <summary>
 /// Looks up the edition used to check a downloaded album against its release.
@@ -73,7 +76,11 @@ public sealed class YouTubeAlbums(YouTubeMusicClient client, ILogger<YouTubeAlbu
                 ? Properties(columns[0], "text").Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!).FirstOrDefault(t => t.Length > 0) : null;
             return new EditionTrack(id, ms, name);
         }).ToList();
-        return new(title, artist, year, tracks);
+        var cover = Properties(header, "thumbnails").Where(t => t.ValueKind == JsonValueKind.Array)
+            .SelectMany(t => t.EnumerateArray()).Select(t => t.Text("url"))
+            .LastOrDefault(u => Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme == "https" &&
+                uri.IdnHost is "lh3.googleusercontent.com" or "i.ytimg.com");
+        return new(title, artist, year, tracks) { CoverUrl = cover };
     }
 
     private static JsonElement Header(JsonElement root) =>

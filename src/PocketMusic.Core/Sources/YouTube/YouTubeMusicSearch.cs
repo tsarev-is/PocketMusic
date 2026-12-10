@@ -25,11 +25,12 @@ public sealed class YouTubeMusicSearch(YouTubeMusicClient client, YtDlpSearchFal
     : ISearchSource
 {
     // Filters of the search page: songs, videos, albums, artists (the same strings the music site sends).
+    private const string AlbumFilter = "EgWKAQIYAWoMEA4QChADEAQQCRAF";
     private static readonly (string Name, string Params)[] Filters =
     [
         ("songs", "EgWKAQIIAWoMEA4QChADEAQQCRAF"),
         ("videos", "EgWKAQIQAWoMEA4QChADEAQQCRAF"),
-        ("albums", "EgWKAQIYAWoMEA4QChADEAQQCRAF"),
+        ("albums", AlbumFilter),
         ("artists", "EgWKAQIgAWoMEA4QChADEAQQCRAF"),
     ];
 
@@ -148,6 +149,16 @@ public sealed class YouTubeMusicSearch(YouTubeMusicClient client, YtDlpSearchFal
             throw new SourceSearchException(outcomes.Any(o => o.Failure == SourceFailure.Disabled) ? SourceFailure.Disabled
                 : outcomes.All(o => o.Failure == SourceFailure.Unreachable) ? SourceFailure.Unreachable : SourceFailure.Broken, outcomes[0].Error);
         return outcomes.SelectMany(o => o.Results ?? []).Where(r => r.Kind == RawKind.Track).ToList();
+    }
+
+    internal async Task<IReadOnlyList<RawResult>> FindAlbumsAsync(string query, OutboundIntent intent, CancellationToken token)
+    {
+        if (!IsEnabled)
+            throw new SourceSearchException(SourceFailure.Disabled);
+        var result = await Fetch(AlbumFilter, query, intent, token).ConfigureAwait(false);
+        if (result.Results is null)
+            throw new SourceSearchException(result.Failure ?? SourceFailure.Broken, result.Error);
+        return result.Results.Where(r => r.Kind == RawKind.Album).ToList();
     }
 
     private async Task<Outcome> Fetch(string filter, string query, OutboundIntent intent, CancellationToken token)

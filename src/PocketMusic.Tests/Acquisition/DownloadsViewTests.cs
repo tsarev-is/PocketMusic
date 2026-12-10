@@ -297,7 +297,7 @@ public sealed class DownloadsViewTests
         Assert.That(s.Shell.Get<Control>("StopBanner").IsEffectivelyVisible, Is.True);
 
         s.Shell.Click("StopBannerContinue");
-        await s.RefreshAsync();
+        ShellHarness.PumpUntil(() => !s.Shell.Get<Control>("StopBanner").IsEffectivelyVisible && s.Work.Scheduled.Count > 0);
 
         var continued = await s.Store.GetAsync(id);
         Assert.Multiple(() =>

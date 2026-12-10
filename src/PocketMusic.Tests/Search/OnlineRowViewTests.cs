@@ -366,6 +366,7 @@ public sealed class OnlineRowViewTests
             // The test shell has no route for the page; the host still got the request.
         }
 
-        Assert.That(scene.Rig.Host.Opened.OfType<NetworkArtistRef>().Single(), Is.EqualTo(new NetworkArtistRef("UCradiohead", "Radiohead")));
+        Assert.That(scene.Rig.Host.Opened.OfType<NetworkArtistRef>().Single(), Is.EqualTo(new NetworkArtistRef(
+            "UCradiohead", "Radiohead", "https://yt3.googleusercontent.com/UCradiohead=w120-h120-l90-rj")));
     }
 }

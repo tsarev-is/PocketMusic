@@ -1,0 +1,786 @@
+using System.Net;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless.NUnit;
+using Avalonia.VisualTree;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Sources.YouTube;
+using PocketMusic.DesignSystem;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Discography;
+using PocketMusic.Downloads;
+using PocketMusic.Search;
+using PocketMusic.Shell;
+using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Metadata;
+using PocketMusic.Tests.Search;
+using PocketMusic.Tests.Shell;
+using PocketMusic.ViewModels;
+using static PocketMusic.Tests.Discography.DiscographyDownloadsTests;
+using static PocketMusic.Tests.Discography.EditionAndCandidateTests;
+
+namespace PocketMusic.Tests.Discography;
+
+public sealed class DiscographyViewTests
+{
+    private sealed class Screen : IAsyncDisposable
+    {
+        private readonly ServiceProvider _provider;
+        private readonly IServiceProvider? _original = App.Services;
+
+        internal Screen(DiscographyRig rig)
+        {
+            DownloadsViewModel? downloadModel = null;
+            Shell = ShellHarness.Create(configureRoots: (h, roots) =>
+            {
+                downloadModel = new DownloadsViewModel(rig.Work.Coordinator, h.Navigator, h.Settings, rig.Work.Library.Storage,
+                    announcer: h.Announcer, time: rig.Work.Library.Time, wishlist: new WishlistSink(rig.Wishlist, rig.Work.Library.Time),
+                    wishlistStore: rig.Wishlist, wishlistDownloads: rig.WishlistDownloads);
+                DownloadsPages.Root(roots, downloadModel);
+            });
+            DownloadModel = downloadModel!;
+            Playback = new TestSearchHost(Shell);
+            _provider = rig.Services().AddSingleton(Shell.Shell).AddSingleton(Shell.Snackbars)
+                .AddSingleton<INavigator>(Shell.Navigator).AddSingleton(DownloadModel).AddSingleton<ISearchHost>(Playback)
+                .AddSingleton<AlbumTotals>().BuildServiceProvider();
+            App.Services = _provider;
+            Pages = _provider.GetRequiredService<DiscographyPages>();
+            NetworkPages.Register(Shell.Navigator.Pages, _provider);
+        }
+
+        internal ShellHarness Shell { get; }
+        internal DiscographyPages Pages { get; }
+        internal TestSearchHost Playback { get; }
+        internal AlbumTotals Totals => _provider.GetRequiredService<AlbumTotals>();
+        internal DownloadsViewModel DownloadModel { get; }
+
+        internal BottomSheet? Sheet => Shell.View.GetVisualDescendants().OfType<BottomSheet>()
+            .LastOrDefault(s => s.IsEffectivelyVisible && s.IsEffectivelyEnabled);
+
+        internal List<T> Controls<T>() where T : Control => Shell.View.GetVisualDescendants().OfType<T>()
+            .Where(c => c.IsEffectivelyVisible && c.IsEffectivelyEnabled).ToList();
+
+        internal bool HasText(string fragment) => Controls<TextBlock>().Any(t => t.Text?.Contains(fragment, StringComparison.Ordinal) == true);
+        internal bool HasButton(string text) => Controls<Button>().Any(b => Equals(b.Content, text));
+        internal void Click(string text) => Shell.Click(Controls<Button>().Single(b => Equals(b.Content, text)));
+
+        internal void WaitFor(Func<bool> condition)
+        {
+            ShellHarness.PumpUntil(() =>
+            {
+                Shell.Pump();
+                return condition();
+            });
+            Assert.That(condition(), Is.True);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            App.Services = _original;
+            await Shell.DisposeAsync();
+            await _provider.DisposeAsync();
+        }
+    }
+
+    private static void CatalogFixture(DiscographyRig rig, IReadOnlyList<DiscographyEdition> editions)
+    {
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/release-group"), JsonSerializer.Serialize(new
+        {
+            release_group_count = editions.Count,
+            release_groups = editions.Select(e => new { id = e.GroupId, title = e.Title,
+                primary_type = e.PrimaryType ?? (e.Types == ReleaseTypes.Ep ? "EP" : e.Types == ReleaseTypes.Single ? "Single" : "Album"),
+                first_release_date = e.Date }),
+        }).Replace('_', '-'));
+        foreach (var e in editions)
+        {
+            var response = JsonSerializer.Serialize(new
+            {
+                releases = new[] { new { id = e.Id, title = e.Title, date = e.Date, status = "Official", media = new[] { new
+                {
+                    tracks = e.Tracks.Select(t => new { position = t.Number, title = t.Title, length = t.DurationMs, recording = new { id = t.RecordingMbid } }),
+                } } } },
+            });
+            rig.Metadata.Network.Json(u => u.AbsolutePath == "/ws/2/release" && u.Query.Contains("release-group=" + e.GroupId + "&", StringComparison.Ordinal), response);
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task ArtistChipsAndSortShowOnlySelectedTypesWithUndatedLast()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var dated = Edition(1, "dated", "Zulu", "dated") with { Date = "2001" };
+        var older = Edition(1, "older", "Beta", "older") with { Date = "1999" };
+        var undated = Edition(1, "undated", "Alpha", "undated") with { Date = "" };
+        var single = Edition(1, "single", "A Single", "single") with { Types = ReleaseTypes.Single };
+        CatalogFixture(rig, [undated, dated, older, single]);
+        var artist = new DiscographyArtist("Radiohead", NetworkId: "UCtest");
+        await rig.Store.SaveOptionsAsync(artist, new(CatalogTests.Nirvana));
+        await using var view = new Screen(rig);
+
+        view.Shell.Navigator.Open(new NetworkArtistRef(artist.NetworkId!, artist.Name));
+        view.WaitFor(() => CardOrder().Count == 3);
+        Assert.That(CardOrder(), Is.EqualTo(new[] { "older", "dated", "undated" }));
+        view.Shell.Click("DiscographySort");
+        view.WaitFor(() => view.Sheet is not null);
+        view.Click("По названию");
+        view.WaitFor(() => CardOrder().FirstOrDefault() == "undated");
+        Assert.That(CardOrder(), Is.EqualTo(new[] { "undated", "older", "dated" }));
+
+        view.Click("Синглы 1");
+        view.WaitFor(() => CardOrder().Contains("single"));
+        view.Shell.Click("DiscographyType.Album");
+        view.WaitFor(() => CardOrder().SequenceEqual(new[] { "single" }));
+
+        List<string> CardOrder() => view.Controls<Button>().Select(b => b.Name)
+            .OfType<string>().Where(n => n.StartsWith("DiscographyRelease.", StringComparison.Ordinal))
+            .Select(n => n["DiscographyRelease.".Length..]).ToList();
+    }
+
+    [AvaloniaTest]
+    public async Task ArtistPageAnnouncesNewCompletionOnceAndPlaysTheAlbumWithoutRebuildingTheCard()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var old = Edition(1, "old", "Old Album", "old");
+        var current = Edition(1, "current", "Current Album", "current");
+        rig.Work.Verifier.Probe = _ => new MediaProbe(true, 130_000);
+        CatalogFixture(rig, [old, current]);
+        var artist = new DiscographyArtist("Radiohead", NetworkId: "UCtest");
+        await rig.Store.SaveOptionsAsync(artist, new(CatalogTests.Nirvana));
+        var oldId = (await rig.Downloads.StartAsync(artist, null, [Prepare(old, Copy(old, "old-copy"))], false, true))!.Value;
+        await rig.Work.RunAsync();
+        Assert.That((await rig.Work.JobAsync(oldId)).State, Is.EqualTo(DownloadState.Imported));
+        await using var view = new Screen(rig);
+
+        view.Shell.Navigator.Open(new NetworkArtistRef(artist.NetworkId!, artist.Name));
+        view.WaitFor(() => view.HasText("есть") && view.Controls<Skeleton>().All(s => s.Name != "DiscographyPresenceLoading"));
+        Assert.That(view.Shell.Snackbars.Current, Is.Null);
+        var card = view.Controls<Button>().Single(b => b.Name == "DiscographyRelease.current");
+        var editionReads = rig.Metadata.Network.Requests.Count(r => r.Uri.AbsolutePath == "/ws/2/release");
+
+        var currentId = (await rig.Downloads.StartAsync(artist, null, [Prepare(current, Copy(current, "new-copy"))], false, true))!.Value;
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(450));
+        Assert.That(view.HasText("в очереди"), Is.True);
+        Assert.That(view.Controls<Button>().Single(b => b.Name == card.Name), Is.SameAs(card));
+        Assert.That(rig.Metadata.Network.Requests.Count(r => r.Uri.AbsolutePath == "/ws/2/release"), Is.EqualTo(editionReads));
+        await rig.Work.RunAsync();
+        Assert.That((await rig.Work.JobAsync(currentId)).State, Is.EqualTo(DownloadState.Imported));
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(450));
+        view.WaitFor(() => view.Shell.Snackbars.Current?.Text == "Альбом „Current Album“ скачан");
+        var message = view.Shell.Snackbars.Current!;
+        Assert.That(message.ActionLabel, Is.EqualTo("Играть"));
+        view.Shell.Snackbars.Activate(message);
+        view.WaitFor(() => view.Playback.Played.Count == 1);
+        Assert.That(view.Playback.Played.Single().Target, Is.TypeOf<AlbumRef>());
+        Assert.That(view.Playback.Played.Single().Title, Is.EqualTo(current.Title));
+        Assert.That(view.Shell.Snackbars.Current, Is.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task AScrolledReleaseBeyondTheFirstTwelveAndANewChipLoadTheirCovers()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var albums = Enumerable.Range(1, 16).Select(i => Edition(1, $"edition-{i}", $"Album {i:D2}", $"album-{i}")).ToList();
+        var single = Edition(1, "single", "Single", "single") with { Types = ReleaseTypes.Single };
+        CatalogFixture(rig, [.. albums, single]);
+        var artist = new DiscographyArtist("Radiohead", NetworkId: "UCtest");
+        await rig.Store.SaveOptionsAsync(artist, new(CatalogTests.Nirvana));
+        rig.Metadata.Network.Route(u => u.IsDefaultPort && u.Host == "coverartarchive.org", _ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(File.ReadAllBytes(AudioFiles.Fixture("cover-blue.png"))),
+        });
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef(artist.NetworkId!, artist.Name));
+        view.WaitFor(() => view.Controls<Button>().Any(b => b.Name == "DiscographyRelease.album-16"));
+        var section = view.Controls<DiscographySection>().Single();
+        var scroll = section.FindAncestorOfType<ScrollViewer>()!;
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(500));
+        view.WaitFor(() => Decoded("album-1"));
+        Assert.That(CoverRequested("album-16"), Is.False);
+        Assert.That(CoverRequested("single"), Is.False);
+
+        scroll.Offset = new Vector(0, scroll.Extent.Height);
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(550));
+        view.WaitFor(() => CoverRequested("album-16") && Decoded("album-16"));
+        Assert.That(Decoded("album-1"), Is.False);
+
+        scroll.Offset = default;
+        view.Shell.Click("DiscographyType.Album");
+        view.Click("Синглы 1");
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(550));
+        view.WaitFor(() => CoverRequested("single") && Decoded("single"));
+
+        bool CoverRequested(string id) => rig.Metadata.Network.Requests.Any(r => r.IsCoverArt &&
+            r.Uri.AbsolutePath.Contains("/" + id + "/", StringComparison.Ordinal));
+
+        bool Decoded(string id) => view.Controls<Button>().Single(b => b.Name == "DiscographyRelease." + id)
+            .GetVisualDescendants().OfType<Artwork>().Any(a => a.Source is not null);
+    }
+
+    [AvaloniaTest]
+    public async Task NetworkArtistPageShowsTheChannelCatalogAndUsesTheRegisteredRoute()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/artist"), """{"artists":[]}""");
+        rig.ChannelPlaylists();
+        await using var view = new Screen(rig);
+
+        view.Shell.Navigator.Open(new NetworkArtistRef("UCradiohead", "Radiohead"));
+        view.WaitFor(() => view.HasText("Каталог по YouTube Music") && view.HasText("OK Computer") && view.HasText("Kid A"));
+        Assert.That(view.Controls<Button>().Count(b => b.Name?.StartsWith("DiscographyRelease.", StringComparison.Ordinal) == true), Is.EqualTo(2));
+        Assert.That(rig.Runtime.Calls.Select(c => c.Operation), Has.All.EqualTo(PocketMusic.Core.Metadata.Outbound.OutboundOperation.ArtistCatalog));
+    }
+
+    [AvaloniaTest]
+    public async Task RegisteredNetworkAlbumRemembersTracksAndQueuesTheConfirmedEdition()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), DiscographyRig.SearchPage("ok-computer-album-page.json"));
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkAlbumRef("MPREb_okcomputer", "OK Computer", "Radiohead"));
+        view.WaitFor(() => view.HasButton("Скачать альбом") && view.Totals.Get("YouTubeMusic:MPREb_okcomputer")?.Count == 4);
+        view.Click("Скачать альбом");
+        view.WaitFor(() => view.Sheet?.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "DiscographyStart" && b.IsEnabled) == true);
+        view.Shell.Click("DiscographyStart");
+        view.WaitFor(() => view.Sheet is null);
+        var jobs = await rig.Work.Store.GetAllAsync();
+        Assert.That(jobs.Count(j => j.Kind == DownloadKind.Album), Is.EqualTo(1));
+        Assert.That(jobs.Where(j => j.Kind == DownloadKind.Track).Select(j => j.Title),
+            Is.EqualTo(new[] { "Airbag", "Paranoid Android", "Subterranean Homesick Alien", "Exit Music (For A Film)" }));
+        Assert.That(jobs.Where(j => j.Kind == DownloadKind.Track).Select(j => j.Discography?.Position), Is.EqualTo(new int?[] { 1, 2, 3, 4 }));
+    }
+
+    [AvaloniaTest]
+    public async Task RegisteredNetworkAlbumRecognizesAnOwnedTrackFromTheCollection()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var fixture = DiscographyRig.SearchPage("ok-computer-album-page.json");
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), fixture);
+        using var json = JsonDocument.Parse(fixture);
+        var first = YouTubeAlbums.Parse(json.RootElement).Tracks[0];
+        var local = Edition(1) with { Tracks = [new(1, 1, 1, first.Title!, first.DurationMs)] };
+        await rig.SeedAlbumAsync(local, 1, tagged: false);
+        await using var view = new Screen(rig);
+
+        view.Shell.Navigator.Open(new NetworkAlbumRef("MPREb_okcomputer", "OK Computer", "Radiohead"));
+        view.WaitFor(() => view.HasButton("Скачать недостающие треки (3)"));
+        var trackRow = view.Controls<TrackRow>().Single(g => g.Name == "EditionTrack.1");
+        Assert.That(AutomationProperties.GetName(trackRow), Is.EqualTo("Airbag · есть"));
+        Assert.That(trackRow.Model.Number, Is.EqualTo(1));
+        Assert.That(trackRow.Model.Duration, Is.GreaterThan(TimeSpan.Zero));
+        Assert.That(await rig.Work.Store.GetAllAsync(), Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task UnavailableNetworkAlbumOffersRetryAndQueuesNothing()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Offline = true;
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkAlbumRef("MPREb_okcomputer", "OK Computer", "Radiohead"));
+        view.WaitFor(() => view.HasText("Не удалось загрузить издание") && view.HasButton("Повторить"));
+        Assert.That(await rig.Work.Store.GetAllAsync(), Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task EstimatesContinuePastFailuresAndRememberHowEachAlbumWasSelected()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var bad = Edition(2, "bad", "Missing Edition", "bad");
+        var review = Edition(2, "review", "Review Album", "review");
+        var healthy = Edition(2, "healthy", "Healthy Album", "healthy");
+        CatalogFixture(rig, [bad, review, healthy]);
+        var artist = new DiscographyArtist("Radiohead", NetworkId: "UCtest");
+        await rig.Store.SaveOptionsAsync(artist, new(CatalogTests.Nirvana));
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Metadata.Network.Route(u => u.AbsolutePath == "/ws/2/release" && u.Query.Contains("release-group=bad&", StringComparison.Ordinal), _ =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(15)))
+                throw new TimeoutException("The selected release did not resume.");
+            return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+        });
+        await using var view = new Screen(rig);
+        var model = view.Pages.Artist(artist);
+        await model.AttachAsync();
+        await rig.SeedAlbumAsync(review, 2, tagged: false);
+        model.EnterSelection();
+
+        var estimating = model.ToggleAsync(model.Rows.Single(r => r.Release.Id == bad.GroupId));
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await model.SelectAllAsync(onlyAlbums: true, ignoreReviews: true);
+        }
+        finally
+        {
+            release.Set();
+        }
+        await estimating;
+        try
+        {
+            Assert.That(model.Selected.Select(r => r.Release.Id), Is.EquivalentTo(new[] { bad.GroupId, healthy.GroupId }));
+            Assert.That(model.Selected.Single(r => r.Release.Id == healthy.GroupId).Estimate, Is.Positive);
+            Assert.That(model.Rows.Single(r => r.Release.Id == review.GroupId).Review, Is.True);
+        }
+        finally
+        {
+            model.Detach();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task ReattachingAnArtistResumesInterruptedPresenceHydration()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var edition = Edition(2);
+        CatalogFixture(rig, [edition]);
+        var artist = new DiscographyArtist(edition.Artist, NetworkId: "UCtest");
+        await rig.Store.SaveOptionsAsync(artist, new(CatalogTests.Nirvana));
+        await rig.SeedAlbumAsync(edition, 2);
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Metadata.Network.Route(FakeWeb.Path("/ws/2/release"), _ =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(15)))
+                throw new TimeoutException("The view did not release the request.");
+            return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+        });
+        await using var view = new Screen(rig);
+        var model = view.Pages.Artist(artist);
+        var loading = model.AttachAsync();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            model.Detach();
+        }
+        finally
+        {
+            release.Set();
+        }
+        await loading;
+        Assert.That(model.Rows.Single().Presence, Is.Null);
+        CatalogFixture(rig, [edition]);
+
+        await model.AttachAsync();
+        try { Assert.That(model.Rows.Single().Presence?.Complete, Is.True); }
+        finally { model.Detach(); }
+    }
+
+    [AvaloniaTest]
+    public async Task MissingTracksCardShowsSpaceShortfallThenRetriesTheExistingAlbumAndHidesActiveDownload()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var original = Edition(2);
+        var edition = original with { Tracks = [original.Tracks[0], original.Tracks[1] with { Title = "Creep", DurationMs = 239_000 }] };
+        CatalogFixture(rig, [edition]);
+        var artist = new DiscographyArtist(edition.Artist, NetworkId: "UCtest");
+        await rig.Store.SaveOptionsAsync(artist, new(CatalogTests.Nirvana));
+        await rig.SeedAlbumAsync(edition, 1);
+        rig.RecordingSearch();
+        var root = (await rig.Downloads.StartAsync(artist, null, [Prepare(edition, Copy(edition, "original"))], false, false))!.Value;
+        var album = (await rig.Work.ChildrenAsync(root)).Single();
+        var failed = (await rig.Work.ChildrenAsync(album.Id)).Single(j => j.Discography?.Position == 2);
+        await rig.Work.Store.ApplyAsync(failed.Id, DownloadTrigger.Fail, DownloadReason.Unavailable);
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef(artist.NetworkId!, artist.Name));
+        view.WaitFor(() => view.HasButton("Скачать недостающие треки"));
+
+        rig.Work.Files.Free = _ => 1;
+        view.Click("Скачать недостающие треки");
+        view.WaitFor(() => view.Shell.Snackbars.Current?.Text.StartsWith("Не хватает ~", StringComparison.Ordinal) == true);
+        Assert.That((await rig.Work.JobAsync(album.Id)).State, Is.EqualTo(DownloadState.Failed));
+
+        rig.Work.Files.Free = _ => 2_000_000_000;
+        view.Click("Скачать недостающие треки");
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(450));
+        view.WaitFor(() => view.HasText("в очереди"));
+        Assert.That((await rig.Work.ChildrenAsync(root)).Single().Id, Is.EqualTo(album.Id));
+
+        view.Shell.Click("DiscographyRelease." + edition.GroupId);
+        view.WaitFor(() => view.HasText("Издание:") && view.HasText("в очереди"));
+        Assert.That(view.Controls<Button>().Any(b => b.Name == "DownloadAlbum"), Is.False);
+        Assert.That((await rig.Work.Store.GetAllAsync()).Count(j => j.Kind == DownloadKind.Album), Is.EqualTo(1));
+    }
+
+    [AvaloniaTest]
+    public async Task WishlistBulkActionsFindOnlyOnRequestAndReportSpaceFailures()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var large = Edition(1) with { Tracks = [new(1, 1, 1, "Track 1", 50_000_000)] };
+        var tiny = Edition(1, "kid", "Kid A", "kid");
+        rig.ChannelPlaylists(Copy(large, "OLAK5uy_ok"), Copy(tiny, "OLAK5uy_kid"));
+        foreach (var edition in new[] { large, tiny })
+            await rig.Wishlist.AddAsync(WishlistItem.ForEdition(edition));
+        await using var view = new Screen(rig);
+        view.Shell.Click("TabButton.Downloads");
+        view.Shell.Click("SegmentWishlist");
+        view.WaitFor(() => view.HasButton("Найти копии для всех"));
+        Assert.That(rig.Metadata.Network.Requests, Is.Empty);
+        Assert.That(rig.Runtime.Calls, Is.Empty);
+
+        view.Click("Найти копии для всех");
+        view.WaitFor(() => view.DownloadModel.WishlistItems.All(i => i.SearchState == WishlistSearchState.Found)
+            && !view.DownloadModel.IsFindingAll);
+        var requests = (rig.Metadata.Network.Requests.Count, rig.Runtime.Calls.Count);
+        Assert.That(requests.Item2, Is.Positive);
+
+        rig.Work.Files.Free = _ => 600_000_000;
+        view.Click("Скачать всё найденное");
+        view.WaitFor(() => view.Shell.Snackbars.Current?.Text == "В очереди: 1 · не хватает места: 1");
+        Assert.That((await rig.Work.Store.GetAllAsync()).Single(j => j.Kind == DownloadKind.Album).Title, Is.EqualTo(tiny.Title));
+        Assert.That((rig.Metadata.Network.Requests.Count, rig.Runtime.Calls.Count), Is.EqualTo(requests));
+    }
+
+    [AvaloniaTest]
+    public async Task ConfirmationCanWishForAnUnmatchedEditionWithoutStartingTheBatch()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await using var view = new Screen(rig);
+        var edition = Edition(1);
+        var model = new DiscographyConfirmationModel(new(edition.Artist), null,
+            [new(new(edition.GroupId, edition.Title, ReleaseTypes.Album), edition, false, Prepare(edition))],
+            rig.Catalog, rig.Downloads, false, NullLogger<DiscographyConfirmationModel>.Instance);
+        var host = view.Shell.View.GetVisualDescendants().OfType<SheetHost>().First();
+        host.Show(DiscographyConfirmation.Create(host, model, view.Shell.Navigator, () => { },
+            e => rig.Wishlist.AddAsync(WishlistItem.ForEdition(e))));
+
+        view.WaitFor(() => view.HasText("Нет источника") && view.HasButton(OnlineSearchTexts.AddToWishlist));
+        view.Click(OnlineSearchTexts.AddToWishlist);
+        var items = await rig.Wishlist.ListAsync();
+        Assert.That(items.Single().Edition?.Id, Is.EqualTo(edition.Id));
+        Assert.That(await rig.Work.Store.GetAllAsync(), Is.Empty);
+        Assert.That(rig.Metadata.Network.Requests, Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task NetworkArtistKeepsTheYouTubeHeaderAndReleasesAboveTheDiscography()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var fixture = DiscographyRig.SearchPage("radiohead-artist-page.json");
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), fixture);
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/artist"), """{"artists":[]}""");
+        rig.ChannelPlaylists();
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef("UCradiohead", "Radiohead"));
+
+        view.WaitFor(() => view.HasText("Релизы на YouTube Music") && view.HasText("Каталог по YouTube Music"));
+        Assert.That(view.Controls<ContentControl>().Any(c => c.Name == "NetworkArtistHeader"), Is.True);
+        Assert.That(view.Controls<DiscographySection>(), Has.Count.EqualTo(1));
+        Assert.That(view.Controls<Artwork>().Any(a => a.CornerRadius.TopLeft == 60), Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task ARecordingOwnedThroughAnotherReleaseMarksItsSingleAndKeepsItOutOfTheSelection()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var release = Edition(1, "raindrops", "Raindrops", "raindrops");
+        var single = release with { Id = "single", GroupId = "single", Title = "Waiting on You", Types = ReleaseTypes.Single,
+            Tracks = [release.Tracks[0] with { Title = "Waiting on You" }] };
+        release = release with { Tracks = single.Tracks };
+        var other = Edition(1, "other", "Other single", "other") with { Types = ReleaseTypes.Single };
+        CatalogFixture(rig, [single, other]);
+        var artist = new DiscographyArtist(release.Artist, NetworkId: "UCtest");
+        await rig.Store.SaveOptionsAsync(artist, new(CatalogTests.Nirvana, Types: ReleaseTypes.Single));
+        await rig.SeedAlbumAsync(release, 1);
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef(artist.NetworkId!, artist.Name));
+        view.WaitFor(() => view.HasText("есть · MP3 320"));
+
+        view.Click("Выбрать");
+        view.Click("Выбрать недостающее");
+        view.WaitFor(() => view.HasText("Выбрано 1 · ~"));
+        var owned = view.Controls<Button>().Single(b => b.Name == "DiscographyRelease.single");
+        Assert.That(AutomationProperties.GetName(owned), Does.Contain("есть").And.Not.Contain("Выбрано"));
+        Assert.That(view.Controls<Border>().Single(c => c.Name == "DiscographySelectionBar").GetVisualDescendants()
+            .OfType<Button>().Any(b => b.Name == "DiscographyConfirmSelection"), Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task ArtistChoiceSheetShowsBothNamesAndTheirDisambiguation()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        CatalogTests.ArtistFixtures(rig);
+        await using var view = new Screen(rig);
+
+        Assert.That(view.Shell.Navigator.Open(new NetworkArtistRef("UCnirvana", "Nirvana")), Is.True);
+        view.WaitFor(() => view.Sheet?.Name == "DiscographyArtistChoice");
+        Assert.Multiple(() =>
+        {
+            Assert.That(view.HasText("группа · США · 1987–1994"), Is.True);
+            Assert.That(view.HasText("группа · Великобритания · 1965–1971"), Is.True);
+            Assert.That(view.Sheet!.GetVisualDescendants().OfType<Artwork>(), Has.Exactly(4).Items);
+        });
+        view.Shell.Click(view.Sheet!.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b)?.Contains("США", StringComparison.Ordinal) == true));
+        view.WaitFor(() => view.HasButton("Скачать все недостающие альбомы"));
+        Assert.That(view.Sheet, Is.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task LoadingAndOfflineCatalogHaveDistinctStates()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        rig.Metadata.Network.Route(FakeWeb.Path("/ws/2/artist"), _ =>
+        {
+            entered.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(15)))
+                throw new TimeoutException("The view did not release the request.");
+            return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+        });
+        await using var view = new Screen(rig);
+
+        try
+        {
+            view.Shell.Navigator.Open(new NetworkArtistRef("UCunknown", "Unknown"));
+            view.WaitFor(() => entered.Task.IsCompleted && view.Controls<Skeleton>().Any(s => s.Name == "DiscographyLoading"));
+        }
+        finally
+        {
+            release.Set();
+        }
+        view.WaitFor(() => view.HasText("Нет сети") && view.HasButton("Повторить"));
+        Assert.That(view.Controls<Skeleton>().Any(s => s.Name == "DiscographyLoading"), Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task SelectionSkipsFiveCompleteAndOneReviewAndBackNeverCreatesDownloads()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var albums = Enumerable.Range(1, 14).Select(i => Edition(3, $"edition-{i}", $"Album {i:D2}", $"group-{i}")).ToList();
+        CatalogFixture(rig, albums);
+        var target = new DiscographyArtist("Radiohead", NetworkId: "UCradiohead");
+        await rig.Store.SaveOptionsAsync(target, new(CatalogTests.Nirvana));
+        foreach (var album in albums.Take(5))
+            await rig.SeedAlbumAsync(album, 3);
+        await rig.SeedAlbumAsync(albums[5], 2);
+        await rig.SeedAlbumAsync(albums[6], 2, tagged: false);
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef(target.NetworkId!, target.Name));
+
+        view.WaitFor(() => view.HasText("Проверьте издание") && view.HasText("2 из 3"));
+        Assert.That(view.HasText("есть · MP3 320"), Is.True);
+        view.Click("Скачать все недостающие альбомы");
+        view.WaitFor(() => view.HasText("Выбрано 8 · ~"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(view.HasText("Только недостающие треки"), Is.True);
+            Assert.That(view.HasText("свободно"), Is.True);
+        });
+        view.Shell.Click("DiscographyRelease.group-1");
+        Assert.That(view.Shell.Snackbars.Current?.Text, Is.EqualTo("Уже в коллекции"));
+
+        view.Shell.Shell.HandleBack();
+        view.WaitFor(() => view.HasButton("Скачать все недостающие альбомы"));
+        Assert.That(view.Controls<StackPanel>().Any(p => p.Name == "DiscographySelectionBar"), Is.False);
+        Assert.That(await rig.Work.Store.GetAllAsync(), Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task CompleteArtistStillHasTheSelectAction()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var album = Edition(3);
+        CatalogFixture(rig, [album]);
+        await rig.Store.SaveOptionsAsync(new("Radiohead", NetworkId: "UCradiohead"), new(CatalogTests.Nirvana));
+        await rig.SeedAlbumAsync(album, 3);
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef("UCradiohead", "Radiohead"));
+
+        view.WaitFor(() => view.HasText("есть · MP3 320"));
+        Assert.That(view.HasButton("Скачать все недостающие альбомы"), Is.False);
+        Assert.That(view.HasButton("Выбрать"), Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task ConfirmationRestoresTheSelectionAfterTheCandidatePickerAndShowsShortfall()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await using var view = new Screen(rig);
+        var edition = Edition(3);
+        var prepared = Prepare(edition,
+            Copy(edition, "first", officiality: 1), Copy(edition, "second", officiality: 0.8, format: new("mp3", 320)));
+        var info = new CatalogRelease(edition.GroupId, edition.Title, ReleaseTypes.Album);
+        var confirm = new DiscographyConfirmationModel(new(edition.Artist), CatalogTests.Nirvana, [new(info, edition, false, prepared)],
+            rig.Catalog, rig.Downloads, false, NullLogger<DiscographyConfirmationModel>.Instance);
+        var host = view.Shell.View.GetVisualDescendants().OfType<SheetHost>().First();
+        host.Show(DiscographyConfirmation.Create(host, confirm, view.Shell.Navigator, () => { }));
+        view.WaitFor(() => view.HasButton("YouTube Music · Opus 160 · 3/3"));
+        Assert.That(view.Controls<SettingsRow>().Single(t => t.Name == "DiscographyWifiOnly").IsOn, Is.True);
+
+        view.Click("YouTube Music · Opus 160 · 3/3");
+        view.WaitFor(() => view.HasText("Длительности совпали · 3/3"));
+        var chooser = view.Sheet!;
+        var option = chooser.GetVisualDescendants().OfType<Button>().Single(b => b.Content is StackPanel p &&
+            p.Children.OfType<TextBlock>().Any(t => t.Text?.Contains("mp3 320", StringComparison.OrdinalIgnoreCase) == true));
+        rig.Work.Files.Free = _ => prepared.Estimate;
+        view.Shell.Click(option);
+        view.WaitFor(() => view.HasText(DiscographyText.Shortage(prepared.Estimate)));
+        Assert.Multiple(() =>
+        {
+            Assert.That(view.Sheet?.Name, Is.EqualTo("DiscographyConfirmation"));
+            Assert.That(confirm.Rows[0].Prepared?.Selected, Is.EqualTo(1));
+            Assert.That(view.Sheet!.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "DiscographyStart").IsEnabled, Is.False);
+            Assert.That(view.HasButton("Освободить место"), Is.True);
+            Assert.That(view.HasButton("Изменить выбор"), Is.True);
+        });
+        view.Click("Изменить выбор");
+        Assert.That(await rig.Work.Store.GetAllAsync(), Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task ConfirmationShowsExactSelectionShortfallAndSkipsUnavailableEditions()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await using var view = new Screen(rig);
+        var original = Edition(1);
+        var large = original with { Tracks = [original.Tracks[0] with { DurationMs = 250_000_000 }] };
+        var prepared = Prepare(large, Copy(large, "large"));
+        var model = new DiscographyConfirmationModel(new(large.Artist), CatalogTests.Nirvana,
+            [new(new(large.GroupId, large.Title, ReleaseTypes.Album), large, false, prepared),
+             new(new("absent", "Unavailable", ReleaseTypes.Album), null, false)],
+            rig.Catalog, rig.Downloads, false, NullLogger<DiscographyConfirmationModel>.Instance);
+        var host = view.Shell.View.GetVisualDescendants().OfType<SheetHost>().First();
+        rig.Work.Files.Free = _ => 3_800_000_000L;
+        host.Show(DiscographyConfirmation.Create(host, model, view.Shell.Navigator, () => { }));
+        view.WaitFor(() => view.HasText("Не хватает ~1,2 ГБ") && view.HasText("Будет пропущено · издание недоступно"));
+        Assert.That(model.CanStart, Is.False);
+
+        rig.Work.Files.Free = _ => 6_000_000_000L;
+        Assert.That(model.CanStart, Is.True);
+        Assert.That(await model.StartAsync(), Is.True);
+        Assert.That((await rig.Work.Store.GetAllAsync()).Count(j => j.Kind == DownloadKind.Album), Is.EqualTo(1));
+    }
+
+    [AvaloniaTest]
+    public async Task StartingTheConfirmationCreatesTheJobOnceWithTheSelectedWiFiRule()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await using var view = new Screen(rig);
+        var edition = Edition(3);
+        var prepared = Prepare(edition, Copy(edition, "first"));
+        var model = new DiscographyConfirmationModel(new(edition.Artist), CatalogTests.Nirvana,
+            [new(new(edition.GroupId, edition.Title, ReleaseTypes.Album), edition, false, prepared)],
+            rig.Catalog, rig.Downloads, false, NullLogger<DiscographyConfirmationModel>.Instance);
+        var host = view.Shell.View.GetVisualDescendants().OfType<SheetHost>().First();
+        host.Show(DiscographyConfirmation.Create(host, model, view.Shell.Navigator, () => { }));
+        view.WaitFor(() => view.Controls<Button>().Any(b => b.Name == "DiscographyStart"));
+        Assert.That(await rig.Work.Store.GetAllAsync(), Is.Empty);
+
+        view.Shell.Click("DiscographyWifiOnlySwitch");
+        view.Shell.Click("DiscographyStart");
+        view.WaitFor(() => view.Sheet is null);
+
+        var tree = await rig.Work.Store.GetAllAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(tree, Has.Count.EqualTo(5));
+            Assert.That(tree[0].Kind, Is.EqualTo(DownloadKind.Discography));
+            Assert.That(tree.All(j => !j.WifiOnly), Is.True);
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task AlbumPageShowsTheEditionAndMarksEveryTrackAndOpensConfirmation()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var edition = Edition();
+        CatalogFixture(rig, [edition]);
+        await rig.SeedAlbumAsync(edition, 9);
+        await using var view = new Screen(rig);
+
+        view.Shell.Navigator.Open(new DiscographyAlbumRef(new(edition.Artist), new(edition.GroupId, edition.Title, ReleaseTypes.Album), edition.ArtistMbid));
+        view.WaitFor(() => view.HasButton("Скачать недостающие треки (3)"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(view.HasText("Издание: 1997 · 12 треков"), Is.True);
+            Assert.That(view.Controls<TrackRow>().Count(g => g.Name?.StartsWith("EditionTrack.", StringComparison.Ordinal) == true), Is.EqualTo(12));
+            Assert.That(view.Controls<TrackRow>().Count(g => g.Name?.StartsWith("EditionTrack.", StringComparison.Ordinal) == true &&
+                AutomationProperties.GetName(g)?.EndsWith(" · есть", StringComparison.Ordinal) == true), Is.EqualTo(9));
+        });
+        view.Click("Скачать недостающие треки (3)");
+        view.WaitFor(() => view.Sheet?.Name == "DiscographyConfirmation");
+        Assert.That(await rig.Work.Store.GetAllAsync(), Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task DownloadsShowsTheResultInPlaceAndCancelAsksForAlbumCount()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var edition = Edition(3);
+        var id = (await rig.Downloads.StartAsync(new(edition.Artist), null, [Prepare(edition, Copy(edition, "candidate"))], false, false))!.Value;
+        await using var view = new Screen(rig);
+        view.Shell.Click("TabButton.Downloads");
+        await view.DownloadModel.RefreshAsync();
+        view.WaitFor(() => view.Controls<Button>().Any(b => b.Name == "DownloadAction.Cancel." + id));
+        view.Shell.Click("DownloadAction.Cancel." + id);
+        view.WaitFor(() => view.HasText("Отменить загрузку дискографии?"));
+        Assert.That(view.HasText("Не скачано 1 альбом"), Is.True);
+        view.Shell.Shell.HandleBack();
+
+        await rig.Work.Coordinator.CancelAsync(id);
+        var result = Edition(3, "missing");
+        await rig.Downloads.StartAsync(new(result.Artist), null, [Prepare(result)], false, false);
+        await view.DownloadModel.RefreshAsync();
+        view.WaitFor(() => view.HasText("Скачано 0 из 1 · 1 не найден"));
+        Assert.That(view.Sheet, Is.Null);
+    }
+
+    [TestCase(21, "найдена 21 копия")]
+    [TestCase(22, "найдено 22 копии")]
+    [TestCase(25, "найдено 25 копий")]
+    public void WishlistUsesRussianPluralForms(int count, string expected)
+    {
+        var item = WishlistItem.ForEdition(Edition()) with { SearchState = WishlistSearchState.Found, CopyCount = count };
+        Assert.That(DownloadsView.WishlistStatus(item, false, DateTimeOffset.UtcNow), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void CandidateLabelUsesTheCopySource()
+    {
+        var edition = Edition(1);
+        var copy = Copy(edition, "variant") with { Source = "Archive" };
+        var candidate = DiscographyMatching.Rank(edition, [copy]).Single();
+        Assert.That(DiscographyText.Source(candidate), Is.EqualTo("Archive · Opus 160 · 1/1"));
+    }
+
+    [AvaloniaTest]
+    public async Task WishlistDisplaysSearchStatusAndSupportsUndoAndTheEmptyAction()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await rig.Wishlist.AddAsync(WishlistItem.ForEdition(Edition(2)));
+        var item = (await rig.Wishlist.ListAsync()).Single();
+        await rig.Wishlist.SaveSearchAsync(item.Id, WishlistSearchState.Found, 2);
+        await using var view = new Screen(rig);
+
+        view.Shell.Click("TabButton.Downloads");
+        view.Shell.Click("SegmentWishlist");
+        view.WaitFor(() => view.HasText("найдено 2 копии") && view.HasButton("Скачать всё найденное"));
+        Assert.That(view.HasText("из дискографии"), Is.True);
+        view.Shell.Click("WishedMenu." + item.Id);
+        view.WaitFor(() => view.Sheet is not null);
+        var remove = view.Sheet!.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == OnlineSearchTexts.WishlistRemove);
+        if (remove.Command is { } command)
+            command.Execute(remove.CommandParameter);
+        else
+            view.Shell.Click(remove);
+
+        view.WaitFor(() => view.HasText("Пока пусто") && view.HasButton("Найти музыку"));
+        var undo = view.Shell.Snackbars.Current!;
+        Assert.That(undo.Text, Is.EqualTo("Убрано"));
+        view.Shell.Snackbars.Activate(undo);
+        view.WaitFor(() => view.HasText("найдено 2 копии"));
+        Assert.That(rig.Metadata.Network.Requests, Is.Empty);
+    }
+}

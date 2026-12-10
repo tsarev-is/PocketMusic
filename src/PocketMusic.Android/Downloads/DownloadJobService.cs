@@ -76,6 +76,8 @@ public sealed class DownloadJobService : JobService
         store.Changed += Update;
         try
         {
+            // Android can start a retained transfer before the activity has finished opening.
+            await services.GetRequiredService<DownloadCoordinator>().ReconcileAtStartAsync().WaitAsync(run.Token).ConfigureAwait(false);
             Update();
             await services.GetRequiredService<DownloadRunner>().RunAsync(run.Token).ConfigureAwait(false);
         }

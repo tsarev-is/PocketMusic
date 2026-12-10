@@ -91,7 +91,7 @@ public sealed class WishlistAndActionsTests
     [Test]
     public void Tables_OfThisChangeAreClassified()
     {
-        Assert.That(TableClasses.Classify("wishlist_item"), Is.EqualTo(TableClass.Open), "the wishlist is the owner's list");
+        Assert.That(TableClasses.Classify("external_item"), Is.EqualTo(TableClass.Open), "the wishlist is the owner's list");
         Assert.That(TableClasses.Classify("search_session"), Is.EqualTo(TableClass.Excluded));
         Assert.That(TableClasses.Classify("preview_snapshot"), Is.EqualTo(TableClass.Excluded));
         Assert.That(_harness.Library.Read(TableClasses.FindUnclassified), Is.Empty);

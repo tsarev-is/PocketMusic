@@ -29,6 +29,11 @@ public sealed partial class LibraryScreen : Grid
     private readonly LibraryScreenModel model;
     private readonly LibraryActions actions;
     private readonly LibraryListOptions options;
+    private readonly Discography.DiscographyPages? discographyPages;
+    private Discography.DiscographyViewModel? discography;
+    private Discography.DiscographySection? discographySection;
+    private bool? hasArtistDiscography;
+    private Task pendingListState = Task.CompletedTask;
     private readonly StackPanel top = new() { Spacing = 4 };
     private Grid titleBar = new();
     private Button? letterButton;
@@ -60,10 +65,11 @@ public sealed partial class LibraryScreen : Grid
     private int Columns => AdaptiveGrid.Columns(Math.Max(320, Bounds.Width), GetValue(FontScaleProperty));
     internal LibraryScreenModel Model => model;
 
-    public LibraryScreen(LibraryScreenModel model)
+    public LibraryScreen(LibraryScreenModel model, Discography.DiscographyPages? discographyPages = null)
     {
         this.Role(FontScaleProperty, "Font.Scale");
         this.model = model;
+        this.discographyPages = discographyPages;
         actions = model.Actions;
         options = new(model, Change);
         DataContext = model;
@@ -188,7 +194,9 @@ public sealed partial class LibraryScreen : Grid
         mode?.Dispose();
         mode = null;
         if (actions.Shell is not { } shell || shell.IsNowPlayingOpen || shell.SelectedTab.Stack.Top.ViewModel != model) return;
-        if (model.Editing || model.Searching || (model.Selecting && model.Target is not AddTracksRef) || model.RootSection != null)
+        if (discography?.Selecting == true)
+            mode = shell.Modes.Enter(discography.ExitSelection);
+        else if (model.Editing || model.Searching || (model.Selecting && model.Target is not AddTracksRef) || model.RootSection != null)
             mode = shell.Modes.Enter(ExitMode);
     }
 
@@ -418,7 +426,7 @@ public sealed partial class LibraryScreen : Grid
     {
         model.State = state;
         var key = model.Key;
-        actions.Run(() => actions.States.SaveAsync(key, state));
+        pendingListState = actions.RunAsync(() => actions.States.SaveAsync(key, state));
         BuildTools(); Reload();
     }
 
@@ -486,6 +494,8 @@ public sealed partial class LibraryScreen : Grid
             if (generation != version) return;
             if (model.State == null)
             {
+                await pendingListState;
+                if (generation != version) return;
                 var state = await actions.States.ReadAsync(model.Key, model.MakeSpec().State);
                 if (generation != version) return;
                 model.State = state;
@@ -515,6 +525,27 @@ public sealed partial class LibraryScreen : Grid
             layoutColumns = Columns;
             items.Add(source, spec, total.Count, albumGrid ? Columns : 1);
             if (total.Count == 0 && !model.Overview && (model.Target is not FolderRef || nestedFolders == 0)) items.Add(Empty(spec));
+            if (model.Target is ArtistRef discographyArtist && info is not null && discographyPages is not null && !model.Selecting && !model.Searching)
+            {
+                hasArtistDiscography ??= await actions.Catalogue.IsNormalArtistAsync(discographyArtist.ArtistId);
+                if (generation != version) return;
+                if (hasArtistDiscography == true && discography is null)
+                {
+                    discography = discographyPages.Artist(new(info.Title, discographyArtist.ArtistId));
+                    discography.PropertyChanged += (_, change) =>
+                    {
+                        if (!attached)
+                            return;
+                        if (change.PropertyName is nameof(discography.Selecting) or nameof(discography.Selected) or nameof(discography.Estimating))
+                            BuildBottom(model.MakeSpec(), totals);
+                        if (change.PropertyName == nameof(discography.Selecting))
+                            RegisterMode();
+                    };
+                    discographySection = new Discography.DiscographySection(discography, discographyPages, this);
+                }
+                if (discographySection is not null)
+                    items.Add(discographySection);
+            }
             await AddTail(items);
             if (!model.Overview && !model.Selecting && model.Target is not AddTracksRef)
                 items.Add(Ui.Text(total.Format(spec.Section), "Caption", 2));

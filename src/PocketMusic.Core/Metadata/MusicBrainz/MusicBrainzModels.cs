@@ -35,7 +35,7 @@ public sealed record MbCredit(string Name, string? ArtistId, string JoinPhrase);
 /// <param name="Credits">
 /// The artist credit of the track.
 /// </param>
-public sealed record MbTrack(string Id, int Position, string Title, long? LengthMs, string RecordingId, IReadOnlyList<MbCredit> Credits);
+public sealed record MbTrack(string Id, int Position, string Title, long? LengthMs, string RecordingId, IReadOnlyList<MbCredit> Credits, long? RecordingLengthMs = null);
 
 /// <summary>
 /// A medium (disc) of a release.

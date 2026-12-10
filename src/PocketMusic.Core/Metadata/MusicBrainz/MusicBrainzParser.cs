@@ -89,6 +89,13 @@ public static class MusicBrainzParser
         return (groups, Number(document.RootElement, "release-group-count") ?? groups.Count);
     }
 
+    internal static (IReadOnlyList<MbRelease> Releases, int Total) ParseReleasePage(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var releases = List(document.RootElement, "releases").Select(Release).ToList();
+        return (releases, Number(document.RootElement, "release-count") ?? releases.Count);
+    }
+
     internal static MbReleaseGroup ReleaseGroup(JsonElement element)
     {
         var secondary = element.TryGetProperty("secondary-types", out var types) && types.ValueKind == JsonValueKind.Array
@@ -140,7 +147,7 @@ public static class MusicBrainzParser
             Text(element, "title") ?? string.Empty,
             Long(element, "length") ?? (recording.ValueKind == JsonValueKind.Object ? Long(recording, "length") : null),
             recording.ValueKind == JsonValueKind.Object ? Text(recording, "id") ?? string.Empty : string.Empty,
-            recording.ValueKind == JsonValueKind.Object ? Credits(recording) : Credits(element));
+            recording.ValueKind == JsonValueKind.Object ? Credits(recording) : Credits(element), Long(recording, "length"));
     }
 
     private static List<MbCredit> Credits(JsonElement element)

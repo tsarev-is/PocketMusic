@@ -182,6 +182,7 @@ public sealed class YouTubeArtworkTests
     {
         var bytes = await _artwork.LoadAsync(_search, "https://evil.example/pic=w60-h60", 132, CancellationToken.None);
 
+        Assert.That(await new OutboundJournal(_library.Writer, _library.Time).ReadAsync(), Is.Empty);
         Assert.Multiple(() =>
         {
             Assert.That(bytes, Is.Null);

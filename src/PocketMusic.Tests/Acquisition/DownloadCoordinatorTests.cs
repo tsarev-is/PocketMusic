@@ -176,6 +176,32 @@ public sealed class DownloadCoordinatorTests
         });
     }
 
+    [TestCase(DownloadProcessExit.OwnerStopped, true, DownloadState.Paused, StopKind.UserStop)]
+    [TestCase(DownloadProcessExit.Interrupted, false, DownloadState.Queued, StopKind.None)]
+    public async Task ProcessExitRecordOverridesTheSchedulersRetainedJob(DownloadProcessExit exit, bool retained,
+        DownloadState state, StopKind stop)
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var id = await h.EnqueueTrackAsync("v1", "Кукушка");
+        await h.Store.ApplyAsync(id, DownloadTrigger.Start);
+        await h.Store.ApplyAsync(id, DownloadTrigger.Resolved, update: j => j with { BytesDone = 523264 });
+        h.Work.IsDownloadJobPending = retained;
+        h.Work.PreviousDownloadProcessExit = exit;
+
+        h.BuildRunner();
+        await h.Coordinator.ReconcileAtStartAsync();
+
+        var job = await h.JobAsync(id);
+        Assert.That((job.State, job.StopKind), Is.EqualTo((state, stop)));
+        Assert.That(job.BytesDone, Is.EqualTo(523264));
+        if (exit == DownloadProcessExit.OwnerStopped)
+        {
+            Assert.That(h.Work.Cancels, Is.EqualTo(1));
+            await h.Coordinator.ContinueAfterStopAsync();
+            Assert.That((await h.JobAsync(id)).State, Is.EqualTo(DownloadState.Queued));
+        }
+    }
+
     [Test]
     public async Task SystemStoppedJobWithoutAScheduledJob_IsAnOwnerStop()
     {

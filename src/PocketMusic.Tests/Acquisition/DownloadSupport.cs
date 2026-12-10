@@ -118,6 +118,7 @@ internal sealed class FakeNetwork : INetworkStatus
 internal sealed class FakeBackgroundWork : IBackgroundWork
 {
     public bool IsDownloadJobPending { get; set; }
+    public DownloadProcessExit PreviousDownloadProcessExit { get; set; }
 
     public ScheduleResult Result { get; set; } = ScheduleResult.Accepted;
 

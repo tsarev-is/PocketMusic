@@ -112,6 +112,12 @@ public sealed class EnrichmentEngine
             return;
         }
 
+        if (subject is { CoverPending: true, KnownReleaseMbid: { } known })
+        {
+            await CompleteKnownEditionCoverAsync(subject, known, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         if (!_services.IsEnabled(OutboundProvider.MusicBrainz))
         {
             await RecordDisabledAsync(fileId).ConfigureAwait(false);
@@ -203,11 +209,11 @@ public sealed class EnrichmentEngine
     /// Records that the service did not answer and sets the pause before it is asked again; the pause is stored, so a reconnect or a
     /// restart does not end it early.
     /// </summary>
-    private async Task RecordUnavailableAsync(long fileId)
+    private async Task RecordUnavailableAsync(long fileId, bool coverPending = false)
     {
         var at = _time.GetUtcNow() + _tuning.UnavailableBackoff;
         await _store.SetRetryAfterAsync(at).ConfigureAwait(false);
-        await _store.SetOutcomeAsync(fileId, EnrichmentOutcome.Unavailable).ConfigureAwait(false);
+        await _store.SetOutcomeAsync(fileId, EnrichmentOutcome.Unavailable, coverPending: coverPending).ConfigureAwait(false);
         RetryScheduled?.Invoke(this, at);
         RaiseChanged();
     }
@@ -353,6 +359,29 @@ public sealed class EnrichmentEngine
             _logger.LogInformation("The cover of a release could not be fetched ({ErrorType}); it is tried again later.", exception.GetType().Name);
             return (CoverStep.Unavailable, null);
         }
+    }
+
+    private async Task CompleteKnownEditionCoverAsync(EnrichmentSubject subject, string releaseMbid, CancellationToken token)
+    {
+        if (_time.GetUtcNow() < await _store.GetRetryAfterAsync().ConfigureAwait(false))
+        {
+            await _store.SetOutcomeAsync(subject.FileId, EnrichmentOutcome.Unavailable, coverPending: true).ConfigureAwait(false);
+            RaiseChanged();
+            return;
+        }
+        var step = subject.TrackId is { } track
+            ? await CoverStepAsync(track, releaseMbid, (false, null), OutboundIntent.AfterImport, token).ConfigureAwait(false)
+            : CoverStep.Done;
+        if (step == CoverStep.Unavailable)
+        {
+            await RecordUnavailableAsync(subject.FileId, coverPending: true).ConfigureAwait(false);
+            return;
+        }
+        await _store.SetOutcomeAsync(subject.FileId, EnrichmentOutcome.Found, coverPending: step == CoverStep.Disabled).ConfigureAwait(false);
+        if (step == CoverStep.Disabled && _services.IsEnabled(OutboundProvider.CoverArtArchive) &&
+            await _store.RequeueCoversAsync().ConfigureAwait(false) > 0)
+            Requeued?.Invoke(this, EventArgs.Empty);
+        RaiseChanged();
     }
 
     private async Task<CoverStep> CoverStepAsync(long trackId, string releaseMbid, (bool Done, string? Path) prefetched, OutboundIntent intent, CancellationToken cancellationToken)

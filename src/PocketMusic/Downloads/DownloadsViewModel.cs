@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Platform;
+using PocketMusic.Discography;
 using PocketMusic.Library;
 using PocketMusic.Player;
 using PocketMusic.Settings;
@@ -105,6 +107,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     private Dictionary<long, DownloadJob> _snapshot = [];
     private readonly ITrackInfoSource? _covers;
     private int _refreshing;
+    private long _readVersion;
+    private long _displayedVersion;
     private int _badge;
     private ITimer? _expiry;
 
@@ -167,7 +171,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     public DownloadsViewModel(DownloadCoordinator coordinator, INavigator navigator, IAppSettings settings, IStorageAccess? storage = null,
         ISystemPanels? panels = null, IAccessibilityAnnouncer? announcer = null, TimeProvider? time = null, IWishlistSink? wishlist = null,
         ICandidatePreview? preview = null, ILogger<DownloadsViewModel>? logger = null, ITrackInfoSource? covers = null,
-        WishlistStore? wishlistStore = null, WishlistDownloads? wishlistDownloads = null)
+        WishlistStore? wishlistStore = null, WishlistDownloads? wishlistDownloads = null, DiscographyPages? discographyPages = null)
     {
         _covers = covers;
         _coordinator = coordinator;
@@ -183,6 +187,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         _segment = settings.Get(SegmentKey) == nameof(DownloadSegment.Wishlist) ? DownloadSegment.Wishlist : DownloadSegment.Downloads;
         _wifiOnly = coordinator.WifiOnly;
         coordinator.Store.Changed += OnStoreChanged;
+        DiscographyPages = discographyPages;
         AttachWishlist(wishlistStore, wishlistDownloads);
         _ = RefreshSafeAsync();
     }
@@ -222,6 +227,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     /// Gets «В список желаний», when available.
     /// </summary>
     public IWishlistSink? Wishlist { get; }
+    internal DiscographyPages? DiscographyPages { get; }
 
     /// <summary>
     /// Gets «Послушать фрагмент», when available.
@@ -262,8 +268,9 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     /// </returns>
     public async Task RefreshAsync()
     {
-        var jobs = await _coordinator.Store.GetAllAsync().ConfigureAwait(true);
-        Apply(jobs);
+        var version = Interlocked.Increment(ref _readVersion);
+        var jobs = await _coordinator.Store.GetOverviewAsync().ConfigureAwait(true);
+        ApplySnapshot(jobs, version);
     }
 
     /// <summary>
@@ -408,6 +415,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     {
         var job = row.Job;
         if (job.Kind != DownloadKind.Track && action is DownloadAction.ChooseVersion or DownloadAction.SignIn
+            && job is not { Kind: DownloadKind.Album, Discography.CandidateCount: > 0 }
             && TrackNeeding(job, job.Reason) is { } track)
         {
             // An album that waits for the owner waits for one of its tracks: the choice (its candidates) and the sign-in (its
@@ -427,6 +435,9 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                     FindAndDownloadRequested?.Invoke(this, new ChannelLookupEventArgs(job.Artist));
                     return;
                 case DownloadAction.ChooseVersion:
+                    ChoiceRequested?.Invoke(row);
+                    return;
+                case DownloadAction.OtherSource when job is { Kind: DownloadKind.Album, Discography.CandidateCount: > 0 }:
                     ChoiceRequested?.Invoke(row);
                     return;
                 case DownloadAction.OtherSource when DownloadCandidates.Read(job.CandidatesJson).Count > 1:
@@ -449,6 +460,18 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                     break;
                 case DownloadAction.Resume:
                     await _coordinator.ResumeAsync(job.Id).ConfigureAwait(true);
+                    break;
+                case DownloadAction.DownloadMissingTracks when DiscographyPages is { } albumPages:
+                    await albumPages.RetryAsync(job, missingTracks: true).ConfigureAwait(true);
+                    break;
+                case DownloadAction.RetryAlbum when job.Discography is not null && DiscographyPages is { } discography:
+                    if (job.Kind == DownloadKind.Album)
+                        await discography.RetryAsync(job).ConfigureAwait(true);
+                    else
+                    {
+                        foreach (var child in (await _coordinator.Store.GetOverviewAsync().ConfigureAwait(true)).Where(j => j.ParentId == job.Id && j is { State: DownloadState.Failed, Discography.Handled: false }))
+                            await discography.RetryAsync(child).ConfigureAwait(true);
+                    }
                     break;
                 case DownloadAction.Retry or DownloadAction.RetryLater or DownloadAction.RetryAlbum or DownloadAction.DownloadAgain:
                     await _coordinator.RetryAsync(job.Id).ConfigureAwait(true);
@@ -483,9 +506,15 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                 case DownloadAction.UpdateExtractor:
                     _navigator.Open(new SettingsExtractorRef());
                     return;
+                case DownloadAction.Remove when job is { Kind: DownloadKind.Album, ParentId: not null, State: DownloadState.Failed, Discography: not null }:
+                    await _coordinator.Store.MarkDiscographyHandledAsync(job.Id).ConfigureAwait(true);
+                    break;
                 case DownloadAction.Remove:
                     // Only this row: a protected track leaves its album, the rest of the album stays.
                     await _coordinator.RemoveAsync([job.Id]).ConfigureAwait(true);
+                    break;
+                case DownloadAction.AddToWishlist when job.Discography?.Edition is not null && DiscographyPages is { } wishlistPages:
+                    await wishlistPages.WishAsync(job).ConfigureAwait(true);
                     break;
                 case DownloadAction.AddToWishlist when Wishlist is not null:
                     await Wishlist.AddAsync(job).ConfigureAwait(true);
@@ -626,8 +655,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         {
             await Task.Delay(RefreshDelay).ConfigureAwait(false);
             Interlocked.Exchange(ref _refreshing, 0);
-            var jobs = await _coordinator.Store.GetAllAsync().ConfigureAwait(false);
-            UiThread.Run(() => Apply(jobs));
+            await RefreshSafeAsync().ConfigureAwait(false);
         });
     }
 
@@ -635,13 +663,22 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     {
         try
         {
-            var jobs = await _coordinator.Store.GetAllAsync().ConfigureAwait(false);
-            UiThread.Run(() => Apply(jobs));
+            var version = Interlocked.Increment(ref _readVersion);
+            var jobs = await _coordinator.Store.GetOverviewAsync().ConfigureAwait(false);
+            UiThread.Run(() => ApplySnapshot(jobs, version));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             _logger.LogWarning(exception, "The downloads could not be read.");
         }
+    }
+
+    private void ApplySnapshot(IReadOnlyList<DownloadJob> jobs, long version)
+    {
+        if (version < _displayedVersion)
+            return;
+        _displayedVersion = version;
+        Apply(jobs);
     }
 
     private void Apply(IReadOnlyList<DownloadJob> jobs)
@@ -764,6 +801,14 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         row.Update(job, progress, own.Count > 0, _expanded.Contains(job.Id), depth, Wishlist is not null,
             !job.IsWorkItem && DownloadAggregation.MissingOf(tracks).Count > 0);
         LoadCover(row, job.TrackId ?? tracks.Select(t => t.TrackId).FirstOrDefault(t => t is not null));
+        if (row.Cover is null && job.Kind == DownloadKind.Discography && DiscographyPages is { } pages &&
+            pages.Catalog.CachedBatchPicture(job.Discography?.ArtistBrowseId,
+                own.Select(j => j.Discography?.Edition?.GroupId).OfType<string>()) is { } picture &&
+            row.CachedPicturePath != picture)
+        {
+            row.CachedPicturePath = picture;
+            _ = LoadBatchPictureAsync(row, picture);
+        }
         items.Add(row);
         if (row.IsExpanded)
         {
@@ -771,6 +816,26 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
             {
                 AddRow(items, seen, child, children, depth + 1);
             }
+        }
+    }
+
+    private async Task LoadBatchPictureAsync(DownloadRowModel row, string path)
+    {
+        try
+        {
+            var image = await Task.Run(() =>
+            {
+                using var stream = File.OpenRead(path);
+                return Avalonia.Media.Imaging.Bitmap.DecodeToWidth(stream, CoverSize);
+            });
+            if (row.Cover is null && row.CachedPicturePath == path)
+                row.Cover = new CoverImage(image);
+            else
+                image.Dispose();
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(ex, "The cached discography picture could not be shown.");
         }
     }
 
@@ -901,6 +966,7 @@ public sealed partial class DownloadRowModel : ObservableObject
     public long Id => Job.Id;
 
     internal long? CoverTrackId { get; set; }
+    internal string? CachedPicturePath { get; set; }
 
     /// <summary>
     /// Gets the title.
@@ -955,7 +1021,8 @@ public sealed partial class DownloadRowModel : ObservableObject
             Transfer = downloading || job.BytesDone > 0 ? DownloadTexts.Transfer(job.BytesDone, job.BytesTotal, job.Speed) : "";
         }
 
-        var actions = DownloadActions.For(job, DownloadCandidates.Read(job.CandidatesJson).Count > 1, hasRetryableTracks).ToList();
+        var actions = DownloadActions.For(job, DownloadCandidates.Read(job.CandidatesJson).Count > 1, hasRetryableTracks,
+            progress is { Imported: > 0 } result && result.Imported < result.Total).ToList();
         if (!canWishlist)
         {
             actions.Remove(DownloadAction.AddToWishlist);

@@ -14,6 +14,8 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
     /// </summary>
     public static readonly HttpRequestOptionsKey<OutboundIntent> Operation = new("PocketMusic.OutboundOperation");
 
+    internal static readonly HttpRequestOptionsKey<CancellationToken> OwnerCancellation = new("PocketMusic.OwnerCancellation");
+
     // A streaming consumer can finish reading within the audit so a truncated body records an error.
     internal static readonly HttpRequestOptionsKey<Func<HttpResponseMessage, CancellationToken, Task>> ReadBody = new("PocketMusic.ReadBody");
 
@@ -37,6 +39,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
     private static SocketsHttpHandler Transport() => new()
     {
         AllowAutoRedirect = false,
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
         ConnectTimeout = TimeSpan.FromSeconds(15),
         UseCookies = false,
     };
@@ -56,6 +59,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             request.Options.TryGetValue(Operation, out var intent);
+            request.Options.TryGetValue(OwnerCancellation, out var ownerCancellation);
             var uri = request.RequestUri!;
             OutboundProvider? origin = null;
             for (var hop = 0; ; hop++)
@@ -79,7 +83,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
                 }
                 var response = await boundary.SendAsync(intent, provider.Value,
                     () => SendHopAsync(redirected ?? request, request, token), r => r.IsSuccessStatusCode || IsRedirect(r) ||
-                        provider == OutboundProvider.CoverArtArchive && r.StatusCode == HttpStatusCode.NotFound, token)
+                        provider == OutboundProvider.CoverArtArchive && r.StatusCode == HttpStatusCode.NotFound, token, ownerCancellation)
                     .ConfigureAwait(false);
                 if (!IsRedirect(response))
                 {

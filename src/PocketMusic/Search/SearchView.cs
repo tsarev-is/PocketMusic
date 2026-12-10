@@ -583,7 +583,7 @@ public sealed partial class SearchView : Grid
         var art = Picture(title, cover, round ? 56 : 48, round ? 28 : 8, round, glyph);
         if (networkCover is not null)
         {
-            LoadNetworkCover(art, networkCover, round ? 56 : 48, image => art.Source = image);
+            LoadNetworkCover(art, networkCover, round ? 56 : 48, image => art.Source = image, trimPadding: round);
         }
 
         var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(16, 4) };

@@ -149,4 +149,7 @@ public sealed record EnrichmentStatus(long FileId, EnrichmentOutcome Outcome, st
 /// <param name="KnownReleaseMbid">
 /// The edition it was downloaded from, when that is known.
 /// </param>
-public sealed record EnrichmentSubject(long FileId, long? TrackId, string Path, EnrichmentOutcome Outcome, string? KnownReleaseMbid);
+/// <param name="CoverPending">
+/// Whether an already identified file has only the cover step left.
+/// </param>
+public sealed record EnrichmentSubject(long FileId, long? TrackId, string Path, EnrichmentOutcome Outcome, string? KnownReleaseMbid, bool CoverPending = false);

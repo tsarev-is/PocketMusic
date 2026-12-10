@@ -376,6 +376,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<IAppDirectories>(),
             sp.GetRequiredService<ILogger<PocketMusic.Core.Acquisition.DownloadRunner>>(),
             enrichment: sp.GetService<PocketMusic.Core.Acquisition.IDownloadEnrichment>(),
+            covers: sp.GetRequiredService<PocketMusic.Core.Acquisition.Discography.DiscographyCovers>(),
+            tags: sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.TagWriter>(),
             startupGate: token => WaitForDownloadStartupAsync(sp, token)));
         services.AddSingleton<PocketMusic.Core.Acquisition.DownloadCoordinator>();
         services.AddSingleton<PocketMusic.Core.Acquisition.MaintenanceBatches>();
@@ -387,17 +389,23 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         // Search of the network: sources, the pipeline of results, the wishlist and the preview of a copy.
         services.AddSingleton<PocketMusic.Core.Sources.YouTube.YtDlpSearchFallback>();
         services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>();
+        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeArtistPage>();
         services.AddSingleton<PocketMusic.Core.Sources.ISearchSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>());
         services.AddSingleton<PocketMusic.Core.Sources.IArtworkSource, PocketMusic.Core.Sources.YouTube.YouTubeArtwork>();
-        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeArtistPage>();
         services.AddSingleton<PocketMusic.Core.Search.Online.AlbumTotals>();
         services.AddSingleton<PocketMusic.Core.Search.Online.CollectionMatcher>();
         services.AddSingleton<PocketMusic.Core.Search.Online.IRecordingIdentity, PocketMusic.Core.Search.Online.CachedRecordingIdentity>();
         services.AddSingleton<PocketMusic.Core.Search.Online.OnlineSearch>();
         services.AddSingleton<PocketMusic.Core.Search.Online.SearchSessionStore>();
+        services.AddSingleton<PocketMusic.Discography.DiscographyPages>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.Discography.DiscographyStore>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.Discography.YouTubeDiscography>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.Discography.DiscographyCatalog>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.Discography.DiscographyDownloads>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.Discography.DiscographyCovers>();
         services.AddSingleton<PocketMusic.Core.Acquisition.WishlistStore>();
         services.AddSingleton<PocketMusic.Core.Acquisition.WishlistDownloads>();
-        services.AddSingleton<PocketMusic.Core.Acquisition.NetworkAlbumDownloads>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.WishlistOwnership>();
         services.AddSingleton<PocketMusic.Core.Acquisition.NetworkTrackDownloads>();
         services.AddSingleton<PocketMusic.Downloads.IWishlistSink, PocketMusic.Downloads.WishlistSink>();
         services.AddSingleton<PocketMusic.Core.Preview.IPreviewStreamResolver, PocketMusic.Core.Sources.YouTube.YouTubeStreamResolver>();
@@ -530,6 +538,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             services.GetRequiredService<INetworkStatus>().Changed += Recheck;
             services.GetRequiredService<IStorageAccess>().Changed += Recheck;
             await downloads.RecheckAsync().ConfigureAwait(false);
+            services.GetRequiredService<PocketMusic.Core.Acquisition.WishlistOwnership>().Start();
             // Imported tracks wait for MusicBrainz; the coordinator also settles the tag writes a killed process left.
             await services.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>().StartAsync().ConfigureAwait(false);
             services.GetRequiredService<MaintenanceBatchScheduler>().EnsureScheduled();

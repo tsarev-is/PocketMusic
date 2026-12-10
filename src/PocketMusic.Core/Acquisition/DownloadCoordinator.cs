@@ -120,7 +120,7 @@ public sealed class DownloadCoordinator
     /// </returns>
     public async Task<long> EnqueueAsync(DownloadRequest request)
     {
-        var (id, _) = await _store.EnqueueAsync(request with { WifiOnly = request.WifiOnly || WifiOnly }).ConfigureAwait(false);
+        var (id, _) = await _store.EnqueueAsync(request with { WifiOnly = request.WifiOnly || request.Item.Discography is null && WifiOnly }).ConfigureAwait(false);
         await ScheduleAsync().ConfigureAwait(false);
         return id;
     }
@@ -252,7 +252,9 @@ public sealed class DownloadCoordinator
     public async Task<int> CountUnfinishedAsync(long id)
     {
         var tree = await TreeAsync(id).ConfigureAwait(false);
-        return tree.Count(j => j.IsWorkItem && !j.IsTerminal && j.State != DownloadState.Failed);
+        return tree.FirstOrDefault(j => j.Id == id) is { Kind: DownloadKind.Discography, Discography: not null }
+            ? tree.Count(j => j.ParentId == id && j.State != DownloadState.Imported)
+            : tree.Count(j => j.IsWorkItem && !j.IsTerminal && j.State != DownloadState.Failed);
     }
 
     /// <summary>
@@ -307,7 +309,7 @@ public sealed class DownloadCoordinator
             Source = candidate.Source,
             SourceId = DownloadCandidates.SourceIdOf(candidate) ?? j.SourceId,
             Url = candidate.Url ?? j.Url,
-            ExpectedDurationMs = candidate.DurationMs ?? j.ExpectedDurationMs,
+            ExpectedDurationMs = j.Discography is not null ? j.ExpectedDurationMs : candidate.DurationMs ?? j.ExpectedDurationMs,
             Quality = candidate.Quality ?? j.Quality,
             FormatId = null,
             BytesDone = 0,
@@ -498,9 +500,8 @@ public sealed class DownloadCoordinator
     }
 
     /// <summary>
-    /// The check at the start of the app: jobs left in a working state continue on their own when the system still holds the
-    /// download job (it restarts the process and the job within seconds), and are paused with the banner after «Стоп», which
-    /// takes the job out of the system queue. The check never starts a second executor.
+    /// Reconciles jobs left active after a process exit. An interruption can resume automatically. An owner stop
+    /// pauses work until «Продолжить», even if Android retained the transfer. The check never starts a second executor.
     /// </summary>
     /// <returns>
     /// A task that completes when the jobs are checked.
@@ -525,17 +526,18 @@ public sealed class DownloadCoordinator
         var pending = _work.IsDownloadJobPending;
         var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => j.IsWorkItem).ToList();
         var working = jobs.Where(j => DownloadStateMachine.IsActive(j.State)).ToList();
-        if (pending)
+        var exit = _work.PreviousDownloadProcessExit;
+        if (exit == DownloadProcessExit.Interrupted || pending && exit != DownloadProcessExit.OwnerStopped)
         {
-            // The system runs the job again by itself; until then the jobs show the queue, not a download.
             await _runner.RecoverIfIdleAsync(working, DownloadTrigger.Recover).ConfigureAwait(false);
             return;
         }
 
-        var stoppedByOwner = working.Count > 0 || jobs.Any(j => j.State == DownloadState.Queued && j.StopKind == StopKind.SystemStopped);
+        var stoppedByOwner = exit == DownloadProcessExit.OwnerStopped || working.Count > 0 ||
+            jobs.Any(j => j.State == DownloadState.Queued && j.StopKind == StopKind.SystemStopped);
         if (stoppedByOwner)
         {
-            _logger.LogInformation("The download job is gone from the system queue: {Count} jobs wait for «Продолжить».", working.Count);
+            _logger.LogInformation("The download job was stopped by the owner: {Count} active jobs wait for «Продолжить».", working.Count);
             if (!await _runner.RecoverIfIdleAsync(working, DownloadTrigger.UserStop).ConfigureAwait(false))
             {
                 return;
@@ -543,6 +545,8 @@ public sealed class DownloadCoordinator
 
             await _store.ApplyManyAsync(jobs.Where(j => j.State is DownloadState.Queued or DownloadState.WaitingForNetwork).Select(j => j.Id),
                 DownloadTrigger.UserStop).ConfigureAwait(false);
+            if (pending)
+                _work.CancelDownloads();
         }
     }
 
@@ -550,7 +554,7 @@ public sealed class DownloadCoordinator
     /// Asks the system to run the executor when there is work for it; a refusal moves the queued jobs to «Нужно ваше действие».
     /// </summary>
     /// <param name="force">
-    /// Ask even when the executor runs (it is stopped by the system and the job is replaced).
+    /// Reevaluate network requirements even when the executor runs.
     /// </param>
     /// <returns>
     /// The answer of the system, or <see langword="null"/> when nothing was asked.

@@ -8,7 +8,7 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Downloads;
 using PocketMusic.Player;
 using PocketMusic.Search;
-using PocketMusic.Tests.Acquisition;
+using PocketMusic.Tests.Discography;
 using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests.Search;
@@ -80,7 +80,7 @@ public sealed class PreviewAndWishlistViewTests
     {
         private readonly IServiceProvider? _previous = App.Services;
 
-        public required DownloadHarness Downloads { get; init; }
+        public required DiscographyRig Rig { get; init; }
 
         public required ShellHarness Shell { get; init; }
 
@@ -90,17 +90,18 @@ public sealed class PreviewAndWishlistViewTests
 
         public static async Task<Scene> CreateAsync()
         {
-            var downloads = await DownloadHarness.CreateAsync();
+            var rig = await DiscographyRig.CreateAsync();
+            var downloads = rig.Work;
             DownloadsViewModel? model = null;
             WishlistStore? store = null;
             var shell = ShellHarness.Create(configureRoots: (h, roots) =>
             {
-                store = new WishlistStore(h.Library.Writer, h.Library.Time);
+                store = rig.Wishlist;
                 model = new DownloadsViewModel(downloads.Coordinator, h.Navigator, h.Settings, downloads.Library.Storage, announcer: h.Announcer,
-                    time: h.Library.Time, wishlistStore: store);
+                    time: h.Library.Time, wishlistStore: store, wishlistDownloads: rig.WishlistDownloads);
                 DownloadsPages.Root(roots, model);
             });
-            var scene = new Scene { Downloads = downloads, Shell = shell, Model = model!, Store = store! };
+            var scene = new Scene { Rig = rig, Shell = shell, Model = model!, Store = store! };
             App.Services = new Layered(new ServiceCollection().AddSingleton(shell.Snackbars).BuildServiceProvider(), scene._previous);
             return scene;
         }
@@ -117,7 +118,7 @@ public sealed class PreviewAndWishlistViewTests
             App.Services = _previous;
             Model.Dispose();
             await Shell.DisposeAsync();
-            await Downloads.DisposeAsync();
+            await Rig.DisposeAsync();
         }
     }
 
@@ -161,6 +162,9 @@ public sealed class PreviewAndWishlistViewTests
         ShellHarness.PumpUntil(() => scene.Model.WishlistItems.Count == 1);
         scene.Settle();
         var id = scene.Model.WishlistItems[0].Id;
+        await scene.Store.SaveSearchAsync(id, WishlistSearchState.Found, 1);
+        await scene.Model.LoadWishlistAsync();
+        scene.Settle();
 
         scene.Shell.Click("WishedMenu." + id);
         var buttons = scene.Shell.Window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();

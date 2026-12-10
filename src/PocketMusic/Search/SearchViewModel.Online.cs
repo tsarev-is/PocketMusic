@@ -425,11 +425,13 @@ public sealed partial class SearchViewModel
         Link = null;
         _artworkIntent = intent;
         var cancellation = _onlineCancellation = new CancellationTokenSource();
+        _online = null;
+        NotifyOnline();
         try
         {
             await foreach (var snapshot in search.SearchAsync(query, intent, cancellation.Token))
             {
-                if (cancellation.IsCancellationRequested)
+                if (cancellation != _onlineCancellation || cancellation.IsCancellationRequested)
                 {
                     return;
                 }

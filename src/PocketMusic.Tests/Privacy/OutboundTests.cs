@@ -52,7 +52,38 @@ public sealed class OutboundTests
             new OutboundEntry(OutboundOperation.SourceSearch, OutboundProvider.YouTubeMusic, TempLibrary.Start, true, false),
         }));
         Assert.That(_library.Read(c => c.Query("SELECT name FROM pragma_table_info('outbound_log')", r => r.GetString(0))),
-            Is.EquivalentTo(new[] { "id", "operation", "provider", "at", "ok", "blocked", "attempts", "unsuccessful", "run_id" }));
+            Is.EquivalentTo(new[] { "id", "operation", "provider", "at", "ok", "blocked", "attempts", "unsuccessful", "run_id", "cancelled" }));
+    }
+
+    [Test]
+    public async Task CancellingFourSearchRequestsRecordsCancellationInsteadOfFailure()
+    {
+        using var owner = new CancellationTokenSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _transport.WaitUntilCancelled = entered;
+        var intent = OutboundIntent.Search(true, SearchTrigger.Typed, "rick astley", TimeSpan.FromMilliseconds(500))!;
+        var requests = Enumerable.Range(0, 4).Select(_ => Request(OutboundOperation.SourceSearch, Search, HttpMethod.Post)).ToArray();
+        try
+        {
+            foreach (var request in requests)
+            {
+                request.Options.Set(OutboundHttpClientFactory.Operation, intent);
+                request.Options.Set(OutboundHttpClientFactory.OwnerCancellation, owner.Token);
+            }
+            var run = Task.WhenAll(requests.Select(request => _client.SendAsync(request, owner.Token)));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await owner.CancelAsync();
+            Assert.ThrowsAsync<TaskCanceledException>(async () => await run);
+            var entry = (await _journal.ReadAsync()).Single();
+            Assert.That((entry.Cancelled, entry.Ok, entry.Blocked), Is.EqualTo((true, false, false)));
+            Assert.That(_library.Count("SELECT cancelled FROM outbound_log"), Is.EqualTo(4));
+            Assert.That(_library.Count("SELECT unsuccessful FROM outbound_log"), Is.Zero);
+        }
+        finally
+        {
+            foreach (var request in requests)
+                request.Dispose();
+        }
     }
 
     [TestCase("https://yt3.googleusercontent.com/abc=w120-h120-l90-rj")]
@@ -80,7 +111,7 @@ public sealed class OutboundTests
     }
 
     [TestCase(OutboundOperation.CopyLookup, "https://i.ytimg.com/vi/a4DkPD97AB4/hqdefault.jpg")]
-    [TestCase(OutboundOperation.ArtistCatalog, "https://yt3.googleusercontent.com/abc=w120-h120")]
+    [TestCase(OutboundOperation.ArtistCatalog, "https://yt3.googleusercontent.com/abc=w120-h120?extra=value")]
     [TestCase(OutboundOperation.FileEnrichment, "https://i.ytimg.com/vi/a4DkPD97AB4/hqdefault.jpg")]
     [TestCase(OutboundOperation.SourceSearch, "https://i.ytimg.com.evil.example/vi/a/hq.jpg")]
     [TestCase(OutboundOperation.SourceSearch, "https://evil.googleusercontent.com/abc")]
@@ -285,15 +316,20 @@ public sealed class OutboundTests
 
     private sealed class RecordingTransport : HttpMessageHandler
     {
-        public int Calls { get; private set; }
+        private int _calls;
+        public int Calls => _calls;
         public string? Body { get; private set; }
         public Uri? Redirect { get; set; }
         public bool Throws { get; set; }
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+        public TaskCompletionSource? WaitUntilCancelled { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            Calls++;
+            if (Interlocked.Increment(ref _calls) == 4)
+                WaitUntilCancelled?.TrySetResult();
+            if (WaitUntilCancelled is not null)
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
             if (Throws)
                 throw new HttpRequestException("Offline");
             if (request.Content is not null)

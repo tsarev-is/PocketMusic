@@ -159,16 +159,10 @@ public sealed partial class LibraryScreen
                 var facts = await actions.Catalogue.AlbumFactsAsync(album.ReleaseId);
                 discs = facts.Discs;
                 albumLabel = facts.Label;
-                header.Children.Add(Picture(info, 220, 12));
-                var albumHeading = Ui.Text(info.Title, "Title1", 2);
-                albumHeading.Name = "AlbumHeading";
-                header.Children.Add(albumHeading);
-                var artistLink = Ui.Button(info.AlbumArtist, () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Artist, info, model)));
-                artistLink.Padding = new(0);
-                artistLink.Role(Button.ForegroundProperty, "Accent");
-                header.Children.Add(artistLink);
-                header.Children.Add(Ui.Text(string.Join(" · ", new[]{LibraryLabels.ReleaseType(info.ReleaseType),Year(info.Date),
-                    total.Format(Section.Tracks),facts.Format}.Where(x => !string.IsNullOrEmpty(x))), "Subhead", 3));
+                AlbumHeading.Add(header, Picture(info, 220, 12), info.Title, info.AlbumArtist,
+                    string.Join(" · ", new[] { LibraryLabels.ReleaseType(info.ReleaseType), Year(info.Date),
+                        total.Format(Section.Tracks), facts.Format }.Where(x => !string.IsNullOrEmpty(x))),
+                    () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Artist, info, model)));
                 break;
             case PlaylistRef:
                 header.Children.Add(await Mosaic(info, 144));

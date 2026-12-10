@@ -38,14 +38,40 @@ public enum DownloadNetwork
 }
 
 /// <summary>
+/// Describes how the previous process ended when the platform still has its exit record.
+/// </summary>
+public enum DownloadProcessExit
+{
+    /// <summary>
+    /// The platform has no usable exit record.
+    /// </summary>
+    Unknown,
+
+    /// <summary>
+    /// The owner stopped the app and must continue the download explicitly.
+    /// </summary>
+    OwnerStopped,
+
+    /// <summary>
+    /// The process was interrupted without a stop requested by the owner.
+    /// </summary>
+    Interrupted,
+}
+
+/// <summary>
 /// Background work of the platform: explicit downloads are a user-initiated data transfer job.
 /// </summary>
 public interface IBackgroundWork
 {
     /// <summary>
-    /// Gets whether the download job is in the system queue (scheduled or running). After «Стоп» in the task manager it is not.
+    /// Gets whether the download job is in the system queue (scheduled or running).
     /// </summary>
     bool IsDownloadJobPending { get; }
+
+    /// <summary>
+    /// Gets the previous process exit, independently of whether the scheduler retained the job.
+    /// </summary>
+    DownloadProcessExit PreviousDownloadProcessExit => DownloadProcessExit.Unknown;
 
     /// <summary>
     /// Asks the system to run the downloads. Called only from the visible app; does not wait for the executor.

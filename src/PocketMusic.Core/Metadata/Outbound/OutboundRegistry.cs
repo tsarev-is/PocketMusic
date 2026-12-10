@@ -12,6 +12,8 @@ internal static class OutboundRegistry
         {
             if (path == "/youtubei/v1/browse" && operation == OutboundOperation.Download)
                 return OutboundProvider.YouTubeMusic;
+            if (path == "/youtubei/v1/browse" && operation == OutboundOperation.CopyLookup)
+                return OutboundProvider.YouTubeMusic;
             if (path == "/youtubei/v1/search" && operation is OutboundOperation.SourceSearch or OutboundOperation.CopyLookup ||
                 path == "/youtubei/v1/browse" && operation == OutboundOperation.ArtistCatalog)
                 return OutboundProvider.YouTubeMusic;
@@ -22,6 +24,15 @@ internal static class OutboundRegistry
 
         // The stream of a preview, which the extractor resolved for the copy the owner chose: the media servers of YouTube and nothing else.
         if (operation == OutboundOperation.Download && uri.IdnHost.EndsWith(".googlevideo.com", StringComparison.Ordinal))
+            return OutboundProvider.YouTubeMusic;
+
+        if (operation == OutboundOperation.ArtistCatalog && !redirect && uri.Query.Length == 0 &&
+            (uri.IdnHost == "lh3.googleusercontent.com" && path.Length > 1 ||
+             uri.IdnHost == "i.ytimg.com" && path.StartsWith("/vi/", StringComparison.Ordinal)))
+            return OutboundProvider.YouTubeMusic;
+
+        if (operation == OutboundOperation.ArtistCatalog && !redirect && uri.Query.Length == 0 &&
+            uri.IdnHost is "yt3.googleusercontent.com" or "yt3.ggpht.com" && path.Length > 1)
             return OutboundProvider.YouTubeMusic;
 
         // The pictures of the results of a search the owner started: the image hosts of YouTube Music and nothing else.

@@ -152,6 +152,7 @@ public sealed class OnlineSearch(
     /// </returns>
     public async IAsyncEnumerable<OnlineResults> SearchAsync(string query, OutboundIntent intent, [EnumeratorCancellation] CancellationToken token)
     {
+        intent.OwnerCancellation = token;
         var builder = new OnlineResultsBuilder(Interlocked.Increment(ref _sequence), query);
         var found = new Dictionary<string, int>(StringComparer.Ordinal);
         var running = 0;
@@ -276,7 +277,7 @@ public sealed class OnlineSearch(
             await foreach (var result in source.SearchAsync(query, intent, linked.Token).ConfigureAwait(false))
                 await writer.WriteAsync(new Found(source, result), token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        catch (Exception) when (token.IsCancellationRequested)
         {
             return;
         }
@@ -294,6 +295,7 @@ public sealed class OnlineSearch(
             failure = SourceFailure.Broken;
         }
 
-        await writer.WriteAsync(new Finished(source, failure), CancellationToken.None).ConfigureAwait(false);
+        if (!token.IsCancellationRequested)
+            await writer.WriteAsync(new Finished(source, failure), CancellationToken.None).ConfigureAwait(false);
     }
 }

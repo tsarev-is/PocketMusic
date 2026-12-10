@@ -18,7 +18,7 @@ public sealed class YouTubeMusicClient(OutboundHttpClientFactory clients, YouTub
     {
         using var client = decorate is null ? clients.CreateClient() : clients.CreateClient(decorate);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        timeout.CancelAfter(TimeSpan.FromSeconds(endpoint == "browse" ? 30 : 15));
         var body = new JsonObject
         {
             ["context"] = new JsonObject { ["client"] = new JsonObject
@@ -30,13 +30,22 @@ public sealed class YouTubeMusicClient(OutboundHttpClientFactory clients, YouTub
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://music.youtube.com/youtubei/v1/" + endpoint)
         { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
         request.Options.Set(OutboundHttpClientFactory.Operation, intent);
+        request.Options.Set(OutboundHttpClientFactory.OwnerCancellation, intent.OwnerCancellation.CanBeCanceled ? intent.OwnerCancellation : token);
+        byte[]? payload = null;
+        request.Options.Set(OutboundHttpClientFactory.ReadBody, async (response, ct) =>
+            payload = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false));
         try
         {
-            using var response = await client.SendAsync(request, timeout.Token).ConfigureAwait(false);
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
-            var doc = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false));
+            var doc = JsonDocument.Parse(payload ?? []);
             await health.RecordAsync(null).ConfigureAwait(false);
             return doc;
+        }
+        catch (HttpRequestException) when (token.IsCancellationRequested)
+        {
+            token.ThrowIfCancellationRequested();
+            throw;
         }
         catch (HttpRequestException ex)
         {

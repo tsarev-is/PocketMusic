@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Metadata.Outbound;
@@ -25,6 +27,7 @@ public sealed class CoverArtClient
     private readonly string _folder;
     private readonly TimeProvider _time;
     private readonly ILogger<CoverArtClient> _logger;
+    private readonly Lock _saving = new();
 
     /// <summary>
     /// Creates the client.
@@ -84,7 +87,31 @@ public sealed class CoverArtClient
     /// <exception cref="MetadataUnavailableException">
     /// The archive did not answer.
     /// </exception>
-    public async Task<string?> GetFrontAsync(string releaseMbid, OutboundIntent intent, CancellationToken cancellationToken)
+    public Task<string?> GetFrontAsync(string releaseMbid, OutboundIntent intent, CancellationToken cancellationToken) =>
+        GetFrontAsync("release", releaseMbid, _tuning.CoverSize, intent, cancellationToken);
+
+    internal Task<string?> GetGroupFrontAsync(string mbid, OutboundIntent intent, CancellationToken token) =>
+        GetFrontAsync("release-group", mbid, 250, intent, token);
+
+    private Task<string?> GetFrontAsync(string resource, string mbid, int size, OutboundIntent intent, CancellationToken cancellationToken)
+    {
+        var key = resource == "release" ? mbid : "group-" + mbid;
+        var uri = new Uri("https://coverartarchive.org/" + resource + "/" + Uri.EscapeDataString(mbid) + "/front-" + size.ToString(CultureInfo.InvariantCulture));
+        return GetImageAsync(Provider, key, uri, intent, cancellationToken);
+    }
+
+    internal Task<string?> GetOpenedAlbumArtAsync(string id, Uri uri, CancellationToken token)
+    {
+        return GetImageAsync("youtube-album-art", NetworkKey(id), uri, OutboundIntent.ArtistDiscography, token);
+    }
+
+    internal string? CachedArtistPicture(string id) => Existing(NetworkKey(id));
+    internal string? CachedGroupCover(string id) => Existing("group-" + id);
+
+    private static string NetworkKey(string id) =>
+        "youtube-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id))).ToLowerInvariant();
+
+    private async Task<string?> GetImageAsync(string provider, string releaseMbid, Uri uri, OutboundIntent intent, CancellationToken cancellationToken)
     {
         if (Existing(releaseMbid) is { } kept)
         {
@@ -92,12 +119,11 @@ public sealed class CoverArtClient
         }
 
         var key = "front:" + releaseMbid;
-        if (await _cache.TryGetAsync(Provider, key, cancellationToken).ConfigureAwait(false) is { } none && !none.IsExpired(_time.GetUtcNow()))
+        if (await _cache.TryGetAsync(provider, key, cancellationToken).ConfigureAwait(false) is { } none && !none.IsExpired(_time.GetUtcNow()))
         {
             return null;
         }
 
-        var uri = new Uri("https://coverartarchive.org/release/" + Uri.EscapeDataString(releaseMbid) + "/front-" + _tuning.CoverSize.ToString(CultureInfo.InvariantCulture));
         byte[] bytes;
         try
         {
@@ -109,7 +135,7 @@ public sealed class CoverArtClient
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                await _cache.PutAsync(Provider, key, "none", _tuning.MissingCoverTtl, cancellationToken).ConfigureAwait(false);
+                await _cache.PutAsync(provider, key, "none", _tuning.MissingCoverTtl, cancellationToken).ConfigureAwait(false);
                 return null;
             }
 
@@ -121,7 +147,7 @@ public sealed class CoverArtClient
             if (response.Content.Headers.ContentLength > _tuning.MaxCoverBytes)
             {
                 _logger.LogWarning("{Code} The cover of a release is too big ({Bytes} bytes).", "MD-002", response.Content.Headers.ContentLength);
-                await _cache.PutAsync(Provider, key, "none", _tuning.MissingCoverTtl, cancellationToken).ConfigureAwait(false);
+                await _cache.PutAsync(provider, key, "none", _tuning.MissingCoverTtl, cancellationToken).ConfigureAwait(false);
                 return null;
             }
 
@@ -130,7 +156,7 @@ public sealed class CoverArtClient
             if (read is null)
             {
                 _logger.LogWarning("{Code} The cover of a release is too big.", "MD-002");
-                await _cache.PutAsync(Provider, key, "none", _tuning.MissingCoverTtl, cancellationToken).ConfigureAwait(false);
+                await _cache.PutAsync(provider, key, "none", _tuning.MissingCoverTtl, cancellationToken).ConfigureAwait(false);
                 return null;
             }
 
@@ -154,7 +180,7 @@ public sealed class CoverArtClient
         if (image is null)
         {
             _logger.LogWarning("{Code} The cover of a release does not decode.", "MD-002");
-            await _cache.PutAsync(Provider, key, "none", _tuning.MissingCoverTtl, cancellationToken).ConfigureAwait(false);
+            await _cache.PutAsync(provider, key, "none", _tuning.MissingCoverTtl, cancellationToken).ConfigureAwait(false);
             return null;
         }
 
@@ -231,12 +257,15 @@ public sealed class CoverArtClient
     {
         _files.CreateDirectory(_folder);
         var target = PathOf(releaseMbid, extension);
-        var part = Path.Combine(_folder, "." + releaseMbid + ".part");
+        var part = Path.Combine(_folder, "." + releaseMbid + "." + Guid.NewGuid().ToString("N") + ".part");
         try
         {
             File.WriteAllBytes(part, bytes);
-            _files.Delete(target);
-            _files.Move(part, target);
+            lock (_saving)
+            {
+                _files.Delete(target);
+                _files.Move(part, target);
+            }
             return target;
         }
         catch

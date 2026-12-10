@@ -51,8 +51,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     internal event Action? Changed;
     internal void Refresh() => Changed?.Invoke();
 
-    internal void Run(Func<Task> work) => _ = Guard(work);
-    private async Task Guard(Func<Task> work)
+    internal void Run(Func<Task> work) => _ = RunAsync(work);
+    internal async Task RunAsync(Func<Task> work)
     {
         try { await work(); }
         catch (Exception e) when (e is not OutOfMemoryException)

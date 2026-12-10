@@ -23,6 +23,8 @@ using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Library;
 using PocketMusic.Shell;
 using PocketMusic.Tests.Shell;
+using PocketMusic.Tests.Discography;
+using PocketMusic.Discography;
 using PocketMusic.ViewModels;
 
 namespace PocketMusic.Tests.LibraryUi;
@@ -85,6 +87,59 @@ public sealed class LibraryScreenTests
             Find<ListBox>(Screen(h), _ => true)?.Items.LastOrDefault() is ListSlot { Content: TextBlock footer } && footer.Text == label;
         ShellHarness.PumpUntil(Found);
         Assert.That(Found(), Is.True, label);
+    }
+
+    [AvaloniaTest]
+    public async Task ArtistKeepsItsCollectionAlbumsWhenTheDiscographyIsOffline()
+    {
+        await using var catalog = await DiscographyRig.CreateAsync();
+        catalog.Metadata.Network.Offline = true;
+        await using var h = Start();
+        var id = h.Library.Read(c => c.Scalar<long>("SELECT album_artist_id FROM release ORDER BY id LIMIT 1"));
+        using var provider = catalog.Services().AddSingleton(actions)
+            .AddSingleton<INavigator>(h.Navigator).AddSingleton(h.Shell).AddSingleton(h.Snackbars).BuildServiceProvider();
+        LibraryPages.Register(h.Navigator.Pages, provider);
+        Assert.That(h.Navigator.Open(new ArtistRef(id)), Is.True);
+
+        var screen = Screen(h);
+        var list = Find<ListBox>(screen, _ => true)!;
+        bool CatalogIsListed() => list.Items.OfType<ListSlot>().Any(slot => slot.Content is DiscographySection);
+        ShellHarness.PumpUntil(CatalogIsListed);
+        Assert.That(CatalogIsListed(), Is.True);
+        var slots = list.Items.OfType<ListSlot>().ToList();
+        var position = slots.FindIndex(slot => slot.Content is DiscographySection);
+        Assert.That(slots.Take(position).Any(slot => slot.Spec?.Section == Section.Albums && slot.Source is not null), Is.True);
+        list.ScrollIntoView(position);
+        h.Pump();
+        ShellHarness.PumpUntil(() => Find<TextBlock>(screen, t => t.Text == "Нет сети") is not null);
+        Assert.That(Find<TextBlock>(screen, t => t.Text == "Нет сети"), Is.Not.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task SpecialArtistPagesOnlyShowCollectionAlbums()
+    {
+        await using var catalog = await DiscographyRig.CreateAsync();
+        await using var h = Start();
+        var ids = h.Library.Read(c => c.Query("SELECT DISTINCT album_artist_id FROM release ORDER BY id LIMIT 2", r => r.GetInt64(0)));
+        Assert.That(ids, Has.Count.EqualTo(2));
+        await h.Library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("UPDATE artist SET kind='unknown' WHERE id=@id", ("@id", ids[0]));
+            c.Execute("UPDATE artist SET kind='various' WHERE id=@id", ("@id", ids[1]));
+        });
+        using var provider = catalog.Services().AddSingleton(actions)
+            .AddSingleton<INavigator>(h.Navigator).AddSingleton(h.Shell).AddSingleton(h.Snackbars).BuildServiceProvider();
+        LibraryPages.Register(h.Navigator.Pages, provider);
+        foreach (var id in ids)
+        {
+            Assert.That(h.Navigator.Open(new ArtistRef(id)), Is.True);
+            var list = Find<ListBox>(Screen(h), _ => true)!;
+            ShellHarness.PumpUntil(() => list.Items.OfType<ListSlot>().Any(slot => slot.Spec?.Section == Section.Albums));
+            Assert.That(list.Items.OfType<ListSlot>().Any(slot => slot.Spec?.Section == Section.Albums), Is.True);
+            Assert.That(list.Items.OfType<ListSlot>().Any(slot => slot.Content is DiscographySection), Is.False);
+        }
+        Assert.That(catalog.Metadata.Network.Requests, Is.Empty);
+        Assert.That(catalog.Runtime.Calls, Is.Empty);
     }
 
     [AvaloniaTest]
@@ -411,10 +466,30 @@ public sealed class LibraryScreenTests
             Assert.That(h.BoundsInWindow(cards[2]).Top - left.Bottom, Is.EqualTo(16).Within(1));
             Assert.That(right.Right, Is.EqualTo(width - 16).Within(1));
         }
-        h.Click(Button(Screen(h), "Вид"));
-        ShellHarness.PumpUntil(() => Screen(h).Model.State?.Grid == false);
-        h.Click(Button(Screen(h), "Треки")); h.Click(Button(Screen(h), "Альбомы"));
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var busyWriter = h.Library.Writer.ExecuteAsync(_ =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(15)))
+                throw new TimeoutException("The view did not release the pending write.");
+        });
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            h.Click(Button(Screen(h), "Вид"));
+            Assert.That(Screen(h).Model.State?.Grid, Is.False);
+            h.Click(Button(Screen(h), "Треки")); h.Click(Button(Screen(h), "Альбомы"));
+            ShellHarness.Wait(TimeSpan.FromMilliseconds(100));
+            Assert.That(Screen(h).Model.State, Is.Null);
+        }
+        finally
+        {
+            release.Set();
+            await busyWriter;
+        }
         Rendered(h, "3 альбома");
+        ShellHarness.PumpUntil(() => Screen(h).Model.State is not null);
         Assert.That(Screen(h).Model.State!.Grid, Is.False);
     }
 

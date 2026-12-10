@@ -118,6 +118,11 @@ public enum DownloadAction
     /// Queue another attempt for time-dependent media.
     /// </summary>
     RetryLater,
+
+    /// <summary>
+    /// Finds individual copies of the tracks still missing from the edition.
+    /// </summary>
+    DownloadMissingTracks,
 }
 
 /// <summary>
@@ -216,8 +221,18 @@ public static class DownloadActions
     /// <returns>
     /// The actions.
     /// </returns>
-    public static IReadOnlyList<DownloadAction> For(DownloadJob job, bool hasOtherCandidates = false, bool hasRetryableTracks = false)
+    public static IReadOnlyList<DownloadAction> For(DownloadJob job, bool hasOtherCandidates = false, bool hasRetryableTracks = false, bool hasPartialEdition = false)
     {
+        if (job is { Kind: DownloadKind.Track, Reason: DownloadReason.NoMatchingCopy, Discography: not null })
+            return [];
+        if (job is { Kind: DownloadKind.Album, State: DownloadState.Failed, Discography: { } album })
+            return album.Handled ? [] : hasPartialEdition
+                ? [DownloadAction.DownloadMissingTracks, DownloadAction.RetryAlbum, DownloadAction.AddToWishlist, DownloadAction.Remove, DownloadAction.Details]
+                : [DownloadAction.RetryAlbum, DownloadAction.AddToWishlist, DownloadAction.Remove, DownloadAction.Details];
+        if (job is { Kind: DownloadKind.Discography, Discography: not null, State: DownloadState.Failed })
+            return [DownloadAction.RetryAlbum, DownloadAction.Remove, DownloadAction.Details];
+        if (job is { Kind: DownloadKind.Discography, Discography: not null, State: DownloadState.Imported })
+            return [DownloadAction.Remove];
         var actions = new List<DownloadAction>();
         switch (job.State)
         {

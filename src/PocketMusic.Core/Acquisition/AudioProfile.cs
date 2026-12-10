@@ -15,6 +15,22 @@ internal static class AudioProfile
         (Opus, 0), (Aac, 0), (Mp3, 0), ("[acodec=vorbis]", 0),
     ];
 
-    public static readonly string Selector = string.Join('/', Bands.Select(b =>
+    public static readonly string Selector = Select(Bands);
+
+    public static string? ForCodec(string? name, string fallback)
+    {
+        var codec = name?.ToLowerInvariant() switch
+        {
+            "aac" => Aac,
+            "mp3" => Mp3,
+            "opus" => Opus,
+            "flac" => "[acodec=flac]",
+            "vorbis" => "[acodec=vorbis]",
+            _ => null,
+        };
+        return codec is null ? null : Select(Bands.Where(b => b.Codec == codec)) + "/" + fallback;
+    }
+
+    private static string Select(IEnumerable<(string Codec, int Minimum)> bands) => string.Join('/', bands.Select(b =>
         "bestaudio" + b.Codec + (b.Minimum == 0 ? "" : $"[abr>={b.Minimum}]")));
 }

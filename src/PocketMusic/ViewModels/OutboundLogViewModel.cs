@@ -102,7 +102,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             null => Strings.PrivacyUnknownProvider,
             _ => entry.Provider.ToString(),
         };
-        var result = entry.Blocked ? Strings.PrivacyBlocked : entry.Ok ? Strings.PrivacySuccess : Strings.PrivacyFailed;
+        var result = entry.Blocked ? Strings.PrivacyBlocked : entry.Cancelled ? Strings.PrivacyCancelled : entry.Ok ? Strings.PrivacySuccess : Strings.PrivacyFailed;
         return new OutboundLogRow(operation, $"{provider} · {local.ToString("HH:mm", Russian)} · {result}");
     }
 }

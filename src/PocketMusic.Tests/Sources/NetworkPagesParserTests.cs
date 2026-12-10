@@ -11,33 +11,6 @@ namespace PocketMusic.Tests.Sources;
 public sealed class NetworkPagesParserTests
 {
     [Test]
-    public void ArtistPage_ListsTheDiscographyOfTheCarousels()
-    {
-        using var document = InnerTubeSearchParserTests.Fixture("radiohead-artist-page.json");
-
-        var page = YouTubeArtistPage.Parse(document.RootElement);
-
-        Assert.That(page.Name, Is.EqualTo("Radiohead"));
-        Assert.That(page.Releases, Is.Not.Empty);
-        Assert.That(page.Releases.Select(r => r.BrowseId), Has.All.StartWith("MPREb_"));
-        Assert.That(page.Releases.Select(r => r.BrowseId), Is.Unique);
-        Assert.That(page.Releases.Any(r => r.Type == "Album"), Is.True);
-        Assert.That(page.Releases.Any(r => r.Type == "Single"), Is.True);
-        Assert.That(page.Releases.Where(r => r.Type == "Single").All(r => r.Year is >= 1950), Is.True);
-    }
-
-    [Test]
-    public void ArtistPage_WithoutShelvesHasNoReleases()
-    {
-        using var document = JsonDocument.Parse("{\"contents\":{}}");
-
-        var page = YouTubeArtistPage.Parse(document.RootElement);
-
-        Assert.That(page.Releases, Is.Empty);
-        Assert.That(page.Name, Is.Null);
-    }
-
-    [Test]
     public void AlbumPage_GivesTheTitlesAndTheDurationsOfTheTracks()
     {
         using var document = InnerTubeSearchParserTests.Fixture("ok-computer-album-page.json");

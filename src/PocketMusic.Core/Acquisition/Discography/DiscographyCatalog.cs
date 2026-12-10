@@ -1,0 +1,210 @@
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Metadata;
+using PocketMusic.Core.Metadata.CoverArt;
+using PocketMusic.Core.Metadata.MusicBrainz;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Sources.YouTube;
+using PocketMusic.Core.Text;
+
+namespace PocketMusic.Core.Acquisition.Discography;
+
+/// <summary>
+/// Loads a catalog only for an opened artist, and editions for opened or selected releases.
+/// </summary>
+public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient musicBrainz, CoverArtClient covers,
+    YouTubeDiscography youtube, YouTubeAlbums albums, MetadataCache cache, ILogger<DiscographyCatalog> logger, YouTubeArtistPage? artistPage = null)
+{
+    private const string ChannelProvider = "youtube-discography";
+
+    public async Task<ArtistCatalog> OpenAsync(DiscographyArtist artist, DiscographyOptions options, bool chooseAgain, CancellationToken token, ArtistPage? network = null)
+    {
+        var mbid = chooseAgain ? null : options.ArtistMbid;
+        if (mbid is null && (chooseAgain || !options.UseYouTube))
+        {
+            var artists = (await musicBrainz.SearchArtistsAsync(artist.Name, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false)).Value;
+            var exact = artists.Where(a => NameNormalizer.Normalize(a.Name) == NameNormalizer.Normalize(artist.Name)).ToList();
+            var matches = (exact.Count > 0 ? exact : artists.Where(a => a.Score is >= 85).ToList()).Take(5).ToList();
+            if (!chooseAgain && matches.Count > 1 && network is { Releases.Count: > 0 })
+                mbid = await MatchCatalogAsync(matches, network, token).ConfigureAwait(false);
+            if (mbid is null && (matches.Count > 1 || matches.Count > 0 && (chooseAgain || exact.Count == 0)))
+            {
+                var choices = new List<ArtistChoice>();
+                foreach (var candidate in matches)
+                    choices.Add(new(candidate, await ArtistCoversAsync(candidate.Id, token).ConfigureAwait(false)));
+                return new(null, [], 0, choices);
+            }
+            if (mbid is null && matches.FirstOrDefault() is { } single)
+                mbid = single.Id;
+        }
+
+        if (mbid is null)
+        {
+            var releases = await ChannelAsync(artist.Name, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false);
+            var channel = releases.DistinctBy(r => DiscographyMatching.AlbumKey(r.Title)).ToList();
+            return new(null, channel, channel.Count, [], YouTube: true);
+        }
+        var result = await musicBrainz.BrowseDiscographyAsync(mbid, options.IncludeUnofficial, token).ConfigureAwait(false);
+        var official = options.IncludeUnofficial
+            ? (await musicBrainz.BrowseDiscographyAsync(mbid, false, token).ConfigureAwait(false)).Groups.Select(g => g.Id).ToHashSet()
+            : null;
+        return new(mbid, result.Groups.Select(g => new CatalogRelease(g.Id, g.Title, DiscographyMatching.TypeOf(g), g.FirstReleaseDate,
+            official?.Contains(g.Id) ?? true, g.PrimaryType)).ToList(), result.Total, [], Capped: result.Capped);
+    }
+
+    public string? CachedBatchPicture(string? artistId, IEnumerable<string> groups) =>
+        (artistId is null ? null : covers.CachedArtistPicture(artistId)) ??
+        groups.Select(covers.CachedGroupCover).FirstOrDefault(path => path is not null);
+
+    public async Task<ArtistPage?> ArtistPageAsync(DiscographyArtist artist, CancellationToken token)
+    {
+        if (artistPage is null || artist.NetworkId is not { } id)
+            return null;
+        try { return await artistPage.OpenAsync(id, token).ConfigureAwait(false); }
+        catch (Exception ex) when (DiscographyDownloads.IsSourceFailure(ex))
+        {
+            logger.LogInformation("The artist's YouTube Music page could not be opened ({Error}).", ex.GetType().Name);
+            return null;
+        }
+    }
+
+    public async Task<string?> ArtistPictureAsync(DiscographyArtist artist, ArtistPage? page, CancellationToken token)
+    {
+        if (artist.NetworkId is not { } id || !Uri.TryCreate(page?.ImageUrl ?? artist.NetworkImage, UriKind.Absolute, out var address))
+            return null;
+        try { return await covers.GetOpenedAlbumArtAsync(id, address, token).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException or OutboundBlockedException)
+        {
+            logger.LogDebug("The artist picture was unavailable ({Error}).", ex.GetType().Name);
+            return null;
+        }
+    }
+
+    private async Task<string?> MatchCatalogAsync(IReadOnlyList<MbArtist> candidates, ArtistPage network, CancellationToken token)
+    {
+        var titles = network.Releases.Select(r => DiscographyMatching.AlbumKey(r.Title)).ToHashSet(StringComparer.Ordinal);
+        string? match = null;
+        try
+        {
+            foreach (var candidate in candidates)
+            {
+                var (groups, _, _) = await musicBrainz.BrowseDiscographyAsync(candidate.Id, false, token, limit: 100).ConfigureAwait(false);
+                if (!groups.Any(g => titles.Contains(DiscographyMatching.AlbumKey(g.Title))))
+                    continue;
+                if (match is not null)
+                    return null;
+                match = candidate.Id;
+            }
+        }
+        catch (MetadataUnavailableException)
+        {
+            return null;
+        }
+        return match;
+    }
+
+    public Task ChooseArtistAsync(DiscographyArtist artist, DiscographyOptions options, string? mbid) =>
+        store.SaveOptionsAsync(artist, options with { ArtistMbid = mbid, UseYouTube = mbid is null });
+
+    public async Task<IReadOnlyList<DiscographyEdition>> EditionsAsync(DiscographyArtist artist, CatalogRelease release,
+        string? mbid, bool fetch, CancellationToken token)
+    {
+        if (release.IsMusicBrainz)
+        {
+            var releases = fetch
+                ? await musicBrainz.BrowseEditionsAsync(release.Id, token).ConfigureAwait(false)
+                : await musicBrainz.RememberedEditionsAsync(release.Id, token).ConfigureAwait(false);
+            var ids = releases.Select(r => r.Id).ToList();
+            var durations = releases.SelectMany(r => r.Media).SelectMany(m => m.Tracks)
+                .Where(t => t.RecordingId.Length > 0 && t.LengthMs is > 0)
+                .GroupBy(t => t.RecordingId, StringComparer.Ordinal).ToDictionary(g => g.Key,
+                    g => (IReadOnlyList<long>)g.Select(t => t.LengthMs!.Value).Distinct().Order().ToList(), StringComparer.Ordinal);
+            return releases.Where(r => r.Media.Count > 0 && r.Media.All(m => m.TrackCount == m.Tracks.Count))
+                .Select(r => FromMusicBrainz(r, release, artist, mbid, durations) with { RelatedMbids = ids })
+                .Where(e => e.Tracks.Count > 0).ToList();
+        }
+        if (!fetch)
+            return [];
+        var fromChannel = release.Id.StartsWith("OLAK5uy", StringComparison.Ordinal);
+        var album = await albums.OpenAsync(release.Id, token).ConfigureAwait(false);
+        if (album is { Tracks.Count: > 0 })
+            return [new(release.Id, release.Id, album.Title ?? release.Title,
+                album.Artist ?? artist.Name, fromChannel ? null : album.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture), null, true,
+                album.Tracks.Select((t, i) => new DiscographyTrack(i + 1, 1, i + 1, t.Title ?? "", t.DurationMs, VideoId: t.VideoId)).ToList(),
+                CoverUrl: album.CoverUrl)];
+        if (!fromChannel)
+            return [];
+        var source = (await youtube.SourceEditionAsync(release, artist.Name, token).ConfigureAwait(false)).FirstOrDefault();
+        return source is null ? [] : [new(release.Id, release.Id, release.Title, artist.Name, null, null, true,
+            source.Tracks.Select((t, i) => new DiscographyTrack(i + 1, 1, i + 1, t.Title, t.DurationMs, VideoId: t.Id)).ToList())];
+    }
+
+    internal static DiscographyEdition FromMusicBrainz(MbRelease release, CatalogRelease group, DiscographyArtist artist, string? mbid,
+        IReadOnlyDictionary<string, IReadOnlyList<long>>? durations = null)
+    {
+        var tracks = release.Media.OrderBy(m => m.Position).SelectMany(m => m.Tracks.OrderBy(t => t.Position).Select(t => (m, t)))
+            .Select((entry, i) => new DiscographyTrack(i + 1, entry.m.Position, entry.t.Position, entry.t.Title, entry.t.LengthMs,
+                string.IsNullOrEmpty(entry.t.RecordingId) ? null : entry.t.RecordingId,
+                Artist: entry.t.Credits.Count > 0 ? MbCreditText.Join(entry.t.Credits) : null,
+                ArtistMbid: entry.t.Credits.FirstOrDefault()?.ArtistId, RecordingDurationMs: entry.t.RecordingLengthMs,
+                RelatedDurationsMs: durations?.GetValueOrDefault(entry.t.RecordingId))).ToList();
+        return new(release.Id, group.Id, release.Title, release.Credits.Count > 0 ? MbCreditText.Join(release.Credits) : artist.Name,
+            release.Date, release.Country, release.IsOfficial, tracks, release.Credits.FirstOrDefault()?.ArtistId ?? mbid, group.Types,
+            DiscCount: Math.Max(1, release.Media.Count), PrimaryType: group.PrimaryType);
+    }
+
+    public async Task<DiscographyEdition?> SelectedEditionAsync(CatalogRelease group, IReadOnlyList<DiscographyEdition> editions) =>
+        DiscographyMatching.SelectEdition(editions, group.IsMusicBrainz ? await store.SelectedEditionAsync(group.Id).ConfigureAwait(false) : null);
+
+    public async Task<string?> EditionCoverAsync(DiscographyEdition edition, CancellationToken token)
+    {
+        try
+        {
+            if (edition.IsMusicBrainz)
+                return await covers.GetFrontAsync(edition.Id, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false)
+                    ?? await CoverAsync(edition.GroupId, token).ConfigureAwait(false);
+            if (Uri.TryCreate(edition.CoverUrl, UriKind.Absolute, out var image))
+                return await covers.GetOpenedAlbumArtAsync(edition.Id, image, token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException or OutboundBlockedException)
+        {
+            logger.LogDebug("The album cover was unavailable ({Error}).", ex.GetType().Name);
+        }
+        return null;
+    }
+
+    public async Task<string?> CoverAsync(string group, CancellationToken token)
+    {
+        try
+        {
+            return await covers.GetGroupFrontAsync(group, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException)
+        {
+            logger.LogDebug("The release group cover was unavailable ({Error}).", ex.GetType().Name);
+            return null;
+        }
+    }
+
+    private async Task<IReadOnlyList<string>> ArtistCoversAsync(string mbid, CancellationToken token)
+    {
+        try
+        {
+            var (groups, _, _) = await musicBrainz.BrowseDiscographyAsync(mbid, false, token, limit: 3).ConfigureAwait(false);
+            var files = await Task.WhenAll(groups.Select(g => CoverAsync(g.Id, token))).ConfigureAwait(false);
+            return files.OfType<string>().ToList();
+        }
+        catch (MetadataUnavailableException)
+        {
+            return [];
+        }
+    }
+
+    internal async Task<IReadOnlyList<CatalogRelease>> ChannelAsync(string artist, OutboundIntent intent, CancellationToken token)
+    {
+        var answer = await cache.GetAsync(ChannelProvider, NameNormalizer.Normalize(artist), TimeSpan.FromDays(7), async ct =>
+            JsonSerializer.Serialize(await youtube.CatalogAsync(artist, intent, ct).ConfigureAwait(false), DiscographyJson.Default.IReadOnlyListCatalogRelease),
+            token).ConfigureAwait(false);
+        return JsonSerializer.Deserialize(answer.Payload, DiscographyJson.Default.IReadOnlyListCatalogRelease) ?? [];
+    }
+}

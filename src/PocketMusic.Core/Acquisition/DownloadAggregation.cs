@@ -21,7 +21,7 @@ namespace PocketMusic.Core.Acquisition;
 /// <param name="Albums">
 /// Albums of a discography.
 /// </param>
-public sealed record DownloadProgress(int Imported, int Total, long BytesDone, long? BytesTotal, int AlbumsDone = 0, int Albums = 0);
+public sealed record DownloadProgress(int Imported, int Total, long BytesDone, long? BytesTotal, int AlbumsDone = 0, int Albums = 0, int NotFound = 0);
 
 /// <summary>
 /// How a parent job (album, link, discography) follows its children: its state, its progress and «повтор только недостающего».
@@ -76,6 +76,21 @@ public static class DownloadAggregation
         // Every child is final.
         var imported = children.Count(c => c.State == DownloadState.Imported);
         var failed = children.Where(c => c.State == DownloadState.Failed).ToList();
+        if (parent.Discography is not null)
+        {
+            if (parent.Kind == DownloadKind.Album)
+            {
+                if (imported == children.Count)
+                    return (DownloadState.Imported, children.All(c => c.Reason == DownloadReason.AlreadyInCollection)
+                        ? DownloadReason.AlreadyInCollection : DownloadReason.None, StopKind.None);
+                return (DownloadState.Failed, children.All(c => c.Reason == DownloadReason.NoMatchingCopy)
+                    ? DownloadReason.NoMatchingCopy : DownloadReason.PartialAlbum, StopKind.None);
+            }
+            if (parent.Kind == DownloadKind.Discography)
+                return (children.All(c => c.State == DownloadState.Imported || c.Discography?.Handled == true || c.State == DownloadState.Cancelled)
+                    ? DownloadState.Imported : DownloadState.Failed, failed.Count > 0 ? DownloadReason.PartialAlbum : DownloadReason.None, StopKind.None);
+        }
+
         if (failed.Count == 0)
         {
             // Tracks the owner cancelled one by one leave the album incomplete: it is done, but «Повторить альбом» stays.
@@ -113,7 +128,7 @@ public static class DownloadAggregation
     /// </returns>
     public static DownloadProgress ProgressOf(IReadOnlyList<DownloadJob> tracks, IReadOnlyList<DownloadJob>? albums = null)
     {
-        var counted = tracks.Where(t => t.State != DownloadState.Cancelled).ToList();
+        var counted = tracks.Where(t => t.State != DownloadState.Cancelled || t.Discography is not null).ToList();
         var known = counted.All(t => t.BytesTotal is not null || t.State == DownloadState.Imported);
         return new DownloadProgress(
             counted.Count(t => t.State == DownloadState.Imported),
@@ -121,7 +136,8 @@ public static class DownloadAggregation
             counted.Sum(t => t.BytesDone),
             known ? counted.Sum(t => t.BytesTotal ?? t.BytesDone) : null,
             albums?.Count(a => a.State == DownloadState.Imported) ?? 0,
-            albums?.Count(a => a.State != DownloadState.Cancelled) ?? 0);
+            albums?.Count(a => a.State != DownloadState.Cancelled || a.Discography is not null) ?? 0,
+            albums?.Count(a => a.Reason == DownloadReason.NoMatchingCopy) ?? 0);
     }
 
     /// <summary>

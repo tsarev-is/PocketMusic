@@ -154,10 +154,11 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
         var rows = await writer.Database.ReadAsync(c => c.Query(
             """
             SELECT i.file_id, f.path, i.outcome, i.known_release_mbid,
-                (SELECT tf.track_id FROM track_file tf WHERE tf.file_id = i.file_id ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1)
+                (SELECT tf.track_id FROM track_file tf WHERE tf.file_id = i.file_id ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1),
+                i.cover_pending
             FROM enrichment_item i JOIN file f ON f.id = i.file_id WHERE i.file_id = @f
             """,
-            r => new EnrichmentSubject(r.GetInt64(0), r.GetInt64OrNull(4), r.GetString(1), EnrichmentOutcomes.Parse(r.GetString(2)), r.GetStringOrNull(3)),
+            r => new EnrichmentSubject(r.GetInt64(0), r.GetInt64OrNull(4), r.GetString(1), EnrichmentOutcomes.Parse(r.GetString(2)), r.GetStringOrNull(3), r.GetBoolean(5)),
             ("@f", fileId)), cancellationToken).ConfigureAwait(false);
         return rows.Count == 0 ? null : rows[0];
     }
@@ -231,7 +232,7 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
         return writer.ExecuteAsync(c =>
         {
             c.Execute("UPDATE file SET enrichment_state = 'pending' WHERE id IN (SELECT file_id FROM enrichment_item WHERE cover_pending = 1)");
-            return c.Execute("UPDATE enrichment_item SET outcome = 'pending', cover_pending = 0, updated_at = @now WHERE cover_pending = 1", ("@now", now));
+            return c.Execute("UPDATE enrichment_item SET outcome = 'pending', cover_pending = CASE WHEN known_release_mbid IS NOT NULL THEN 1 ELSE 0 END, updated_at = @now WHERE cover_pending = 1", ("@now", now));
         });
     }
 

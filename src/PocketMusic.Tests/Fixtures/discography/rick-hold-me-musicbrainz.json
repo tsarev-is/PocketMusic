@@ -1,0 +1,214 @@
+{
+  "releases": [
+    {
+      "id": "05135b43-32c8-4aa1-9fb4-ba5f960eb625",
+      "title": "Hold Me in Your Arms",
+      "date": "1988",
+      "country": "IT",
+      "status": "Official",
+      "media": [
+        {
+          "position": 1,
+          "track-count": 10,
+          "tracks": [
+            {
+              "position": 1,
+              "title": "She Wants to Dance With Me",
+              "length": 199266,
+              "recording": {
+                "id": "1975191d-2e7e-4aef-8c74-f7598f398b68",
+                "length": 196560
+              }
+            },
+            {
+              "position": 2,
+              "title": "Take Me to Your Heart",
+              "length": 210000,
+              "recording": {
+                "id": "d5eb01de-b6e9-4ef3-b5d6-a844642aa9f4",
+                "length": 209667
+              }
+            },
+            {
+              "position": 3,
+              "title": "I Don't Want to Lose Her",
+              "length": 206000,
+              "recording": {
+                "id": "fb089628-94c9-4ab0-9ce5-ee2c36227a26",
+                "length": 206000
+              }
+            },
+            {
+              "position": 4,
+              "title": "Giving Up on Love",
+              "length": 213000,
+              "recording": {
+                "id": "0344d362-ea9f-444d-82f8-d45de0a0965f",
+                "length": 213000
+              }
+            },
+            {
+              "position": 5,
+              "title": "Ain't Too Proud to Beg",
+              "length": 260000,
+              "recording": {
+                "id": "9e8d2229-51a2-4f02-bf94-df25936b738d",
+                "length": 259613
+              }
+            },
+            {
+              "position": 6,
+              "title": "Till Then (Time Stands Still)",
+              "length": 197000,
+              "recording": {
+                "id": "1a8dba2b-77e0-43a8-8efc-041d5573e62d",
+                "length": 197880
+              }
+            },
+            {
+              "position": 7,
+              "title": "Dial My Number",
+              "length": 250000,
+              "recording": {
+                "id": "f677cafa-f2d0-4bbe-9654-3ef19b423558",
+                "length": 250720
+              }
+            },
+            {
+              "position": 8,
+              "title": "I'll Never Let You Down",
+              "length": 238000,
+              "recording": {
+                "id": "1140f7fd-45df-4343-be79-c790fbd88b9b",
+                "length": 239000
+              }
+            },
+            {
+              "position": 9,
+              "title": "I Don't Want to Be Your Lover",
+              "length": 239000,
+              "recording": {
+                "id": "65673973-8052-40e5-abe1-6dad230e9b93",
+                "length": 241186
+              }
+            },
+            {
+              "position": 10,
+              "title": "Hold Me in Your Arms",
+              "length": 269000,
+              "recording": {
+                "id": "36fc975a-0ffb-4dd1-83ba-9e913e83d438",
+                "length": 273333
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "868ccb44-ace0-4c87-9d20-65bb34885396",
+      "title": "Hold Me in Your Arms",
+      "date": "1988",
+      "country": "XE",
+      "status": "Official",
+      "media": [
+        {
+          "position": 1,
+          "track-count": 10,
+          "tracks": [
+            {
+              "position": 1,
+              "title": "She Wants to Dance With Me",
+              "length": 195000,
+              "recording": {
+                "id": "1975191d-2e7e-4aef-8c74-f7598f398b68",
+                "length": 196560
+              }
+            },
+            {
+              "position": 2,
+              "title": "Take Me to Your Heart",
+              "length": 209000,
+              "recording": {
+                "id": "d5eb01de-b6e9-4ef3-b5d6-a844642aa9f4",
+                "length": 209667
+              }
+            },
+            {
+              "position": 3,
+              "title": "I Don’t Want to Lose Her",
+              "length": 212000,
+              "recording": {
+                "id": "fb089628-94c9-4ab0-9ce5-ee2c36227a26",
+                "length": 206000
+              }
+            },
+            {
+              "position": 4,
+              "title": "Giving Up on Love",
+              "length": 243000,
+              "recording": {
+                "id": "a2952bf8-082f-4939-bba6-424187639159",
+                "length": 246133
+              }
+            },
+            {
+              "position": 5,
+              "title": "Ain't Too Proud to Beg / Put Yourself In My Place",
+              "length": 257000,
+              "recording": {
+                "id": "9e8d2229-51a2-4f02-bf94-df25936b738d",
+                "length": 259613
+              }
+            },
+            {
+              "position": 6,
+              "title": "Till Then (Time Stands Still)",
+              "length": 197000,
+              "recording": {
+                "id": "1a8dba2b-77e0-43a8-8efc-041d5573e62d",
+                "length": 197880
+              }
+            },
+            {
+              "position": 7,
+              "title": "Dial My Number",
+              "length": 249000,
+              "recording": {
+                "id": "f677cafa-f2d0-4bbe-9654-3ef19b423558",
+                "length": 250720
+              }
+            },
+            {
+              "position": 8,
+              "title": "I’ll Never Let You Down",
+              "length": 237000,
+              "recording": {
+                "id": "1140f7fd-45df-4343-be79-c790fbd88b9b",
+                "length": 239000
+              }
+            },
+            {
+              "position": 9,
+              "title": "I Don’t Want to Be Your Lover",
+              "length": 240000,
+              "recording": {
+                "id": "65673973-8052-40e5-abe1-6dad230e9b93",
+                "length": 241186
+              }
+            },
+            {
+              "position": 10,
+              "title": "Hold Me in Your Arms",
+              "length": 272000,
+              "recording": {
+                "id": "36fc975a-0ffb-4dd1-83ba-9e913e83d438",
+                "length": 273333
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

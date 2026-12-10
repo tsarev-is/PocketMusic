@@ -14,7 +14,9 @@ public sealed record DownloadUnit(DownloadJob Owner, IReadOnlyList<DownloadJob> 
     /// <summary>
     /// Gets whether the process opens a playlist and selects items by index.
     /// </summary>
-    public bool IsPlaylist => !Owner.IsWorkItem;
+    public bool IsPlaylist => !Owner.IsWorkItem && !IsSeparateAlbum;
+
+    internal bool IsSeparateAlbum => Owner is { Kind: DownloadKind.Album, Discography: not null, Url: null };
 
     /// <summary>
     /// Gets the playlist indexes of the tracks (<c>-I</c>), in order.
@@ -40,10 +42,10 @@ public sealed record DownloadUnit(DownloadJob Owner, IReadOnlyList<DownloadJob> 
     /// </returns>
     public DownloadJob? Match(int? index, string? sourceId)
     {
+        if (IsSeparateAlbum)
+            return Tracks.FirstOrDefault(t => t.SourceId == sourceId);
         if (!IsPlaylist)
-        {
             return Tracks.Count == 1 ? Tracks[0] : null;
-        }
 
         // The position in the list decides, the ID confirms it: a recording listed twice has two rows, and a list that changed
         // since it was read must not hand another recording to this row.
@@ -116,19 +118,27 @@ public static class DownloadPlanner
         // finds the imported track when that one is done.
         var transferring = jobs
             .Where(j => j.IsWorkItem && (DownloadStateMachine.IsActive(j.State) || busy?.Contains(j.Id) == true))
-            .Select(j => j.ProvenanceId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            .Select(TransferIdentity).OfType<string>().ToHashSet(StringComparer.Ordinal);
         foreach (var track in ready)
         {
-            if (track.StagedFile is null && track.ProvenanceId is { } recording && !transferring.Add(recording))
+            if (track.StagedFile is null && TransferIdentity(track) is { } recording && !transferring.Add(recording))
             {
                 continue;
             }
 
+            // A paused or retried track can become queued before its album process has released the slot.
+            if (track.ParentId is { } held && byId.TryGetValue(held, out var owner) && owner.Discography is not null &&
+                (owner.State == DownloadState.Cancelled || jobs.Any(j => j.ParentId == held && busy?.Contains(j.Id) == true)))
+                continue;
+
             // A track whose file is already in staging has nothing to download; it gets its own unit for the check and publication.
             // A copy the owner chose is its own download (its own address and source), and so is a track that lost its place in
             // the list. Tracks of one album share a process only when they hold the same version of the extractor.
-            if (track.StagedFile is null && track.CandidateRef is null && track.ParentId is { } parentId && byId.TryGetValue(parentId, out var parent)
-                && parent.Kind is DownloadKind.Album or DownloadKind.Link && parent.Url is not null && track.ItemIndex is not null)
+            if (track.StagedFile is null && track.ParentId is { } parentId && byId.TryGetValue(parentId, out var parent)
+                && (parent.Kind is DownloadKind.Album or DownloadKind.Link && parent.Url is not null &&
+                    track.ItemIndex is not null && track.CandidateRef is null ||
+                    parent is { Kind: DownloadKind.Album, Discography: not null, Url: null } &&
+                    track.SourceId is not null && track.Url is not null))
             {
                 if (!grouped.TryGetValue((parentId, track.EngineVersion), out var list))
                 {
@@ -147,4 +157,7 @@ public static class DownloadPlanner
 
         return units;
     }
+
+    private static string? TransferIdentity(DownloadJob job) =>
+        job.Discography?.TrackDetails?.RecordingMbid is { Length: > 0 } mbid ? "MusicBrainz:" + mbid : job.ProvenanceId;
 }

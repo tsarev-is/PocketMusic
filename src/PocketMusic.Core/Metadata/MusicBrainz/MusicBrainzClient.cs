@@ -211,7 +211,7 @@ public sealed class MusicBrainzClient
     /// </returns>
     public async Task<MbResult<IReadOnlyList<MbArtist>>> SearchArtistsAsync(string name, OutboundIntent intent, CancellationToken cancellationToken)
     {
-        var uri = new Uri(Root + "artist?query=" + Uri.EscapeDataString("artist:" + Quote(name)) + "&limit=10&fmt=json");
+        var uri = new Uri(Root + "artist?query=" + Uri.EscapeDataString("artist:" + Quote(name)) + "&limit=5&fmt=json");
         var answer = await GetCachedAsync("artist-search:" + NameNormalizer.Normalize(name), _tuning.SearchTtl, uri, intent, cancellationToken).ConfigureAwait(false);
         return new(answer.Json is null ? [] : MusicBrainzParser.ParseArtistSearch(answer.Json), answer.FromCache, answer.Refresh);
     }
@@ -236,6 +236,81 @@ public sealed class MusicBrainzClient
         var answer = await _cache.GetAsync(Provider, "release-groups:" + artistMbid, _tuning.ReleaseGroupsTtl,
             token => FetchReleaseGroupsAsync(artistMbid, intent, token), cancellationToken).ConfigureAwait(false);
         return new(MusicBrainzParser.ParseReleaseGroupPage(answer.Payload).Groups, answer.FromCache, answer.Refresh);
+    }
+
+    internal async Task<(IReadOnlyList<MbReleaseGroup> Groups, int Total, bool Capped)> BrowseDiscographyAsync(
+        string artistMbid, bool includeUnofficial, CancellationToken token, int? limit = null)
+    {
+        var groups = new List<MbReleaseGroup>();
+        var status = includeUnofficial ? "all" : "website-default";
+        var total = 0;
+        var pageSize = limit ?? 100;
+        var intent = OutboundIntent.ArtistDiscography;
+        const int maxPages = 10;
+        var capped = false;
+        for (int pageNumber = 0, offset = 0; pageNumber < maxPages; pageNumber++)
+        {
+            var uri = new Uri(Root + $"release-group?artist={Uri.EscapeDataString(artistMbid)}&release-group-status={status}&limit={pageSize}&offset={offset}&fmt=json");
+            try
+            {
+                var answer = await GetCachedAsync($"discography:{artistMbid}:{status}:{pageSize}:{offset}", _tuning.ReleaseGroupsTtl,
+                    uri, intent, token).ConfigureAwait(false);
+                if (answer.Json is null)
+                    break;
+                var page = MusicBrainzParser.ParseReleaseGroupPage(answer.Json);
+                total = page.Total;
+                groups.AddRange(page.Groups);
+                offset += page.Groups.Count;
+                if (limit.HasValue || page.Groups.Count == 0 || offset >= total)
+                    break;
+                capped = pageNumber + 1 == maxPages;
+            }
+            catch (Exception ex) when (groups.Count > 0 && ex is MetadataUnavailableException or JsonException)
+            {
+                _logger.LogInformation("The discography stopped at {Count} of {Total} releases.", groups.Count, total);
+                break;
+            }
+        }
+
+        return (groups.DistinctBy(g => g.Id).ToList(), total, capped);
+    }
+
+    internal async Task<IReadOnlyList<MbRelease>> BrowseEditionsAsync(string groupMbid, CancellationToken token)
+    {
+        var editions = new List<MbRelease>();
+        for (var offset = 0; ; )
+        {
+            var uri = new Uri(Root + $"release?release-group={Uri.EscapeDataString(groupMbid)}&inc=media+recordings+artist-credits&limit=100&offset={offset}&fmt=json");
+            var answer = await GetCachedAsync($"discography-editions:{groupMbid}:{offset}", _tuning.ReleaseGroupsTtl, uri,
+                OutboundIntent.ArtistDiscography, token).ConfigureAwait(false);
+            if (answer.Json is null)
+                break;
+            var (page, total) = MusicBrainzParser.ParseReleasePage(answer.Json);
+            editions.AddRange(page);
+            offset += page.Count;
+            if (page.Count == 0 || offset >= total)
+                break;
+        }
+
+        return editions.DistinctBy(r => r.Id).ToList();
+    }
+
+    internal async Task<IReadOnlyList<MbRelease>> RememberedEditionsAsync(string groupMbid, CancellationToken token)
+    {
+        var editions = new List<MbRelease>();
+        for (var offset = 0; ; )
+        {
+            var page = await _cache.TryGetAsync(Provider, $"discography-editions:{groupMbid}:{offset}", token).ConfigureAwait(false);
+            if (page is not { } remembered)
+                break;
+            var (releases, total) = MusicBrainzParser.ParseReleasePage(remembered.Payload);
+            editions.AddRange(releases);
+            offset += releases.Count;
+            if (releases.Count == 0 || offset >= total)
+                break;
+        }
+
+        return editions.DistinctBy(r => r.Id).ToList();
     }
 
     private async Task<string> FetchReleaseGroupsAsync(string artistMbid, OutboundIntent intent, CancellationToken cancellationToken)

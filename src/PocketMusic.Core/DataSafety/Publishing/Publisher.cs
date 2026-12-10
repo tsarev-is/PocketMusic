@@ -604,6 +604,14 @@ public sealed class Publisher
         {
             var albums = CompilationAssembly.AlbumsOf(c, [request]);
             var indexed = LibraryIndexer.Index(c, request, now);
+            if (job.Hints?.Edition is { ReleaseMbid: { } mbid } edition)
+            {
+                var summary = Metadata.Enrichment.EnrichmentStore.Summary(edition.Album, edition.Date);
+                c.Execute("""
+                    UPDATE enrichment_item SET known_release_mbid=@mbid, cover_pending=1, summary=@summary
+                    WHERE file_id=@id AND outcome='pending'
+                    """, ("@mbid", mbid), ("@summary", summary), ("@id", indexed.FileId));
+            }
             c.Execute(
                 "UPDATE publish_job SET state = 'published', file_id = @f, error_code = NULL, updated_at = @now WHERE id = @id",
                 ("@f", indexed.FileId), ("@now", now), ("@id", job.Id));

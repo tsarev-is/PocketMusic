@@ -520,6 +520,48 @@ public sealed class ExtractorRuntimeTests
     }
 
     [Test]
+    public async Task CopyLookupCanRunWhileTwoDownloadsAreInProgress()
+    {
+        var runtime = CreateRuntime();
+        var timeout = TimeSpan.FromSeconds(5);
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishDownloads = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _host.RunHook = async (run, token) =>
+        {
+            if (run.Args.Contains("first-album"))
+                firstStarted.TrySetResult();
+            else if (run.Args.Contains("second-album"))
+                secondStarted.TrySetResult();
+            else
+                return;
+            await finishDownloads.Task.WaitAsync(token);
+        };
+
+        async Task Run(OutboundIntent intent, string input, CancellationToken token = default)
+        {
+            await foreach (var _ in runtime.RunAsync(intent, OutboundProvider.YouTubeMusic, [input], _root, BundledId, token)) { }
+        }
+
+        var first = Run(OutboundIntent.SelectedDownload(false), "first-album");
+        var second = Task.CompletedTask;
+        try
+        {
+            await firstStarted.Task.WaitAsync(timeout);
+            second = Run(OutboundIntent.SelectedDownload(false), "second-album");
+            await secondStarted.Task.WaitAsync(timeout);
+            using var lookupTimeout = new CancellationTokenSource(timeout);
+            await Run(OutboundIntent.FindSelectedCopies, "--flat-playlist", lookupTimeout.Token);
+            Assert.That(first.IsCompleted || second.IsCompleted, Is.False);
+        }
+        finally
+        {
+            finishDownloads.TrySetResult();
+            await Task.WhenAll(first, second).WaitAsync(timeout);
+        }
+    }
+
+    [Test]
     public async Task ProcessOutputIncludesBothStreamsBeforeReportingNonzeroExit()
     {
         var runtime = CreateRuntime();

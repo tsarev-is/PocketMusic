@@ -23,6 +23,7 @@ internal sealed class AndroidBackgroundWork : IBackgroundWork
 
     private const string NotificationsAskedKey = "downloads.notifications-asked";
 
+    private readonly object _scheduleGate = new();
     private readonly Context _context;
     private readonly IAppSettings _settings;
     private readonly ILogger<AndroidBackgroundWork> _logger;
@@ -49,6 +50,26 @@ internal sealed class AndroidBackgroundWork : IBackgroundWork
     /// <inheritdoc />
     public bool IsDownloadJobPending => Scheduler?.GetPendingJob(DownloadJobService.JobId) is not null;
 
+    /// <inheritdoc />
+    public DownloadProcessExit PreviousDownloadProcessExit
+    {
+        get
+        {
+            if (_context.GetSystemService(Context.ActivityService) is not ActivityManager manager)
+                return DownloadProcessExit.Unknown;
+
+            var previous = manager.GetHistoricalProcessExitReasons(_context.PackageName, 0, 0)?
+                .FirstOrDefault(exit => exit.ProcessName == _context.PackageName);
+            return ((ApplicationExitInfoReason?)previous?.Reason) switch
+            {
+                ApplicationExitInfoReason.UserRequested => DownloadProcessExit.OwnerStopped,
+                ApplicationExitInfoReason.Signaled or ApplicationExitInfoReason.Crash or ApplicationExitInfoReason.CrashNative
+                    or ApplicationExitInfoReason.LowMemory => DownloadProcessExit.Interrupted,
+                _ => DownloadProcessExit.Unknown,
+            };
+        }
+    }
+
     private JobScheduler? Scheduler => _context.GetSystemService(Context.JobSchedulerService) as JobScheduler;
 
     /// <inheritdoc />
@@ -64,35 +85,45 @@ internal sealed class AndroidBackgroundWork : IBackgroundWork
             return ScheduleResult.Refused;
         }
 
-        AskForNotificationsOnce();
-        using var component = new ComponentName(_context, Java.Lang.Class.FromType(typeof(DownloadJobService)));
-        using var networkBuilder = new NetworkRequest.Builder();
-        networkBuilder.AddCapability(NetCapability.Internet);
-        if (network == DownloadNetwork.Unmetered)
+        lock (_scheduleGate)
         {
-            networkBuilder.AddCapability(NetCapability.NotMetered);
-        }
+            // Foreground, startup, and network callbacks can all ask for the same transfer.
+            // Replacing an equivalent UIDT job cancels the running executor on Android.
+            if (scheduler.GetPendingJob(DownloadJobService.JobId)?.RequiredNetwork is { } pending &&
+                pending.HasCapability(NetCapability.NotMetered) == (network == DownloadNetwork.Unmetered))
+                return ScheduleResult.Accepted;
 
-        using var request = networkBuilder.Build();
-        using var builder = new JobInfo.Builder(DownloadJobService.JobId, component);
-        builder.SetUserInitiated(true);
-        builder.SetRequiredNetwork(request);
-        builder.SetEstimatedNetworkBytes(Math.Max(estimatedBytes, 0), 0);
-        using var job = builder.Build()!;
-        var result = scheduler.Schedule(job);
-        if (result != JobScheduler.ResultSuccess)
-        {
-            _logger.LogWarning("The download job was refused by the system (result {Result}).", result);
-            return ScheduleResult.Refused;
-        }
+            AskForNotificationsOnce();
+            using var component = new ComponentName(_context, Java.Lang.Class.FromType(typeof(DownloadJobService)));
+            using var networkBuilder = new NetworkRequest.Builder();
+            networkBuilder.AddCapability(NetCapability.Internet);
+            if (network == DownloadNetwork.Unmetered)
+            {
+                networkBuilder.AddCapability(NetCapability.NotMetered);
+            }
 
-        return ScheduleResult.Accepted;
+            using var request = networkBuilder.Build();
+            using var builder = new JobInfo.Builder(DownloadJobService.JobId, component);
+            builder.SetUserInitiated(true);
+            builder.SetRequiredNetwork(request);
+            builder.SetEstimatedNetworkBytes(Math.Max(estimatedBytes, 0), 0);
+            using var job = builder.Build()!;
+            var result = scheduler.Schedule(job);
+            if (result != JobScheduler.ResultSuccess)
+            {
+                _logger.LogWarning("The download job was refused by the system (result {Result}).", result);
+                return ScheduleResult.Refused;
+            }
+
+            return ScheduleResult.Accepted;
+        }
     }
 
     /// <inheritdoc />
     public void CancelDownloads()
     {
-        Scheduler?.Cancel(DownloadJobService.JobId);
+        lock (_scheduleGate)
+            Scheduler?.Cancel(DownloadJobService.JobId);
     }
 
     private static bool IsVisible()

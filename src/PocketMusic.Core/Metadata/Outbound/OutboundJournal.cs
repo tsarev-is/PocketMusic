@@ -16,9 +16,9 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
     {
         await writer.Ready.WaitAsync(token).ConfigureAwait(false);
         return await writer.Database.ReadAsync(c => c.Query(
-            "SELECT operation, provider, at, ok, blocked FROM outbound_log WHERE at >= @cutoff ORDER BY at DESC, rowid DESC",
+            "SELECT operation, provider, at, ok, blocked, cancelled>0 AND unsuccessful=0 AND blocked=0 FROM outbound_log WHERE at >= @cutoff ORDER BY at DESC, rowid DESC",
             r => new OutboundEntry(Parse<OutboundOperation>(r.GetString(0)), Parse<OutboundProvider>(r.GetString(1)),
-                DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2)), r.GetBoolean(3), r.GetBoolean(4)), ("@cutoff", Cutoff)), token)
+                DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2)), r.GetBoolean(3), r.GetBoolean(4), r.GetBoolean(5)), ("@cutoff", Cutoff)), token)
             .ConfigureAwait(false);
     }
 
@@ -48,12 +48,16 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
         c.Execute("DELETE FROM outbound_log WHERE id=@id AND attempts=1", ("@id", id));
         c.Execute("""
             UPDATE outbound_log SET attempts=attempts-1, unsuccessful=unsuccessful-1,
-                ok=(unsuccessful=1 AND blocked=0) WHERE id=@id
+                ok=(unsuccessful=1 AND blocked=0 AND cancelled=0) WHERE id=@id
             """, ("@id", id));
     });
 
     internal Task SucceedAsync(string id) => writer.ExecuteAsync(c => c.Execute("""
-        UPDATE outbound_log SET unsuccessful=unsuccessful-1, ok=(unsuccessful=1 AND blocked=0) WHERE id=@id
+        UPDATE outbound_log SET unsuccessful=unsuccessful-1, ok=(unsuccessful=1 AND blocked=0 AND cancelled=0) WHERE id=@id
+        """, ("@id", id)));
+
+    internal Task CancelAsync(string id) => writer.ExecuteAsync(c => c.Execute("""
+        UPDATE outbound_log SET unsuccessful=unsuccessful-1, cancelled=cancelled+1, ok=0 WHERE id=@id
         """, ("@id", id)));
 
     /// <summary>

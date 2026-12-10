@@ -206,7 +206,8 @@ public static class YtDlpProtocol
     /// </returns>
     public static IReadOnlyList<string> Arguments(DownloadUnit unit, string stagingRoot)
     {
-        var format = DefaultFormat;
+        var profile = unit.Owner.Discography?.Profile ?? DefaultFormat;
+        var format = AudioProfile.ForCodec(unit.Owner.Discography?.Format, profile) ?? profile;
         var args = new List<string>
         {
             "--newline", "--progress", "--color", "never", "--continue", "--no-overwrites", "--no-mtime",
@@ -223,6 +224,11 @@ public static class YtDlpProtocol
             args.AddRange(["--yes-playlist", "--ignore-errors", "-I", string.Join(',', unit.Indexes.Select(i => i.ToString(CultureInfo.InvariantCulture))),
                 "-o", Path.Combine(stagingRoot, "%(playlist_index)d", "%(id)s.f%(format_id)s.%(ext)s")]);
         }
+        else if (unit.IsSeparateAlbum)
+        {
+            args.AddRange(["--no-playlist", "--ignore-errors", "-o",
+                Path.Combine(stagingRoot, "%(id)s", "%(id)s.f%(format_id)s.%(ext)s")]);
+        }
         else
         {
             if (unit.Owner is { Kind: DownloadKind.Link, Link.Type: LinkType.Unknown })
@@ -233,7 +239,10 @@ public static class YtDlpProtocol
         }
 
         args.Add("--");
-        args.Add(unit.IsPlaylist ? unit.Owner.Url ?? unit.Owner.TargetRef : unit.Tracks[0].CandidateRef ?? unit.Tracks[0].Url ?? unit.Tracks[0].TargetRef);
+        if (unit.IsSeparateAlbum)
+            args.AddRange(unit.Tracks.Select(t => t.CandidateRef ?? t.Url ?? t.TargetRef));
+        else
+            args.Add(unit.IsPlaylist ? unit.Owner.Url ?? unit.Owner.TargetRef : unit.Tracks[0].CandidateRef ?? unit.Tracks[0].Url ?? unit.Tracks[0].TargetRef);
         return args;
     }
 
@@ -254,6 +263,8 @@ public static class YtDlpProtocol
     /// </returns>
     public static string TrackFolder(DownloadUnit unit, string stagingRoot, DownloadJob track)
     {
+        if (unit.IsSeparateAlbum && track.SourceId is { } id)
+            return Path.Combine(stagingRoot, id);
         return unit.IsPlaylist && track.ItemIndex is { } index
             ? Path.Combine(stagingRoot, index.ToString(CultureInfo.InvariantCulture))
             : stagingRoot;

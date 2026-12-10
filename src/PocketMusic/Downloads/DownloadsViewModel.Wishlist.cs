@@ -10,6 +10,13 @@ public sealed partial class DownloadsViewModel
 {
     private WishlistStore? _wishlistStore;
     private WishlistDownloads? _wishlistDownloads;
+    private readonly HashSet<long> _findingWishlist = [];
+    private bool _findingAll;
+    internal bool IsDownloadingAll { get; private set; }
+    private int _wishlistRefresh;
+
+    internal bool IsFindingAll => _findingAll;
+    internal bool IsFinding(WishlistItem item) => _findingWishlist.Contains(item.Id);
 
     /// <summary>
     /// The items of the segment «Желаемое», the newest first.
@@ -49,8 +56,13 @@ public sealed partial class DownloadsViewModel
 
         try
         {
-            WishlistItems = await store.ListAsync().ConfigureAwait(true);
-            OnPropertyChanged(nameof(WishlistItems));
+            var revision = ++_wishlistRefresh;
+            var items = await store.ListAsync().ConfigureAwait(true);
+            if (_wishlistRefresh == revision)
+            {
+                WishlistItems = items;
+                OnPropertyChanged(nameof(WishlistItems));
+            }
         }
         catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or IOException)
         {
@@ -58,8 +70,97 @@ public sealed partial class DownloadsViewModel
         }
     }
 
+    internal async Task FindWishlistAsync(WishlistItem item)
+    {
+        if (_wishlistDownloads is not { } downloads || !_findingWishlist.Add(item.Id))
+            return;
+        OnPropertyChanged(nameof(WishlistItems));
+        try
+        {
+            await downloads.FindAsync(item).ConfigureAwait(true);
+            await LoadWishlistAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            _logger.LogWarning(ex, "Wishlist copies could not be saved.");
+        }
+        finally
+        {
+            _findingWishlist.Remove(item.Id);
+            OnPropertyChanged(nameof(WishlistItems));
+        }
+    }
+
+    internal async Task FindAllWishlistAsync()
+    {
+        if (_findingAll)
+            return;
+        _findingAll = true;
+        OnPropertyChanged(nameof(WishlistItems));
+        try
+        {
+            foreach (var item in WishlistItems)
+                await FindWishlistAsync(item).ConfigureAwait(true);
+        }
+        finally
+        {
+            _findingAll = false;
+            OnPropertyChanged(nameof(WishlistItems));
+        }
+    }
+
+    internal async Task<string?> DownloadAllWishlistAsync()
+    {
+        if (_wishlistDownloads is not { } downloads || IsDownloadingAll)
+            return null;
+
+        var started = 0;
+        var noSpace = 0;
+        var failed = 0;
+        IsDownloadingAll = true;
+        OnPropertyChanged(nameof(WishlistItems));
+        try
+        {
+            foreach (var item in WishlistItems.Where(i => i.SearchState == WishlistSearchState.Found))
+            {
+                try
+                {
+                    switch (await downloads.DownloadFoundAsync(item).ConfigureAwait(true))
+                    {
+                        case WishlistOutcome.Started: started++; break;
+                        case WishlistOutcome.NoSpace: noSpace++; break;
+                        default: failed++; break;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException or SourceSearchException)
+                {
+                    _logger.LogWarning(ex, "A wishlist download could not be queued.");
+                    failed++;
+                }
+            }
+        }
+        finally
+        {
+            IsDownloadingAll = false;
+            OnPropertyChanged(nameof(WishlistItems));
+        }
+
+        var summary = new List<string> { $"В очереди: {started}" };
+        if (noSpace > 0)
+            summary.Add($"не хватает места: {noSpace}");
+        if (failed > 0)
+            summary.Add($"не удалось: {failed}");
+        return string.Join(" · ", summary);
+    }
+
+    internal void UndoRemoveWishlist(WishlistItem item)
+    {
+        if (_wishlistStore is { } store)
+            _ = store.RestoreAsync(item);
+    }
+
     /// <summary>
-    /// Finds a copy of an item and downloads it (an explicit action of the owner).
+    /// Downloads a remembered copy of a wishlist item.
     /// </summary>
     /// <param name="item">
     /// The item.
@@ -76,15 +177,17 @@ public sealed partial class DownloadsViewModel
 
         try
         {
-            return await downloads.DownloadAsync(item).ConfigureAwait(true) switch
+            return await downloads.DownloadFoundAsync(item, allowChoice: true).ConfigureAwait(true) switch
             {
+                WishlistOutcome.NoSpace => "Не хватает места",
                 WishlistOutcome.NoSource => OnlineSearchTexts.WishlistNoSource,
                 WishlistOutcome.NeedsChoice => OnlineSearchTexts.WishlistNeedsChoice,
                 _ => null,
             };
         }
-        catch (SourceSearchException)
+        catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException or SourceSearchException)
         {
+            _logger.LogWarning(ex, "A wishlist download could not be queued.");
             return OnlineSearchTexts.Unreachable;
         }
     }

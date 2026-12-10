@@ -576,4 +576,7 @@
   </data>
   <data name="ExtractorStable" xml:space="preserve"><value>Стабильный</value></data>
   <data name="ExtractorNightly" xml:space="preserve"><value>Ночной</value></data>
+  <data name="PrivacyCancelled" xml:space="preserve">
+    <value>Отменено</value>
+  </data>
 </root>

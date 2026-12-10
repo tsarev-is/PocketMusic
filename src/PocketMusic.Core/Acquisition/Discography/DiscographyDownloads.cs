@@ -1,0 +1,263 @@
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Metadata.Enrichment;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Search.Matching;
+using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.YouTube;
+
+namespace PocketMusic.Core.Acquisition.Discography;
+
+/// <summary>
+/// Stores a batch budget, an album plan, or the position and identity of a child track.
+/// </summary>
+public sealed record DiscographyJob(DiscographyEdition? Edition = null, int? Position = null,
+    IReadOnlyList<AlbumCandidate>? Candidates = null, int CandidateIndex = 0, long EstimatedBytes = 0, long Budget = 0,
+    bool Handled = false, string? Format = null, string? Profile = null, string? ArtistMbid = null, bool AutomaticCandidate = false,
+    DiscographyTrack? Track = null, int ListedCandidates = 0, string? ArtistBrowseId = null)
+{
+    /// <summary>
+    /// The child track, including rows written before album plans and track details were separated.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DiscographyTrack? TrackDetails => Track ?? (Position is not null ? Edition?.Tracks.FirstOrDefault() : null);
+
+    /// <summary>
+    /// The number of candidates available from the persisted album plan.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int CandidateCount => Candidates?.Count ?? ListedCandidates;
+}
+
+/// <summary>
+/// Prepares explicit album selections, and records the confirmed edition, budget and candidate list in the download tree.
+/// </summary>
+public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCatalog catalog, YouTubeDiscography youtube, YouTubeMusicSearch search,
+    DownloadCoordinator downloads, IDownloadFiles files, IStorageAccess storage, IAppDirectories directories, ILogger<DiscographyDownloads> logger)
+{
+    public long FreeSpace => Math.Min(files.FreeSpace(directories.StagingDirectory), files.FreeSpace(storage.CollectionRoot));
+
+    public static long BudgetFor(long estimate) => estimate + (estimate + 9) / 10;
+
+    public static long Shortfall(long estimate, long free) => Math.Max(0, estimate - free);
+
+    public static long ReserveShortfall(long estimate, long free) => estimate > 0 ? Math.Max(0, SpacePolicy.Required(estimate) - free) : 0;
+
+    public async Task<EditionPresence> PresenceAsync(DiscographyEdition edition)
+    {
+        var owned = await store.CollectionAsync(edition.Artist, edition.ArtistMbid, edition.GroupId).ConfigureAwait(false);
+        return DiscographyMatching.Presence(edition, owned);
+    }
+
+    public async Task<IReadOnlyDictionary<string, PreparedAlbum>> PrepareBatchAsync(string artist,
+        IReadOnlyList<(DiscographyEdition Edition, string ReleaseTitle)> selections, CancellationToken token)
+    {
+        var albums = new Dictionary<string, PreparedAlbum>(StringComparer.Ordinal);
+        foreach (var (edition, _) in selections.DistinctBy(s => s.Edition.Id))
+        {
+            token.ThrowIfCancellationRequested();
+            albums[edition.Id] = new(edition, await PresenceAsync(edition).ConfigureAwait(false), []);
+        }
+
+        var missing = selections.Where(s => !albums[s.Edition.Id].Presence.Complete).ToList();
+        if (missing.Count == 0)
+            return albums;
+
+        async Task<IReadOnlyList<CatalogRelease>> ChannelAsync(CancellationToken ct)
+        {
+            try
+            {
+                return await catalog.ChannelAsync(artist, OutboundIntent.ArtistDiscography, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsSourceFailure(ex))
+            {
+                logger.LogInformation("The artist's channel could not be inspected ({Error}).", ex.GetType().Name);
+                return [];
+            }
+        }
+
+        try
+        {
+            var copies = await youtube.CopiesAsync(missing, ChannelAsync, token).ConfigureAwait(false);
+            foreach (var (edition, _) in missing)
+            {
+                var result = copies.GetValueOrDefault(edition.Id);
+                var candidates = RankWithOpenedAlbum(edition, result?.Copies ?? []);
+                albums[edition.Id] = albums[edition.Id] with { Candidates = candidates, SearchFailed = candidates.Count == 0 && result?.SearchFailed == true };
+            }
+        }
+        catch (Exception ex) when (IsSourceFailure(ex))
+        {
+            logger.LogInformation("Album copies could not be inspected ({Error}).", ex.GetType().Name);
+            foreach (var (edition, _) in missing)
+            {
+                var direct = RankWithOpenedAlbum(edition, []);
+                albums[edition.Id] = albums[edition.Id] with { Candidates = direct, SearchFailed = direct.Count == 0 };
+            }
+        }
+        return albums;
+    }
+
+    public async Task<PreparedAlbum> PrepareAsync(DiscographyEdition edition, bool missingSingles, CancellationToken token)
+    {
+        if (!missingSingles)
+            return (await PrepareBatchAsync(edition.Artist, [(edition, edition.Title)], token).ConfigureAwait(false))[edition.Id];
+
+        var presence = await PresenceAsync(edition).ConfigureAwait(false);
+        var picks = new Dictionary<int, DownloadRequest>();
+        var searchFailed = false;
+        foreach (var track in edition.Tracks.Where(t => !presence.Tracks.ContainsKey(t.Position)))
+        {
+            try
+            {
+                var artist = track.Artist ?? edition.Artist;
+                var copies = await search.FindCopiesAsync(artist + " " + track.Title, OutboundIntent.FindSelectedCopies, token).ConfigureAwait(false);
+                var decision = KnownTargetMatcher.Decide(new(track.Title, [artist], track.DurationMs),
+                    copies.Where(c => track.DurationMs is null || DiscographyMatching.DurationMatches(track.DurationMs, c.DurationMs))
+                        .Select(ResultNormalizer.Normalize));
+                if (NetworkDownloads.Target(track.Title, artist, edition.Title, track.DurationMs, decision) is { } request)
+                    picks[track.Position] = request with { Item = request.Item with { ExpectedSize = DiscographyMatching.TrackEstimate(track.DurationMs) } };
+            }
+            catch (Exception ex) when (IsSourceFailure(ex))
+            {
+                searchFailed = true;
+                logger.LogInformation("Track copies could not be found ({Error}).", ex.GetType().Name);
+            }
+        }
+        return new(edition, presence, [], picks, SearchFailed: searchFailed);
+    }
+
+    private static IReadOnlyList<AlbumCandidate> RankWithOpenedAlbum(DiscographyEdition edition, IEnumerable<AlbumCopy> copies)
+    {
+        var ranked = DiscographyMatching.Rank(edition, copies);
+        if (ranked.Count > 0 || edition.IsMusicBrainz)
+            return ranked;
+        // An explicitly opened YouTube Music album also names the original recordings itself.
+        // Some album browse pages expose those recordings without a public playlist ID.
+        var tracks = edition.Tracks.Where(t => !string.IsNullOrWhiteSpace(t.VideoId))
+            .Select(t => new AlbumCopyTrack(t.Position, t.VideoId!, t.Title, t.DurationMs)).ToList();
+        return DiscographyMatching.Rank(edition, [new(edition.Id, edition.Title, edition.Artist, tracks, 1, IsPlaylist: false)]);
+    }
+
+    public async Task<long?> StartAsync(DiscographyArtist artist, string? mbid, IReadOnlyList<PreparedAlbum> selected, bool wifiOnly, bool albumOnly)
+    {
+        if (selected.Count == 0 || ReserveShortfall(selected.Sum(a => a.Estimate), FreeSpace) > 0)
+            return null;
+
+        var requests = new List<DownloadRequest>();
+        foreach (var album in selected.OrderBy(a => DiscographyMatching.DateSortKey(a.Edition.Date), StringComparer.Ordinal))
+        {
+            var current = await PresenceAsync(album.Edition).ConfigureAwait(false);
+            requests.Add(Request(album with { Presence = current }, wifiOnly));
+        }
+
+        if (albumOnly && requests.Count == 1)
+        {
+            var request = requests[0];
+            return await downloads.EnqueueAsync(request with
+            {
+                Item = request.Item with { Discography = request.Item.Discography! with { Budget = BudgetFor(request.Item.Discography!.EstimatedBytes) } },
+            }).ConfigureAwait(false);
+        }
+
+        var editions = selected.Select(a => a.Edition.Id).Distinct().Order(StringComparer.Ordinal);
+        var key = (mbid ?? artist.Key) + ":" + string.Join(',', editions);
+        var root = new DownloadItem("Discography", key, null, artist.Name, artist.Name)
+        {
+            Discography = new(Budget: BudgetFor(selected.Sum(a => a.Estimate)), Profile: AudioProfile.Selector, ArtistMbid: mbid, ArtistBrowseId: artist.NetworkId),
+        };
+        return await downloads.EnqueueAsync(new DownloadRequest(DownloadKind.Discography, root, requests, wifiOnly)).ConfigureAwait(false);
+    }
+
+    public async Task<long> RetryAsync(DownloadJob album, bool missingTracks = false, CancellationToken token = default)
+    {
+        if (await downloads.Store.GetAsync(album.Id).ConfigureAwait(false) is not { Discography.Edition: { } edition } current)
+            return 0;
+        album = current;
+        var selected = await PrepareAsync(edition, missingTracks, token).ConfigureAwait(false);
+        if (ReserveShortfall(selected.Estimate, FreeSpace) is > 0 and var missing)
+            return missing;
+        await downloads.Store.ReplaceDiscographyAlbumAsync(album.Id, Request(selected, album.WifiOnly), BudgetFor(selected.Estimate), ownerChoseCandidate: missingTracks)
+            .ConfigureAwait(false);
+        await downloads.ScheduleAsync().ConfigureAwait(false);
+        return 0;
+    }
+
+    public async Task<long> ChooseAsync(DownloadJob album, int index)
+    {
+        if (await downloads.Store.GetAsync(album.Id).ConfigureAwait(false) is not { Discography: { Edition: { } edition, Candidates: { } candidates } } current ||
+            index < 0 || index >= candidates.Count)
+            return 0;
+        album = current;
+        var prepared = new PreparedAlbum(edition, await PresenceAsync(edition).ConfigureAwait(false), candidates, Selected: index);
+        if (ReserveShortfall(prepared.Estimate, FreeSpace) is > 0 and var missing)
+            return missing;
+        await downloads.Store.ReplaceDiscographyAlbumAsync(album.Id, Request(prepared, album.WifiOnly), BudgetFor(prepared.Estimate), ownerChoseCandidate: true)
+            .ConfigureAwait(false);
+        await downloads.ScheduleAsync().ConfigureAwait(false);
+        return 0;
+    }
+
+    internal static DownloadRequest Request(PreparedAlbum album, bool wifiOnly)
+    {
+        var edition = album.Edition with { CoverUrl = null };
+        var copy = album.Candidate;
+        var job = new DiscographyJob(edition, Candidates: album.Candidates, CandidateIndex: album.Selected, EstimatedBytes: album.Estimate,
+            Profile: AudioProfile.Selector);
+        var item = new DownloadItem(copy?.Copy.Source ?? "YouTubeMusic", edition.Id, copy?.Copy.Url, edition.Title, edition.Artist, edition.Title)
+        {
+            Discography = job,
+        };
+        var noSource = copy is null && album.Singles is null && !album.Presence.Complete;
+        var tracks = edition.Tracks.Select(track =>
+        {
+            var match = copy?.Matches.GetValueOrDefault(track.Position);
+            var single = album.Singles?.GetValueOrDefault(track.Position);
+            var present = album.Presence.Tracks.GetValueOrDefault(track.Position);
+            var source = match is null ? single?.Item.Source ?? "YouTubeMusic" : copy!.Copy.Source;
+            var id = match?.Id ?? single?.Item.SourceId;
+            var url = match is not null ? "https://music.youtube.com/watch?v=" + Uri.EscapeDataString(match.Id) : single?.Item.Url;
+            var child = new DownloadItem(source, id, url, track.Title, track.Artist ?? edition.Artist, edition.Title,
+                copy?.Copy.IsPlaylist == true ? match?.Index : null, match?.DurationMs ?? track.DurationMs,
+                match is not null ? DiscographyMatching.TrackEstimate(match.DurationMs, copy?.Copy.Format?.BitrateKbps ?? 160) : single?.Item.ExpectedSize)
+            {
+                InitialReason = present is not null ? DownloadReason.AlreadyInCollection :
+                    id is not null || single?.Candidates is { Count: > 0 } ? DownloadReason.None :
+                    album.SearchFailed ? DownloadReason.Other : DownloadReason.NoMatchingCopy,
+                ExistingTrackId = present?.Id,
+                Discography = new(Position: track.Position, Track: track),
+                Link = new(LinkType.Track, edition.Artist, edition.Year, track.Number),
+            };
+            return new DownloadRequest(DownloadKind.Track, child, WifiOnly: wifiOnly, Candidates: single?.Candidates);
+        }).ToList();
+        return new(DownloadKind.Album, item with { InitialReason = noSource && !album.SearchFailed ? DownloadReason.NoMatchingCopy : DownloadReason.None },
+            tracks, wifiOnly);
+    }
+
+    public static bool IsSourceFailure(Exception ex) => ex is IOException or HttpRequestException or System.Text.Json.JsonException
+        or SourceSearchException or OutboundServiceDisabledException or OutboundBlockedException;
+
+    internal static TagEdit? Tags(DownloadJob job, DiscographyEdition? edition)
+    {
+        if (edition is null || job.Discography?.TrackDetails is not { } track)
+            return null;
+        return new()
+        {
+            Title = track.Title,
+            Artist = track.Artist ?? edition.Artist,
+            Album = edition.Title,
+            AlbumArtist = edition.Artist,
+            Date = edition.Date,
+            TrackNumber = track.Number,
+            DiscNumber = track.Disc,
+            DiscTotal = edition.DiscCount,
+            RecordingMbid = track.RecordingMbid,
+            ReleaseMbid = edition.IsMusicBrainz ? edition.Id : null,
+            ReleaseGroupMbid = edition.IsMusicBrainz ? edition.GroupId : null,
+            ArtistMbid = track.ArtistMbid ?? edition.ArtistMbid,
+            AlbumArtistMbid = edition.ArtistMbid,
+            ReleaseType = edition.PrimaryType?.ToLowerInvariant(),
+        };
+    }
+}

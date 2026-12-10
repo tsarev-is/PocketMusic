@@ -132,6 +132,12 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec) :
 public sealed class LibraryCatalogue(LibraryDatabase database)
 {
     /// <summary>
+    /// Checks whether an artist is an individual catalog entry and can have a discography.
+    /// </summary>
+    public Task<bool> IsNormalArtistAsync(long id) => database.ReadAsync(c => c.Scalar<string>(
+        "SELECT kind FROM artist WHERE id=@id", ("@id", id)) == "normal");
+
+    /// <summary>
     /// Creates an independent page cache for the given list specification.
     /// </summary>
     public LibraryListSource List(ListSpec spec) => new(database, spec);

@@ -283,6 +283,8 @@ public sealed record PublishRequest(
 /// </param>
 public sealed record TagHints(string? Title, string? Artist, string? Album, int? TrackNumber, int? Year = null, string? AlbumArtist = null)
 {
+    public PocketMusic.Core.Metadata.Enrichment.TagEdit? Edition { get; init; }
+
     /// <summary>
     /// Fills the empty fields of <paramref name="tags"/> from the hints.
     /// </summary>
@@ -294,6 +296,8 @@ public sealed record TagHints(string? Title, string? Artist, string? Album, int?
     /// </returns>
     public TagSnapshot Fill(TagSnapshot tags)
     {
+        if (Edition is not null)
+            return Edition.ApplyTo(tags);
         return tags with
         {
             Title = string.IsNullOrWhiteSpace(tags.Title) && !string.IsNullOrWhiteSpace(Title) ? Title : tags.Title,

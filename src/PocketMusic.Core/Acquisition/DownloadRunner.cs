@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Acquisition;
@@ -55,6 +57,8 @@ public sealed record DownloadTuning(TimeSpan ProgressInterval, TimeSpan SpaceChe
 public sealed class DownloadRunner
 {
     private readonly IDownloadEnrichment? _enrichment;
+    private readonly DiscographyCovers? _covers;
+    private readonly TagWriter? _tags;
     private readonly DownloadJobStore _store;
     private readonly IDownloadEngine _engine;
     private readonly IMediaVerifier _verifier;
@@ -113,9 +117,12 @@ public sealed class DownloadRunner
     /// </param>
     public DownloadRunner(DownloadJobStore store, IDownloadEngine engine, IMediaVerifier verifier, IPublishRequests publish,
         IStorageAccess storage, INetworkStatus network, IDownloadFiles files, IAppDirectories directories, ILogger<DownloadRunner> logger,
-        DownloadTuning? tuning = null, Func<CancellationToken, Task>? startupGate = null, IDownloadEnrichment? enrichment = null)
+        DownloadTuning? tuning = null, Func<CancellationToken, Task>? startupGate = null, IDownloadEnrichment? enrichment = null,
+        DiscographyCovers? covers = null, TagWriter? tags = null)
     {
         _enrichment = enrichment;
+        _covers = covers;
+        _tags = tags;
         _store = store;
         _engine = engine;
         _verifier = verifier;
@@ -291,7 +298,7 @@ public sealed class DownloadRunner
                 await _store.ApplyAsync(job.Id, DownloadTrigger.Published, update: j => j with { TrackId = published.TrackId, PublishJobId = published.Id, StagedFile = null })
                     .ConfigureAwait(false);
                 DeleteQuietly(TrackFolderOf(job));
-                await NotifyPublishedAsync(published.TrackId).ConfigureAwait(false);
+                await NotifyPublishedAsync(job, published.TrackId).ConfigureAwait(false);
                 return;
             }
 
@@ -406,6 +413,13 @@ public sealed class DownloadRunner
                 }
 
                 var busy = _running.Keys.SelectMany(u => u.Tracks).Select(t => t.Id).ToHashSet();
+                var advanced = false;
+                foreach (var album in jobs.Where(j => j is { Kind: DownloadKind.Album, State: DownloadState.Failed, Discography.Candidates.Count: > 1 }
+                    && !jobs.Any(t => t.ParentId == j.Id && busy.Contains(t.Id))))
+                    advanced |= await _store.AdvanceDiscographyCandidateAsync(album.Id).ConfigureAwait(false);
+                if (advanced)
+                    continue;
+
                 foreach (var unit in DownloadPlanner.Plan(jobs, busy))
                 {
                     if (tasks.Count >= DownloadPlanner.MaxProcesses)
@@ -575,8 +589,9 @@ public sealed class DownloadRunner
                 continue;
             }
 
-            if (track.StagedFile is null && track.ProvenanceId is { } provenance
-                && await _store.FindImportedTrackAsync(provenance).ConfigureAwait(false) is { } existing)
+            var existing = track.Discography is not null ? await _store.FindEditionTrackAsync(track).ConfigureAwait(false)
+                : track.ProvenanceId is { } provenance ? await _store.FindImportedTrackAsync(provenance).ConfigureAwait(false) : null;
+            if (track.StagedFile is null && existing.HasValue)
             {
                 await _store.ApplyAsync(track.Id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = existing }).ConfigureAwait(false);
                 DeleteQuietly(TrackFolderOf(track));
@@ -651,8 +666,8 @@ public sealed class DownloadRunner
                     if (moved.Add(lostPlace.Id))
                     {
                         _logger.LogInformation("Track {Job} is no longer at position {Index} of its list; it is resolved again.", lostPlace.Id, item.Index);
-                        results[lostPlace.Id] = lostPlace.Url is null ? (EngineError.Unavailable, "playlist_changed") : (EngineError.ExpiredLink, "playlist_changed");
-                        if (lostPlace.Url is { } own)
+                        results[lostPlace.Id] = lostPlace.Discography is not null || lostPlace.Url is null ? (EngineError.Unavailable, "playlist_changed") : (EngineError.ExpiredLink, "playlist_changed");
+                        if (lostPlace.Discography is null && lostPlace.Url is { } own)
                         {
                             await _store.UpdateAsync(lostPlace.Id, j => j with { CandidateRef = own }, notify: false).ConfigureAwait(false);
                         }
@@ -695,10 +710,11 @@ public sealed class DownloadRunner
                         {
                             Kind = DownloadKind.Track,
                             SourceId = started.SourceId ?? j.SourceId,
-                            // A copy that the app matched keeps its matched title, artist and album: the title of the video
-                            // («… (Official Video) [4K Remaster]») never reaches the tags or the file name.
-                            Title = j.Link is { Matched: true } ? j.Title : started.Title ?? j.Title,
-                            Artist = j.Link is { Matched: true } ? j.Artist ?? started.Artist : started.Artist ?? j.Artist,
+                            // A discography job and a copy that the app matched keep their known title, artist and album:
+                            // the title of the video («… (Official Video) [4K Remaster]») never reaches the tags or the file name.
+                            Title = j.Discography is not null || j.Link is { Matched: true } ? j.Title : started.Title ?? j.Title,
+                            Artist = j.Discography is not null ? j.Artist
+                                : j.Link is { Matched: true } ? j.Artist ?? started.Artist : started.Artist ?? j.Artist,
                             Album = j.Link is { Matched: true } ? j.Album ?? started.Album
                                 : j.Link?.AlbumArtist is not null ? j.Album ?? started.Album : started.Album ?? j.Album,
                             Url = j.Url ?? started.Url,
@@ -715,7 +731,7 @@ public sealed class DownloadRunner
                             BytesTotal = switched ? started.Size : started.Size ?? j.BytesTotal,
                             BytesDone = switched ? 0 : j.BytesDone,
                             ExpectedSize = started.Size ?? (long?)(started.Metadata?.Bitrate * started.DurationMs / 8) ?? j.ExpectedSize,
-                            ExpectedDurationMs = started.DurationMs ?? j.ExpectedDurationMs,
+                            ExpectedDurationMs = j.Discography is not null ? j.ExpectedDurationMs : started.DurationMs ?? j.ExpectedDurationMs,
                         }).ConfigureAwait(false);
                         if (resolved is { Accepted: true, Job.Link: not null } &&
                             !SpacePolicy.IsEnough(SpacePolicy.ExpectedSize(resolved.Job), resolved.Job.BytesDone, _files.FreeSpace(root), _files.FreeSpace(_storage.CollectionRoot)))
@@ -983,6 +999,17 @@ public sealed class DownloadRunner
             }
         }
 
+        var format = await _store.CheckAlbumFormatAsync(job).ConfigureAwait(false);
+        if (format != AlbumFormatDecision.Accept)
+        {
+            DeleteQuietly(TrackFolderOf(job));
+            var choice = format == AlbumFormatDecision.ChoiceRequired;
+            await _store.ApplyAsync(id, choice ? DownloadTrigger.WaitForUser : DownloadTrigger.Fail,
+                choice ? DownloadReason.ChoiceRequired : DownloadReason.FormatUnsupported,
+                j => j with { ErrorDetail = "album_format_mismatch", StagedFile = null, BytesDone = 0, FormatId = null }).ConfigureAwait(false);
+            return;
+        }
+
         // The commit point: once publishing, the file goes into the collection; a pause or a cancel that came first wins here.
         if (await _store.ApplyAsync(id, DownloadTrigger.Verified).ConfigureAwait(false) is not { Accepted: true })
         {
@@ -1006,6 +1033,15 @@ public sealed class DownloadRunner
         }
 
         var folder = TrackFolderOf(job);
+        if (job.Discography is not null && await _store.FindEditionTrackAsync(job).ConfigureAwait(false) is { } existing)
+        {
+            await _store.ApplyAsync(id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = existing, StagedFile = null }).ConfigureAwait(false);
+            DeleteQuietly(folder);
+            return;
+        }
+
+        var edition = job.Discography is null ? null : await _store.AlbumEditionAsync(job).ConfigureAwait(false);
+        var edit = DiscographyDownloads.Tags(job, edition);
         var source = staged;
         if (!DownloadStaging.IsReady(staged))
         {
@@ -1020,7 +1056,13 @@ public sealed class DownloadRunner
                 await _store.UpdateAsync(id, j => j with { StagedFile = ready, StagedFrom = staged }, notify: false).ConfigureAwait(false);
                 _files.Move(staged, ready);
                 await _store.UpdateAsync(id, j => j with { StagedFrom = null }, notify: false).ConfigureAwait(false);
-                if (!_files.WriteSourceTags(ready, job))
+                if (edit is not null && _tags is not null)
+                {
+                    try { _tags.Write(ready, edit); }
+                    catch (Exception ex) when (ex is IOException or TagsNotWritableException or UnauthorizedAccessException)
+                    { _logger.LogInformation(ex, "Edition tags will be applied by publication."); }
+                }
+                else if (!_files.WriteSourceTags(ready, job))
                 {
                     _logger.LogInformation("Track {Job} keeps its file untagged; the publication takes the tags of the source.", id);
                 }
@@ -1029,7 +1071,7 @@ public sealed class DownloadRunner
             }
         }
 
-        var hints = new TagHints(job.Title, job.Artist, job.Album, job.Link?.TrackNumber ?? (job.Link is null ? job.ItemIndex : null), job.Link?.Year, job.Link?.AlbumArtist);
+        var hints = new TagHints(job.Title, job.Artist, job.Album, job.Link?.TrackNumber ?? (job.Link is null ? job.ItemIndex : null), job.Link?.Year, job.Link?.AlbumArtist) { Edition = edit };
         var result = await _publish.PublishAsync(new PublishRequest(PublishKind.Download, source, Staging: true,
             ProvenanceSourceId: job.ProvenanceId, ProvenanceUrl: job.Url, Hints: hints), CancellationToken.None).ConfigureAwait(false);
         switch (result.Outcome)
@@ -1043,7 +1085,7 @@ public sealed class DownloadRunner
                     Speed = null,
                 }).ConfigureAwait(false);
                 DeleteQuietly(folder);
-                await NotifyPublishedAsync(result.TrackId).ConfigureAwait(false);
+                await NotifyPublishedAsync(job, result.TrackId).ConfigureAwait(false);
                 break;
             case PublishOutcome.Failed when result.ErrorCode == PublishCodes.NoSpace:
                 await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace,
@@ -1068,8 +1110,14 @@ public sealed class DownloadRunner
         }
     }
 
-    private async Task NotifyPublishedAsync(long? trackId)
+    private async Task NotifyPublishedAsync(DownloadJob job, long? trackId)
     {
+        if (job.Discography is not null && (await _store.AlbumEditionAsync(job).ConfigureAwait(false))?.IsMusicBrainz == true)
+        {
+            if (_covers is not null)
+                await _covers.PublishedAsync().ConfigureAwait(false);
+            return;
+        }
         if (_enrichment is null || trackId is not { } id) return;
         try { await _enrichment.AfterPublicationAsync(id, CancellationToken.None).ConfigureAwait(false); }
         catch (Exception ex) when (ex is not OutOfMemoryException)

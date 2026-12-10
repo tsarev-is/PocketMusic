@@ -142,6 +142,8 @@ public sealed partial class LibraryScreen
             }));
             bottom.Content = new StackPanel { Children = { Ui.Text(string.Format(Strings.LibSelectedCount, RuNumber.Format(count)), "Headline"), buttons } };
         }
+        else if (discography is { Selecting: true } && discographyPages is not null)
+            bottom.Content = discographyPages.SelectionBar(this, discography);
         else bottom.Content = null;
     }
 

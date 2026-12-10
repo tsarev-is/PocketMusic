@@ -1,0 +1,191 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.Search.Online;
+using PocketMusic.DesignSystem;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Downloads;
+using PocketMusic.Search;
+using PocketMusic.Shell;
+using PocketMusic.ViewModels;
+
+namespace PocketMusic.Discography;
+
+internal sealed record DiscographyAlbumRef(DiscographyArtist Artist, CatalogRelease Release, string? ArtistMbid) : NavRef;
+
+/// <summary>
+/// Connects the artist and album pages to the shared catalog and download services.
+/// </summary>
+public sealed class DiscographyPages(IServiceProvider services)
+{
+    internal INavigator? Navigator => services.GetService<INavigator>();
+    internal ShellViewModel? Shell => services.GetService<ShellViewModel>();
+    internal DiscographyStore Store => services.GetRequiredService<DiscographyStore>();
+    internal DiscographyCatalog Catalog => services.GetRequiredService<DiscographyCatalog>();
+    internal DiscographyDownloads Downloads => services.GetRequiredService<DiscographyDownloads>();
+    internal DownloadJobStore Jobs => services.GetRequiredService<DownloadJobStore>();
+
+    internal DiscographyViewModel Artist(DiscographyArtist artist) => new(artist, Store, Catalog, Downloads, Jobs, Logger<DiscographyViewModel>());
+
+    internal ILogger<T> Logger<T>() => services.GetRequiredService<ILogger<T>>();
+
+    internal void Register(PageRegistry pages)
+    {
+        pages.Register<DiscographyAlbumRef>(target => target, context => Album((DiscographyAlbumRef)context));
+        pages.Register<NetworkArtistRef>(target => Artist(new(target.Name, NetworkId: target.BrowseId, NetworkImage: target.Thumbnail)), context => ArtistPage((DiscographyViewModel)context));
+        pages.Register<NetworkAlbumRef>(target => new DiscographyAlbumRef(new(target.Artist ?? ""),
+            new CatalogRelease(target.BrowseId, target.Title, ReleaseTypes.None), null), context => Album((DiscographyAlbumRef)context));
+    }
+
+    private Control Album(DiscographyAlbumRef target) => new DiscographyAlbumView(new(target, this), this);
+
+    private Control ArtistPage(DiscographyViewModel model)
+    {
+        var page = new Grid { Name = "NetworkArtist", RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        var lead = new ContentControl { Name = "NetworkArtistHeader" };
+        var section = new DiscographySection(model, this, page);
+        var body = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = 16, Children = { lead, section } };
+        void UpdateArtist()
+        {
+            var leadContent = new StackPanel { Spacing = 8 };
+            var art = DiscographySection.Picture(model.ArtistPicture, 120);
+            art.CornerRadius = new CornerRadius(60);
+            leadContent.Children.Add(art);
+            var name = Ui.Text(model.NetworkPage?.Name ?? model.Artist.Name, "Title1", 2);
+            AutomationProperties.SetHeadingLevel(name, 1);
+            leadContent.Children.Add(name);
+            if (model.NetworkPage?.Description is { Length: > 0 } description)
+            {
+                var text = Ui.Text(description, "Body", 3);
+                leadContent.Children.Add(text);
+                if (description.Length > 120)
+                    leadContent.Children.Add(Ui.Button("Подробнее", () => text.MaxLines = text.MaxLines == 0 ? 3 : 0, "secondary"));
+            }
+            if (model.NetworkPage is { Releases.Count: > 0 } catalog)
+            {
+                leadContent.Children.Add(Ui.Text("Релизы на YouTube Music", "Headline"));
+                leadContent.Children.Add(new ChipStrip(catalog.Releases.Select(release =>
+                    Ui.Button(release.Title, () => Navigator?.Open(new NetworkAlbumRef(release.BrowseId, release.Title, model.Artist.Name)), "chip"))));
+            }
+            lead.Content = leadContent;
+        }
+        UpdateArtist();
+        IDisposable? mode = null;
+        var footer = new ContentControl();
+        page.Place(NetworkPageParts.Header(model.Artist.Name, Shell), 0);
+        page.Place(new ScrollViewer { Content = body, ClipToBounds = true }, 0, 1);
+        page.Place(footer, 0, 2);
+        ViewLifetime.Observe(page, model, property =>
+        {
+            if (property is null or nameof(model.NetworkPage) or nameof(model.ArtistPicture))
+                UpdateArtist();
+            if (property is null or nameof(model.Selecting) or nameof(model.Selected) or nameof(model.Estimating))
+                footer.Content = model.Selecting ? SelectionBar(page, model) : null;
+            if (property is null or nameof(model.Selecting))
+            {
+                mode?.Dispose();
+                mode = model.Selecting ? Shell?.Modes.Enter(model.ExitSelection) : null;
+            }
+        });
+        page.DetachedFromVisualTree += (_, _) => { mode?.Dispose(); mode = null; };
+        return page;
+    }
+
+    internal Control SelectionBar(Control anchor, DiscographyViewModel model)
+    {
+        var rows = model.Selected;
+        var button = Ui.Button("Скачать", () =>
+        {
+            var selected = model.Selected.Select(row => new ConfirmationAlbum(row.Release, row.Edition, MissingSingles: false)).ToList();
+            ShowConfirmation(anchor, model.Artist, model.Catalog?.ArtistMbid, selected, false, model.ExitSelection);
+        }, "primary");
+        button.Name = "DiscographyConfirmSelection";
+        button.IsEnabled = rows.Count != 0 && !model.Estimating;
+        var panel = new Border
+        {
+            Name = "DiscographySelectionBar",
+            Padding = new Thickness(16, 8),
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Child = new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    Ui.Text(model.Estimating ? $"Выбрано {rows.Count} · Считаем размер… · свободно {DiscographyText.Size(model.Free)}"
+                        : DiscographyText.Selection(rows.Count, rows.Sum(r => r.Estimate), model.Free), "Subhead", 2),
+                    button,
+                },
+            },
+        };
+        panel.Role(Border.BackgroundProperty, "Surface1");
+        panel.Role(Border.BorderBrushProperty, "Line.Divider");
+        return panel;
+    }
+
+    internal void ShowConfirmation(Control anchor, DiscographyArtist artist, string? mbid, IReadOnlyList<ConfirmationAlbum> rows,
+        bool albumOnly, Action? success = null)
+    {
+        if (anchor.FindAncestorOfType<SheetHost>() is not { } host)
+            return;
+        var model = new DiscographyConfirmationModel(artist, mbid, rows, Catalog, Downloads, albumOnly, Logger<DiscographyConfirmationModel>());
+        host.Show(DiscographyConfirmation.Create(host, model, Navigator, () =>
+        {
+            success?.Invoke();
+            Message("Добавлено в загрузки");
+        }, WishAsync));
+    }
+
+    internal void RememberNetworkTracks(DiscographyEdition edition)
+    {
+        if (!edition.IsMusicBrainz && services.GetService<AlbumTotals>() is { } totals)
+            totals.Set("YouTubeMusic:" + edition.Id, [.. edition.Tracks.Select(t => new EditionTrackKey(t.Title, t.DurationMs))]);
+    }
+
+    internal async Task WishAsync(DownloadJob album)
+    {
+        if (await Jobs.GetAsync(album.Id) is not { Discography.Edition: { } edition })
+            return;
+        await WishAsync(edition);
+        await Jobs.MarkDiscographyHandledAsync(album.Id);
+    }
+
+    internal async Task WishAsync(DiscographyEdition edition)
+    {
+        var added = await services.GetRequiredService<WishlistStore>().AddAsync(WishlistItem.ForEdition(edition));
+        Message(added ? OnlineSearchTexts.AddedToWishlist : OnlineSearchTexts.AlreadyInWishlist, OnlineSearchTexts.Open, OpenWishlist);
+    }
+
+    internal async Task RetryAsync(DownloadJob album, bool missingTracks = false)
+    {
+        if (await Downloads.RetryAsync(album, missingTracks) is > 0 and var missing)
+            Message(DiscographyText.Shortage(missing));
+    }
+
+    internal async Task ChooseAsync(DownloadJob album, int candidate)
+    {
+        if (await Downloads.ChooseAsync(album, candidate) is > 0 and var missing)
+            Message(DiscographyText.Shortage(missing));
+    }
+
+    internal void Message(string text, string? label = null, Action? action = null) =>
+        services.GetService<SnackbarQueue>()?.Show(new SnackbarMessage(text, ActionLabel: label, Action: action));
+
+    private void OpenWishlist()
+    {
+        Shell?.SelectTab(TabId.Downloads);
+        services.GetService<DownloadsViewModel>()?.SelectSegment(DownloadSegment.Wishlist);
+    }
+
+    internal async Task PlayAsync(long album, string title)
+    {
+        var jobs = await Jobs.GetOverviewAsync();
+        if (jobs.FirstOrDefault(j => j.ParentId == album && j.TrackId.HasValue && j.Reason != DownloadReason.AlreadyInCollection)?.TrackId is { } track &&
+            await Jobs.ReleaseOfAsync(track) is { } release && services.GetService<ISearchHost>() is { } playback)
+            await playback.PlayAsync(new AlbumRef(release), title);
+    }
+}

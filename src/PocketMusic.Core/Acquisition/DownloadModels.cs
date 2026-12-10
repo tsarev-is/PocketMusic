@@ -430,10 +430,14 @@ public sealed record DownloadItem(
     /// </summary>
     public LinkMetadata? Link { get; init; }
 
+    public Discography.DiscographyJob? Discography { get; init; }
+
     /// <summary>
     /// The locally determined wait or refusal before any source operation.
     /// </summary>
     public DownloadReason InitialReason { get; init; }
+
+    internal long? ExistingTrackId { get; init; }
 
     /// <summary>
     /// The identity of the item across retries: «source:id», or the address when the item has no ID.
@@ -499,6 +503,8 @@ public sealed record DownloadJob
     /// Source metadata for jobs originating from a shared or pasted link.
     /// </summary>
     public LinkMetadata? Link { get; init; }
+
+    public Discography.DiscographyJob? Discography { get; init; }
 
     /// <summary>
     /// Whether the runner can execute this job directly.

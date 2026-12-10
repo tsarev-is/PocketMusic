@@ -25,6 +25,8 @@ public sealed class OutboundIntent
 
     internal bool Automatic { get; }
 
+    internal CancellationToken OwnerCancellation { get; set; }
+
     internal Guid RunId { get; } = Guid.NewGuid();
 
     /// <summary>

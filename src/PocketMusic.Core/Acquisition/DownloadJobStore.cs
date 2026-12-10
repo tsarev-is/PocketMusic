@@ -10,13 +10,14 @@ namespace PocketMusic.Core.Acquisition;
 /// The jobs in <c>download_job</c>: every change goes through the single writer of the database and, for a state, through
 /// <see cref="DownloadStateMachine"/>; a parent follows its children in the same transaction.
 /// </summary>
-public sealed class DownloadJobStore : IExtractorVersionReferences
+public sealed partial class DownloadJobStore : IExtractorVersionReferences
 {
-    private const string Columns =
+    private const string BaseColumns =
         "id, parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, reason, stop_kind, attempt, "
         + "bytes_done, bytes_total, speed, format_id, quality, engine_version, staging_path, staged_file, publish_job_id, track_id, "
         + "wifi_only, candidate_ref, candidates_json, expected_duration_ms, expected_size, error_detail, stage_times, created_at, "
         + "updated_at, finished_at, staged_from, verified, superseded, link_json";
+    private const string Columns = BaseColumns + ", discography_json";
 
     private readonly Library.Ui.PlaylistService? _playlists;
     private readonly LibraryDbWriter _writer;
@@ -176,6 +177,37 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         return await _writer.Database.ReadAsync(c => c.Query($"SELECT {Columns} FROM download_job WHERE superseded = 0 ORDER BY id", Map), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    // Progress readers need identities and counts; full track lists and candidate maps are loaded for actions.
+    private const string OverviewColumns = BaseColumns + """
+        , CASE WHEN discography_json IS NULL THEN NULL ELSE
+            json_set(json_remove(discography_json, '$.edition.tracks', '$.edition.relatedMbids', '$.candidates', '$.track'),
+                '$.edition.tracks', json('[]'),
+                '$.listedCandidates', coalesce(json_array_length(discography_json, '$.candidates'), 0))
+            END
+        """;
+
+    /// <summary>
+    /// Reads job progress without materializing album track lists and candidate maps.
+    /// </summary>
+    public Task<IReadOnlyList<DownloadJob>> GetOverviewAsync(CancellationToken token = default) => ReadOverviewAsync(null, token);
+
+    /// <summary>
+    /// Reads the album jobs for the specified release groups.
+    /// </summary>
+    public Task<IReadOnlyList<DownloadJob>> GetAlbumOverviewAsync(IReadOnlyCollection<string> groups, CancellationToken token) =>
+        ReadOverviewAsync(JsonSerializer.Serialize<IReadOnlyList<string>>([.. groups], Discography.DiscographyJson.Default.IReadOnlyListString), token);
+
+    private async Task<IReadOnlyList<DownloadJob>> ReadOverviewAsync(string? groups, CancellationToken token)
+    {
+        await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        var filter = groups is null ? "" : """
+            AND kind='album' AND json_extract(discography_json, '$.edition.groupId') IN (SELECT value FROM json_each(@groups))
+            """;
+        return await _writer.Database.ReadAsync(c => c.Query(
+            $"SELECT {OverviewColumns} FROM download_job WHERE superseded=0 {filter} ORDER BY id", Map, ("@groups", groups)), token)
             .ConfigureAwait(false);
     }
 
@@ -531,9 +563,15 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
 
     private long Now => _time.GetUtcNow().ToUnixTimeMilliseconds();
 
-    private static long? ImportedItem(SqliteConnection c, DownloadRequest request)
+    private static long? ImportedItem(SqliteConnection c, DownloadRequest request, Discography.DiscographyEdition? parentEdition = null)
     {
         var item = request.Item;
+        if (item.Discography is { Position: not null } job)
+            return FindEditionTrack(c, job.TrackDetails, job.Edition ?? parentEdition, item.SourceId is { } sourceId ? item.Source + ":" + sourceId : null) ??
+                (item.ExistingTrackId is { } known && c.Scalar<long>("""
+                    SELECT EXISTS(SELECT 1 FROM track t JOIN track_file tf ON tf.track_id=t.id JOIN file f ON f.id=tf.file_id
+                        WHERE t.id=@id AND t.state='active' AND f.publish_state='published')
+                    """, ("@id", known)) != 0 ? known : null);
         long? importedTrack = null;
         if ((request.Kind == DownloadKind.Track || item.Link?.Type == LinkType.Track) && item.SourceId is { Length: > 0 })
         {
@@ -552,27 +590,29 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
     private static string? ImportedTitle(SqliteConnection c, long track) =>
         c.Scalar<string>("SELECT coalesce(t.title_override,r.title) FROM track t JOIN recording r ON r.id=t.recording_id WHERE t.id=@id", ("@id", track));
 
-    private long Insert(SqliteConnection c, DownloadRequest request, long? parentId)
+    private long Insert(SqliteConnection c, DownloadRequest request, long? parentId, Discography.DiscographyEdition? parentEdition = null)
     {
         var item = request.Item;
         var now = Now;
-        var importedTrack = ImportedItem(c, request);
+        var importedTrack = ImportedItem(c, request, parentEdition);
         var title = importedTrack is { } existing ? ImportedTitle(c, existing) ?? item.Title : item.Title;
         var reason = importedTrack is null ? item.InitialReason : DownloadReason.AlreadyInCollection;
+        if (reason == DownloadReason.AlreadyInCollection && importedTrack is null)
+            reason = item.SourceId is not null || request.Candidates is { Count: > 0 } ? DownloadReason.None : DownloadReason.NoMatchingCopy;
         var state = reason switch
         {
             DownloadReason.None => DownloadState.Queued,
             DownloadReason.AlreadyInCollection => DownloadState.Imported,
-            DownloadReason.SourceDisabled => DownloadState.WaitingForUser,
+            DownloadReason.SourceDisabled or DownloadReason.ChoiceRequired => DownloadState.WaitingForUser,
             _ => DownloadState.Failed,
         };
         var id = c.Insert(
             """
             INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, reason,
                 wifi_only, expected_duration_ms, expected_size, quality, track_id, stage_times, created_at, updated_at, finished_at, link_json,
-                candidates_json)
+                candidates_json, discography_json)
             VALUES (@parent, @kind, @target, @source, @sid, @url, @index, @title, @artist, @album, @state, @reason, @wifi, @duration,
-                @size, @quality, @track, @stages, @now, @now, @finished, @link, @candidates)
+                @size, @quality, @track, @stages, @now, @now, @finished, @link, @candidates, @discography)
             """,
             ("@parent", parentId), ("@kind", KindName(importedTrack.HasValue ? DownloadKind.Track : request.Kind)), ("@target", item.TargetRef), ("@source", item.Source),
             ("@sid", item.SourceId), ("@url", item.Url), ("@index", item.Index), ("@title", title), ("@artist", item.Artist),
@@ -581,12 +621,13 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
             ("@wifi", request.WifiOnly), ("@duration", item.ExpectedDurationMs), ("@size", item.ExpectedSize), ("@quality", item.Quality),
             ("@track", importedTrack), ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(state)] = now }, DownloadJson.Default.DictionaryStringInt64)),
             ("@now", now), ("@finished", state is DownloadState.Imported or DownloadState.Failed ? now : null), ("@link", LinkJson(item.Link)),
-            ("@candidates", request.Candidates is { Count: > 0 } offered ? DownloadCandidates.Write(offered) : null));
+            ("@candidates", request.Candidates is { Count: > 0 } offered ? DownloadCandidates.Write(offered) : null),
+            ("@discography", DiscographyJsonOf(item.Discography)));
         if (parentId is { } parent && importedTrack is { } track && item.Index is { } index)
             IncludeInPlaylist(c, parent, index, track);
         foreach (var child in request.Children ?? [])
         {
-            Insert(c, child with { WifiOnly = request.WifiOnly || child.WifiOnly }, id);
+            Insert(c, child with { WifiOnly = request.WifiOnly || child.WifiOnly }, id, item.Discography?.Edition);
         }
 
         if (request.Children is { Count: > 0 })
@@ -615,9 +656,9 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
         c.Execute(
             """
             INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, wifi_only,
-                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, stage_times, created_at, updated_at, link_json)
+                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, stage_times, created_at, updated_at, link_json, discography_json)
             SELECT parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, 'queued', wifi_only,
-                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, @stages, @now, @now, link_json
+                candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, @stages, @now, @now, link_json, discography_json
             FROM download_job WHERE id = @id
             """,
             ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(DownloadState.Queued)] = now }, DownloadJson.Default.DictionaryStringInt64)),
@@ -727,10 +768,11 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
             var (state, reason, stop) = DownloadAggregation.StateOf(parent, children);
             // A parent the owner cancelled stays cancelled, also while its tracks are being cancelled one by one and when some of
             // them are in the library; only «Повторить» (RetryChild on the parent itself) brings it back.
-            if (parent.State == DownloadState.Cancelled)
+            if (parent.State == DownloadState.Cancelled || parent is { State: DownloadState.WaitingForUser, Discography.Candidates.Count: > 0, Reason: DownloadReason.ChoiceRequired }
+                && children.All(c => c.IsFinished))
             {
-                state = DownloadState.Cancelled;
-                reason = DownloadReason.None;
+                state = parent.State;
+                reason = parent.Reason;
                 stop = parent.StopKind;
             }
 
@@ -773,7 +815,8 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
                 format_id = @format, quality = @quality, engine_version = @engine, staging_path = @staging, staged_file = @staged,
                 publish_job_id = @publish, track_id = @track, wifi_only = @wifi, candidate_ref = @candidate,
                 candidates_json = @candidates, expected_duration_ms = @duration, expected_size = @size, error_detail = @detail,
-                stage_times = @stages, updated_at = @updated, finished_at = @finished, staged_from = @from, verified = @verified, link_json = @link
+                stage_times = @stages, updated_at = @updated, finished_at = @finished, staged_from = @from, verified = @verified, link_json = @link,
+                discography_json = @discography
             WHERE id = @id
             """,
             ("@kind", KindName(job.Kind)), ("@source", job.Source), ("@sid", job.SourceId), ("@url", job.Url), ("@title", job.Title), ("@artist", job.Artist), ("@album", job.Album),
@@ -784,7 +827,8 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
             ("@publish", job.PublishJobId), ("@track", job.TrackId), ("@wifi", job.WifiOnly), ("@candidate", job.CandidateRef),
             ("@candidates", job.CandidatesJson), ("@duration", job.ExpectedDurationMs), ("@size", job.ExpectedSize),
             ("@detail", job.ErrorDetail), ("@stages", job.StageTimes), ("@updated", job.UpdatedAt.ToUnixTimeMilliseconds()),
-            ("@finished", job.FinishedAt?.ToUnixTimeMilliseconds()), ("@from", job.StagedFrom), ("@verified", job.Verified), ("@link", LinkJson(job.Link)), ("@id", job.Id));
+            ("@finished", job.FinishedAt?.ToUnixTimeMilliseconds()), ("@from", job.StagedFrom), ("@verified", job.Verified), ("@link", LinkJson(job.Link)),
+            ("@discography", DiscographyJsonOf(job.Discography)), ("@id", job.Id));
     }
 
     private static string? LinkJson(LinkMetadata? info) => info is null ? null : JsonSerializer.Serialize(info, DownloadJson.Default.LinkMetadata);
@@ -831,6 +875,7 @@ public sealed class DownloadJobStore : IExtractorVersionReferences
             StagedFrom = r.GetStringOrNull(35),
             Verified = r.GetBoolean(36),
             Superseded = r.GetBoolean(37),
+            Discography = ReadDiscography(r.GetStringOrNull(39)),
             Link = r.GetStringOrNull(38) is { } json ? JsonSerializer.Deserialize(json, DownloadJson.Default.LinkMetadata) : null,
         };
     }
