@@ -1,3 +1,4 @@
+using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
@@ -9,6 +10,15 @@ namespace PocketMusic.Search;
 /// </summary>
 public static class OnlineSearchTexts
 {
+    internal static string? WishlistNotice(WishlistOutcome outcome) => outcome switch
+    {
+        WishlistOutcome.NoSpace => "Не хватает места",
+        WishlistOutcome.NoSource => WishlistNoSource,
+        WishlistOutcome.Unavailable => Unreachable,
+        WishlistOutcome.NeedsChoice => WishlistNeedsChoice,
+        _ => null,
+    };
+
     /// <summary>
     /// The first segment of the mode switch.
     /// </summary>

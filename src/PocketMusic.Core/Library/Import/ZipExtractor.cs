@@ -344,8 +344,106 @@ public sealed class ZipExtractor
             return false;
         }
 
-        var packed = Math.Max(1, entry.CompressedLength);
-        return written > (long)_limits.MaxRatio * packed;
+        return ExceedsRatio(_limits, entry.CompressedLength, written);
+    }
+
+    /// <summary>
+    /// Whether an entry path leaves the archive: a root path, a drive letter or a <c>..</c> segment.
+    /// </summary>
+    /// <param name="name">
+    /// The entry name with slashes.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the path must not be followed.
+    /// </returns>
+    public static bool IsUnsafePath(string name)
+    {
+        var normalized = name.Replace('\\', '/');
+        if (normalized.StartsWith('/') || (normalized.Length >= 2 && normalized[1] == ':'))
+        {
+            return true;
+        }
+
+        return normalized.Split('/').Any(segment => segment == "..");
+    }
+
+    /// <summary>
+    /// Whether unpacked bytes of one entry pass the compression ratio. Files up to the floor are not held to it.
+    /// </summary>
+    /// <param name="limits">
+    /// The limits shared with audio archives.
+    /// </param>
+    /// <param name="compressedLength">
+    /// Packed size of the entry.
+    /// </param>
+    /// <param name="written">
+    /// Unpacked bytes seen so far.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the entry is past the ratio.
+    /// </returns>
+    public static bool ExceedsRatio(ZipLimits limits, long compressedLength, long written)
+    {
+        if (written <= limits.RatioFloorBytes)
+        {
+            return false;
+        }
+
+        var packed = Math.Max(1, compressedLength);
+        return written > (long)limits.MaxRatio * packed;
+    }
+
+    /// <summary>
+    /// Checks an archive before it is read: entry count, encryption, declared size and ratio. When
+    /// <paramref name="unsafePathIsFatal"/> is set, a path with <c>..</c> or an absolute path refuses the whole archive.
+    /// </summary>
+    /// <param name="archive">
+    /// An open archive.
+    /// </param>
+    /// <param name="limits">
+    /// The limits; <see cref="ZipLimits.Default"/> when absent.
+    /// </param>
+    /// <param name="unsafePathIsFatal">
+    /// History exports stop on an unsafe path. Audio archives skip that entry instead.
+    /// </param>
+    /// <returns>
+    /// An <see cref="ImportReasons"/> code, or <see langword="null"/> when the archive may be read.
+    /// </returns>
+    public static string? RefuseArchive(ZipArchive archive, ZipLimits? limits = null, bool unsafePathIsFatal = false)
+    {
+        limits ??= ZipLimits.Default;
+        var entries = archive.Entries;
+        if (entries.Count > limits.MaxEntries)
+        {
+            return ImportReasons.ZipLimits;
+        }
+
+        if (entries.Any(e => e.IsEncrypted))
+        {
+            return ImportReasons.ZipEncrypted;
+        }
+
+        long declared = 0;
+        foreach (var entry in entries)
+        {
+            if (unsafePathIsFatal && IsUnsafePath(entry.FullName.Replace('\\', '/')))
+            {
+                return ImportReasons.UnsafePath;
+            }
+
+            declared = entry.Length > limits.MaxTotalBytes - declared ? long.MaxValue : declared + entry.Length;
+            if (declared == long.MaxValue || declared > limits.MaxTotalBytes)
+            {
+                return ImportReasons.ZipLimits;
+            }
+
+            if (entry.Name.Length > 0 && ExceedsRatio(limits, entry.CompressedLength, entry.Length))
+            {
+                return ImportReasons.ZipLimits;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -395,12 +493,7 @@ public sealed class ZipExtractor
 
     private static bool IsSafe(string name)
     {
-        if (name.StartsWith('/') || (name.Length >= 2 && name[1] == ':'))
-        {
-            return false;
-        }
-
-        return !name.Split('/').Any(segment => segment == "..");
+        return !IsUnsafePath(name);
     }
 
     private static ZipEntryInfo Skipped(string name, string reason)

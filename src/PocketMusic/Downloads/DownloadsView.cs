@@ -198,7 +198,14 @@ public sealed class DownloadsView : Grid
         {
             var item = wished;
             var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinHeight = 64, Margin = new Thickness(16, 0, 4, 0), Name = "Wished." + item.Id };
-            var subtitle = string.Join(" · ", new[] { item.Artist ?? "", item.Origin == "discography" ? "из дискографии" : "из поиска" }.Where(p => p.Length > 0));
+            var origin = item.Origin switch
+            {
+                "discography" => "из дискографии",
+                "import" => "",
+                "playlist" => "из плейлиста",
+                _ => "из поиска",
+            };
+            var subtitle = string.Join(" · ", new[] { item.Artist, origin, item.ImportLabels }.Where(p => !string.IsNullOrEmpty(p)));
             var status = WishlistStatus(item, _model.IsFinding(item), DateTimeOffset.Now);
             var description = new StackPanel
             {

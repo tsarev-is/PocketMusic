@@ -135,6 +135,19 @@ internal sealed class ListQuery
             LEFT JOIN listen_stats ls ON ls.track_id=t.id {FileJoin}
             LEFT JOIN artwork art ON art.id=coalesce(f.artwork_id,r.artwork_id,f.folder_artwork_id) {joins} {Where}
             """;
+        if (s.Playlist is long missingPlaylist)
+        {
+            var missingId = Param(missingPlaylist);
+            body += $"""
+                 UNION ALL
+                 SELECT -pi.rowid, coalesce(nullif(pi.title, ''), 'Видео YouTube · ' || pi.video_id, 'Нет в коллекции'),
+                    coalesce(pi.artist, ''), 'Tracks', 0, 'not_in_library',
+                    NULL, coalesce(pi.album, ''), '', 0, 0, NULL, 0, 0, pi.video_id, NULL, coalesce(pi.added_at, 0), NULL,
+                    '9' || coalesce(pi.title, ''), '#', coalesce(pi.artist, ''), NULL, NULL, 0, 0, pi.pos, NULL
+                 FROM playlist_item pi WHERE pi.playlist_id={missingId} AND pi.track_id IS NULL
+                """;
+        }
+
         Sort(s, s.State.Sort switch
         {
             ListSort.Liked when s.Favorites => "stamp DESC,like_id DESC",
@@ -197,8 +210,10 @@ internal sealed class ListQuery
         body = $"""
             SELECT p.id,p.name title,coalesce(p.description,'') subtitle,'Playlists' kind,0 duration,'visible' status,
                 NULL release_id,NULL album,NULL album_artist,0 disc,0 number,p.cover_path cover,
-                (SELECT count(*) FROM playlist_item pi JOIN v_track_status st ON pi.track_id=st.track_id
-                    WHERE pi.playlist_id=p.id AND st.status IN ('visible','missing')) tracks,
+                (SELECT count(*) FROM playlist_item pi
+                    WHERE pi.playlist_id=p.id AND (
+                        pi.track_id IS NULL
+                        OR EXISTS (SELECT 1 FROM v_track_status st WHERE st.track_id=pi.track_id AND st.status IN ('visible','missing')))) tracks,
                 0 albums,NULL path,NULL date,p.modified_at stamp,NULL release_type,p.sort_key,p.alpha_bucket
             FROM playlist p {Where}
             """;

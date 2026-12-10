@@ -133,6 +133,7 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
     private readonly ITrashPurger _purger;
     private readonly ILogger<LibraryStartup> _logger;
     private readonly OutboundJournal? _outboundJournal;
+    private readonly PocketMusic.Core.Sources.Imports.HistoryImportService? _historyImports;
     private readonly SafeMigrator? _safeMigrator;
     private readonly RestoreSwitcher? _restoreSwitcher;
     private readonly IBackupProbe? _backupProbe;
@@ -161,8 +162,10 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
         SafeMigrator? safeMigrator = null,
         RestoreSwitcher? restoreSwitcher = null,
         IBackupProbe? backupProbe = null,
-        OutboundJournal? outboundJournal = null)
+        OutboundJournal? outboundJournal = null,
+        PocketMusic.Core.Sources.Imports.HistoryImportService? historyImports = null)
     {
+        _historyImports = historyImports;
         _outboundJournal = outboundJournal;
         _safeMigrator = safeMigrator;
         _restoreSwitcher = restoreSwitcher;
@@ -279,6 +282,18 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
         }
 
         await _writer.MigrateAsync(_migrations, cancellationToken).ConfigureAwait(false);
+        if (_historyImports is not null)
+        {
+            try
+            {
+                await _historyImports.RecoverInterruptedAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                _logger.LogWarning("Could not recover an interrupted history import ({ErrorType}).", exception.GetType().Name);
+            }
+        }
+
         if (_outboundJournal is not null)
         {
             try

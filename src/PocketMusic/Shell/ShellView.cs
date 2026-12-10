@@ -250,6 +250,7 @@ public sealed class ShellView : UserControl, IShellSurface
         // Drawing behind the bars changes the window flags; the bars get their look again after that.
         Ui.Service<HostAppearance>()?.ApplyBars(_model?.IsNowPlayingOpen == true || ActualThemeVariant == ThemeVariant.Dark);
         (Ui.Service<IImportPicker>() as AvaloniaImportPicker)?.Attach(_topLevel);
+        (Ui.Service<PocketMusic.Imports.IHistoryFilePicker>() as AvaloniaHistoryFilePicker)?.Attach(_topLevel);
         Connect();
     }
 
@@ -261,6 +262,7 @@ public sealed class ShellView : UserControl, IShellSurface
         {
             _topLevel.BackRequested -= OnBackRequested;
             (Ui.Service<IImportPicker>() as AvaloniaImportPicker)?.Attach(null);
+            (Ui.Service<PocketMusic.Imports.IHistoryFilePicker>() as AvaloniaHistoryFilePicker)?.Attach(null);
             _insets.Attach(null);
             _topLevel = null;
         }

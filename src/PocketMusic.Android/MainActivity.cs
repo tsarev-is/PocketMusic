@@ -38,6 +38,10 @@ namespace PocketMusic.Android;
     DataMimeTypes = ["audio/*", "application/zip"])]
 [IntentFilter([global::Android.Content.Intent.ActionSend], Categories = [global::Android.Content.Intent.CategoryDefault], DataMimeType = "text/plain")]
 [IntentFilter([global::Android.Content.Intent.ActionView], Categories = [global::Android.Content.Intent.CategoryDefault], DataSchemes = ["http", "https"])]
+[IntentFilter(
+    [global::Android.Content.Intent.ActionSend],
+    Categories = [global::Android.Content.Intent.CategoryDefault],
+    DataMimeTypes = ["application/json", "text/csv", "text/comma-separated-values", "audio/x-mpegurl", "application/vnd.apple.mpegurl", "audio/mpegurl"])]
 public class MainActivity : AvaloniaMainActivity
 {
     internal volatile bool IsResumed;
@@ -103,19 +107,32 @@ public class MainActivity : AvaloniaMainActivity
     /// </param>
     private void ReceiveFiles(global::Android.Content.Intent? intent)
     {
-        if (intent is { Action: global::Android.Content.Intent.ActionSend, Type: "text/plain" }
-            || intent is { Action: global::Android.Content.Intent.ActionView, Data.Scheme: "http" or "https" })
+        // An http(s) view is a link. Its data address must not be collected as a file.
+        if (PocketMusic.Core.Sources.Imports.ShareIntake.IsHttpView(intent?.Action, intent?.Data?.Scheme))
         {
-            if (!intent.GetBooleanExtra(ReceivedExtra, false))
+            if (intent!.GetBooleanExtra(ReceivedExtra, false))
             {
-                intent.PutExtra(ReceivedExtra, true);
-                _ = ReceiveTextAsync(intent.Action == global::Android.Content.Intent.ActionView ? intent.DataString : intent.GetStringExtra(global::Android.Content.Intent.ExtraText));
+                return;
             }
+
+            intent.PutExtra(ReceivedExtra, true);
+            _ = ReceiveTextAsync(intent.DataString);
             return;
         }
 
         // Only the addresses are taken here, on the main thread; asking a provider for a name can be slow.
+        // A text/plain share that also carries a stream is a file (a list, a CSV), not a link.
         var uris = ImportIntentReader.Read(intent);
+        if (intent is { } shared && PocketMusic.Core.Sources.Imports.ShareIntake.IsPlainTextLink(shared.Action, shared.Type, uris.Count > 0))
+        {
+            if (!shared.GetBooleanExtra(ReceivedExtra, false))
+            {
+                shared.PutExtra(ReceivedExtra, true);
+                _ = ReceiveTextAsync(shared.Action == global::Android.Content.Intent.ActionView ? shared.DataString : shared.GetStringExtra(global::Android.Content.Intent.ExtraText));
+            }
+            return;
+        }
+
         if (uris.Count == 0)
         {
             return;
@@ -135,6 +152,19 @@ public class MainActivity : AvaloniaMainActivity
         {
             try
             {
+                if (uris.Count == 1)
+                {
+                    try
+                    {
+                        if (await TryHistoryImportAsync(context, uris[0]).ConfigureAwait(false))
+                            return;
+                    }
+                    catch (Exception exception) when (exception is not OutOfMemoryException)
+                    {
+                        logger.LogWarning(exception, "Could not inspect a shared document for history import.");
+                    }
+                }
+
                 var sources = uris.Select(uri => ImportIntentReader.Describe(context, uri)).ToList();
                 await import.ReceiveAsync(ImportOrigin.Share, sources).ConfigureAwait(false);
             }
@@ -143,6 +173,41 @@ public class MainActivity : AvaloniaMainActivity
                 logger.LogError(exception, "Receiving the shared files failed.");
             }
         });
+    }
+
+    /// <summary>
+    /// Copies one shared file into the cache and, when it is an export, opens the history import. An audio file is left for the audio import.
+    /// </summary>
+    /// <param name="context">
+    /// The context that can read the address.
+    /// </param>
+    /// <param name="uri">
+    /// The shared file.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the history screen took the file.
+    /// </returns>
+    private static async Task<bool> TryHistoryImportAsync(global::Android.Content.Context context, global::Android.Net.Uri uri)
+    {
+        if (uri.Scheme != "content")
+            return false;
+
+        var described = ImportIntentReader.Describe(context, uri);
+        var services = MainApplication.Services;
+        var streams = services.GetRequiredService<PocketMusic.Core.Platform.IImportStreams>();
+        var cache = services.GetRequiredService<PocketMusic.Core.Sources.Imports.HistoryExportCache>();
+        using var input = streams.OpenRead(described.Reference);
+        if (await cache.CopyAsync(input, described.DisplayName, shared: true).ConfigureAwait(false) is not { } path)
+            return false;
+
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            var opened = services.GetRequiredService<PocketMusic.Shell.INavigator>().Open(
+                new PocketMusic.Imports.HistoryImportRef(path, DeleteAfterRead: true, DisplayName: described.DisplayName));
+            if (!opened)
+                services.GetRequiredService<PocketMusic.Core.Platform.IPublishFileSystem>().Delete(path);
+        });
+        return true;
     }
 
     private static async Task ReceiveTextAsync(string? text)

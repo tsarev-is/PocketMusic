@@ -160,7 +160,7 @@ public sealed class DatabaseContinuePlaylistSource : IContinuePlaylistSource
             }
 
             var tracks = connection.Query(
-                "SELECT track_id FROM playlist_item WHERE playlist_id = @id ORDER BY pos",
+                "SELECT track_id FROM playlist_item WHERE playlist_id = @id AND track_id IS NOT NULL ORDER BY pos",
                 r => r.GetInt64(0),
                 ("@id", playlistId));
 

@@ -62,6 +62,7 @@ public sealed class RussianTextTests
     [TestCase(61, TrackState.Playing, null, "1 минута 1 секунда, играет сейчас")]
     [TestCase(311, TrackState.Paused, null, "5 минут 11 секунд, на паузе")]
     [TestCase(3, TrackState.Idle, "Файл не найден", "3 секунды, файл не найден")]
+    [TestCase(0, TrackState.Idle, "Нет в коллекции", "нет в коллекции")]
     public void RowSpeechUsesOnePhrase(int seconds, TrackState state, string? reason, string ending) =>
         Assert.That(TrackSpeech.Format("Karma Police", "Radiohead", TimeSpan.FromSeconds(seconds), state, reason),
             Is.EqualTo("Трек „Karma Police“, исполнитель Radiohead, " + ending));

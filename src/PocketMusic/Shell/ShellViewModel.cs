@@ -292,6 +292,12 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     {
         var tab = Tabs.First(t => t.Id == id);
         Surface?.FinishTransitions();
+        DropFinished(SelectedTab);
+        if (tab != SelectedTab)
+        {
+            DropFinished(tab);
+        }
+
         if (tab != SelectedTab)
         {
             SelectedTab.IsSelected = false;
@@ -321,6 +327,14 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
             default:
                 ScrollToTopRequested?.Invoke(tab);
                 break;
+        }
+    }
+
+    private static void DropFinished(TabViewModel tab)
+    {
+        if (tab.Stack.Top.ViewModel is IDismissOnReturn { DismissOnReturn: true })
+        {
+            tab.Stack.Pop();
         }
     }
 
@@ -388,6 +402,11 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     {
         Surface?.FinishTransitions();
         CloseNowPlaying();
+        while (SelectedTab.Stack.CanPop && SelectedTab.Stack.Top.ViewModel is IDismissOnReturn)
+        {
+            SelectedTab.Stack.Pop();
+        }
+
         SelectedTab.Stack.Push(page);
     }
 

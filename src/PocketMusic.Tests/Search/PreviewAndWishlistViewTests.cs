@@ -5,11 +5,14 @@ using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Downloads;
+using PocketMusic.Imports;
 using PocketMusic.Player;
 using PocketMusic.Search;
 using PocketMusic.Tests.Discography;
 using PocketMusic.Tests.Shell;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Tests.Search;
 
@@ -149,6 +152,69 @@ public sealed class PreviewAndWishlistViewTests
         Assert.That(scene.Shell.Get<Control>("WishlistEmpty").IsEffectivelyVisible, Is.False);
         Assert.That(ids.All(id => scene.Shell.Find<Control>("Wished." + id) is not null), Is.True);
         Assert.That(AutomationProperties.GetName(scene.Shell.Get<Control>("Wished." + ids[0])), Does.StartWith("Let Down"), "the newest first");
+    }
+
+    [AvaloniaTest]
+    public async Task ImportedWishUsesTheSameSegmentBulkActionsAndUndo()
+    {
+        await using var scene = await Scene.CreateAsync();
+        var library = scene.Rig.Work.Library;
+        var imports = new HistoryImportService(library.Database, library.Writer, new IdleImportNetworkFactory(),
+            library.Log.For<HistoryImportService>(), scene.Store);
+        var path = Path.Combine(library.Root, "playlist.json");
+        await File.WriteAllTextAsync(path, """
+            {"playlists":[{"name":"Morning","items":[{"track":{"artistName":"Radiohead","trackName":"Creep"}}]}]}
+            """);
+        var model = new HistoryImportViewModel(imports, downloads: scene.Rig.WishlistDownloads);
+        await model.OpenFileAsync(path);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.That(model.CanImport, Is.True, $"{model.Phase} {model.Message} {model.Summary}");
+        await model.ImportAsync();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.That(await scene.Store.ListAsync(), Has.Count.EqualTo(1), $"{model.Phase} {model.Message} {model.Summary}");
+        scene.Shell.Click("TabButton.Downloads");
+        scene.Settle();
+        scene.Shell.Click("SegmentWishlist");
+        ShellHarness.PumpUntil(() => scene.Model.WishlistItems.Count == 1);
+        scene.Settle();
+        var item = scene.Model.WishlistItems.Single();
+        Assert.That(AutomationProperties.GetName(scene.Shell.Get<Control>("Wished." + item.Id)), Does.Contain("Импорт из Spotify"));
+        Assert.That(scene.Rig.Metadata.Network.Requests, Is.Empty);
+
+        scene.Rig.RecordingSearch();
+        await scene.Store.AddAsync(Item("unrelated", "Other"));
+        var resultView = DesignTestApp.Show(new HistoryImportView(model));
+        try
+        {
+            var find = ShellHarness.Find<Button>(resultView, "FindMissing")!;
+            Assert.That(find.IsEffectivelyVisible, Is.True);
+            find.Command!.Execute(find.CommandParameter);
+            Assert.That(model.SearchNote, Is.EqualTo(HistoryImportTexts.SearchingCopy));
+            await model.FindMissingCommand.ExecutionTask!;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.That(model.SearchNote, Is.EqualTo(HistoryImportTexts.SearchResults));
+        }
+        finally
+        {
+            resultView.Close();
+        }
+        var scoped = await scene.Store.ListAsync();
+        Assert.That(scoped.Single(w => w.Id == item.Id).SearchState, Is.EqualTo(WishlistSearchState.Found));
+        Assert.That(scoped.Single(w => w.SourceId == "unrelated").LastSearchedAt, Is.Null);
+
+        await scene.Model.LoadWishlistAsync();
+        await scene.Model.FindAllWishlistAsync();
+        await scene.Model.DownloadAllWishlistAsync();
+        Assert.That((await scene.Rig.Work.Store.GetAllAsync()).Single().Title, Is.EqualTo("Creep"));
+
+        item = (await scene.Store.ListAsync(model.AppliedId)).Single();
+        await scene.Model.RemoveWishlistAsync(item);
+        scene.Model.UndoRemoveWishlist(item);
+        ShellHarness.PumpUntil(() => scene.Model.WishlistItems.Any(w => w.Title == "Creep"));
+        var restored = (await scene.Store.ListAsync(model.AppliedId)).Single();
+        Assert.That((restored.ImportLabels, restored.SearchState), Is.EqualTo((item.ImportLabels, item.SearchState)));
+        await imports.DeleteAsync(model.AppliedId);
+        Assert.That((await scene.Store.ListAsync()).Single().SourceId, Is.EqualTo("unrelated"));
     }
 
     [AvaloniaTest]

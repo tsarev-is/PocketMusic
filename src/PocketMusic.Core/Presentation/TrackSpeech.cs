@@ -20,6 +20,11 @@ public static class TrackSpeech
                 TrackState.Paused => "на паузе",
                 _ => null
             };
+        if (reason is { Length: > 0 } && duration <= TimeSpan.Zero)
+        {
+            return $"Трек „{title}“, исполнитель {artist}, {status}";
+        }
+
         return $"Трек „{title}“, исполнитель {artist}, {RuDuration.Spoken(duration)}" +
                (status is null ? "" : ", " + status);
     }

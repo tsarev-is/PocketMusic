@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition.Discography;
@@ -32,6 +33,11 @@ public enum WishlistOutcome
     NoSource,
 
     /// <summary>
+    /// The copy search could not reach its source.
+    /// </summary>
+    Unavailable,
+
+    /// <summary>
     /// The download cannot fit in the available storage.
     /// </summary>
     NoSpace,
@@ -63,12 +69,42 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
 {
     private const string Provider = "wishlist";
 
+    private readonly ConcurrentDictionary<(long Id, string Reference), Lazy<Task>> _activeSearches = new();
+    public event Action? SearchActivityChanged;
+
+    public bool IsFinding(WishlistItem item) => _activeSearches.ContainsKey((item.Id, Key(item)));
+
     private sealed record RecordingCopies(DownloadRequest? Request, TargetOutcome Outcome, int Count);
 
     private static string Key(WishlistItem item) => item.Source + ":" + item.SourceId;
 
+    public async Task FindImportAsync(long importId)
+    {
+        foreach (var item in await wishlist.ListAsync(importId).ConfigureAwait(false))
+            await FindAsync(item).ConfigureAwait(false);
+    }
+
+    public async Task<WishlistOutcome> FindPlaylistRecordingAsync(string artist, string title, string? videoId)
+    {
+        var item = await wishlist.PlaylistRecordingAsync(artist, title, videoId).ConfigureAwait(false);
+        await FindAsync(item).ConfigureAwait(false);
+        if (await wishlist.GetAsync(item.Id).ConfigureAwait(false) is { } found && Key(found) == Key(item))
+            return await DownloadFoundAsync(found, allowChoice: true).ConfigureAwait(false);
+        return WishlistOutcome.NoSource;
+    }
+
     private async Task<RecordingCopies> FindTrackAsync(WishlistItem item, CancellationToken token)
     {
+        // Takeout playlist entries can consist solely of a YouTube video ID.
+        if (item.Origin is "import" or "playlist" && item.Source == "YouTubeMusic" && item.Url is not null)
+        {
+            if (!search.IsEnabled)
+                throw new SourceSearchException(SourceFailure.Disabled);
+            var known = new DownloadItem(item.Source, item.SourceId, item.Url, item.Title, item.Artist, item.Album,
+                ExpectedDurationMs: item.DurationMs);
+            return new(new DownloadRequest(DownloadKind.Track, known), TargetOutcome.Accept, 1);
+        }
+
         var raws = await search.FindCopiesAsync(string.Join(' ', new[] { item.Artist, item.Title }.Where(s => !string.IsNullOrWhiteSpace(s))),
             OutboundIntent.FindSelectedCopies, token).ConfigureAwait(false);
         var query = new MatchQuery(item.Title, item.Artist is { } artist ? [artist] : [], item.DurationMs);
@@ -79,8 +115,12 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
         return new(NetworkDownloads.Target(item.Title, item.Artist, item.Album, item.DurationMs, decision), decision.Outcome, count);
     }
 
-    public async Task FindAsync(WishlistItem item, CancellationToken token = default)
+    public Task FindAsync(WishlistItem item, CancellationToken token = default) =>
+        _activeSearches.GetOrAdd((item.Id, Key(item)), _ => new Lazy<Task>(() => SearchAsync(item, token))).Value;
+
+    private async Task SearchAsync(WishlistItem item, CancellationToken token)
     {
+        SearchActivityChanged?.Invoke();
         try
         {
             if (item.Edition is { } edition)
@@ -90,7 +130,7 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
                     ? WishlistSearchState.Found : WishlistSearchState.NoSource;
                 await cache.PutAsync(Provider, Key(item), JsonSerializer.Serialize(ready.Candidates, DiscographyJson.Default.IReadOnlyListAlbumCandidate), null, token)
                     .ConfigureAwait(false);
-                await wishlist.SaveSearchAsync(item.Id, state, ready.Candidates.Count).ConfigureAwait(false);
+                await wishlist.SaveSearchAsync(item.Id, state, ready.Candidates.Count, item).ConfigureAwait(false);
                 return;
             }
 
@@ -104,16 +144,23 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
                 TargetOutcome.Accept => WishlistSearchState.Found,
                 TargetOutcome.Choose => WishlistSearchState.NeedsChoice,
                 _ => WishlistSearchState.NoSource,
-            }, result.Count).ConfigureAwait(false);
+            }, result.Count, item).ConfigureAwait(false);
         }
         catch (Exception ex) when (DiscographyDownloads.IsSourceFailure(ex))
         {
-            await wishlist.SaveSearchAsync(item.Id, WishlistSearchState.Unavailable, 0).ConfigureAwait(false);
+            await wishlist.SaveSearchAsync(item.Id, WishlistSearchState.Unavailable, 0, item).ConfigureAwait(false);
+        }
+        finally
+        {
+            _activeSearches.TryRemove((item.Id, Key(item)), out _);
+            SearchActivityChanged?.Invoke();
         }
     }
 
     public async Task<WishlistOutcome> DownloadFoundAsync(WishlistItem item, bool allowChoice = false)
     {
+        if (item.SearchState == WishlistSearchState.Unavailable)
+            return WishlistOutcome.Unavailable;
         if (item.SearchState == WishlistSearchState.NeedsChoice && !allowChoice)
             return WishlistOutcome.NeedsChoice;
         if (item.SearchState is not (WishlistSearchState.Found or WishlistSearchState.NeedsChoice) ||

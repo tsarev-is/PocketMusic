@@ -107,6 +107,11 @@ public static class TableClasses
         ["enrichment_item"] = TableClass.Excluded,
         ["metadata_cache"] = TableClass.Excluded,
 
+        // Imported listening history is private.
+        ["history_import"] = TableClass.Private,
+        ["history_listen"] = TableClass.Private,
+        ["history_choice"] = TableClass.Private,
+
         // Preferences and wishlist items are kept in the open part.
         ["discography_preference"] = TableClass.Open,
         ["external_item"] = TableClass.Open,

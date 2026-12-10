@@ -66,6 +66,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
 
     public override void OnCreate()
     {
+        // Library reads start below, before Avalonia claims the UI thread. Hold their updates until it has.
+        App.HoldInterfaceUpdates();
         App.Services ??= BuildServices(this);
         var settings = Services.GetRequiredService<ISettingsStore>();
         try
@@ -80,11 +82,13 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         }
         Services.GetRequiredService<PlaybackSettingsBridge>();
         SettingsPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
+        PocketMusic.Imports.HistoryImportPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Search.NetworkPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Downloads.DownloadsPages.Root(Services.GetRequiredService<TabRootRegistry>(), Services);
         Services.GetRequiredService<AndroidSettingsDiagnostics>().CleanAtStartup();
         HeadingMarker.Install();
         base.OnCreate();
+        App.ReleaseInterfaceUpdates();
         // On a worker thread: the first start may recover and migrate the database, which must not hold up the main looper.
         _ = Task.Run(() => StartLibraryAsync(App.Services));
         _ = Task.Run(() => ScheduleExtractorUpdates(this, Services));
@@ -256,6 +260,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<IPhoneMusic>(sp => sp.GetRequiredService<AndroidPhoneMusic>());
         services.AddSingleton<FolderFinder>();
         services.AddSingleton<IImportPicker, AvaloniaImportPicker>();
+        services.AddSingleton<PocketMusic.Core.Sources.Imports.HistoryExportCache>();
+        services.AddSingleton<PocketMusic.Imports.IHistoryFilePicker, PocketMusic.Views.AvaloniaHistoryFilePicker>();
         services.AddSingleton<PocketMusic.Core.Library.Ui.LibraryCatalogue>();
         services.AddSingleton<PocketMusic.Core.Library.Ui.ListStateStore>();
         services.AddSingleton<PocketMusic.Core.Library.Ui.PinService>();
@@ -456,6 +462,11 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceWork>(sp => sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentWork>());
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>();
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.ITrackEnrichment>(sp => sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>());
+
+        // History imports. The factory is never asked for a client by the import itself.
+        services.AddSingleton<PocketMusic.Core.Sources.Imports.IImportNetworkFactory, PocketMusic.Core.Sources.Imports.IdleImportNetworkFactory>();
+        services.AddSingleton<PocketMusic.Core.Sources.Imports.HistoryImportService>();
+        services.AddTransient<PocketMusic.Imports.HistoryImportViewModel>();
 
         return services.BuildServiceProvider();
     }

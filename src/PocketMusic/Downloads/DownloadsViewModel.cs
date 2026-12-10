@@ -585,6 +585,10 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     public void Dispose()
     {
         _coordinator.Store.Changed -= OnStoreChanged;
+        if (_wishlistStore is not null)
+            _wishlistStore.Changed -= OnWishlistChanged;
+        if (_wishlistDownloads is not null)
+            _wishlistDownloads.SearchActivityChanged -= OnWishlistSearchActivity;
         _expiry?.Dispose();
     }
 

@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
+using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback.Journal;
@@ -18,7 +19,9 @@ using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Resources;
 using PocketMusic.ViewModels;
+using PocketMusic.Search;
 using PocketMusic.Shell;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Library;
 
@@ -464,6 +467,7 @@ public sealed partial class LibraryScreen
         var reason = row.Status switch
         {
             "missing" => actions.SearchingFile == row.Id ? Strings.LibFindingFile : Strings.FileMissing,
+            "not_in_library" => "Нет в коллекции",
             "trashed" => Strings.LibInTrash,
             "hidden" => Strings.LibHiddenTrack,
             _ => null,
@@ -486,6 +490,25 @@ public sealed partial class LibraryScreen
         if (Ui.Service<ISystemGestureInsets>() is { } insets)
             track.Exclusion = new SystemGestureExclusion(insets, () => (Bounds.Width, Bounds.Height));
         if (row.Cover != null) LoadArt(track, row.Cover, 160, img => track.ArtworkSource = img);
+        if (row.Status == "not_in_library")
+        {
+            track.MenuRequested += () => actions.Menu(row.Title, "Нет в коллекции", [[
+                new MenuAction(HistoryImportTexts.FindOne, Icons.Search, () =>
+                {
+                    actions.Run(async () =>
+                    {
+                        var outcome = Ui.Service<WishlistDownloads>() is { } downloads
+                            ? await downloads.FindPlaylistRecordingAsync(row.Subtitle, row.Title, row.Path)
+                            : WishlistOutcome.Unavailable;
+                        if (OnlineSearchTexts.WishlistNotice(outcome) is { } notice)
+                            actions.Notice(notice);
+                    });
+                    return null;
+                }),
+            ]]);
+            return track;
+        }
+
         track.PlayRequested += () => actions.Run(() => actions.PlayAsync(spec, owner?.Title ?? LibraryLabels.Section(spec.Section), row.Id));
         if (!model.Editing && spec == model.MakeSpec()) track.HoldRequested += () => SelectRows(row.Id);
         track.MenuRequested += () => actions.Run(() => actions.MenuAsync(row, model));

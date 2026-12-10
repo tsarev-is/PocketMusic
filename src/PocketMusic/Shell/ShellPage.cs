@@ -73,10 +73,12 @@ public sealed class ShellPage
     }
 
     /// <summary>
-    /// Drops the view of a page that is no longer on top; the scroll anchor stays.
+    /// Releases the view and dismisses its model when the page leaves the stack.
     /// </summary>
     public void ReleaseView()
     {
+        if (ViewModel is IDismissOnReturn page)
+            page.Dismiss();
         View = null;
     }
 }

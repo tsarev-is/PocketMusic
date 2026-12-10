@@ -10,13 +10,12 @@ public sealed partial class DownloadsViewModel
 {
     private WishlistStore? _wishlistStore;
     private WishlistDownloads? _wishlistDownloads;
-    private readonly HashSet<long> _findingWishlist = [];
     private bool _findingAll;
     internal bool IsDownloadingAll { get; private set; }
     private int _wishlistRefresh;
 
     internal bool IsFindingAll => _findingAll;
-    internal bool IsFinding(WishlistItem item) => _findingWishlist.Contains(item.Id);
+    internal bool IsFinding(WishlistItem item) => _wishlistDownloads?.IsFinding(item) == true;
 
     /// <summary>
     /// The items of the segment «Желаемое», the newest first.
@@ -37,9 +36,15 @@ public sealed partial class DownloadsViewModel
             return;
         }
 
-        store.Changed += () => UiThread.Run(() => _ = LoadWishlistAsync());
+        store.Changed += OnWishlistChanged;
+        if (downloads is not null)
+            downloads.SearchActivityChanged += OnWishlistSearchActivity;
         _ = LoadWishlistAsync();
     }
+
+    private void OnWishlistChanged() => UiThread.Run(() => _ = LoadWishlistAsync());
+
+    private void OnWishlistSearchActivity() => UiThread.Run(() => OnPropertyChanged(nameof(WishlistItems)));
 
     /// <summary>
     /// Reads the list of the wishlist.
@@ -72,9 +77,8 @@ public sealed partial class DownloadsViewModel
 
     internal async Task FindWishlistAsync(WishlistItem item)
     {
-        if (_wishlistDownloads is not { } downloads || !_findingWishlist.Add(item.Id))
+        if (_wishlistDownloads is not { } downloads)
             return;
-        OnPropertyChanged(nameof(WishlistItems));
         try
         {
             await downloads.FindAsync(item).ConfigureAwait(true);
@@ -83,11 +87,6 @@ public sealed partial class DownloadsViewModel
         catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException)
         {
             _logger.LogWarning(ex, "Wishlist copies could not be saved.");
-        }
-        finally
-        {
-            _findingWishlist.Remove(item.Id);
-            OnPropertyChanged(nameof(WishlistItems));
         }
     }
 
@@ -177,13 +176,8 @@ public sealed partial class DownloadsViewModel
 
         try
         {
-            return await downloads.DownloadFoundAsync(item, allowChoice: true).ConfigureAwait(true) switch
-            {
-                WishlistOutcome.NoSpace => "Не хватает места",
-                WishlistOutcome.NoSource => OnlineSearchTexts.WishlistNoSource,
-                WishlistOutcome.NeedsChoice => OnlineSearchTexts.WishlistNeedsChoice,
-                _ => null,
-            };
+            var outcome = await downloads.DownloadFoundAsync(item, allowChoice: true).ConfigureAwait(true);
+            return OnlineSearchTexts.WishlistNotice(outcome);
         }
         catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException or SourceSearchException)
         {

@@ -28,7 +28,7 @@ public sealed partial class MigrationRunner : IMigrationRunner
     /// Creates the runner over the given scripts.
     /// </summary>
     /// <param name="migrations">
-    /// Scripts numbered from 1 without gaps or repeats.
+    /// Scripts numbered from 1 without gaps or repeats. History imports (0020) follow outbound cancellation (0019).
     /// </param>
     public MigrationRunner(IEnumerable<Migration> migrations)
     {

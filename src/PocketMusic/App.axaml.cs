@@ -25,6 +25,16 @@ public partial class App : Application
     public static IServiceProvider? Services { get; set; }
 
     /// <summary>
+    /// Holds interface updates until Avalonia has claimed the UI thread.
+    /// </summary>
+    public static void HoldInterfaceUpdates() => UiThread.HoldUntilReady();
+
+    /// <summary>
+    /// Runs the updates that waited for the UI thread.
+    /// </summary>
+    public static void ReleaseInterfaceUpdates() => UiThread.MarkReady();
+
+    /// <summary>
     /// Gets the motion preference shared by navigation and controls.
     /// </summary>
     public DesignSystem.Motion.MotionPreferences Motion { get; private set; } = null!;

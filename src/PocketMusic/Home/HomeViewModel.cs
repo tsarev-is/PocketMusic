@@ -3,6 +3,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Playback.Journal;
+using PocketMusic.Core.Sources.Imports;
+using PocketMusic.Imports;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
@@ -17,6 +19,7 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     private readonly IHomeSource _source;
     private readonly INavigator _navigator;
     private readonly ILogger<HomeViewModel> _logger;
+    private readonly HistoryImportService? _historyImports;
     private int _generation;
 
     [ObservableProperty]
@@ -45,12 +48,14 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// <param name="logger">
     /// Logger.
     /// </param>
-    public HomeViewModel(IHomeSource source, INavigator navigator, ImportEntryViewModel? importEntry = null, ILogger<HomeViewModel>? logger = null)
+    public HomeViewModel(IHomeSource source, INavigator navigator, ImportEntryViewModel? importEntry = null, ILogger<HomeViewModel>? logger = null,
+        HistoryImportService? historyImports = null)
     {
         _source = source;
         _navigator = navigator;
         ImportEntry = importEntry;
         _logger = logger ?? NullLogger<HomeViewModel>.Instance;
+        _historyImports = historyImports;
         _source.Changed += OnSourceChanged;
     }
 
@@ -100,6 +105,16 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     public bool CanOpenSettings => _navigator.CanOpen(new SettingsRef());
 
     /// <summary>
+    /// Gets whether the empty state offers «Импорт истории». The page is registered by this change; older hosts do not show the button.
+    /// </summary>
+    public bool CanOpenHistoryImport => _navigator.CanOpen(new HistoryImportRef());
+
+    /// <summary>
+    /// Gets whether an import was interrupted and the banner should show.
+    /// </summary>
+    public bool ImportInterrupted { get; private set; }
+
+    /// <summary>
     /// Gets the source of thumbnails.
     /// </summary>
     public IHomeSource Source => _source;
@@ -125,6 +140,7 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
 
                 IsLoaded = true;
                 Snapshot = snapshot;
+                OnPropertyChanged(nameof(ImportInterrupted));
                 OnPropertyChanged(nameof(IsEmpty));
                 OnPropertyChanged(nameof(HasContinue));
                 OnPropertyChanged(nameof(HasRecent));
@@ -135,6 +151,31 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
         {
             _logger.LogWarning(exception, "The home screen could not be read.");
         }
+
+        if (_historyImports is not null)
+        {
+            try
+            {
+                var interrupted = await _historyImports.HasInterruptedAsync().ConfigureAwait(false);
+                UiThread.Run(() =>
+                {
+                    ImportInterrupted = interrupted;
+                    OnPropertyChanged(nameof(ImportInterrupted));
+                });
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                _logger.LogWarning(exception, "The interrupted history import could not be read.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// «Импорт истории» on the empty home screen.
+    /// </summary>
+    public void OpenHistoryImport()
+    {
+        _navigator.Open(new HistoryImportRef());
     }
 
     /// <summary>

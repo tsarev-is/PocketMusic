@@ -218,7 +218,8 @@ public sealed class TrackRow : TemplatedControl
             badge.Role(TextBlock.ForegroundProperty, value == "•" ? "Accent" : "Text.Secondary");
             badges.Children.Add(badge);
         }
-        time.Text = RuDuration.Track(model.Duration);
+        time.IsVisible = model.UnavailableReason == null || model.Duration > TimeSpan.Zero;
+        time.Text = time.IsVisible ? RuDuration.Track(model.Duration) : "";
         number.Text = RuNumber.Format(model.Number);
         artwork.IsVisible = model.Variant != RowVariant.Album;
         number.IsVisible = !artwork.IsVisible && model.State == TrackState.Idle;

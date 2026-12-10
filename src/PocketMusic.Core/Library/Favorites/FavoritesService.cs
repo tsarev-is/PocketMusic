@@ -719,6 +719,21 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
         _libraryEvents.Changed -= OnLibraryChanged;
     }
 
+    /// <summary>
+    /// Reloads the in-memory hearts after another writer changed <c>feedback</c>.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Cancels the read.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the snapshot matches the database.
+    /// </returns>
+    public async Task RefreshAsync(CancellationToken cancellationToken = default)
+    {
+        await ReloadMapAsync(cancellationToken).ConfigureAwait(false);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     internal async Task ReloadMapAsync(CancellationToken cancellationToken = default, Func<Task>? afterReadHook = null)
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);

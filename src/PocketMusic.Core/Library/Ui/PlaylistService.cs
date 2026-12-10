@@ -13,7 +13,7 @@ public sealed record AddResult(int Added, int Existing);
 /// <summary>
 /// Identifies a track, its zero-based position and its addition time.
 /// </summary>
-public sealed record PlaylistItem(long Track, int Position, long? Added);
+public sealed record PlaylistItem(long Track, int Position, long? Added, bool Missing = false, string? Artist = null, string? Title = null, string? Album = null, string? VideoId = null);
 /// <summary>
 /// Owns a single-use undo operation and any temporary files retained for it.
 /// </summary>
@@ -79,10 +79,14 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
         var added = 0;
         foreach (var track in tracks)
         {
-            added += c.Execute("""
-                INSERT INTO playlist_item(playlist_id,pos,track_id,added_at) VALUES(@id,@pos,@track,@now)
-                ON CONFLICT(playlist_id,track_id) DO NOTHING
-                """, ("@id", id), ("@pos", pos + added), ("@track", track), ("@now", Now));
+            if (c.Scalar<long>("SELECT COUNT(*) FROM playlist_item WHERE playlist_id=@id AND track_id=@track", ("@id", id), ("@track", track)) > 0)
+            {
+                continue;
+            }
+
+            added += c.Execute(
+                "INSERT INTO playlist_item(playlist_id,pos,track_id,added_at) VALUES(@id,@pos,@track,@now)",
+                ("@id", id), ("@pos", pos + added), ("@track", track), ("@now", Now));
         }
         if (added > 0) Touch(c, id);
         return new(added, tracks.Count - added);
@@ -107,7 +111,7 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
         await writer.ExecuteAsync(c =>
         {
             var rows = Items(c, id);
-            var item = rows.FirstOrDefault(x => x.Track == track);
+            var item = rows.FirstOrDefault(x => !x.Missing && x.Track == track);
             if (item == null) return;
             rows.Remove(item);
             rows.Insert(Math.Clamp(position, 0, rows.Count), item);
@@ -126,7 +130,7 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
         {
             var rows = Items(c, id);
             var selected = ids.ToHashSet();
-            var deleted = rows.Where(x => selected.Contains(x.Track)).ToList();
+            var deleted = rows.Where(x => !x.Missing && selected.Contains(x.Track)).ToList();
             Rewrite(c, id, rows.Except(deleted));
             Touch(c, id);
             return deleted;
@@ -135,7 +139,7 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
         return Undo(c =>
         {
             var rows = Items(c, id);
-            foreach (var row in removed.Where(r => rows.All(x => x.Track != r.Track)))
+            foreach (var row in removed.Where(r => rows.All(x => x.Missing || x.Track != r.Track)))
                 rows.Insert(Math.Min(row.Position, rows.Count), row);
             Rewrite(c, id, rows);
             Touch(c, id);
@@ -166,9 +170,15 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
         {
             var restore = await writer.ExecuteAsync<Action<SqliteConnection>>(c =>
             {
-                var info = c.Query("SELECT name,name_norm,description,cover_path,created_at,modified_at,kind,source FROM playlist WHERE id=@id AND kind IN ('manual','imported')",
+                var info = c.Query("""
+                    SELECT name,name_norm,description,cover_path,created_at,modified_at,kind,source,
+                        history_import_id,import_batch,import_origin,source_title,composition_hash,origin_label
+                    FROM playlist WHERE id=@id AND kind IN ('manual','imported')
+                    """,
                     r => (Name: r.GetString(0), Norm: r.GetStringOrNull(1), Description: r.GetStringOrNull(2), Cover: r.GetStringOrNull(3),
-                        Created: r.GetInt64OrNull(4), Modified: r.GetInt64(5), Kind: r.GetString(6), Source: r.GetStringOrNull(7)), ("@id", id)).Single();
+                        Created: r.GetInt64OrNull(4), Modified: r.GetInt64(5), Kind: r.GetString(6), Source: r.GetStringOrNull(7),
+                        ImportId: r.GetInt64OrNull(8), Batch: r.GetStringOrNull(9), Origin: r.GetStringOrNull(10), SourceTitle: r.GetStringOrNull(11),
+                        Hash: r.GetStringOrNull(12), OriginLabel: r.GetStringOrNull(13)), ("@id", id)).Single();
                 var tracks = Items(c, id);
                 var pin = PinService.Remove(c, new("playlist", id));
                 original = info.Cover;
@@ -182,10 +192,14 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
                 return db =>
                 {
                     db.Execute("""
-                        INSERT INTO playlist(id,name,name_norm,description,cover_path,created_at,modified_at,kind,source)
-                        VALUES(@id,@name,@norm,@description,@cover,@created,@modified,@kind,@source)
+                        INSERT INTO playlist(id,name,name_norm,description,cover_path,created_at,modified_at,kind,source,
+                            history_import_id,import_batch,import_origin,source_title,composition_hash,origin_label)
+                        VALUES(@id,@name,@norm,@description,@cover,@created,@modified,@kind,@source,
+                            @import,@batch,@origin,@sourceTitle,@hash,@originLabel)
                         """, ("@id", id), ("@name", info.Name), ("@norm", info.Norm), ("@description", info.Description),
-                        ("@cover", info.Cover), ("@created", info.Created), ("@modified", info.Modified), ("@kind", info.Kind), ("@source", info.Source));
+                        ("@cover", info.Cover), ("@created", info.Created), ("@modified", info.Modified), ("@kind", info.Kind), ("@source", info.Source),
+                        ("@import", info.ImportId), ("@batch", info.Batch), ("@origin", info.Origin), ("@sourceTitle", info.SourceTitle),
+                        ("@hash", info.Hash), ("@originLabel", info.OriginLabel));
                     Rewrite(db, id, tracks);
                     if (pin != null) PinService.Restore(db, pin);
                     if (stored != null && original != null) File.Move(stored, original);
@@ -211,15 +225,30 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
         ? throw new ArgumentException("A playlist needs a name.", nameof(name)) : name.Trim();
 
     private static List<PlaylistItem> Items(SqliteConnection c, long id) => c.Query(
-        "SELECT track_id,pos,added_at FROM playlist_item WHERE playlist_id=@id ORDER BY pos",
-        r => new PlaylistItem(r.GetInt64(0), r.GetInt32(1), r.GetInt64OrNull(2)), ("@id", id));
+        "SELECT track_id,pos,added_at,artist,title,album,video_id FROM playlist_item WHERE playlist_id=@id ORDER BY pos",
+        r => r.IsDBNull(0)
+            ? new PlaylistItem(0, r.GetInt32(1), r.GetInt64OrNull(2), true, r.GetStringOrNull(3), r.GetStringOrNull(4), r.GetStringOrNull(5), r.GetStringOrNull(6))
+            : new PlaylistItem(r.GetInt64(0), r.GetInt32(1), r.GetInt64OrNull(2), false, r.GetStringOrNull(3), r.GetStringOrNull(4), r.GetStringOrNull(5), r.GetStringOrNull(6)),
+        ("@id", id));
 
     private static void Rewrite(SqliteConnection c, long id, IEnumerable<PlaylistItem> rows)
     {
         c.Execute("DELETE FROM playlist_item WHERE playlist_id=@id", ("@id", id));
         var i = 0;
-        foreach (var row in rows) c.Execute("INSERT INTO playlist_item(playlist_id,pos,track_id,added_at) VALUES(@id,@p,@t,@a)",
-            ("@id", id), ("@p", i++), ("@t", row.Track), ("@a", row.Added));
+        foreach (var row in rows)
+        {
+            if (row.Missing)
+            {
+                c.Execute(
+                    "INSERT INTO playlist_item(playlist_id,pos,artist,title,album,video_id,added_at) VALUES(@id,@p,@artist,@title,@album,@video,@a)",
+                    ("@id", id), ("@p", i++), ("@artist", row.Artist), ("@title", row.Title), ("@album", row.Album), ("@video", row.VideoId), ("@a", row.Added));
+            }
+            else
+            {
+                c.Execute("INSERT INTO playlist_item(playlist_id,pos,track_id,added_at) VALUES(@id,@p,@t,@a)",
+                    ("@id", id), ("@p", i++), ("@t", row.Track), ("@a", row.Added));
+            }
+        }
     }
 
     private void Touch(SqliteConnection c, long id) => c.Execute("UPDATE playlist SET modified_at=@now WHERE id=@id", ("@id", id), ("@now", Now));

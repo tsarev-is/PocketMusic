@@ -77,6 +77,15 @@ public sealed class HomeView : Grid
             emptyState.Children.Add(addFiles);
         }
 
+        if (model.CanOpenHistoryImport)
+        {
+            var history = new Button { Name = "HomeImportHistory", Content = Texts.HistoryImportTexts.HomeButton };
+            history.Classes.Add("secondary");
+            AutomationProperties.SetName(history, Texts.HistoryImportTexts.HomeButton);
+            history.Click += (_, _) => model.OpenHistoryImport();
+            emptyState.Children.Add(history);
+        }
+
         foreach (var button in emptyState.Children.OfType<Button>())
         {
             button.HorizontalAlignment = HorizontalAlignment.Center;
@@ -88,8 +97,15 @@ public sealed class HomeView : Grid
 
         emptyState.Margin = new Thickness(24, 48);
         _empty = emptyState;
+        var interrupted = new Button
+        {
+            Name = "HomeImportInterrupted",
+            Content = Texts.HistoryImportTexts.Interrupted,
+            IsVisible = false,
+        };
+        interrupted.Click += (_, _) => model.OpenHistoryImport();
 
-        _sections.Children.AddRange([_continue, _recent, _favorites, _empty]);
+        _sections.Children.AddRange([interrupted, _continue, _recent, _favorites, _empty]);
         _scroll.Content = _sections;
         _scroll.ScrollChanged += (_, _) => OnScrolled();
         Children.Add(_scroll);
@@ -134,6 +150,10 @@ public sealed class HomeView : Grid
     private void OnModelChanged(string? property)
     {
         _settings.IsVisible = _model.CanOpenSettings;
+        if (_sections.Children[0] is Button homeInterrupted)
+        {
+            homeInterrupted.IsVisible = _model.ImportInterrupted;
+        }
         var snapshot = _model.Snapshot;
         _empty.IsVisible = _model.IsEmpty;
         _continue.IsVisible = _model.HasContinue;

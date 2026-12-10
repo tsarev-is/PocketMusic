@@ -77,7 +77,8 @@ public sealed class SettingsView : UserControl
         var storage = Group(Strings.SettingsStorage,
             LongValue(Strings.SettingsCollectionFolder, SettingsText.CollectionFolder), _folderAccess,
             WithPlaceholder(_collection, _usageSkeleton, reservedLines: 2), WithPlaceholder(_free, _freeSkeleton),
-            WithPlaceholder(_cache, _cacheSkeleton), Row(Strings.SettingsFindMusic, Strings.SettingsOpen, _model.FindMusic), _trash, _hidden);
+            WithPlaceholder(_cache, _cacheSkeleton), Row(Strings.SettingsFindMusic, Strings.SettingsOpen, _model.FindMusic), _trash, _hidden,
+            Link(PocketMusic.Texts.HistoryImportTexts.SettingsEntry, new PocketMusic.Imports.HistoryImportRef()));
         storage.Name = "SettingsStorageGroup";
 
         _runBackup = Row(Strings.SettingsRunBackup, Strings.SettingsAction, async () => await _model.MakeBackupAsync());

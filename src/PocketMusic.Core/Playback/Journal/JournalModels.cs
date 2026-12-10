@@ -98,6 +98,11 @@ public enum EventRoute
     /// External cast receiver.
     /// </summary>
     Cast,
+
+    /// <summary>
+    /// No output was recorded. Imported listens use this so statistics by route stay about playback.
+    /// </summary>
+    Unknown,
 }
 
 /// <summary>
@@ -274,6 +279,7 @@ public static class JournalCodes
         EventRoute.BtHeadphones => "bt_headphones",
         EventRoute.BtCar => "bt_car",
         EventRoute.Cast => "cast",
+        EventRoute.Unknown => "unknown",
         _ => throw new ArgumentOutOfRangeException(nameof(route)),
     };
 
@@ -293,6 +299,7 @@ public static class JournalCodes
         "bt_headphones" => EventRoute.BtHeadphones,
         "bt_car" => EventRoute.BtCar,
         "cast" => EventRoute.Cast,
+        "unknown" => EventRoute.Unknown,
         _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Unknown route."),
     };
 
