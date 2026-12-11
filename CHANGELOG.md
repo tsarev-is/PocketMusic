@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-12
+
 ### Added
 
 - Telegram source under the owner's account: sign-in with the app's api_id and api_hash, code and two-step password; the session encrypted on the phone and left out of backups; «Мои каналы» with the feed of selected channels («есть», «новое», background refresh every 6 h), search in a channel and in «Найти и скачать» (global search behind its own switch, partial results marked), downloads in parts that resume, renew expired file references and import channel ZIPs as albums; careful mode with a rate limit and saved FLOOD_WAIT terms; Telegram operations in the outbound list and journal.
@@ -107,6 +109,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Project skeleton: Avalonia app for Android 12+ with an empty main screen, light and dark theme following the system.
 - Build, tests and release tagging on GitHub Actions.
 
+[0.4.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.4.0
 [0.3.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.3.0
 [0.2.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.2.0
 [0.1.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.1.0
