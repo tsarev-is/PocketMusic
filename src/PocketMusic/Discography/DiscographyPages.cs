@@ -72,8 +72,9 @@ public sealed class DiscographyPages(IServiceProvider services)
     {
         var page = new Grid { Name = "NetworkArtist", RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         var lead = new ContentControl { Name = "NetworkArtistHeader" };
+        var releases = new ContentControl { Name = "NetworkArtistReleases" };
         var section = new DiscographySection(model, this, page);
-        var body = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = 16, Children = { lead, section } };
+        var body = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = 16, Children = { lead, releases, section } };
         void UpdateArtist()
         {
             var leadContent = new StackPanel { Spacing = 8 };
@@ -90,15 +91,37 @@ public sealed class DiscographyPages(IServiceProvider services)
                 if (description.Length > 120)
                     leadContent.Children.Add(Ui.Button("Подробнее", () => text.MaxLines = text.MaxLines == 0 ? 3 : 0, "secondary"));
             }
-            if (model.NetworkPage is { Releases.Count: > 0 } catalog)
-            {
-                leadContent.Children.Add(Ui.Text("Релизы на YouTube Music", "Headline"));
-                leadContent.Children.Add(new ChipStrip(catalog.Releases.Select(release =>
-                    Ui.Button(release.Title, () => Navigator?.Open(new NetworkAlbumRef(release.BrowseId, release.Title, model.Artist.Name)), "chip"))));
-            }
             lead.Content = leadContent;
         }
+        // The releases of the page of YouTube Music that the discography does not show as cards, usable while the discography loads. A
+        // card hides the chip of its own release (its ID, or the very title with the note of its edition): a deluxe edition keeps its chip.
+        void UpdateReleases()
+        {
+            var shown = model.Shown.Select(row => row.Release).ToList();
+            var ids = shown.SelectMany(release => release.AllIds).ToHashSet(StringComparer.Ordinal);
+            var titles = shown.Where(release => release.IsMusicBrainz).Select(release => DiscographyMatching.ExactKey(release.Title))
+                .ToHashSet(StringComparer.Ordinal);
+            var rest = model.NetworkPage is not { } network ? []
+                : network.Releases.Where(release => !ids.Contains(release.BrowseId) && !titles.Contains(DiscographyMatching.ExactKey(release.Title)))
+                    .ToList();
+            if (rest.Count == 0)
+            {
+                releases.Content = null;
+                return;
+            }
+            releases.Content = new StackPanel
+            {
+                Spacing = 8,
+                Children =
+                {
+                    Ui.Text("Релизы на YouTube Music", "Headline"),
+                    new ChipStrip(rest.Select(release =>
+                        Ui.Button(release.Title, () => Navigator?.Open(new NetworkAlbumRef(release.BrowseId, release.Title, model.Artist.Name)), "chip"))),
+                },
+            };
+        }
         UpdateArtist();
+        UpdateReleases();
         IDisposable? mode = null;
         var footer = new ContentControl();
         page.Place(NetworkPageParts.Header(model.Artist.Name, Shell), 0);
@@ -108,6 +131,8 @@ public sealed class DiscographyPages(IServiceProvider services)
         {
             if (property is null or nameof(model.NetworkPage) or nameof(model.ArtistPicture))
                 UpdateArtist();
+            if (property is null or "" or nameof(model.NetworkPage))
+                UpdateReleases();
             if (property is null or nameof(model.Selecting) or nameof(model.Selected) or nameof(model.Estimating))
                 footer.Content = model.Selecting ? SelectionBar(page, model) : null;
             if (property is null or nameof(model.Selecting))

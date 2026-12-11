@@ -173,7 +173,10 @@ public sealed class SoundCloudDiscographyTests
         rig.UseSoundCloud(sc.NewCatalog());
         rig.Metadata.Services.SetEnabled(OutboundProvider.YouTubeMusic, false);
 
-        Assert.CatchAsync(() => rig.Catalog.OpenAsync(new DiscographyArtist("After The Burial"), new(UseYouTube: true), false, default));
+        // The channel does not answer either: the catalog is empty and names YouTube Music, SoundCloud is not asked.
+        var catalog = await rig.Catalog.OpenAsync(new DiscographyArtist("After The Burial"), new(UseYouTube: true), false, default);
+        Assert.That(catalog.Releases, Is.Empty);
+        Assert.That(catalog.FailedSources, Is.EqualTo(new[] { "YouTubeMusic" }));
         Assert.That(sc.Web.Requests, Is.Empty);
     }
 }

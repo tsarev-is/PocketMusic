@@ -58,6 +58,7 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
             ? Rows.OrderBy(r => r.Release.Title, StringComparer.CurrentCultureIgnoreCase)
             : Rows.OrderBy(r => DiscographyMatching.DateSortKey(r.Release.Date), StringComparer.Ordinal).ThenBy(r => r.Release.Title, StringComparer.CurrentCultureIgnoreCase))
         .Where(r => Catalog?.YouTube == true || Catalog?.Source == SourceIds.Bandcamp || (Options.Types & r.Release.Types) != 0).ToList();
+    internal bool Offline => network?.IsConnected == false;
     internal bool HasMissingAlbums => !LoadingPresence && Catalog?.YouTube == false && Rows.Any(CanAutoSelect);
     internal long Free => downloads.FreeSpace;
     internal bool IsSelected(DiscographyRow row) => _selected.Contains(row.Release.Id);
@@ -67,7 +68,8 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
     internal async Task AttachAsync()
     {
         _page ??= new CancellationTokenSource();
-        if (!_ready)
+        // A load the owner left (a card opened during «Повторить») starts again on return instead of leaving the page loading.
+        if (!_ready || Loading)
             await LoadAsync();
         else
         {
@@ -108,7 +110,7 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
             }
             if (ArtistPicture is null && artist.NetworkImage is not null)
                 _ = LoadArtistPictureAsync(null, _page?.Token ?? token);
-            if (NetworkPage is null && await catalog.ArtistPageAsync(artist, token) is { } network)
+            if (NetworkPage is null or { Failed: true } && await catalog.ArtistPageAsync(artist, token) is { } network)
             {
                 token.ThrowIfCancellationRequested();
                 NetworkPage = network;
@@ -164,7 +166,7 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
         {
             var owned = await store.CollectionAsync(artist.Name, Catalog?.ArtistMbid ?? Options.ArtistMbid,
                 additionalArtists: Catalog?.Source == SourceIds.Bandcamp ? Rows.Select(r => r.Release.Artist).OfType<string>().Distinct().ToList() : null);
-            var groups = owned.Select(a => a.GroupMbid).ToHashSet(StringComparer.Ordinal);
+            var groups = owned.Select(a => a.GroupMbid).OfType<string>().ToHashSet(StringComparer.Ordinal);
             var titles = owned.Select(a => DiscographyMatching.AlbumKey(a.Title)).ToHashSet(StringComparer.Ordinal);
             var recordings = owned.SelectMany(a => a.Tracks).Select(t => DiscographyMatching.AlbumKey(t.Title)).ToHashSet(StringComparer.Ordinal);
             var resolved = new Dictionary<string, (DiscographyEdition? Edition, EditionPresence? Presence)>();
@@ -174,7 +176,7 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
                 var release = row.Release;
                 var edition = row.Edition;
                 var title = DiscographyMatching.AlbumKey(release.Title);
-                var associated = groups.Contains(release.Id) || titles.Contains(title) ||
+                var associated = release.AllIds.Any(groups.Contains) || titles.Contains(title) ||
                     (release.Types == ReleaseTypes.Single || release.SourceType == "t") && recordings.Contains(title);
                 var changed = release.Id == changedGroup || refreshSelection && edition?.IsMusicBrainz == true &&
                     await store.SelectedEditionAsync(release.Id) is { } selected && selected != edition.Id;
@@ -198,12 +200,14 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
     internal Task RefreshJobsAsync(CancellationToken token = default) =>
         RefreshAsync(async ct =>
         {
-            var overview = await jobs.GetAlbumOverviewAsync(Rows.Select(r => r.Release.Id).ToArray(), ct);
-            var jobsByGroup = overview.ToLookup(j => j.Discography?.Edition?.GroupId, StringComparer.Ordinal);
+            // A release is found under its other IDs too: a download made from the channel playlist of a release of the page.
+            var overview = await jobs.GetAlbumOverviewAsync(Rows.SelectMany(r => r.Release.AllIds).Distinct().ToArray(), ct);
             ct.ThrowIfCancellationRequested();
             UpdateRows(row =>
             {
-                var job = jobsByGroup[row.Release.Id].LastOrDefault(j => row.Edition is null || j.Discography?.Edition?.Id == row.Edition.Id);
+                var ids = row.Release.AllIds.ToHashSet(StringComparer.Ordinal);
+                var job = overview.LastOrDefault(j => j.Discography?.Edition is { } edition && ids.Contains(edition.GroupId) &&
+                    (row.Edition is null || edition.Id == row.Edition.Id || edition.GroupId != row.Release.Id));
                 return SameProgress(job, row.Job) ? row : row with { Job = job };
             });
             var prior = _jobStates;
@@ -277,6 +281,12 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
         {
             logger.LogInformation("The visible release cover could not be read ({Error}).", ex.GetType().Name);
         }
+    }
+
+    internal Task EnableMusicBrainzAsync()
+    {
+        catalog.EnableMusicBrainz();
+        return LoadAsync();
     }
 
     internal async Task ChooseArtistAsync(ArtistChoice? chosen)

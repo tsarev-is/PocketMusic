@@ -56,6 +56,18 @@ public sealed record CatalogRelease(string Id, string Title, ReleaseTypes Types,
     public IReadOnlyList<CatalogRelease> Alternates { get; init; } = [];
 
     /// <summary>
+    /// The other IDs of the same release in its own source (the channel playlist of a release of the page of YouTube Music), under
+    /// which earlier downloads of it were made.
+    /// </summary>
+    public IReadOnlyList<string> Aliases { get; init; } = [];
+
+    /// <summary>
+    /// Gets the ID of the release and its other IDs.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IEnumerable<string> AllIds => Aliases.Prepend(Id);
+
+    /// <summary>
     /// Whether the title of another catalog matches only without «Deluxe» or «Remastered»: «Проверьте издание».
     /// </summary>
     public bool CheckEdition { get; init; }
@@ -82,6 +94,16 @@ public sealed record ArtistCatalog(string? ArtistMbid, IReadOnlyList<CatalogRele
     /// The catalogs that did not answer: the page shows the part of the catalog the others gave.
     /// </summary>
     public IReadOnlyList<string> FailedSources { get; init; } = [];
+
+    /// <summary>
+    /// Whether MusicBrainz did not answer and the catalogs of the sources are shown in its place.
+    /// </summary>
+    public bool MusicBrainzUnavailable { get; init; }
+
+    /// <summary>
+    /// Whether MusicBrainz is switched off in «Приватность» and the catalogs of the sources are shown in its place.
+    /// </summary>
+    public bool MusicBrainzDisabled { get; init; }
 }
 
 public sealed record DiscographyTrack(int Position, int Disc, int Number, string Title, long? DurationMs,

@@ -36,7 +36,8 @@ internal sealed class DiscographyRig : IAsyncDisposable
         _albums = youTubeAlbums;
         _artistPage = new YouTubeArtistPage(client, work.Library.Log.For<YouTubeArtistPage>());
         _bandcamp = bandcamp;
-        Catalog = new(Store, Metadata.Client, Metadata.Covers, YouTube, youTubeAlbums, Metadata.Cache, work.Library.Log.For<DiscographyCatalog>(), _artistPage, bandcamp);
+        Catalog = new(Store, Metadata.Client, Metadata.Covers, YouTube, youTubeAlbums, Metadata.Cache, work.Library.Log.For<DiscographyCatalog>(), _artistPage, bandcamp,
+            services: Metadata.Services);
         CoverPolicy = Metadata.CoverPolicy;
         if (withCoverSources)
         {
@@ -65,7 +66,8 @@ internal sealed class DiscographyRig : IAsyncDisposable
     /// </summary>
     internal void UseSoundCloud(Core.Sources.SoundCloud.SoundCloudCatalog soundCloud)
     {
-        Catalog = new(Store, Metadata.Client, Metadata.Covers, YouTube, _albums, Metadata.Cache, Work.Library.Log.For<DiscographyCatalog>(), _artistPage, _bandcamp, soundCloud);
+        Catalog = new(Store, Metadata.Client, Metadata.Covers, YouTube, _albums, Metadata.Cache, Work.Library.Log.For<DiscographyCatalog>(), _artistPage, _bandcamp, soundCloud,
+            Metadata.Services);
         Downloads = new(Store, Catalog, YouTube, Search, Work.Coordinator, Work.Files, Work.Library.Storage,
             Work.Safety.Directories, Work.Library.Log.For<DiscographyDownloads>(), Metadata.YouTubeCovers, bandcamp: _bandcamp);
     }

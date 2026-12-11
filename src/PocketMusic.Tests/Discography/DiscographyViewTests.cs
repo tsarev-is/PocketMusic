@@ -744,7 +744,7 @@ public sealed class DiscographyViewTests
     }
 
     [AvaloniaTest]
-    public async Task NetworkArtistKeepsTheYouTubeHeaderAndReleasesAboveTheDiscography()
+    public async Task NetworkArtistKeepsTheYouTubeHeaderAndShowsThePageReleasesOnceAsCards()
     {
         await using var rig = await DiscographyRig.CreateAsync();
         var fixture = DiscographyRig.SearchPage("radiohead-artist-page.json");
@@ -754,10 +754,249 @@ public sealed class DiscographyViewTests
         await using var view = new Screen(rig);
         view.Shell.Navigator.Open(new NetworkArtistRef("UCradiohead", "Radiohead"));
 
-        view.WaitFor(() => view.HasText("Релизы на YouTube Music") && view.HasText("Каталог по YouTube Music"));
+        view.WaitFor(() => view.HasText("Каталог по YouTube Music") && ReleaseCards(view).Contains("DiscographyRelease.MPREb_E7NpKw54NIT"));
         Assert.That(view.Controls<ContentControl>().Any(c => c.Name == "NetworkArtistHeader"), Is.True);
         Assert.That(view.Controls<DiscographySection>(), Has.Count.EqualTo(1));
         Assert.That(view.Controls<Artwork>().Any(a => a.CornerRadius.TopLeft == 60), Is.True);
+        // The six releases of the page and the two of the channel are cards; the chips do not repeat them.
+        Assert.That(ReleaseCards(view), Has.Count.EqualTo(8));
+        Assert.That(view.HasText("Релизы на YouTube Music"), Is.False);
+        Assert.That(view.HasButton("KID A MNESIA"), Is.False);
+    }
+
+    private static List<string> ReleaseCards(Screen view) => view.Controls<Button>()
+        .Select(b => b.Name).OfType<string>().Where(n => n.StartsWith("DiscographyRelease.", StringComparison.Ordinal)).ToList();
+
+    private static string ArtistPageJson(params (string Id, string Title, string Subtitle)[] releases) => JsonSerializer.Serialize(new
+    {
+        contents = releases.Select(r => new
+        {
+            musicTwoRowItemRenderer = new
+            {
+                title = new { runs = new[] { new { text = r.Title, navigationEndpoint = new { browseEndpoint = new { browseId = r.Id } } } } },
+                subtitle = new { runs = new[] { new { text = r.Subtitle } } },
+            },
+        }),
+    });
+
+    [AvaloniaTest]
+    public async Task MusicBrainz503ShowsTheYouTubeMusicCatalogWithALineAndRetry()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), DiscographyRig.SearchPage("radiohead-artist-page.json"));
+        rig.Metadata.Network.Status(FakeWeb.Path("/ws/2/artist"), HttpStatusCode.ServiceUnavailable);
+        rig.Runtime.Reply = args => args[^1].Contains("/results?", StringComparison.Ordinal)
+            ? ["""{"entries":[{"id":"UC_other","title":"Someone Else"}]}"""] : [];
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef("UCradiohead", "Radiohead"));
+
+        view.WaitFor(() => view.HasText("MusicBrainz недоступен, показан каталог YouTube Music"));
+        view.WaitFor(() => ReleaseCards(view).Count == 6);
+        Assert.Multiple(() =>
+        {
+            Assert.That(view.HasButton("Повторить"), Is.True);
+            Assert.That(view.HasText("Релизы не найдены"), Is.False);
+            Assert.That(view.HasText("Нет сети"), Is.False);
+            Assert.That(view.HasText("Релизы на YouTube Music"), Is.False);
+            Assert.That(view.Controls<TextBlock>().Any(t => t.Text?.Contains('—') == true || t.Text?.Contains('→') == true), Is.False);
+        });
+
+        // MusicBrainz is back and does not know the artist: the line goes, the catalog stays.
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/artist"), """{"artists":[]}""");
+        view.Click("Повторить");
+        view.WaitFor(() => view.HasText("Каталог по YouTube Music") && !view.HasText("MusicBrainz недоступен"));
+        Assert.That(ReleaseCards(view), Has.Count.EqualTo(6));
+    }
+
+    [AvaloniaTest]
+    public async Task ArtistUnknownToMusicBrainzShowsTheSixReleasesOfYouTubeMusic()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), DiscographyRig.SearchPage("radiohead-artist-page.json"));
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/artist"), """{"artists":[]}""");
+        rig.Runtime.Reply = args => args[^1].Contains("/results?", StringComparison.Ordinal)
+            ? ["""{"entries":[{"id":"UC_other","title":"Someone Else"}]}"""] : [];
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef("UCradiohead", "Radiohead"));
+
+        view.WaitFor(() => ReleaseCards(view).Count == 6);
+        Assert.That(view.HasText("Релизы не найдены"), Is.False);
+        Assert.That(view.HasText("MusicBrainz недоступен"), Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task EmptyCatalogsSayNoReleasesWithTheServiceThatDidNotAnswer()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), ArtistPageJson());
+        rig.Metadata.Network.Status(FakeWeb.Path("/ws/2/artist"), HttpStatusCode.ServiceUnavailable);
+        rig.Runtime.Reply = args => args[^1].Contains("/results?", StringComparison.Ordinal)
+            ? ["""{"entries":[{"id":"UC_other","title":"Someone Else"}]}"""] : [];
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef("UCdessar", "Dessar"));
+
+        view.WaitFor(() => view.HasText("Релизы не найдены"));
+        Assert.That(view.Controls<TextBlock>().Single(t => t.Name == "DiscographyEmptyReason").Text, Is.EqualTo("MusicBrainz недоступен"));
+        Assert.That(view.HasButton("Повторить"), Is.True);
+        Assert.That(ReleaseCards(view), Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task MusicBrainzSwitchedOffSaysSoBesideTheCatalogAndEnablesIt()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), DiscographyRig.SearchPage("radiohead-artist-page.json"));
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/artist"), """{"artists":[]}""");
+        rig.Runtime.Reply = args => args[^1].Contains("/results?", StringComparison.Ordinal)
+            ? ["""{"entries":[{"id":"UC_other","title":"Someone Else"}]}"""] : [];
+        rig.Metadata.Services.SetEnabled(Core.Metadata.Outbound.OutboundProvider.MusicBrainz, false);
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef("UCradiohead", "Radiohead"));
+
+        view.WaitFor(() => view.HasText("MusicBrainz выключен в настройках, показан каталог YouTube Music") && ReleaseCards(view).Count == 6);
+        Assert.That(rig.Metadata.Network.Requests.Any(r => r.IsMusicBrainz), Is.False);
+        view.Click("Включить");
+
+        view.WaitFor(() => view.HasText("Каталог по YouTube Music") && !view.HasText("MusicBrainz выключен"));
+        Assert.That(rig.Metadata.Services.IsEnabled(Core.Metadata.Outbound.OutboundProvider.MusicBrainz), Is.True);
+        Assert.That(ReleaseCards(view), Has.Count.EqualTo(6));
+    }
+
+    [AvaloniaTest]
+    public async Task MusicBrainzAndYouTubeMusicThatDoNotAnswerAreNamedOnTheEmptyPage()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Status(FakeWeb.Path("/youtubei/v1/browse"), HttpStatusCode.InternalServerError);
+        rig.Metadata.Network.Status(FakeWeb.Path("/ws/2/artist"), HttpStatusCode.ServiceUnavailable);
+        rig.Runtime.Reply = _ => [];
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef("UCdessar", "Dessar"));
+
+        view.WaitFor(() => view.HasText("Релизы не найдены"));
+        Assert.That(view.Controls<TextBlock>().Single(t => t.Name == "DiscographyEmptyReason").Text,
+            Is.EqualTo("MusicBrainz и YouTube Music недоступны"));
+        Assert.That(view.HasText("Нет сети"), Is.False);
+
+        // Both answer again: «Повторить» reads the page anew and shows its releases.
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), DiscographyRig.SearchPage("radiohead-artist-page.json"));
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/artist"), """{"artists":[]}""");
+        view.Click("Повторить");
+        view.WaitFor(() => ReleaseCards(view).Count == 6 && !view.HasText("Релизы не найдены"));
+    }
+
+    [AvaloniaTest]
+    public async Task ADownloadMadeFromTheChannelPlaylistStaysOnTheCardOfThePageRelease()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), ArtistPageJson(("MPREb_red", "Red Alert", "2024")));
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/artist"), """{"artists":[]}""");
+        rig.Runtime.Reply = args => args[^1].Contains("/results?", StringComparison.Ordinal)
+            ? ["""{"entries":[{"id":"UCdessar","title":"Dessar"}]}"""]
+            : ["""{"entries":[{"id":"OLAK5uyRed","title":"Red Alert"}]}"""];
+        // The album was queued from the channel catalog before the page gave the release.
+        var edition = Edition(2, "OLAK5uyRed", "Red Alert", "OLAK5uyRed") with { Artist = "Dessar", Types = ReleaseTypes.None, ArtistMbid = null };
+        await rig.Downloads.StartAsync(new("Dessar"), null, [Prepare(edition, Copy(edition, "copy"))], false, true);
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef("UCdessar", "Dessar"));
+
+        Button Card() => view.Controls<Button>().Single(b => b.Name == "DiscographyRelease.MPREb_red");
+        view.WaitFor(() => ReleaseCards(view).Count == 1 && AutomationProperties.GetName(Card())?.Contains("в очереди") == true);
+
+        view.Click("Выбрать");
+        view.Shell.Click(Card());
+        Assert.That(AutomationProperties.GetName(Card()), Does.Not.Contain("Выбрано"));
+    }
+
+    [AvaloniaTest]
+    public async Task ChipsOfThePageStayUsableWhileMusicBrainzIsAskedAndGiveWayToTheCards()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), ArtistPageJson(("MPREb_red", "Red Alert", "2024")));
+        using var answer = new ManualResetEventSlim();
+        rig.Metadata.Network.Route(FakeWeb.Path("/ws/2/artist"), _ =>
+        {
+            answer.Wait(TimeSpan.FromSeconds(15));
+            return FakeWeb.JsonAnswer("""{"artists":[]}""");
+        });
+        rig.Runtime.Reply = args => args[^1].Contains("/results?", StringComparison.Ordinal)
+            ? ["""{"entries":[{"id":"UC_other","title":"Someone Else"}]}"""] : [];
+        await using var view = new Screen(rig);
+        try
+        {
+            view.Shell.Navigator.Open(new NetworkArtistRef("UCdessar", "Dessar"));
+            view.WaitFor(() => view.HasButton("Red Alert") && view.Controls<Skeleton>().Any(s => s.Name == "DiscographyLoading"));
+            Assert.That(view.HasText("Релизы на YouTube Music"), Is.True);
+        }
+        finally
+        {
+            answer.Set();
+        }
+
+        view.WaitFor(() => ReleaseCards(view).Count == 1);
+        Assert.That(view.HasButton("Red Alert"), Is.False);
+        Assert.That(view.HasText("Релизы на YouTube Music"), Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task ARetryLeftForAReleaseStartsAgainOnReturn()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), ArtistPageJson(("MPREb_red", "Red Alert", "2024")));
+        rig.Metadata.Network.Status(FakeWeb.Path("/ws/2/artist"), HttpStatusCode.ServiceUnavailable);
+        rig.Runtime.Reply = args => args[^1].Contains("/results?", StringComparison.Ordinal)
+            ? ["""{"entries":[{"id":"UC_other","title":"Someone Else"}]}"""] : [];
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef("UCdessar", "Dessar"));
+        view.WaitFor(() => view.HasText("MusicBrainz недоступен") && ReleaseCards(view).Count == 1);
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var answer = new ManualResetEventSlim();
+        rig.Metadata.Network.Route(FakeWeb.Path("/ws/2/artist"), _ =>
+        {
+            entered.TrySetResult();
+            answer.Wait(TimeSpan.FromSeconds(15));
+            return FakeWeb.JsonAnswer("""{"artists":[]}""");
+        });
+        try
+        {
+            view.Click("Повторить");
+            view.WaitFor(() => entered.Task.IsCompleted && view.Controls<Skeleton>().Any(s => s.Name == "DiscographyLoading"));
+            // The owner opens a release while the retry waits: the artist page leaves the tree when the transition ends.
+            var section = view.Controls<DiscographySection>().Single();
+            view.Shell.Click(view.Controls<Button>().Single(b => b.Name == "DiscographyRelease.MPREb_red"));
+            view.WaitFor(() =>
+            {
+                ShellHarness.Wait(TimeSpan.FromMilliseconds(35));
+                return !section.IsAttachedToVisualTree();
+            });
+        }
+        finally
+        {
+            answer.Set();
+        }
+        view.Shell.Shell.HandleBack();
+
+        view.WaitFor(() => view.HasText("Каталог по YouTube Music") && !view.Controls<Skeleton>().Any(s => s.Name == "DiscographyLoading"));
+        Assert.That(view.HasText("MusicBrainz недоступен"), Is.False);
+        Assert.That(ReleaseCards(view), Has.Count.EqualTo(1));
+    }
+
+    [AvaloniaTest]
+    public async Task ChipsShowOnlyTheReleasesOfYouTubeMusicTheCardsDoNotShow()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"),
+            ArtistPageJson(("MPREb_bleach", "Bleach", "1989"), ("MPREb_sliver", "Sliver", "Single")));
+        rig.Metadata.Network.Json(u => u.AbsolutePath == "/ws/2/release-group",
+            """{"release-group-count":2,"release-groups":[{"id":"one","title":"Bleach","primary-type":"Album"},{"id":"two","title":"Nevermind","primary-type":"Album"}]}""");
+        var artist = new DiscographyArtist("Nirvana", NetworkId: "UCnirvana");
+        await rig.Store.SaveOptionsAsync(artist, new(CatalogTests.Nirvana));
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef("UCnirvana", "Nirvana"));
+
+        view.WaitFor(() => ReleaseCards(view).Count == 2 && view.HasButton("Sliver"));
+        Assert.That(view.HasText("Релизы на YouTube Music"), Is.True);
+        Assert.That(view.HasButton("Bleach"), Is.False);
     }
 
     [AvaloniaTest]
@@ -825,6 +1064,8 @@ public sealed class DiscographyViewTests
         {
             view.Shell.Navigator.Open(new NetworkArtistRef("UCunknown", "Unknown"));
             view.WaitFor(() => entered.Task.IsCompleted && view.Controls<Skeleton>().Any(s => s.Name == "DiscographyLoading"));
+            // The phone loses the network while MusicBrainz is asked: no catalog answers, and the page says why.
+            rig.Work.Network.IsConnected = false;
         }
         finally
         {
@@ -851,6 +1092,8 @@ public sealed class DiscographyViewTests
 
         view.WaitFor(() => view.HasText("Проверьте издание") && view.HasText("2 из 3"));
         Assert.That(view.HasText("есть · MP3 320"), Is.True);
+        // The action appears when the presence of every album is read, a moment after the marks.
+        view.WaitFor(() => view.HasButton("Скачать все недостающие альбомы"));
         view.Click("Скачать все недостающие альбомы");
         view.WaitFor(() => view.HasText("Выбрано 8 · ~"));
         Assert.Multiple(() =>

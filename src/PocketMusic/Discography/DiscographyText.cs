@@ -81,6 +81,61 @@ internal static class DiscographyText
     internal static string PartialCatalog(string source) => SourceName(source) + " недоступен, показана часть каталога";
 
     /// <summary>
+    /// The name of MusicBrainz in the lines of the catalog.
+    /// </summary>
+    internal const string MusicBrainz = "MusicBrainz";
+
+    /// <summary>
+    /// «MusicBrainz выключен в настройках».
+    /// </summary>
+    internal const string MusicBrainzOff = MusicBrainz + " выключен в настройках";
+
+    /// <summary>
+    /// «Включить».
+    /// </summary>
+    internal const string EnableMusicBrainz = "Включить";
+
+    /// <summary>
+    /// Gets the line of a catalog shown in place of MusicBrainz that did not answer or is switched off.
+    /// </summary>
+    /// <param name="catalog">
+    /// The catalog of the sources.
+    /// </param>
+    /// <param name="disabled">
+    /// Whether MusicBrainz is switched off rather than not answering.
+    /// </param>
+    /// <returns>
+    /// «MusicBrainz недоступен, показан каталог YouTube Music», «MusicBrainz выключен в настройках, показаны каталоги YouTube Music и
+    /// Bandcamp».
+    /// </returns>
+    internal static string MusicBrainzFallback(ArtistCatalog catalog, bool disabled)
+    {
+        var names = catalog.Releases.SelectMany(SourcesOf).Distinct().Select(SourceName).ToList();
+        var state = disabled ? MusicBrainzOff : MusicBrainz + " недоступен";
+        return names.Count <= 1
+            ? state + ", показан каталог " + (names.FirstOrDefault() ?? OnlineSearchTexts.SourceName)
+            : state + ", показаны каталоги " + Join(names);
+    }
+
+    /// <summary>
+    /// Gets the reason of an empty discography: the services that did not answer.
+    /// </summary>
+    /// <param name="sources">
+    /// The IDs of the sources that did not answer, or <see cref="MusicBrainz"/>.
+    /// </param>
+    /// <returns>
+    /// «MusicBrainz недоступен», «MusicBrainz и YouTube Music недоступны».
+    /// </returns>
+    internal static string Unanswered(IReadOnlyList<string> sources)
+    {
+        var names = sources.Select(SourceName).Distinct().ToList();
+        return Join(names) + (names.Count == 1 ? " недоступен" : " недоступны");
+    }
+
+    private static string Join(IReadOnlyList<string> names) =>
+        names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " и " + names[^1];
+
+    /// <summary>
     /// Gets the sources of a release.
     /// </summary>
     /// <param name="release">

@@ -37,7 +37,18 @@ public sealed record ArtistRelease(string BrowseId, string Title, int? Year, str
 /// <param name="ImageUrl">
 /// The artist picture supplied by YouTube Music.
 /// </param>
-public sealed record ArtistPage(string? Name, IReadOnlyList<ArtistRelease> Releases, string? Description = null, string? ImageUrl = null);
+public sealed record ArtistPage(string? Name, IReadOnlyList<ArtistRelease> Releases, string? Description = null, string? ImageUrl = null)
+{
+    /// <summary>
+    /// The page that could not be read: no name and no releases, told apart from an artist without a page.
+    /// </summary>
+    public static ArtistPage Unavailable { get; } = new(null, []) { Failed = true };
+
+    /// <summary>
+    /// Whether YouTube Music did not give the page.
+    /// </summary>
+    public bool Failed { get; init; }
+}
 
 /// <summary>
 /// Reads the page of an artist of YouTube Music. It is read when the owner opens the artist or repeats it.

@@ -169,7 +169,7 @@ public sealed class CatalogTests
         var artist = new DiscographyArtist("Radiohead", localId);
         rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/artist"),
             """{"artists":[{"id":"same-name","name":"Radiohead","score":100}]}""");
-        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/release-group"), """{"release-groups":[]}""");
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/release-group"), """{"release-groups":[{"id":"other","title":"Other","primary-type":"Album"}]}""");
         rig.Runtime.Reply = args => args[^1].Contains("/results?", StringComparison.Ordinal)
             ? [DiscographyRig.Read("yt-channel.json")] : [DiscographyRig.Read("yt-releases.json")];
 

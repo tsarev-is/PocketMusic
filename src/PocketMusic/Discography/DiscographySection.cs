@@ -202,7 +202,38 @@ internal sealed class DiscographySection : StackPanel
             Children.Add(Ui.Button("Выбрать исполнителя", () => ShowArtists(catalog.Choices), "secondary"));
             return;
         }
-        if (catalog.YouTube)
+        if (catalog.Releases.Count == 0)
+        {
+            // Nothing in any catalog: MusicBrainz switched off and the services that did not answer are the reason, each with its action.
+            var empty = Ui.Text("Релизы не найдены", "Subhead");
+            empty.Name = "DiscographyEmpty";
+            Children.Add(empty);
+            if (catalog.MusicBrainzDisabled)
+                AddMusicBrainzOff(DiscographyText.MusicBrainzOff);
+            var unanswered = (catalog.MusicBrainzUnavailable ? [DiscographyText.MusicBrainz] : Array.Empty<string>())
+                .Concat(catalog.FailedSources).ToList();
+            if (unanswered.Count > 0)
+            {
+                var reason = Ui.Paragraph(_model.Offline ? "Нет сети" : DiscographyText.Unanswered(unanswered), "Subhead");
+                reason.Name = "DiscographyEmptyReason";
+                Children.Add(reason);
+                Children.Add(Ui.Button(DiscographyText.Retry, () => _ = _model.LoadAsync(), "text"));
+            }
+            return;
+        }
+        if (catalog.MusicBrainzDisabled)
+            AddMusicBrainzOff(DiscographyText.MusicBrainzFallback(catalog, disabled: true));
+        else if (catalog.MusicBrainzUnavailable)
+        {
+            // MusicBrainz that did not answer is said with a retry; the catalogs of the sources are shown below.
+            var unavailable = Ui.Paragraph(DiscographyText.MusicBrainzFallback(catalog, disabled: false), "Subhead");
+            unavailable.Name = "DiscographyMusicBrainzUnavailable";
+            Children.Add(unavailable);
+            var retry = Ui.Button(DiscographyText.Retry, () => _ = _model.LoadAsync(), "text");
+            retry.Name = "DiscographyMusicBrainzRetry";
+            Children.Add(retry);
+        }
+        else if (catalog.YouTube)
             Children.Add(Ui.Text(DiscographyText.CatalogLine(catalog), "Subhead"));
         // A catalog that did not answer is named: the page shows the part the others gave.
         foreach (var failed in catalog.FailedSources)
@@ -216,11 +247,6 @@ internal sealed class DiscographySection : StackPanel
             var count = $"Загружено {catalog.Releases.Count} из {catalog.Total}";
             Children.Add(catalog.Capped ? Ui.Text(count, "Subhead")
                 : Ui.Button(count + " · Повторить", () => _ = _model.LoadAsync(), "text"));
-        }
-        if (catalog.Releases.Count == 0)
-        {
-            Children.Add(Ui.Text("Релизы не найдены", "Subhead"));
-            return;
         }
 
         if (!catalog.YouTube && catalog.Source != SourceIds.Bandcamp)
@@ -265,6 +291,17 @@ internal sealed class DiscographySection : StackPanel
                 Children.Add(Ui.Button("Выбрать всё в разделе", () => _ = _model.SelectAllAsync(false, false, rows), "secondary"));
             AddCards(rows);
         }
+    }
+
+    // MusicBrainz switched off in «Приватность»: the line and «Включить», which switches it on and opens the discography again.
+    private void AddMusicBrainzOff(string text)
+    {
+        var line = Ui.Paragraph(text, "Subhead");
+        line.Name = "DiscographyMusicBrainzOff";
+        Children.Add(line);
+        var enable = Ui.Button(DiscographyText.EnableMusicBrainz, () => _ = _model.EnableMusicBrainzAsync(), "text");
+        enable.Name = "DiscographyMusicBrainzEnable";
+        Children.Add(enable);
     }
 
     private void AddCards(IReadOnlyList<DiscographyRow> rows, bool showSource = false)

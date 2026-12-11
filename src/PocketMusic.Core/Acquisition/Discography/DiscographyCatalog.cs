@@ -17,7 +17,7 @@ namespace PocketMusic.Core.Acquisition.Discography;
 /// </summary>
 public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient musicBrainz, CoverArtClient covers,
     YouTubeDiscography youtube, YouTubeAlbums albums, MetadataCache cache, ILogger<DiscographyCatalog> logger, YouTubeArtistPage? artistPage = null,
-    BandcampDiscography? bandcamp = null, SoundCloudCatalog? soundCloud = null)
+    BandcampDiscography? bandcamp = null, SoundCloudCatalog? soundCloud = null, ExternalServices? services = null)
 {
     private const string ChannelProvider = "youtube-discography";
 
@@ -26,15 +26,71 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     /// </summary>
     public const string SoundCloudPrefix = "soundcloud:";
 
+    /// <summary>
+    /// Opens the catalog of an artist: the release groups of MusicBrainz, or the catalogs of the sources when MusicBrainz does not know
+    /// the artist, knows no release of it or does not answer.
+    /// </summary>
+    /// <param name="artist">
+    /// The artist.
+    /// </param>
+    /// <param name="options">
+    /// The choices of the owner for this artist.
+    /// </param>
+    /// <param name="chooseAgain">
+    /// Whether the owner asked to choose the artist of MusicBrainz again.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the opening.
+    /// </param>
+    /// <param name="network">
+    /// The page of the artist on YouTube Music, when the owner opened the artist from it.
+    /// </param>
+    /// <returns>
+    /// The catalog, or the artists of MusicBrainz to choose from.
+    /// </returns>
     public async Task<ArtistCatalog> OpenAsync(DiscographyArtist artist, DiscographyOptions options, bool chooseAgain, CancellationToken token, ArtistPage? network = null)
     {
         // A page of Bandcamp is one catalog of the artist: without an MBID the page joins the other catalogs below; with the MBID the owner
         // chose in the search, MusicBrainz is the catalog as for any other artist.
         var bandcampPage = bandcamp is not null && artist.Source == SourceIds.Bandcamp ? artist.NetworkId : null;
-        var mbid = chooseAgain ? null : options.ArtistMbid;
-        if (bandcampPage is not null && mbid is null && !chooseAgain)
-            return await NetworkCatalogAsync(artist, bandcampPage, token).ConfigureAwait(false);
+        if (bandcampPage is not null && options.ArtistMbid is null && !chooseAgain)
+            return await NetworkCatalogAsync(artist, bandcampPage, network, token).ConfigureAwait(false);
 
+        // MusicBrainz switched off in «Приватность» is not read at all, not even from its remembered answers: the catalogs of the
+        // sources are the discography, with a line that says so.
+        if (services?.IsEnabled(OutboundProvider.MusicBrainz) == false)
+            return await NetworkCatalogAsync(artist, bandcampPage, network, token).ConfigureAwait(false) with { MusicBrainzDisabled = true };
+
+        ArtistCatalog? catalog;
+        try
+        {
+            catalog = await MusicBrainzCatalogAsync(artist, options, chooseAgain, network, token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException && !token.IsCancellationRequested)
+        {
+            // MusicBrainz that does not answer (an error, a timeout) is not an artist without releases: the catalogs of the sources are
+            // shown, with a line that says so. The owner leaving the page is not a failure and falls back to nothing.
+            logger.LogInformation("MusicBrainz could not open the discography ({Error}); the catalogs of the sources are shown.", ex.GetType().Name);
+            var sources = await NetworkCatalogAsync(artist, bandcampPage, network, token).ConfigureAwait(false);
+            // MusicBrainz that could not be reached and no catalog that answered: the phone has no network, the page says so.
+            if (sources.Releases.Count == 0 && sources.FailedSources.Count > 0 && ex is MetadataUnavailableException { InnerException: HttpRequestException })
+                throw;
+            return sources with
+            {
+                MusicBrainzUnavailable = ex is MetadataUnavailableException,
+                MusicBrainzDisabled = ex is OutboundServiceDisabledException,
+            };
+        }
+
+        return catalog ?? await NetworkCatalogAsync(artist, bandcampPage, network, token).ConfigureAwait(false);
+    }
+
+    // The release groups of the artist in MusicBrainz, the artists to choose from, or null when MusicBrainz knows no such artist or no
+    // release of it: the catalogs of the sources are the discography then.
+    private async Task<ArtistCatalog?> MusicBrainzCatalogAsync(DiscographyArtist artist, DiscographyOptions options, bool chooseAgain,
+        ArtistPage? network, CancellationToken token)
+    {
+        var mbid = chooseAgain ? null : options.ArtistMbid;
         if (mbid is null && (chooseAgain || !options.UseYouTube))
         {
             var artists = (await musicBrainz.SearchArtistsAsync(artist.Name, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false)).Value;
@@ -54,8 +110,13 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         }
 
         if (mbid is null)
-            return await NetworkCatalogAsync(artist, null, token).ConfigureAwait(false);
+            return null;
         var result = await musicBrainz.BrowseDiscographyAsync(mbid, options.IncludeUnofficial, token).ConfigureAwait(false);
+        if (result.Groups.Count == 0)
+        {
+            logger.LogInformation("MusicBrainz knows no release of the artist; the catalogs of the sources are shown.");
+            return null;
+        }
         var official = options.IncludeUnofficial
             ? (await musicBrainz.BrowseDiscographyAsync(mbid, false, token).ConfigureAwait(false)).Groups.Select(g => g.Id).ToHashSet()
             : null;
@@ -63,11 +124,16 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
             official?.Contains(g.Id) ?? true, g.PrimaryType)).ToList(), result.Total, [], Capped: result.Capped);
     }
 
-    // An artist without an MBID: the releases of its YouTube channel, of Bandcamp (its page when the owner opened one, else the page found by
-    // the name) and of its SoundCloud account, whichever source the owner opened the artist from. A failed channel is passed over when
-    // another source found releases.
-    private async Task<ArtistCatalog> NetworkCatalogAsync(DiscographyArtist artist, string? bandcampPage, CancellationToken token)
+    // An artist without an MBID: the releases of its page on YouTube Music (when the owner opened the artist from it) and of its YouTube
+    // channel, of Bandcamp (its page when the owner opened one, else the page found by the name) and of its SoundCloud account, whichever
+    // source the owner opened the artist from. A failed channel is passed over when another source found releases.
+    private async Task<ArtistCatalog> NetworkCatalogAsync(DiscographyArtist artist, string? bandcampPage, ArtistPage? network, CancellationToken token)
     {
+        // The releases the page of YouTube Music already gave are the catalog of YouTube Music, whatever the search of the channel finds;
+        // each page release is one card (a deluxe edition and a single of an album's title stay apart).
+        var pageReleases = (network?.Releases ?? []).DistinctBy(r => r.BrowseId).Select(r => new CatalogRelease(r.BrowseId, r.Title,
+                ReleaseTypes.None, r.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture), PrimaryType: r.Type))
+            .ToList();
         var channelTask = ChannelAsync(artist.Name, OutboundIntent.ArtistDiscography, token);
         var bandcampTask = bandcampPage is not null ? BandcampPageAsync(bandcampPage, token) : FindBandcampAsync(artist.Name, token);
         var soundCloudTask = SoundCloudReleasesAsync(artist.Name, token);
@@ -80,7 +146,7 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
 
         // The page the owner opened decides the page when it is gone or nothing else answered; a failed channel is passed over when another
         // catalog found releases. Awaiting a failed task again throws its own exception.
-        var found = (channelTask.IsCompletedSuccessfully ? channelTask.Result.Count : 0)
+        var found = pageReleases.Count + (channelTask.IsCompletedSuccessfully ? channelTask.Result.Count : 0)
             + (bandcampTask.IsCompletedSuccessfully ? bandcampTask.Result.Releases.Count : 0)
             + (soundCloudTask.IsCompletedSuccessfully ? soundCloudTask.Result.Releases.Count : 0);
         if (!bandcampTask.IsCompletedSuccessfully && (found == 0 || bandcampTask.Exception?.InnerException is BandcampPageNotFoundException or null ||
@@ -90,7 +156,10 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
             await soundCloudTask.ConfigureAwait(false);
         if (!channelTask.IsCompletedSuccessfully)
         {
-            if (found == 0 || channelTask.Exception?.InnerException is not { } failure || !DiscographyDownloads.IsSourceFailure(failure))
+            // A channel that did not answer is named on the page (an empty page names it as the reason); a switched off source with
+            // nothing else found, or an error that is not the source's, keeps its own state.
+            if (channelTask.Exception?.InnerException is not { } failure || !DiscographyDownloads.IsSourceFailure(failure) ||
+                found == 0 && failure is OutboundServiceDisabledException or SourceSearchException { Failure: SourceFailure.Disabled })
                 await channelTask.ConfigureAwait(false);
             else
                 logger.LogInformation("The YouTube discography could not be opened ({Error}).", failure.GetType().Name);
@@ -98,11 +167,24 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
 
         // One release is one card with every catalog that knows it (YouTube Music, Bandcamp, SoundCloud, in this order); a title that
         // matches only without «Deluxe» or «Remastered» stays apart, marked «Проверьте издание». A catalog that did not answer is named.
-        IReadOnlyList<CatalogRelease> youtubeReleases = channelTask.IsCompletedSuccessfully ? channelTask.Result : [];
-        var youtubeFailed = channelTask.IsFaulted && channelTask.Exception?.InnerException is not OutboundServiceDisabledException;
+        // A channel playlist of a release the page gave is the same release: its ID stays with the card, for the downloads made from it.
+        IReadOnlyList<CatalogRelease> channelReleases = channelTask.IsCompletedSuccessfully ? channelTask.Result : [];
+        var youtubeReleases = pageReleases.ToList();
+        foreach (var release in channelReleases.DistinctBy(r => DiscographyMatching.AlbumKey(r.Title)))
+        {
+            var same = youtubeReleases.FindIndex(r => r.Id.StartsWith("MPREb_", StringComparison.Ordinal) &&
+                DiscographyMatching.ExactKey(r.Title) == DiscographyMatching.ExactKey(release.Title));
+            if (same < 0)
+                youtubeReleases.Add(release);
+            else
+                youtubeReleases[same] = youtubeReleases[same] with { Aliases = [.. youtubeReleases[same].Aliases, release.Id] };
+        }
+        var youtubeFailed = youtubeReleases.Count == 0 && (channelTask.IsFaulted &&
+            channelTask.Exception?.InnerException is not (OutboundServiceDisabledException or SourceSearchException { Failure: SourceFailure.Disabled }) ||
+            network is { Failed: true });
         var catalogs = new[]
         {
-            new SourceCatalog("YouTubeMusic", youtubeReleases.DistinctBy(r => DiscographyMatching.AlbumKey(r.Title)).ToList(), youtubeFailed),
+            new SourceCatalog("YouTubeMusic", youtubeReleases, youtubeFailed),
             bandcampTask.IsCompletedSuccessfully
                 ? bandcampTask.Result with { Releases = bandcampTask.Result.Releases.DistinctBy(r => (DiscographyMatching.AlbumKey(r.Title), r.SourceType)).ToList() }
                 : new SourceCatalog(SourceIds.Bandcamp, [], Failed: bandcampTask.Exception?.InnerException is not OutboundServiceDisabledException),
@@ -142,11 +224,13 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     {
         if (artist.Source == SourceIds.Bandcamp || artistPage is null || artist.NetworkId is not { } id)
             return null;
-        try { return await artistPage.OpenAsync(id, token).ConfigureAwait(false); }
+        // A page that could not be read is told apart from an artist without a page: the catalog names YouTube Music when nothing else
+        // gives its releases.
+        try { return await artistPage.OpenAsync(id, token).ConfigureAwait(false) ?? ArtistPage.Unavailable; }
         catch (Exception ex) when (DiscographyDownloads.IsSourceFailure(ex))
         {
             logger.LogInformation("The artist's YouTube Music page could not be opened ({Error}).", ex.GetType().Name);
-            return null;
+            return ArtistPage.Unavailable;
         }
     }
 
@@ -169,24 +253,24 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     {
         var titles = network.Releases.Select(r => DiscographyMatching.AlbumKey(r.Title)).ToHashSet(StringComparer.Ordinal);
         string? match = null;
-        try
+        // MusicBrainz that does not answer here does not answer for the catalog either: its failure reaches the caller, which shows the
+        // catalogs of the sources, rather than asking the owner to choose among the artists.
+        foreach (var candidate in candidates)
         {
-            foreach (var candidate in candidates)
-            {
-                var (groups, _, _) = await musicBrainz.BrowseDiscographyAsync(candidate.Id, false, token, limit: 100).ConfigureAwait(false);
-                if (!groups.Any(g => titles.Contains(DiscographyMatching.AlbumKey(g.Title))))
-                    continue;
-                if (match is not null)
-                    return null;
-                match = candidate.Id;
-            }
-        }
-        catch (MetadataUnavailableException)
-        {
-            return null;
+            var (groups, _, _) = await musicBrainz.BrowseDiscographyAsync(candidate.Id, false, token, limit: 100).ConfigureAwait(false);
+            if (!groups.Any(g => titles.Contains(DiscographyMatching.AlbumKey(g.Title))))
+                continue;
+            if (match is not null)
+                return null;
+            match = candidate.Id;
         }
         return match;
     }
+
+    /// <summary>
+    /// Switches MusicBrainz on again, for «Включить» on a discography shown without it.
+    /// </summary>
+    public void EnableMusicBrainz() => services?.SetEnabled(OutboundProvider.MusicBrainz, true);
 
     public Task ChooseArtistAsync(DiscographyArtist artist, DiscographyOptions options, string? mbid) =>
         store.SaveOptionsAsync(artist, options with { ArtistMbid = mbid, UseYouTube = mbid is null });

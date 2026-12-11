@@ -31,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- An artist's discography shows the releases of YouTube Music when MusicBrainz is unavailable or does not know the artist, without repeating them as chips.
 - The app no longer closes seconds after start on MP3 files with a Xing/Info frame: the analysis read the codec input buffer after handing it to the codec. A file whose decode was running when the process died is no longer taken again by itself: it shows «Анализ прервался: приложение закрылось» and only «Проверить снова» retries it. A download or file replacement interrupted the same way ends «Проверка прервалась: приложение закрылось», keeps the downloaded file and checks it again only on «Повторить».
 - Never download YouTube «stable volume» (`-drc`) formats, also for downloads queued before the update and for repairs; a video with only such audio ends «Нет обычного аудиопотока».
 - Preserve seek indexes in downloaded WebM audio and repair older damaged copies from their recorded source while keeping the library track.
