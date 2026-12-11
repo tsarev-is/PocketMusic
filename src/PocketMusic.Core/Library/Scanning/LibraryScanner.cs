@@ -458,6 +458,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         if (_covers is not null)
             await _covers.ReconcileFolderCoversAsync(roots, cancellationToken).ConfigureAwait(false);
         var database = _writer.Database;
+        var unsupportedBefore = await database.ReadAsync(UnsupportedStamp, cancellationToken).ConfigureAwait(false);
         var (snapshot, skips, missing, totalFiles, excluded) = await database.ReadAsync(c => LoadSnapshot(c, roots), cancellationToken).ConfigureAwait(false);
         var isFirstScan = scope.IsFull && totalFiles == 0;
         _progress.Report(new ScanProgressState(ScanPhase.Checking, 0, 0, isFirstScan));
@@ -573,7 +574,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                     }).ConfigureAwait(false);
 
                 var requests = new List<IndexRequest>();
-                var skipRows = new List<(string Path, DiskEntry Entry, string Code)>();
+                var skipRows = new List<(string Path, DiskEntry Entry, string Code, string Format)>();
                 var retired = new List<long>();
                 var covers = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var item in items)
@@ -597,7 +598,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                             rejected++;
                         }
 
-                        skipRows.Add((item.Path, item.Entry, code));
+                        skipRows.Add((item.Path, item.Entry, code, item.Sniff.Codec));
                         if (!item.IoError && snapshot.TryGetValue(item.Path, out var replaced) && replaced.State == "published")
                         {
                             // The indexed audio was replaced in place by a file the library does not accept: that copy is gone.
@@ -691,8 +692,19 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                 _events.Raise(new LibraryChange(missingTracks, LibraryChangeKind.Missing));
             }
 
+            if (scope.IsFull)
+            {
+                await SyncInboxUnsupportedAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             // The rule «Сборник без признака» over the whole library: a query of the facts kept in the database, no file is opened.
             await AssembleAsync(null, cancellationToken).ConfigureAwait(false);
+
+            // «Неподдерживаемые форматы» changes without any track: the open report learns it from its own event.
+            if (await database.ReadAsync(UnsupportedStamp, cancellationToken).ConfigureAwait(false) != unsupportedBefore)
+            {
+                _events.RaiseUnsupported();
+            }
 
             var result = new ScanResult(ScanSkipReason.None, added, updated, lost.Count, rejected, toRead.Count > 0);
             await HashPassAsync(roots, isFirstScan, cancellationToken).ConfigureAwait(false);
@@ -716,7 +728,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     private async Task<IReadOnlyList<IndexOutcome>> WriteBatchAsync(
         string libraryRoot,
         IReadOnlyList<IndexRequest> requests,
-        IReadOnlyList<(string Path, DiskEntry Entry, string Code)> skipRows,
+        IReadOnlyList<(string Path, DiskEntry Entry, string Code, string Format)> skipRows,
         IReadOnlyList<long> retired,
         CancellationToken cancellationToken)
     {
@@ -740,13 +752,15 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
 
                 result.Add(LibraryIndexer.Index(c, request, now));
                 c.Execute("DELETE FROM scan_skip WHERE path = @p", ("@p", request.Facts.Path));
+                c.Execute("DELETE FROM unsupported_file WHERE path = @p", ("@p", request.Facts.Path));
             }
 
-            foreach (var (path, entry, code) in skipRows)
+            foreach (var (path, entry, code, format) in skipRows)
             {
                 c.Execute(
                     "INSERT INTO scan_skip (path, size, mtime, code) VALUES (@p, @s, @m, @c) ON CONFLICT (path) DO UPDATE SET size = excluded.size, mtime = excluded.mtime, code = excluded.code",
                     ("@p", path), ("@s", entry.Size), ("@m", entry.Mtime), ("@c", code));
+                RecordUnsupported(c, path, code == LibraryCodes.Unsupported ? format : null, entry, now);
             }
 
             if (retired.Count > 0)
@@ -1119,6 +1133,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         foreach (var path in goneSkips)
         {
             c.Execute("DELETE FROM scan_skip WHERE path = @p", ("@p", path));
+            c.Execute("DELETE FROM unsupported_file WHERE path = @p", ("@p", path));
         }
 
         if (fileIds.Count == 0)
@@ -1140,6 +1155,110 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             r => r.GetInt64(0),
             parameters);
     }
+
+    /// <summary>
+    /// Keeps the row of «Неподдерживаемые форматы» for a file of the collection: written for a container the library does not take,
+    /// removed for anything else at that path.
+    /// </summary>
+    private static void RecordUnsupported(SqliteConnection c, string path, string? format, DiskEntry entry, long now)
+    {
+        if (format is null)
+        {
+            c.Execute("DELETE FROM unsupported_file WHERE path = @p", ("@p", path));
+            return;
+        }
+
+        c.Execute(
+            """
+            INSERT INTO unsupported_file (path, container, size, mtime, seen_at) VALUES (@p, @c, @s, @m, @now)
+            ON CONFLICT (path) DO UPDATE SET container = excluded.container, size = excluded.size, mtime = excluded.mtime
+            """,
+            ("@p", path), ("@c", format), ("@s", entry.Size), ("@m", entry.Mtime), ("@now", now));
+    }
+
+    /// <summary>
+    /// Looks at <c>Inbox/</c> for files the import leaves there because their container is not taken: they are listed in
+    /// «Неподдерживаемые форматы» with their path in <c>Inbox/</c>, and drop out once they are gone. Nothing is moved or published.
+    /// </summary>
+    private async Task SyncInboxUnsupportedAsync(CancellationToken cancellationToken)
+    {
+        var inbox = Path.GetFullPath(CollectionPaths.Inbox(_storage.CollectionRoot)).TrimEnd(Path.DirectorySeparatorChar);
+        if (!_files.DirectoryExists(inbox))
+        {
+            // The whole Inbox was deleted: its rows go only when the volume is there and readable, never on a storage that went away.
+            if (_storage.HasCollectionAccess && _files.DirectoryExists(Path.GetFullPath(CollectionPaths.Library(_storage.CollectionRoot))))
+            {
+                var inboxPrefix = inbox + Path.DirectorySeparatorChar;
+                await _writer.ExecuteAsync(c => c.Execute(
+                    "DELETE FROM unsupported_file WHERE substr(path, 1, length(@prefix)) = @prefix", ("@prefix", inboxPrefix)), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        Dictionary<string, DiskEntry> disk;
+        IReadOnlyList<string> unlisted;
+        try
+        {
+            (disk, _, unlisted) = Walk([inbox], new HashSet<string>(StringComparer.Ordinal));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(exception, "Inbox cannot be listed; its unsupported files are left as they are.");
+            return;
+        }
+
+        var prefix = inbox + Path.DirectorySeparatorChar;
+        var known = await _writer.Database.ReadAsync(c => c.Query(
+            "SELECT path, size, mtime FROM unsupported_file WHERE substr(path, 1, length(@prefix)) = @prefix",
+            r => (Path: r.GetString(0), Entry: new DiskEntry(r.GetInt64(1), r.GetInt64(2))), ("@prefix", prefix))
+            .ToDictionary(row => row.Path, row => row.Entry, StringComparer.Ordinal), cancellationToken).ConfigureAwait(false);
+        var found = new List<(string Path, DiskEntry Entry, string? Format)>();
+        foreach (var (path, entry) in disk)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (known.TryGetValue(path, out var seen) && seen == entry)
+            {
+                continue;
+            }
+
+            var sniff = _tags.Sniff(path);
+            if (sniff.Status == SniffStatus.Unsupported || known.ContainsKey(path))
+            {
+                found.Add((path, entry, sniff.Status == SniffStatus.Unsupported ? sniff.Codec : null));
+            }
+        }
+
+        var gone = known.Keys.Where(p => !disk.ContainsKey(p) && !unlisted.Any(u => CollectionPaths.IsInside(p, u))).ToList();
+        if (found.Count == 0 && gone.Count == 0)
+        {
+            return;
+        }
+
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        await _writer.ExecuteAsync(c =>
+        {
+            foreach (var (path, entry, format) in found)
+            {
+                RecordUnsupported(c, path, format, entry, now);
+            }
+
+            foreach (var path in gone)
+            {
+                c.Execute("DELETE FROM unsupported_file WHERE path = @p", ("@p", path));
+            }
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The content of «Неподдерживаемые форматы» as one value, to tell whether a scan changed it (the table is small).
+    /// </summary>
+    private static string UnsupportedStamp(SqliteConnection c) => c.Scalar<string>(
+        """
+        SELECT coalesce(group_concat(path || '|' || container || '|' || size || '|' || mtime, char(10)), '')
+        FROM (SELECT path, container, size, mtime FROM unsupported_file ORDER BY path)
+        """) ?? "";
 
     private readonly record struct DiskEntry(long Size, long Mtime);
 

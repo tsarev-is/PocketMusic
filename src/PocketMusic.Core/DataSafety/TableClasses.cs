@@ -136,6 +136,16 @@ public static class TableClasses
         // The download's original folder is specific to this collection location.
         ["release_download_origin"] = TableClass.Excluded,
 
+        // The owner's choices («Не показывать», «Это разные треки», refused candidates) and the link of a clip to
+        // its album track go with the library; the files the scanner saw, the undo of a merge and the batches belong to this phone.
+        ["health_dismissal"] = TableClass.Open,
+        ["replacement_rejection"] = TableClass.Open,
+        ["clip_counterpart"] = TableClass.Open,
+        ["unsupported_file"] = TableClass.Excluded,
+        ["duplicate_merge"] = TableClass.Excluded,
+        ["duplicate_merge_move"] = TableClass.Excluded,
+        ["health_batch_item"] = TableClass.Excluded,
+        ["health_recognize"] = TableClass.Excluded,
         // The feed of the selected channels is a cache of this phone; the selection is in source_account.
         ["telegram_feed_item"] = TableClass.Excluded,
         ["telegram_feed_state"] = TableClass.Excluded,
@@ -152,6 +162,8 @@ public static class TableClasses
         new("lyrics_offset", "file_id IN (SELECT id FROM file)"),
         new("track_file", "file_id IN (SELECT id FROM file)"),
         new("provenance", "file_id IN (SELECT id FROM file)"),
+        new("clip_counterpart", "file_id IN (SELECT id FROM file)"),
+        new("replacement_rejection", "track_id IN (SELECT id FROM track)"),
         new("playlist", "kind <> 'generated'"),
         new("playlist_item", "playlist_id IN (SELECT id FROM playlist)"),
         new("feedback", "kind IN ('like', 'never')"),

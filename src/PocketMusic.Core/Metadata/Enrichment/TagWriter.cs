@@ -1,6 +1,7 @@
 using ATL;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Metadata.Enrichment;
 
@@ -113,6 +114,55 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
                 track.DiscTotal = total;
             }
 
+            if (edit.Artists is { Count: > 0 } artists)
+            {
+                track.Artist = string.Join(global::ATL.Settings.DisplayValueSeparator, artists);
+            }
+
+            if (edit.Genres is { Count: > 0 } genres)
+            {
+                track.Genre = string.Join(global::ATL.Settings.DisplayValueSeparator, genres);
+            }
+            else if (edit.Genre is { Length: > 0 } genre)
+            {
+                track.Genre = genre;
+            }
+
+            if (edit.RemoveCover || edit.Pictures is not null || edit.CoverPath is not null)
+            {
+                for (var i = track.EmbeddedPictures.Count - 1; i >= 0; i--)
+                {
+                    track.EmbeddedPictures.RemoveAt(i);
+                }
+
+                if (edit.Pictures is { } pictures)
+                {
+                    foreach (var saved in pictures)
+                    {
+                        track.EmbeddedPictures.Add(PictureInfo.fromBinaryData(files.ReadBytes(saved), PictureTypeOf(saved)));
+                    }
+                }
+                else if (edit.CoverPath is { } coverPath && !edit.RemoveCover)
+                {
+                    track.EmbeddedPictures.Add(PictureInfo.fromBinaryData(files.ReadBytes(coverPath), PictureInfo.PIC_TYPE.Front));
+                }
+            }
+
+            foreach (var field in edit.Clear ?? [])
+            {
+                switch (field)
+                {
+                    case "title": track.Title = string.Empty; break;
+                    case "artist": track.Artist = string.Empty; break;
+                    case "album": track.Album = string.Empty; break;
+                    case "albumArtist": track.AlbumArtist = string.Empty; break;
+                    case "genre": track.Genre = string.Empty; break;
+                    case "date": track.Date = null; track.Year = null; break;
+                    case "track": track.TrackNumber = null; break;
+                    case "disc": track.DiscNumber = null; break;
+                }
+            }
+
             var keys = Keys.For(Path.GetExtension(name ?? path));
             Set(track, keys.Recording, edit.RecordingMbid);
             Set(track, keys.Release, edit.ReleaseMbid);
@@ -137,6 +187,21 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
             logger.LogInformation("Tags were not written into a {Extension} file ({ErrorType}).", Path.GetExtension(name ?? path), exception.GetType().Name);
             throw new TagsNotWritableException("The container cannot be written.", exception);
         }
+    }
+
+    /// <summary>
+    /// The type of a saved picture from its name <c>&lt;sha&gt;.&lt;type&gt;.pic</c>.
+    /// </summary>
+    /// <param name="path">
+    /// The saved picture.
+    /// </param>
+    /// <returns>
+    /// The type, <see cref="PictureInfo.PIC_TYPE.Front"/> when the name does not say.
+    /// </returns>
+    internal static PictureInfo.PIC_TYPE PictureTypeOf(string path)
+    {
+        var parts = Path.GetFileName(path).Split('.');
+        return parts.Length >= 3 && Enum.TryParse<PictureInfo.PIC_TYPE>(parts[^2], out var type) ? type : PictureInfo.PIC_TYPE.Front;
     }
 
     private static void Set(Track track, string? key, string? value)

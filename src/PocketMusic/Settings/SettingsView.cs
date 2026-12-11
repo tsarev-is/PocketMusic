@@ -88,6 +88,7 @@ public sealed class SettingsView : UserControl
             LongValue(Strings.SettingsCollectionFolder, SettingsText.CollectionFolder), _folderAccess,
             WithPlaceholder(_collection, _usageSkeleton, reservedLines: 2), WithPlaceholder(_free, _freeSkeleton),
             WithPlaceholder(_cache, _cacheSkeleton), Row(Strings.SettingsFindMusic, Strings.SettingsOpen, _model.FindMusic), _trash, _hidden,
+            Link(PocketMusic.Texts.HealthTexts.Title, new PocketMusic.Health.HealthReportRef()),
             Link(PocketMusic.Texts.HistoryImportTexts.SettingsEntry, new PocketMusic.Imports.HistoryImportRef()), _covers, _coverProgress);
         var charging = Toggle(Strings.AnalysisCharging, () => model.AnalysisOnlyCharging = !model.AnalysisOnlyCharging);
         charging.IsOn = model.AnalysisOnlyCharging;

@@ -1,7 +1,9 @@
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading.Channels;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Outbound;
@@ -29,21 +31,22 @@ internal static class SoundCloudFixtures
 /// </summary>
 internal sealed class SoundCloudRig : IAsyncDisposable
 {
-    private SoundCloudRig(TempLibrary library, SoundCloudTuning? tuning)
+    private SoundCloudRig(TempLibrary library, SoundCloudTuning? tuning, TimeProvider? clock)
     {
         Library = library;
+        Clock = clock ?? TimeProvider.System;
         Settings = new MemorySettings();
         Services = new ExternalServices(Settings);
         Journal = new OutboundJournal(library.Writer, library.Time);
         var boundary = new OutboundBoundary(Journal, Services, () => HasWifi, NullLogger<OutboundBoundary>.Instance);
-        Web = new FakeWeb(library.Time);
+        Web = new FakeWeb(clock ?? library.Time);
         Web.Route(u => u.Host == "soundcloud.com", _ => Html(SoundCloudFixtures.Read("home.html")));
         Web.Route(u => u.Host == "a-v2.sndcdn.com", _ => Html(SoundCloudFixtures.Read("app-nokey.js")));
         Web.Route(u => u.Host == "a-v2.sndcdn.com" && u.AbsolutePath.EndsWith("/55-fea20d8c.js", StringComparison.Ordinal), _ => Html(SoundCloudFixtures.Read("app-key.js")));
         Cache = new MetadataCache(library.Writer, library.Time, NullLogger<MetadataCache>.Instance);
-        Health = new SoundCloudHealth(library.Writer, TimeProvider.System);
+        Health = new SoundCloudHealth(library.Writer, Clock);
         Http = new OutboundHttpClientFactory(boundary);
-        Client = new SoundCloudClient(Http, Cache, Health, TimeProvider.System, NullLogger<SoundCloudClient>.Instance, tuning ?? Fast, _ => Web);
+        Client = new SoundCloudClient(Http, Cache, Health, Clock, NullLogger<SoundCloudClient>.Instance, tuning ?? Fast, _ => Web);
     }
 
     /// <summary>
@@ -53,6 +56,11 @@ internal sealed class SoundCloudRig : IAsyncDisposable
         TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
 
     public TempLibrary Library { get; }
+
+    /// <summary>
+    /// The clock of the client, its health and the times of its requests: the real one, or the one the test gave.
+    /// </summary>
+    public TimeProvider Clock { get; }
 
     /// <summary>
     /// Whether the phone is on Wi-Fi, as the outbound boundary sees it.
@@ -85,7 +93,8 @@ internal sealed class SoundCloudRig : IAsyncDisposable
     /// </summary>
     public int KeyPages => Web.Requests.Count(r => r.Uri.Host == "soundcloud.com");
 
-    public static async Task<SoundCloudRig> CreateAsync(SoundCloudTuning? tuning = null) => new(await TempLibrary.CreateAsync(), tuning);
+    public static async Task<SoundCloudRig> CreateAsync(SoundCloudTuning? tuning = null, TimeProvider? clock = null) =>
+        new(await TempLibrary.CreateAsync(), tuning, clock);
 
     /// <summary>
     /// Answers an api-v2 path with a recorded file.
@@ -297,11 +306,17 @@ internal sealed class GatedWeb(FakeWeb web, Func<Uri, bool> held) : HttpMessageH
 
     public int Waiting => Volatile.Read(ref _waiting);
 
+    /// <summary>
+    /// The gate opens by itself when this many requests wait at it; zero leaves it to the test.
+    /// </summary>
+    public int OpensWhenWaiting { get; init; }
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         if (held(request.RequestUri!) && !Gate.Task.IsCompleted)
         {
-            Interlocked.Increment(ref _waiting);
+            if (Interlocked.Increment(ref _waiting) == OpensWhenWaiting)
+                Gate.TrySetResult();
             await Gate.Task.WaitAsync(cancellationToken);
         }
 
@@ -321,5 +336,67 @@ internal sealed class SlowWeb(FakeWeb web, Func<Uri, bool> slow, TimeSpan delay)
             await Task.Delay(delay, cancellationToken);
         using var invoker = new HttpMessageInvoker(web, disposeHandler: false);
         return await invoker.SendAsync(request, cancellationToken);
+    }
+}
+
+/// <summary>
+/// A fake clock that tells the test which timers were armed on it; the time moves only when the test moves it.
+/// </summary>
+internal sealed class WatchedClock : FakeTimeProvider
+{
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(10);
+    private readonly Channel<TimeSpan> _armed = Channel.CreateUnbounded<TimeSpan>();
+
+    /// <summary>
+    /// Creates a timer and reports how long it was armed for.
+    /// </summary>
+    /// <param name="callback">
+    /// What runs when the timer fires.
+    /// </param>
+    /// <param name="state">
+    /// The state of the callback.
+    /// </param>
+    /// <param name="dueTime">
+    /// When the timer fires.
+    /// </param>
+    /// <param name="period">
+    /// The period, or none.
+    /// </param>
+    /// <returns>
+    /// The timer.
+    /// </returns>
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = base.CreateTimer(callback, state, dueTime, period);
+        _armed.Writer.TryWrite(dueTime);
+        return timer;
+    }
+
+    /// <summary>
+    /// Waits until a timer of the given length is armed, then lets that much time pass; the timers of other lengths are passed over.
+    /// </summary>
+    /// <param name="wait">
+    /// The length of the wait.
+    /// </param>
+    /// <param name="operation">
+    /// The operation that is to wait: when it ends first, the test fails.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the time has passed.
+    /// </returns>
+    public async Task PassAsync(TimeSpan wait, Task operation)
+    {
+        while (true)
+        {
+            var armed = _armed.Reader.ReadAsync().AsTask();
+            // The real time only bounds a broken test; no outcome depends on it.
+            if (await Task.WhenAny(armed, operation).WaitAsync(Guard) != armed)
+                Assert.Fail($"The operation ended before it waited {wait.TotalMilliseconds} ms.");
+            if (await armed == wait)
+            {
+                Advance(wait);
+                return;
+            }
+        }
     }
 }

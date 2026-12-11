@@ -410,7 +410,7 @@ internal sealed class MetadataRig : IAsyncDisposable
     {
         Store = new EnrichmentStore(Library.Writer, Library.Time, Cache);
         Rewriter = new FileRewriter(Library.Writer, Files, Library.Tags, new TagWriter(Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()), Library.MediaIndex, Library.Events, Library.Storage,
-            crash ?? new NoCrashPoint(), Playing, Library.Time, Library.Log.For<FileRewriter>());
+            crash ?? new NoCrashPoint(), Playing, Library.Time, Library.Log.For<FileRewriter>(), Library.ScanGate);
         var publisher = new AlbumCoverPublisher(Library.Writer, Files, Library.Thumbnails, Library.Events, Library.Log.For<AlbumCoverPublisher>(), tags: Library.Tags);
         CoverPolicy = new CoverPolicy(Library.Writer, Covers, publisher, Services, Files, Library.Log.For<CoverPolicy>(), YouTubeCovers);
         Engine = new EnrichmentEngine(Store, Identifier, Rewriter, CoverPolicy, Library.Writer, Services, Library.Tags, Tuning,

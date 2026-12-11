@@ -86,6 +86,13 @@ public sealed class LibraryEvents
     internal void RaiseAnalysis(IReadOnlyList<long> tracks, bool measurements) => AnalysisChanged?.Invoke(tracks, measurements);
 
     /// <summary>
+    /// The files the library does not take («Неподдерживаемые форматы») changed; raised after the commit, also when no track changed.
+    /// </summary>
+    public event Action? UnsupportedChanged;
+
+    internal void RaiseUnsupported() => UnsupportedChanged?.Invoke();
+
+    /// <summary>
     /// Raised after every committed change.
     /// </summary>
     public event EventHandler<LibraryChange>? Changed;

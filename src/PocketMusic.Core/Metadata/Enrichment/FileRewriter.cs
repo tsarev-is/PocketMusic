@@ -6,6 +6,7 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Layout;
+using PocketMusic.Core.Library.Scanning;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Platform;
 
@@ -85,6 +86,7 @@ public sealed class FileRewriter
     private const int MaxFailures = 5;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly CollectionScanGate _scanGate;
 
     /// <summary>
     /// Creates the rewriter.
@@ -122,9 +124,14 @@ public sealed class FileRewriter
     /// <param name="logger">
     /// Log.
     /// </param>
+    /// <param name="scanGate">
+    /// The gate the scanner lists the collection under; a move and its reindex happen under it.
+    /// </param>
     public FileRewriter(LibraryDbWriter writer, IPublishFileSystem files, TagReader reader, TagWriter tagWriter, IMediaIndexNotifier media, LibraryEvents events,
-        IStorageAccess storage, ICrashPoint crash, IPlayingTracks playing, TimeProvider time, ILogger<FileRewriter> logger)
+        IStorageAccess storage, ICrashPoint crash, IPlayingTracks playing, TimeProvider time, ILogger<FileRewriter> logger,
+        CollectionScanGate? scanGate = null)
     {
+        _scanGate = scanGate ?? new CollectionScanGate();
         _writer = writer;
         _files = files;
         _reader = reader;
@@ -138,7 +145,7 @@ public sealed class FileRewriter
         _logger = logger;
     }
 
-    internal enum ApplyResult { CatalogueOnly, Write, Superseded }
+    internal enum ApplyResult { CatalogueOnly, Write, Superseded, Waiting }
 
     private static string? FingerprintIdentity(SqliteConnection c, long fileId) => c.Scalar<string>("""
         SELECT acoustid_recording_mbid FROM file_analysis WHERE file_id=@f AND identity_by_fingerprint=1
@@ -157,6 +164,19 @@ public sealed class FileRewriter
             _time.GetUtcNow().ToUnixTimeMilliseconds()), token);
 
     internal async Task<ApplyResult> PlanAsync(long fileId, TagEdit edit, string? summary, CancellationToken cancellationToken, bool automatic)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await PlanUnderGateAsync(fileId, edit, summary, cancellationToken, automatic).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<ApplyResult> PlanUnderGateAsync(long fileId, TagEdit edit, string? summary, CancellationToken cancellationToken, bool automatic)
     {
         var editPlan = await ReadEditAsync(fileId, edit, cancellationToken).ConfigureAwait(false);
         if (editPlan is null)
@@ -243,6 +263,98 @@ public sealed class FileRewriter
         foreach (var fileId in files)
             writable &= await RunAsync(fileId, default).ConfigureAwait(false) != RewriteResult.Unwritable;
         return writable;
+    }
+
+    /// <summary>
+    /// The outcome of planning an owner edit.
+    /// </summary>
+    /// <param name="Result">
+    /// <see cref="ApplyResult.Superseded"/> when the file is gone; <see cref="ApplyResult.CatalogueOnly"/> for a container whose tags cannot be
+    /// written; <see cref="ApplyResult.Waiting"/> when the file cannot be read now and the write waits for the access; otherwise
+    /// <see cref="ApplyResult.Write"/>.
+    /// </param>
+    /// <param name="Before">
+    /// The tags the library had before the edit (the file with what still waits to be written into it).
+    /// </param>
+    /// <param name="FromCatalogue">
+    /// Whether <paramref name="Before"/> comes from the catalogue because the file cannot be read.
+    /// </param>
+    internal sealed record OwnerPlan(ApplyResult Result, TagSnapshot? Before, bool FromCatalogue);
+
+    /// <summary>
+    /// Saves the owner's tags («Изменить теги») in the library at once and queues the write into the file: the same safe rewrite and folder template as the tags of the enrichment, and the file is no longer enriched on its own.
+    /// An edit that still waits to be written (the track plays, the folder grant is gone, the container keeps its tags in the library only)
+    /// is merged with the new one, so that no earlier edit is lost. Planning, writing and recovering are serialized.
+    /// </summary>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    /// <param name="edit">
+    /// The owner's tags.
+    /// </param>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The plan.
+    /// </returns>
+    internal async Task<OwnerPlan> PlanOwnerEditAsync(long fileId, TagEdit edit, CancellationToken token)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var pending = await _writer.Database.ReadAsync(c => c.Scalar<string>(
+                "SELECT write_tags FROM enrichment_item WHERE file_id = @f AND write_tags IS NOT NULL AND (write_state = 'pending' OR write_state IS NULL)",
+                ("@f", fileId)), token).ConfigureAwait(false) is { } json
+                ? JsonSerializer.Deserialize(json, TagEditJson.Default.TagEdit) : null;
+            var merged = pending is null ? edit : TagEdit.Merge(pending, edit);
+            var fromCatalogue = !StorageReady;
+            EditPlan plan;
+            TagSnapshot before;
+            if (fromCatalogue)
+            {
+                if (await _writer.Database.ReadAsync(c => CatalogueTags.Read(c, fileId), token).ConfigureAwait(false) is not { } catalogue)
+                    return new OwnerPlan(ApplyResult.Superseded, null, true);
+                before = catalogue.Tags;
+                plan = new EditPlan(new IndexRequest(catalogue.Facts, merged.ApplyTo(catalogue.Tags), catalogue.Sha, Provenance.LocalScan), false);
+            }
+            else
+            {
+                if (await ReadEditAsync(fileId, merged, token).ConfigureAwait(false) is not { } read)
+                    return new OwnerPlan(ApplyResult.Superseded, null, false);
+                var disk = _reader.Read(read.Request.Facts.Path, read.Request.Facts.Container);
+                before = pending?.ApplyTo(disk) ?? disk;
+                plan = read;
+            }
+
+            var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+            var writable = TagWriter.CanWrite(plan.Request.Facts.Container.Container);
+            var mergedJson = JsonSerializer.Serialize(merged, TagEditJson.Default.TagEdit);
+            var (outcome, assembled) = await _writer.ExecuteAsync(c =>
+            {
+                c.Execute("INSERT OR IGNORE INTO enrichment_item(file_id,outcome,created_at,updated_at) VALUES(@file,'kept',@now,@now)",
+                    ("@file", fileId), ("@now", now));
+                var indexed = EnrichmentStore.Reindex(c, plan.Request, fileId, now);
+                // A container that cannot be written keeps the owner's edit as the overlay of its catalogue values (no write job).
+                c.Execute(
+                    """
+                    UPDATE enrichment_item SET write_state = @state, write_tags = @t, write_target = NULL, write_part = NULL, write_old = NULL,
+                        write_sha = NULL, write_old_sha = NULL, write_failures = 0
+                    WHERE file_id = @f
+                    """,
+                    ("@state", writable ? "pending" : null), ("@t", mergedJson), ("@f", fileId));
+                EnrichmentStore.SetOutcome(c, fileId, EnrichmentOutcome.Kept, null, false, now);
+                return indexed;
+            }, token).ConfigureAwait(false);
+            LibraryIndexer.RaiseEvents(_events, [outcome]);
+            LibraryIndexer.RaiseAssembled(_events, assembled);
+            var result = !writable ? ApplyResult.CatalogueOnly : fromCatalogue ? ApplyResult.Waiting : ApplyResult.Write;
+            return new OwnerPlan(result, before, fromCatalogue);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     private static IReadOnlyList<(long Id, int Links)> AlbumFiles(SqliteConnection c, long releaseId) => c.Query("""
@@ -382,7 +494,11 @@ public sealed class FileRewriter
             {
                 if (await LoadJobAsync(fileId, cancellationToken).ConfigureAwait(false) is { } job)
                 {
-                    await SettleAsync(job, cancellationToken).ConfigureAwait(false);
+                    await _scanGate.RunAsync(async () =>
+                    {
+                        await SettleAsync(job, cancellationToken).ConfigureAwait(false);
+                        return true;
+                    }, cancellationToken).ConfigureAwait(false);
                 }
             }
             finally
@@ -419,7 +535,10 @@ public sealed class FileRewriter
             }
 
             current = _reader.Read(job.Path, sniff);
-            target = TargetOf(job.Path, current, edit.ApplyTo(current));
+            target = edit.TargetPath is { } wanted && wanted != job.Path
+                && CollectionPaths.IsInLibrary(wanted, CollectionPaths.Library(_storage.CollectionRoot), checkLinks: false)
+                ? LibraryLayout.NextFreePath(wanted, candidate => candidate != job.Path && _files.FileExists(candidate))
+                : edit.TargetPath is not null ? job.Path : TargetOf(job.Path, current, edit.ApplyTo(current));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -497,39 +616,43 @@ public sealed class FileRewriter
             return RewriteResult.Deferred;
         }
 
-        try
+        // The scanner does not list the collection between the move and the reindex: it would take the new path for a new track.
+        return await _scanGate.RunAsync(async () =>
         {
-            // Record both hashes before moving anything. The storage adapter journals the delete
-            // and rename separately when the document provider cannot replace an existing name.
-            var samePath = target == job.Path;
-            await SaveJournalAsync(job.FileId, "swapped", target, part, samePath ? null : job.Path, copySha, originalSha).ConfigureAwait(false);
-            _crash.Reach(CrashSwapped);
-            if (_files.GetStamp(job.Path) != originalStamp)
+            try
             {
-                DeleteQuietly(part);
-                await SaveJournalAsync(job.FileId, "pending", null, null, null, null, null).ConfigureAwait(false);
+                // Record both hashes before moving anything. The storage adapter journals the delete
+                // and rename separately when the document provider cannot replace an existing name.
+                var samePath = target == job.Path;
+                await SaveJournalAsync(job.FileId, "swapped", target, part, samePath ? null : job.Path, copySha, originalSha).ConfigureAwait(false);
+                _crash.Reach(CrashSwapped);
+                if (_files.GetStamp(job.Path) != originalStamp)
+                {
+                    DeleteQuietly(part);
+                    await SaveJournalAsync(job.FileId, "pending", null, null, null, null, null).ConfigureAwait(false);
+                    return RewriteResult.Deferred;
+                }
+                if (samePath)
+                {
+                    _files.Replace(part, target, copySha, originalSha);
+                }
+                else
+                {
+                    _files.Move(part, target);
+                }
+
+                _crash.Reach(CrashRenamed);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogInformation("The copy could not take its place ({ErrorType}); the file stays as it was.", exception.GetType().Name);
+                await SettleAsync((await LoadJobAsync(job.FileId, cancellationToken).ConfigureAwait(false))!, cancellationToken).ConfigureAwait(false);
                 return RewriteResult.Deferred;
             }
-            if (samePath)
-            {
-                _files.Replace(part, target, copySha, originalSha);
-            }
-            else
-            {
-                _files.Move(part, target);
-            }
 
-            _crash.Reach(CrashRenamed);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogInformation("The copy could not take its place ({ErrorType}); the file stays as it was.", exception.GetType().Name);
-            await SettleAsync((await LoadJobAsync(job.FileId, cancellationToken).ConfigureAwait(false))!, cancellationToken).ConfigureAwait(false);
-            return RewriteResult.Deferred;
-        }
-
-        await CompleteAsync((await LoadJobAsync(job.FileId, cancellationToken).ConfigureAwait(false))!, cancellationToken).ConfigureAwait(false);
-        return RewriteResult.Done;
+            await CompleteAsync((await LoadJobAsync(job.FileId, cancellationToken).ConfigureAwait(false))!, cancellationToken).ConfigureAwait(false);
+            return RewriteResult.Done;
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

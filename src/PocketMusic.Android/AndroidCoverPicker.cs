@@ -30,6 +30,42 @@ internal sealed class AndroidCoverPicker(ILogger<AndroidCoverPicker> logger) : I
         finally { pending = null; }
     }
 
+    public async Task<byte[]?> PickImageBytesAsync(int maxBytes)
+    {
+        if (MainActivity.Current is not { } activity || pending != null) return null;
+        var result = new TaskCompletionSource<global::Android.Net.Uri?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pending = result;
+        try
+        {
+            using var intent = new Intent("android.provider.action.PICK_IMAGES");
+            intent.SetType("image/*");
+            activity.StartActivityForResult(intent, Request);
+            var uri = await result.Task;
+            if (uri == null) return null;
+            var resolver = activity.ApplicationContext!.ContentResolver!;
+            // The bytes of the file as it is: the editor checks its format itself and decodes it only once, off the UI thread.
+            return await Task.Run(() =>
+            {
+                using var input = resolver.OpenInputStream(uri) ?? throw new IOException("The picture cannot be opened.");
+                using var copy = new MemoryStream();
+                var buffer = new byte[81920];
+                int read;
+                while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    if (copy.Length + read > maxBytes) return null;
+                    copy.Write(buffer, 0, read);
+                }
+                return copy.ToArray();
+            });
+        }
+        catch (Exception exception) when (exception is IOException or Java.Lang.Exception or UnauthorizedAccessException)
+        {
+            logger.LogWarning(exception, "The chosen picture could not be read.");
+            return null;
+        }
+        finally { pending = null; }
+    }
+
     internal void Complete(global::Android.Net.Uri? uri) => pending?.TrySetResult(uri);
 
     private string Copy(Context context, global::Android.Net.Uri uri, long playlist)

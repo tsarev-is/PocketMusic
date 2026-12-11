@@ -11,10 +11,16 @@ namespace PocketMusic.Tests.Sources;
 /// </summary>
 public sealed class SoundCloudClientTests
 {
+    private WatchedClock _clock = null!;
     private SoundCloudRig _rig = null!;
 
+    // The time stands still until a test lets a wait of the client pass: no outcome depends on how fast the machine is.
     [SetUp]
-    public async Task SetUp() => _rig = await SoundCloudRig.CreateAsync();
+    public async Task SetUp()
+    {
+        _clock = new WatchedClock();
+        _rig = await SoundCloudRig.CreateAsync(clock: _clock);
+    }
 
     [TearDown]
     public async Task TearDown() => await _rig.DisposeAsync();
@@ -23,6 +29,26 @@ public sealed class SoundCloudClientTests
 
     private Task<string> GetAsync(string path = "search/tracks?q=x", OutboundIntent? intent = null) =>
         _rig.Client.GetAsync(path, intent ?? Find(), _rig.Client.Deadline(TimeSpan.FromSeconds(3)), CancellationToken.None);
+
+    // A client whose first attempts at the web API are held until the given number were sent: the requests are refused together, each
+    // with the key it took first. Without the gate a request that takes the key only after the others renewed it holds the renewed key,
+    // and its refusal earns a renewal of its own.
+    private SoundCloudClient Together(int requests)
+    {
+        var gate = new GatedWeb(_rig.Web, u => u.Host == SoundCloudClient.ApiHost) { OpensWhenWaiting = requests };
+        return new SoundCloudClient(_rig.Http, _rig.Cache, _rig.Health, _clock,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SoundCloudClient>.Instance, SoundCloudRig.Fast, _ => gate);
+    }
+
+    // The keys each query was sent with, in the order of its attempts.
+    private Dictionary<string, string?[]> KeysByQuery() =>
+        _rig.Api.GroupBy(SoundCloudRig.Query).ToDictionary(g => g.Key, g => g.Select(SoundCloudRig.KeyOf).ToArray());
+
+    // When each request to the web API went, counted from the start of the operation.
+    private TimeSpan[] ApiOffsets(DateTimeOffset start) =>
+        _rig.Web.Requests.Where(r => r.Uri.Host == SoundCloudClient.ApiHost).Select(r => r.At - start).ToArray();
+
+    private static TimeSpan[] Ms(params int[] values) => values.Select(v => TimeSpan.FromMilliseconds(v)).ToArray();
 
     [Test]
     public async Task TheKey_IsTakenFromTheLastScriptOfThePageAndKeptForTheNextRun()
@@ -38,7 +64,7 @@ public sealed class SoundCloudClientTests
         Assert.That((await _rig.Cache.TryGetAsync("soundcloud-key", "client_id"))?.Payload, Is.EqualTo(SoundCloudFixtures.Key));
 
         // A new process reads the stored key and does not load the page again.
-        var next = new SoundCloudClient(_rig.Http, _rig.Cache, _rig.Health, TimeProvider.System,
+        var next = new SoundCloudClient(_rig.Http, _rig.Cache, _rig.Health, _clock,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<SoundCloudClient>.Instance, SoundCloudRig.Fast, _ => _rig.Web);
         await next.GetAsync("search/tracks?q=y", Find(), next.Deadline(TimeSpan.FromSeconds(3)), CancellationToken.None);
         Assert.That(_rig.KeyPages, Is.EqualTo(1));
@@ -85,9 +111,15 @@ public sealed class SoundCloudClientTests
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
         });
 
-        await Task.WhenAll(Enumerable.Range(0, 4).Select(i => GetAsync("search/tracks?q=" + i)));
+        var client = Together(4);
 
+        var bodies = await Task.WhenAll(Enumerable.Range(0, 4).Select(i =>
+            client.GetAsync("search/tracks?q=" + i, Find(), client.Deadline(TimeSpan.FromSeconds(3)), CancellationToken.None)));
+
+        Assert.That(bodies, Has.All.Contains("\"collection\""));
         Assert.That(_rig.KeyPages, Is.EqualTo(1), "the concurrent refusals share one extraction");
+        Assert.That(KeysByQuery(), Is.EquivalentTo(Enumerable.Range(0, 4).ToDictionary(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            _ => new[] { "StaleKey000000000000000000000000", SoundCloudFixtures.Key })), "each query: the stale key, then the new one");
     }
 
     [Test]
@@ -110,11 +142,15 @@ public sealed class SoundCloudClientTests
         _rig.Web.Route(u => u.Host == SoundCloudClient.ApiHost, _ => refused++ < 2
             ? new HttpResponseMessage(HttpStatusCode.TooManyRequests)
             : FakeWeb.JsonAnswer(SoundCloudFixtures.Read("search-tracks.json")));
+        var start = _clock.GetUtcNow();
 
-        var body = await GetAsync();
+        var operation = GetAsync();
+        await _clock.PassAsync(TimeSpan.FromMilliseconds(10), operation);
+        await _clock.PassAsync(TimeSpan.FromMilliseconds(20), operation);
+        var body = await operation;
 
         Assert.That(body, Does.Contain("\"collection\""));
-        Assert.That(_rig.Api, Has.Count.EqualTo(3));
+        Assert.That(ApiOffsets(start), Is.EqualTo(Ms(0, 10, 30)), "the waits of the backoff: 10 ms, then 20 ms");
     }
 
     [Test]
@@ -122,12 +158,16 @@ public sealed class SoundCloudClientTests
     {
         _rig.Web.Route(u => u.Host == SoundCloudClient.ApiHost, _ => new HttpResponseMessage(HttpStatusCode.TooManyRequests));
 
-        var error = Assert.ThrowsAsync<SoundCloudException>(() =>
-            _rig.Client.GetAsync("search/tracks?q=x", Find(), _rig.Client.Deadline(TimeSpan.FromMilliseconds(60)), CancellationToken.None));
+        var start = _clock.GetUtcNow();
+
+        var operation = _rig.Client.GetAsync("search/tracks?q=x", Find(), _rig.Client.Deadline(TimeSpan.FromMilliseconds(60)), CancellationToken.None);
+        await _clock.PassAsync(TimeSpan.FromMilliseconds(10), operation);
+        await _clock.PassAsync(TimeSpan.FromMilliseconds(20), operation);
+        var error = Assert.ThrowsAsync<SoundCloudException>(() => operation);
 
         Assert.That(error!.Error, Is.EqualTo(SoundCloudError.NoAnswer));
         Assert.That(error.Code, Is.EqualTo("rate_limited"));
-        Assert.That(_rig.Api.Count, Is.InRange(1, 3), "the waits end inside the time of the source");
+        Assert.That(ApiOffsets(start), Is.EqualTo(Ms(0, 10, 30)), "the waits of 10 and 20 ms end inside the 60 ms of the source, the next one of 40 ms would not");
         Assert.That((await _rig.Journal.ReadAsync()).Single().Ok, Is.False);
     }
 
@@ -135,12 +175,17 @@ public sealed class SoundCloudClientTests
     public async Task ABrokenConnection_IsABlockOfTheNetwork()
     {
         _rig.Web.Offline = true;
+        var start = _clock.GetUtcNow();
 
-        var error = Assert.ThrowsAsync<SoundCloudException>(() => GetAsync());
+        var operation = _rig.Client.GetAsync("search/tracks?q=x", Find(), _rig.Client.Deadline(TimeSpan.FromMilliseconds(60)), CancellationToken.None);
+        await _clock.PassAsync(TimeSpan.FromMilliseconds(10), operation);
+        await _clock.PassAsync(TimeSpan.FromMilliseconds(20), operation);
+        var error = Assert.ThrowsAsync<SoundCloudException>(() => operation);
 
         Assert.That(error!.Error, Is.EqualTo(SoundCloudError.Blocked));
         Assert.That(error.Failure, Is.EqualTo(Core.Sources.SourceFailure.Blocked));
-        Assert.That(_rig.Web.Requests.Count(r => r.Uri.Host == "soundcloud.com"), Is.GreaterThan(1), "a broken connection is tried again in the time");
+        Assert.That(_rig.Web.Requests.Where(r => r.Uri.Host == "soundcloud.com").Select(r => r.At - start), Is.EqualTo(Ms(0, 10, 30)),
+            "a broken connection is tried again in the time");
     }
 
     [Test]
@@ -151,11 +196,14 @@ public sealed class SoundCloudClientTests
         _rig.Web.Route(u => u.Host == SoundCloudClient.ApiHost, _ => resets++ < 1
             ? throw new HttpRequestException("Connection reset by peer", new IOException("reset"))
             : FakeWeb.JsonAnswer(SoundCloudFixtures.Read("search-tracks.json")));
+        var start = _clock.GetUtcNow();
 
-        var body = await GetAsync();
+        var operation = GetAsync();
+        await _clock.PassAsync(TimeSpan.FromMilliseconds(10), operation);
+        var body = await operation;
 
         Assert.That(body, Does.Contain("\"collection\""));
-        Assert.That(_rig.Api, Has.Count.EqualTo(2), "the reset was tried once more");
+        Assert.That(ApiOffsets(start), Is.EqualTo(Ms(0, 10)), "the reset was tried once more, after the first wait");
     }
 
     [Test]
@@ -164,11 +212,15 @@ public sealed class SoundCloudClientTests
         await _rig.Cache.PutAsync("soundcloud-key", "client_id", SoundCloudFixtures.Key, null);
         _rig.Web.Route(u => u.Host == SoundCloudClient.ApiHost, _ => throw new HttpRequestException("Connection reset by peer", new IOException("reset")));
 
-        var error = Assert.ThrowsAsync<SoundCloudException>(() =>
-            _rig.Client.GetAsync("search/tracks?q=x", Find(), _rig.Client.Deadline(TimeSpan.FromMilliseconds(500)), CancellationToken.None));
+        var start = _clock.GetUtcNow();
+
+        var operation = _rig.Client.GetAsync("search/tracks?q=x", Find(), _rig.Client.Deadline(TimeSpan.FromMilliseconds(60)), CancellationToken.None);
+        await _clock.PassAsync(TimeSpan.FromMilliseconds(10), operation);
+        await _clock.PassAsync(TimeSpan.FromMilliseconds(20), operation);
+        var error = Assert.ThrowsAsync<SoundCloudException>(() => operation);
 
         Assert.That((error!.Error, error.Code), Is.EqualTo((SoundCloudError.Blocked, "connection")));
-        Assert.That(_rig.Api.Count, Is.GreaterThan(1), "the reset was tried again while the time allowed");
+        Assert.That(ApiOffsets(start), Is.EqualTo(Ms(0, 10, 30)), "the reset was tried again while the time allowed, the wait of 40 ms would not fit");
     }
 
     [Test]
@@ -192,12 +244,13 @@ public sealed class SoundCloudClientTests
     {
         await _rig.Cache.PutAsync("soundcloud-key", "client_id", SoundCloudFixtures.Key, null);
         _rig.Web.Route(u => u.Host == SoundCloudClient.ApiHost, _ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
+        var client = Together(4);
 
         var errors = await Task.WhenAll(Enumerable.Range(0, 4).Select(async i =>
         {
             try
             {
-                await GetAsync("search/tracks?q=" + i);
+                await client.GetAsync("search/tracks?q=" + i, Find(), client.Deadline(TimeSpan.FromSeconds(3)), CancellationToken.None);
                 return null;
             }
             catch (SoundCloudException ex)
@@ -206,9 +259,10 @@ public sealed class SoundCloudClientTests
             }
         }));
 
-        Assert.That(errors, Has.All.Not.Null);
+        Assert.That(errors.Select(e => (e?.Error, e?.Code)), Has.All.EqualTo(((SoundCloudError?)SoundCloudError.NoAnswer, (string?)"unauthorized")));
         Assert.That(_rig.KeyPages, Is.EqualTo(1), "the requests refused with one key wait for one new key, even when it is the same");
-        Assert.That(_rig.Api, Has.Count.EqualTo(8), "each request: one attempt, one more with the new key");
+        Assert.That(KeysByQuery(), Is.EquivalentTo(Enumerable.Range(0, 4).ToDictionary(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            _ => new[] { SoundCloudFixtures.Key, SoundCloudFixtures.Key })), "each query: one attempt, one more with the new key");
     }
 
     [Test]
@@ -246,26 +300,56 @@ public sealed class SoundCloudClientTests
         Assert.That((await _rig.Health.ReadAsync()).Status, Is.EqualTo(SoundCloudStatus.Blocked));
     }
 
-    [TestCase(1000, SoundCloudError.Blocked, TestName = "A hanging connection inside the time of the operation: blocked")]
-    [TestCase(100, SoundCloudError.NoAnswer, TestName = "A hanging connection at the end of the time of the operation: no answer")]
-    public async Task AnAnswerThatNeverComes_IsGivenUpAtTheTimeout(int operationMs, SoundCloudError expected)
+    [TestCase(1000, 150, SoundCloudError.Blocked, TestName = "A hanging connection inside the time of the operation: blocked")]
+    [TestCase(100, 100, SoundCloudError.NoAnswer, TestName = "A hanging connection at the end of the time of the operation: no answer")]
+    public async Task AnAnswerThatNeverComes_IsGivenUpAtTheTimeout(int operationMs, int givenUpMs, SoundCloudError expected)
     {
         await _rig.Cache.PutAsync("soundcloud-key", "client_id", SoundCloudFixtures.Key, null);
-        var client = new SoundCloudClient(_rig.Http, _rig.Cache, _rig.Health, TimeProvider.System,
+        var hanging = new Hanging();
+        var client = new SoundCloudClient(_rig.Http, _rig.Cache, _rig.Health, _clock,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<SoundCloudClient>.Instance, SoundCloudRig.Fast with { RequestTimeout = TimeSpan.FromMilliseconds(150) },
-            _ => new Hanging());
+            _ => hanging);
 
-        var error = Assert.ThrowsAsync<SoundCloudException>(() =>
-            client.GetAsync("search/tracks?q=x", Find(), client.Deadline(TimeSpan.FromMilliseconds(operationMs)), CancellationToken.None));
+        var operation = client.GetAsync("search/tracks?q=x", Find(), client.Deadline(TimeSpan.FromMilliseconds(operationMs)), CancellationToken.None);
+        var transport = await hanging.Arrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        _clock.Advance(TimeSpan.FromMilliseconds(givenUpMs - 1));
+        Assert.That(transport.IsCancellationRequested, Is.False, "the request still waits a millisecond before its time");
+        _clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.That(transport.IsCancellationRequested, Is.True, "the request is given up at its time on the clock of the client");
 
+        var error = Assert.ThrowsAsync<SoundCloudException>(() => operation);
         Assert.That(error!.Error, Is.EqualTo(expected));
         Assert.That(error.Code, Is.EqualTo("timeout"));
     }
 
+    [Test]
+    public async Task TheOwnersCancel_ReachesAHangingConnectionAtOnce()
+    {
+        await _rig.Cache.PutAsync("soundcloud-key", "client_id", SoundCloudFixtures.Key, null);
+        var hanging = new Hanging();
+        var client = new SoundCloudClient(_rig.Http, _rig.Cache, _rig.Health, _clock,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SoundCloudClient>.Instance, SoundCloudRig.Fast, _ => hanging);
+        using var cancel = new CancellationTokenSource();
+        var start = _clock.GetUtcNow();
+
+        var operation = client.GetAsync("search/tracks?q=x", Find(), client.Deadline(TimeSpan.FromSeconds(3)), cancel.Token);
+        var transport = await hanging.Arrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.That(transport.IsCancellationRequested, Is.False);
+        cancel.Cancel();
+
+        Assert.That(transport.IsCancellationRequested, Is.True, "the cancel reaches the transport without any time passing");
+        Assert.CatchAsync<OperationCanceledException>(() => operation);
+        Assert.That(_clock.GetUtcNow(), Is.EqualTo(start));
+    }
+
+    // A connection that never answers; it hands the test the token of the request when the request arrives.
     private sealed class Hanging : HttpMessageHandler
     {
+        public TaskCompletionSource<CancellationToken> Arrived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Arrived.TrySetResult(cancellationToken);
             await Task.Delay(Timeout.Infinite, cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.OK);
         }
@@ -289,7 +373,7 @@ public sealed class SoundCloudClientTests
             .Search("playlists", "search-playlists.json");
         var transports = 0;
         var versions = new List<Version>();
-        var client = new SoundCloudClient(_rig.Http, _rig.Cache, _rig.Health, TimeProvider.System,
+        var client = new SoundCloudClient(_rig.Http, _rig.Cache, _rig.Health, _clock,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<SoundCloudClient>.Instance, SoundCloudRig.Fast, _ =>
             {
                 Interlocked.Increment(ref transports);
@@ -322,7 +406,7 @@ public sealed class SoundCloudClientTests
     }
 
     [Test]
-    public async Task TheRequestsToOneHost_AreKeptHalfASecondApart()
+    public void TheRequestsToOneHost_AreKeptHalfASecondApart()
     {
         var clock = new FakeTimeProvider();
         var pacer = new SoundCloudPacer(clock, TimeSpan.FromMilliseconds(500));
@@ -337,7 +421,7 @@ public sealed class SoundCloudClientTests
         clock.Advance(TimeSpan.FromMilliseconds(499));
         Assert.That(second.IsCompleted, Is.False);
         clock.Advance(TimeSpan.FromMilliseconds(1));
-        await second.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(second.IsCompletedSuccessfully, Is.True, "the slot comes with the time, at once");
     }
 
     [Test]

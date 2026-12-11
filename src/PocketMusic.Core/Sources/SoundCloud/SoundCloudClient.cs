@@ -505,11 +505,12 @@ public sealed partial class SoundCloudClient
         bool browser, CancellationToken token, bool range)
     {
         var client = _http.Value;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         var left = deadline - _clock.GetUtcNow();
         // When the time of the operation ends before the time of one answer, a timeout means that the source did not answer in time.
         var lastChance = left < Tuning.RequestTimeout;
-        timeout.CancelAfter(lastChance ? left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1) : Tuning.RequestTimeout);
+        // The wait for the answer runs on the clock of the operation, the same one its deadline and its retries are measured by.
+        using var expiry = new CancellationTokenSource(lastChance ? left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1) : Tuning.RequestTimeout, _clock);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, expiry.Token);
         // HTTP/2 where the server speaks it: the requests of one search share one connection to a host.
         using var request = new HttpRequestMessage(HttpMethod.Get, uri) { Version = HttpVersion.Version20, VersionPolicy = HttpVersionPolicy.RequestVersionOrLower };
         request.Headers.UserAgent.ParseAdd(BrowserAgent);

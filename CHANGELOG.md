@@ -23,6 +23,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Placeholder pictures for albums without a cover, artists without a picture and playlists without a cover, also in Now Playing and on the lock screen.
 - Replacing a track's file with another copy keeps the track, its history and ♥; a whole album switches at once or not at all, copies waiting for a decision appear under «Нужна проверка», and the previous copy stays in the trash for 30 days with «Вернуть прежний».
 - A download can fetch a better copy for a track already in the library: the row reads «Копия лучше для: …», the copy replaces the track's file through the replacement journal instead of adding a track, ends «Уже эта копия» when the bytes are the same, stops without contacting the source when the track's file changed or the track was removed, and continues after a restart from the checked file.
+- «Здоровье библиотеки» under storage settings: counts of tracks without tags, albums without covers, possible duplicates, broken files, suspected upscales, files below the quality target, unsupported formats and missing lyrics, with fixes, batch cover and lyrics searches, and «Отменить» for every destructive action.
+- Possible duplicates by fingerprint and duration, with a group sheet to keep one copy (playlists, plays and ♥ move to it) or mark the tracks as different.
+- «Изменить теги» for a track and an album, including an embedded cover; the file follows the folder template and «Отменить» restores the previous tags and place.
 - Track details show measured bitrate. Copy verification compares complete files on the phone and keeps replacement candidates in «Нужна проверка» pending calibration. A replacement recalculates loudness and keeps synced lyrics aligned to the playing file.
 
 ### Fixed

@@ -155,7 +155,7 @@ public sealed class SafeMigratorTests
                 Is.EqualTo(new[] { (20, "history_imports"), (21, "audio_analysis"), (22, "lyrics_and_credits"), (23, "lyrics_steps"),
                     (24, "cover_origin"), (25, "source_edition"), (26, "restore_webm_albums"), (27, "file_swap"), (28, "account_transfer"),
                     (29, "copy_verification"), (30, "download_target"), (31, "download_artwork"), (32, "recheck_youtube_album_artwork"),
-                    (33, "repair_collection_path_case"), (34, "telegram_source") }));
+                    (33, "repair_collection_path_case"), (34, "telegram_source"), (35, "library_health") }));
         }
 
         var result = await Migrator(runner).MigrateAsync();

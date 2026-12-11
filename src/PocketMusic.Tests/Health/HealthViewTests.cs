@@ -1,0 +1,877 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.NUnit;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Health;
+using PocketMusic.Core.Metadata.Enrichment;
+using PocketMusic.DesignSystem;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Health;
+using PocketMusic.Shell;
+using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Metadata;
+using static PocketMusic.Tests.Settings.SettingsViewTests;
+
+namespace PocketMusic.Tests.Health;
+
+/// <summary>
+/// The screens of «Здоровье библиотеки»: the report in its states, a category list, the group of duplicates and the tag editors.
+/// </summary>
+public sealed class HealthViewTests
+{
+    [AvaloniaTest]
+    public async Task AnEmptyLibrarySaysSoAndOffersToAddFiles()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        using var fixture = new Fixture(library);
+        var view = new HealthReportView(fixture.Report());
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("В библиотеке пока нет треков"));
+            view.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Добавить файлы").Command!.Execute(null);
+            Assert.That(fixture.Navigation.Calls, Is.EqualTo(new[] { "add-files" }));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task ProblemsComeFirstOkCategoriesLastAndATouchOpensTheList()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var good = await library.TrackAsync("Good");
+        var broken = await library.TrackAsync("Broken");
+        await library.AnalysedAsync(good.File);
+        await library.AnalysedAsync(broken.File, state: "failed");
+        await LyricsCheckedAsync(library);
+        using var fixture = new Fixture(library);
+        var view = new HealthReportView(fixture.Report());
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            await fixture.SettleAsync();
+            var names = Names(view).ToList();
+            Assert.Multiple(() =>
+            {
+                Assert.That(names.Take(2), Is.EqualTo(new[] { "Без обложки, 1 альбом", "Битые файлы, 1 файл" }), "one phrase for TalkBack");
+                Assert.That(names.Skip(2), Has.All.Contains(", В порядке"));
+                Assert.That(names, Has.Count.EqualTo(8));
+                Assert.That(VisibleText(view).Any(t => t.Text?.StartsWith("Анализ библиотеки", StringComparison.Ordinal) == true), Is.False,
+                    "the analysis is complete");
+            });
+
+            Click((Button)Row(view, "Битые файлы").FocusTarget);
+            Assert.That(fixture.Navigation.Opened, Is.EqualTo(new NavRef[] { new HealthCategoryRef(HealthCategory.Broken) }));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task WhileTheAnalysisRunsTheChecksSayHowFarTheyAreAndWhyTheyWait()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var done = await library.TrackAsync("Done");
+        await library.TrackAsync("Pending");
+        await library.AnalysedAsync(done.File);
+        using var fixture = new Fixture(library) { Wait = "ждёт зарядки" };
+        var view = new HealthReportView(fixture.Report());
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Анализ библиотеки: 1 из 2, ждёт зарядки"));
+                Assert.That(Row(view, "Возможные дубликаты").Value, Is.EqualTo("проверено 1 из 2"), "even with nothing found, not «В порядке»");
+            });
+
+            fixture.Wait = null;
+            await fixture.ReloadAsync();
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Анализ библиотеки: 1 из 2, часть проверок ещё не готова"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task ASlowCountShowsSkeletonsOfTheSameRowsAndAFailureOffersRetry()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        await library.TrackAsync("Song");
+        using var fixture = new Fixture(library);
+
+        // An earlier open of the report in this process: the skeletons take its order.
+        await fixture.Report().LoadAsync();
+        var model = fixture.Report();
+        var pending = new TaskCompletionSource<HealthReport>();
+        model.ReadOverride = () => pending.Task;
+        var view = new HealthReportView(model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.Zero, "nothing flashes before 150 ms");
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(200));
+            await fixture.SettleAsync();
+            Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.EqualTo(8));
+            window.UpdateLayout();
+            var skeletons = Places(view);
+
+            model.ReadOverride = null;
+            pending.SetResult(await new HealthQueries(library.Database).ReadReportAsync());
+            await fixture.SettleAsync();
+            window.UpdateLayout();
+            var rows = Places(view);
+            Assert.Multiple(() =>
+            {
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Анализ библиотеки: 0 из 1, часть проверок ещё не готова"));
+                Assert.That(rows.Select(r => r.Name), Is.EqualTo(skeletons.Select(r => r.Name)), "the skeletons stood in the order of the rows");
+                Assert.That(rows.Select(r => r.Top), Is.EqualTo(skeletons.Select(r => r.Top)).Within(0.5), "no row moves after the count");
+                Assert.That(rows.Select(r => r.Height), Is.EqualTo(skeletons.Select(r => r.Height)).Within(0.5), "the rows keep their height");
+            });
+
+            var failing = fixture.Report();
+            failing.ReadOverride = () => Task.FromException<HealthReport>(new InvalidOperationException("closed"));
+            var error = new HealthReportView(failing);
+            window.Content = error;
+            await fixture.SettleAsync();
+            Assert.That(VisibleText(error).Select(t => t.Text), Does.Contain("Не удалось собрать отчёт"));
+            failing.ReadOverride = null;
+            error.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Повторить").Command!.Execute(null);
+            await fixture.SettleAsync();
+            Assert.That(Names(error).ToList(), Has.Count.EqualTo(8));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task ACleanLibraryHasOneLineAndNoButtons()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var song = await library.TrackAsync("Song");
+        await library.AnalysedAsync(song.File);
+        await library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO artwork (id, sha256, source_kind, source_path, mime) VALUES (1, 'a', 'folder', '/x/cover.jpg', 'image/jpeg');
+            UPDATE release SET artwork_id = 1;
+            """));
+        await LyricsCheckedAsync(library);
+        using var fixture = new Fixture(library);
+        var view = new HealthReportView(fixture.Report());
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Проблем не найдено").And.Contain("Теги, обложки, файлы и тексты проверены"));
+                Assert.That(Visible<SettingsRow>(view), Is.Empty);
+                Assert.That(view.GetVisualDescendants().OfType<Button>().Count(b => b.IsEffectivelyVisible && b.Name != "SettingsBackButton"), Is.Zero);
+            });
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task AFixedProblemIsGoneFromTheCountWhenTheOwnerComesBack()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        AudioFiles.Copy("audio.wma", library.Lib("Artist - Song.wma"));
+        AudioFiles.Tagged(library.Lib("Artist - Track.mp3"), title: "Track", artist: "Artist");
+        await library.ScanAsync();
+        using var fixture = new Fixture(library);
+        var report = fixture.Report();
+        var view = new HealthReportView(report);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(Row(view, "Неподдерживаемые форматы").Value, Is.EqualTo("1"));
+
+            var category = fixture.Category(HealthCategory.Unsupported);
+            await category.LoadAsync();
+            await category.HideAsync(category.Items.Single());
+            fixture.Clock.Advance(TimeSpan.FromSeconds(1));
+            await fixture.SettleAsync();
+
+            Assert.That(Row(view, "Неподдерживаемые форматы").Value, Is.EqualTo("В порядке"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task UnsupportedRowsFindACopyByTheFileNameAndHideWithUndo()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        AudioFiles.Copy("audio.wma", library.Lib("Artist - Song.ape"));
+        await library.ScanAsync();
+        using var fixture = new Fixture(library);
+        var model = fixture.Category(HealthCategory.Unsupported);
+        var view = new HealthCategoryView(model);
+        var sheets = new SheetHost { Page = view };
+        var window = DesignTestApp.Show(sheets);
+        try
+        {
+            await fixture.SettleAsync();
+            var row = Row(view, "Artist - Song.ape");
+            Assert.That(row.Description, Does.Contain("WMA").And.Contain(library.LibraryRoot));
+            Click(ButtonNamed(view, "Действия, Artist - Song.ape"));
+            Click(ButtonNamed(sheets, "Найти копию"));
+            Assert.That(fixture.Navigation.Calls, Is.EqualTo(new[] { "find:Artist Song" }));
+
+            Click(ButtonNamed(view, "Действия, Artist - Song.ape"));
+            Click(ButtonNamed(sheets, "Не показывать"));
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(fixture.Messages.Current?.Text, Is.EqualTo("Скрыто из отчёта"));
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("В порядке"));
+            });
+
+            fixture.Messages.Activate(fixture.Messages.Current!);
+            await fixture.SettleAsync();
+            Assert.That(Names(view).Count(name => name!.StartsWith("Artist - Song.ape", StringComparison.Ordinal)), Is.EqualTo(1));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void TheQueryOfAFileNameDropsTheExtensionAndTheSeparators()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(HealthCategoryViewModel.QueryOf("Artist - Song.ape"), Is.EqualTo("Artist Song"));
+            Assert.That(HealthCategoryViewModel.QueryOf("01_Track_Name.wma"), Is.EqualTo("01 Track Name"));
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task TheCoversCategoryExplainsSwitchedOffSearchesAndTheGroupSheetMergesWithUndo()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var low = await library.TrackAsync("Song", album: "Low");
+        var high = await library.TrackAsync("Song", album: "High");
+        await library.AnalysedAsync(low.File, kbps: 128, fingerprint: HealthSupport.Fingerprint(4));
+        await library.AnalysedAsync(high.File, kbps: 320, fingerprint: HealthSupport.Fingerprint(4));
+        using var fixture = new Fixture(library);
+
+        var covers = new HealthCategoryView(fixture.Category(HealthCategory.NoCover));
+        var window = DesignTestApp.Show(new SheetHost { Page = covers });
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(Names(covers), Does.Contain("Поиск обложек выключен в настройках"));
+            Click(ButtonNamed(covers, "Включить"));
+            Assert.That(fixture.Navigation.Calls, Is.EqualTo(new[] { "services" }));
+        }
+        finally { window.Close(); }
+
+        var model = fixture.Category(HealthCategory.Duplicates);
+        var view = new HealthCategoryView(model);
+        var sheets = new SheetHost { Page = view };
+        window = DesignTestApp.Show(sheets);
+        try
+        {
+            await fixture.SettleAsync();
+            Click((Button)Row(view, "Song").FocusTarget);
+            var copies = Visible<SettingsRow>(sheets).Where(row => row.Name?.StartsWith("DuplicateCopy", StringComparison.Ordinal) == true).ToList();
+            Assert.Multiple(() =>
+            {
+                Assert.That(AutomationProperties.GetName(copies[0].FocusTarget),
+                    Does.StartWith($"MP3 320, Оставить эту, выбрана основной, High · коллекция · {library.Lib("High")}"));
+                Assert.That(AutomationProperties.GetName(copies[1].FocusTarget),
+                    Does.StartWith($"MP3 128, Оставить эту, не выбрана, Low · коллекция · {library.Lib("Low")}"));
+                Assert.That(ButtonNamed(sheets, "Послушать, MP3 128"), Is.Not.Null, "«Послушать» is an element of its own");
+            });
+
+            Click(ButtonNamed(sheets, "Послушать, MP3 128"));
+            Assert.That(fixture.Navigation.Calls.Last(), Is.EqualTo("listen:" + low.Track));
+            Click((Button)copies[1].FocusTarget);
+            Assert.That(copies.Select(row => row.IsOn), Is.EqualTo(new[] { false, true }));
+            Click(ButtonNamed(sheets, "Готово"));
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(fixture.Messages.Current?.Text, Is.EqualTo("Перемещено в корзину: 1"));
+                Assert.That(library.Read(c => c.Scalar<string>("SELECT state FROM track WHERE id = @t", ("@t", high.Track))), Is.EqualTo("trashed"));
+            });
+
+            fixture.Messages.Activate(fixture.Messages.Current!);
+            await fixture.SettleAsync();
+            Assert.That(library.Read(c => c.Scalar<string>("SELECT state FROM track WHERE id = @t", ("@t", high.Track))), Is.EqualTo("active"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task AnEmptyLibraryWithFilesItCannotTakeShowsThemInsteadOfTheEmptyState()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        AudioFiles.Copy("audio.wma", library.Lib("Artist - Song.wma"));
+        await library.ScanAsync();
+        using var fixture = new Fixture(library);
+        var view = new HealthReportView(fixture.Report());
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Not.Contain("В библиотеке пока нет треков"));
+                Assert.That(Row(view, "Неподдерживаемые форматы").Value, Is.EqualTo("1"));
+            });
+            Click((Button)Row(view, "Неподдерживаемые форматы").FocusTarget);
+            Assert.That(fixture.Navigation.Opened, Is.EqualTo(new NavRef[] { new HealthCategoryRef(HealthCategory.Unsupported) }));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task NoLyricsOpensWhileTracksWereNeverLookedUpAndFindLyricsTakesThem()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var first = await library.TrackAsync("One");
+        var second = await library.TrackAsync("Two");
+        await library.AnalysedAsync(first.File);
+        await library.AnalysedAsync(second.File);
+        await library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO artwork (id, sha256, source_kind, source_path, mime) VALUES (1, 'a', 'folder', '/x/cover.jpg', 'image/jpeg');
+            UPDATE release SET artwork_id = 1;
+            """));
+        using var fixture = new Fixture(library);
+        var report = new HealthReportView(fixture.Report());
+        var window = DesignTestApp.Show(report);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(VisibleText(report).Select(t => t.Text), Does.Not.Contain("Проблем не найдено"), "the lyrics are not checked yet");
+                Assert.That(Row(report, "Нет текста").Description, Is.EqualTo("Не проверено: 2"));
+            });
+            Click((Button)Row(report, "Нет текста").FocusTarget);
+            Assert.That(fixture.Navigation.Opened, Is.EqualTo(new NavRef[] { new HealthCategoryRef(HealthCategory.NoLyrics) }));
+        }
+        finally { window.Close(); }
+
+        using var batch = new HealthBatch(library.Writer, null, new NoLyrics(), new Acquisition.FakeNetwork { IsConnected = false }, fixture.Signals,
+            library.Time, NullLogger<HealthBatch>.Instance);
+        var model = fixture.Category(HealthCategory.NoLyrics, batch);
+        var view = new HealthCategoryView(model);
+        window = DesignTestApp.Show(new SheetHost { Page = view });
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Не проверено: 2").And.Contain("Тексты этих треков ещё не искали")
+                .And.Not.Contain("В порядке"));
+            Click(ButtonNamed(view, "Найти тексты"));
+            await fixture.SettleAsync();
+            Assert.That(await batch.ProgressAsync(HealthBatchKind.Lyrics), Is.EqualTo(new HealthBatchProgress(HealthBatchKind.Lyrics, 0, 2, 0, true)),
+                "the batch takes the tracks never looked up");
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task TheCountsAreFreshInTheFirstFrameAfterBackThroughTheRealStack()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        AudioFiles.Copy("audio.wma", library.Lib("Artist - Song.wma"));
+        AudioFiles.Tagged(library.Lib("Artist - Track.mp3"), title: "Track", artist: "Artist");
+        await library.ScanAsync();
+        using var fixture = new Fixture(library);
+        var report = fixture.Report();
+        var stack = new TabStack(new ShellPage(new object(), _ => new Panel()));
+        var window = DesignTestApp.Show(new Panel());
+        stack.Changed += _ => window.Content = stack.Top.GetOrCreateView();
+        try
+        {
+            stack.Push(new ShellPage(report, m => new HealthReportView((HealthReportViewModel)m)));
+            await fixture.SettleAsync();
+            Assert.That(Row((Control)window.Content!, "Неподдерживаемые форматы").Value, Is.EqualTo("1"));
+
+            var category = fixture.Category(HealthCategory.Unsupported);
+            stack.Push(new ShellPage(category, m => new HealthCategoryView((HealthCategoryViewModel)m)));
+            await fixture.SettleAsync();
+            Assert.That(report.Report!.Counts.Single(c => c.Category == HealthCategory.Unsupported).Count, Is.EqualTo(1));
+            await category.HideAsync(category.Items.Single());
+
+            // While covered, the report reads the counts again by itself (under load this may take more than one settle).
+            for (var i = 0; i < 100 && report.Report!.Counts.Single(c => c.Category == HealthCategory.Unsupported).Count != 0; i++)
+            {
+                await fixture.SettleAsync();
+            }
+
+            Assert.That(report.Report!.Counts.Single(c => c.Category == HealthCategory.Unsupported).Count, Is.Zero,
+                "the covered report followed the change");
+            stack.Pop();
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(Row((Control)window.Content!, "Неподдерживаемые форматы").Value, Is.EqualTo("В порядке"),
+                "the covered report read the counts again, so the first frame after «назад» is fresh");
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task TheReasonTheAnalysisWaitsChangesWithoutAFileBeingAnalysed()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        await library.TrackAsync("Song");
+        using var fixture = new Fixture(library) { Wait = "ждёт зарядки" };
+        var model = fixture.Report();
+        var view = new HealthReportView(model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Анализ библиотеки: 0 из 1, ждёт зарядки"));
+            var reads = 0;
+            model.ReadOverride = () =>
+            {
+                reads++;
+                return new HealthQueries(library.Database).ReadReportAsync();
+            };
+
+            fixture.Wait = "ждёт паузы в воспроизведении";
+            fixture.RaiseWait();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Multiple(() =>
+            {
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Анализ библиотеки: 0 из 1, ждёт паузы в воспроизведении"));
+                Assert.That(reads, Is.Zero, "only the line changes, the counts are not read again");
+            });
+        }
+        finally { window.Close(); }
+    }
+
+    [Test]
+    public void TheWaitReasonFollowsTheConditionsWhileSomeoneListens()
+    {
+        var device = new Analysis.AnalysisWorkTests.Device { CanRead = true, Charging = false };
+        var preferences = new Core.Analysis.AnalysisPreferences(new Core.Platform.MemorySettings());
+        var clock = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        using var wait = new AnalysisWaitReason(device, preferences, null, clock);
+        var changes = 0;
+        void Count() => changes++;
+        Assert.That(wait.Reason, Is.EqualTo("ждёт зарядки"));
+        wait.Changed += Count;
+
+        device.Charging = true;
+        clock.Advance(AnalysisWaitReason.Poll);
+        Assert.That((wait.Reason, changes), Is.EqualTo(((string?)null, 1)));
+        device.Hot = true;
+        clock.Advance(AnalysisWaitReason.Poll);
+        Assert.That((wait.Reason, changes), Is.EqualTo(("ждёт, пока телефон остынет", 2)));
+        device.CanRead = false;
+        clock.Advance(AnalysisWaitReason.Poll);
+        Assert.That((wait.Reason, changes), Is.EqualTo(("ждёт доступа к папке", 3)));
+
+        wait.Changed -= Count;
+        device.CanRead = true;
+        clock.Advance(AnalysisWaitReason.Poll * 3);
+        Assert.That(changes, Is.EqualTo(3), "nothing is polled without a listener");
+    }
+
+    [AvaloniaTest]
+    public async Task ABackgroundRefreshKeepsTheRowsAndTheFocusAndRowsFitAtDoubleFont()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var tracks = new List<(long Track, long File)>();
+        foreach (var title in new[] { "Alpha", "Beta", "Gamma" })
+        {
+            var track = await library.TrackAsync(title);
+            await library.AnalysedAsync(track.File, state: "failed");
+            tracks.Add(track);
+        }
+
+        using var fixture = new Fixture(library);
+        var model = fixture.Category(HealthCategory.Broken);
+        var view = new HealthCategoryView(model);
+        var window = DesignTestApp.Show(new SheetHost { Page = view }, font: new DesignControlTests.Font(2));
+        try
+        {
+            await fixture.SettleAsync();
+            var beta = (Button)Row(view, "Beta").FocusTarget;
+            beta.Focus();
+            var alpha = Row(view, "Alpha");
+
+            // A file of another row decodes in the background.
+            await library.AnalysedAsync(tracks[2].File, state: "done");
+            fixture.Signals.Raise();
+            await fixture.SettleAsync();
+            window.UpdateLayout();
+
+            var rows = Visible<SettingsRow>(view).ToList();
+            Assert.Multiple(() =>
+            {
+                Assert.That(rows.Select(r => AutomationProperties.GetName(r.FocusTarget)).Count(n => n!.StartsWith("Gamma", StringComparison.Ordinal)), Is.Zero);
+                Assert.That(Row(view, "Alpha"), Is.SameAs(alpha), "an unchanged row is the same control");
+                Assert.That((Button)Row(view, "Beta").FocusTarget, Is.SameAs(beta));
+                Assert.That(beta.IsFocused, Is.True, "TalkBack stays on its row");
+                for (var i = 1; i < rows.Count; i++)
+                {
+                    var above = rows[i - 1].TranslatePoint(new Point(0, rows[i - 1].Bounds.Height), view)!.Value.Y;
+                    Assert.That(rows[i].TranslatePoint(new Point(0, 0), view)!.Value.Y, Is.GreaterThanOrEqualTo(above - 0.5), "rows do not overlap at 200 %");
+                }
+            });
+        }
+        finally { window.Close(); }
+    }
+
+    [Test]
+    public void TheRowDiffReplacesOnlyTheChangedMiddle()
+    {
+        var a = new HealthItem(HealthCategory.Broken, "A", "") { TrackId = 1 };
+        var b = new HealthItem(HealthCategory.Broken, "B", "") { TrackId = 2 };
+        var c = new HealthItem(HealthCategory.Broken, "C", "") { TrackId = 3 };
+        var rows = new Avalonia.Collections.AvaloniaList<object> { a, b, c };
+        var changes = new List<string>();
+        rows.CollectionChanged += (_, e) => changes.Add(e.Action.ToString());
+
+        HealthCategoryView.Apply(rows, [a, b with { Note = HealthNote.WaitingNetwork }, c]);
+        Assert.Multiple(() =>
+        {
+            Assert.That(rows[0], Is.SameAs(a));
+            Assert.That(rows[2], Is.SameAs(c));
+            Assert.That(((HealthItem)rows[1]).Note, Is.EqualTo(HealthNote.WaitingNetwork));
+            Assert.That(changes, Is.EqualTo(new[] { "Remove", "Add" }));
+        });
+
+        changes.Clear();
+        HealthCategoryView.Apply(rows, [.. rows]);
+        Assert.That(changes, Is.Empty, "nothing changed, nothing is touched");
+    }
+
+    [AvaloniaTest]
+    public async Task AnAlbumWhoseServiceFailedCanBeRetriedAndTheResultShowsOnTheCategory()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var song = await library.TrackAsync("Song", album: "Album");
+        var release = library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", song.Track)));
+        await library.Writer.ExecuteAsync(c => c.Execute(
+            "INSERT INTO health_batch_item (kind, subject_id, state, updated_at) VALUES ('covers', @r, 'failed', 1)", ("@r", release)));
+        using var fixture = new Fixture(library);
+        var network = new Acquisition.FakeNetwork { IsConnected = false };
+        using var batch = new HealthBatch(library.Writer, null, new NoLyrics(), network, fixture.Signals, library.Time, NullLogger<HealthBatch>.Instance);
+        var model = fixture.Category(HealthCategory.NoCover, batch);
+        var view = new HealthCategoryView(model);
+        var sheets = new SheetHost { Page = view };
+        var window = DesignTestApp.Show(sheets);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(Row(view, "Album").Description, Does.Contain("Сервис недоступен"));
+            Click(ButtonNamed(view, "Действия, Album"));
+            Click(ButtonNamed(sheets, "Повторить"));
+            await fixture.SettleAsync();
+            Assert.That(library.Read(c => c.Scalar<string>("SELECT state FROM health_batch_item WHERE kind = 'covers'")), Is.EqualTo("pending"),
+                "only this album is asked again");
+        }
+        finally { window.Close(); }
+
+        // «Найти тексты» started from «Нет текста» ends there with its result, the report is not on screen.
+        await library.Writer.ExecuteAsync(c => c.Execute(
+            "INSERT INTO lyrics (recording_id, source, fetched_at, outcome) SELECT recording_id, 'lrclib', 1, 'none' FROM track"));
+        var lyrics = fixture.Category(HealthCategory.NoLyrics, batch);
+        view = new HealthCategoryView(lyrics);
+        window = DesignTestApp.Show(new SheetHost { Page = view });
+        try
+        {
+            await fixture.SettleAsync();
+            network.IsConnected = true;
+            await lyrics.FindLyricsAsync();
+            await batch.WhenIdleAsync();
+            await fixture.SettleAsync();
+            Assert.That(fixture.Messages.Current?.Text, Is.EqualTo(PocketMusic.Texts.HealthTexts.BatchDone(HealthBatchKind.Lyrics, 0, 1)));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task AnOutcomeOfTheEnrichmentReachesTheOpenList()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var track = await library.TrackAsync("Song", artist: null);
+        using var fixture = new Fixture(library);
+        var enrichment = new ChangingEnrichment();
+        var model = fixture.Category(HealthCategory.NoTags, enrichment: enrichment);
+        var view = new HealthCategoryView(model);
+        var window = DesignTestApp.Show(new SheetHost { Page = view });
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(Row(view, "Song").Description, Does.Not.Contain("Нужна проверка"));
+
+            await library.Writer.ExecuteAsync(c => c.Execute(
+                "INSERT INTO enrichment_item (file_id, outcome, created_at, updated_at) VALUES (@f, 'needs_review', 1, 1)", ("@f", track.File)));
+            enrichment.Raise();
+            await fixture.SettleAsync();
+            Assert.That(Row(view, "Song").Description, Does.Contain("Нужна проверка"), "close candidates show without reopening the list");
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task BackAfterTheQuestionWasClosedAnyWayAsksAgainInTheRealShell()
+    {
+        await using var rig = await MetadataRig.CreateAsync();
+        var (_, trackId, _) = await rig.ImportAsync("Song", "Artist", album: "Album");
+        await using var shell = PocketMusic.Tests.Shell.ShellHarness.Create(tracks: 0);
+        using var messages = new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout());
+        var editor = new OwnerTagEditor(rig.Library.Writer, rig.Rewriter, rig.Library.Tags, rig.Files, rig.Library.Storage,
+            Path.Combine(rig.Library.Root, "covers"), rig.Library.Time, NullLogger<OwnerTagEditor>.Instance);
+        var model = new TagEditorViewModel(editor, new RecordingNavigation(), messages, NullLogger<TagEditorViewModel>.Instance);
+        await model.OpenTrackAsync(trackId);
+        var page = new ShellPage(model, m => new TagEditorView((TagEditorViewModel)m));
+        shell.Shell.Show(page);
+        shell.Pump();
+        var view = (TagEditorView)page.View!;
+        view.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "TagFieldArtist").Text = "Other";
+        shell.Pump();
+
+        // «назад» asks; the question is closed by another «назад» (as by a swipe or a touch outside).
+        Assert.That(shell.Shell.HandleBack(), Is.True);
+        shell.Pump();
+        Assert.That(VisibleText(shell.Window).Select(t => t.Text), Does.Contain("Не сохранять изменения?"));
+        Assert.That(shell.Shell.HandleBack(), Is.True);
+        shell.Pump();
+        Assert.That(VisibleText(shell.Window).Select(t => t.Text), Does.Not.Contain("Не сохранять изменения?"));
+
+        // The next «назад» asks again instead of dropping the edit.
+        Assert.That(shell.Shell.HandleBack(), Is.True);
+        shell.Pump();
+        Assert.Multiple(() =>
+        {
+            Assert.That(shell.Shell.SelectedTab.Stack.Top, Is.SameAs(page), "the editor is still open");
+            Assert.That(VisibleText(shell.Window).Select(t => t.Text), Does.Contain("Не сохранять изменения?"));
+        });
+
+        Click(ButtonNamed(shell.Window, "Не сохранять"));
+        shell.Pump();
+        Assert.That(shell.Shell.SelectedTab.Stack.Top, Is.Not.SameAs(page), "«Не сохранять» leaves the editor");
+    }
+
+    [AvaloniaTest]
+    public async Task TheEditorChecksItsFieldsAsksBeforeDroppingAnEditAndOffersUndo()
+    {
+        await using var rig = await MetadataRig.CreateAsync();
+        var (fileId, trackId, _) = await rig.ImportAsync("Song", "Artist", album: "Album");
+        using var fixture = new Fixture(rig.Library);
+        var editor = new OwnerTagEditor(rig.Library.Writer, rig.Rewriter, rig.Library.Tags, rig.Files, rig.Library.Storage,
+            Path.Combine(rig.Library.Root, "covers"), rig.Library.Time, NullLogger<OwnerTagEditor>.Instance);
+        var model = new TagEditorViewModel(editor, fixture.Navigation, fixture.Messages, NullLogger<TagEditorViewModel>.Instance);
+        await model.OpenTrackAsync(trackId);
+        var view = new TagEditorView(model);
+        var sheets = new SheetHost { Page = view };
+        var window = DesignTestApp.Show(sheets, font: new DesignControlTests.Font(2));
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var save = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "TagEditorSave");
+            var year = view.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "TagFieldYear");
+            Assert.Multiple(() =>
+            {
+                Assert.That(save.IsEnabled, Is.False, "nothing changed yet");
+                Assert.That(save.TranslatePoint(new Point(0, save.Bounds.Height), window)!.Value.Y, Is.LessThanOrEqualTo(window.Bounds.Height),
+                    "«Сохранить» is visible without scrolling at 200 %");
+            });
+
+            year.Text = "20О3";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Multiple(() =>
+            {
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Год: четыре цифры"));
+                Assert.That(save.IsEnabled, Is.False);
+            });
+
+            year.Text = "2003";
+            var artist = view.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "TagFieldArtist");
+            artist.Text = "Other";
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(save.IsEnabled, Is.True);
+
+            view.ConfirmLeave();
+            Assert.That(VisibleText(sheets).Select(t => t.Text), Does.Contain("Не сохранять изменения?"));
+            Click(ButtonNamed(sheets, "Продолжить правку"));
+            Assert.That(artist.Text, Is.EqualTo("Other"), "the edit stays");
+
+            var outcome = await model.SaveAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(outcome!.Result, Is.EqualTo(OwnerTagResult.Saved));
+                Assert.That(fixture.Messages.Current?.Text, Is.EqualTo("Теги изменены"));
+                Assert.That(fixture.Messages.Current?.Operation, Is.Not.Null, "«Отменить»");
+                Assert.That(rig.TagsOf(rig.Library.Read(c => c.Scalar<string>("SELECT path FROM file WHERE id = @f", ("@f", fileId)))!).Artists,
+                    Is.EqualTo(new[] { "Other" }));
+            });
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task TheEditorOfAWebmFileSaysItKeepsTheTagsInTheLibraryAndTheTitleIsRequired()
+    {
+        await using var rig = await MetadataRig.CreateAsync();
+        AudioFiles.Copy("webm-opus.webm", rig.Library.Lib("Clip", "song.webm"));
+        await rig.Library.ScanAsync();
+        var trackId = rig.Library.Read(c => c.Scalar<long>("SELECT id FROM track"));
+        using var fixture = new Fixture(rig.Library);
+        var editor = new OwnerTagEditor(rig.Library.Writer, rig.Rewriter, rig.Library.Tags, rig.Files, rig.Library.Storage,
+            Path.Combine(rig.Library.Root, "covers"), rig.Library.Time, NullLogger<OwnerTagEditor>.Instance);
+        var model = new TagEditorViewModel(editor, fixture.Navigation, fixture.Messages, NullLogger<TagEditorViewModel>.Instance);
+        await model.OpenTrackAsync(trackId);
+        var view = new TagEditorView(model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Теги этого формата хранятся только в библиотеке"));
+            view.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "TagFieldTitle").Text = " ";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Multiple(() =>
+            {
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Укажите название"));
+                Assert.That(model.CanSave, Is.False);
+            });
+        }
+        finally { window.Close(); }
+    }
+
+    private static Task LyricsCheckedAsync(TempLibrary library) => library.Writer.ExecuteAsync(c => c.Execute(
+        "INSERT OR REPLACE INTO lyrics (recording_id, source, fetched_at, outcome) SELECT id, 'lrclib', 1, 'instrumental' FROM recording"));
+
+    private static List<(string? Name, double Top, double Height)> Places(Control view) => Visible<SettingsRow>(view)
+        .Select(row => ((string?)Label(row), row.TranslatePoint(new Point(0, 0), view)!.Value.Y, row.Bounds.Height)).ToList();
+
+    private static string? Label(SettingsRow row) => row.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault()?.Text;
+
+    private sealed class NoLyrics : PocketMusic.Core.Metadata.Lrclib.ILyricsFinder
+    {
+        public bool IsEnabled => true;
+
+        public void Enable()
+        {
+        }
+
+        public Task<PocketMusic.Core.Metadata.Lrclib.LyricsFindResult> FindAsync(long trackId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(PocketMusic.Core.Metadata.Lrclib.LyricsFindResult.NotFound);
+    }
+
+    private sealed class ChangingEnrichment : ITrackEnrichment
+    {
+        public event EventHandler? Changed;
+
+        public void Raise() => Changed?.Invoke(this, EventArgs.Empty);
+
+        public Task<EnrichmentStatus?> GetStatusAsync(long trackId) => Task.FromResult<EnrichmentStatus?>(null);
+
+        public Task SearchAgainAsync(long trackId) => Task.CompletedTask;
+
+        public Task<bool> ChooseAsync(long trackId, EnrichmentCandidate candidate) => Task.FromResult(false);
+
+        public Task KeepAsync(long trackId) => Task.CompletedTask;
+
+        public void EnableMusicBrainz()
+        {
+        }
+
+        public void EnableCoverArt()
+        {
+        }
+    }
+
+    private sealed class Fixture(TempLibrary library) : IDisposable, IAnalysisWait
+    {
+        public FakeTimeProvider Clock { get; } = new(DateTimeOffset.UnixEpoch);
+
+        public RecordingNavigation Navigation { get; } = new();
+
+        public HealthSignals Signals { get; } = new();
+
+        public string? Wait { get; set; }
+
+        string? IAnalysisWait.Reason => Wait;
+
+        public event Action? WaitChanged;
+
+        event Action? IAnalysisWait.Changed
+        {
+            add => WaitChanged += value;
+            remove => WaitChanged -= value;
+        }
+
+        public void RaiseWait() => WaitChanged?.Invoke();
+
+        public SnackbarQueue Messages { get; } = new(TimeProvider.System, new DesignBehaviorTests.Timeout());
+
+        private HealthReportViewModel? _report;
+
+        private HealthCategoryViewModel? _category;
+
+        public HealthReportViewModel Report() => _report = new HealthReportViewModel(new HealthQueries(library.Database), library.Events, Signals,
+            Navigation, Messages, Clock, NullLogger<HealthReportViewModel>.Instance, this);
+
+        public HealthCategoryViewModel Category(HealthCategory category, HealthBatch? batch = null, ITrackEnrichment? enrichment = null)
+        {
+            var services = new HealthServices(new HealthDismissals(library.Writer, library.Time, Signals),
+                new DuplicateMerger(library.Writer, library.Events, Signals, library.Time), null, batch, enrichment);
+            return _category = new HealthCategoryViewModel(new HealthQueries(library.Database), services, library.Events, Signals, Navigation, Messages,
+                Clock, NullLogger<HealthCategoryViewModel>.Instance) { Category = category };
+        }
+
+        public async Task ReloadAsync()
+        {
+            if (_report is not null)
+            {
+                await _report.LoadAsync();
+            }
+
+            await SettleAsync();
+        }
+
+        /// <summary>
+        /// Lets the reads on the pool and the continuations on the UI thread finish.
+        /// </summary>
+        public async Task SettleAsync()
+        {
+            for (var i = 0; i < 20; i++)
+            {
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(10);
+                Clock.Advance(TimeSpan.FromMilliseconds(600));
+            }
+
+            Dispatcher.UIThread.RunJobs();
+            _ = _category;
+        }
+
+        public void Dispose() => Messages.Dispose();
+    }
+
+    private sealed class RecordingNavigation : IHealthNavigation
+    {
+        public List<string> Calls { get; } = [];
+
+        public List<NavRef> Opened { get; } = [];
+
+        public void Open(NavRef target) => Opened.Add(target);
+
+        public void FindCopy(string query) => Calls.Add("find:" + query);
+
+        public void FindBetterCopy(long trackId) => Calls.Add("better:" + trackId);
+
+        public void Listen(long trackId) => Calls.Add("listen:" + trackId);
+
+        public void AddFiles() => Calls.Add("add-files");
+
+        public void OpenServices() => Calls.Add("services");
+
+        public void OpenTrackDetails(long trackId) => Calls.Add("details:" + trackId);
+
+        public Task<byte[]?> PickImageAsync() => Task.FromResult<byte[]?>(null);
+    }
+}

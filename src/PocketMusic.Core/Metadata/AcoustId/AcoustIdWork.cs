@@ -67,7 +67,7 @@ public sealed class AcoustIdWork(LibraryDbWriter writer, IAcoustIdLookup client,
     {
         if (await NextDueAsync().ConfigureAwait(false) is not { } due || due > Now) return;
         var ids = await writer.Database.ReadAsync(c => c.Query("SELECT a.file_id " + Waiting +
-            " AND a.retry_at<=@now ORDER BY a.file_id LIMIT 100", r => r.GetInt64(0), ("@playing", Playing), ("@now", Now)), token).ConfigureAwait(false);
+            " AND a.retry_at<=@now ORDER BY EXISTS(SELECT 1 FROM health_recognize h WHERE h.file_id=a.file_id) DESC,a.file_id LIMIT 100", r => r.GetInt64(0), ("@playing", Playing), ("@now", Now)), token).ConfigureAwait(false);
         foreach (var id in ids)
         {
             token.ThrowIfCancellationRequested();

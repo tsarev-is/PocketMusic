@@ -19,7 +19,7 @@ Pocket Music plays the music you keep in the phone's own folder `Music/PocketMus
 - Now Playing: cover, seek, sleep timer, sound output, track details; synced lyrics follow the current line (a tap seeks, up to five lines can be shared); the queue sheet shows the history and the upcoming tracks, reorders them and saves them as a playlist. Playback goes on in the background with a notification, headset and Bluetooth controls, volume leveling (ReplayGain) and a preamp.
 - Lyrics and credits: the text of a track comes from its tags or, for tracks imported after the install, from LRCLIB (never while music plays; the switch is in «Настройки → Приватность → Внешние сервисы»); «Текст» in a track menu opens it for any track; «О треке» shows the credits from MusicBrainz and the playlists of the track; the search finds lyric lines offline («В текстах») and plays from the found line.
 - Import: «Поделиться», «Добавить файлы», ZIP archives and the search for music elsewhere on the phone (see "Import").
-- Settings: playback, storage (usage, cache, trash, hidden tracks, «Найти музыку на телефоне»), backups, appearance (theme, color from the cover) and about (version, licenses, local diagnostics export).
+- Settings: playback, storage (usage, cache, trash, hidden tracks, «Найти музыку на телефоне», «Здоровье библиотеки»), backups, appearance (theme, color from the cover) and about (version, licenses, local diagnostics export).
 - Backups: a daily two-part snapshot, restore after a reinstall, playlists as M3U8 (see "Backups, playlists and restore").
 
 ## Build
@@ -346,6 +346,14 @@ Copy verification compares complete local files in three active-audio windows. R
 The device decoder matrix includes HE-AAC with an early output-format change and a deliberately truncated stream.
 
 The desktop references in `tests/data/analysis/` contain 16-second mono 11.025 kHz and stereo 48 kHz extracts of generated audio with their FFmpeg EBU R128 summary and raw fpcalc fingerprint. Acceptance is within 0.1 LU and 0.2 dBTP, with at least 95% of fingerprint bits matching. For Opus true peak, compare measurements on the same Android-decoded PCM. The decoder's treatment of clipped peaks can differ from FFmpeg.
+
+## Library health
+
+«Настройки → Хранилище и место → Здоровье библиотеки» counts the problems of the collection by category: «Без тегов», «Без обложки», «Возможные дубликаты», «Битые файлы», «Подозрение на апскейл», «Ниже цели качества», «Неподдерживаемые форматы» and «Нет текста». The counts are queries of the library database, so a fix shows as soon as it is saved. Categories that depend on the audio analysis show «проверено N из M» until every file is analyzed.
+
+The scanner records files in `Library/` and `Inbox/` whose container the library does not take (WMA, APE, WAV and others) without making tracks of them; files offered through «Поделиться» or «Добавить файлы» are still skipped by the import. Possible duplicates pair tracks whose durations differ by at most 2 s and whose Chromaprint fingerprints agree in at least 85 % of the bits; two known different editions are never paired. Merging a group moves playlist rows, plays and ♥ to the kept track in one transaction and sends the other copies to the trash, with «Отменить».
+
+«Изменить теги» saves the owner's tags in the library at once and writes them into the file with the safe rewrite of the metadata enrichment (a checked copy, an atomic replacement, the folder template). The write waits while the track plays or while the folder grant is missing; WebM files keep their tags in the library only. The album editor also embeds a cover chosen from the phone (JPEG, at most 1200 px). Migration `0031_library_health` adds the tables of unsupported files, hidden report rows, refused replacement candidates, duplicate merges and report batches.
 
 ## Backups, playlists and restore
 

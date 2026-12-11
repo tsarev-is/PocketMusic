@@ -87,6 +87,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         }
         Services.GetRequiredService<PlaybackSettingsBridge>();
         SettingsPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
+        PocketMusic.Health.HealthPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Imports.AccountTransferPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Imports.HistoryImportPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Search.NetworkPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
@@ -546,6 +547,27 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>();
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.ITrackEnrichment>(sp => sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>());
 
+        // Library health: the report, its fixes and the owner's tag editors.
+        services.AddSingleton<PocketMusic.Core.Library.Health.HealthSignals>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.HealthQueries>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.HealthDismissals>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.DuplicateMerger>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.ReplacementRejections>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.HealthFixes>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.HealthBatch>();
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<PocketMusic.Core.Metadata.Enrichment.OwnerTagEditor>(sp,
+            Path.Combine(context.NoBackupFilesDir!.AbsolutePath, "owner-covers")));
+        services.AddSingleton(sp => new PocketMusic.Health.HealthServices(
+            sp.GetRequiredService<PocketMusic.Core.Library.Health.HealthDismissals>(), sp.GetRequiredService<PocketMusic.Core.Library.Health.DuplicateMerger>(),
+            sp.GetRequiredService<PocketMusic.Core.Library.Health.HealthFixes>(), sp.GetRequiredService<PocketMusic.Core.Library.Health.HealthBatch>(),
+            sp.GetService<PocketMusic.Core.Metadata.Enrichment.ITrackEnrichment>()));
+        services.AddSingleton<PocketMusic.Health.IHealthNavigation, PocketMusic.Health.HealthNavigation>();
+        services.AddSingleton<PocketMusic.Health.IAnalysisWait, PocketMusic.Health.AnalysisWaitReason>();
+        services.AddSingleton<PocketMusic.Player.ITrackFileActions, PocketMusic.Health.HealthTrackFileActions>();
+        services.AddTransient<PocketMusic.Health.HealthReportViewModel>();
+        services.AddTransient<PocketMusic.Health.HealthCategoryViewModel>();
+        services.AddTransient<PocketMusic.Health.TagEditorViewModel>();
+
         // Lyrics and credits: LRCLIB through the outbound boundary, two requests per second at most; the
         // credits through the one queue of MusicBrainz. The enrichment engine takes both for its steps.
         PocketMusic.Metadata.MetadataServices.AddLyricsAndCredits(services);
@@ -663,6 +685,10 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             services.GetRequiredService<PocketMusic.Core.Metadata.AcoustId.AcoustIdWork>().Identified +=
                 services.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>().FingerprintIdentified;
             await services.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>().StartAsync().ConfigureAwait(false);
+            // A batch of the health report («Найти обложки», «Найти тексты») goes on from where the unloaded process left it.
+            services.GetRequiredService<PocketMusic.Core.Library.Health.HealthBatch>().Resume();
+            // «Распознать» asked before the unload: the tracks whose AcoustID answered go on to the search by tags.
+            await services.GetRequiredService<PocketMusic.Core.Library.Health.HealthFixes>().FollowUpAsync().ConfigureAwait(false);
             var maintenance = services.GetRequiredService<MaintenanceBatchScheduler>();
             var storage = services.GetRequiredService<IStorageAccess>();
             var hadAccess = storage.HasCollectionAccess;

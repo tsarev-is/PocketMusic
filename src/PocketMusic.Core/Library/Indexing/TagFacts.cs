@@ -35,6 +35,9 @@ namespace PocketMusic.Core.Library.Indexing;
 /// <param name="HasReleaseMbid">
 /// Whether the tags carry a MusicBrainz release ID.
 /// </param>
+/// <param name="HasTitle">
+/// Whether the tags carry a title (otherwise it comes from the file name).
+/// </param>
 public sealed record TagFacts(
     string? Album,
     int? Year,
@@ -44,7 +47,8 @@ public sealed record TagFacts(
     string TitleNorm,
     bool HasAlbumArtist,
     bool IsCompilation,
-    bool HasReleaseMbid)
+    bool HasReleaseMbid,
+    bool HasTitle = true)
 {
     /// <summary>
     /// Facts of a file without readable tags: never part of the rule.
@@ -85,7 +89,8 @@ public sealed record TagFacts(
             descriptor.TitleNorm,
             !string.IsNullOrWhiteSpace(tags.AlbumArtist),
             tags.IsCompilation,
-            !string.IsNullOrWhiteSpace(tags.ReleaseMbid));
+            !string.IsNullOrWhiteSpace(tags.ReleaseMbid),
+            !string.IsNullOrWhiteSpace(tags.Title));
     }
 
     /// <summary>
@@ -130,7 +135,7 @@ public sealed record TagFacts(
     /// Unix milliseconds: <c>facts_read_at</c>.
     /// </param>
     /// <returns>
-    /// <c>@fa</c>, <c>@fan</c>, <c>@fy</c>, <c>@fd</c>, <c>@ft</c>, <c>@far</c>, <c>@faa</c>, <c>@fc</c>, <c>@fm</c>, <c>@fat</c>.
+    /// <c>@fa</c>, <c>@fan</c>, <c>@fy</c>, <c>@fd</c>, <c>@ft</c>, <c>@far</c>, <c>@faa</c>, <c>@fc</c>, <c>@fm</c>, <c>@fat</c>, <c>@fti</c>.
     /// </returns>
     internal (string, object?)[] Parameters(long now)
     {
@@ -138,6 +143,7 @@ public sealed record TagFacts(
         [
             ("@fa", Album), ("@fan", Album is null ? null : AlbumNorm), ("@fy", Year), ("@fd", DiscNo), ("@ft", TrackNo), ("@far", Artist),
             ("@faa", HasAlbumArtist ? 1 : 0), ("@fc", IsCompilation ? 1 : 0), ("@fm", HasReleaseMbid ? 1 : 0), ("@fat", now),
+            ("@fti", HasTitle ? 1 : 0),
         ];
     }
 
@@ -146,5 +152,5 @@ public sealed record TagFacts(
     /// </summary>
     internal const string SetColumns =
         "fact_album = @fa, fact_album_norm = @fan, fact_year = @fy, fact_disc = @fd, fact_track = @ft, fact_artist = @far, "
-        + "fact_album_artist = @faa, fact_compilation = @fc, fact_release_mbid = @fm, facts_read_at = @fat";
+        + "fact_album_artist = @faa, fact_compilation = @fc, fact_release_mbid = @fm, facts_read_at = @fat, fact_title = @fti";
 }
