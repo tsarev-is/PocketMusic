@@ -21,7 +21,7 @@ public sealed class BandcampSource(BandcampClient client, IDownloadFiles files) 
     public async IAsyncEnumerable<EngineEvent> RunAsync(DownloadUnit unit, string stagingRoot, string version,
         [EnumeratorCancellation] CancellationToken token)
     {
-        var intent = OutboundIntent.SelectedDownload(unit.WifiOnly);
+        var intent = unit.Intent;
         var albums = new Dictionary<(string Band, string Album), BandcampRelease?>();
         foreach (var job in unit.Tracks)
         {
@@ -38,12 +38,29 @@ public sealed class BandcampSource(BandcampClient client, IDownloadFiles files) 
                 continue;
             }
 
+            BandcampRelease? album = release;
+            var albumId = track.AlbumId ?? release.AlbumId;
+            if (release.Type == "t" && albumId is not null)
+            {
+                var key = (Band: release.BandId, Album: albumId);
+                if (!albums.TryGetValue(key, out var fromAlbum))
+                {
+                    try { albums[key] = fromAlbum = await client.ReleaseAsync(key.Band, key.Album, "a", intent, token, reportHealth: false).ConfigureAwait(false); }
+                    catch (Exception ex) when (Acquisition.Discography.DiscographyDownloads.IsSourceFailure(ex) || ex is OutboundWifiRequiredException)
+                    {
+                        // This second lookup is only for artwork. The selected track can still be transferred.
+                        albums[key] = null;
+                    }
+                }
+                album = fromAlbum;
+            }
+
             var folder = job.StagingPath ?? YtDlpProtocol.TrackFolder(unit, stagingRoot, job);
             files.EnsureFolder(folder);
             var path = Path.Combine(folder, track.Id + ".fmp3-128.mp3");
             var updates = Channel.CreateUnbounded<EngineEvent>();
             using var transfer = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var work = TransferAsync(address, path, job, release, track, intent, updates.Writer, transfer.Token);
+            var work = TransferAsync(address, path, job, release, track, album, intent, updates.Writer, transfer.Token);
             try
             {
                 await foreach (var update in updates.Reader.ReadAllAsync(token).ConfigureAwait(false))
@@ -57,7 +74,7 @@ public sealed class BandcampSource(BandcampClient client, IDownloadFiles files) 
         }
     }
 
-    private async Task TransferAsync(string address, string path, DownloadJob job, BandcampRelease release, BandcampTrack track,
+    private async Task TransferAsync(string address, string path, DownloadJob job, BandcampRelease release, BandcampTrack track, BandcampRelease? album,
         OutboundIntent intent, ChannelWriter<EngineEvent> updates, CancellationToken token)
     {
         try
@@ -116,6 +133,8 @@ public sealed class BandcampSource(BandcampClient client, IDownloadFiles files) 
             {
                 SourceId = track.Id, Index = job.ItemIndex, Title = track.Title, Artist = track.Artist ?? release.Artist,
                 Album = release.Album ?? (release.Type == "a" ? release.Title : null), Url = track.Url ?? release.Url,
+                Artwork = new(SourceIds.Bandcamp, track.AlbumId ?? release.AlbumId ?? release.Id, album?.Artwork,
+                    album?.Tracks.Count),
                 Metadata = new(LinkType.Track, release.Artist, Year(release.Date), track.Number, "music_track", Container: "mp3",
                     Bitrate: 128, BandId: release.BandId, ReleaseId: track.AlbumId ?? (release.Type == "a" ? release.Id : null),
                     SourcePage: BandcampAddresses.HomePage(release.Url ?? track.Url)),

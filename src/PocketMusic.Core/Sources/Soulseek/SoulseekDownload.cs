@@ -68,7 +68,7 @@ public sealed class SoulseekDownload(SoulseekSession session, INetworkStatus net
         async Task StageCoverAsync(ISoulseekWire wire, DownloadJob job, SoulseekHit hit, string staging, CancellationToken stop)
         {
             var edition = job.Discography?.Edition ?? unit.Owner.Discography?.Edition;
-            if (HasStagedCover(staging) || edition?.CachedCover is { } cached && File.Exists(cached) ||
+            if (StagedCoverPath(staging) is not null || edition?.CachedCover is { } cached && File.Exists(cached) ||
                 store is not null && await store.HasPublishedCoverAsync(job, edition, stop).ConfigureAwait(false))
                 return;
 
@@ -89,8 +89,10 @@ public sealed class SoulseekDownload(SoulseekSession session, INetworkStatus net
         }
     }
 
-    private static bool HasStagedCover(string folder) =>
-        Directory.EnumerateFiles(folder, "soulseek-cover.*").Any(path => Path.GetExtension(path) is ".jpg" or ".jpeg" or ".png" or ".webp");
+    private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png", ".webp"];
+
+    internal static string? StagedCoverPath(string folder) =>
+        CoverExtensions.Select(extension => Path.Combine(folder, "soulseek-cover" + extension)).FirstOrDefault(File.Exists);
 
     internal static string? PartialPath(DownloadJob job) =>
         job.StagingPath is { } folder && SoulseekReference.Read(job.Url) is { } hit && SoulseekPaths.IsAudio(hit.File.Path)
@@ -212,7 +214,7 @@ public sealed class SoulseekDownload(SoulseekSession session, INetworkStatus net
             var contents = await wire.FolderAsync(hit.Peer.Name, folder, linked.Token).ConfigureAwait(false);
             var pictures = contents.Where(file => file.Size is > 0 and <= AlbumCoverPublisher.MaxCoverBytes)
                 .Select(file => new CoverCandidate(SoulseekPaths.Name(file.Path), file.Path, file.Size))
-                .Where(file => Path.GetExtension(file.Name).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp")
+                .Where(file => CoverExtensions.Contains(Path.GetExtension(file.Name), StringComparer.OrdinalIgnoreCase))
                 .ToArray();
             if (AlbumCoverPublisher.Choose(pictures) is not { } selected)
                 return null;

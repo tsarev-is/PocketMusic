@@ -387,7 +387,9 @@ public sealed class DownloadRepairTests
         var folder = Path.GetDirectoryName(published[0].TargetPath)!;
         await library.Writer.ExecuteAsync(c => c.Execute("""
             INSERT INTO artwork(id,sha256,source_kind,source_path,mime) VALUES(99,'cover','folder',@path,'image/png');
-            UPDATE release SET artwork_id=99 WHERE id=@album
+            UPDATE release SET artwork_id=99,download_source_key='YouTubeMusic:MPREb_fixture' WHERE id=@album;
+            INSERT INTO cover_origin(release_id,artwork_id,provider,ref,sha256,app_managed)
+                VALUES(@album,99,'download-release','YouTubeMusic:MPREb_fixture','cover',1);
             """, ("@path", Path.Combine(folder, "cover.png")), ("@album", album)));
         Assert.That(await Batches(h).RunAsync(h.WebmCheck(), default), Is.EqualTo(MaintenanceOutcome.Done));
         var jobs = (await h.Store.GetAllAsync()).ToArray();
@@ -424,6 +426,10 @@ public sealed class DownloadRepairTests
             """, r => (r.GetInt64(0), r.GetInt32(1), r.GetInt64(2), r.GetString(3), r.GetInt64(4))));
         Assert.That(actual, Is.EqualTo(published.Select((item, index) => (item.TrackId!.Value, index + 1, album, "An artist", 99L))));
         Assert.That(library.Count("SELECT count(*) FROM release"), Is.EqualTo(1));
+        Assert.That(library.Read(c => c.Scalar<string>("SELECT provider FROM cover_origin WHERE release_id=@release", ("@release", album))),
+            Is.EqualTo("download-release"));
+        Assert.That(library.Read(c => c.Scalar<string>("SELECT download_source_key FROM release WHERE id=@release", ("@release", album))),
+            Is.EqualTo("YouTubeMusic:MPREb_fixture"));
     }
 
     [TestCase(true)]

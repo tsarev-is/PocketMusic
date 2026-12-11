@@ -595,7 +595,10 @@ public sealed partial class SearchView
                 network.OpenSource(NetworkDownloads.UrlOf(card.Raw));
                 return null;
             }));
-        host.Show(ActionMenu.Create(card.Raw.Title, AlbumLine(card), null, [actions], host, messages));
+        var raw = card.Raw;
+        host.Show(ActionMenu.Create(raw.Title, AlbumLine(card), null, [actions], host, messages,
+            fallback: ArtworkPlaceholders.ForNetworkRelease(raw.Artists.FirstOrDefault(), raw.Title, raw.ReleaseType),
+            loadCover: artwork => LoadNetworkCover(artwork, raw.ThumbnailUrl, artwork.Width, image => artwork.Source = image)));
     }
 
     // A release of SoundCloud says where it is from on the card (a Bandcamp card has its badge; the spoken phrase names every source).
@@ -974,7 +977,9 @@ public sealed partial class SearchView
                 return null;
             }));
         }
-        host.Show(ActionMenu.Create(copy.Title, CopySubtitle(copy, artist), null, [actions], host, messages, NetworkTrackRow.Placeholder(copy.Raw)));
+        host.Show(ActionMenu.Create(copy.Title, CopySubtitle(copy, artist), null, [actions], host, messages,
+            fallback: NetworkTrackRow.Placeholder(copy.Raw),
+            loadCover: artwork => LoadNetworkCover(artwork, copy.Raw.ThumbnailUrl, artwork.Width, image => artwork.Source = image)));
     }
 
     // The source and the artist (for Bandcamp, that a purchase is needed); for SoundCloud also why the copy cannot be had, or that the original of the uploader is on the site.

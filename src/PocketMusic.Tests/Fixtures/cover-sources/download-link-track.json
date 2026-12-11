@@ -1,0 +1,71 @@
+{
+  "id": "TestVideo01",
+  "title": "First Single",
+  "track": "First Single",
+  "artist": "Fixture Artist",
+  "ext": "mp3",
+  "format_id": "251",
+  "thumbnails": [
+    {
+      "url": "https://i.ytimg.com/vi/TestVideo01/maxresdefault.jpg"
+    },
+    {
+      "url": "https://i.ytimg.com/vi_webp/TestVideo01/maxresdefault.webp"
+    },
+    {
+      "url": "https://i.ytimg.com/vi/TestVideo01/hq720.jpg"
+    },
+    {
+      "url": "https://i.ytimg.com/vi_webp/TestVideo01/hq720.webp"
+    },
+    {
+      "url": "https://i.ytimg.com/vi/TestVideo01/sddefault.jpg"
+    },
+    {
+      "url": "https://i.ytimg.com/vi_webp/TestVideo01/sddefault.webp"
+    },
+    {
+      "url": "https://i.ytimg.com/vi/TestVideo01/hqdefault.jpg"
+    },
+    {
+      "url": "https://i.ytimg.com/vi_webp/TestVideo01/hqdefault.webp"
+    },
+    {
+      "url": "https://i.ytimg.com/vi/TestVideo01/mqdefault.jpg"
+    },
+    {
+      "url": "https://i.ytimg.com/vi_webp/TestVideo01/mqdefault.webp"
+    },
+    {
+      "url": "https://i.ytimg.com/vi/TestVideo01/default.jpg"
+    },
+    {
+      "url": "https://i.ytimg.com/vi_webp/TestVideo01/default.webp"
+    },
+    {
+      "url": "https://i.ytimg.com/vi/TestVideo01/0.jpg"
+    },
+    {
+      "url": "https://i.ytimg.com/vi_webp/TestVideo01/0.webp"
+    },
+    {
+      "url": "https://i.ytimg.com/vi/TestVideo01/1.jpg"
+    },
+    {
+      "url": "https://i.ytimg.com/vi_webp/TestVideo01/1.webp"
+    },
+    {
+      "url": "https://i.ytimg.com/vi/TestVideo01/2.jpg"
+    },
+    {
+      "url": "https://i.ytimg.com/vi_webp/TestVideo01/2.webp"
+    },
+    {
+      "url": "https://i.ytimg.com/vi/TestVideo01/3.jpg"
+    },
+    {
+      "url": "https://i.ytimg.com/vi_webp/TestVideo01/3.webp"
+    }
+  ],
+  "playlist_index": 1
+}

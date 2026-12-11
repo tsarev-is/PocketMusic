@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Android;
+using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Library.Import;
@@ -37,12 +38,15 @@ public sealed class AndroidCoverServicesTests
         services.AddSingleton<IExtractorRuntime>(new ExtractorSettingsViewTests.FakeRuntime(
             new ExtractorStatus(bundled, null, ExtractorChannel.Stable, true, false, null, null, bundled.Id)));
         services.AddSingleton<AlbumCoverPublisher>();
+        services.AddSingleton<DownloadJobStore>();
 
         CoverServices.Register(services);
         await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
         Assert.Multiple(() =>
         {
             Assert.That(provider.GetRequiredService<CoverRefreshWork>(), Is.Not.Null);
+            Assert.That(provider.GetRequiredService<DownloadCoverService>(), Is.Not.Null);
+            Assert.That(provider.GetRequiredService<DownloadCoverRepair>(), Is.Not.Null);
             Assert.That(provider.GetRequiredService<YouTubeCoverSource>(), Is.Not.Null);
             Assert.That(provider.GetRequiredService<IArtworkSource>(), Is.SameAs(provider.GetRequiredService<YouTubeArtwork>()));
         });

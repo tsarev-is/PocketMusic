@@ -355,6 +355,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             Title = track.Title, Artist = track.Artist ?? edition.Artist,
             ExpectedDurationMs = track.DurationMs, ExpectedSize = DiscographyMatching.TrackEstimate(track.DurationMs),
             Discography = new(Edition: compact, Position: position, Track: track),
+            Artwork = DownloadArtwork.Combine(EditionArtwork(edition), item.Artwork),
             Cover = reference,
             Link = (item.Link ?? new(LinkType.Track)) with { AlbumArtist = edition.Artist, Year = edition.Year, TrackNumber = track.Number },
         };
@@ -457,6 +458,11 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         var item = new DownloadItem(copy?.Copy.Source ?? edition.Source, edition.Id, copy?.Copy.Url, edition.Title, edition.Artist, edition.Title)
         {
             Discography = job,
+            Artwork = edition.IsMusicBrainz
+                ? copy?.Copy is { Source: "YouTubeMusic", Id: { } sourceId } && YouTubeCoverSource.IsAlbumId(sourceId)
+                    ? new("YouTubeMusic", sourceId, TrackCount: edition.Tracks.Count)
+                    : new(TrackCount: edition.Tracks.Count)
+                : EditionArtwork(edition),
         };
         var noSource = copy is null && album.Singles is null && !album.Presence.Complete;
         var tracks = edition.Tracks.Select(track =>
@@ -505,6 +511,10 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         }, tracks, wifiOnly);
     }
 
+    private static DownloadArtwork EditionArtwork(DiscographyEdition edition) => edition.IsMusicBrainz
+        ? new(TrackCount: edition.Tracks.Count)
+        : new(edition.Source, edition.BrowseId ?? edition.SourceId ?? edition.Id, edition.CoverUrl ?? edition.SearchCoverUrl, edition.Tracks.Count);
+
     // The address a track of a candidate is downloaded from: its own page, or the address its source builds from the ID; a source without
     // either gets no address rather than another source's.
     private static string? TrackUrl(AlbumCopy copy, AlbumCopyTrack match) => match.Url ?? copy.Source switch
@@ -540,7 +550,6 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             DiscNumber = track.Disc,
             SourceEdition = edition.SourceEdition,
             PreviousSourceEdition = edition.PreviousSourceEdition,
-            CachedCover = edition.CachedCover,
             DiscTotal = edition.DiscCount,
             RecordingMbid = track.RecordingMbid,
             ReleaseMbid = edition.IsMusicBrainz ? edition.Id : null,

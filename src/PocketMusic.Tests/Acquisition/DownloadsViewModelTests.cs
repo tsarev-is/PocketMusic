@@ -4,6 +4,8 @@ using Avalonia.Headless.NUnit;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.Core.Library;
 using PocketMusic.Core.Playback;
 using PocketMusic.Downloads;
 using PocketMusic.Player;
@@ -34,15 +36,21 @@ public sealed class DownloadsViewModelTests
 
     private sealed class Covers : ITrackInfoSource
     {
-        public Task<IReadOnlyDictionary<long, PlaybackTrack>> GetTracksAsync(IReadOnlyList<long> trackIds) =>
-            Task.FromResult<IReadOnlyDictionary<long, PlaybackTrack>>(trackIds.ToDictionary(id => id, id => new PlaybackTrack(id, "Т", null, ArtworkHash: "abc")));
+        public string? Hash { get; set; } = "abc";
+        public int Reads { get; private set; }
+
+        public Task<IReadOnlyDictionary<long, PlaybackTrack>> GetTracksAsync(IReadOnlyList<long> trackIds)
+        {
+            Reads++;
+            return Task.FromResult<IReadOnlyDictionary<long, PlaybackTrack>>(trackIds.ToDictionary(id => id, id => new PlaybackTrack(id, "Т", null, ArtworkHash: Hash)));
+        }
 
         public Task<Bitmap?> LoadCoverAsync(string? artworkHash, int size) =>
             Task.FromResult<Bitmap?>(new WriteableBitmap(new PixelSize(4, 4), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul));
     }
 
-    private static DownloadsViewModel Model(DownloadHarness h, INavigator navigator, ITrackInfoSource? covers = null) =>
-        new(h.Coordinator, navigator, h.Settings, h.Library.Storage, time: h.Library.Time, covers: covers);
+    private static DownloadsViewModel Model(DownloadHarness h, INavigator navigator, ITrackInfoSource? covers = null, FileSwapService? swaps = null) =>
+        new(h.Coordinator, navigator, h.Settings, h.Library.Storage, time: h.Library.Time, covers: covers, libraryEvents: h.Library.Events, swaps: swaps);
 
     [AvaloniaTest]
     public async Task SharingAnImportedTrackOffersToOpenTheExistingRecording()
@@ -210,6 +218,30 @@ public sealed class DownloadsViewModelTests
         ShellHarness.PumpUntil(() => model.Rows[id].Cover is not null);
 
         Assert.That(model.Rows[id].Cover, Is.Not.Null);
+    }
+
+    [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ImportedRowUpdatesItsPlaceholderWhenArtworkArrivesForTheSameTrack(bool withSwaps)
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var id = await h.EnqueueTrackAsync("v1", "Кукушка");
+        await h.RunAsync();
+        var track = (await h.JobAsync(id)).TrackId!.Value;
+        var covers = new Covers { Hash = null };
+        using var model = Model(h, new Navigator(), covers, withSwaps ? h.Safety.Swaps() : null);
+        await model.RefreshAsync();
+        ShellHarness.PumpUntil(() => covers.Reads > 0);
+        var row = model.Rows[id];
+        Assert.That(row.Cover, Is.Null);
+
+        covers.Hash = "repaired";
+        h.Library.Events.Raise(new LibraryChange([track], LibraryChangeKind.Updated));
+        ShellHarness.PumpUntil(() => row.Cover is not null);
+
+        Assert.That(model.Rows[id], Is.SameAs(row));
+        Assert.That(row.Cover, Is.Not.Null);
     }
 
     [Test]

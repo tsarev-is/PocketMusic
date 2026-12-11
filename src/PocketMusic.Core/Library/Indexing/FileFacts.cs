@@ -136,7 +136,10 @@ public sealed record IndexRequest(
     Provenance Provenance,
     long? ReplacesFileId = null,
     IReadOnlyCollection<long>? VanishedFileIds = null,
-    bool KeepTrack = false);
+    bool KeepTrack = false)
+{
+    internal string? ReleaseSourceKey { get; init; }
+}
 
 /// <summary>
 /// What indexing did with a file.

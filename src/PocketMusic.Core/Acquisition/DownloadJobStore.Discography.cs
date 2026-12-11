@@ -205,6 +205,7 @@ public sealed partial class DownloadJobStore
         {
             Url = request.Item.Url,
             Source = request.Item.Source,
+            Artwork = request.Item.Artwork,
             State = DownloadState.Queued,
             Reason = DownloadReason.None,
             StopKind = StopKind.None,

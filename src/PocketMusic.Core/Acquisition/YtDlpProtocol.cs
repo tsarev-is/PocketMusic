@@ -39,6 +39,11 @@ public abstract record EngineEvent
 public sealed record ItemStarted(string FormatId, string Extension, long? Size, long? DurationMs, string? Quality) : EngineEvent
 {
     /// <summary>
+    /// The release image or track thumbnails found while resolving this item.
+    /// </summary>
+    public DownloadArtwork? Artwork { get; init; }
+
+    /// <summary>
     /// The source title of the recording.
     /// </summary>
     public string? Title { get; init; }
@@ -278,7 +283,7 @@ public static class YtDlpProtocol
             "-f", format, "-S", "abr", "--no-simulate",
             "--match-filter", "!is_live & live_status!=?is_upcoming",
             "--print", "pre_process:PMCHECK\t{\"id\":%(id)j,\"live_status\":%(live_status|null)j,\"formats\":%(formats.:.{format_id,acodec,vcodec}|[])j}",
-            "--print", "before_dl:PMMETA\t%(.{id,playlist_index,title,track,artist,creators,album,album_artist,track_number,release_year,channel,channel_is_verified,uploader,ext,format_id,filesize,filesize_approx,duration,abr,tbr,acodec,webpage_url,url})j",
+            "--print", "before_dl:PMMETA\t%(.{id,playlist_index,title,track,artist,creators,album,album_artist,track_number,release_year,channel,channel_is_verified,uploader,ext,format_id,filesize,filesize_approx,duration,abr,tbr,acodec,webpage_url,original_url,url,thumbnail,thumbnails})j",
             "--print", "after_move:" + Done + "\t%(playlist_index|0)d\t%(id)s\t%(format_id)s\t%(filepath)s",
             "--progress-template", "download:PMTRANSFER\t%(info.playlist_index|0)d\t%(info.id)s\t%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j",
         };
@@ -296,7 +301,7 @@ public static class YtDlpProtocol
         else
         {
             if (unit.Owner is { Kind: DownloadKind.Link, Link.Type: LinkType.Unknown })
-                args.AddRange(["--flat-playlist", "--print", "playlist:PMPLAYLIST\t%(.{entries,title,album,artist,uploader,webpage_url,original_url,url})j"]);
+                args.AddRange(["--flat-playlist", "--print", "playlist:PMPLAYLIST\t%(.{entries,title,album,artist,uploader,webpage_url,original_url,url,thumbnail,thumbnails})j"]);
             else
                 args.Add("--no-playlist");
             args.AddRange(["-o", Path.Combine(stagingRoot, "%(id)s.f%(format_id)s.%(ext)s")]);

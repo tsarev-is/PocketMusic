@@ -194,7 +194,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 ("@f", fileId), ("@s", request.Provenance.SourceName), ("@sid", request.Provenance.SourceId),
                 ("@url", request.Provenance.Url), ("@now", now));
             Metadata.Enrichment.EnrichmentStore.Mark(c, fileId, request.Provenance.Source, now);
-            var (trackId, kind) = Attach(c, fileId, descriptor, tags, tagFacts, now, request.VanishedFileIds);
+            var (trackId, kind) = Attach(c, fileId, descriptor, tags, tagFacts, now, request.VanishedFileIds, request.ReleaseSourceKey);
             return new IndexOutcome(fileId, trackId, kind);
         }
 
@@ -253,7 +253,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
         var unchangedKind = redirected ? IndexOutcomeKind.Redirected : IndexOutcomeKind.Updated;
         if (links.Count == 0)
         {
-            var (trackId, kind) = Attach(c, existing.Id, descriptor, tags, tagFacts, now, request.VanishedFileIds);
+            var (trackId, kind) = Attach(c, existing.Id, descriptor, tags, tagFacts, now, request.VanishedFileIds, request.ReleaseSourceKey);
             return new IndexOutcome(existing.Id, trackId, redirected ? IndexOutcomeKind.Redirected : kind);
         }
 
@@ -279,7 +279,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
         }
 
         Unlink(c, link.TrackId, existing.Id);
-        var (newTrackId, newKind) = Attach(c, existing.Id, descriptor, tags, tagFacts, now, request.VanishedFileIds);
+        var (newTrackId, newKind) = Attach(c, existing.Id, descriptor, tags, tagFacts, now, request.VanishedFileIds, request.ReleaseSourceKey);
         RecomputeReleaseArtwork(c, link.ReleaseId);
         return new IndexOutcome(existing.Id, newTrackId, redirected ? IndexOutcomeKind.Redirected : newKind);
     }
@@ -287,7 +287,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
     internal static string LocalReleaseGroupKey(long artistId, string titleNorm) => $"{artistId}:{titleNorm}";
 
     internal static long? FindOrCreateRelease(SqliteConnection c, TrackDescriptor descriptor, TagSnapshot tags, long now,
-        long? downloadAlbum = null, bool correctAlbumName = false)
+        string? sourceKey = null, long? downloadAlbum = null, bool correctAlbumName = false)
     {
         if (descriptor.Album is null || downloadAlbum is { } retained && c.Scalar<long>("""
             SELECT EXISTS(SELECT 1 FROM release WHERE id=@id AND mbid IS NOT NULL AND mbid<>@mbid)
@@ -302,16 +302,23 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 row => (row.GetInt64(0), row.GetString(1), row.GetString(2)), ("@id", retainedId)).Single()
             : (FindOrCreateArtist(c, descriptor.AlbumArtist), descriptor.Album, descriptor.AlbumNorm!);
         var mbid = tags.ReleaseMbid ?? "";
+        if (mbid.Length > 0) sourceKey = null;
         var discCount = Math.Max(1, Math.Max(tags.DiscTotal ?? 0, tags.DiscNumber ?? 0));
         var id = downloadAlbum ?? (tags.SourceEdition is { } sourceEdition
             ? c.Scalar<long?>("""
                 SELECT id FROM release WHERE source_edition IN (@key,@previous) OR
-                    (source_edition IS NULL AND mbid IS NULL AND album_artist_id=@a AND title_norm=@t)
+                    (source_edition IS NULL AND mbid IS NULL AND album_artist_id=@a AND title_norm=@t
+                        AND (download_source_key IS NULL OR download_source_key IN (@source,@key,@previous)))
                 ORDER BY source_edition=@key DESC, source_edition IS NULL, id LIMIT 1
-                """, ("@key", sourceEdition), ("@previous", tags.PreviousSourceEdition), ("@a", artistId), ("@t", albumNorm))
+                """, ("@key", sourceEdition), ("@previous", tags.PreviousSourceEdition), ("@a", artistId),
+                ("@t", albumNorm), ("@source", sourceKey))
             : c.Scalar<long?>(
-                "SELECT id FROM release WHERE album_artist_id = @a AND title_norm = @t AND coalesce(mbid, '') = @m ORDER BY id LIMIT 1",
-                ("@a", artistId), ("@t", albumNorm), ("@m", mbid)));
+                """
+                SELECT id FROM release WHERE album_artist_id=@a AND title_norm=@t AND coalesce(mbid,'')=@m
+                AND (@source IS NULL OR download_source_key=@source OR source_edition=@source OR
+                    (download_source_key IS NULL AND source_edition IS NULL AND @source NOT GLOB 'track:*'))
+                ORDER BY (@source IS NOT NULL AND (download_source_key=@source OR source_edition=@source)) DESC, id LIMIT 1
+                """, ("@a", artistId), ("@t", albumNorm), ("@m", mbid), ("@source", sourceKey)));
         var localKey = LocalReleaseGroupKey(artistId, albumNorm);
         long? groupId;
         if (tags.ReleaseGroupMbid is { } groupMbid)
@@ -341,6 +348,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 """
                 UPDATE release SET disc_count = max(disc_count, @dc),
                     mbid = coalesce(mbid, @mbid),
+                    download_source_key=coalesce(download_source_key,@source),
                     title = CASE WHEN @correctName THEN @title ELSE title END,
                     title_norm = CASE WHEN @correctName THEN @titleNorm ELSE title_norm END,
                     album_artist_id = CASE WHEN @correctName THEN @artist ELSE album_artist_id END,
@@ -358,7 +366,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 ("@correctName", correctAlbumName), ("@title", album), ("@titleNorm", albumNorm), ("@artist", artistId),
                 ("@download", downloadAlbum is not null),
                 ("@hasRealGroup", tags.ReleaseGroupMbid is not null ? 1 : 0),
-                ("@g", groupId),
+                ("@g", groupId), ("@source", sourceKey),
                 ("@id", existing));
             SaveEdition(existing);
             return existing;
@@ -366,11 +374,11 @@ public sealed class LibraryIndexer : ILibraryIndexer
 
         var release = c.Insert(
             """
-            INSERT INTO release (mbid, release_group_id, title, title_norm, album_artist_id, date, disc_count, created_at)
-            VALUES (@m, @g, @t, @tn, @a, @date, @dc, @now)
+            INSERT INTO release (mbid, release_group_id, title, title_norm, album_artist_id, date, disc_count, created_at, download_source_key)
+            VALUES (@m, @g, @t, @tn, @a, @date, @dc, @now, @source)
             """,
             ("@m", tags.ReleaseMbid), ("@g", groupId), ("@t", album), ("@tn", albumNorm),
-            ("@a", artistId), ("@date", tags.Date), ("@dc", discCount), ("@now", now));
+            ("@a", artistId), ("@date", tags.Date), ("@dc", discCount), ("@now", now), ("@source", sourceKey));
         SaveEdition(release);
         return release;
 
@@ -626,9 +634,10 @@ public sealed class LibraryIndexer : ILibraryIndexer
         var chosen = rows.Select(r => r.Embedded).FirstOrDefault(a => a is not null)
             ?? rows.Select(r => r.Folder).FirstOrDefault(a => a is not null);
         var managed = c.Query(
-            "SELECT artwork_id, replaced_artwork_id, folder_sha256 FROM cover_origin WHERE release_id = @r AND app_managed = 1 AND available = 1",
-            r => (Artwork: r.GetInt64OrNull(0), Replaced: r.GetInt64OrNull(1), FolderHash: r.GetStringOrNull(2)), ("@r", id)).SingleOrDefault();
+            "SELECT artwork_id, replaced_artwork_id, folder_sha256, provider FROM cover_origin WHERE release_id = @r AND app_managed = 1 AND available = 1",
+            r => (Artwork: r.GetInt64OrNull(0), Replaced: r.GetInt64OrNull(1), FolderHash: r.GetStringOrNull(2), Provider: r.GetString(3)), ("@r", id)).SingleOrDefault();
         if (managed.Artwork is { } own &&
+            (managed.Provider != "download-thumbnail" || rows.Select(row => row.Track).Distinct().Take(2).Count() == 1) &&
             (chosen is null || chosen == own || chosen == managed.Replaced ||
              managed.FolderHash is not null && rows.All(r => r.Embedded is null) &&
              c.Scalar<string>("SELECT sha256 FROM artwork WHERE id = @id", ("@id", chosen)) == managed.FolderHash))
@@ -705,7 +714,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
             VALUES(@folder,@artist,@title,@release)
             """, ("@folder", Folder), ("@artist", Artist), ("@title", Title), ("@release", releaseId));
 
-        public long? FindRelease(SqliteConnection c, string? mbid) => c.Scalar<long?>("""
+        public long? FindRelease(SqliteConnection c, string? mbid, string? sourceKey) => c.Scalar<long?>("""
             WITH candidates AS (
               SELECT o.release_id FROM release_download_origin o
               WHERE o.folder=@folder AND o.album_artist_id=@artist AND o.title_norm=@title
@@ -720,8 +729,10 @@ public sealed class LibraryIndexer : ILibraryIndexer
             )
             SELECT min(r.id) FROM candidates a JOIN release r ON r.id=a.release_id
             WHERE r.hidden_at IS NULL AND (@mbid IS NULL OR r.mbid IS NULL OR r.mbid=@mbid)
+                AND (@key IS NULL OR r.download_source_key=@key OR r.source_edition=@key OR
+                    (r.download_source_key IS NULL AND r.source_edition IS NULL AND @key NOT GLOB 'track:*'))
             HAVING count(*)=1
-            """, ("@folder", Folder), ("@artist", Artist), ("@title", Title), ("@mbid", mbid),
+            """, ("@folder", Folder), ("@artist", Artist), ("@title", Title), ("@mbid", mbid), ("@key", sourceKey),
             ("@separator", Path.DirectorySeparatorChar.ToString()));
 
         public static string? FolderOf(string? path) => Path.GetDirectoryName(path) is { Length: > 0 } folder
@@ -729,30 +740,22 @@ public sealed class LibraryIndexer : ILibraryIndexer
             : null;
     }
 
-    internal static long AttachEditionCopy(SqliteConnection c, long file, string path, TagSnapshot tags, long now)
+    internal static long AttachEditionCopy(SqliteConnection c, long file, string path, TagSnapshot tags, long now, string? sourceKey)
     {
         var descriptor = TrackDescriptor.From(path, tags);
-        var release = FindOrCreateRelease(c, descriptor, tags, now);
+        var release = FindOrCreateRelease(c, descriptor, tags, now, sourceKey);
         var linked = c.Scalar<long?>("""
             SELECT t.id FROM track t JOIN track_file tf ON tf.track_id=t.id
             WHERE tf.file_id=@file AND t.release_id=@release AND t.disc_no IS @disc AND t.track_no IS @number AND t.state='active'
             """, ("@file", file), ("@release", release), ("@disc", descriptor.DiscNo), ("@number", descriptor.TrackNo));
-        return linked ?? Attach(c, file, descriptor, tags, TagFacts.From(path, tags), now, null).TrackId;
-    }
-
-    internal static void SetEditionCover(SqliteConnection c, long? track, FolderArtwork? cover)
-    {
-        if (cover is null || track is null) return;
-        var id = EnsureArtwork(c, cover.Artwork, "folder", cover.Path);
-        var release = c.Scalar<long?>("SELECT release_id FROM track WHERE id=@track", ("@track", track));
-        c.Execute("UPDATE release SET edition_artwork_id=@art WHERE id=@release", ("@art", id), ("@release", release));
-        RecomputeReleaseArtwork(c, release);
+        return linked ?? Attach(c, file, descriptor, tags, TagFacts.From(path, tags), now, null, sourceKey).TrackId;
     }
 
     private static (long TrackId, IndexOutcomeKind Kind) Attach(
-        SqliteConnection c, long fileId, TrackDescriptor descriptor, TagSnapshot tags, TagFacts facts, long now, IReadOnlyCollection<long>? vanished)
+        SqliteConnection c, long fileId, TrackDescriptor descriptor, TagSnapshot tags, TagFacts facts, long now, IReadOnlyCollection<long>? vanished, string? sourceKey)
     {
-        if (facts.IsCandidate && FindTrackByFacts(c, descriptor, facts, fileId, vanished) is { } copyOf)
+        if (sourceKey?.StartsWith("track:", StringComparison.Ordinal) is not true && facts.IsCandidate &&
+            FindTrackByFacts(c, descriptor, facts, fileId, vanished) is { } copyOf)
         {
             // Another copy of a track of the rule, wherever the rule has put it: the album is not looked up by the file's own tags.
             c.Execute("INSERT INTO track_file (track_id, file_id, is_primary) VALUES (@t, @f, 0)", ("@t", copyOf), ("@f", fileId));
@@ -765,8 +768,8 @@ public sealed class LibraryIndexer : ILibraryIndexer
             DownloadOrigin.FolderOf(c.Scalar<string>("SELECT path FROM file WHERE id=@id", ("@id", fileId))) is { } folder
             ? new DownloadOrigin(folder, FindOrCreateArtist(c, descriptor.AlbumArtist), album) : null;
         // A source edition identifies the download across folders. The folder resolves albums with no explicit edition.
-        var sibling = tags.SourceEdition is null ? origin?.FindRelease(c, tags.ReleaseMbid) : null;
-        var releaseId = FindOrCreateRelease(c, descriptor, tags, now, sibling);
+        var sibling = tags.SourceEdition is null ? origin?.FindRelease(c, tags.ReleaseMbid, sourceKey) : null;
+        var releaseId = FindOrCreateRelease(c, descriptor, tags, now, sourceKey, downloadAlbum: sibling);
         if (releaseId is { } release)
             origin?.Save(c, release);
         var trackId = FindTrack(c, releaseId, descriptor, fileId, vanished);
@@ -926,14 +929,14 @@ public sealed class LibraryIndexer : ILibraryIndexer
             "SELECT recording_id, release_id FROM track WHERE id = @t",
             r => (r.GetInt64(0), r.GetInt64OrNull(1)),
             ("@t", trackId)).Single();
-        if (!keepAlbum && tags.SourceEdition is null && tags.ReleaseMbid is null && oldReleaseId is not null)
-        {
-            var key = c.Scalar<string>("""
-                SELECT al.source_edition FROM release al JOIN artist a ON a.id=al.album_artist_id
-                WHERE al.id=@id AND al.title_norm=@title AND a.name_norm=@artist
-                """, ("@id", oldReleaseId), ("@title", descriptor.AlbumNorm), ("@artist", descriptor.AlbumArtist.NameNorm));
-            tags = tags with { SourceEdition = key };
-        }
+        var oldKeys = c.Query("""
+            SELECT al.source_edition, al.download_source_key FROM release al JOIN artist a ON a.id=al.album_artist_id
+            WHERE al.id=@id AND al.title_norm=@title AND a.name_norm=@artist
+            """, r => (Edition: r.GetStringOrNull(0), Download: r.GetStringOrNull(1)),
+            ("@id", oldReleaseId), ("@title", descriptor.AlbumNorm), ("@artist", descriptor.AlbumArtist.NameNorm)).SingleOrDefault();
+        if (!keepAlbum && tags.SourceEdition is null && tags.ReleaseMbid is null)
+            tags = tags with { SourceEdition = oldKeys.Edition };
+
         var correctAlbumName = keepAlbum && identifying && oldReleaseId is { } && c.Scalar<long>(
             "SELECT EXISTS(SELECT 1 FROM track WHERE release_id=@release AND id<>@track)",
             ("@release", oldReleaseId), ("@track", trackId)) == 0;
@@ -945,7 +948,8 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 """, ("@folder", folder), ("@release", oldReleaseId));
         }
         var releaseId = !keepAlbum && CompilationAssembly.FitsRuleRelease(c, oldReleaseId, facts)
-            ? oldReleaseId : FindOrCreateRelease(c, descriptor, tags, now, keepAlbum ? oldReleaseId : null, correctAlbumName);
+            ? oldReleaseId : FindOrCreateRelease(c, descriptor, tags, now, oldKeys.Download,
+                downloadAlbum: keepAlbum ? oldReleaseId : null, correctAlbumName: correctAlbumName);
         var recordingMbid = c.Scalar<string>("SELECT mbid FROM recording WHERE id = @r", ("@r", oldRecordingId));
         var shared = c.Scalar<long>("SELECT count(*) FROM track WHERE recording_id = @r", ("@r", oldRecordingId)) > 1;
         var recordingId = oldRecordingId;

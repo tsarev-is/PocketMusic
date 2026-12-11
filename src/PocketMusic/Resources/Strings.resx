@@ -609,6 +609,7 @@
     <data name="AnalysisRecheck" xml:space="preserve"><value>Проверить снова</value></data>
     <data name="AnalysisRecognize" xml:space="preserve"><value>Распознать</value></data>
     <data name="AnalysisQueued" xml:space="preserve"><value>В очереди</value></data>
+    <data name="DownloadCoverMissing" xml:space="preserve"><value>Без обложки</value></data>
     <data name="DownloadVerificationMismatch" xml:space="preserve"><value>Проверьте: возможно, другая запись</value></data>
     <data name="AcoustIdTitle" xml:space="preserve"><value>AcoustID</value></data>
     <data name="AcoustIdData" xml:space="preserve"><value>Отпечаток и длительность файла после импорта, скачивания или по кнопке «Распознать»</value></data>

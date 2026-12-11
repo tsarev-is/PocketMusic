@@ -208,6 +208,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<ILibraryCommands, LibraryCommands>();
         services.AddSingleton<LibraryQueries>();
         services.AddSingleton<CollectionFolders>();
+        services.AddSingleton<CollectionPathRepair>();
         services.AddSingleton<LibraryStartup>();
         services.AddSingleton<ICollectionStatus>(sp => sp.GetRequiredService<LibraryStartup>());
         services.AddSingleton<CollectionChangeHints>();
@@ -433,8 +434,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             covers: sp.GetRequiredService<PocketMusic.Core.Acquisition.Discography.DiscographyCovers>(),
             tags: sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.TagWriter>(),
             replacement: sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadFileReplacement>(),
+            downloadCovers: sp.GetRequiredService<PocketMusic.Core.Metadata.CoverArt.DownloadCoverService>(),
             trackSearch: sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>(),
-            folderCovers: sp.GetRequiredService<AlbumCoverPublisher>(),
             startupGate: token => WaitForDownloadStartupAsync(sp, token)));
         services.AddSingleton<PocketMusic.Core.Acquisition.DownloadCoordinator>();
         services.AddSingleton<PocketMusic.Core.Acquisition.MaintenanceBatches>();

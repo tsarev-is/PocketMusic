@@ -155,6 +155,20 @@ public sealed class DownloadPlanningTests
     }
 
     [Test]
+    public void LinkTemplatesEmitArtworkAndSourceAddresses()
+    {
+        var link = new DownloadJob { Kind = DownloadKind.Link, Url = "https://youtu.be/x", Link = new(LinkType.Unknown) };
+        var args = YtDlpProtocol.Arguments(new DownloadUnit(link, [link]), "/s");
+        var fields = new[] { "webpage_url", "original_url", "url", "thumbnail", "thumbnails" };
+
+        foreach (var prefix in new[] { "before_dl:PMMETA", "playlist:PMPLAYLIST" })
+        {
+            var template = args.Single(arg => arg.StartsWith(prefix, StringComparison.Ordinal));
+            Assert.That(template.Split(',', '{', '}'), Is.SupersetOf(fields), prefix);
+        }
+    }
+
+    [Test]
     public void ProcessOutput_UpdatesTheRightChild()
     {
         var unit = DownloadPlanner.Plan([Album(), Track(2, 1, 1), Track(3, 1, 2), Track(4, 1, 3)])[0];
@@ -196,6 +210,23 @@ public sealed class DownloadPlanningTests
             Assert.That(YtDlpProtocol.QualityLabel("opus", 160), Is.EqualTo("Opus 160"));
             Assert.That(YtDlpProtocol.QualityLabel("mp4a.40.2", 128), Is.EqualTo("AAC 128"));
         });
+    }
+
+    [Test]
+    public void OutboundIntentFollowsTheTracksKeptInTheUnit()
+    {
+        var wifi = Track(2, 1, 1) with { WifiOnly = true };
+        var cellular = Track(3, 1, 2) with { WifiOnly = false };
+        var unit = new DownloadUnit(Album(), [wifi, cellular]);
+        var intent = unit.Intent;
+
+        var reduced = unit with { Tracks = [wifi] };
+
+        Assert.That(intent.WifiOnly, Is.False);
+        Assert.That(reduced.Intent.WifiOnly, Is.True);
+        var reducedIntent = reduced.Intent;
+        Assert.That(reduced.Intent, Is.SameAs(reducedIntent));
+        Assert.That(unit.Intent, Is.SameAs(intent));
     }
 
     [Test]

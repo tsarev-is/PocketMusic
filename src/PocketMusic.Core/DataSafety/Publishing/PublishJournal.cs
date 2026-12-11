@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
-using PocketMusic.Core.Library.Data;
-using PocketMusic.Core.Library.Layout;
+using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Import;
+using PocketMusic.Core.Library.Layout;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Platform;
 
@@ -17,7 +19,7 @@ public sealed class PublishJournal : IPathReservations
 {
     private const string Columns =
         "id, kind, source_path, source_sha256, source_size, source_mtime, staging, remove_source_after_publish, target_path, part_sha256, " +
-        "state, error_code, media_scanned, cleaned, file_id, provenance_source_id, provenance_url, hint_title, hint_artist, hint_album, hint_track, hint_year, hint_album_artist, edition_tags_json";
+        "state, error_code, media_scanned, cleaned, file_id, provenance_source_id, provenance_url, hint_title, hint_artist, hint_album, hint_track, hint_year, hint_album_artist, edition_tags_json, cover_json, release_source_key";
 
     private const string Unfinished = "('copying', 'copied', 'renamed')";
 
@@ -127,13 +129,15 @@ public sealed class PublishJournal : IPathReservations
             {
                 var id = c.Insert(
                     "INSERT INTO publish_job (kind, source_path, source_sha256, source_size, source_mtime, staging, remove_source_after_publish, target_path, state, " +
-                    "provenance_source_id, provenance_url, hint_title, hint_artist, hint_album, hint_track, hint_year, hint_album_artist, edition_tags_json, created_at, updated_at) " +
-                    "VALUES (@k, @sp, @sh, @sz, @mt, @st, @rm, @tp, 'copying', @ps, @pu, @ht, @ha, @hl, @hn, @hy, @haa, @edition, @now, @now)",
+                    "provenance_source_id, provenance_url, hint_title, hint_artist, hint_album, hint_track, hint_year, hint_album_artist, edition_tags_json, cover_json, release_source_key, created_at, updated_at) " +
+                    "VALUES (@k, @sp, @sh, @sz, @mt, @st, @rm, @tp, 'copying', @ps, @pu, @ht, @ha, @hl, @hn, @hy, @haa, @edition, @cover, @releaseSource, @now, @now)",
                     ("@k", KindName(request.Kind)), ("@sp", request.SourcePath), ("@sh", sha256), ("@sz", size), ("@mt", mtimeMs),
                     ("@st", request.Staging ? 1 : 0), ("@rm", request.RemoveSourceAfterPublish ? 1 : 0), ("@tp", target),
                     ("@ps", request.ProvenanceSourceId), ("@pu", request.ProvenanceUrl), ("@ht", request.Hints?.Title),
                     ("@ha", request.Hints?.Artist), ("@hl", request.Hints?.Album), ("@hn", request.Hints?.TrackNumber), ("@hy", request.Hints?.Year), ("@haa", request.Hints?.AlbumArtist),
-                    ("@edition", request.Hints?.Edition is { } edition ? JsonSerializer.Serialize(edition, TagEditJson.Default.TagEdit) : null), ("@now", now));
+                    ("@edition", request.Hints?.Edition is { } edition ? JsonSerializer.Serialize(edition, TagEditJson.Default.TagEdit) : null),
+                    ("@cover", request.Hints?.Cover is { } cover ? JsonSerializer.Serialize(cover, DownloadJson.Default.CoverSource) : null),
+                    ("@releaseSource", request.Hints?.ReleaseSourceKey), ("@now", now));
                 return Load(c, id)!;
             }
             catch
@@ -168,14 +172,11 @@ public sealed class PublishJournal : IPathReservations
     /// <param name="editionTags">
     /// The edition metadata for the additional track linked to the file.
     /// </param>
-    /// <param name="cover">
-    /// The cached edition cover to associate with the track.
-    /// </param>
     /// <returns>
     /// The published job; its staging and source are still to be cleaned.
     /// </returns>
     public async Task<PublishJob> CreateDuplicateAsync(PublishRequest request, string sha256, long size, long? mtimeMs, long existingFileId, string existingPath,
-        Library.Tags.TagSnapshot? editionTags = null, Library.Indexing.FolderArtwork? cover = null)
+        Library.Tags.TagSnapshot? editionTags = null)
     {
         await _writer.Ready.ConfigureAwait(false);
         var now = Now();
@@ -201,10 +202,12 @@ public sealed class PublishJournal : IPathReservations
 
             if (editionTags is not null)
             {
-                var track = Library.Indexing.LibraryIndexer.AttachEditionCopy(c, existingFileId, existingPath, editionTags, now);
-                Library.Indexing.LibraryIndexer.SetEditionCover(c, track, cover);
+                var track = Library.Indexing.LibraryIndexer.AttachEditionCopy(c, existingFileId, existingPath, editionTags, now,
+                    request.Hints?.ReleaseSourceKey);
+                var cover = request.Hints?.Cover;
+                var hash = AlbumCoverPublisher.AttachDownloadArtwork(c, track, cover, _files) ? cover?.Image.Sha256 : null;
                 c.Execute("UPDATE publish_job SET edition_track_id=@track WHERE id=@id", ("@track", track), ("@id", id));
-                return Load(c, id)! with { EditionTrackId = track };
+                return Load(c, id)! with { EditionTrackId = track, AttachedArtworkHash = hash };
             }
             return Load(c, id)!;
         }).ConfigureAwait(false);
@@ -351,15 +354,18 @@ public sealed class PublishJournal : IPathReservations
     /// <param name="job">
     /// The job.
     /// </param>
+    /// <param name="directoryCorrectedTarget">
+    /// The target with the actual directory spelling, when it differs from the original reservation.
+    /// </param>
     /// <returns>
     /// The job with its new target path.
     /// </returns>
-    public async Task<PublishJob> RereserveAsync(PublishJob job)
+    public async Task<PublishJob> RereserveAsync(PublishJob job, string? directoryCorrectedTarget = null)
     {
         var now = Now();
         var updated = await _writer.ExecuteAsync(c =>
         {
-            var target = LibraryLayout.NextFreePath(job.TargetPath, p => IsTaken(c, p, job.Id));
+            var target = LibraryLayout.NextFreePath(directoryCorrectedTarget ?? job.TargetPath, p => IsTaken(c, p, job.Id));
             Reserve(target);
             c.Execute("UPDATE publish_job SET target_path = @t, updated_at = @now WHERE id = @id", ("@t", target), ("@now", now), ("@id", job.Id));
             return Load(c, job.Id)!;
@@ -508,11 +514,13 @@ public sealed class PublishJournal : IPathReservations
             r.GetStringOrNull(16))
         {
             Hints = r.IsDBNull(17) && r.IsDBNull(18) && r.IsDBNull(19) && r.IsDBNull(20)
-                && r.IsDBNull(21) && r.IsDBNull(22) && r.IsDBNull(23)
+                && r.IsDBNull(21) && r.IsDBNull(22) && r.IsDBNull(23) && r.IsDBNull(24) && r.IsDBNull(25)
                 ? null
                 : new TagHints(r.GetStringOrNull(17), r.GetStringOrNull(18), r.GetStringOrNull(19), r.GetInt32OrNull(20), r.GetInt32OrNull(21), r.GetStringOrNull(22))
                 {
                     Edition = r.GetStringOrNull(23) is { } json ? JsonSerializer.Deserialize(json, TagEditJson.Default.TagEdit) : null,
+                    Cover = r.GetStringOrNull(24) is { } cover ? JsonSerializer.Deserialize(cover, DownloadJson.Default.CoverSource) : null,
+                    ReleaseSourceKey = r.GetStringOrNull(25),
                 },
         };
     }

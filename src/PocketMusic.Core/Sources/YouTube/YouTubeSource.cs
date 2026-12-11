@@ -30,7 +30,7 @@ public sealed class YouTubeSource(IExtractorRuntime runtime, YouTubeAlbums album
         AlbumEdition? edition = null;
         if (unit.Owner is { Kind: DownloadKind.Link, Link.Type: LinkType.Album, SourceId: { } id })
         {
-            var intent = OutboundIntent.SelectedDownload(unit.WifiOnly);
+            var intent = unit.Intent;
             try { edition = await albums.ReadAsync(id, intent, token).ConfigureAwait(false); }
             catch (OutboundServiceDisabledException) { throw new EngineFailedException(EngineError.SourceDisabled, "service_disabled"); }
             catch (OutboundWifiRequiredException) { throw new EngineFailedException(EngineError.Transient, "wifi_required"); }

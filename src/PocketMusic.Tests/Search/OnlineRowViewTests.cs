@@ -34,7 +34,7 @@ public sealed class OnlineRowViewTests
         private readonly ServiceProvider _snackbarServices;
 
         public Scene(DownloadHarness downloads, Action<TempLibrary>? arrange = null, string sourceId = "YouTubeMusic",
-            IPreviewStreamResolver? resolver = null, ISourceLinkLauncher? browser = null, FakeSource? extra = null)
+            IPreviewStreamResolver? resolver = null, ISourceLinkLauncher? browser = null, FakeSource? extra = null, IArtworkSource? artwork = null)
         {
             Downloads = downloads;
             Source = new FakeSource
@@ -56,7 +56,7 @@ public sealed class OnlineRowViewTests
             Settings.Set(SearchViewModel.ModeKey, "FindAndDownload");
             // Set below, once the shell exists.
             ISearchSource[] sources = extra is null ? [Source] : [Source, extra];
-            Rig = SearchRig.Start(golden: false, arrange: arrange, online: library => OnlineRig.Create(library, sources), settings: Settings,
+            Rig = SearchRig.Start(golden: false, arrange: arrange, online: library => OnlineRig.Create(library, sources, artwork: artwork), settings: Settings,
                 network: h =>
                 {
                     Preview = new PreviewController(h.Playback, _previewPlayback, resolver ?? new Resolver(), NullLogger<PreviewController>.Instance);
@@ -104,7 +104,11 @@ public sealed class OnlineRowViewTests
             Assert.That(condition(), Is.True);
         }
 
-        public Button? MenuButton(string label) => Rig.Harness.Window.GetVisualDescendants().OfType<Button>()
+        public IEnumerable<Control> MenuControls => Rig.Harness.Window.GetVisualDescendants().OfType<SheetHost>()
+            .Where(host => host.IsEffectivelyVisible).Select(host => host.Current).OfType<BottomSheet>()
+            .SelectMany(sheet => sheet.GetVisualDescendants().OfType<Control>());
+
+        public Button? MenuButton(string label) => MenuControls.OfType<Button>()
             .FirstOrDefault(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == label);
 
         public void OpenMenu(string id)
@@ -149,6 +153,27 @@ public sealed class OnlineRowViewTests
         Core.Sources.SoundCloud.SoundCloudParser.Track(Sources.SoundCloudFixtures.Read(fixture)));
 
     [AvaloniaTest]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task MenuHeaderUsesTheCoverOrTheRowsPlaceholder(bool hasCover)
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads, artwork: hasCover ? new FakeArtwork() : null);
+        const string id = "vid00000001";
+        await scene.SearchAsync();
+        scene.OpenMenu(id);
+
+        var header = scene.MenuControls.OfType<Artwork>().Single(artwork => artwork.Name == "ActionMenuArtwork");
+        Assert.That(header.Fallback, Is.Not.Null);
+        Assert.That(header.Fallback, Is.EqualTo(scene.Row(id)!.Cover.Fallback));
+        if (hasCover)
+            scene.Until(() => header.Source is not null);
+        else
+            Assert.That(header.Source, Is.Null);
+        Assert.That(header.ShownFallback, Is.EqualTo(hasCover ? null : header.Fallback));
+    }
+
+    [AvaloniaTest]
     public async Task ASoundCloudCardWhoseOriginalIsAllowed_TellsItAndOpensThePageOfTheTrack()
     {
         await using var downloads = await DownloadHarness.CreateAsync();
@@ -162,7 +187,7 @@ public sealed class OnlineRowViewTests
         Assert.That(row.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain("SoundCloud").And.Contain("AAC 160"), "the quality is written as everywhere else: «AAC 160»");
         scene.OpenMenu("161335611");
 
-        Assert.That(scene.Rig.Harness.Window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible &&
+        Assert.That(scene.MenuControls.OfType<TextBlock>().Any(t => t.IsEffectivelyVisible &&
             t.Text?.Contains(OnlineSearchTexts.OriginalOnSite, StringComparison.Ordinal) == true), Is.True);
         Assert.That(scene.MenuButton(OnlineSearchTexts.OpenInSoundCloud), Is.Not.Null);
         Assert.That(scene.MenuButton(OnlineSearchTexts.Download), Is.Not.Null, "the stream is downloaded, not the original");
@@ -174,7 +199,7 @@ public sealed class OnlineRowViewTests
         scene.OpenMenu("1954602163");
         scene.Until(() => scene.MenuButton(OnlineSearchTexts.Download) is not null);
         Assert.That(scene.MenuButton(OnlineSearchTexts.OpenInSoundCloud), Is.Null, "no hint when the uploader did not allow the original");
-        Assert.That(scene.Rig.Harness.Window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible &&
+        Assert.That(scene.MenuControls.OfType<TextBlock>().Any(t => t.IsEffectivelyVisible &&
             t.Text?.Contains(OnlineSearchTexts.OriginalOnSite, StringComparison.Ordinal) == true), Is.False);
     }
 

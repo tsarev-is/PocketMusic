@@ -45,6 +45,9 @@ internal static class LinkOutput
             throw new EngineFailedException(EngineError.Unsupported, "collection_too_large");
         var artist = edition?.Artist ?? root.Text("album_artist") ?? Artist(root) ?? Artist(entries.FirstOrDefault());
         var year = edition?.Year ?? (int?)root.Number("release_year");
+        var artwork = album && owner.SourceId is { } albumId && edition is not null
+            ? DownloadArtwork.YouTubeAlbum(albumId, edition)
+            : album ? new DownloadArtwork(owner.Source, owner.SourceId ?? owner.Url, TrackCount: entries.Count) : null;
         var tracks = new List<DownloadItem>();
         foreach (var e in entries)
         {
@@ -61,6 +64,7 @@ internal static class LinkOutput
                 url = owner.Source is "YouTube" or "YouTubeMusic" && id is not null ? "https://www.youtube.com/watch?v=" + Uri.EscapeDataString(id) : null;
             tracks.Add(new DownloadItem(owner.Source!, id, url, name ?? $"Трек {index}", Artist(e) ?? artist, album ? title : null, index, duration)
             {
+                Artwork = WithThumbnails(e),
                 Link = new(LinkType.Track, album ? artist : null, album ? year : null, album ? index : null, EditionMismatch: mismatch),
                 InitialReason = e.Text("availability") is "subscriber_only" or "premium_only" ? DownloadReason.Protected
                     : missing ? DownloadReason.Private : DownloadReason.None,
@@ -69,6 +73,7 @@ internal static class LinkOutput
         var available = tracks.Count(t => t.InitialReason == DownloadReason.None);
         return new(new DownloadItem(owner.Source!, owner.SourceId, owner.Url, album && artist is not null ? artist + " · " + title : title, artist, album ? title : null)
         {
+            Artwork = artwork,
             Link = new(album ? LinkType.Album : LinkType.Playlist, artist, year, Available: available, Total: tracks.Count),
         }, tracks);
     }
@@ -91,6 +96,7 @@ internal static class LinkOutput
         {
             Index = (int?)e.Number("playlist_index"), SourceId = e.Text("id"), Title = e.Text("track") ?? e.Text("title"),
             Artist = Artist(e), Album = e.Text("album"), Url = e.Text("webpage_url"),
+            Artwork = WithThumbnails(e),
             Metadata = owner?.Link is null ? null : new LinkMetadata(LinkType.Track, e.Text("album_artist"), (int?)e.Number("release_year"), (int?)e.Number("track_number"), officiality,
                 Container: e.Text("ext"), Bitrate: bitrate)
             {
@@ -98,6 +104,20 @@ internal static class LinkOutput
                 Delivery = soundCloud ? "stream" : null,
             },
         };
+    }
+
+    private static DownloadArtwork? WithThumbnails(JsonElement source)
+    {
+        if (source.ValueKind != JsonValueKind.Object)
+            return null;
+        var thumbnails = new List<DownloadThumbnail>();
+        if (source.TryGetProperty("thumbnails", out var entries) && entries.ValueKind == JsonValueKind.Array)
+            foreach (var entry in entries.EnumerateArray())
+                if (entry.Text("url") is { } url)
+                    thumbnails.Add(new(url, (int?)entry.Number("width"), (int?)entry.Number("height")));
+        if (source.Text("thumbnail") is { } preferred && !thumbnails.Any(t => t.Url == preferred))
+            thumbnails.Add(new(preferred));
+        return thumbnails.Count == 0 ? null : new(Thumbnails: thumbnails);
     }
 
     // The uploader of a SoundCloud link is the account of the artist when it is verified or its name is the artist of the title.

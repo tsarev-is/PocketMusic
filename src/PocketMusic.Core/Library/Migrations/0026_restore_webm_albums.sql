@@ -138,6 +138,20 @@ UPDATE release AS original SET artwork_id=(
 )
 WHERE original.artwork_id IS NULL AND original.id IN (SELECT destination FROM webm_album_restore);
 
+-- Keep the provenance of the artwork the restored release inherits from a split.
+WITH inherited_cover AS MATERIALIZED (
+    SELECT m.destination, min(o.release_id) AS source
+    FROM webm_album_restore m
+    JOIN release original ON original.id=m.destination
+    JOIN cover_origin o ON o.release_id=m.source AND o.artwork_id=original.artwork_id
+    WHERE NOT EXISTS (SELECT 1 FROM cover_origin own WHERE own.release_id=original.id)
+    GROUP BY m.destination
+)
+UPDATE cover_origin SET release_id=(
+    SELECT destination FROM inherited_cover WHERE source=cover_origin.release_id
+)
+WHERE release_id IN (SELECT source FROM inherited_cover);
+
 DELETE FROM release WHERE id IN (SELECT source FROM webm_album_restore);
 
 -- The source key is unique, so transfer it after deleting the emptied split release.

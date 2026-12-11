@@ -114,6 +114,7 @@ public sealed class CoverPolicyTests
         var old = Read(rig, id);
         Assert.That(old.FolderFile, Is.Not.Null);
         Assert.That(rig.Files.ComputeSha256(old.FolderFile!), Is.EqualTo(old.Sha256));
+        File.SetLastWriteTimeUtc(old.SourcePath!, DateTime.UtcNow.AddHours(-1));
 
         Image(rig, $"/release/{Release}/front-1200", CoverFixtures.Image(1200));
         rig.Library.Time.Advance(TimeSpan.FromDays(31));
@@ -460,22 +461,6 @@ public sealed class CoverPolicyTests
         });
     }
 
-    [TestCase(400, false)]
-    [TestCase(1200, true)]
-    public async Task VerifiedSoulseekFolderUsesTheSourceSizeFloor(int size, bool accepted)
-    {
-        await using var rig = await MetadataRig.CreateAsync();
-        var id = await AlbumAsync(rig, mbid: null, group: null);
-        var image = CoverFixtures.Image(size);
-        var path = Path.Combine(rig.Library.Root, "souls-cover.jpg");
-        File.WriteAllBytes(path, image);
-        var publisher = new AlbumCoverPublisher(rig.Library.Writer, rig.Files, rig.Library.Thumbnails, rig.Library.Events,
-            rig.Library.Log.For<AlbumCoverPublisher>());
-        var published = await publisher.PublishFolderAsync([new("cover.jpg", path, image.Length)], Read(rig, id).Tracks.Select(t => t.Id).ToArray());
-        Assert.That(published, Is.EqualTo(accepted ? 1 : 0));
-        Assert.That(Read(rig, id).Managed, Is.EqualTo(accepted));
-    }
-
     [Test]
     public async Task PreparingRefreshRemovesUnusedAssetsAndAbandonedDownloads()
     {
@@ -484,6 +469,7 @@ public sealed class CoverPolicyTests
         Directory.CreateDirectory(directory);
         var orphan = Path.Combine(directory, new string('a', 64) + ".jpg");
         File.WriteAllBytes(orphan, [1]);
+        File.SetLastWriteTimeUtc(orphan, DateTime.UtcNow.AddHours(-1));
         var downloads = Path.Combine(rig.Library.Root, "no-backup", "work", "cover-downloads");
         Directory.CreateDirectory(downloads);
         var part = Path.Combine(downloads, "abandoned.jpg.part");

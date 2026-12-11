@@ -488,6 +488,11 @@ public sealed record DownloadItem(
     /// </summary>
     public DownloadReason InitialReason { get; init; }
 
+    /// <summary>
+    /// Source artwork for this item or its full album, available to the publication pipeline.
+    /// </summary>
+    public DownloadArtwork? Artwork { get; init; }
+
     internal Metadata.CoverArt.DownloadCoverReference? Cover { get; init; }
 
     internal long? ExistingTrackId { get; init; }
@@ -590,6 +595,13 @@ public sealed record DownloadJob
     /// Whether AcoustID found a different recording for the published file.
     /// </summary>
     public bool OtherRecording { get; init; }
+
+    /// <summary>
+    /// Whether this completed download's album is waiting for artwork.
+    /// </summary>
+    public bool CoverMissing { get; init; }
+
+    internal DownloadArtwork? Artwork { get; init; }
 
     /// <summary>
     /// Gets the identity of the item («source:id» or the address).

@@ -48,8 +48,9 @@ public sealed class NetworkTrackDownloads(YouTubeMusicSearch search, YouTubeAlbu
             {
                 Item = request.Item with
                 {
-                    Album = edition.Title ?? request.Item.Album,
-                    Link = request.Item.Link! with { AlbumArtist = edition.Artist, Year = edition.Year ?? copy.Raw.Year, TrackNumber = edition.Number },
+                    Album = edition.Album.Title ?? request.Item.Album,
+                    Artwork = DownloadArtwork.Combine(DownloadArtwork.YouTubeAlbum(copy.Raw.AlbumId!, edition.Album), request.Item.Artwork),
+                    Link = request.Item.Link! with { AlbumArtist = edition.Album.Artist, Year = edition.Album.Year ?? copy.Raw.Year, TrackNumber = edition.Number },
                 },
             };
         }
@@ -57,7 +58,7 @@ public sealed class NetworkTrackDownloads(YouTubeMusicSearch search, YouTubeAlbu
         return await downloads.EnqueueAsync(request).ConfigureAwait(false);
     }
 
-    private sealed record Edition(string? Title, string? Artist, int? Year, int? Number);
+    private sealed record Edition(AlbumEdition Album, int? Number);
 
     // The song of the album that is the same recording as the video the owner chose; null when the search does not know one.
     private async Task<NormalizedCopy?> ReleaseAudioAsync(NormalizedCopy shown, CancellationToken token)
@@ -91,7 +92,7 @@ public sealed class NetworkTrackDownloads(YouTubeMusicSearch search, YouTubeAlbu
             var at = edition.Tracks.ToList().FindIndex(t => t.VideoId == copy.Raw.Id);
             if (at < 0)
                 at = edition.Tracks.ToList().FindIndex(t => t.Title is { } title && RecordingMatcher.TitleSimilarity(title, copy.Title) >= RecordingClusterer.TitleThreshold);
-            return new Edition(edition.Title, edition.Artist, edition.Year, at < 0 ? null : at + 1);
+            return at < 0 ? null : new Edition(edition, at + 1);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or System.Text.Json.JsonException)
         {

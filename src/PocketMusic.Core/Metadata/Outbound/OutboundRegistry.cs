@@ -53,6 +53,18 @@ internal static class OutboundRegistry
         if (method != HttpMethod.Get)
             return null;
 
+        if (operation == OutboundOperation.Download && uri.Query.Length == 0)
+        {
+            if (BandcampAddresses.IsArtwork(uri))
+                return OutboundProvider.Bandcamp;
+            if (uri.IdnHost is "lh3.googleusercontent.com" or "yt3.googleusercontent.com" && path.Length > 1)
+                return OutboundProvider.YouTubeMusic;
+            if (uri.IdnHost is "i.ytimg.com" && DownloadArtworkAddresses.IsYouTubeThumbnail(path))
+                return OutboundProvider.YouTubeMusic;
+            if (uri.IdnHost.EndsWith(".sndcdn.com", StringComparison.Ordinal) && uri.IdnHost[0] == 'i' &&
+                path.StartsWith("/artworks-", StringComparison.Ordinal))
+                return OutboundProvider.SoundCloud;
+        }
         if (SoundCloudProvider(operation, uri, redirect) is { } soundCloud)
             return soundCloud;
         if (!redirect && operation == OutboundOperation.AcoustIdLookup && uri.IdnHost == "api.acoustid.org" && path == "/v2/lookup")
@@ -79,6 +91,9 @@ internal static class OutboundRegistry
         {
             if (uri.IdnHost == "musicbrainz.org" && path.StartsWith("/ws/2/", StringComparison.Ordinal))
                 return OutboundProvider.MusicBrainz;
+        }
+        if (operation is OutboundOperation.ArtistCatalog or OutboundOperation.FileEnrichment or OutboundOperation.Download)
+        {
             if (uri.IdnHost == "coverartarchive.org" &&
                 (path.StartsWith("/release/", StringComparison.Ordinal) || path.StartsWith("/release-group/", StringComparison.Ordinal)))
                 return OutboundProvider.CoverArtArchive;

@@ -156,6 +156,15 @@
             </ControlTemplate>
         </Setter>
     </Style>
+    <Style Selector=":is(Border).download-row:pressed">
+        <Setter Property="Background" Value="{DynamicResource Surface3}" />
+    </Style>
+    <Style Selector="Button.download-row-surface:pressed, Button.download-row-action:pressed">
+        <Setter Property="RenderTransform" Value="scale(1)" />
+    </Style>
+    <Style Selector="Button.download-row-surface:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
     <Style Selector="Button:disabled">
         <Setter Property="Opacity" Value="0.38" />
     </Style>
@@ -165,7 +174,7 @@
     <Style Selector="Button.row-action:disabled TextBlock.row-action-label">
         <Setter Property="Opacity" Value="0.38" />
     </Style>
-    <Style Selector="Button.flat:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.flat:disabled /template/ ContentPresenter#PART_ContentPresenter, Button.row:disabled /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" />
     </Style>
 </Styles>

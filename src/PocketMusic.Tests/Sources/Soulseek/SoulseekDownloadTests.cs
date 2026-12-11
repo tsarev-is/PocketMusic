@@ -76,8 +76,66 @@ public sealed class SoulseekDownloadTests
         Assert.That(job.State, Is.EqualTo(DownloadState.Imported));
         Assert.That(fixture.Wire.Transfers.Where(t => t.Path != coverName).Select(t => t.Offset), Is.EqualTo(new long[] { 0, cut }));
         Assert.That(fixture.Library.Count("SELECT count(*) FROM release WHERE artwork_id IS NOT NULL"), Is.EqualTo(1));
+        Assert.That(fixture.Downloads.Publishing.Requests.Single().Hints?.Cover?.Provider, Is.EqualTo("download-release"));
+        Assert.That(job.CoverMissing, Is.False);
         Assert.That(fixture.Library.Read(c => c.Scalar<string>("SELECT url FROM provenance WHERE source='download'")), Is.EqualTo(SoulseekReference.Address(hit)));
         Assert.That((await fixture.Journal.ReadAsync()).Any(entry => entry is { Operation: OutboundOperation.SoulseekDownload, Ok: true }), Is.True);
+    }
+
+    [TestCase(true, true, 650, "caa")]
+    [TestCase(true, false, 650, "download-release")]
+    [TestCase(false, false, 1200, "download-release")]
+    [TestCase(false, false, 400, null)]
+    public async Task PublishesTheArchiveOrVerifiedPeerCoverInTheAudioRequest(bool knownEdition, bool archiveAvailable,
+        int peerSize, string? provider)
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.BuildRunner();
+        const string mbid = "f5213b19-e660-42c6-950e-88211783d268";
+        const string group = "e42b5d10-0d8c-4959-b45a-1b6925026b8f";
+        var archive = CoverFixtures.Image(1200);
+        if (archiveAvailable)
+            CoverPolicyTests.Image(fixture.Metadata, $"/release/{mbid}/front-1200", archive);
+
+        var audioPath = AudioFiles.Tagged(Path.Combine(fixture.Library.Root, "recording.mp3"), "Title", "Artist", "Album");
+        var audio = await File.ReadAllBytesAsync(audioPath);
+        var cover = CoverFixtures.Image(peerSize);
+        var hit = SoulseekFixture.Hit(size: audio.Length);
+        var peerCover = SoulseekPaths.ReleaseFolder(hit.File.Path) + @"\cover.jpg";
+        fixture.Wire.Folder = (_, _, _) => Task.FromResult<IReadOnlyList<SoulseekFile>>([hit.File, new(peerCover, cover.Length)]);
+        fixture.Wire.Download = (target, path, _, _, token) =>
+            File.WriteAllBytesAsync(path, target.File.Path == peerCover ? cover : audio, token);
+        fixture.Downloads.Verifier.Probe = _ => new(true, 60_000);
+
+        var request = Request(hit);
+        if (knownEdition)
+        {
+            var edition = new DiscographyEdition(mbid, group, "Album", "Artist", "2003", null, true,
+                [new(1, 1, 1, "Title", 60_000)], Types: ReleaseTypes.Album);
+            var track = new AlbumCopyTrack(1, SoulseekReference.Id(hit), "Title", 60_000, audio.Length, SoulseekReference.Address(hit));
+            var candidate = new AlbumCandidate(new AlbumCopy(track.Id, "Album", "Artist", [track], 1,
+                Source: SourceIds.Soulseek, IsPlaylist: false), new Dictionary<int, AlbumCopyTrack> { [1] = track }, 1);
+            request = DiscographyDownloads.Request(new(edition, new(new Dictionary<int, OwnedTrack>(), 1), [candidate]), false);
+        }
+
+        var id = await fixture.Coordinator.EnqueueAsync(request);
+        await fixture.Runner.RunAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+        var job = knownEdition ? (await fixture.Downloads.ChildrenAsync(id)).Single() : await fixture.Downloads.JobAsync(id);
+        var publishedCover = fixture.Downloads.Publishing.Requests.Single().Hints?.Cover;
+        var storedProvider = fixture.Library.Read(c => c.Scalar<string>("SELECT provider FROM cover_origin"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(job.State, Is.EqualTo(DownloadState.Imported));
+            Assert.That(job.CoverMissing, Is.EqualTo(provider is null));
+            Assert.That(publishedCover?.Provider, Is.EqualTo(provider));
+            Assert.That(storedProvider, Is.EqualTo(provider));
+            Assert.That(fixture.Wire.Transfers.Count(t => t.Path == peerCover), Is.EqualTo(1));
+            Assert.That(fixture.Metadata.Network.Requests.Any(r => r.Uri.IdnHost == "coverartarchive.org"), Is.EqualTo(knownEdition));
+            if (publishedCover is not null)
+                Assert.That(File.ReadAllBytes(publishedCover.Path), Is.EqualTo(archiveAvailable ? archive : cover));
+        });
     }
 
     [TestCase(false)]

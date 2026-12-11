@@ -182,8 +182,11 @@ public sealed class ArtworkTests
         var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
         var cached = await _library.Writer.ExecuteAsync(c =>
         {
-            LibraryIndexer.SetEditionCover(c, c.Scalar<long>("SELECT id FROM track"), new(path, new(hash, "image/png", 64, 64)));
-            return c.Scalar<long>("SELECT edition_artwork_id FROM release");
+            var artwork = LibraryIndexer.EnsureArtwork(c, new(hash, "image/png", 64, 64), "folder", path);
+            var release = c.Scalar<long>("SELECT id FROM release");
+            c.Execute("UPDATE release SET edition_artwork_id=@art WHERE id=@id", ("@art", artwork), ("@id", release));
+            LibraryIndexer.RecomputeReleaseArtwork(c, release);
+            return artwork;
         });
         Assert.That((await _library.Queries.GetReleasesAsync()).Single().ArtworkId, Is.EqualTo(local));
 

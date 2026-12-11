@@ -72,7 +72,7 @@ internal enum CoverRefreshResult
 /// Refreshes artwork for enrichment, storage settings and library health.
 /// </summary>
 public sealed class CoverPolicy(LibraryDbWriter writer, CoverArtClient archive, AlbumCoverPublisher publisher,
-    ExternalServices services, IPublishFileSystem files, ILogger<CoverPolicy> logger, YouTubeCoverSource? youtube = null, IStorageAccess? storage = null)
+    ExternalServices services, IPublishFileSystem files, ILogger<CoverPolicy> logger, YouTubeCoverSource? youtube = null, IStorageAccess? storage = null, DownloadCoverRepair? downloadRepair = null)
 {
     /// <summary>
     /// Whether either artwork source is enabled.
@@ -119,10 +119,12 @@ public sealed class CoverPolicy(LibraryDbWriter writer, CoverArtClient archive, 
         writer.Database.ReadAsync(c => c.Query(
             $"""
             SELECT r.id FROM release r LEFT JOIN cover_origin o ON o.release_id=r.id
-            WHERE r.id > coalesce(@after,0) AND ({CoverAlbum.NeedsCover} OR (o.artwork_id=r.artwork_id AND o.app_managed=1 AND o.small=1))
+            WHERE r.id > coalesce(@after,0) AND ({CoverAlbum.NeedsCover} OR
+                (o.artwork_id=r.artwork_id AND o.app_managed=1 AND
+                    (o.small=1 OR (@repair=1 AND r.download_cover_repair=r.artwork_id))))
             AND EXISTS (SELECT 1 FROM track t WHERE t.release_id=r.id AND t.state='active')
             ORDER BY r.id LIMIT @count
-            """, r => r.GetInt64(0), ("@after", after), ("@count", count)), token);
+            """, r => r.GetInt64(0), ("@after", after), ("@count", count), ("@repair", services.CoverFromSourcesEnabled)), token);
 
     internal Task<long?> ReleaseOfAsync(long track, CancellationToken token) =>
         writer.Database.ReadAsync(c => c.Scalar<long?>("SELECT release_id FROM track WHERE id=@id", ("@id", track)), token);
@@ -150,12 +152,16 @@ public sealed class CoverPolicy(LibraryDbWriter writer, CoverArtClient archive, 
             var album = await LoadAsync(releaseId, token).ConfigureAwait(false);
             if (album is null)
                 return CoverRefreshResult.Done;
+            var archiveEnabled = ArchiveEnabled;
+            var archiveIntent = archiveEnabled ? intent : null;
+            if (downloadRepair is not null &&
+                await downloadRepair.TryRefreshAsync(album, sourceGrant?.ForCoverAlbum(), archiveIntent, token).ConfigureAwait(false))
+                return CoverRefreshResult.Done;
             if (album.Managed && album.Provider == "ytmusic" && youtube is not null)
                 await youtube.ReleaseCompletedDownloadsAsync(releaseId).ConfigureAwait(false);
             if (!CanRefresh(album))
                 return CoverRefreshResult.Done;
 
-            var archiveEnabled = ArchiveEnabled;
             var group = album.Mbid is null;
             var id = group ? album.Group : album.Mbid;
             if (id is not null && archiveEnabled &&
@@ -180,6 +186,10 @@ public sealed class CoverPolicy(LibraryDbWriter writer, CoverArtClient archive, 
                     return CoverRefreshResult.Done;
                 }
             }
+
+            if (album.Sha256 is null && downloadRepair is not null &&
+                await downloadRepair.TryRefreshAsync(album, sourceGrant?.ForCoverAlbum(), archiveIntent, token, afterSourceSearch: true).ConfigureAwait(false))
+                return CoverRefreshResult.Done;
 
             if (discoverOtherEdition && archiveEnabled && album.Sha256 is null && album.Mbid is not null && album.Group is { } groupId)
                 await archive.FindFrontAsync(groupId, true, intent, token).ConfigureAwait(false);
@@ -326,7 +336,11 @@ public sealed class CoverPolicy(LibraryDbWriter writer, CoverArtClient archive, 
         await ClassifyLegacyAsync(token).ConfigureAwait(false);
         await publisher.RecoverCopiesAsync(token).ConfigureAwait(false);
         if (storage is not ({ HasCollectionAccess: false } or { IsMounted: false }))
+        {
             await publisher.ReconcileFolderCoversAsync(null, token).ConfigureAwait(false);
+            if (downloadRepair is not null)
+                await downloadRepair.PrepareAsync(token).ConfigureAwait(false);
+        }
     }
 
     internal async Task ClassifyLegacyAsync(CancellationToken token)
@@ -375,7 +389,8 @@ public sealed class CoverPolicy(LibraryDbWriter writer, CoverArtClient archive, 
         writer.Database.ReadAsync(c => CoverAlbum.Read(c, releaseId), token);
 
     private bool CanRefresh(CoverAlbum album) => album.Tracks.Count > 0 &&
-        (album.Sha256 is null || album.Managed && album.Small && album.Tracks.All(t => !t.Embedded)) &&
+        (album.Sha256 is null || album.Managed && album.Small &&
+            (album.Provider != "caa-group" || album.Mbid is null) && album.Tracks.All(t => !t.Embedded)) &&
         !publisher.HasForeignFolderCover(album);
 
     private static int SizeFloor(CoverAlbum album) => album.Sha256 is null ? 0 : Math.Min(album.RequestedSize ?? album.Side, album.Side);

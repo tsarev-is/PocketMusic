@@ -17,6 +17,8 @@ internal static class CoverServices
         services.AddSingleton<YouTubeArtwork>();
         services.AddSingleton<IArtworkSource>(sp => sp.GetRequiredService<YouTubeArtwork>());
         services.AddSingleton<YouTubeCoverSource>();
+        services.AddSingleton<DownloadCoverService>();
+        services.AddSingleton<DownloadCoverRepair>();
         services.AddSingleton<CoverPolicy>();
         services.AddSingleton<CoverRefreshWork>();
     }

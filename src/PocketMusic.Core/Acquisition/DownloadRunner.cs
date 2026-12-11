@@ -4,7 +4,9 @@ using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Metadata.Enrichment;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.Soulseek;
@@ -63,7 +65,7 @@ public sealed class DownloadRunner
     private readonly IDownloadEnrichment? _enrichment;
     private readonly Sources.YouTube.YouTubeMusicSearch? _trackSearch;
     private readonly DiscographyCovers? _covers;
-    private readonly AlbumCoverPublisher? _folderCovers;
+    private readonly DownloadCoverService? _downloadCovers;
     private readonly TagWriter? _tags;
     private readonly DownloadFileReplacement? _replacement;
     private readonly DownloadJobStore _store;
@@ -124,18 +126,21 @@ public sealed class DownloadRunner
     /// <param name="startupGate">
     /// Waits for the start of the library (the reconciliation of the publication journal) before staged files are published.
     /// </param>
+    /// <param name="downloadCovers">
+    /// Prepares the album artwork that is committed with the audio.
+    /// </param>
     /// <param name="trackSearch">
     /// The recording lookup used by single-track edition downloads.
     /// </param>
     public DownloadRunner(DownloadJobStore store, IDownloadEngine engine, IMediaVerifier verifier, IPublishRequests publish,
         IStorageAccess storage, INetworkStatus network, IDownloadFiles files, IAppDirectories directories, ILogger<DownloadRunner> logger,
         DownloadTuning? tuning = null, Func<CancellationToken, Task>? startupGate = null, IDownloadEnrichment? enrichment = null,
-        DiscographyCovers? covers = null, TagWriter? tags = null, DownloadFileReplacement? replacement = null, Sources.YouTube.YouTubeMusicSearch? trackSearch = null,
-        AlbumCoverPublisher? folderCovers = null)
+        DiscographyCovers? covers = null, TagWriter? tags = null, DownloadFileReplacement? replacement = null,
+        DownloadCoverService? downloadCovers = null, Sources.YouTube.YouTubeMusicSearch? trackSearch = null)
     {
         _enrichment = enrichment;
         _covers = covers;
-        _folderCovers = folderCovers;
+        _downloadCovers = downloadCovers;
         _tags = tags;
         _replacement = replacement;
         _trackSearch = trackSearch;
@@ -311,7 +316,7 @@ public sealed class DownloadRunner
             // The journal holds the candidate: it decides, also about a stale target.
             if (job is { State: DownloadState.Publishing, StagedFile: not null })
             {
-                await PublishAsync(job.Id).ConfigureAwait(false);
+                await PublishReplacementAsync(job.Id).ConfigureAwait(false);
                 return;
             }
         }
@@ -630,7 +635,7 @@ public sealed class DownloadRunner
             var staged = unit.Tracks.Where(t => t.StagedFile is not null).ToList();
             foreach (var track in staged)
             {
-                await FinishAsync(track.Id, run.Token).ConfigureAwait(false);
+                await FinishAsync(track.Id, unit.Intent, run.Token).ConfigureAwait(false);
             }
 
             var toDownload = unit.Tracks.Where(t => t.StagedFile is null).ToList();
@@ -847,6 +852,7 @@ public sealed class DownloadRunner
                             Quality = started.Quality ?? j.Quality,
                             BytesTotal = switched ? started.Size : started.Size ?? j.BytesTotal,
                             BytesDone = switched ? 0 : j.BytesDone,
+                            Artwork = DownloadArtwork.Combine(j.Artwork, started.Artwork),
                             ExpectedSize = started.Size ?? (long?)(started.Metadata?.Bitrate * started.DurationMs / 8) ?? j.ExpectedSize,
                             ExpectedDurationMs = j.Discography is not null ? j.ExpectedDurationMs : started.DurationMs ?? j.ExpectedDurationMs,
                         }).ConfigureAwait(false);
@@ -905,7 +911,7 @@ public sealed class DownloadRunner
                             BytesDone = Math.Max(j.BytesDone, j.BytesTotal ?? 0),
                             Speed = null,
                         }).ConfigureAwait(false);
-                        postProcessing.Add(FinishAsync(track.Id, run.Token));
+                        postProcessing.Add(FinishAsync(track.Id, unit.Intent, run.Token));
                         break;
 
                     case ItemFailed failed:
@@ -1149,7 +1155,7 @@ public sealed class DownloadRunner
         return await _store.UpdateAsync(job.Id, j => j with { StagedFrom = null }, notify: false).ConfigureAwait(false) ?? job;
     }
 
-    private async Task FinishAsync(long id, CancellationToken token)
+    private async Task FinishAsync(long id, OutboundIntent intent, CancellationToken token)
     {
         if (await _store.GetAsync(id).ConfigureAwait(false) is not { StagedFile: not null } found)
         {
@@ -1172,7 +1178,7 @@ public sealed class DownloadRunner
         {
             if (job.State == DownloadState.Publishing ||
                 await _store.ApplyAsync(id, DownloadTrigger.Verified).ConfigureAwait(false) is { Accepted: true })
-                await PublishAsync(id).ConfigureAwait(false);
+                await PublishReplacementAsync(id).ConfigureAwait(false);
             return;
         }
 
@@ -1237,7 +1243,7 @@ public sealed class DownloadRunner
             return;
         }
 
-        await PublishAsync(id).ConfigureAwait(false);
+        await PublishAsync(id, intent, token).ConfigureAwait(false);
     }
 
     // The check of a replacement target before any request to the source and before the candidate is handed on. It reads the
@@ -1291,7 +1297,7 @@ public sealed class DownloadRunner
         return MatroskaIndex.HasHeader(stream) ? MatroskaIndex.IsIntact(stream, token) : !repair;
     }
 
-    private async Task PublishAsync(long id)
+    private async Task PublishAsync(long id, OutboundIntent intent, CancellationToken token)
     {
         if (await _store.GetAsync(id).ConfigureAwait(false) is not { StagedFile: { } staged } job)
         {
@@ -1304,56 +1310,13 @@ public sealed class DownloadRunner
             return;
         }
 
-        var folder = TrackFolderOf(job);
         if (job.IsReplacement)
         {
-            var repair = await (_replacement ?? throw new InvalidOperationException("Download replacement is unavailable."))
-                .PublishAsync(job, staged).ConfigureAwait(false);
-            if (repair.Outcome == PublishOutcome.Duplicate)
-            {
-                // The candidate is the track's file already: nothing to replace, «Уже эта копия».
-                await _store.ApplyAsync(id, DownloadTrigger.AlreadyImported, DownloadReason.AlreadyThisCopy,
-                    j => j with { StagedFile = null, Speed = null }).ConfigureAwait(false);
-                DeleteQuietly(folder);
-            }
-            else if (repair.IsSuccess)
-            {
-                await _store.ApplyAsync(id, DownloadTrigger.Published,
-                    update: j => j with { TrackId = repair.TrackId, StagedFile = null, Speed = null }).ConfigureAwait(false);
-                DeleteQuietly(folder);
-            }
-            else if (repair.ErrorCode == FileSwapService.Access)
-            {
-                await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.FileAccessRequired).ConfigureAwait(false);
-            }
-            else if (repair.ErrorCode == PublishCodes.SourceChanged && await CancelStaleAsync(job, journalRejected: true).ConfigureAwait(false))
-            {
-                // The track changed before the journal took the candidate or the journal refused the stale version: «Файл трека изменился».
-            }
-            else if (repair.ErrorCode == FileSwapService.JobCancelled)
-            {
-                // The owner cancelled or withdrew the candidate before the journal took it; the job already says so.
-                DeleteQuietly(folder);
-            }
-            else if (repair.ErrorCode is PublishCodes.IoError && _replacement is not null
-                && await _replacement.HasLiveJournalAsync(id).ConfigureAwait(false))
-            {
-                // The journal still holds the candidate and finishes it: the job stays publishing, and the next start of the
-                // executor (or the startup reconciliation) records what the journal did. A failure here could later be contradicted.
-                _logger.LogWarning("Replacement candidate {Job} waits for its journal after an I/O error.", id);
-            }
-            else if (repair.ErrorCode == PublishCodes.NoSpace)
-            {
-                await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace).ConfigureAwait(false);
-            }
-            else
-            {
-                await _store.ApplyAsync(id, DownloadTrigger.Fail,
-                    repair.ErrorCode == PublishCodes.Unsupported ? DownloadReason.VerificationFailed : DownloadReason.Other,
-                    j => j with { ErrorDetail = repair.ErrorCode }).ConfigureAwait(false);
-            }
+            await PublishReplacementAsync(id).ConfigureAwait(false);
             return;
         }
+
+        var folder = TrackFolderOf(job);
         if (job.Discography is not null && await _store.FindEditionTrackAsync(job).ConfigureAwait(false) is { } existing)
         {
             await _store.ApplyAsync(id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = existing, StagedFile = null }).ConfigureAwait(false);
@@ -1363,7 +1326,7 @@ public sealed class DownloadRunner
 
         if (job.Discography is not null || job.ProvenanceId is null)
         {
-            await PublishClaimedAsync(id, job, staged, folder).ConfigureAwait(false);
+            await PublishClaimedAsync(id, job, staged, folder, intent, token).ConfigureAwait(false);
             return;
         }
 
@@ -1381,7 +1344,7 @@ public sealed class DownloadRunner
                 return;
             }
 
-            await PublishClaimedAsync(id, job, staged, folder).ConfigureAwait(false);
+            await PublishClaimedAsync(id, job, staged, folder, intent, token).ConfigureAwait(false);
         }
         finally
         {
@@ -1389,9 +1352,67 @@ public sealed class DownloadRunner
         }
     }
 
-    private async Task PublishClaimedAsync(long id, DownloadJob job, string staged, string folder)
+    private async Task PublishReplacementAsync(long id)
     {
+        if (await _store.GetAsync(id).ConfigureAwait(false) is not { IsReplacement: true, StagedFile: { } staged } job)
+            return;
 
+        if (!_storage.HasCollectionAccess)
+        {
+            await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.FileAccessRequired).ConfigureAwait(false);
+            return;
+        }
+
+        var folder = TrackFolderOf(job);
+        var repair = await (_replacement ?? throw new InvalidOperationException("Download replacement is unavailable."))
+            .PublishAsync(job, staged).ConfigureAwait(false);
+        if (repair.Outcome == PublishOutcome.Duplicate)
+        {
+            // The candidate is the track's file already: nothing to replace, «Уже эта копия».
+            await _store.ApplyAsync(id, DownloadTrigger.AlreadyImported, DownloadReason.AlreadyThisCopy,
+                j => j with { StagedFile = null, Speed = null }).ConfigureAwait(false);
+            DeleteQuietly(folder);
+        }
+        else if (repair.IsSuccess)
+        {
+            await _store.ApplyAsync(id, DownloadTrigger.Published,
+                update: j => j with { TrackId = repair.TrackId, StagedFile = null, Speed = null }).ConfigureAwait(false);
+            DeleteQuietly(folder);
+        }
+        else if (repair.ErrorCode == FileSwapService.Access)
+        {
+            await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.FileAccessRequired).ConfigureAwait(false);
+        }
+        else if (repair.ErrorCode == PublishCodes.SourceChanged && await CancelStaleAsync(job, journalRejected: true).ConfigureAwait(false))
+        {
+            // The track changed before the journal took the candidate or the journal refused the stale version: «Файл трека изменился».
+        }
+        else if (repair.ErrorCode == FileSwapService.JobCancelled)
+        {
+            // The owner cancelled or withdrew the candidate before the journal took it; the job already says so.
+            DeleteQuietly(folder);
+        }
+        else if (repair.ErrorCode is PublishCodes.IoError && _replacement is not null
+            && await _replacement.HasLiveJournalAsync(id).ConfigureAwait(false))
+        {
+            // The journal still holds the candidate and finishes it: the job stays publishing, and the next start of the
+            // executor (or the startup reconciliation) records what the journal did. A failure here could later be contradicted.
+            _logger.LogWarning("Replacement candidate {Job} waits for its journal after an I/O error.", id);
+        }
+        else if (repair.ErrorCode == PublishCodes.NoSpace)
+        {
+            await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace).ConfigureAwait(false);
+        }
+        else
+        {
+            await _store.ApplyAsync(id, DownloadTrigger.Fail,
+                repair.ErrorCode == PublishCodes.Unsupported ? DownloadReason.VerificationFailed : DownloadReason.Other,
+                j => j with { ErrorDetail = repair.ErrorCode }).ConfigureAwait(false);
+        }
+    }
+
+    private async Task PublishClaimedAsync(long id, DownloadJob job, string staged, string folder, OutboundIntent intent, CancellationToken token)
+    {
         var edition = job.Discography is null ? null : await _store.AlbumEditionAsync(job).ConfigureAwait(false);
         if (edition is { CachedCover: null } && _covers?.Cached(edition) is { } path)
             edition = edition with { CachedCover = path };
@@ -1425,14 +1446,62 @@ public sealed class DownloadRunner
             }
         }
 
-        var hints = new TagHints(job.Title, job.Artist, job.Album, job.Link?.TrackNumber ?? (job.Link is null ? job.ItemIndex : null), job.Link?.Year, job.Link?.AlbumArtist) { Edition = edit };
+        DownloadArtwork? artwork = job.Artwork;
+        if (job.ParentId is { } parent && await _store.GetAsync(parent).ConfigureAwait(false) is { } owner)
+            artwork = DownloadArtwork.Combine(owner.Artwork, artwork);
+        // Jobs queued by an earlier build may only have a saved page and its cached picture.
+        var verifyAlbum = false;
+        if (artwork?.ReleaseKey is null && edition is { Source: "YouTube" or "YouTubeMusic" } &&
+            (edition.BrowseId ?? edition.Id) is { } browseId && YouTubeCoverSource.IsAlbumId(browseId))
+        {
+            artwork = DownloadArtwork.Combine(new("YouTubeMusic", browseId, edition.SearchCoverUrl), artwork);
+            verifyAlbum = true;
+        }
+
+        var single = DownloadArtwork.IsSingle(artwork, job.Link, job.ParentId);
+        var album = job.Album ?? edition?.Title ?? (_downloadCovers is not null && single ? job.Title : null);
+        var releaseKey = artwork?.ReleaseKey ??
+            (job.Album is null && edition is null && album is not null && job.ProvenanceId is { } track ? "track:" + track : null);
+        CoverSource? cover = null;
+        if (_downloadCovers is not null && album is not null)
+        {
+            var releaseMbid = edit?.ReleaseMbid;
+            var alreadyCovered = false;
+            try
+            {
+                alreadyCovered = await _store.HasDownloadCoverAsync(releaseKey, releaseMbid, token).ConfigureAwait(false);
+                if (!alreadyCovered && !token.IsCancellationRequested)
+                {
+                    var pinned = artwork?.AlbumId is { } albumId
+                        ? await _store.PinnedCoverAsync(job.ParentId ?? job.Id, albumId, token).ConfigureAwait(false) : null;
+                    cover = await _downloadCovers.PrepareAsync(artwork, releaseMbid, job.Source, job.SourceId, single,
+                        job.WifiOnly && !intent.WifiOnly ? OutboundIntent.SelectedDownload(true) : intent, token, pinned, edition, verifyAlbum)
+                        .ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                // Publication is already committed to finish. A cover already in staging can still be used.
+            }
+
+            if (cover is null && !alreadyCovered && job.Source == SourceIds.Soulseek &&
+                (releaseMbid ?? artwork?.ReleaseKey ?? job.ProvenanceId) is { } reference &&
+                SoulseekDownload.StagedCoverPath(folder) is { } peerCover)
+                cover = _downloadCovers.PrepareStagedRelease(peerCover, reference);
+        }
+
+        var hints = new TagHints(job.Title, job.Artist, album, job.Link?.TrackNumber ?? (job.Link is null ? job.ItemIndex : null),
+            job.Link?.Year, job.Link?.AlbumArtist ?? (releaseKey is not null ? job.Artist : null))
+        {
+            Edition = edit,
+            Cover = cover,
+            ReleaseSourceKey = releaseKey,
+        };
         var result = await _publish.PublishAsync(new PublishRequest(PublishKind.Download, source, Staging: true,
             ProvenanceSourceId: job.ProvenanceId, ProvenanceUrl: job.Url, Hints: hints), CancellationToken.None).ConfigureAwait(false);
         switch (result.Outcome)
         {
             case PublishOutcome.Published or PublishOutcome.Duplicate:
-                if (job.Source == SourceIds.Soulseek && _folderCovers is not null && result.TrackId is { } trackId)
-                    await PublishSoulseekCoverAsync(folder, trackId).ConfigureAwait(false);
                 await _store.ApplyAsync(id, DownloadTrigger.Published, update: j => j with
                 {
                     TrackId = result.TrackId,
@@ -1466,30 +1535,17 @@ public sealed class DownloadRunner
         }
     }
 
-    private async Task PublishSoulseekCoverAsync(string folder, long trackId)
-    {
-        try
-        {
-            var covers = new[] { ".jpg", ".jpeg", ".png", ".webp" }
-                .Select(extension => new FileInfo(Path.Combine(folder, "soulseek-cover" + extension)))
-                .Where(file => file.Exists)
-                .Select(file => new CoverCandidate(file.Name, file.FullName, file.Length)).ToArray();
-            await _folderCovers!.PublishFolderAsync(covers, [trackId]).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            _logger.LogWarning("Could not publish the Soulseek artwork ({ErrorType}).", ex.GetType().Name);
-        }
-    }
-
     private async Task NotifyPublishedAsync(DownloadJob job, long? trackId)
     {
+        if (_downloadCovers is not null && job.ParentId is { } parent &&
+            await _store.GetAsync(job.Id).ConfigureAwait(false) is { CoverMissing: false, TrackId: not null })
+            await _store.ReleasePinnedCoverAsync(parent).ConfigureAwait(false);
         if (job.Discography is not null)
         {
             var known = (await _store.AlbumEditionAsync(job).ConfigureAwait(false))?.IsMusicBrainz == true;
             if (_covers is not null)
             {
-                try { await _covers.PublishedAsync(trackId, job.WifiOnly, known).ConfigureAwait(false); }
+                try { await _covers.PublishedAsync(trackId, job.WifiOnly, known, artworkHandled: _downloadCovers is not null).ConfigureAwait(false); }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
                     _logger.LogWarning(ex, "The album cover could not be processed for download {JobId}.", job.Id);

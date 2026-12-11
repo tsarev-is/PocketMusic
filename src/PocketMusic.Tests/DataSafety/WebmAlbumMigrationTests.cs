@@ -99,6 +99,51 @@ public sealed class WebmAlbumMigrationTests
 
     [TestCase(false)]
     [TestCase(true)]
+    public async Task RestoredAlbumInheritsThePublishedCoverAndItsProvenance(bool downloadArtworkAlreadyApplied)
+    {
+        await using var folder = await TempLibrary.CreateAsync();
+        var database = new LibraryDatabase(Path.Combine(folder.Root, "split.db"));
+        using var connection = database.OpenConnection();
+        var scripts = MigrationRunner.LoadEmbedded();
+        var previous = scripts.Where(m => m.Version <= 25);
+        if (downloadArtworkAlreadyApplied)
+            previous = previous.Append(scripts.Single(m => m.Name == "download_artwork") with { Version = 26 });
+        await new MigrationRunner(previous).ApplyAsync(connection, default);
+        var provider = downloadArtworkAlreadyApplied ? "download-release" : "ytmusic";
+        var reference = downloadArtworkAlreadyApplied ? "YouTubeMusic:MPREb_split" : "MPREb_split";
+        connection.Execute("""
+            INSERT INTO artist(id,name,name_norm,sort_name) VALUES(1,'Artist','artist','artist');
+            INSERT INTO artwork(id,sha256,source_kind,source_path,mime) VALUES (10,'cover','folder','/covers/album.jpg','image/jpeg');
+            INSERT INTO release(id,title,title_norm,album_artist_id,created_at,date,artwork_id) VALUES
+                (1,'Album','album',1,10,'2026-10-30',NULL),(2,'Album','album',1,11,'2026',10);
+            INSERT INTO cover_origin(release_id,artwork_id,provider,ref,sha256,app_managed) VALUES(2,10,@provider,@ref,'cover',1);
+            INSERT INTO recording(id,title) VALUES (1,'First'),(2,'Second');
+            INSERT INTO track(id,recording_id,release_id,title_norm,added_at) VALUES (1,1,1,'first',10),(2,2,2,'second',11);
+            INSERT INTO file(id,path,size,mtime,container,codec,tags_read_at)
+                VALUES (1,'/Library/Artist/Album/first.webm',300,10,'webm','opus',10),
+                       (2,'/Library/Artist/Album/second.webm',300,11,'webm','opus',11);
+            INSERT INTO track_file(track_id,file_id,is_primary) SELECT id,id,1 FROM track;
+            INSERT INTO provenance(file_id,source,fetched_at) SELECT id,'download',10 FROM file;
+            """, ("@provider", provider), ("@ref", reference));
+
+        var merged = new MigrationRunner();
+        Assert.That(merged.GetPending(connection).Any(m => m.Name == "download_artwork"), Is.EqualTo(!downloadArtworkAlreadyApplied));
+        await merged.ApplyAsync(connection, default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(connection.Scalar<int>($"SELECT version FROM {MigrationRunner.RecordTable} WHERE name='download_artwork'"),
+                Is.EqualTo(31));
+            Assert.That(connection.Query("SELECT release_id FROM track ORDER BY id", row => row.GetInt64(0)), Is.EqualTo(new long[] { 1, 1 }));
+            Assert.That(connection.Scalar<long>("SELECT artwork_id FROM release WHERE id=1"), Is.EqualTo(10));
+            Assert.That(connection.Query("SELECT release_id,artwork_id,provider,ref,app_managed FROM cover_origin",
+                row => (row.GetInt64(0), row.GetInt64(1), row.GetString(2), row.GetString(3), row.GetBoolean(4))),
+                Is.EqualTo(new[] { (1L, 10L, provider, reference, true) }));
+        });
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task UpgradeOfTheSourceEditionSchemaPreservesExplicitEditions(bool distinctEditions)
     {
         await using var folder = await TempLibrary.CreateAsync();

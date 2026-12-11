@@ -538,7 +538,9 @@ public sealed class DownloadRowView : Border
         _row = row;
         Name = "DownloadRow." + row.Id;
         _surface.Name = "DownloadRowSurface." + row.Id;
-        _surface.Classes.Add("row");
+        Classes.Add("download-row");
+        _surface.Classes.AddRange(["row", "download-row-surface"]);
+        _surface.PropertyChanged += PressedChanged;
         _surface.Click += (_, _) => _ = row.Owner.TouchAsync(row);
         _source.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         _transfer.Role(TextBlock.ForegroundProperty, "Text.Secondary");
@@ -576,6 +578,12 @@ public sealed class DownloadRowView : Border
         Child = new StackPanel { Children = { _surface, _actions } };
         ViewLifetime.Observe(this, row, _ => Update());
         Update();
+    }
+
+    private void PressedChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
+    {
+        if (args.Property == Button.IsPressedProperty)
+            PseudoClasses.Set(":pressed", _surface.IsPressed || _actions.Children.OfType<Button>().Any(button => button.IsPressed));
     }
 
     private void Update()
@@ -617,13 +625,18 @@ public sealed class DownloadRowView : Border
         if (!Equals(_actions.Tag, labels))
         {
             _actions.Tag = labels;
+            foreach (var previous in _actions.Children.OfType<Button>())
+                previous.PropertyChanged -= PressedChanged;
             _actions.Children.Clear();
+            PseudoClasses.Set(":pressed", _surface.IsPressed);
             var first = true;
             foreach (var action in row.Actions.Where(action => action != DownloadAction.Open))
             {
                 var label = DownloadRowModel.LabelOf(action);
                 var button = Ui.Button(label, () => _ = row.Owner.ExecuteAsync(row, action), first ? "secondary" : "text");
                 button.Name = $"DownloadAction.{action}.{row.Id}";
+                button.Classes.Add("download-row-action");
+                button.PropertyChanged += PressedChanged;
                 button.MinHeight = 48;
                 AutomationProperties.SetName(button, $"{label}: {row.Title}");
                 _actions.Children.Add(button);

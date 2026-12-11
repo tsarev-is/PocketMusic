@@ -407,6 +407,7 @@ public sealed class YouTubeCoverPolicyTests
         Assert.That(OutboundRegistry.HttpProvider((OutboundOperation)97, image, HttpMethod.Get, false), Is.Null);
         Assert.That(OutboundRegistry.HttpProvider(op, new Uri("https://lh3.googleusercontent.com.example/cover"), HttpMethod.Get, true), Is.Null);
         Assert.That(OutboundRegistry.HttpProvider(op, new Uri("https://music.youtube.com/youtubei/v1/player"), HttpMethod.Post, false), Is.Null);
+        Assert.That(OutboundRegistry.HttpProvider(op, new Uri("https://coverartarchive.org/release/known/front-1200"), HttpMethod.Get, false), Is.Null);
         Assert.That(OutboundRegistry.AllowsProcess(op, OutboundProvider.YouTubeMusic), Is.True);
         Assert.That(OutboundRegistry.AllowsProcess(op, OutboundProvider.YouTube), Is.False);
     }

@@ -97,7 +97,7 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
     {
         var provider = ProviderOf(unit.Owner.Source);
         // The label is created by the owner's action and carries its network condition through every retry.
-        var intent = OutboundIntent.SelectedDownload(unit.WifiOnly);
+        var intent = unit.Intent;
         var owner = unit.Owner;
         // A source that resolved the item itself gives the whole command; the extractor then only transfers what it was given.
         var listing = arguments is null && owner.Kind == DownloadKind.Link && owner.Link?.Type is LinkType.Playlist or LinkType.Album;

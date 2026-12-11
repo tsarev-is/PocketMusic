@@ -191,6 +191,7 @@ public sealed record PublishJob(
     public TagHints? Hints { get; init; }
 
     internal long? EditionTrackId { get; init; }
+    internal string? AttachedArtworkHash { get; init; }
 
     /// <summary>
     /// Path of the hidden temporary file next to <see cref="TargetPath"/>.
@@ -286,6 +287,9 @@ public sealed record PublishRequest(
 public sealed record TagHints(string? Title, string? Artist, string? Album, int? TrackNumber, int? Year = null, string? AlbumArtist = null)
 {
     public PocketMusic.Core.Metadata.Enrichment.TagEdit? Edition { get; init; }
+
+    internal PocketMusic.Core.Metadata.CoverArt.CoverSource? Cover { get; init; }
+    internal string? ReleaseSourceKey { get; init; }
 
     /// <summary>
     /// Fills the empty fields of <paramref name="tags"/> from the hints.

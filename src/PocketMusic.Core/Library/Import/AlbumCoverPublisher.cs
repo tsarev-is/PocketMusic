@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Library.Data;
@@ -29,6 +30,7 @@ public sealed record CoverCandidate(string Name, string Path, long Size);
 public sealed class AlbumCoverPublisher
 {
     private static readonly string[] CoverNames = ["cover", "folder", "front"];
+    private static readonly TimeSpan AssetGracePeriod = TimeSpan.FromMinutes(10);
     private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png", ".webp"];
 
     /// <summary>
@@ -187,17 +189,8 @@ public sealed class AlbumCoverPublisher
     /// <summary>
     /// Imports artwork from an archive whose Bandcamp origin was verified during import.
     /// </summary>
-    public Task<int> PublishBandcampAsync(IReadOnlyList<CoverCandidate> candidates, IReadOnlyList<long> trackIds,
-        CancellationToken token = default) => PublishImportedAsync(candidates, trackIds, "bandcamp", token);
-
-    /// <summary>
-    /// Imports artwork from a verified Soulseek download folder containing the supplied album tracks.
-    /// </summary>
-    public Task<int> PublishFolderAsync(IReadOnlyList<CoverCandidate> candidates, IReadOnlyList<long> trackIds,
-        CancellationToken token = default) => PublishImportedAsync(candidates, trackIds, "folder", token);
-
-    private async Task<int> PublishImportedAsync(IReadOnlyList<CoverCandidate> candidates, IReadOnlyList<long> trackIds,
-        string provider, CancellationToken token)
+    public async Task<int> PublishBandcampAsync(IReadOnlyList<CoverCandidate> candidates, IReadOnlyList<long> trackIds,
+        CancellationToken token = default)
     {
         if (trackIds.Count == 0 || candidates.Count == 0)
             return 0;
@@ -220,7 +213,7 @@ public sealed class AlbumCoverPublisher
 
         if (Choose(usable.Select(c => c.Candidate).ToList()) is not { } cover)
             return 0;
-        var source = new CoverSource(provider, release.ToString(System.Globalization.CultureInfo.InvariantCulture), null, cover.Path,
+        var source = new CoverSource("bandcamp", release.ToString(System.Globalization.CultureInfo.InvariantCulture), null, cover.Path,
             usable.First(c => c.Candidate == cover).Facts);
         if (await PublishManagedAsync(release, source, null, token).ConfigureAwait(false))
             return 1;
@@ -229,7 +222,7 @@ public sealed class AlbumCoverPublisher
     }
 
     internal async Task<bool> PublishManagedAsync(long releaseId, CoverSource source, string? expectedSha256,
-        CancellationToken token, bool confirmedReplacement = false, OutboundIntent? grant = null)
+        CancellationToken token, bool confirmedReplacement = false, OutboundIntent? grant = null, bool repairDownload = false)
     {
         await _publication.WaitAsync(token).ConfigureAwait(false);
         try
@@ -238,11 +231,12 @@ public sealed class AlbumCoverPublisher
             if (album is null || album.Sha256 != expectedSha256 || !BelongsToAlbum(source, album))
                 return false;
             if (!confirmedReplacement && (HasForeignFolderCover(album) || album.Sha256 is not null &&
-                (!album.Managed || source.Image.Side <= album.Side)))
+                (!album.Managed || !repairDownload && source.Image.Side <= album.Side)) ||
+                RequiresSingleTrack(source) && album.Tracks.Select(t => t.Id).Distinct().Take(2).Count() != 1)
                 return false;
 
             var folder = album.Tracks.FirstOrDefault() is { } track ? Path.GetDirectoryName(track.Path) : null;
-            var target = confirmedReplacement || album.ReplacedArtworkId is not null || folder is null ||
+            var target = repairDownload || confirmedReplacement || album.ReplacedArtworkId is not null || folder is null ||
                 album.Tracks.Any(t => t.Embedded) || !_files.DirectoryExists(folder) ||
                 FolderCovers(folder).Any(path => !IsOwnedCopy(album, path))
                 ? null : Path.Combine(folder, "cover" + source.Image.Extension);
@@ -258,26 +252,12 @@ public sealed class AlbumCoverPublisher
             {
                 if (grant is not null && !ExternalServices.IsCurrentCoverGrant(c, grant))
                     return null;
-                if (CoverAlbum.Read(c, releaseId)?.Sha256 != expectedSha256)
+                if (CoverAlbum.Read(c, releaseId) is not { } current || current.Sha256 != expectedSha256 ||
+                    repairDownload && current.ArtworkId is not null &&
+                    (!current.Managed || current.Provider == "caa-group" || current.ReplacedArtworkId is not null))
                     return null;
-                var image = source.Image;
-                var artwork = LibraryIndexer.EnsureArtwork(c, new ArtworkFacts(image.Sha256, image.Mime, image.Width, image.Height), "folder", asset);
-                c.Execute("UPDATE artwork SET source_kind='folder', source_path=@asset WHERE id=@art", ("@asset", asset), ("@art", artwork));
-                c.Execute(
-                    """
-                    INSERT INTO cover_origin (release_id, artwork_id, provider, ref, requested_size, width, height, sha256, phash,
-                                              small, app_managed, copy_target, replaced_artwork_id)
-                    VALUES (@id, @art, @provider, @ref, @size, @w, @h, @sha, @phash, @small, 1, @target, @replaced)
-                    ON CONFLICT (release_id) DO UPDATE SET artwork_id = excluded.artwork_id, provider = excluded.provider,
-                        track_id = NULL, ref = excluded.ref, requested_size = excluded.requested_size, width = excluded.width, height = excluded.height,
-                        sha256 = excluded.sha256, phash = excluded.phash, small = excluded.small, app_managed = 1, available = 1,
-                        copy_target = excluded.copy_target, replaced_artwork_id = excluded.replaced_artwork_id
-                    """,
-                    ("@id", releaseId), ("@art", artwork), ("@provider", source.Provider), ("@ref", source.Reference),
-                    ("@size", source.RequestedSize), ("@w", image.Width), ("@h", image.Height), ("@sha", image.Sha256),
-                    ("@phash", image.PerceptualHash), ("@small", source.Small ? 1 : 0), ("@target", target),
-                    ("@replaced", confirmedReplacement ? album.ArtworkId : album.ReplacedArtworkId));
-                LibraryIndexer.RecomputeReleaseArtwork(c, releaseId);
+                SetManagedArtwork(c, releaseId, source, asset, target,
+                    confirmedReplacement ? album.ArtworkId : album.ReplacedArtworkId);
                 return album.Tracks.Select(t => t.Id).ToArray();
             }, token).ConfigureAwait(false);
             if (tracks is null)
@@ -295,6 +275,93 @@ public sealed class AlbumCoverPublisher
             _publication.Release();
         }
     }
+
+    private static bool RequiresSingleTrack(CoverSource source) =>
+        source.Provider == "download-thumbnail" && !source.Reference.StartsWith("SoundCloud:", StringComparison.Ordinal);
+
+    internal static bool AttachDownloadArtwork(SqliteConnection connection, long trackId, CoverSource? source, IPublishFileSystem files)
+    {
+        if (source is null || connection.Scalar<long?>("SELECT release_id FROM track WHERE id=@track", ("@track", trackId)) is not { } releaseId ||
+            CoverAlbum.Read(connection, releaseId) is not { } album)
+            return false;
+
+        var single = album.Tracks.Select(t => t.Id).Distinct().Take(2).Count() == 1;
+        if (RequiresSingleTrack(source) && !single || source.Provider == "caa" && !BelongsToAlbum(source, album))
+            return false;
+        if (album.ArtworkId is not null)
+        {
+            if (!album.Managed || album.Provider == "caa-group" || album.ReplacedArtworkId is not null)
+                return false;
+            var upgrade = (source.Provider, album.Provider) is
+                ("caa", "download-release" or "download-thumbnail") or ("download-release", "download-thumbnail");
+            var recheck = source.Provider is "caa" or "download-release" && connection.Scalar<long?>(
+                "SELECT download_cover_repair FROM release WHERE id=@id", ("@id", releaseId)) == album.ArtworkId;
+            if (!upgrade && !recheck)
+                return false;
+        }
+
+        try
+        {
+            if (!files.FileExists(source.Path))
+                return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        SetManagedArtwork(connection, releaseId, source, source.Path, null, album.ReplacedArtworkId);
+        return true;
+    }
+
+    private static void SetManagedArtwork(SqliteConnection c, long releaseId, CoverSource source, string asset, string? target,
+        long? replacedArtwork)
+    {
+        var image = source.Image;
+        var artwork = LibraryIndexer.EnsureArtwork(c, new ArtworkFacts(image.Sha256, image.Mime, image.Width, image.Height), "folder", asset);
+        c.Execute("UPDATE artwork SET source_kind='folder', source_path=@asset WHERE id=@art", ("@asset", asset), ("@art", artwork));
+        c.Execute(
+            """
+            INSERT INTO cover_origin (release_id, artwork_id, provider, ref, requested_size, width, height, sha256, phash,
+                                      small, app_managed, copy_target, replaced_artwork_id)
+            VALUES (@id, @art, @provider, @ref, @size, @w, @h, @sha, @phash, @small, 1, @target, @replaced)
+            ON CONFLICT (release_id) DO UPDATE SET artwork_id = excluded.artwork_id, provider = excluded.provider,
+                track_id = NULL, ref = excluded.ref, requested_size = excluded.requested_size, width = excluded.width, height = excluded.height,
+                sha256 = excluded.sha256, phash = excluded.phash, small = excluded.small, app_managed = 1, available = 1,
+                copy_target = excluded.copy_target, replaced_artwork_id = excluded.replaced_artwork_id
+            """,
+            ("@id", releaseId), ("@art", artwork), ("@provider", source.Provider), ("@ref", source.Reference),
+            ("@size", source.RequestedSize), ("@w", image.Width), ("@h", image.Height), ("@sha", image.Sha256),
+            ("@phash", image.PerceptualHash), ("@small", source.Small ? 1 : 0), ("@target", target),
+            ("@replaced", replacedArtwork));
+        c.Execute("UPDATE release SET edition_artwork_id=NULL, download_cover_repair=NULL WHERE id=@id", ("@id", releaseId));
+        LibraryIndexer.RecomputeReleaseArtwork(c, releaseId);
+    }
+
+    internal CoverSource StoreDownloadArtwork(byte[] bytes, CoverImageFacts image, string provider, string reference, CancellationToken token)
+    {
+        var path = Path.Combine(_coverDirectory, image.Sha256 + image.Extension);
+        _files.CreateDirectory(_coverDirectory);
+        if (!HasHash(path, image.Sha256))
+        {
+            var part = path + "." + Guid.NewGuid().ToString("N") + ".part";
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                using (var stream = _files.OpenWrite(part))
+                    stream.Write(bytes);
+                _files.Replace(part, path);
+            }
+            finally
+            {
+                _files.Delete(part);
+            }
+        }
+        return new(provider, reference, image.Side, path, image);
+    }
+
+    internal CoverSource? StoreDownloadArtwork(CoverSource source, CancellationToken token) =>
+        StoreAsset(source.Path, source.Image, token) is { } path ? source with { Path = path } : null;
 
     internal async Task<bool> ClassifyLegacyCoverAsync(long releaseId, long artworkId, string mbid, string folderPath,
         string sourcePath, CoverImageFacts image, CancellationToken token)
@@ -356,23 +423,29 @@ public sealed class AlbumCoverPublisher
         try
         {
             var hash = Path.GetFileNameWithoutExtension(path);
-            var unused = await _writer.ExecuteAsync(c =>
+            await _writer.ExecuteAsync(c =>
             {
+                // A prepared download cover can exist briefly before its publication row is created.
+                if (_files.GetStamp(path) is not { } stamp ||
+                    DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeMilliseconds(stamp.MtimeMs) < AssetGracePeriod)
+                    return;
+
                 c.Execute(
                     """
                     DELETE FROM artwork WHERE source_path=@path
-                    AND NOT EXISTS (SELECT 1 FROM release WHERE artwork_id=artwork.id)
+                    AND NOT EXISTS (SELECT 1 FROM release WHERE artwork_id=artwork.id OR edition_artwork_id=artwork.id)
                     AND NOT EXISTS (SELECT 1 FROM file WHERE artwork_id=artwork.id OR folder_artwork_id=artwork.id)
                     AND NOT EXISTS (SELECT 1 FROM cover_origin WHERE artwork_id=artwork.id OR replaced_artwork_id=artwork.id)
                     """, ("@path", path));
-                return c.Scalar<long>(
+                if (c.Scalar<long>(
                     """
                     SELECT EXISTS(SELECT 1 FROM artwork WHERE source_path=@path)
                         OR EXISTS(SELECT 1 FROM cover_origin WHERE app_managed=1 AND sha256=@hash)
-                    """, ("@path", path), ("@hash", hash)) == 0;
+                        OR EXISTS(SELECT 1 FROM publish_job WHERE state IN ('copying','copied','renamed')
+                            AND json_extract(cover_json,'$.image.sha256')=@hash)
+                    """, ("@path", path), ("@hash", hash)) == 0)
+                    _files.Delete(path);
             }, token).ConfigureAwait(false);
-            if (unused)
-                _files.Delete(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -385,6 +458,7 @@ public sealed class AlbumCoverPublisher
         "caa" => string.Equals(album.Mbid, source.Reference, StringComparison.OrdinalIgnoreCase),
         "caa-group" => string.Equals(album.Group, source.Reference, StringComparison.OrdinalIgnoreCase),
         "bandcamp" or "folder" => source.Reference == album.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        "download-release" or "download-thumbnail" => source.VerifiedReleaseId == album.Id,
         "ytmusic" => source.VerifiedReleaseId == album.Id && YouTubeCoverSource.IsAlbumId(source.Reference),
         _ => false,
     };
@@ -493,6 +567,8 @@ public sealed class AlbumCoverPublisher
                     OR EXISTS (SELECT 1 FROM file WHERE artwork_id=a.id OR folder_artwork_id=a.id)
                     OR EXISTS (SELECT 1 FROM cover_origin WHERE artwork_id=a.id OR replaced_artwork_id=a.id))
                 UNION SELECT sha256 FROM cover_origin WHERE app_managed=1
+                UNION SELECT json_extract(cover_json,'$.image.sha256') FROM publish_job
+                    WHERE cover_json IS NOT NULL AND state IN ('copying','copied','renamed')
                 """, r => r.GetString(0)).ToHashSet(StringComparer.Ordinal), token).ConfigureAwait(false);
             foreach (var asset in _files.List(_coverDirectory).Where(e => !e.IsDirectory &&
                 CoverExtensions.Contains(Path.GetExtension(e.Path), StringComparer.OrdinalIgnoreCase) &&

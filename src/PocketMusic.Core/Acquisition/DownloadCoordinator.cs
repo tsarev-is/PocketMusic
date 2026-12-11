@@ -443,6 +443,7 @@ public sealed class DownloadCoordinator
             CandidateRef = candidate.Url ?? candidate.Ref,
             Source = candidate.Source,
             SourceId = DownloadCandidates.SourceIdOf(candidate) ?? j.SourceId,
+            Artwork = j.Artwork is { } artwork ? artwork with { Thumbnails = null } : null,
             Url = candidate.Url ?? j.Url,
             ExpectedDurationMs = j.Discography is not null ? j.ExpectedDurationMs : candidate.DurationMs ?? j.ExpectedDurationMs,
             Quality = candidate.Quality ?? j.Quality,

@@ -8,6 +8,8 @@ namespace PocketMusic.Core.Acquisition;
 /// </summary>
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(LinkMetadata))]
+[JsonSerializable(typeof(DownloadArtwork))]
+[JsonSerializable(typeof(Metadata.CoverArt.CoverSource))]
 [JsonSerializable(typeof(List<DownloadCandidate>))]
 [JsonSerializable(typeof(Dictionary<string, long>))]
 internal sealed partial class DownloadJson : JsonSerializerContext;

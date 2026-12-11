@@ -35,14 +35,19 @@ public static class ActionMenu
     /// <param name="fallback">
     /// The placeholder picture shown without a cover, as in the row the sheet was opened from.
     /// </param>
+    /// <param name="loadCover">
+    /// Configures the artwork to load its cover when the sheet opens.
+    /// </param>
     /// <returns>
     /// The sheet.
     /// </returns>
     public static BottomSheet Create(string title, string subtitle, IImage? cover, IEnumerable<IEnumerable<MenuAction>> actions,
-        SheetHost host, SnackbarQueue messages, PlaceholderArt? fallback = null)
+        SheetHost host, SnackbarQueue messages, PlaceholderArt? fallback = null, Action<Artwork>? loadCover = null)
     {
         var header = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12 };
-        header.Place(new Artwork { Fallback = fallback, Source = cover, Name = "ActionMenuArtwork" }, 0);
+        var artwork = new Artwork { Fallback = fallback, Source = cover, Name = "ActionMenuArtwork" };
+        loadCover?.Invoke(artwork);
+        header.Place(artwork, 0);
         header.Place(new StackPanel { Children = { Ui.Text(title, "Headline", 2), Ui.Text(subtitle, "Subhead", 2) } }, 1);
         AutomationProperties.SetName(header, title + ", " + subtitle);
         var items = new StackPanel();

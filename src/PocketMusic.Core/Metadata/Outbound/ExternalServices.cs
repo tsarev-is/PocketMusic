@@ -89,7 +89,7 @@ public sealed class ExternalServices
         CoverFromSourcesChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    internal async Task<OutboundIntent?> StartCoverRequestAsync(bool wifiOnly, CancellationToken token, Func<bool>? mayDispatch = null)
+    internal async Task<OutboundIntent?> StartCoverRequestAsync(bool wifiOnly, CancellationToken token, Func<bool>? mayDispatch = null, OutboundProvider? provider = OutboundProvider.YouTubeMusic)
     {
         if (writer is null)
             return null;
@@ -98,7 +98,7 @@ public sealed class ExternalServices
         try
         {
             var grant = await writer.Database.ReadAsync(ReadCoverGrant, token).ConfigureAwait(false);
-            return !grant.Enabled || !IsEnabled(OutboundProvider.YouTubeMusic) ? null :
+            return !grant.Enabled || provider is { } source && !IsEnabled(source) ? null :
                 new(OutboundOperation.CoverFromSources, wifiOnly) { GrantEpoch = grant.Epoch, OwnerCancellation = _coverLifetime.Token, MayDispatch = mayDispatch };
         }
         finally

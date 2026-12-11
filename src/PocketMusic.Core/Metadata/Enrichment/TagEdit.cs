@@ -93,10 +93,6 @@ public sealed record TagEdit
     /// The earlier source key that identifies the same edition in an existing collection.
     /// </summary>
     public string? PreviousSourceEdition { get; init; }
-    /// <summary>
-    /// The local path of the selected edition cover at publication.
-    /// </summary>
-    public string? CachedCover { get; init; }
 
     private readonly string? _date;
 

@@ -304,7 +304,8 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
             return [];
         var source = (await youtube.SourceEditionAsync(release, artist.Name, token).ConfigureAwait(false)).FirstOrDefault();
         return source is null ? [] : [await IdentifyAsync(new(release.Id, release.Id, release.Title, artist.Name, null, null, true,
-            source.Tracks.Select((t, i) => new DiscographyTrack(i + 1, 1, i + 1, t.Title, t.DurationMs, VideoId: t.Id)).ToList()))];
+            source.Tracks.Select((t, i) => new DiscographyTrack(i + 1, 1, i + 1, t.Title, t.DurationMs, VideoId: t.Id)).ToList())
+            { SearchCoverUrl = release.CoverUrl })];
 
         async Task<DiscographyEdition> IdentifyAsync(DiscographyEdition edition)
         {
@@ -396,7 +397,7 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
             if (edition.IsMusicBrainz)
                 return await covers.GetEditionPreviewAsync(edition.Id, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false)
                     ?? await CoverAsync(edition.GroupId, token).ConfigureAwait(false);
-            if (Uri.TryCreate(edition.CoverUrl, UriKind.Absolute, out var image))
+            if (Uri.TryCreate(edition.CoverUrl ?? edition.SearchCoverUrl, UriKind.Absolute, out var image))
                 return edition.Source is SourceIds.Bandcamp or SoundCloudParser.SourceName
                     ? await covers.GetArtistPictureAsync(edition.Id, image, token).ConfigureAwait(false)
                     : await covers.GetOpenedAlbumArtAsync(edition.Id, image, token).ConfigureAwait(false);

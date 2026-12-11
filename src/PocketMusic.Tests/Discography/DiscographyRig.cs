@@ -7,6 +7,8 @@ using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Import;
+using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Networking;
 using PocketMusic.Core.Platform;
@@ -35,7 +37,18 @@ internal sealed class DiscographyRig : IAsyncDisposable
         _artistPage = new YouTubeArtistPage(client, work.Library.Log.For<YouTubeArtistPage>());
         _bandcamp = bandcamp;
         Catalog = new(Store, Metadata.Client, Metadata.Covers, YouTube, youTubeAlbums, Metadata.Cache, work.Library.Log.For<DiscographyCatalog>(), _artistPage, bandcamp);
-        work.BuildRunner(trackSearch: Search);
+        CoverPolicy = Metadata.CoverPolicy;
+        if (withCoverSources)
+        {
+            var lib = work.Library;
+            var publisher = new AlbumCoverPublisher(lib.Writer, work.Safety.Files, lib.Thumbnails, lib.Events,
+                lib.Log.For<AlbumCoverPublisher>(), work.Safety.Directories, lib.Tags);
+            DownloadCovers = new(Metadata.Covers, youTubeAlbums, publisher, lib.Log.For<DownloadCoverService>(), Search);
+            var repair = new DownloadCoverRepair(lib.Writer, Metadata.Services, DownloadCovers, publisher, lib.Events, work.Store, Metadata.Covers);
+            CoverPolicy = new(lib.Writer, Metadata.Covers, publisher, Metadata.Services, work.Safety.Files,
+                lib.Log.For<CoverPolicy>(), Metadata.YouTubeCovers, lib.Storage, repair);
+        }
+        work.BuildRunner(trackSearch: Search, downloadCovers: DownloadCovers);
         Downloads = new(Store, Catalog, YouTube, Search, work.Coordinator, work.Files, work.Library.Storage,
             work.Safety.Directories, work.Library.Log.For<DiscographyDownloads>(), Metadata.YouTubeCovers, bandcamp: bandcamp);
         Wishlist = new(work.Library.Writer, work.Library.Time);
@@ -68,6 +81,8 @@ internal sealed class DiscographyRig : IAsyncDisposable
 
     internal DownloadHarness Work { get; }
     internal MetadataRig Metadata { get; }
+    internal DownloadCoverService? DownloadCovers { get; }
+    internal CoverPolicy CoverPolicy { get; }
     internal CatalogRuntime Runtime { get; } = new();
     internal YouTubeMusicSearch Search { get; }
     internal YouTubeDiscography YouTube { get; }

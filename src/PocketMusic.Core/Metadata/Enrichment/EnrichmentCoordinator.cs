@@ -503,7 +503,7 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
         if (e.Enabled)
         {
             _ = RequeueAfterSwitchAsync(e.Provider);
-            if (e.Provider is OutboundProvider.CoverArtArchive or OutboundProvider.YouTubeMusic)
+            if (e.Provider is OutboundProvider.CoverArtArchive or OutboundProvider.YouTubeMusic or OutboundProvider.SoundCloud or OutboundProvider.Bandcamp)
                 ScheduleCovers();
         }
     }

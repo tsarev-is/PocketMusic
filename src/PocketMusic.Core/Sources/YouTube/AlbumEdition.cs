@@ -49,7 +49,7 @@ public sealed class YouTubeAlbums(YouTubeMusicClient client, ILogger<YouTubeAlbu
                 using var album = await Browse(albumId.GetString()!);
                 return Parse(album.RootElement) with { BrowseId = albumId.GetString() };
             }
-            return Parse(response.RootElement);
+            return Parse(response.RootElement) with { BrowseId = browse == id ? id : null };
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is OperationCanceledException && !token.IsCancellationRequested)
         {
@@ -78,10 +78,12 @@ public sealed class YouTubeAlbums(YouTubeMusicClient client, ILogger<YouTubeAlbu
                 ? Properties(columns[0], "text").Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!).FirstOrDefault(t => t.Length > 0) : null;
             return new EditionTrack(id, ms, name);
         }).ToList();
-        var cover = Properties(header, "thumbnails").Where(t => t.ValueKind == JsonValueKind.Array)
+        var cover = header.ValueKind == JsonValueKind.Object &&
+            (header.TryGetProperty("thumbnail", out var image) || header.TryGetProperty("croppedSquareThumbnailRenderer", out image))
+            ? Properties(image, "thumbnails").Where(t => t.ValueKind == JsonValueKind.Array)
             .SelectMany(t => t.EnumerateArray()).Select(t => t.Text("url"))
             .LastOrDefault(u => Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme == "https" &&
-                uri.IdnHost is "lh3.googleusercontent.com" or "yt3.googleusercontent.com" or "i.ytimg.com");
+                uri.IdnHost is "lh3.googleusercontent.com" or "yt3.googleusercontent.com" or "i.ytimg.com") : null;
         // The album's own rows identify the release playlist. Suggested editions elsewhere on the page have other IDs.
         var playlists = Rows(root).SelectMany(row => Properties(row, "playlistId"))
             .Where(p => p.ValueKind == JsonValueKind.String).Select(p => p.GetString()!)

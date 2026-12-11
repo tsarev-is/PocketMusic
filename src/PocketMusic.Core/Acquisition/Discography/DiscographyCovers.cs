@@ -11,9 +11,9 @@ public sealed class DiscographyCovers(EnrichmentCoordinator enrichment, CoverPol
 {
     internal string? Cached(DiscographyEdition edition) => covers?.CachedEditionCover(edition);
 
-    internal async Task PublishedAsync(long? trackId, bool wifiOnly, bool knownEdition)
+    internal async Task PublishedAsync(long? trackId, bool wifiOnly, bool knownEdition, bool artworkHandled = false)
     {
-        if (!knownEdition && policy is not null && trackId is { } track &&
+        if (!artworkHandled && !knownEdition && policy is not null && trackId is { } track &&
             await policy.ReleaseOfAsync(track, CancellationToken.None).ConfigureAwait(false) is { } release)
             await policy.RefreshOneAsync(release, OutboundIntent.AfterImport, CancellationToken.None, wifiOnly).ConfigureAwait(false);
         await enrichment.SchedulePendingAsync().ConfigureAwait(false);

@@ -152,7 +152,7 @@ public sealed class SoundCloudSource(IExtractorRuntime runtime, SoundCloudClient
     private async IAsyncEnumerable<EngineEvent> TrackAsync(DownloadUnit unit, DownloadJob job, string stagingRoot, string version,
         [EnumeratorCancellation] CancellationToken token)
     {
-        var intent = OutboundIntent.SelectedDownload(unit.WifiOnly);
+        var intent = unit.Intent;
         var deadline = client.Deadline(client.Tuning.LongTime);
         var answer = await ResolveAsync(unit, job, intent, deadline, token).ConfigureAwait(false);
         if (answer is LinkCollection or ItemFailed)
@@ -230,6 +230,7 @@ public sealed class SoundCloudSource(IExtractorRuntime runtime, SoundCloudClient
             Title = title,
             Artist = artist,
             Album = track.PublisherAlbum,
+            Artwork = track.ArtworkUrl is { } image ? new(Thumbnails: [new(image)]) : null,
             Url = track.PermalinkUrl,
             Metadata = job.Link is null ? null : new LinkMetadata(LinkType.Track, null, track.Year, null, officiality, Container: extension,
                 Bitrate: stream.BitrateKbps)
@@ -371,6 +372,7 @@ public sealed class SoundCloudSource(IExtractorRuntime runtime, SoundCloudClient
             tracks.Add(new DownloadItem(SoundCloudParser.SourceName, id, track.PermalinkUrl ?? TrackAddress + id, track.IsStub ? $"Трек {i}" : named.Title,
                 named.Artist ?? artist, album ? release.Title : null, i, track.DurationMs)
             {
+                Artwork = track.ArtworkUrl is { } image ? new(Thumbnails: [new(image)]) : null,
                 Link = new(LinkType.Track, album ? artist : null, album ? release.Year : null, album ? i : null, officiality),
                 InitialReason = reason,
             });
@@ -383,6 +385,7 @@ public sealed class SoundCloudSource(IExtractorRuntime runtime, SoundCloudClient
         return new(new DownloadItem(SoundCloudParser.SourceName, owner.SourceId, owner.Url, album && artist is not null ? artist + " · " + release.Title : release.Title,
             artist, album ? release.Title : null, Quality: quality)
         {
+            Artwork = album ? new(SoundCloudParser.SourceName, release.Id.ToString(CultureInfo.InvariantCulture), release.ArtworkUrl, tracks.Count) : null,
             Link = new(album ? LinkType.Album : LinkType.Playlist, artist, release.Year, Available: available, Total: tracks.Count),
         }, tracks);
     }

@@ -132,6 +132,12 @@ public sealed class CoverArtClient
         return (await GetImageAsync("caa", id, 500, uri, intent, token).ConfigureAwait(false))?.Path;
     }
 
+    internal async Task<bool> IsDownloadRepairMissingAsync(string key, CancellationToken token) =>
+        await _cache.TryGetAsync("download-cover-repair-miss", key, token).ConfigureAwait(false) is { } entry && !entry.IsExpired(_time.GetUtcNow());
+
+    internal Task RememberMissingDownloadRepairAsync(string key, CancellationToken token) =>
+        _cache.PutAsync("download-cover-repair-miss", key, "none", _tuning.MissingCoverTtl, token);
+
     internal async Task<bool> IsYouTubeLookupMissingAsync(string key, CancellationToken token) =>
         await _cache.TryGetAsync("ytmusic-search", key, token).ConfigureAwait(false) is { } entry && !entry.IsExpired(_time.GetUtcNow());
 
@@ -176,7 +182,9 @@ public sealed class CoverArtClient
         if (edition.IsMusicBrainz)
             return (CacheFileKey("caa", edition.Id, 500) is { } key ? Existing(key) : null)
                 ?? LegacyReleaseCover(edition.Id) ?? CachedGroupCover(edition.GroupId);
-        return ((edition.CoverUrl ?? edition.SearchCoverUrl) is { } url ? CachedOpenedAlbumArt(edition.Id, url) : null) ?? CachedArtistPicture(edition.Id);
+        if (edition.Source is "YouTube" or "YouTubeMusic")
+            return (edition.CoverUrl ?? edition.SearchCoverUrl) is { } url ? CachedOpenedAlbumArt(edition.Id, url) : null;
+        return CachedArtistPicture(edition.Id);
     }
 
     internal string? CachedGroupCover(string id) => ValidIdentifier(id) ? Existing("group-" + id) ?? Existing("caa-group-" + id + "-250") : null;
@@ -184,15 +192,18 @@ public sealed class CoverArtClient
 
     internal string? CachedOpenedAlbumArt(string id, string url)
     {
-        var size = YouTubeCoverSource.RequestedSize(url) ?? 0;
-        return CacheFileKey("youtube-album-art", id, size) is { } key ? Existing(key) ?? Existing(NetworkKey(id)) : null;
+        return YouTubeCoverSource.IsAlbumId(id) && Uri.TryCreate(url, UriKind.Absolute, out var address)
+            ? Existing(AlbumImageKey("youtube-album-art", id, address)) : null;
     }
 
     internal Task<CoverSource?> GetYouTubeAsync(string id, Uri uri, OutboundIntent intent, CancellationToken token) =>
         GetImageAsync("ytmusic", id, 1200, uri, intent, token);
 
-    internal Task<CoverSource?> GetCachedYouTubeAsync(string id, CancellationToken token) =>
-        GetImageAsync("ytmusic", id, 1200, null, null, token, cachedOnly: true);
+    internal Task<CoverSource?> GetCachedYouTubeAsync(string id, Uri uri, CancellationToken token) =>
+        GetImageAsync("ytmusic", id, 1200, uri, null, token, cachedOnly: true);
+
+    // Older cache keys did not distinguish an artist photo from the album URL.
+    private static string AlbumImageKey(string provider, string id, Uri uri) => NetworkKey(provider + ":" + id + ":" + uri.AbsoluteUri);
 
     private static string NetworkKey(string id) =>
         "youtube-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
@@ -233,8 +244,10 @@ public sealed class CoverArtClient
     private async Task<CoverSource?> LoadImageAsync(string provider, string id, int size, Uri? uri, OutboundIntent? intent,
         CancellationToken token, bool cachedOnly)
     {
-        var key = id + ":" + size.ToString(CultureInfo.InvariantCulture);
         var fileKey = CacheFileKey(provider, id, size);
+        var key = id + ":" + size.ToString(CultureInfo.InvariantCulture);
+        if (fileKey is not null && uri is not null && provider is "ytmusic" or "youtube-album-art")
+            fileKey = key = AlbumImageKey(provider, id, uri);
         if (fileKey is null)
             return null;
         if (await _cache.TryGetAsync(provider, key, token).ConfigureAwait(false) is { } entry && !entry.IsExpired(_time.GetUtcNow()))
@@ -251,6 +264,12 @@ public sealed class CoverArtClient
 
         if (cachedOnly || uri is null || intent is null)
             return null;
+
+        // A release missed during the download gets its own attempt during metadata maintenance.
+        var missProvider = provider == Provider && intent.Operation == OutboundOperation.Download ? "caa-download-miss" : provider;
+        if (missProvider != provider &&
+            await _cache.TryGetAsync(missProvider, key, token).ConfigureAwait(false) is { } miss && !miss.IsExpired(_time.GetUtcNow()))
+            return null;
         var bytes = await FetchAsync(uri, intent, token).ConfigureAwait(false);
         if (bytes is not null && ImageProbe.TryRead(bytes) is { } header && !IsComplete(bytes, header.Mime))
             throw new MetadataUnavailableException("The cover was cut off.");
@@ -258,7 +277,7 @@ public sealed class CoverArtClient
         var facts = bytes is null ? null : CoverImageFacts.Read(bytes, provider == "ytmusic" ? 600 : 1);
         if (facts is null)
         {
-            await _cache.PutAsync(provider, key, "none", _tuning.MissingCoverTtl, token).ConfigureAwait(false);
+            await _cache.PutAsync(missProvider, key, "none", _tuning.MissingCoverTtl, token).ConfigureAwait(false);
             return null;
         }
 
@@ -292,7 +311,7 @@ public sealed class CoverArtClient
     internal CoverImageFacts? Read(string path, int minimumSide, bool requireSquare = true) =>
         _files.GetStamp(path) is { Size: <= AlbumCoverPublisher.MaxCoverBytes } ? CoverImageFacts.Read(_files.ReadBytes(path), minimumSide, requireSquare) : null;
 
-    private async Task<byte[]?> FetchAsync(Uri uri, OutboundIntent intent, CancellationToken cancellationToken)
+    internal async Task<byte[]?> FetchAsync(Uri uri, OutboundIntent intent, CancellationToken cancellationToken)
     {
         try
         {
@@ -411,10 +430,10 @@ public sealed class CoverArtClient
 }
 
 
-internal sealed record CoverSource(string Provider, string Reference, int? RequestedSize, string Path, CoverImageFacts Image)
+internal sealed record CoverSource(string Provider, string Reference, int? RequestedSize, string Path, CoverImageFacts Image, bool Preview = false)
 {
     // The YouTube resolver binds a verified source edition to the local release after matching its tracks.
     internal long? VerifiedReleaseId { get; init; }
 
-    internal bool Small => Provider is "caa" or "caa-group" && Image.Side < 1200;
+    internal bool Small => (Preview || Provider is "caa" or "caa-group") && Image.Side < 1200;
 }

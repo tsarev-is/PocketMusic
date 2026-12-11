@@ -1,3 +1,4 @@
+using PocketMusic.Core.Library.Import;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.DataSafety.Reconciliation;
 using PocketMusic.Core.Library;
@@ -173,6 +174,7 @@ public sealed class Publisher
         var choice = await _writer.Database.ReadAsync(
             c => CompilationAssembly.ChooseForNewFile(c, LibraryRoot, facts, request.BatchPeers), cancellationToken).ConfigureAwait(false);
         var target = LibraryLayout.GetTargetPath(LibraryRoot, LayoutFor(request.SourcePath, tags, sniff, choice));
+        target = WithDirectorySpelling(target);
         var job = await _journal.CreateAsync(request, sha256, stamp.Value.Size, stamp.Value.MtimeMs, target).ConfigureAwait(false);
         return await CopyStepAsync(job, cancellationToken).ConfigureAwait(false);
     }
@@ -440,7 +442,9 @@ public sealed class Publisher
         }
 
         var job = await _journal.CreateDuplicateAsync(request, sha256, stamp.Size, stamp.MtimeMs, existing.FileId, existing.Path,
-            request.Hints?.Edition is null ? null : tags, CachedCover(request.Hints?.Edition?.CachedCover)).ConfigureAwait(false);
+            request.Hints?.Edition is null ? null : tags).ConfigureAwait(false);
+        if (job.AttachedArtworkHash is { } hash)
+            _thumbnails.Enqueue([hash]);
         var warning = await CleanupAsync(job).ConfigureAwait(false);
         var track = job.EditionTrackId ?? await _writer.Database.ReadAsync(c => c.Scalar<long?>(
             "SELECT track_id FROM track_file WHERE file_id = @f ORDER BY is_primary DESC, track_id LIMIT 1", ("@f", existing.FileId))).ConfigureAwait(false);
@@ -458,6 +462,9 @@ public sealed class Publisher
 
         return await CopyStepAsync(job, cancellationToken).ConfigureAwait(false);
     }
+
+    private string WithDirectorySpelling(string target) =>
+        Path.Combine(new CasePath(_files, LibraryRoot).DirectoryPath(Path.GetDirectoryName(target)!), Path.GetFileName(target));
 
     private async Task<PublishResult> CopyStepAsync(PublishJob job, CancellationToken cancellationToken)
     {
@@ -484,6 +491,9 @@ public sealed class Publisher
             try
             {
                 _files.CreateDirectory(Path.GetDirectoryName(job.TargetPath)!);
+                var actual = WithDirectorySpelling(job.TargetPath);
+                if (actual != job.TargetPath)
+                    job = await _journal.RereserveAsync(job, actual).ConfigureAwait(false);
                 _files.Copy(job.SourcePath, job.PartPath, _ => _crash.Reach(CrashSteps.Copying), cancellationToken);
                 var hash = _files.ComputeSha256(job.PartPath);
                 if (hash == job.SourceSha256)
@@ -597,17 +607,19 @@ public sealed class Publisher
         }
 
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
-        var cover = CachedCover(job.Hints?.Edition?.CachedCover);
         var request = new IndexRequest(
             new FileFacts(job.TargetPath, stamp.Size, stamp.MtimeMs, sniff),
             tags,
             job.PartSha256 ?? job.SourceSha256,
-            new Provenance(job.ProvenanceSource, job.ProvenanceSourceId, job.ProvenanceUrl));
-        var (outcome, assembled) = await _writer.ExecuteAsync(c =>
+            new Provenance(job.ProvenanceSource, job.ProvenanceSourceId, job.ProvenanceUrl))
+        {
+            ReleaseSourceKey = job.Hints?.ReleaseSourceKey,
+        };
+        var cover = job.Hints?.Cover;
+        var (outcome, assembled, coverAttached) = await _writer.ExecuteAsync(c =>
         {
             var albums = CompilationAssembly.AlbumsOf(c, [request]);
             var indexed = LibraryIndexer.Index(c, request, now);
-            LibraryIndexer.SetEditionCover(c, indexed.TrackId, cover);
             if (job.Hints?.Edition is { ReleaseMbid: { } mbid } edition)
             {
                 var summary = Metadata.Enrichment.EnrichmentStore.Summary(edition.Album, edition.Date);
@@ -619,7 +631,10 @@ public sealed class Publisher
             c.Execute(
                 "UPDATE publish_job SET state = 'published', file_id = @f, error_code = NULL, updated_at = @now WHERE id = @id",
                 ("@f", indexed.FileId), ("@now", now), ("@id", job.Id));
-            return (indexed, CompilationAssembly.Assemble(c, albums, now));
+            var compilationChanges = CompilationAssembly.Assemble(c, albums, now);
+            var attached = job.Kind == PublishKind.Download && indexed.TrackId is { } track &&
+                AlbumCoverPublisher.AttachDownloadArtwork(c, track, cover, _files);
+            return (indexed, compilationChanges, attached);
         }).ConfigureAwait(false);
         _journal.Release(job.TargetPath);
         LibraryIndexer.RaiseEvents(_events, [outcome]);
@@ -629,26 +644,13 @@ public sealed class Publisher
             _thumbnails.Enqueue([artwork.Sha256]);
         }
 
+        if (coverAttached && cover is not null)
+            _thumbnails.Enqueue([cover.Image.Sha256]);
+
         _crash.Reach(CrashSteps.Published);
         job = job with { State = PublishState.Published, FileId = outcome.FileId };
         var warning = await CleanupAsync(job).ConfigureAwait(false);
         return new PublishResult(PublishOutcome.Published, job.Id, TargetPath: job.TargetPath, TrackId: outcome.TrackId, Warning: warning);
-    }
-
-    private FolderArtwork? CachedCover(string? path)
-    {
-        if (path is null) return null;
-        try
-        {
-            var bytes = _files.ReadBytes(path);
-            if (ImageProbe.TryRead(bytes) is { } image)
-                return new(path, new(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), image.Mime, image.Width, image.Height));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogInformation(ex, "The cached edition cover could not be read.");
-        }
-        return null;
     }
 
     private async Task<PublishResult> FailAsync(PublishJob job, string code)

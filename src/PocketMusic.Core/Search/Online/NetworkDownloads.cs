@@ -61,6 +61,10 @@ public static class NetworkDownloads
                 ExpectedDurationMs: raw.DurationMs, Quality: raw.Source == SourceIds.Bandcamp ? "MP3 128" : null)
             {
                 TargetRecordingMbid = copy.Mbid,
+                Artwork = raw.Source is "YouTube" or "YouTubeMusic"
+                    ? new DownloadArtwork(raw.AlbumId is null ? null : raw.Source, raw.AlbumId,
+                        Thumbnails: raw.ThumbnailUrl is { } url ? [new(url)] : null)
+                    : null,
                 Link = new LinkMetadata(LinkType.Track, Officiality: raw.Source == Sources.SoundCloud.SoundCloudParser.SourceName
                     ? Sources.SoundCloud.SoundCloudOfficiality.Label(raw.Officiality)
                     : raw.Officiality >= 1 ? "music_track" : raw.Officiality >= 0.8 ? "official_channel" : "video",

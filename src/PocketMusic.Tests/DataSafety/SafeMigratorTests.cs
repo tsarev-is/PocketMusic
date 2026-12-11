@@ -154,7 +154,8 @@ public sealed class SafeMigratorTests
             Assert.That(runner.GetPending(released).Select(m => (m.Version, m.Name)),
                 Is.EqualTo(new[] { (20, "history_imports"), (21, "audio_analysis"), (22, "lyrics_and_credits"), (23, "lyrics_steps"),
                     (24, "cover_origin"), (25, "source_edition"), (26, "restore_webm_albums"), (27, "file_swap"), (28, "account_transfer"),
-                    (29, "copy_verification"), (30, "download_target") }));
+                    (29, "copy_verification"), (30, "download_target"), (31, "download_artwork"), (32, "recheck_youtube_album_artwork"),
+                    (33, "repair_collection_path_case") }));
         }
 
         var result = await Migrator(runner).MigrateAsync();
@@ -169,10 +170,9 @@ public sealed class SafeMigratorTests
             Assert.That(runner.GetPending(upgraded), Is.Empty);
             Assert.That(upgraded.Query("SELECT file_id,state,lookup_requested,priority FROM file_analysis",
                 r => (r.GetInt32(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3))), Is.EqualTo(new[] { (9, "pending", 0, 0) }));
-            Assert.That(upgraded.Query("SELECT state,discography_json,target_recording_mbid,target_kind FROM download_job WHERE id=12",
-                r => (r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3))),
-                Is.EqualTo(new[] { ("queued", trackPlan, "d5d9c2c0-637a-4055-a07e-b6704fe9b51b", "new_track") }),
-                "a job of release 0.3.0 adds a new track as before");
+            Assert.That(upgraded.Query("SELECT state,discography_json,target_recording_mbid FROM download_job WHERE id=12",
+                r => (r.GetString(0), r.GetString(1), r.GetString(2))),
+                Is.EqualTo(new[] { ("queued", trackPlan, "d5d9c2c0-637a-4055-a07e-b6704fe9b51b") }));
             Assert.That(upgraded.Scalar<long>("""
                 SELECT copy_count FROM external_item WHERE id=21 AND source_id='video' AND title='Song'
                     AND origin='search' AND search_state='Found' AND import_batches='{}'
@@ -410,7 +410,8 @@ public sealed class SafeMigratorTests
                 Assert.That(Version(copy), Is.EqualTo(latest), fixture);
                 foreach (var (table, count) in before)
                 {
-                    Assert.That(after[table], Is.EqualTo(count), $"{Path.GetFileName(fixture)}: {table}");
+                    var expected = count + (table == "app_state" && before.GetValueOrDefault("file") > 0 ? 1 : 0);
+                    Assert.That(after[table], Is.EqualTo(expected), $"{Path.GetFileName(fixture)}: {table}");
                 }
             });
         }

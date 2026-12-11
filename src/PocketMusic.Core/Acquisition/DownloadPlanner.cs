@@ -1,3 +1,4 @@
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Sources;
 
 namespace PocketMusic.Core.Acquisition;
@@ -13,6 +14,18 @@ namespace PocketMusic.Core.Acquisition;
 /// </param>
 public sealed record DownloadUnit(DownloadJob Owner, IReadOnlyList<DownloadJob> Tracks)
 {
+    private OutboundIntent? _intent;
+
+    internal OutboundIntent Intent
+    {
+        get
+        {
+            var wifiOnly = WifiOnly;
+            return _intent is { } current && current.WifiOnly == wifiOnly
+                ? current : _intent = OutboundIntent.SelectedDownload(wifiOnly);
+        }
+    }
+
     /// <summary>
     /// Gets whether the process opens a playlist and selects items by index.
     /// </summary>

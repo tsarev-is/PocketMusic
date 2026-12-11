@@ -1,11 +1,15 @@
 using System.Collections.Concurrent;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library.Import;
+using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Networking;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Sources.Soulseek;
+using PocketMusic.Core.Sources.YouTube;
 using PocketMusic.Tests.Acquisition;
 using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Metadata;
 
 namespace PocketMusic.Tests.Sources.Soulseek;
 
@@ -100,6 +104,8 @@ internal sealed class FakeSoulseekSecrets : ISecretStore
 
 internal sealed class SoulseekFixture : IAsyncDisposable
 {
+    private MetadataRig? _metadata;
+
     private SoulseekFixture(DownloadHarness downloads)
     {
         Downloads = downloads;
@@ -112,6 +118,7 @@ internal sealed class SoulseekFixture : IAsyncDisposable
 
     internal DownloadHarness Downloads { get; }
     internal TempLibrary Library => Downloads.Library;
+    internal MetadataRig Metadata => _metadata ??= MetadataRig.Over(Library);
     internal FakeNetwork Network => Downloads.Network;
     internal FakeSoulseekWire Wire { get; } = new();
     internal FakeSoulseekSecrets Secrets { get; } = new();
@@ -137,9 +144,15 @@ internal sealed class SoulseekFixture : IAsyncDisposable
         var engine = new Engine(new SoulseekDownload(Session, Network, Library.Time, Library.Log.For<SoulseekDownload>(), Downloads.Store));
         var covers = new AlbumCoverPublisher(Library.Writer, Downloads.Safety.Files, Library.Thumbnails, Library.Events,
             Library.Log.For<AlbumCoverPublisher>(), Downloads.Safety.Directories, Library.Tags);
+        var boundary = new OutboundBoundary(Metadata.Journal, Metadata.Services, () => Network.IsUnmetered, Library.Log.For<OutboundBoundary>());
+        var youtube = new YouTubeMusicClient(new OutboundHttpClientFactory(boundary),
+            new YouTubeHealth(Library.Writer, Library.Time), _ => Metadata.Network);
+        var artwork = new DownloadCoverService(Metadata.Covers, new YouTubeAlbums(youtube, Library.Log.For<YouTubeAlbums>()),
+            covers, Library.Log.For<DownloadCoverService>(),
+            new YouTubeMusicSearch(youtube, null!, Metadata.Services, Library.Log.For<YouTubeMusicSearch>()));
         Runner = new DownloadRunner(Downloads.Store, engine, Downloads.Verifier, Downloads.Publishing, Library.Storage, Network, Downloads.Files,
-            Downloads.Safety.Directories, Library.Log.For<DownloadRunner>(), DownloadHarness.Fast, folderCovers: covers,
-            replacement: Downloads.RepairPublisher());
+            Downloads.Safety.Directories, Library.Log.For<DownloadRunner>(), DownloadHarness.Fast,
+            replacement: Downloads.RepairPublisher(), downloadCovers: artwork);
         Coordinator = new DownloadCoordinator(Downloads.Store, Runner, Downloads.Work, Network, Library.Storage, Downloads.Files,
             Downloads.Safety.Directories, Downloads.Settings, Library.Log.For<DownloadCoordinator>(), soulseek: Session);
     }
@@ -157,6 +170,8 @@ internal sealed class SoulseekFixture : IAsyncDisposable
             await run.WaitAsync(TimeSpan.FromSeconds(5));
         }
         Session.Dispose();
+        if (_metadata is not null)
+            await _metadata.DisposeAsync();
         await Downloads.DisposeAsync();
     }
 

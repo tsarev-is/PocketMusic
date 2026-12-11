@@ -7,6 +7,7 @@ using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Android;
+using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Import;
@@ -46,6 +47,8 @@ public sealed class LyricsAndCreditsWiringTests
         services.AddSingleton(library.Writer);
         services.AddSingleton(library.Database);
         services.AddSingleton(library.Tags);
+        services.AddSingleton(library.Events);
+        services.AddSingleton<DownloadJobStore>();
         services.AddSingleton(rig.Services);
         services.AddSingleton(rig.Tuning);
         services.AddSingleton(rig.Agent);

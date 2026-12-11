@@ -135,6 +135,7 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
     private readonly OutboundJournal? _outboundJournal;
     private readonly PocketMusic.Core.Sources.Imports.HistoryImportService? _historyImports;
     private readonly SafeMigrator? _safeMigrator;
+    private readonly CollectionPathRepair? _pathRepair;
     private readonly RestoreSwitcher? _restoreSwitcher;
     private readonly IBackupProbe? _backupProbe;
     private readonly SemaphoreSlim _continueLock = new(1, 1);
@@ -163,9 +164,10 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
         RestoreSwitcher? restoreSwitcher = null,
         IBackupProbe? backupProbe = null,
         OutboundJournal? outboundJournal = null,
-        PocketMusic.Core.Sources.Imports.HistoryImportService? historyImports = null)
+        PocketMusic.Core.Sources.Imports.HistoryImportService? historyImports = null, CollectionPathRepair? pathRepair = null)
     {
         _historyImports = historyImports;
+        _pathRepair = pathRepair;
         _outboundJournal = outboundJournal;
         _safeMigrator = safeMigrator;
         _restoreSwitcher = restoreSwitcher;
@@ -392,6 +394,15 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
             if (!await _appState.IsSetAsync(AppStateStore.AccessStepDone).ConfigureAwait(false))
             {
                 await _appState.SetAsync(AppStateStore.AccessStepDone, "1").ConfigureAwait(false);
+            }
+
+            if (_pathRepair is not null)
+            {
+                try { await _pathRepair.RunAsync(cancellationToken).ConfigureAwait(false); }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    _logger.LogWarning(exception, "Could not repair collection paths.");
+                }
             }
 
             // The collection is readable now; only the scan and new publications wait for the journal to be brought in line with

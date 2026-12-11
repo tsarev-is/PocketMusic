@@ -54,7 +54,10 @@ public sealed class ReplacementTargetTests
             using (var connection = Open(path))
             {
                 var runner = new MigrationRunner();
-                Assert.That(runner.GetPending(connection).Select(m => (m.Version, m.Name)), Is.EqualTo(new[] { (30, "download_target") }));
+                Assert.That(runner.GetPending(connection).Select(m => (m.Version, m.Name)), Is.EqualTo(new[]
+                {
+                    (30, "download_target"), (31, "download_artwork"), (32, "recheck_youtube_album_artwork"), (33, "repair_collection_path_case"),
+                }));
                 await runner.ApplyAsync(connection, CancellationToken.None);
 
                 Assert.Multiple(() =>
@@ -109,8 +112,12 @@ public sealed class ReplacementTargetTests
         var version = await Version(h, target);
         h.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
 
-        var id = await h.Coordinator.EnqueueReplacementAsync(target, version, FileSwapKind.Manual, Candidate("better"));
+        var candidate = Candidate("better");
+        candidate = candidate with { Item = candidate.Item with { Artwork = new("YouTubeMusic", "MPREb_candidate") } };
+        var id = await h.Coordinator.EnqueueReplacementAsync(target, version, FileSwapKind.Manual, candidate);
         var queued = await h.JobAsync(id!.Value);
+        Assert.That(queued.Artwork?.AlbumId, Is.EqualTo("MPREb_candidate"));
+        Assert.That((await h.Store.GetOverviewAsync()).Single(job => job.Id == id).Replacement, Is.EqualTo(queued.Replacement));
         Assert.That(DownloadTexts.RowTitle(queued), Is.EqualTo("Копия лучше для: An artist - Кукушка"));
         await h.RunAsync();
 

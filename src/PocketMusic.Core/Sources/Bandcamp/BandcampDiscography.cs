@@ -122,6 +122,7 @@ public sealed class BandcampDiscography(BandcampClient client)
             Quality: "MP3 128")
         {
             Discography = job,
+            Artwork = new(SourceIds.Bandcamp, edition.Id, album.Edition.CoverUrl, edition.Tracks.Count),
             InitialReason = usable.Count == 0 ? DownloadReason.PurchaseRequired : DownloadReason.None,
             Link = new(LinkType.Album, Available: usable.Count, Total: edition.Tracks.Count),
         };

@@ -1,8 +1,13 @@
 using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.YouTube;
 using PocketMusic.Tests.Library;
 using PocketMusic.Tests.Metadata;
 
@@ -18,7 +23,7 @@ public sealed class EditionTrackDownloadTests
     [Test]
     public async Task SingleSurvivesRestartThenMissingTracksJoinItsEditionWithTheSameCover()
     {
-        await using var rig = await DiscographyRig.CreateAsync();
+        await using var rig = new DiscographyRig(await Acquisition.DownloadHarness.CreateAsync(), withCoverSources: true);
         var edition = SourceAlbum() with { Id = "MPREb_release_a" };
         rig.Metadata.Network.Route(uri => uri.Host == "i.ytimg.com", _ => new(HttpStatusCode.OK)
         {
@@ -33,7 +38,7 @@ public sealed class EditionTrackDownloadTests
         Assert.That(stored.Discography!.Edition!.Id, Is.EqualTo(edition.Id));
         Assert.That(stored.Discography.Track!.Disc, Is.EqualTo(2));
         await rig.Work.Store.ApplyAsync(single, DownloadTrigger.Start);
-        rig.Work.BuildRunner(trackSearch: rig.Search);
+        rig.Work.BuildRunner(trackSearch: rig.Search, downloadCovers: rig.DownloadCovers);
         await rig.Work.RunAsync();
         var first = await rig.Work.JobAsync(single);
         Assert.That(first.State, Is.EqualTo(DownloadState.Imported), first.ErrorDetail);
@@ -44,14 +49,15 @@ public sealed class EditionTrackDownloadTests
 
         Assert.That(rig.Work.Engine.Units.SelectMany(u => u.Tracks).Select(j => j.SourceId),
             Is.EqualTo(new[] { "release-a-2", "release-a-1" }));
+        var coverHash = CoverImageFacts.ContentHash(File.ReadAllBytes(cover!));
         Assert.That(rig.Work.Library.Read(c => c.Query("""
-            SELECT t.disc_no,t.track_no,al.date,a.name,art.source_path,p.source_id
+            SELECT t.disc_no,t.track_no,al.date,a.name,art.sha256,p.source_id
             FROM track t JOIN release al ON al.id=t.release_id JOIN artist a ON a.id=al.album_artist_id
             JOIN artwork art ON art.id=al.artwork_id JOIN track_file tf ON tf.track_id=t.id JOIN provenance p ON p.file_id=tf.file_id
             ORDER BY t.disc_no
             """, r => (r.GetInt32(0), r.GetInt32(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5)))),
-            Is.EqualTo(new[] { (1, 1, "2008", "Artist", cover, "YouTubeMusic:release-a-1"),
-                (2, 1, "2008", "Artist", cover, "YouTubeMusic:release-a-2") }));
+            Is.EqualTo(new[] { (1, 1, "2008", "Artist", coverHash, "YouTubeMusic:release-a-1"),
+                (2, 1, "2008", "Artist", coverHash, "YouTubeMusic:release-a-2") }));
         Assert.That(rig.Work.Library.Count("SELECT count(*) FROM release"), Is.EqualTo(1));
         Assert.That(rig.Metadata.Network.Requests, Has.Count.EqualTo(1));
     }
@@ -76,19 +82,89 @@ public sealed class EditionTrackDownloadTests
         var job = (await rig.Downloads.StartTrackAsync(edition, 2))!.Value;
         await rig.Work.RunAsync();
         Assert.That((await rig.Work.JobAsync(job)).State, Is.EqualTo(DownloadState.Imported));
-        var release = rig.Work.Library.Read(c => c.Scalar<long>("SELECT id FROM release WHERE artwork_id=edition_artwork_id"));
+        var release = rig.Work.Library.Read(c => c.Scalar<long>("""
+            SELECT r.id FROM release r JOIN cover_origin o ON o.artwork_id=r.artwork_id AND o.release_id=r.id
+            WHERE o.provider='download-release' AND o.small=1
+            """));
         Assert.That(release, Is.Positive);
         Assert.That(rig.Work.Library.Read(c => c.Scalar<string>("SELECT album_id FROM download_cover WHERE job_id=@id AND bytes IS NOT NULL", ("@id", job))),
             Is.EqualTo(edition.Id));
 
         rig.Metadata.Network.Requests.Clear();
         CoverPolicyTests.Image(rig.Metadata, "/album-art=w1200-h1200", CoverFixtures.Image(1200));
-        await rig.Metadata.CoverPolicy.RefreshAsync([release]);
+        await rig.CoverPolicy.RefreshAsync([release]);
         Assert.That(rig.Work.Library.Read(c => c.Scalar<int?>("""
             SELECT o.width FROM release r JOIN cover_origin o ON o.release_id=r.id AND o.artwork_id=r.artwork_id
-            WHERE r.id=@id AND r.artwork_id IS NOT r.edition_artwork_id
+            WHERE r.id=@id AND o.small=0
             """, ("@id", release))), Is.EqualTo(1200));
         Assert.That(rig.Metadata.Network.Requests.Select(r => r.Uri.AbsolutePath), Is.EqualTo(new[] { "/album-art=w1200-h1200" }));
+    }
+
+    [Test]
+    public async Task AlbumPagePublishesA1200PixelImageWhenTheSourceHasOne()
+    {
+        await using var rig = new DiscographyRig(await Acquisition.DownloadHarness.CreateAsync(), withCoverSources: true);
+        rig.Metadata.Services.SetEnabled(OutboundProvider.CoverArtArchive, false);
+        var edition = SourceAlbum() with { Id = "MPREb_large", CoverUrl = "https://lh3.googleusercontent.com/large=w544-h544" };
+        CoverPolicyTests.Image(rig.Metadata, "/large=w544-h544", CoverFixtures.Image(544));
+        CoverPolicyTests.Image(rig.Metadata, "/large=w1200-h1200", CoverFixtures.Image(1200));
+        Assert.That(await rig.Catalog.EditionCoverAsync(edition, default), Is.Not.Null);
+        rig.Work.Verifier.Probe = _ => new(true, 120000);
+
+        var job = (await rig.Downloads.StartTrackAsync(edition, 2))!.Value;
+        await rig.Work.RunAsync();
+
+        Assert.That((await rig.Work.JobAsync(job)).State, Is.EqualTo(DownloadState.Imported));
+        Assert.That(rig.Work.Library.Read(c => c.Scalar<int>("SELECT width FROM cover_origin")), Is.EqualTo(1200));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task RecordedAlbumPagePublishesItsOwnCoverEvenWithAnArtistPhotoInTheOldCache(bool hasBrowseArt)
+    {
+        await using var rig = new DiscographyRig(await Acquisition.DownloadHarness.CreateAsync(), withCoverSources: true);
+        rig.Metadata.Services.SetEnabled(OutboundProvider.CoverArtArchive, false);
+        using var search = JsonDocument.Parse(DiscographyRig.SearchPage("rick-albums.json"));
+        var result = InnerTubeSearchParser.Parse(search.RootElement).First(row =>
+            row.Kind == RawKind.Album && row.Title == "Hold Me in Your Arms");
+        var page = JsonNode.Parse(DiscographyRig.SearchPage("hold-album-page.json"))!;
+        var header = page["contents"]!["twoColumnBrowseResultsRenderer"]!["tabs"]![0]!["tabRenderer"]!
+            ["content"]!["sectionListRenderer"]!["contents"]![0]!["musicResponsiveHeaderRenderer"]!.AsObject();
+        var artistPhoto = header["straplineThumbnail"]!["musicThumbnailRenderer"]!["thumbnail"]!["thumbnails"]!.AsArray().Last()!["url"]!.GetValue<string>();
+        var art = hasBrowseArt
+            ? header["thumbnail"]!["musicThumbnailRenderer"]!["thumbnail"]!["thumbnails"]!.AsArray().Last()!["url"]!.GetValue<string>()
+            : result.ThumbnailUrl!;
+        if (!hasBrowseArt)
+            header.Remove("thumbnail");
+
+        var artistBytes = CoverFixtures.Image(900);
+        CoverPolicyTests.Image(rig.Metadata, new Uri(artistPhoto).AbsolutePath, artistBytes);
+        var size = YouTubeCoverSource.RequestedSize(art) ?? 0;
+        var staleKey = CoverArtClient.CacheFileKey("youtube-album-art", result.Id, size);
+        Directory.CreateDirectory(rig.Metadata.CoversFolder);
+        File.WriteAllBytes(Path.Combine(rig.Metadata.CoversFolder, staleKey + ".jpg"), artistBytes);
+        await rig.Metadata.Cache.PutAsync("youtube-album-art", FormattableString.Invariant($"{result.Id}:{size}"),
+            CoverImageFacts.ContentHash(artistBytes), null, default);
+
+        var artBytes = CoverFixtures.Image(544);
+        CoverPolicyTests.Image(rig.Metadata, new Uri(art).AbsolutePath, artBytes);
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), page.ToJsonString());
+        var edition = (await rig.Catalog.EditionsAsync(new(result.Artists[0]),
+            new(result.Id, result.Title, ReleaseTypes.None, CoverUrl: result.ThumbnailUrl), null, true, default)).Single();
+        Assert.That(edition.CoverUrl, Is.EqualTo(hasBrowseArt ? art : null));
+        var cover = await rig.Catalog.EditionCoverAsync(edition, default);
+        Assert.That(cover, Is.Not.Null);
+        Assert.That(File.ReadAllBytes(cover!), Is.EqualTo(artBytes));
+        var track = edition.Tracks[0];
+        rig.Work.Verifier.Probe = _ => new(true, track.DurationMs);
+        var job = (await rig.Downloads.StartTrackAsync(edition, track.Position, cover: cover))!.Value;
+        await rig.Work.RunAsync();
+
+        Assert.That((await rig.Work.JobAsync(job)).State, Is.EqualTo(DownloadState.Imported));
+        Assert.That(rig.Work.Library.Read(c => c.Scalar<string>("SELECT sha256 FROM cover_origin WHERE provider='download-release'")),
+            Is.EqualTo(CoverImageFacts.ContentHash(artBytes)));
+        Assert.That(rig.Metadata.Network.Requests.Select(r => r.Uri.AbsolutePath),
+            Does.Contain("/youtubei/v1/browse").And.Contain(new Uri(art).AbsolutePath).And.Not.Contain(new Uri(artistPhoto).AbsolutePath));
     }
 
     [Test]
@@ -202,17 +278,27 @@ public sealed class EditionTrackDownloadTests
     }
 
     [Test]
-    public async Task SameNamedEditionsKeepSeparatePositionsEvenWhenTheRecordingBytesAreIdentical()
+    public async Task SameNamedEditionsKeepTheirOwnPositionsAndCoversWhenTheyShareAudioBytes()
     {
-        await using var rig = await DiscographyRig.CreateAsync();
+        await using var rig = new DiscographyRig(await Acquisition.DownloadHarness.CreateAsync(), withCoverSources: true);
         rig.Work.Verifier.Probe = _ => new(true, 120000);
-        foreach (var edition in new[] { SourceAlbum(), SourceAlbum("release-b") })
+        var hashes = new List<string>();
+        foreach (var (name, side) in new[] { ("release-a", 640), ("release-b", 720) })
         {
+            var path = "/" + name + "=w1200-h1200";
+            var edition = SourceAlbum(name) with { Id = "MPREb_" + name, CoverUrl = "https://lh3.googleusercontent.com" + path };
+            var bytes = CoverFixtures.Image(side);
+            CoverPolicyTests.Image(rig.Metadata, path, bytes);
+            hashes.Add(CoverImageFacts.ContentHash(bytes));
+
             var id = (await rig.Downloads.StartTrackAsync(edition, 2))!.Value;
             await rig.Work.RunAsync();
             Assert.That((await rig.Work.JobAsync(id)).State, Is.EqualTo(DownloadState.Imported));
         }
+
+        Assert.That(rig.Work.Library.Count("SELECT count(*) FROM file"), Is.EqualTo(1));
         Assert.That(rig.Work.Library.Count("SELECT count(DISTINCT release_id) FROM track"), Is.EqualTo(2));
+        Assert.That(rig.Work.Library.Read(c => c.Query("SELECT sha256 FROM cover_origin ORDER BY release_id", r => r.GetString(0))), Is.EqualTo(hashes));
     }
 
     [TestCase(false, false, DownloadReason.NoNetwork)]

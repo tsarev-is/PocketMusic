@@ -22,6 +22,14 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         + "EXISTS(SELECT 1 FROM file_analysis a WHERE a.file_id=coalesce("
         + "(SELECT file_id FROM publish_job WHERE id=download_job.publish_job_id),"
         + "(SELECT file_id FROM v_track_playable_file WHERE track_id=download_job.track_id)) AND a.acoustid_state='other_recording')";
+    private const string CoverMissingColumn =
+        """
+        state='imported' AND EXISTS (
+            SELECT 1 FROM track t JOIN release r ON r.id=t.release_id WHERE t.id=download_job.track_id AND r.artwork_id IS NULL
+            UNION ALL
+            SELECT 1 FROM download_job child JOIN track t ON t.id=child.track_id JOIN release r ON r.id=t.release_id
+            WHERE child.parent_id=download_job.id AND child.state='imported' AND child.superseded=0 AND r.artwork_id IS NULL)
+        """;
     private const string RepairCodecColumn = """
         , CASE WHEN target_ref GLOB 'pocketmusic-repair:*' THEN
             (SELECT f.codec FROM track_file tf JOIN file f ON f.id=tf.file_id
@@ -29,7 +37,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         END
         """;
     private const string TargetColumns = ", CASE WHEN target_kind='replacement' THEN target_track_id END, expected_file_id, expected_sha256, swap_kind";
-    private const string Columns = BaseColumns + ", discography_json" + RepairCodecColumn + TargetColumns;
+    private const string Columns = BaseColumns + ", discography_json, artwork_json, " + CoverMissingColumn + RepairCodecColumn + TargetColumns;
 
     private readonly Library.Ui.PlaylistService? _playlists;
     private readonly LibraryDbWriter _writer;
@@ -159,9 +167,9 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             }
 
             c.Execute(
-                "UPDATE download_job SET kind = @k, url = COALESCE(@url, url), title = @title, artist = @artist, album = @album, link_json = @link, quality = COALESCE(@quality, quality), updated_at = @now WHERE id = @id",
+                "UPDATE download_job SET kind = @k, url = COALESCE(@url, url), title = @title, artist = @artist, album = @album, link_json = @link, artwork_json=@artwork, quality = COALESCE(@quality, quality), updated_at = @now WHERE id = @id",
                 ("@k", KindName(kind)), ("@url", item.Url), ("@title", item.Title), ("@artist", item.Artist), ("@album", item.Album),
-                ("@now", Now), ("@id", linkId), ("@link", LinkJson(item.Link)), ("@quality", item.Quality));
+                ("@now", Now), ("@id", linkId), ("@link", LinkJson(item.Link)), ("@artwork", ArtworkJson(item.Artwork)), ("@quality", item.Quality));
             if (item.Link?.Type == LinkType.Playlist && item.Url is not null && tracks.Count > 0)
             {
                 var key = DownloadLinks.PlaylistKey(item.Url);
@@ -213,8 +221,8 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             json_set(json_remove(discography_json, '$.edition.tracks', '$.edition.relatedMbids', '$.candidates', '$.track'),
                 '$.edition.tracks', json('[]'),
                 '$.listedCandidates', coalesce(json_array_length(discography_json, '$.candidates'), 0))
-            END
-        """ + RepairCodecColumn + TargetColumns;
+            END, NULL,
+        """ + " " + CoverMissingColumn + RepairCodecColumn + TargetColumns;
 
     /// <summary>
     /// Reads job progress without materializing album track lists and candidate maps.
@@ -664,10 +672,10 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             """
             INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, reason,
                 wifi_only, expected_duration_ms, expected_size, quality, track_id, stage_times, created_at, updated_at, finished_at, link_json,
-                candidates_json, discography_json, target_recording_mbid, target_kind, target_track_id, expected_file_id, expected_sha256,
+                candidates_json, discography_json, target_recording_mbid, artwork_json, target_kind, target_track_id, expected_file_id, expected_sha256,
                 swap_kind)
             VALUES (@parent, @kind, @target, @source, @sid, @url, @index, @title, @artist, @album, @state, @reason, @wifi, @duration,
-                @size, @quality, @track, @stages, @now, @now, @finished, @link, @candidates, @discography, @mbid, @target_kind,
+                @size, @quality, @track, @stages, @now, @now, @finished, @link, @candidates, @discography, @mbid, @artwork, @target_kind,
                 @target_track, @expected_file, @expected_sha, @swap_kind)
             """,
             ("@parent", parentId), ("@kind", KindName(importedTrack.HasValue ? DownloadKind.Track : request.Kind)), ("@target", repair?.ToString() ?? item.TargetRef), ("@source", item.Source),
@@ -679,6 +687,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             ("@now", now), ("@finished", state is DownloadState.Imported or DownloadState.Failed ? now : null), ("@link", LinkJson(item.Link)),
             ("@candidates", request.Candidates is { Count: > 0 } offered ? DownloadCandidates.Write(offered) : null),
             ("@mbid", item.TargetRecordingMbid ?? item.Discography?.TrackDetails?.RecordingMbid), ("@discography", DiscographyJsonOf(item.Discography)),
+            ("@artwork", ArtworkJson(item.Artwork)),
             ("@target_kind", replacement is null ? "new_track" : "replacement"), ("@target_track", replacement?.TrackId),
             ("@expected_file", replacement?.Expected.FileId), ("@expected_sha", replacement?.Expected.Sha256),
             ("@swap_kind", replacement is null ? null : DownloadReplacement.KindName(replacement.SwapKind)));
@@ -697,6 +706,27 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
 
         return id;
     }
+
+    internal Task<bool> HasDownloadCoverAsync(string? releaseKey, string? mbid, CancellationToken token) =>
+        releaseKey is null && mbid is null ? Task.FromResult(false) : _writer.Database.ReadAsync(c => c.Scalar<long>(
+            """
+            SELECT EXISTS(
+                SELECT 1 FROM release r JOIN cover_origin o ON o.release_id=r.id AND o.artwork_id=r.artwork_id
+                WHERE o.available=1 AND r.download_cover_repair IS NOT r.artwork_id AND (
+                    (@mbid IS NOT NULL AND r.mbid=@mbid AND o.provider='caa')
+                    OR (@mbid IS NULL AND r.download_source_key=@key AND o.provider IN ('download-release','caa'))))
+            """, ("@key", releaseKey), ("@mbid", mbid)) != 0, token);
+
+    internal Task<byte[]?> PinnedCoverAsync(long jobId, string albumId, CancellationToken token) =>
+        _writer.Database.ReadAsync(c => c.Scalar<byte[]>(
+            "SELECT bytes FROM download_cover WHERE job_id=@job AND album_id=@album",
+            ("@job", jobId), ("@album", albumId)), token);
+
+    internal Task ReleasePinnedCoverAsync(long jobId) => _writer.ExecuteAsync(c => c.Execute(
+        """
+        UPDATE download_cover SET bytes=NULL WHERE job_id=@job AND EXISTS (
+            SELECT 1 FROM download_job WHERE id=@job AND state='imported')
+        """, ("@job", jobId)));
 
     private static void SaveCover(SqliteConnection connection, long id, Metadata.CoverArt.DownloadCoverReference? cover)
     {
@@ -926,7 +956,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 publish_job_id = @publish, track_id = @track, wifi_only = @wifi, candidate_ref = @candidate,
                 candidates_json = @candidates, expected_duration_ms = @duration, expected_size = @size, error_detail = @detail,
                 stage_times = @stages, updated_at = @updated, finished_at = @finished, staged_from = @from, verified = @verified, link_json = @link,
-                discography_json = @discography
+                discography_json = @discography, artwork_json=@artwork
             WHERE id = @id
             """,
             ("@kind", KindName(job.Kind)), ("@source", job.Source), ("@sid", job.SourceId), ("@url", job.Url), ("@title", job.Title), ("@artist", job.Artist), ("@album", job.Album),
@@ -938,16 +968,27 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             ("@candidates", job.CandidatesJson), ("@duration", job.ExpectedDurationMs), ("@size", job.ExpectedSize),
             ("@detail", job.ErrorDetail), ("@stages", job.StageTimes), ("@updated", job.UpdatedAt.ToUnixTimeMilliseconds()),
             ("@finished", job.FinishedAt?.ToUnixTimeMilliseconds()), ("@from", job.StagedFrom), ("@verified", job.Verified), ("@link", LinkJson(job.Link)),
-            ("@discography", DiscographyJsonOf(job.Discography)), ("@id", job.Id));
+            ("@discography", DiscographyJsonOf(job.Discography)), ("@artwork", ArtworkJson(job.Artwork)), ("@id", job.Id));
     }
 
     private static string? LinkJson(LinkMetadata? info) => info is null ? null : JsonSerializer.Serialize(info, DownloadJson.Default.LinkMetadata);
+
+    private static string? ArtworkJson(DownloadArtwork? artwork) =>
+        artwork is null ? null : JsonSerializer.Serialize(artwork, DownloadJson.Default.DownloadArtwork);
+
+    internal static LinkMetadata? ReadLink(string? json) =>
+        json is null ? null : JsonSerializer.Deserialize(json, DownloadJson.Default.LinkMetadata);
+
+    internal static DownloadArtwork? ReadArtwork(string? json) =>
+        json is null ? null : JsonSerializer.Deserialize(json, DownloadJson.Default.DownloadArtwork);
 
     private static DownloadJob Map(SqliteDataReader r)
     {
         return new DownloadJob
         {
             OtherRecording = r.GetBoolean(39),
+            Artwork = ReadArtwork(r.GetStringOrNull(41)),
+            CoverMissing = r.GetBoolean(42),
             Id = r.GetInt64(0),
             ParentId = r.GetInt64OrNull(1),
             Kind = Parse<DownloadKind>(r.GetString(2)),
@@ -987,12 +1028,12 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             Verified = r.GetBoolean(36),
             Superseded = r.GetBoolean(37),
             Discography = ReadDiscography(r.GetStringOrNull(40)),
-            RepairCodec = r.GetStringOrNull(41),
-            Replacement = r.GetInt64OrNull(42) is { } target && r.GetInt64OrNull(43) is { } expected && r.GetStringOrNull(44) is { } sha
-                && r.GetStringOrNull(45) is { } swap
+            Link = ReadLink(r.GetStringOrNull(38)),
+            RepairCodec = r.GetStringOrNull(43),
+            Replacement = r.GetInt64OrNull(44) is { } target && r.GetInt64OrNull(45) is { } expected && r.GetStringOrNull(46) is { } sha
+                && r.GetStringOrNull(47) is { } swap
                 ? new DownloadReplacement(target, new FileSwapVersion(expected, sha), DownloadReplacement.ParseKind(swap))
                 : null,
-            Link = r.GetStringOrNull(38) is { } json ? JsonSerializer.Deserialize(json, DownloadJson.Default.LinkMetadata) : null,
         };
     }
 

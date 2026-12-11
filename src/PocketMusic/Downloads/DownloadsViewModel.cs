@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Library;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Discography;
@@ -111,6 +112,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     private IReadOnlyList<FileSwapReview> _reviews = [];
     private readonly ITrackDetailsPresenter? _details;
     private readonly ITrackInfoSource? _covers;
+    private readonly LibraryEvents? _libraryEvents;
     private int _refreshing;
     private long _readVersion;
     private long _displayedVersion;
@@ -177,11 +179,12 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         ISystemPanels? panels = null, IAccessibilityAnnouncer? announcer = null, TimeProvider? time = null, IWishlistSink? wishlist = null,
         ICandidatePreview? preview = null, ILogger<DownloadsViewModel>? logger = null, ITrackInfoSource? covers = null,
         WishlistStore? wishlistStore = null, WishlistDownloads? wishlistDownloads = null, DiscographyPages? discographyPages = null,
-        ITrackDetailsPresenter? details = null, FileSwapService? swaps = null)
+        ITrackDetailsPresenter? details = null, LibraryEvents? libraryEvents = null, FileSwapService? swaps = null)
     {
         _details = details;
         _swaps = swaps;
         _covers = covers;
+        _libraryEvents = libraryEvents;
         _coordinator = coordinator;
         _navigator = navigator;
         _settings = settings;
@@ -195,6 +198,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         _segment = settings.Get(SegmentKey) == nameof(DownloadSegment.Wishlist) ? DownloadSegment.Wishlist : DownloadSegment.Downloads;
         _wifiOnly = coordinator.WifiOnly;
         coordinator.Store.Changed += OnStoreChanged;
+        if (_libraryEvents is not null && _covers is not null)
+            _libraryEvents.Changed += OnLibraryChanged;
         if (_swaps is not null)
         {
             _swaps.ReviewsChanged += OnStoreChanged;
@@ -621,6 +626,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     public void Dispose()
     {
         _coordinator.Store.Changed -= OnStoreChanged;
+        if (_libraryEvents is not null && _covers is not null)
+            _libraryEvents.Changed -= OnLibraryChanged;
         if (_swaps is not null)
         {
             _swaps.ReviewsChanged -= OnStoreChanged;
@@ -687,6 +694,16 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         }
 
         return row;
+    }
+
+    private void OnLibraryChanged(object? sender, LibraryChange change)
+    {
+        UiThread.Run(() =>
+        {
+            foreach (var row in _rows.Values.Where(row => row.CoverTrackId is { } id && change.TrackIds.Contains(id)))
+                LoadCover(row, row.CoverTrackId, refresh: true);
+        });
+        OnStoreChanged();
     }
 
     private void OnStoreChanged()
@@ -909,9 +926,10 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
             _rows[job.Id] = row;
         }
 
+        var coverArrived = row.Job is { CoverMissing: true } && !job.CoverMissing;
         row.Update(job, progress, own.Count > 0, _expanded.Contains(job.Id), depth, Wishlist is not null,
             !job.IsWorkItem && DownloadAggregation.MissingOf(tracks).Count > 0);
-        LoadCover(row, job.TrackId ?? tracks.Select(t => t.TrackId).FirstOrDefault(t => t is not null));
+        LoadCover(row, job.TrackId ?? tracks.Select(t => t.TrackId).FirstOrDefault(t => t is not null), coverArrived);
         if (row.Cover is null && job.Kind == DownloadKind.Discography && DiscographyPages is { } pages &&
             pages.Catalog.CachedBatchPicture(job.Discography?.ArtistBrowseId,
                 own.Select(j => j.Discography?.Edition?.GroupId).OfType<string>()) is { } picture &&
@@ -950,18 +968,18 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         }
     }
 
-    private void LoadCover(DownloadRowModel row, long? trackId)
+    private void LoadCover(DownloadRowModel row, long? trackId, bool refresh = false)
     {
-        if (_covers is null || trackId is not { } id || row.CoverTrackId == id)
+        if (_covers is null || trackId is not { } id || !refresh && row.CoverTrackId == id)
         {
             return;
         }
 
         row.CoverTrackId = id;
-        _ = LoadCoverAsync(row, id);
+        _ = LoadCoverAsync(row, id, ++row.CoverLoadVersion);
     }
 
-    private async Task LoadCoverAsync(DownloadRowModel row, long trackId)
+    private async Task LoadCoverAsync(DownloadRowModel row, long trackId, long version)
     {
         try
         {
@@ -974,9 +992,12 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
 
             UiThread.Run(() =>
             {
-                if (row.CoverTrackId == trackId)
+                if (row.CoverLoadVersion == version && _rows.GetValueOrDefault(row.Id) == row)
                 {
+                    var previous = row.Cover;
                     row.Cover = new CoverImage(bitmap);
+                    if (previous is CoverImage old)
+                        old.Dispose();
                 }
                 else
                 {
@@ -1077,6 +1098,7 @@ public sealed partial class DownloadRowModel : ObservableObject
     public long Id => Job.Id;
 
     internal long? CoverTrackId { get; set; }
+    internal long CoverLoadVersion { get; set; }
     internal string? CachedPicturePath { get; set; }
 
     /// <summary>
@@ -1113,6 +1135,8 @@ public sealed partial class DownloadRowModel : ObservableObject
         IsExpandable = hasChildren;
         IsExpanded = hasChildren && expanded;
         Status = job is { State: DownloadState.Imported, OtherRecording: true } ? PocketMusic.Resources.Strings.DownloadVerificationMismatch : DownloadTexts.Status(job, progress);
+        if (job.CoverMissing)
+            Status += " · " + PocketMusic.Resources.Strings.DownloadCoverMissing;
         SourceLine = DownloadTexts.SourceLine(job);
         var downloading = job.State == DownloadState.Downloading;
         if (progress is { Total: > 0 } parent)
@@ -1141,6 +1165,8 @@ public sealed partial class DownloadRowModel : ObservableObject
 
         Actions = actions;
         AccessibleName = DownloadTexts.RowName(job, progress);
+        if (job.CoverMissing)
+            AccessibleName += ". " + PocketMusic.Resources.Strings.DownloadCoverMissing;
         if (stateChanged)
         {
             OnPropertyChanged(nameof(IsError));
