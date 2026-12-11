@@ -142,9 +142,8 @@ public sealed class HistoryImportReviewTests
         }
     }
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public async Task GrantedStreamIsReadOnceAndItsPrivateCopyIsRemoved(bool shared)
+    [AvaloniaTest]
+    public async Task GrantedStreamIsReadOnceAndItsPrivateCopyIsRemoved([Values] bool shared)
     {
         await using var library = await HistoryLibrary.Create();
         var dirs = new PocketMusic.Core.Platform.AppDirectories(library.Root, library.Root, library.Root);
@@ -157,9 +156,16 @@ public sealed class HistoryImportReviewTests
         var parsed = await library.Service.ReadAsync(file!, null, null, default, displayName: "export");
         Assert.That(parsed.Playlists.Single().Name, Is.EqualTo("Morning"));
         var model = new HistoryImportViewModel(library.Service);
-        await model.OpenFileAsync(file!, deleteAfterRead: true, displayName: "export");
+        try
+        {
+            await model.OpenFileAsync(file!, deleteAfterRead: true, displayName: "export");
+        }
+        finally
+        {
+            await model.InitialPastRefresh;
+        }
+
         Assert.That(File.Exists(file), Is.False);
-        await model.InitialPastRefresh;
     }
 
     [Test]
@@ -304,9 +310,9 @@ public sealed class HistoryImportReviewTests
     public async Task JsonProgress_ArrivesBeforeEof()
     {
         var json = Encoding.UTF8.GetBytes(ListenArray(800));
-        var stream = new GateStream(json);
+        using var stream = new GateStream(json);
         var early = false;
-        var progress = new SyncProgress(_ => early |= !stream.Eof);
+        var progress = new SyncProgress(update => early |= update.Done is > 0 and < 800 && stream.Position < stream.Length);
         var parsed = await JsonExports.ReadAsync(stream, "StreamingHistory_music_0.json", json.Length, progress, CancellationToken.None);
         Assert.Multiple(() =>
         {
@@ -320,7 +326,7 @@ public sealed class HistoryImportReviewTests
         var signaled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var watched = Task.Run(() => ExportReader.ReadAsync(zip, null, new SyncProgress(update =>
         {
-            if (update.Done > 0 && signaled.TrySetResult())
+            if (update.Done is > 0 and < 800 && signaled.TrySetResult())
                 releaseReader.Wait();
         }), CancellationToken.None));
         try
@@ -654,6 +660,7 @@ public sealed class HistoryImportReviewTests
         await using var library = await HistoryLibrary.Create();
         var model = new HistoryImportViewModel(library.Service, picker: new RevokedPicker());
         await model.PickCommand.ExecuteAsync(null);
+        await model.InitialPastRefresh;
         Dispatcher.UIThread.RunJobs();
         Assert.That((model.Phase, model.Message), Is.EqualTo((HistoryImportPhase.Error, HistoryImportTexts.ReadFailed)));
     }
@@ -859,8 +866,6 @@ public sealed class HistoryImportReviewTests
     {
         private int _pos;
 
-        public bool Eof { get; private set; }
-
         public override bool CanRead => true;
 
         public override bool CanSeek => canSeek;
@@ -879,7 +884,6 @@ public sealed class HistoryImportReviewTests
         {
             if (_pos >= data.Length)
             {
-                Eof = true;
                 return 0;
             }
 

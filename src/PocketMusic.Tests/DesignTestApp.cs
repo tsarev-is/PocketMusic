@@ -17,8 +17,12 @@ namespace PocketMusic.Tests;
 
 public static class DesignTestApp
 {
-    public static AppBuilder BuildAvaloniaApp()
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure(CreateApp).WithInterFont().UseSkia()
+        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+
+    private static App CreateApp()
     {
+        // The builder is reused across headless tests, while the shell and its cached pages belong to one application.
         App.Services = new ServiceCollection()
             .AddSingleton<TimeProvider>(new FakeTimeProvider())
             .AddSingleton<IAppSettings, MemorySettings>()
@@ -43,8 +47,7 @@ public static class DesignTestApp
                 new PocketMusic.Shell.LibraryRootViewModel(sp.GetRequiredService<LibraryOverviewViewModel>(), null)))
             .AddSingleton<PocketMusic.Shell.ShellViewModel>()
             .BuildServiceProvider();
-        return AppBuilder.Configure<App>().WithInterFont().UseSkia()
-            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+        return new App();
     }
 
     /// <summary>

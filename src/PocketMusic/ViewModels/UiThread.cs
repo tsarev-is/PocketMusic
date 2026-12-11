@@ -1,4 +1,4 @@
-using Avalonia.Threading;
+using Avalonia;
 
 namespace PocketMusic.ViewModels;
 
@@ -52,13 +52,16 @@ internal static class UiThread
             return;
         }
 
-        if (Dispatcher.UIThread.CheckAccess())
+        // The global dispatcher is lazily created by its first caller. Use the dispatcher
+        // owned by the application, including when a headless application is being reset.
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
         {
             action();
         }
         else
         {
-            Dispatcher.UIThread.Post(action);
+            dispatcher.Post(action);
         }
     }
 
@@ -76,7 +79,14 @@ internal static class UiThread
             return;
         }
 
-        Dispatcher.UIThread.Post(action);
+        if (Application.Current?.Dispatcher is { } dispatcher)
+        {
+            dispatcher.Post(action);
+        }
+        else
+        {
+            action();
+        }
     }
 
     private static bool QueueUntilReady(Action action)

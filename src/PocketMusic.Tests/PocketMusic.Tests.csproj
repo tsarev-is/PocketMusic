@@ -3,6 +3,10 @@
         <TargetFramework>net10.0</TargetFramework>
         <IsPackable>false</IsPackable>
         <IsTestProject>true</IsTestProject>
+        <!-- Enforce the per-test deadline even when a dispatcher loop cannot observe cancellation. -->
+        <VSTestBlameHang>true</VSTestBlameHang>
+        <VSTestBlameHangTimeout>120s</VSTestBlameHangTimeout>
+        <VSTestBlameHangDumpType>none</VSTestBlameHangDumpType>
     </PropertyGroup>
 
     <ItemGroup>

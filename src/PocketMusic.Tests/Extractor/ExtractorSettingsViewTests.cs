@@ -45,31 +45,41 @@ public sealed class ExtractorSettingsViewTests
     }
 
     [AvaloniaTest]
-    public void CheckButtonDisablesDuringCheckAndSignatureRefusalIsVisibleAfterward()
+    public async Task CheckButtonDisablesDuringCheckAndSignatureRefusalIsVisibleAfterward()
     {
         var runtime = new FakeRuntime(BundledOnly() with { AutomaticUpdates = false });
-        WithView(runtime, (view, model) =>
+        var (window, view, model) = ShowView(runtime);
+        try
         {
-            _ = model.CheckCommand.ExecuteAsync(null);
-            Dispatcher.UIThread.RunJobs();
             var button = Control<Button>(view, "CheckButton");
             var automatic = (SettingsRow)Control<ContentControl>(view, "AutomaticCheck").Content!;
             var presenter = automatic.FocusTarget.GetVisualDescendants().OfType<ContentPresenter>().Single();
 
-            Assert.Multiple(() =>
+            var check = model.CheckCommand.ExecuteAsync(null);
+            try
             {
-                Assert.That(Text(view, "CheckResultText"), Is.EqualTo("Проверяем…"));
-                Assert.That(button.IsEffectivelyEnabled, Is.False);
-                Assert.That(automatic.FocusTarget.IsEffectivelyEnabled, Is.False);
-                Assert.That(automatic.FocusTarget.Opacity, Is.EqualTo(0.38).Within(0.01));
-                Assert.That(((ISolidColorBrush)presenter.Background!).Color.A, Is.Zero);
-            });
+                Dispatcher.UIThread.RunJobs();
+                Assert.Multiple(() =>
+                {
+                    Assert.That(Text(view, "CheckResultText"), Is.EqualTo("Проверяем…"));
+                    Assert.That(button.IsEffectivelyEnabled, Is.False);
+                    Assert.That(automatic.FocusTarget.IsEffectivelyEnabled, Is.False);
+                    Assert.That(automatic.FocusTarget.Opacity, Is.EqualTo(0.38).Within(0.01));
+                    // The brush transition may still be painting an intermediate color.
+                    var background = presenter.GetBaseValue(ContentPresenter.BackgroundProperty);
+                    Assert.That((background.Value as ISolidColorBrush)?.Color.A, Is.EqualTo(0));
+                });
+            }
+            finally
+            {
+                runtime.Set(runtime.Status with
+                {
+                    IsChecking = false, LastCheck = new ExtractorCheck(Now, ExtractorUpdateResult.BadSignature),
+                });
+                runtime.Finished.SetResult(ExtractorUpdateResult.BadSignature);
+                await check;
+            }
 
-            runtime.Set(runtime.Status with
-            {
-                IsChecking = false, LastCheck = new ExtractorCheck(Now, ExtractorUpdateResult.BadSignature),
-            });
-            runtime.Finished.SetResult(ExtractorUpdateResult.BadSignature);
             Dispatcher.UIThread.RunJobs();
             Assert.Multiple(() =>
             {
@@ -77,7 +87,11 @@ public sealed class ExtractorSettingsViewTests
                 Assert.That(Text(view, "ActiveText"), Is.EqualTo("2026.11.23 · из приложения"));
                 Assert.That(button.IsEffectivelyEnabled, Is.True);
             });
-        });
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaTest]
@@ -157,20 +171,26 @@ public sealed class ExtractorSettingsViewTests
 
     private static void WithView(FakeRuntime runtime, Action<ExtractorSettingsView, ExtractorSettingsViewModel> check)
     {
-        var clock = new FakeTimeProvider(Now);
-        clock.SetLocalTimeZone(TimeZoneInfo.Utc);
-        var model = new ExtractorSettingsViewModel(runtime, clock, NullLogger<ExtractorSettingsViewModel>.Instance);
-        var view = new ExtractorSettingsView { DataContext = model };
-        var window = DesignTestApp.Show(view);
+        var (window, view, model) = ShowView(runtime);
         try
         {
-            Dispatcher.UIThread.RunJobs();
             check(view, model);
         }
         finally
         {
             window.Close();
         }
+    }
+
+    private static (Window Window, ExtractorSettingsView View, ExtractorSettingsViewModel Model) ShowView(FakeRuntime runtime)
+    {
+        var clock = new FakeTimeProvider(Now);
+        clock.SetLocalTimeZone(TimeZoneInfo.Utc);
+        var model = new ExtractorSettingsViewModel(runtime, clock, NullLogger<ExtractorSettingsViewModel>.Instance);
+        var view = new ExtractorSettingsView { DataContext = model };
+        var window = DesignTestApp.Show(view);
+        Dispatcher.UIThread.RunJobs();
+        return (window, view, model);
     }
 
     private static T Control<T>(Control view, string name) where T : Control => view.FindControl<T>(name)!;

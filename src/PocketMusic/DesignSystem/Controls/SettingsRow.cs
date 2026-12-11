@@ -68,6 +68,7 @@ public sealed class SettingsRow : Grid
         {
             var button = new MediaCard(label, false)
             {
+                Classes = { "flat" },
                 Content = _layout, Padding = new Thickness(0, 8), MinHeight = 56,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             };

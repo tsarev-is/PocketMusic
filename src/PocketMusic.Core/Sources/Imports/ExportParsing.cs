@@ -184,7 +184,7 @@ public static class ExportReader
                 await using var limited = new LimitedEntryStream(entry.Open(), entry, ZipLimits.Default);
                 IProgress<ParseProgress>? entryProgress = progress is null
                     ? null
-                    : new Progress<ParseProgress>(update => progress.Report(new ParseProgress(done + update.Done, Math.Max(done + update.EstimatedTotal, done + update.Done))));
+                    : new EntryProgress(progress, done);
                 var one = await ReadOneAsync(limited, entry.FullName, columns, entry.Length, entryProgress, cancellationToken).ConfigureAwait(false);
                 if (limited.BrokeLimit)
                 {
@@ -211,6 +211,15 @@ public static class ExportReader
             }
 
             return builder.ToExport();
+        }
+    }
+
+    private sealed class EntryProgress(IProgress<ParseProgress> progress, long completedEntries) : IProgress<ParseProgress>
+    {
+        public void Report(ParseProgress update)
+        {
+            var done = completedEntries + update.Done;
+            progress.Report(new ParseProgress(done, Math.Max(completedEntries + update.EstimatedTotal, done)));
         }
     }
 
