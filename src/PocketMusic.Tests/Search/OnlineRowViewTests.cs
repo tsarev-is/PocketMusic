@@ -192,6 +192,9 @@ public sealed class OnlineRowViewTests
         Assert.That(scene.MenuButton(OnlineSearchTexts.OpenInSoundCloud), Is.Not.Null);
         Assert.That(scene.MenuButton(OnlineSearchTexts.Download), Is.Not.Null, "the stream is downloaded, not the original");
         scene.Choose(OnlineSearchTexts.OpenInSoundCloud);
+        // The sheet leaves on a dispatcher timer, which only a running dispatcher loop fires: without it the wait below ran out
+        // its ten seconds.
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(500));
         scene.Until(() => scene.MenuButton(OnlineSearchTexts.OpenInSoundCloud) is null);
         Assert.That(scene.Links.Opened, Is.EqualTo(new[] { new Uri("https://soundcloud.com/burial-uk-1/archangel") }),
             "the page of the track is opened once, by its permalink");

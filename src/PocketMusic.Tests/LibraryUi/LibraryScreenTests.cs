@@ -69,7 +69,8 @@ public sealed partial class LibraryScreenTests
             services = collection.BuildServiceProvider();
             LibraryPages.Register(h.Navigator.Pages, services);
             LibraryPages.Root(roots, actions);
-            ShellRoots.Register(roots, new HomeViewModel(h.HomeSource, h.Navigator, library: actions), null);
+            h.Home = new HomeViewModel(h.HomeSource, h.Navigator, library: actions);
+            ShellRoots.Register(roots, h.Home, null);
         });
         shell.Shell.SelectTab(TabId.Library);
         shell.View.FinishTransitions();

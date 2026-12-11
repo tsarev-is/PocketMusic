@@ -39,6 +39,10 @@ dotnet test PocketMusic.Tests
 dotnet publish PocketMusic.Android -c Release
 ```
 
+Test fixtures run in parallel, except the ones with headless UI tests (category `UI`): they run one at a time, since a
+process has one headless UI thread. To spread them over `n` processes, set `PM_UI_SHARDS=n` and run each `TestCategory=UI<i>`
+filter, plus `TestCategory!=UI`, in its own `dotnet test`.
+
 The desktop suite can run independently. After a Debug Android build, run its manifest test from `src` against the merged output used for packaging.
 
 ```bash

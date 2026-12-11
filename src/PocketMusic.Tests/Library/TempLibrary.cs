@@ -166,7 +166,8 @@ internal sealed class TempLibrary : IAsyncDisposable
         Scanner.Dispose();
         SearchIndex.Dispose();
         await Writer.DisposeAsync();
-        SqliteConnection.ClearAllPools();
+        // Only this library's pool: the fixtures running beside it keep theirs.
+        Database.ClearPool();
         try
         {
             Directory.Delete(Root, recursive: true);

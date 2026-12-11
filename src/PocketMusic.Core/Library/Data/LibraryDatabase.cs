@@ -41,6 +41,15 @@ public sealed class LibraryDatabase
     public string Path { get; }
 
     /// <summary>
+    /// Closes the idle pooled connections to this database and to no other.
+    /// </summary>
+    internal void ClearPool()
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        SqliteConnection.ClearPool(connection);
+    }
+
+    /// <summary>
     /// Opens a connection for reading. Read inside a transaction (<see cref="ReadAsync{T}"/>) to see one consistent snapshot.
     /// </summary>
     /// <returns>

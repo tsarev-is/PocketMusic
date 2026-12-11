@@ -118,7 +118,9 @@ public sealed class WishlistTests
         for (var i = 0; i < 4; i++)
         {
             library.Time.Advance(TimeSpan.FromMilliseconds(200));
-            library.Events.Raise(new LibraryChange([], LibraryChangeKind.Updated));
+            // A change without tracks is not raised at all: the burst would not hold the first check back, and that check, slowed
+            // down by a busy machine, could read the album seeded below.
+            library.Events.Raise(new LibraryChange([1], LibraryChangeKind.Updated));
         }
         await rig.SeedAlbumAsync(edition, 2);
         library.Time.Advance(TimeSpan.FromMilliseconds(250));

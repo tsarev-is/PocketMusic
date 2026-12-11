@@ -78,7 +78,10 @@ internal sealed class ShellHarness : IAsyncDisposable
 
     public NowPlayingViewModel NowPlaying { get; private set; } = null!;
 
-    public HomeViewModel Home { get; private set; } = null!;
+    /// <summary>
+    /// The home tab model; a test that registers its own home root sets it, so that the start waits for the home on screen.
+    /// </summary>
+    public HomeViewModel Home { get; set; } = null!;
 
     public AccessGateViewModel Gate { get; private set; } = null!;
 

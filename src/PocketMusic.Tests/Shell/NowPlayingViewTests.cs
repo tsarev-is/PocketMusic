@@ -237,10 +237,11 @@ public sealed class NowPlayingViewTests
     public async Task TheLayout_PillOnOneLineAboveTheCover_TimesUnderTheBarEnds_ArtistUnderTheTitle_ButtonsOnThePageMargins()
     {
         await using var shell = ShellHarness.Create(width: 411, height: 914);
+        // The facts of a track are read when it starts: lyrics given later never showed, and the wait for them ran out.
+        shell.Facts.Lyrics[1] = new LyricsText("Строка", null);
         shell.Playback.Engine.PlayContext(new QueueContext(
             new QueueSource(PlaybackSurfaces.Album, "3", "Long Album Name For Ellipsis Testing Purposes And Even Longer"), shell.Playback.Tracks, 0));
         ShellHarness.PumpUntil(() => shell.Session.Current is not null);
-        shell.Facts.Lyrics[1] = new LyricsText("Строка", null);
         shell.OpenNowPlaying();
         ShellHarness.PumpUntil(() => shell.NowPlaying.HasLyrics);
         shell.Pump();
