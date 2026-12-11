@@ -480,14 +480,8 @@
   <data name="SettingsLicenses" xml:space="preserve">
     <value>Лицензии</value>
   </data>
-  <data name="SettingsDiagnosticExport" xml:space="preserve">
-    <value>Экспорт диагностики</value>
-  </data>
   <data name="SettingsScrub" xml:space="preserve">
     <value>Убрать пути и имена каналов</value>
-  </data>
-  <data name="SettingsShare" xml:space="preserve">
-    <value>Поделиться</value>
   </data>
   <data name="SettingsLoading" xml:space="preserve">
     <value>Считаем…</value>
@@ -591,6 +585,7 @@
     <data name="AnalysisTitle" xml:space="preserve"><value>Анализ</value></data>
     <data name="AnalysisFailed" xml:space="preserve"><value>Файл не декодируется</value></data>
     <data name="AnalysisUnsupported" xml:space="preserve"><value>Формат не поддерживается</value></data>
+    <data name="AnalysisInterrupted" xml:space="preserve"><value>Анализ прервался: приложение закрылось</value></data>
     <data name="AnalysisBand" xml:space="preserve"><value>Полоса частот</value></data>
     <data name="AnalysisBandCut" xml:space="preserve"><value>Срез на {0:0.#} кГц</value></data>
     <data name="AnalysisBandLow" xml:space="preserve"><value>. Возможно, из 128 кбит/с</value></data>

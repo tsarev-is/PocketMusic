@@ -27,9 +27,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Possible duplicates by fingerprint and duration, with a group sheet to keep one copy (playlists, plays and ♥ move to it) or mark the tracks as different.
 - «Изменить теги» for a track and an album, including an embedded cover; the file follows the folder template and «Отменить» restores the previous tags and place.
 - Track details show measured bitrate. Copy verification compares complete files on the phone and keeps replacement candidates in «Нужна проверка» pending calibration. A replacement recalculates loudness and keeps synced lyrics aligned to the playing file.
+- «Диагностика» in Settings lists the latest ends of the app (reason, code or signal, time) and shares the log archive with «Поделиться журналом». The log keeps unhandled .NET and Java exceptions with their full stack and thread, written before the process ends, and on every start the earlier exits Android recorded, with the native crash or ANR trace. The whole log stays within 4 MB and never leaves the phone by itself.
 
 ### Fixed
 
+- The app no longer closes seconds after start on MP3 files with a Xing/Info frame: the analysis read the codec input buffer after handing it to the codec. A file whose decode was running when the process died is no longer taken again by itself: it shows «Анализ прервался: приложение закрылось» and only «Проверить снова» retries it. A download or file replacement interrupted the same way ends «Проверка прервалась: приложение закрылось», keeps the downloaded file and checks it again only on «Повторить».
 - Never download YouTube «stable volume» (`-drc`) formats, also for downloads queued before the update and for repairs; a video with only such audio ends «Нет обычного аудиопотока».
 - Preserve seek indexes in downloaded WebM audio and repair older damaged copies from their recorded source while keeping the library track.
 - A downloaded better copy that the copy check sends to «Нужна проверка» no longer looks failed or stays «Заменяем файл»: the row reads «Ждёт проверки» with the reason and opens the review, a copy of another recording ends «Другая запись, замены нет» and leaves staging, and the owner's «Заменить» or «Оставить как есть» shows on the row as «Заменено» or «Оставлен прежний файл».

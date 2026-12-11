@@ -290,12 +290,13 @@ internal sealed class DownloadHarness : IAsyncDisposable
     /// A new executor and coordinator over the same database and disk, as after the process was killed.
     /// </summary>
     public void BuildRunner(Func<CancellationToken, Task>? startupGate = null, IDownloadEngine? engine = null,
-        Core.Sources.YouTube.YouTubeMusicSearch? trackSearch = null, Core.Metadata.CoverArt.DownloadCoverService? downloadCovers = null)
+        Core.Sources.YouTube.YouTubeMusicSearch? trackSearch = null, Core.Metadata.CoverArt.DownloadCoverService? downloadCovers = null,
+        IMediaVerifier? verifier = null, Core.Analysis.DecodeGuard? decodes = null)
     {
-        Runner = new DownloadRunner(Store, engine ?? Engine, Verifier, Publishing, Library.Storage, Network, Files, Safety.Directories,
+        Runner = new DownloadRunner(Store, engine ?? Engine, verifier ?? Verifier, Publishing, Library.Storage, Network, Files, Safety.Directories,
             Library.Log.For<DownloadRunner>(), Fast, startupGate, replacement: RepairPublisher(), downloadCovers: downloadCovers, trackSearch: trackSearch);
         Coordinator = new DownloadCoordinator(Store, Runner, Work, Network, Library.Storage, Files, Safety.Directories, Settings,
-            Library.Log.For<DownloadCoordinator>());
+            Library.Log.For<DownloadCoordinator>(), decodes: decodes);
     }
 
     public IAudioAnalyzer RepairDecoder { get; set; } = new CompleteRepairDecoder();

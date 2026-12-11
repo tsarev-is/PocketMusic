@@ -338,6 +338,11 @@ public enum DownloadReason
     /// «Оставлен прежний файл».
     /// </summary>
     ReviewKept,
+    /// <summary>
+    /// The app closed while it checked the downloaded file: «Проверка прервалась: приложение закрылось». The file stays in
+    /// staging, and only «Повторить» checks it again.
+    /// </summary>
+    CheckInterrupted,
 }
 
 /// <summary>

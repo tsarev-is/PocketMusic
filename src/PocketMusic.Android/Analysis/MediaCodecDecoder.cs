@@ -10,11 +10,15 @@ namespace PocketMusic.Android.Analysis;
 /// <summary>
 /// Decodes one file on the background analysis thread and streams PCM to the native analyzer.
 /// </summary>
-internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files) : IAudioAnalyzer, ICopyAudioAnalyzer
+/// <remarks>
+/// Every decode marks its own file in the <see cref="DecodeGuard"/> while it runs, so a crash holds back only the file that
+/// was open, also inside a comparison of two copies.
+/// </remarks>
+internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGuard guard) : IAudioAnalyzer, ICopyAudioAnalyzer
 {
     /// <inheritdoc />
     public AudioMeasurements Analyze(string path, CancellationToken token) =>
-        Background(() => Decode(path, token).Measurements);
+        Background(() => Decode("analysis", path, token).Measurements);
 
     public ComparedCopies Compare(string current, string candidate, Action checkpoint, CancellationToken token) =>
         Compare(current, candidate, checkpoint, token, null);
@@ -25,9 +29,11 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files) : IAudio
     private ComparedCopies Compare(string current, string candidate, Action checkpoint, CancellationToken token, int? limitMs) =>
         Background(() =>
         {
-            var first = Decode(current, token, checkpoint, limitMs);
+            // A held copy stops the comparison before either file is decoded.
+            guard.ThrowIfHeld(current, candidate);
+            var first = Decode("copy", current, token, checkpoint, limitMs);
             using var a = first.Comparison;
-            var second = Decode(candidate, token, checkpoint, limitMs);
+            var second = Decode("copy", candidate, token, checkpoint, limitMs);
             using var b = second.Comparison;
             checkpoint();
             return new ComparedCopies(first.Measurements, second.Measurements, NativeAnalyzer.Compare(a!, b!));
@@ -50,8 +56,9 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files) : IAudio
 
     private sealed record Decoded(AudioMeasurements Measurements, NativeAnalyzer? Comparison);
 
-    private Decoded Decode(string path, CancellationToken token, Action? checkpoint = null, int? limitMs = null)
+    private Decoded Decode(string kind, string path, CancellationToken token, Action? checkpoint = null, int? limitMs = null)
     {
+        using var mark = guard.Enter(kind, path);
         using var document = files.OpenAudioDocument(path);
         // Borrow the same seekable descriptor for sniffing. The document owns it through extractor release.
         using var source = new FileStream(new SafeFileHandle(document.Fd, ownsHandle: false), FileAccess.Read);
@@ -152,13 +159,16 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files) : IAudio
                     using var buffer = codec.GetInputBuffer(input)!;
                     int count = extractor.ReadSampleData(buffer, 0);
                     inputDone = count < 0;
-                    codec.QueueInputBuffer(input, 0, Math.Max(0, count), inputDone ? 0 : extractor.SampleTime,
+                    // Read the packet before it is queued: from then on the buffer belongs to the codec, which can unmap or
+                    // reuse its memory (a read after the queue crashed the process).
+                    // Extractors generally skip the Xing/Info frame. Exclude it if it is returned.
+                    var header = !inputDone && firstPacket && count == headerBytes && IsEncoderHeader(buffer, count);
+                    var sampleTime = inputDone ? 0 : extractor.SampleTime;
+                    codec.QueueInputBuffer(input, 0, Math.Max(0, count), sampleTime,
                         inputDone ? MediaCodecBufferFlags.EndOfStream : 0);
                     if (!inputDone)
                     {
-                        // Extractors generally skip the Xing/Info frame. Exclude it if it is returned.
-                        if (!firstPacket || count != headerBytes || !IsEncoderHeader(buffer, count))
-                            audioBytes += count;
+                        if (!header) audioBytes += count;
                         firstPacket = false;
                         extractor.Advance();
                     }
@@ -209,9 +219,14 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files) : IAudio
         finally { analyzer?.Dispose(); }
     }
 
+    /// <summary>
+    /// Whether an input packet is the Xing/Info frame. Call it only while the buffer is still the caller's, before it is queued.
+    /// </summary>
     private static unsafe bool IsEncoderHeader(Java.Nio.ByteBuffer buffer, int length)
     {
-        var bytes = new ReadOnlySpan<byte>((void*)buffer.GetDirectBufferAddress(), length);
+        var address = buffer.GetDirectBufferAddress();
+        if (address == 0 || length > buffer.Capacity()) return false;
+        var bytes = new ReadOnlySpan<byte>((void*)address, length);
         foreach (var offset in new[] { 13, 21, 36 })
             if (length >= offset + 4 && (bytes.Slice(offset, 4).SequenceEqual("Xing"u8)
                 || bytes.Slice(offset, 4).SequenceEqual("Info"u8))) return true;

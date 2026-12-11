@@ -35,4 +35,18 @@ public interface ISettingsDiagnostics
     /// Exports the log and metadata, applying the privacy choice and including a database report when supplied.
     /// </summary>
     Task ExportAsync(bool scrub, string? databaseReport = null);
+
+    /// <summary>
+    /// Earlier ends of the app process as the phone recorded them, newest first.
+    /// </summary>
+    IReadOnlyList<Core.Diagnostics.ProcessExit> RecentExits() => [];
+
+    /// <summary>
+    /// Raised when new exits have been recorded after the screen read them.
+    /// </summary>
+    event Action? ExitsChanged
+    {
+        add { }
+        remove { }
+    }
 }

@@ -97,6 +97,12 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
                     // the candidate): the candidate stops as stale, not as a failed download.
                     stagingFiles.DeleteTree(job.StagingPath ?? DownloadStaging.Of(directories.StagingDirectory, job.Id));
                 }
+                else if (result.ErrorCode == PublishCodes.Interrupted)
+                {
+                    // The staged copy stays; only «Повторить» decodes it again.
+                    await jobs.ApplyAsync(job.Id, DownloadTrigger.Fail, DownloadReason.CheckInterrupted,
+                        j => j with { ErrorDetail = result.ErrorCode }).ConfigureAwait(false);
+                }
                 else if (result.ErrorCode is PublishCodes.Unsupported or PublishCodes.SourceChanged or PublishCodes.Lost)
                 {
                     await jobs.ApplyAsync(job.Id, DownloadTrigger.Fail, DownloadReason.VerificationFailed,
@@ -259,6 +265,11 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
             if (decoded.DurationMs <= 0 || Math.Abs((double)decoded.DurationMs - expected.Value) > 2000
                 || stamp is null || stamp != files.GetStamp(staged))
                 return Failed(PublishCodes.Unsupported);
+        }
+        catch (InvalidDataException ex) when (DecodeInterruptedException.Is(ex))
+        {
+            logger.LogWarning("The staged repair {Job} is held back: the app closed while it was decoded.", job.Id);
+            return Failed(PublishCodes.Interrupted);
         }
         catch (Exception ex) when (ex is InvalidDataException or NotSupportedException)
         {

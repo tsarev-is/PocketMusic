@@ -19,7 +19,7 @@ Pocket Music plays the music you keep in the phone's own folder `Music/PocketMus
 - Now Playing: cover, seek, sleep timer, sound output, track details; synced lyrics follow the current line (a tap seeks, up to five lines can be shared); the queue sheet shows the history and the upcoming tracks, reorders them and saves them as a playlist. Playback goes on in the background with a notification, headset and Bluetooth controls, volume leveling (ReplayGain) and a preamp.
 - Lyrics and credits: the text of a track comes from its tags or, for tracks imported after the install, from LRCLIB (never while music plays; the switch is in «Настройки → Приватность → Внешние сервисы»); «Текст» in a track menu opens it for any track; «О треке» shows the credits from MusicBrainz and the playlists of the track; the search finds lyric lines offline («В текстах») and plays from the found line.
 - Import: «Поделиться», «Добавить файлы», ZIP archives and the search for music elsewhere on the phone (see "Import").
-- Settings: playback, storage (usage, cache, trash, hidden tracks, «Найти музыку на телефоне», «Здоровье библиотеки»), backups, appearance (theme, color from the cover) and about (version, licenses, local diagnostics export).
+- Settings: playback, storage (usage, cache, trash, hidden tracks, «Найти музыку на телефоне», «Здоровье библиотеки»), backups, appearance (theme, color from the cover) and about (version, licenses, «Диагностика»: the latest ends of the app and the local log to share).
 - Backups: a daily two-part snapshot, restore after a reinstall, playlists as M3U8 (see "Backups, playlists and restore").
 
 ## Build
@@ -122,6 +122,16 @@ Use the same intent and a registry provider when calling `IExtractorRuntime.RunA
 original Wi-Fi constraint. Consult `ExternalServices.IsEnabled` before scheduling work for a service. The transport
 checks that preference again before sending. The log providers redact diagnostic messages, and the settings
 archive also removes paths and channel names when the owner enables that option.
+
+Crash diagnostics live in `files/logs` on the phone: `pm-*.log` (ordinary records, 4 × 864 KB), `crash-*.log`
+(unhandled exceptions and earlier exits with their traces, written synchronously and split into parts when large,
+2 × 256 KB) and `exits.json` (the latest `ApplicationExitInfo` records, kept for «Диагностика»). Files left larger by an
+older version are trimmed at start, so the whole log stays within 4 MB. Every background decode marks its file through
+`DecodeGuard` (`MediaCodecDecoder` per opened file, `GuardedMediaVerifier` for download checks) in `files/decode-guard`;
+without a durable mark the decode does not run. A mark left by a dead process holds the file back: `DecodeRecovery`
+gives a pending analysis «Анализ прервался: приложение закрылось» at start, a download or replacement ends «Проверка
+прервалась» and keeps its staged file, and only the owner's retry releases it. Register new decode paths through the
+guard. Never read a `MediaCodec` input buffer after `QueueInputBuffer`.
 
 Cover refreshes capture their permission number when the work starts. Switching off «Обложки из источников»
 commits a new number before cancelling queued and active requests. The HTTP boundary validates the permission,

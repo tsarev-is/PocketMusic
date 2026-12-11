@@ -162,7 +162,8 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
                 : details.AnalysisState is AnalysisState.Failed or AnalysisState.Unsupported ? Strings.AnalysisUnavailable : Strings.AnalysisWaiting;
             volume.Add(new(Strings.AnalysisGainSource, sourceLabel));
             if (details.AnalysisState is AnalysisState.Failed or AnalysisState.Unsupported)
-                format.Add(new(Strings.AnalysisTitle, details.AnalysisState == AnalysisState.Failed ? Strings.AnalysisFailed : Strings.AnalysisUnsupported));
+                format.Add(new(Strings.AnalysisTitle, details.AnalysisState == AnalysisState.Unsupported ? Strings.AnalysisUnsupported
+                    : details.AnalysisError == AnalysisState.AppExited ? Strings.AnalysisInterrupted : Strings.AnalysisFailed));
             if (details.AnalysisState == AnalysisState.Done && details.BandLimitHz is { } hz)
                 format.Add(new(Strings.AnalysisBand, BandLabel(hz, details.Codec, details.BitrateKbps, details.SampleRate)));
             volume.Add(new(Strings.AnalysisTrackGain, (details.TrackGainDb ?? (details.AnalysisState == AnalysisState.Done ? details.CalculatedTrackGain : null)) is { } track ? ShellTexts.Decibels(track) : Strings.AnalysisNoData));

@@ -7,6 +7,8 @@
         <VSTestBlameHang>true</VSTestBlameHang>
         <VSTestBlameHangTimeout>120s</VSTestBlameHangTimeout>
         <VSTestBlameHangDumpType>none</VSTestBlameHangDumpType>
+        <!-- Program.cs: the test assembly doubles as the crash probe that CrashSubprocessTests starts. -->
+        <GenerateProgramFile>false</GenerateProgramFile>
     </PropertyGroup>
 
     <ItemGroup>

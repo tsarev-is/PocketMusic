@@ -146,6 +146,14 @@ internal sealed class SettingsViewFixture : IDisposable
     {
         public List<bool> Calls { get; } = [];
 
+        public List<PocketMusic.Core.Diagnostics.ProcessExit> Exits { get; } = [];
+
+        public IReadOnlyList<PocketMusic.Core.Diagnostics.ProcessExit> RecentExits() => Exits;
+
+        public event Action? ExitsChanged;
+
+        public void RaiseExitsChanged() => ExitsChanged?.Invoke();
+
         public Task ExportAsync(bool scrub, string? databaseReport = null)
         {
             Calls.Add(scrub);

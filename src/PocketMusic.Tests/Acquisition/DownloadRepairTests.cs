@@ -739,6 +739,75 @@ public sealed class DownloadRepairTests
         Assert.That(h.Library.Count("SELECT count(*) FROM file_swap"), Is.Zero);
     }
 
+    [Test]
+    public async Task ARepairTheAppDiedOnKeepsItsCopyAndIsDecodedOnlyOnRetry()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var published = await PublishAsync(h, "held", damaged: true);
+        await Batches(h).RunAsync(h.WebmCheck(), default);
+        var queued = (await h.Store.GetAllAsync()).Single();
+        var job = queued with { ExpectedDurationMs = 4000 };
+        var staged = AudioFiles.Copy(DownloadContainerTests.CuedWebm, Path.Combine(h.StagingOf(job.Id), "repair.webm"));
+        // The previous process died while it decoded the staged copy.
+        var marks = Path.Combine(h.Library.Root, "decode-guard");
+        Directory.CreateDirectory(marks);
+        File.WriteAllText(Path.Combine(marks, "active-dead.txt"), "analysis\n" + staged + "\n");
+        var guard = DownloadCheckInterruptedTests.Guard(marks);
+        var decoder = new GuardedRepairDecode(guard);
+        h.RepairDecoder = decoder;
+
+        var result = await h.RepairPublisher().PublishAsync(job, staged);
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.ErrorCode, Is.EqualTo(PublishCodes.Interrupted));
+            Assert.That(decoder.Calls, Is.Zero);
+            Assert.That(File.Exists(staged), Is.True);
+            Assert.That(PrimaryPath(h, job.TrackId!.Value), Is.EqualTo(published.TargetPath));
+            Assert.That(h.Library.Count("SELECT count(*) FROM file_swap"), Is.Zero);
+        });
+
+        // At the next start the candidate is still publishing: it ends «Проверка прервалась» and keeps the copy.
+        await h.Library.Writer.ExecuteAsync(c => c.Execute(
+            "UPDATE download_job SET state='publishing',staged_file=@staged,expected_duration_ms=4000 WHERE id=@id",
+            ("@staged", staged), ("@id", job.Id)));
+        await h.RepairPublisher().ReconcileAsync(default);
+        var held = await h.JobAsync(job.Id);
+        Assert.Multiple(() =>
+        {
+            Assert.That(held.State, Is.EqualTo(DownloadState.Failed));
+            Assert.That(held.Reason, Is.EqualTo(DownloadReason.CheckInterrupted));
+            Assert.That(held.StagedFile, Is.EqualTo(staged));
+            Assert.That(File.Exists(staged), Is.True);
+            Assert.That(decoder.Calls, Is.Zero);
+        });
+
+        // «Повторить» releases the copy, and the repair finishes from the kept file.
+        h.Verifier.Probe = _ => new MediaProbe(true, 4000);
+        h.BuildRunner(decodes: guard);
+        await h.Coordinator.RetryAsync(job.Id);
+        Assert.That(guard.IsHeld(staged), Is.False);
+        await h.RunAsync();
+        Assert.Multiple(async () =>
+        {
+            Assert.That((await h.JobAsync(job.Id)).State, Is.EqualTo(DownloadState.Imported));
+            Assert.That(decoder.Calls, Is.EqualTo(1));
+            Assert.That(h.Engine.Units, Is.Empty, "the kept copy is not downloaded again");
+        });
+    }
+
+    private sealed class GuardedRepairDecode(DecodeGuard guard) : IAudioAnalyzer
+    {
+        internal int Calls;
+
+        public AudioMeasurements Analyze(string path, CancellationToken token)
+        {
+            // As the Android decoder does: the file is marked, or refused when it is held.
+            using var mark = guard.Enter("analysis", path);
+            Calls++;
+            return new(null, 0, null, null, 4000, []);
+        }
+    }
+
     private sealed class RepairDecode(long duration, bool fail) : IAudioAnalyzer
     {
         public AudioMeasurements Analyze(string path, CancellationToken token) => fail

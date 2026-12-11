@@ -6,7 +6,7 @@ namespace PocketMusic.Core.Analysis;
 /// <summary>
 /// Stores measurements, edition aggregates and durable pending work.
 /// </summary>
-public sealed class AnalysisStore(LibraryDbWriter writer, TimeProvider time, Library.LibraryEvents events)
+public sealed class AnalysisStore(LibraryDbWriter writer, TimeProvider time, Library.LibraryEvents events, DecodeGuard? guard = null)
 {
     internal Task<List<(long Id, string Path, long Generation)>> PendingAsync(bool priority, int limit) =>
         writer.Database.ReadAsync(c => c.Query("""
@@ -114,16 +114,53 @@ public sealed class AnalysisStore(LibraryDbWriter writer, TimeProvider time, Lib
         """, ("@id", file), ("@path", path), ("@generation", generation)));
 
     /// <summary>
+    /// Gives pending files that are held back after a crash the state «Анализ прервался: приложение закрылось».
+    /// </summary>
+    /// <returns>
+    /// The held paths the library has no file for.
+    /// </returns>
+    internal async Task<IReadOnlyList<string>> ApplyHeldAsync(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0) return [];
+        await writer.Ready.ConfigureAwait(false);
+        var (tracks, unknown) = await writer.ExecuteAsync(c =>
+        {
+            var changed = new List<long>();
+            var missing = new List<string>();
+            var now = time.GetUtcNow().ToUnixTimeMilliseconds();
+            foreach (var path in paths)
+            {
+                var files = c.Query("SELECT id FROM file WHERE path=@path", r => r.GetInt64(0), ("@path", path));
+                if (files.Count == 0) missing.Add(path);
+                foreach (var file in files)
+                {
+                    if (c.Execute("""
+                        UPDATE file_analysis SET state='failed',error_code=@error,decode_attempts=0,transient_failures=0,decode_after=0,
+                            analyzed_at=@now,retry_at=0
+                        WHERE file_id=@id AND state='pending'
+                        """, ("@error", AnalysisState.AppExited), ("@now", now), ("@id", file)) != 0)
+                        changed.AddRange(MeasurementTracks(c, file));
+                }
+            }
+            return (changed, missing);
+        }).ConfigureAwait(false);
+        if (tracks.Count > 0) events.RaiseAnalysis(tracks.Distinct().ToList(), true);
+        return unknown;
+    }
+
+    /// <summary>
     /// Raised after an explicit analysis or recognition request commits.
     /// </summary>
     public event Action? WorkAdded;
     /// <summary>
-    /// Invalidates the previous generation and queues a fresh measurement.
+    /// Invalidates the previous generation and queues a fresh measurement, also for a file held back after a crash.
     /// </summary>
     public async Task CheckAgainAsync(long file)
     {
+        string? path = null;
         var tracks = await writer.ExecuteAsync(c =>
         {
+            path = c.Scalar<string>("SELECT path FROM file WHERE id=@id", ("@id", file));
             var updated = c.Execute("""
                 UPDATE file_analysis SET state='pending',generation=generation+1,decode_attempts=0,transient_failures=0,
                     decode_after=0,waiting_file=0,priority=1,acoustid_state='none',error_code=NULL,attempts=0,retry_at=0
@@ -132,6 +169,8 @@ public sealed class AnalysisStore(LibraryDbWriter writer, TimeProvider time, Lib
             return updated == 0 ? null : MeasurementTracks(c, file);
         }).ConfigureAwait(false);
         if (tracks == null) return;
+        // The owner's retry is the only way back for a file the previous process died on.
+        if (path is not null) guard?.Release(path);
         events.RaiseAnalysis(tracks, true);
         WorkAdded?.Invoke();
     }

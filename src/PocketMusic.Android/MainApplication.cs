@@ -74,6 +74,15 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         // Library reads start below, before Avalonia claims the UI thread. Hold their updates until it has.
         App.HoldInterfaceUpdates();
         App.Services ??= BuildServices(this);
+        // First, so that a crash anywhere below still reaches the diagnostic log.
+        CrashHooks.Install(Services.GetRequiredService<CrashReporter>());
+        _ = Task.Run(() =>
+        {
+            Services.GetRequiredService<AndroidProcessExits>().Record();
+            // Reads the decode marks the previous process left, before any background decode starts, and shows the held files
+            // as interrupted in the library even while analysis waits for the charger.
+            _ = Services.GetRequiredService<PocketMusic.Core.Analysis.DecodeRecovery>().EnsureAsync();
+        });
         var settings = Services.GetRequiredService<ISettingsStore>();
         try
         {
@@ -123,6 +132,15 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<OutboundJournal>();
         services.AddSingleton(sp => new OutboundBoundary(sp.GetRequiredService<OutboundJournal>(), sp.GetRequiredService<ExternalServices>(),
             () => ExtractorUpdateScheduler.HasWifi(context), sp.GetRequiredService<ILogger<OutboundBoundary>>()));
+        // Every background decode is marked on disk while it runs, so a file that kills the process is not taken again.
+        services.AddSingleton(sp => new PocketMusic.Core.Analysis.DecodeGuard(Path.Combine(context.FilesDir!.AbsolutePath, "decode-guard"),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Analysis.DecodeGuard>>(),
+            // Private files (staged downloads) are checked directly; a collection file is forgotten when the library loses it.
+            path => CollectionPaths.IsInside(Path.GetFullPath(path), context.ApplicationInfo!.DataDir!) ? File.Exists(path) : null));
+        services.AddSingleton<PocketMusic.Core.Analysis.DecodeRecovery>(sp => new(sp.GetRequiredService<PocketMusic.Core.Analysis.DecodeGuard>(),
+            sp.GetRequiredService<PocketMusic.Core.Analysis.AnalysisStore>(),
+            path => CollectionPaths.IsInside(Path.GetFullPath(path), context.ApplicationInfo!.DataDir!),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Analysis.DecodeRecovery>>()));
         services.AddSingleton<Analysis.MediaCodecDecoder>();
         services.AddSingleton<PocketMusic.Core.Analysis.IAudioAnalyzer>(s => s.GetRequiredService<Analysis.MediaCodecDecoder>());
         services.AddSingleton<PocketMusic.Core.Analysis.ICopyAudioAnalyzer>(s => s.GetRequiredService<Analysis.MediaCodecDecoder>());
@@ -145,6 +163,10 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton(sp => new FileLoggerProvider(Path.Combine(context.FilesDir!.AbsolutePath, "logs"),
             sp.GetRequiredService<TimeProvider>(), privacy: sp.GetRequiredService<DiagnosticPrivacy>()));
         services.AddSingleton<ILoggerProvider>(sp => sp.GetRequiredService<FileLoggerProvider>());
+        services.AddSingleton<CrashReporter>();
+        services.AddSingleton(sp => new ProcessExitLog(Path.Combine(context.FilesDir!.AbsolutePath, "logs"),
+            sp.GetRequiredService<FileLoggerProvider>(), sp.GetRequiredService<ILogger<ProcessExitLog>>()));
+        services.AddSingleton<AndroidProcessExits>();
         services.AddSingleton<ILoggerProvider, LogcatLoggerProvider>();
         services.AddLogging(logging => logging
 #if DEBUG
@@ -414,7 +436,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Extractor.IExtractorVersionReferences>(sp => sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>());
         services.AddSingleton<PocketMusic.Core.Acquisition.IDownloadEngine, PocketMusic.Core.Acquisition.YtDlpDownloadEngine>();
         services.AddSingleton<PocketMusic.Core.Acquisition.IDownloadFiles, PocketMusic.Core.Acquisition.LocalDownloadFiles>();
-        services.AddSingleton<IMediaVerifier, PocketMusic.Android.Downloads.AndroidMediaVerifier>();
+        services.AddSingleton<PocketMusic.Android.Downloads.AndroidMediaVerifier>();
+        services.AddSingleton<IMediaVerifier>(sp => new PocketMusic.Core.Analysis.GuardedMediaVerifier(
+            sp.GetRequiredService<PocketMusic.Core.Analysis.DecodeGuard>(), sp.GetRequiredService<PocketMusic.Android.Downloads.AndroidMediaVerifier>()));
         services.AddSingleton<INetworkStatus, PocketMusic.Android.Downloads.AndroidNetworkStatus>();
         services.AddSingleton<IThermalStatus, PocketMusic.Android.Downloads.AndroidThermalStatus>();
         services.AddSingleton<ISystemPanels, PocketMusic.Android.Downloads.AndroidSystemPanels>();

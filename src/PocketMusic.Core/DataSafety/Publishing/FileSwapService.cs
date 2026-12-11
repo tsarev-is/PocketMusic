@@ -535,6 +535,12 @@ public sealed partial class FileSwapService
                 measured.Add(row.Id, Valid(path, row.NewSha!)
                     ? new(audio, row.CandidateBand) : new(null, null, PublishCodes.Lost));
             }
+            catch (InvalidDataException ex) when (DecodeInterruptedException.Is(ex))
+            {
+                // The app closed while this copy was decoded: the replacement waits, the copy stays, nothing is cancelled.
+                _log.LogWarning("Staged copy {Swap} is held back: the app closed while it was decoded.", row.Id);
+                measured.Add(row.Id, new(null, null, PublishCodes.Interrupted));
+            }
             catch (Exception ex) when (ex is InvalidDataException or NotSupportedException)
             {
                 _log.LogWarning("Staged copy {Swap} could not be decoded ({ErrorType}).", row.Id, ex.GetType().Name);

@@ -5,7 +5,8 @@ namespace PocketMusic.Core.Analysis;
 /// <summary>
 /// Selects due work for the Android analysis jobs and waits for each job's startup dependencies.
 /// </summary>
-internal sealed class AnalysisJobQueue(AnalysisWork work, AnalysisStore store, AcoustIdWork lookup, IAnalysisConditions device)
+internal sealed class AnalysisJobQueue(AnalysisWork work, AnalysisStore store, AcoustIdWork lookup, IAnalysisConditions device,
+    DecodeRecovery? decodes = null)
 {
     internal const int Imports = 7200, Collection = 7201, Lookup = 7202;
 
@@ -26,6 +27,8 @@ internal sealed class AnalysisJobQueue(AnalysisWork work, AnalysisStore store, A
         }
 
         await recovery.WaitAsync(token).ConfigureAwait(false);
+        // A file the previous process died on is marked before the queue can pick it.
+        if (decodes is not null) await decodes.EnsureAsync().WaitAsync(token).ConfigureAwait(false);
         return await work.RunAsync(job == Imports, token, activeFileToken).ConfigureAwait(false);
     }
 }

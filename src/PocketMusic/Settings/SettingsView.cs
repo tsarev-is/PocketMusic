@@ -125,7 +125,7 @@ public sealed class SettingsView : UserControl
         var about = Group(Strings.SettingsAbout,
             Row(Strings.SettingsVersion, Strings.SettingsInfo, value: _model.Version),
             Link(Strings.SettingsLicenses, new SettingsLicensesRef()),
-            Row(Strings.SettingsDiagnosticExport, Strings.SettingsAction, OpenExport));
+            Row(DiagnosticsTexts.Title, Strings.SettingsAction, OpenExport));
 
         var update = Link(DownloadTexts.ActionLabel(Core.Acquisition.DownloadAction.UpdateExtractor), new SettingsExtractorRef());
         update.IsVisible = false;
@@ -440,12 +440,29 @@ public sealed class SettingsView : UserControl
             if (change.PropertyName == nameof(SettingsViewModel.Scrub)) toggle.IsOn = _model.Scrub;
         };
         _model.PropertyChanged += update;
-        var share = SettingsLayout.Button(Strings.SettingsShare, async () =>
+        var share = SettingsLayout.Button(DiagnosticsTexts.Share, async () =>
         {
             host.TryCloseTop();
             await _model.ExportAsync();
         }, "primary");
-        var sheet = new BottomSheet(SettingsLayout.Heading(Strings.SettingsDiagnosticExport), toggle, share);
+        var list = new StackPanel { Name = "DiagnosticsExits" };
+        void Fill()
+        {
+            list.Children.Clear();
+            list.Children.Add(SettingsLayout.Heading(DiagnosticsTexts.ExitsHeading, "Headline", 2));
+            foreach (var line in _model.RecentExits().DefaultIfEmpty(DiagnosticsTexts.NoExits))
+            {
+                var text = SettingsLayout.Text(line, "Subhead");
+                AutomationProperties.SetName(text, line);
+                list.Children.Add(text);
+            }
+        }
+        Fill();
+        // The exits of this start may still be read while the sheet is open: it refreshes when they are recorded.
+        Action refresh = () => Avalonia.Threading.Dispatcher.UIThread.Post(Fill);
+        _model.ExitsChanged += refresh;
+        var body = new StackPanel { Children = { list, toggle } };
+        var sheet = new BottomSheet(SettingsLayout.Heading(DiagnosticsTexts.Title), body, share);
         host.Closed += Closed;
         host.Show(sheet);
 
@@ -453,6 +470,7 @@ public sealed class SettingsView : UserControl
         {
             if (closed != sheet) return;
             _model.PropertyChanged -= update;
+            _model.ExitsChanged -= refresh;
             host.Closed -= Closed;
         }
     }

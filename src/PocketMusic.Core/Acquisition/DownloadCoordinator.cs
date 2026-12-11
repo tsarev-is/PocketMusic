@@ -20,6 +20,7 @@ public sealed class DownloadCoordinator
     private const string BandcampWifiOnlyKey = "source.bandcamp.wifi-only";
 
     private readonly DownloadJobStore _store;
+    private readonly Analysis.DecodeGuard? _decodes;
     private readonly DownloadRunner _runner;
     private readonly IBackgroundWork _work;
     private readonly INetworkStatus _network;
@@ -67,8 +68,10 @@ public sealed class DownloadCoordinator
     /// </param>
     public DownloadCoordinator(DownloadJobStore store, DownloadRunner runner, IBackgroundWork work, INetworkStatus network,
         IStorageAccess storage, IDownloadFiles files, IAppDirectories directories, IAppSettings settings, ILogger<DownloadCoordinator> logger,
-        Metadata.Outbound.ExternalServices? services = null, SoulseekSession? soulseek = null, PocketMusic.Core.Sources.Telegram.TelegramSession? telegram = null)
+        Metadata.Outbound.ExternalServices? services = null, SoulseekSession? soulseek = null, PocketMusic.Core.Sources.Telegram.TelegramSession? telegram = null,
+        Analysis.DecodeGuard? decodes = null)
     {
+        _decodes = decodes;
         _telegram = telegram;
         if (telegram is not null)
             telegram.AccountChanged += (_, _) => _ = ReconcileTelegramAsync();
@@ -418,6 +421,8 @@ public sealed class DownloadCoordinator
 
         if (job.IsWorkItem)
         {
+            // «Повторить» after «Проверка прервалась» is the owner's consent to decode the kept file again.
+            if (job is { Reason: DownloadReason.CheckInterrupted, StagedFile: { } staged }) _decodes?.Release(staged);
             await _store.ApplyAsync(id, DownloadTrigger.Retry).ConfigureAwait(false);
         }
         else

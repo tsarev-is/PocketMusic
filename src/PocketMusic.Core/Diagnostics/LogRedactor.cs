@@ -22,6 +22,11 @@ public static partial class LogRedactor
     [GeneratedRegex(@"\b(?:proxy-authorization|authorization|set-cookie|cookie)[ \t]*:[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Headers();
 
+    // A credential header with its folded continuation lines, but never the stack frames (.NET «at», Java «\tat», tombstone
+    // «#00 pc», «--- End of inner exception», «... 12 more») that follow a header quoted in an exception message.
+    [GeneratedRegex(@"\b(?:proxy-authorization|authorization|set-cookie|cookie)'?[ \t]*[:=][^\r\n]*(?:\r?\n(?![ \t]*(?:at[ \t]|---|\.\.\.|#\d))[ \t]+[^\r\n]*)*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex StackHeaders();
+
     [GeneratedRegex("""(?<address>\bhttps?://[^\s<>"'?#]+)\?(?<query>[^\s<>"'#]*)(?:\#[^\s<>"']*)?""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UrlQueries();
 
@@ -115,6 +120,13 @@ public static partial class LogRedactor
         sanitized += $" ({exception.GetType().Name})";
         return exception.StackTrace is { } stack ? sanitized + Environment.NewLine + SafeText(stack, privacy) : sanitized;
     }
+
+    /// <summary>
+    /// Redacts a whole stack or trace: complete credential headers first (with their continuation lines, but not the stack
+    /// frames after them), then every other secret, over the full text so that no value is split across lines.
+    /// </summary>
+    internal static string DiagnosticText(string text, DiagnosticPrivacy? privacy) =>
+        SafeText(StackHeaders().Replace(text, Mask), privacy);
 
     internal static string SafeText(string text, DiagnosticPrivacy? privacy,
         IEnumerable<KeyValuePair<string, object?>>? properties = null)

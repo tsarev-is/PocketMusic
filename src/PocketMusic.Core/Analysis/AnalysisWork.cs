@@ -116,6 +116,13 @@ public sealed class AnalysisWork(AnalysisStore store, IAudioAnalyzer analyzer, I
                     await store.WaitForScannerAsync(id, path, generation).ConfigureAwait(false);
                     continue;
                 }
+                catch (InvalidDataException ex) when (DecodeInterruptedException.Is(ex))
+                {
+                    // The previous process died on this file. Taking it again would end this process too.
+                    state = AnalysisState.Failed;
+                    error = AnalysisState.AppExited;
+                    logger.LogWarning("Audio analysis skips file {FileId}: the app closed while it was being decoded.", id);
+                }
                 catch (NotSupportedException) { state = AnalysisState.Unsupported; error = "unsupported_codec"; }
                 catch (InvalidDataException) { state = AnalysisState.Failed; error = "invalid_stream"; }
                 catch (OperationCanceledException) when (decodeToken.IsCancellationRequested)

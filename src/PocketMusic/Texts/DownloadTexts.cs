@@ -433,6 +433,7 @@ public static class DownloadTexts
         DownloadReason.Protected => "Защищено, скачать нельзя",
         DownloadReason.ExtractorBroken => "Загрузчик не справился с источником. Обновите yt-dlp.",
         DownloadReason.VerificationFailed => "Файл не прошёл проверку",
+        DownloadReason.CheckInterrupted => "Проверка прервалась: приложение закрылось",
         DownloadReason.PartialAlbum => "Скачано частично",
         DownloadReason.Lost => "Файл потерян при импорте",
         DownloadReason.NoMatchingCopy => "Подходящей копии нет",

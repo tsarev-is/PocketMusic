@@ -167,12 +167,67 @@ public sealed class BackupSettingsViewTests
             Click((Button)Row(page, "Восстановить").FocusTarget);
             Assert.That(fixture.Restore.Opens, Is.EqualTo(2));
 
-            Click((Button)Row(page, "Экспорт диагностики").FocusTarget);
+            Click((Button)Row(page, "Диагностика").FocusTarget);
             Assert.That(Names(host), Does.Contain("Убрать пути и имена каналов, переключатель, включён"));
+            Assert.That(VisibleText(host).Select(text => text.Text), Does.Contain("Последние завершения").And.Contain("Завершений не было"));
             Click((Button)Row(host, "Убрать пути и имена каналов").FocusTarget);
-            Click(ButtonNamed(host, "Поделиться"));
+            Click(ButtonNamed(host, "Поделиться журналом"));
             Assert.That(fixture.Diagnostics.Calls, Is.EqualTo(new[] { false }));
             Assert.That(host.IsOpen, Is.False);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void DiagnosticsListsTheLatestEndsOfTheAppWithReasonAndTime()
+    {
+        using var fixture = new SettingsViewFixture();
+        var now = fixture.Clock.GetUtcNow();
+        for (var index = 0; index < 7; index++)
+            fixture.Diagnostics.Exits.Add(new(now.AddMinutes(-index), 1000 + index, PocketMusic.Core.Diagnostics.ProcessExit.ExitSelf, 255, null, 1, 1, 100));
+        fixture.Diagnostics.Exits[1] = fixture.Diagnostics.Exits[1] with { Reason = PocketMusic.Core.Diagnostics.ProcessExit.Signaled, Status = 6 };
+        fixture.Diagnostics.Exits[2] = fixture.Diagnostics.Exits[2] with { Time = now.AddDays(-1), Reason = PocketMusic.Core.Diagnostics.ProcessExit.Anr };
+        var page = new SettingsView(fixture.Model);
+        var host = new SheetHost { Page = page };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            Click((Button)Row(page, "Диагностика").FocusTarget);
+            var lines = host.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "DiagnosticsExits")
+                .Children.OfType<TextBlock>().Select(text => text.Text).ToList();
+            var clock = now.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            Assert.That(lines, Has.Count.EqualTo(1 + 5));
+            Assert.That(lines[0], Is.EqualTo("Последние завершения"));
+            Assert.That(lines[1], Is.EqualTo("сегодня, " + clock + " · Приложение закрылось само, код 255"));
+            Assert.That(lines[2], Does.EndWith(" · Аварийное завершение, сигнал 6"));
+            Assert.That(lines[3], Is.EqualTo("вчера, " + clock + " · Приложение не отвечало"));
+            Assert.That(string.Concat(lines), Does.Not.Contain("—").And.Not.Contain("→"));
+            Assert.That(ButtonNamed(host, "Поделиться журналом"), Is.Not.Null);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void AnOpenDiagnosticsSheetShowsExitsRecordedAfterItOpened()
+    {
+        using var fixture = new SettingsViewFixture();
+        var page = new SettingsView(fixture.Model);
+        var host = new SheetHost { Page = page };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            Click((Button)Row(page, "Диагностика").FocusTarget);
+            IReadOnlyList<string?> Lines() => host.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "DiagnosticsExits")
+                .Children.OfType<TextBlock>().Select(text => text.Text).ToList();
+            Assert.That(Lines(), Does.Contain("Завершений не было"));
+
+            // The startup recording finishes while the sheet is open, on its own thread.
+            fixture.Diagnostics.Exits.Add(new(fixture.Clock.GetUtcNow(), 7, PocketMusic.Core.Diagnostics.ProcessExit.Signaled, 6, null, 1, 1, 100));
+            Task.Run(fixture.Diagnostics.RaiseExitsChanged).Wait();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.That(Lines(), Does.Not.Contain("Завершений не было"));
+            Assert.That(Lines().Last(), Does.EndWith(" · Аварийное завершение, сигнал 6"));
         }
         finally { window.Close(); }
     }

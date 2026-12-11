@@ -1238,6 +1238,14 @@ public sealed class DownloadRunner
         if (!job.Verified)
         {
             var probe = await _verifier.ProbeAsync(staged, token).ConfigureAwait(false);
+            if (probe.Code == Analysis.GuardedMediaVerifier.InterruptedCode)
+            {
+                // The previous process died while it checked this file: it stays in staging and is checked only on «Повторить».
+                _logger.LogWarning("Track {Job} is held back: the app closed while its file was checked.", id);
+                await _store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.CheckInterrupted,
+                    j => j with { ErrorDetail = probe.Code, Speed = null }).ConfigureAwait(false);
+                return;
+            }
             var verdict = FileVerification.Judge(probe, job.ExpectedDurationMs);
             if (!verdict.Passed)
             {
@@ -1439,6 +1447,13 @@ public sealed class DownloadRunner
             // The journal still holds the candidate and finishes it: the job stays publishing, and the next start of the
             // executor (or the startup reconciliation) records what the journal did. A failure here could later be contradicted.
             _logger.LogWarning("Replacement candidate {Job} waits for its journal after an I/O error.", id);
+        }
+        else if (repair.ErrorCode == PublishCodes.Interrupted)
+        {
+            // The app closed while the staged copy was decoded: the copy stays, and only «Повторить» decodes it again.
+            _logger.LogWarning("Replacement candidate {Job} is held back: the app closed while it was decoded.", id);
+            await _store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.CheckInterrupted,
+                j => j with { ErrorDetail = repair.ErrorCode }).ConfigureAwait(false);
         }
         else if (repair.ErrorCode == PublishCodes.NoSpace)
         {

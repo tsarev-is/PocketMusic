@@ -546,6 +546,32 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     /// </summary>
     public Task ExportAsync() => GuardAsync(() => diagnostics.ExportAsync(Scrub));
 
+    /// <summary>
+    /// Raised, on a background thread, when the exits of this start have been recorded.
+    /// </summary>
+    public event Action? ExitsChanged
+    {
+        add => diagnostics.ExitsChanged += value;
+        remove => diagnostics.ExitsChanged -= value;
+    }
+
+    /// <summary>
+    /// The latest ends of the app for «Диагностика», newest first; an unreadable record list shows as empty.
+    /// </summary>
+    public IReadOnlyList<string> RecentExits()
+    {
+        try
+        {
+            return diagnostics.RecentExits().Take(Texts.DiagnosticsTexts.Shown)
+                .Select(exit => Texts.DiagnosticsTexts.Exit(exit, clock.GetUtcNow())).ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Earlier process exits could not be read ({ErrorType}).", exception.GetType().Name);
+            return [];
+        }
+    }
+
     internal PasswordSheetViewModel PasswordSheet(bool unlock) => new(backups, unlock, logger);
 
     internal (string Value, string? Reason, string? Action) StatusLine(SnapshotPart part)

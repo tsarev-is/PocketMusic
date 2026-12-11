@@ -209,7 +209,7 @@ public static class DownloadActions
         DownloadReason.ConnectionLost => DownloadAction.Retry,
         DownloadReason.Protected => DownloadAction.Remove,
         DownloadReason.ExtractorBroken => DownloadAction.UpdateExtractor,
-        DownloadReason.VerificationFailed => DownloadAction.Retry,
+        DownloadReason.VerificationFailed or DownloadReason.CheckInterrupted => DownloadAction.Retry,
         DownloadReason.PartialAlbum => DownloadAction.RetryAlbum,
         DownloadReason.Lost => DownloadAction.DownloadAgain,
         DownloadReason.NoMatchingCopy => DownloadAction.AddToWishlist,

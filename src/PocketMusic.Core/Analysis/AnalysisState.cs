@@ -21,4 +21,8 @@ public static class AnalysisState
     /// No decoder accepts the format.
     /// </summary>
     public const string Unsupported = "unsupported";
+    /// <summary>
+    /// The error code of a failed file whose decode was running when the process died. Only a manual retry takes it again.
+    /// </summary>
+    public const string AppExited = "app_exited";
 }

@@ -44,6 +44,44 @@ internal static class DataSafetyDebug
         });
     }
 
+    /// <summary>
+    /// Runs every background decode path over the files in <c>files/verify-samples</c>: the download probe, the analysis and the
+    /// copy comparison. <c>parallel</c> runs the files at the same time, as the analysis job, a download and a copy check can.
+    /// </summary>
+    private static async Task DecodeSamplesAsync(IServiceProvider services, string argument)
+    {
+        var directory = Path.Combine(global::Android.App.Application.Context.FilesDir!.AbsolutePath, "verify-samples");
+        var probe = services.GetRequiredService<IMediaVerifier>();
+        var analyzer = services.GetRequiredService<PocketMusic.Core.Analysis.IAudioAnalyzer>();
+        var copies = services.GetRequiredService<PocketMusic.Core.Analysis.ICopyAudioAnalyzer>();
+        var rounds = int.TryParse(argument.Split(',').LastOrDefault(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) ? count : 1;
+        async Task One(string path)
+        {
+            var name = Path.GetFileName(path);
+            async Task Step(string step, Func<string> work)
+            {
+                var watch = Stopwatch.StartNew();
+                Log.Info(Tag, $"decode {name} {step} start tid={(global::Android.OS.Process.MyTid())}");
+                string outcome;
+                try { outcome = await Task.Run(work).ConfigureAwait(false); }
+                catch (Exception exception) { outcome = "error " + exception.GetType().Name + ": " + exception.Message; }
+                Log.Info(Tag, $"decode {name} {step} {outcome} ms={watch.ElapsedMilliseconds}");
+            }
+            await Step("probe", () => probe.ProbeAsync(path, CancellationToken.None).GetAwaiter().GetResult().ToString()).ConfigureAwait(false);
+            await Step("analyze", () => analyzer.Analyze(path, CancellationToken.None) is var m
+                ? $"durationMs={m.DurationMs} lufs={m.LoudnessLufs} profile={m.Profile}" : "").ConfigureAwait(false);
+            await Step("compare", () => copies.Compare(path, path, () => { }, CancellationToken.None).Alignment.Coverage.ToString(CultureInfo.InvariantCulture)).ConfigureAwait(false);
+            await Step("opening", () => copies.CompareOpening(path, path, () => { }, CancellationToken.None)?.Alignment.Coverage.ToString(CultureInfo.InvariantCulture) ?? "none").ConfigureAwait(false);
+        }
+        for (var round = 0; round < rounds; round++)
+        {
+            var files = Directory.EnumerateFiles(directory).Order(StringComparer.Ordinal).ToArray();
+            if (argument.StartsWith("parallel", StringComparison.Ordinal)) await Task.WhenAll(files.Select(One)).ConfigureAwait(false);
+            else foreach (var file in files) await One(file).ConfigureAwait(false);
+        }
+        Log.Info(Tag, "decode-samples: done");
+    }
+
     private static async Task RunAsync(string command, string argument)
     {
         var services = MainApplication.Services;
@@ -56,6 +94,19 @@ internal static class DataSafetyDebug
                     var probe = await services.GetRequiredService<IMediaVerifier>().ProbeAsync(path, CancellationToken.None).ConfigureAwait(false);
                     Log.Info(Tag, $"verify {Path.GetFileName(path)} decodes={probe.Decodes} durationMs={probe.DurationMs} code={probe.Code}");
                 }
+                break;
+            case "exit":
+                // The process ends itself, as Android records it for EXIT_SELF.
+                Java.Lang.JavaSystem.Exit(int.TryParse(argument, NumberStyles.Integer, CultureInfo.InvariantCulture, out var status) ? status : 255);
+                break;
+            case "java-crash":
+                // A Java thread dies of an exception whose cause is a DNS failure.
+                var thread = new Java.Lang.Thread(() => throw new Java.Lang.IllegalStateException("Probe of the Java handler",
+                    new Java.Net.UnknownHostException("probe.invalid")), "pm-java-probe");
+                thread.Start();
+                break;
+            case "decode-samples":
+                await DecodeSamplesAsync(services, argument).ConfigureAwait(false);
                 break;
             case "rename-probe":
                 RenameProbe(Path.Combine(services.GetRequiredService<IAppDirectories>().WorkDirectory, "rename-probe"));

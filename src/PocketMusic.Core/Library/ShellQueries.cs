@@ -123,6 +123,10 @@ public sealed record TrackFileDetails(
     /// </summary>
     public string? AnalysisState { get; init; }
     /// <summary>
+    /// The error code of a failed analysis, for example <c>app_exited</c> when the app closed during the decode.
+    /// </summary>
+    public string? AnalysisError { get; init; }
+    /// <summary>
     /// Measured ReplayGain for this file, in dB.
     /// </summary>
     public double? CalculatedTrackGain { get; init; }
@@ -236,7 +240,8 @@ public sealed class ShellQueries(LibraryDatabase database)
                 CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.delivery') END,
                 a.effective_bitrate_kbps,
                 coalesce(a.transcode_confidence='high' AND a.transcode_reference_cutoff_hz-a.transcode_cutoff_hz>=2000,0),
-                CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.messageDate') END
+                CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.messageDate') END,
+                a.error_code
             FROM track t
             JOIN track_file tf ON tf.track_id = t.id
             JOIN file f ON f.id = tf.file_id
@@ -263,6 +268,7 @@ public sealed class ShellQueries(LibraryDatabase database)
                 SourcePage = r.GetStringOrNull(28),
                 Account = r.GetStringOrNull(29), Delivery = r.GetStringOrNull(30), EffectiveBitrateKbps = r.GetInt32OrNull(31),
                 ConfirmedTranscode = r.GetBoolean(32), MessageDate = r.IsDBNull(33) ? null : r.GetInt64(33),
+                AnalysisError = r.GetStringOrNull(34),
             },
             ("@t", trackId)).FirstOrDefault());
     }

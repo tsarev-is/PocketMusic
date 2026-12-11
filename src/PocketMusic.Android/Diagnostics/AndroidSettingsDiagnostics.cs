@@ -14,8 +14,19 @@ namespace PocketMusic.Android.Diagnostics;
 /// Creates a local diagnostics archive and offers it through Android's share sheet.
 /// </summary>
 internal sealed class AndroidSettingsDiagnostics(Context context, LibraryDbWriter writer, IBackupService backups,
-    DiagnosticsArchive archive, InstalledVersion version, TimeProvider clock, ILogger<AndroidSettingsDiagnostics> logger) : ISettingsDiagnostics
+    DiagnosticsArchive archive, InstalledVersion version, TimeProvider clock, ILogger<AndroidSettingsDiagnostics> logger,
+    ProcessExitLog exits) : ISettingsDiagnostics
 {
+    /// <inheritdoc />
+    public IReadOnlyList<ProcessExit> RecentExits() => exits.Recent();
+
+    /// <inheritdoc />
+    public event Action? ExitsChanged
+    {
+        add => exits.Changed += value;
+        remove => exits.Changed -= value;
+    }
+
     // A chooser result cannot reliably distinguish cancellation from handing the URI to a recipient.
     // Keep both for a bounded grace period so a recipient can open the URI after its activity starts.
     private static readonly TimeSpan ShareGracePeriod = TimeSpan.FromMinutes(30);

@@ -38,6 +38,8 @@ public sealed partial class FileSwapService
                     if (_audio is null || member.UndoOf is not null) continue;
                     if (!measured.TryGetValue(member.Id, out var measurement))
                         return Result(root) with { Reason = PublishCodes.IoError };
+                    if (measurement.Error == PublishCodes.Interrupted)
+                        return Result(root) with { Reason = PublishCodes.Interrupted };
                     if (measurement.Error is { } error)
                         return await CancelPreparationAsync(member, error).ConfigureAwait(false);
                 }

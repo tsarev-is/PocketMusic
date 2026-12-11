@@ -151,6 +151,27 @@ public sealed class AnalysisViewTests
     }
 
     [AvaloniaTest]
+    public void AFileTheAppClosedOnSaysSoAndOffersOnlyTheManualRetry()
+    {
+        var file = new TrackFileDetails(1, "/Library/music.mp3", 100, 1, "share", "mp3", "mp3", 64, 22050, 16, 1, null, null);
+        var retried = 0;
+        var info = TrackInfo.Build(file with { AnalysisState = "failed", AnalysisError = "app_exited" }, null, LoudnessMode.Auto) with
+        {
+            CheckAgain = () => { retried++; return Task.CompletedTask; },
+        };
+        Assert.That(info.Format, Does.Contain(new TrackInfoLine("Анализ", "Анализ прервался: приложение закрылось")));
+        var sheet = PlayerSheets.About(info);
+        var window = DesignTestApp.Show(sheet);
+        try
+        {
+            var button = sheet.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Проверить снова");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.That(retried, Is.EqualTo(1));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public void TrackSheetActionsAndVerificationLabelsMatchTheirOutcomes()
     {
         var file = new TrackFileDetails(1, "/Library/music.flac", 100, 1, "share", "flac", "flac", 800, 44100, 16, 2, null, null);

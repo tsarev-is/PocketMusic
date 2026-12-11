@@ -107,6 +107,11 @@ public static class PublishCodes
     public const string Unsupported = "unsupported";
 
     /// <summary>
+    /// The app closed while a staged copy was decoded: the copy is held back and kept until the owner retries it.
+    /// </summary>
+    public const string Interrupted = "app_exited";
+
+    /// <summary>
     /// The file could not be read as audio.
     /// </summary>
     public const string Unreadable = "unreadable";
