@@ -49,12 +49,11 @@ internal static class PlayerSheets
     /// </returns>
     public static Button Row(string label, Action click, string? name = null)
     {
-        var row = Ui.Button(label, click);
+        var row = Ui.Button(label, click, "row");
         row.Name = name;
         row.MinHeight = 56;
         row.HorizontalAlignment = HorizontalAlignment.Stretch;
         row.HorizontalContentAlignment = HorizontalAlignment.Left;
-        row.Margin = new Thickness(-12, 0);
         AutomationProperties.SetName(row, label);
         return row;
     }
@@ -482,6 +481,8 @@ internal static class PlayerSheets
         queue.PropertyChanged += OnChanged;
         Update();
         var sheet = new BottomSheet(Header(ShellTexts.Queue), view, footer);
+        // Keep the scrollbar out of the row's hit area.
+        sheet.Body.AllowAutoHide = false;
         view.Sheet = sheet;
         void OnClosed(BottomSheet closed)
         {

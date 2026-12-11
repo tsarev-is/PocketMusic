@@ -167,6 +167,7 @@ public static class OnlineSearchTexts
 
     internal const string BandcampPurchase = "Только при покупке на Bandcamp";
     internal const string OpenBandcamp = "Открыть на Bandcamp";
+    internal const string OpenInSource = "Открыть в источнике";
     internal const string BandcampFree = "Бесплатно на Bandcamp: скачайте архив в нужном формате в браузере и поделитесь им с PocketMusic";
     internal const string BandcampLimited = "Bandcamp ограничил прослушивание этого релиза";
     internal const string BandcampPageMissing = "Страница Bandcamp не найдена";

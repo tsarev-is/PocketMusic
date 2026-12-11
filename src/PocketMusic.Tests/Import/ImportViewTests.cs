@@ -93,6 +93,47 @@ public sealed class ImportViewTests
     }
 
     [AvaloniaTest]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public async Task RetryRowUsesEveryCornerAndDoesNotStartADuplicateRetry(int corner)
+    {
+        var (_, model) = Strips();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int retries = 0;
+        var row = new ImportRowViewModel(new(1, "Трек.mp3", ImportItemState.Failed, ImportReasons.NoSpace, null, null),
+            _ =>
+            {
+                retries++;
+                return gate.Task;
+            }, _ => Assert.Fail("Retry row opened the track"));
+        model.Rows.Add(row);
+        var view = new ImportSheetView { DataContext = model };
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            var buttons = view.GetVisualDescendants().OfType<Button>().ToList();
+            var body = buttons.Single(button => button.Classes.Contains("row"));
+            var retry = buttons.Single(button => button.Name == "RetryButton");
+            try
+            {
+                var center = new Point(retry.Bounds.Width / 2, retry.Bounds.Height / 2);
+                DesignControlTests.Tap(window, retry.TranslatePoint(center, window)!.Value);
+                Assert.That(retries, Is.EqualTo(1));
+                DesignControlTests.TapRowCorner(window, body, corner, rightInset: retry.Bounds.Width);
+                Assert.That(retries, Is.EqualTo(1));
+            }
+            finally { gate.TrySetResult(); }
+            await row.RetryCommand.ExecutionTask!;
+            PumpUntil(() => row.ActivateCommand.CanExecute(null) && row.RetryCommand.CanExecute(null));
+            DesignControlTests.TapRowCorner(window, body, corner, rightInset: retry.Bounds.Width);
+            Assert.That(retries, Is.EqualTo(2));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public void Strip_ShowsTheCountWhileFilesAreOnTheirWay_AndHidesAtTheEnd()
     {
         var (strip, _) = Strips();
@@ -371,13 +412,15 @@ public sealed class ImportViewTests
         var sheet = window.GetVisualDescendants().OfType<ImportSheetView>().Single();
         var retry = sheet.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RetryButton" && b.IsEffectivelyVisible);
         var rowText = sheet.GetVisualDescendants().OfType<StackPanel>().First(p => p.Name == "RowText");
+        var rowSurface = sheet.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("row") && b.IsEffectivelyVisible);
 
         Assert.Multiple(() =>
         {
             Assert.That(strip.IsEffectivelyVisible || model.ImportStatus!.Sheet.IsOpen, Is.True);
             Assert.That(model.ImportStatus!.Sheet.IsOpen, Is.True);
-            Assert.That(rowText.Focusable, Is.True);
-            Assert.That(AutomationProperties.GetName(rowText), Does.StartWith("1.mp3, "));
+            Assert.That(rowText.Focusable, Is.False);
+            Assert.That(rowSurface.Focusable, Is.True);
+            Assert.That(AutomationProperties.GetName(rowSurface), Does.StartWith("1.mp3, "));
             Assert.That(retry.Content, Is.EqualTo("Повторить"));
             Assert.That(retry.Focusable, Is.True);
         });

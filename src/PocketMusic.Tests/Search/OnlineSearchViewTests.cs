@@ -1,6 +1,8 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
@@ -315,6 +317,21 @@ public sealed class OnlineSearchViewTests
         Assert.That(s.HasText("Creep"), Is.True);
         Assert.That(s.HasText("LIVE"), Is.True, "the live version carries its badge");
         Assert.That(s.View.GetVisualDescendants().OfType<Control>().Count(c => c.Name?.StartsWith("NetworkTrack.") == true && c.Name != "NetworkTrackOpen"), Is.EqualTo(2));
+    }
+
+    [AvaloniaTest]
+    public async Task HoldingAnOnlineAlbumOpensItsActionsWithoutOpeningThePage()
+    {
+        await using var s = new Setup(src => src.Results = Found);
+        await s.Model.SubmitAsyncWith("radiohead");
+        s.Until(() => s.View.GetVisualDescendants().OfType<PocketMusic.DesignSystem.Controls.AlbumCard>().Any());
+        var card = s.View.GetVisualDescendants().OfType<PocketMusic.DesignSystem.Controls.AlbumCard>().Single();
+        var point = s.Rig.Harness.BoundsInWindow(card).Center;
+        s.Rig.Harness.Window.MouseDown(point, MouseButton.Left);
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(850));
+        s.Rig.Harness.Window.MouseUp(point, MouseButton.Left);
+        Assert.That(s.Rig.Harness.View.Sheets.IsOpen, Is.True);
+        Assert.That(s.Rig.Host.Opened, Is.Empty);
     }
 
     [AvaloniaTest]

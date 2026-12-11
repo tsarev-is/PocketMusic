@@ -363,7 +363,27 @@ public sealed partial class SearchView
         AutomationProperties.SetName(tile, AlbumPhrase(card));
         LoadNetworkCover(tile, raw.ThumbnailUrl, 144, image => tile.Cover.Source = image);
         tile.Click += (_, _) => OpenAlbum(raw);
+        tile.MenuRequested += () => ShowOnlineAlbumMenu(card);
         return tile;
+    }
+
+    private void ShowOnlineAlbumMenu(OnlineAlbumCard card)
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host ||
+            this.FindAncestorOfType<ShellView>()?.DataContext is not ShellViewModel { Snackbars: { } messages })
+            return;
+
+        var actions = new List<MenuAction>
+        {
+            new(OnlineSearchTexts.Open, Icons.Album, () => { OpenAlbum(card.Raw); return null; }),
+        };
+        if (_model.Network is { } network)
+            actions.Add(new(OnlineSearchTexts.OpenInSource, Icons.ChevronRight, () =>
+            {
+                network.OpenSource(NetworkDownloads.UrlOf(card.Raw));
+                return null;
+            }));
+        host.Show(ActionMenu.Create(card.Raw.Title, AlbumLine(card), null, [actions], host, messages));
     }
 
     // A release of SoundCloud says where it is from on the card (a Bandcamp card has its badge; the spoken phrase names every source).
@@ -468,6 +488,7 @@ public sealed partial class SearchView
         if (!_onlineSections.TryGetValue(title, out var section))
         {
             section = Section(title, more ? title : null, chip);
+            section.Spacing = 0;
             _onlineSections[title] = section;
             _onlineMore[title] = more;
         }
@@ -628,7 +649,7 @@ public sealed partial class SearchView
             }, network is not null && !owned && available),
             new(OnlineSearchTexts.OpenBandcamp, Icons.ChevronRight, () =>
             {
-                network?.OpenBandcamp(copy.Raw.ReleaseUrl ?? copy.Raw.Url);
+                network?.OpenSource(copy.Raw.ReleaseUrl ?? copy.Raw.Url);
                 return null;
             }, copy.Raw.StreamAvailable == false && copy.Raw.Url is not null),
             new(OnlineSearchTexts.Preview, Icons.PlayArrow, () =>
@@ -703,7 +724,7 @@ public sealed partial class SearchView
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 MinHeight = 56,
             };
-            option.Classes.AddRange(["text", "flat"]);
+            option.Classes.Add("row");
             AutomationProperties.SetName(option, text);
             option.Click += (_, _) =>
             {

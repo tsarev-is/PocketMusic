@@ -41,6 +41,7 @@ internal sealed class LibraryListOptions(LibraryScreenModel model, Action<ListSt
         void Add(string text, bool on, Func<FilterSet, bool, FilterSet> set)
         {
             var check = new CheckBox { Content = text, IsChecked = on };
+            check.Classes.Add("row");
             check.IsCheckedChanged += (_, _) =>
             {
                 var state = model.MakeSpec().State;

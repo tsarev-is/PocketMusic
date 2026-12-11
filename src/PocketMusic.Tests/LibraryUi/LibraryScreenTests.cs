@@ -26,6 +26,7 @@ using PocketMusic.Tests.Shell;
 using PocketMusic.Tests.Discography;
 using PocketMusic.Discography;
 using PocketMusic.ViewModels;
+using PocketMusic.Home;
 
 namespace PocketMusic.Tests.LibraryUi;
 
@@ -68,6 +69,7 @@ public sealed partial class LibraryScreenTests
             services = collection.BuildServiceProvider();
             LibraryPages.Register(h.Navigator.Pages, services);
             LibraryPages.Root(roots, actions);
+            ShellRoots.Register(roots, new HomeViewModel(h.HomeSource, h.Navigator, library: actions), null);
         });
         shell.Shell.SelectTab(TabId.Library);
         shell.View.FinishTransitions();
@@ -243,7 +245,7 @@ public sealed partial class LibraryScreenTests
         Assert.That(list.Items.OfType<ListSlot>().Select(slot => slot.Content).OfType<TextBlock>()
             .Select(label => label.Text), Does.Not.Contain("2001"));
         Assert.That(list.Items[^1], Is.TypeOf<ListSlot>());
-        Assert.That(((ListSlot)list.Items[^1]!).Content, Is.TypeOf<TextBlock>());
+        Assert.That(((ListSlot)list.Items[^1]!).Content, Is.TypeOf<Shelf>());
         list.ScrollIntoView(list.ItemCount - 1);
         h.Pump();
         Assert.That(small.IsVisible, Is.True);
@@ -275,6 +277,84 @@ public sealed partial class LibraryScreenTests
         h.Shell.HandleBack();
         h.Click(Button(root, string.Format(PocketMusic.Resources.Strings.More, row.Title)));
         Assert.That(Button(h.View.Sheets, "Играть следующим"), Is.Not.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task RecentLibraryShelfDefersMetadataRefreshUntilTheOriginalCardOpens()
+    {
+        await using var h = Start();
+        Rendered(h, "Недавно добавлено");
+        var screen = Screen(h);
+        var shelf = Find<Shelf>(screen, _ => true)!;
+        var cards = shelf.GetVisualDescendants().OfType<AlbumCard>().ToArray();
+        Assert.That(cards, Has.Length.EqualTo(3));
+        var point = h.BoundsInWindow(cards[1]).Center;
+        h.Window.MouseDown(point, MouseButton.Left);
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET added_at=100 WHERE release_id=1"));
+        screen.RefreshCatalogue();
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(120));
+        Assert.That(shelf.GetVisualDescendants().OfType<AlbumCard>().ElementAt(1), Is.SameAs(cards[1]));
+        h.Window.MouseUp(point, MouseButton.Left);
+        h.Pump();
+        Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new AlbumRef(2)));
+    }
+
+    [AvaloniaTest]
+    public async Task RecentLibraryShelfRefreshesInPlaceAfterLibraryChanges()
+    {
+        await using var h = Start();
+        Rendered(h, "Недавно добавлено");
+        var screen = Screen(h);
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO release(id,title,title_norm,album_artist_id,created_at)
+            VALUES(4,'New scan album','new scan album',1,100);
+            UPDATE track SET release_id=4,added_at=100 WHERE id=1;
+            """));
+        h.Library.Events.Raise(new LibraryChange([1], LibraryChangeKind.Added));
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(650));
+        Rendered(h, "New scan album");
+        Assert.That(Screen(h), Is.SameAs(screen));
+    }
+
+    [AvaloniaTest]
+    public async Task HoldingARecentHomeAlbumOpensTheLibraryAlbumMenu()
+    {
+        await using var h = Start();
+        h.HomeSource.Snapshot = new(3, [], [FakeHomeSource.Album(1, "Album 1")], 0);
+        h.HomeSource.RaiseChanged();
+        h.Shell.SelectTab(TabId.Home);
+        h.View.FinishTransitions();
+        h.Pump();
+        var shelf = h.Get<Control>("RecentShelf");
+        ShellHarness.PumpUntil(() => shelf.GetVisualDescendants().OfType<AlbumCard>().Any());
+        var card = shelf.GetVisualDescendants().OfType<AlbumCard>().Single();
+        var point = h.BoundsInWindow(card).Center;
+        h.Window.MouseDown(point, MouseButton.Left);
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(850));
+        h.Window.MouseUp(point, MouseButton.Left);
+        Assert.That(Button(h.View.Sheets, "Играть"), Is.Not.Null);
+        Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task OneTrackAlbumShowsTheOtherAlbumAsATitledShelfWithArtwork()
+    {
+        await using var h = Start(tracks: 3, height: 1100, arrange: host =>
+            host.Library.Writer.ExecuteAsync(c => c.Execute("""
+                UPDATE release SET title='Eat It',title_norm='eat it' WHERE id=1;
+                UPDATE release SET title='Br@t',title_norm='br@t' WHERE id=3;
+                UPDATE recording SET duration_ms=180000 WHERE id=1
+                """)).GetAwaiter().GetResult());
+        h.Navigator.Open(new AlbumRef(1));
+        h.View.FinishTransitions();
+        Rendered(h, "Ещё у исполнителя");
+        var screen = Screen(h);
+        var shelf = Find<Shelf>(screen, s => s.GetVisualDescendants().OfType<TextBlock>().Any(x => x.Text == "Ещё у исполнителя"))!;
+        var card = shelf.GetVisualDescendants().OfType<AlbumCard>().Single();
+        Assert.That(card.GetVisualDescendants().OfType<TextBlock>().Any(x => x.Text == "Br@t"), Is.True);
+        Assert.That(card.Cover.IsEffectivelyVisible && card.Cover.Bounds.Width >= 48, Is.True);
+        Assert.That(screen.GetVisualDescendants().OfType<TextBlock>().Count(x => x.Text == "1 трек · 3 мин"), Is.Zero,
+            "The album header already includes the track count and duration.");
     }
 
     [AvaloniaTest]
@@ -577,6 +657,28 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public async Task ArtistRowsAndPinsOpenFromEveryCorner(int corner)
+    {
+        await using var h = Start(arrange: _ => actions.Pins.PinAsync(new("release", 1)).GetAwaiter().GetResult());
+        var pin = Button(Screen(h), "Альбом „Album 1“, касание: открыть");
+        DesignControlTests.TapRowCorner(h.Window, pin, corner);
+        Assert.That(Screen(h).Model.Target, Is.EqualTo(new AlbumRef(1)));
+        h.Shell.HandleBack();
+        h.View.FinishTransitions();
+        h.Click(Button(Screen(h), "Исполнители"));
+        MediaCard? artist = null;
+        ShellHarness.PumpUntil(() =>
+            (artist = Find<MediaCard>(Screen(h), row => AutomationProperties.GetName(row)?.StartsWith("Земфира,", StringComparison.Ordinal) == true)) is not null);
+        var menu = ((Grid)artist!.Parent!).Children.OfType<Button>().Single(button => button != artist);
+        DesignControlTests.TapRowCorner(h.Window, artist, corner, rightInset: menu.Bounds.Width);
+        Assert.That(Screen(h).Model.Target, Is.EqualTo(new ArtistRef(1)));
+    }
+
+    [AvaloniaTest]
     [TestCase(1, 3)]
     [TestCase(1.5, 1)]
     public async Task PinAutomationTapOrderAndLimitAreObservable(double scale, int columns)
@@ -725,7 +827,9 @@ public sealed partial class LibraryScreenTests
         await using var h = Start();
         var id = await actions.Playlists.CreateAsync("Музыка", [1, 2, 3]);
         await actions.PlaylistSheets.ChoosePlaylistAsync([1, 2, 3]);
-        h.Click(Button(h.View.Sheets, "Музыка"));
+        var bounds = h.BoundsInWindow(Button(h.View.Sheets, "Музыка"));
+        Assert.That(bounds.Height, Is.GreaterThanOrEqualTo(48));
+        DesignControlTests.Tap(h.Window, new Point(bounds.Right - 2, bounds.Bottom - 2));
         ShellHarness.PumpUntil(() => h.Snackbars.Current != null);
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Уже в „Музыка“"));
         h.Snackbars.Dismiss(h.Snackbars.Current);

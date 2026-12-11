@@ -446,7 +446,7 @@ public sealed class CoverPolicyTests
         Assert.Multiple(() =>
         {
             var classified = database.Read(c => CoverAlbum.Read(c, legacy))!;
-            Assert.That(database.Read(MigrationRunner.GetVersion), Is.EqualTo(25));
+            Assert.That(database.Read(MigrationRunner.GetVersion), Is.EqualTo(new MigrationRunner().LatestVersion));
             Assert.That(classified.Managed && classified.Small, Is.True);
             Assert.That(Path.GetDirectoryName(classified.SourcePath), Is.EqualTo(Path.Combine(rig.Library.Root, "cover-assets")));
             Assert.That(File.ReadAllBytes(classified.SourcePath!), Is.EqualTo(image));

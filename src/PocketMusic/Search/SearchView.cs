@@ -571,16 +571,18 @@ public sealed partial class SearchView : Grid
             VerticalAlignment = VerticalAlignment.Center,
             Children = { Ui.Text(title, "Title2", 2), Ui.Text(subtitle, "Subhead", 2) },
         };
-        var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 16, Margin = new Thickness(12) };
+        var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 16, Margin = new Thickness(12), IsHitTestVisible = false };
+        AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
         face.Place(art, 0);
         face.Place(texts, 1);
-        var open = new ObjectButton(SearchTexts.BestResult + ". " + phrase) { Name = "BestResult", Content = face, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var open = new MediaCard(SearchTexts.BestResult + ". " + phrase) { Name = "BestResult", CornerRadius = new(16) };
         open.Click += (_, _) => Run(() => best.Item is SearchTrack t ? _model.PlayTrackAsync(t, [t]) : _model.OpenAsync(best.Kind, best.Item));
         var play = new Button { Name = "BestPlay", Content = SearchTexts.Play, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
         play.Classes.Add("primary");
         AutomationProperties.SetName(play, SearchTexts.Play + ": " + title);
         play.Click += (_, _) => Run(_model.PlayBestAsync);
-        var card = new Border { CornerRadius = new CornerRadius(16), Margin = new Thickness(16, 0), Child = new Grid { ColumnDefinitions = new("*,Auto"), Children = { open, play } } };
+        var card = new Border { CornerRadius = new CornerRadius(16), Margin = new Thickness(16, 0), Child = new Grid { ColumnDefinitions = new("*,Auto"), Children = { open, face, play } } };
+        Grid.SetColumnSpan(open, 2);
         Grid.SetColumn(play, 1);
         card.Role(Border.BackgroundProperty, "Surface1");
         return card;
@@ -659,6 +661,7 @@ public sealed partial class SearchView : Grid
             }
 
             card.Click += (_, _) => Run(() => _model.OpenAsync(SearchKind.Album, item));
+            card.MenuRequested += () => _model.Host.ShowAlbumMenu(item.Id);
             cards.Children.Add(card);
         }
 
@@ -854,11 +857,15 @@ public sealed partial class SearchView : Grid
             Orientation = Orientation.Horizontal,
             Spacing = 12,
             Margin = new Thickness(16, 0),
+            IsHitTestVisible = false,
             Children = { new PmIcon { Text = Icons.Restore }, Ui.Text(recent.Query, "Body") },
         };
-        var button = new ObjectButton(recent.Query) { Content = face, HorizontalContentAlignment = HorizontalAlignment.Left, MinHeight = 48 };
+        var button = new ObjectButton(recent.Query);
+        AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
         button.Click += (_, _) => Run(() => _model.UseRecentAsync(recent));
         line.Place(button, 0);
+        Grid.SetColumnSpan(button, 2);
+        line.Place(face, 0);
         line.Place(Ui.IconButton(Icons.Close, SearchTexts.RemoveQuery(recent.Query), () => Run(() => _model.RemoveRecentAsync(recent))), 1);
         return line;
     }
@@ -873,17 +880,16 @@ public sealed partial class SearchView : Grid
             VerticalAlignment = VerticalAlignment.Bottom,
             Children = { Ui.Text(genre.Name, "Headline", 2), Ui.Text(RuTracks(genre.Tracks), "Subhead") },
         };
-        var tile = new Button
+        var tile = new MediaCard(SearchTexts.SpeakGenre(genre.Name, genre.Tracks))
         {
             Name = "Genre" + genre.Name,
             Margin = new Thickness(4),
             Padding = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            CornerRadius = new(16),
             Content = new Grid { Children = { background, texts } },
         };
-        tile.Classes.AddRange(["flat", "text"]);
-        AutomationProperties.SetName(tile, SearchTexts.SpeakGenre(genre.Name, genre.Tracks));
         tile.Click += (_, _) => _model.OpenGenre(genre);
         if (genre.Covers.Count > 0)
         {

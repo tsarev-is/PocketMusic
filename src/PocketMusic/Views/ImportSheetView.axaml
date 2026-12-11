@@ -3,7 +3,7 @@
              xmlns:vm="using:PocketMusic.ViewModels"
              x:Class="PocketMusic.Views.ImportSheetView"
              x:DataType="vm:ImportSheetViewModel">
-    <!-- The body of the «Импорт» sheet. Every line is one focus stop with its name; its action is a stop of its own. -->
+    <!-- A line uses the same action as its trailing button whenever an action is available. -->
     <StackPanel>
         <TextBlock x:Name="EmptyText"
                    Classes="TextBody"
@@ -15,9 +15,12 @@
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:ImportRowViewModel">
                     <Grid ColumnDefinitions="*,Auto" MinHeight="{StaticResource Size.TrackRow}" ColumnSpacing="{StaticResource Space.8}">
+                        <Button Grid.ColumnSpan="2" Classes="row" IsVisible="{Binding CanActivate}"
+                                Command="{Binding ActivateCommand}" AutomationProperties.Name="{Binding AccessibleName}" />
                         <StackPanel x:Name="RowText"
                                     VerticalAlignment="Center"
-                                    Focusable="True"
+                                    IsHitTestVisible="False"
+                                    Focusable="{Binding !CanActivate}"
                                     AutomationProperties.Name="{Binding AccessibleName}">
                             <TextBlock Classes="TextBody" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                             <TextBlock Classes="TextCaption"

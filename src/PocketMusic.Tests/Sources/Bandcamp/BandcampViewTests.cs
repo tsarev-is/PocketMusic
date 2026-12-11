@@ -164,16 +164,22 @@ public sealed class BandcampViewTests
         var paidAlbum = shell.View.GetVisualDescendants().OfType<StackPanel>()
             .Where(s => s.Name == "EditionTracks")
             .Single(s => s.Children.OfType<TextBlock>().Any(t => t.Text == "Bandcamp · MP3 128 · 1/9"));
-        var closedRow = paidAlbum.GetVisualDescendants().OfType<TrackRow>().First(r => r.Model.Badges?.Count == 0);
+        var closedRow = paidAlbum.GetVisualDescendants().OfType<TrackRow>().First(r => r.Model.Status == OnlineSearchTexts.BandcampPurchase);
         var closedTitle = closedRow.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == closedRow.Model.Title);
+        var reason = closedRow.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == OnlineSearchTexts.BandcampPurchase);
+        shell.Window.UpdateLayout();
         Assert.Multiple(() =>
         {
+            Assert.That(closedTitle.TranslatePoint(default, paidAlbum)!.Value.X, Is.EqualTo(44).Within(1));
+            Assert.That(reason.TranslatePoint(default, paidAlbum)!.Value.X,
+                Is.EqualTo(closedTitle.TranslatePoint(default, paidAlbum)!.Value.X).Within(1));
             Assert.That(closedTitle.TextWrapping, Is.EqualTo(TextWrapping.Wrap));
             Assert.That(closedTitle.TextTrimming, Is.EqualTo(TextTrimming.None));
             Assert.That(paidAlbum.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == OnlineSearchTexts.BandcampFree), Is.False);
             Assert.That(paidAlbum.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == OnlineSearchTexts.BandcampPurchase), Is.True);
         });
         shell.Click(closedRow.GetVisualDescendants().OfType<Button>().First());
+        ShellHarness.PumpUntil(() => shell.View.GetVisualDescendants().OfType<BottomSheet>().Any());
         var sheet = shell.View.GetVisualDescendants().OfType<BottomSheet>().Last();
         Assert.That(sheet.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text),
             Does.Contain(OnlineSearchTexts.BandcampPurchase).And.Contain(OnlineSearchTexts.OpenBandcamp).And.Not.Contain("Скачать трек"));

@@ -313,7 +313,7 @@ public sealed class NetworkSearchActions : IDisposable
     /// </returns>
     public Task PreviewAsync(NormalizedCopy copy, CancellationToken token = default) => CanPreview(copy) ? _preview.StartAsync(copy, token) : Task.CompletedTask;
 
-    internal void OpenBandcamp(string? url)
+    internal void OpenSource(string? url)
     {
         if (Uri.TryCreate(url, UriKind.Absolute, out var address) && address.Scheme == "https")
             _services.GetService<ISourceLinkLauncher>()?.Open(address);
@@ -423,7 +423,7 @@ public sealed class NetworkSearchActions : IDisposable
     private void OnPreviewChanged() => UiThread.Run(() => StatesChanged?.Invoke());
 
     private void OnBandcampRestricted(string? url) => UiThread.Run(() => _messages.Show(new SnackbarMessage(OnlineSearchTexts.BandcampLimited,
-        ActionLabel: url is null ? null : OnlineSearchTexts.OpenBandcamp, Action: url is null ? null : () => OpenBandcamp(url))));
+        ActionLabel: url is null ? null : OnlineSearchTexts.OpenBandcamp, Action: url is null ? null : () => OpenSource(url))));
 
     private void OnUnavailable() => UiThread.Run(() => _messages.Show(new SnackbarMessage(OnlineSearchTexts.PreviewUnavailable)));
 }

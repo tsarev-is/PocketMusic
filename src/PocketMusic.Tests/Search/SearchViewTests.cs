@@ -4,16 +4,22 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Index;
+using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.YouTube;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Search;
 using PocketMusic.Shell;
 using PocketMusic.Tests.Shell;
+using AlbumCard = PocketMusic.DesignSystem.Controls.AlbumCard;
 
 namespace PocketMusic.Tests.Search;
 
@@ -170,12 +176,38 @@ public sealed class SearchViewTests
     }
 
     [AvaloniaTest]
-    public async Task GenreTile_OpensTheGenrePageInTheSearchStack()
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public void NetworkTrackRowOpensFromEveryCorner(int corner)
+    {
+        var copy = ResultNormalizer.Normalize(new RawResult(RawKind.Track, InnerTubeSearchParser.SourceName, "track",
+            "Трек", ["Исполнитель"], null, 180000, 1));
+        var card = new TrackCard("track", copy, [], false, new(OwnedState.No));
+        TrackCard? opened = null;
+        var row = new NetworkTrackRow(card, null, item => opened = item,
+            (_, _) => Assert.Fail("Row tap started the separate download action"));
+        var window = DesignTestApp.Show(new StackPanel { Children = { row } });
+        try
+        {
+            DesignControlTests.TapRowCorner(window, row, corner, rightInset: row.Button.Bounds.Width + row.Button.Margin.Right);
+            Assert.That(opened, Is.SameAs(card));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public async Task GenreTile_OpensTheGenrePageInTheSearchStack(int corner)
     {
         await using var h = new Disposer(SearchRig.Start());
         var rig = h.Rig;
         Await(rig, () => Find<Button>(rig, b => b.Name == "GenreRock") != null);
-        rig.Harness.Click(Find<Button>(rig, b => b.Name == "GenreRock")!);
+        DesignControlTests.TapRowCorner(rig.Harness.Window, Find<Button>(rig, b => b.Name == "GenreRock")!, corner);
         Assert.Multiple(() =>
         {
             Assert.That(rig.Harness.Shell.SelectedTab.Id, Is.EqualTo(TabId.Search));
@@ -451,13 +483,32 @@ public sealed class SearchViewTests
         await using var h = new Disposer(SearchRig.Start());
         var rig = h.Rig;
         Show(rig, "земфира");
-        rig.Harness.Click(Find<Button>(rig, b => AutomationProperties.GetName(b) == SearchTexts.SpeakArtist("Земфира"))!);
+        var artist = Find<Button>(rig, b => AutomationProperties.GetName(b) == SearchTexts.SpeakArtist("Земфира"))!;
+        var bounds = rig.Harness.BoundsInWindow(artist);
+        Assert.That(bounds.Right, Is.EqualTo(rig.Harness.BoundsInWindow(rig.View.Scroller).Right).Within(1));
+        DesignControlTests.Tap(rig.Harness.Window, new Point(bounds.Right - 2, bounds.Bottom - 2));
         ShellHarness.PumpUntil(() => rig.Host.Opened.Count > 0);
         await Task.Delay(100);
         ShellHarness.PumpUntil(() => rig.History.QueriesAsync().GetAwaiter().GetResult().Count > 0);
 
         Assert.That((await rig.History.QueriesAsync()).Select(q => q.Query), Is.EqualTo(new[] { "земфира" }));
         Assert.That((await rig.History.ObjectsAsync()).Select(o => (o.Kind, o.Title)), Is.EqualTo(new[] { (SearchKind.Artist, "Земфира") }));
+    }
+
+    [AvaloniaTest]
+    public async Task HoldingAnAlbumOnTheSearchShelfRequestsItsLibraryMenu()
+    {
+        await using var h = new Disposer(SearchRig.Start());
+        var rig = h.Rig;
+        Show(rig, "земфира");
+        var shelf = Find<ScrollViewer>(rig, viewer => viewer.Name == "AlbumShelf")!;
+        var card = shelf.GetVisualDescendants().OfType<AlbumCard>().First();
+        var point = rig.Harness.BoundsInWindow(card).Center;
+        rig.Harness.Window.MouseDown(point, MouseButton.Left);
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(850));
+        rig.Harness.Window.MouseUp(point, MouseButton.Left);
+        Assert.That(rig.Host.AlbumMenus, Is.EqualTo(new[] { rig.Model.Results!.Albums[0].Id }));
+        Assert.That(rig.Host.Opened, Is.Empty);
     }
 
     [AvaloniaTest]

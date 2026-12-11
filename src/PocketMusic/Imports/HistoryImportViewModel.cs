@@ -83,6 +83,7 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
     private readonly ILogger<HistoryImportViewModel> _logger;
     private readonly WishlistDownloads? _downloads;
     private readonly IHistoryFilePicker? _picker;
+    private readonly TaskCompletionSource _initialPastRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private CancellationTokenSource? _parse;
     private ParsedExport? _export;
     private ImportPlan? _plan;
@@ -183,7 +184,7 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
         _logger = logger ?? NullLogger<HistoryImportViewModel>.Instance;
         _picker = picker;
         _downloads = downloads;
-        _ = RefreshPastAsync();
+        _ = RefreshPastAsync(_initialPastRead);
     }
 
     /// <summary>
@@ -339,6 +340,8 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
                 Interlocked.CompareExchange(ref _cachedExport, null, path);
                 TryDelete(path);
             }
+            // Finish the initial database reads before the opened file's work is considered complete.
+            await _initialPastRead.Task.ConfigureAwait(false);
         }
     }
 
@@ -647,13 +650,19 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
         OnPropertyChanged(nameof(CanImport));
     }
 
-    private async Task RefreshPastAsync()
+    private async Task RefreshPastAsync(TaskCompletionSource? readComplete = null)
     {
         var generation = ++_pastGeneration;
         try
         {
-            var past = await _service.ListPastAsync().ConfigureAwait(false);
-            var interrupted = await _service.HasInterruptedAsync().ConfigureAwait(false);
+            IReadOnlyList<PastImport> past;
+            bool interrupted;
+            try
+            {
+                past = await _service.ListPastAsync().ConfigureAwait(false);
+                interrupted = await _service.HasInterruptedAsync().ConfigureAwait(false);
+            }
+            finally { readComplete?.TrySetResult(); }
             if (RefreshPastBarrier is { } barrier)
             {
                 RefreshPastBarrier = null;

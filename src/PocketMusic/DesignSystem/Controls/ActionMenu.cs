@@ -35,7 +35,7 @@ public static class ActionMenu
                 {
                     if (!host.TryCloseTop()) return;
                     if (action.Execute() is { } result) messages.Show(result);
-                });
+                }, "row");
                 row.MinHeight = 56;
                 row.HorizontalAlignment = HorizontalAlignment.Stretch;
                 row.HorizontalContentAlignment = HorizontalAlignment.Left;

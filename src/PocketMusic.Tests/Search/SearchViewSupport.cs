@@ -18,6 +18,7 @@ namespace PocketMusic.Tests.Search;
 internal sealed class TestSearchHost(ShellHarness harness) : ISearchHost
 {
     public List<NavRef> Opened { get; } = [];
+    public List<long> AlbumMenus { get; } = [];
 
     public List<(NavRef Target, string Title)> Played { get; } = [];
 
@@ -46,6 +47,8 @@ internal sealed class TestSearchHost(ShellHarness harness) : ISearchHost
     }
 
     public void ShowTrackMenu(long trackId) => harness.Menu.Show(trackId, PocketMusic.Player.TrackMenuContext.Search);
+
+    public void ShowAlbumMenu(long releaseId) => AlbumMenus.Add(releaseId);
 
     public Task AddToEndAsync(long trackId) => harness.Playback.AddToEnd([trackId]);
 

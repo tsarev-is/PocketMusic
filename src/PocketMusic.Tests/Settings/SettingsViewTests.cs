@@ -483,7 +483,11 @@ public sealed class SettingsViewTests
             Click(ButtonNamed(sheets, "Отмена"));
             Assert.That(commands.Calls, Is.Empty);
 
-            Click(ButtonNamed(trash, "Действия, Test track"));
+            var row = Row(trash, "Test track");
+            window.UpdateLayout();
+            var corner = row.TranslatePoint(new Point(2, row.Bounds.Height - 2), window)!.Value;
+            DesignControlTests.Tap(window, corner);
+            Assert.That(sheets.IsOpen, Is.True);
             Click(ButtonNamed(sheets, "Восстановить"));
             Assert.That(commands.Calls, Is.EqualTo(new[] { ("restore", 17L) }));
             fixture.Messages.Activate(fixture.Messages.Current!);
@@ -504,6 +508,10 @@ public sealed class SettingsViewTests
         {
             var headings = VisibleText(hidden).Where(text => AutomationProperties.GetHeadingLevel(text) == 2).Select(text => text.Text);
             Assert.That(headings, Is.EqualTo(new[] { "Треки", "Альбомы" }));
+            var calls = commands.Calls.Count;
+            DesignControlTests.TapRowCorner(window, Row(hidden, "Test track"), 0);
+            DesignControlTests.TapRowCorner(window, Row(hidden, "Test album"), 0);
+            Assert.That(commands.Calls, Has.Count.EqualTo(calls));
             Click(ButtonNamed(Row(hidden, "Test track"), "Вернуть"));
             Assert.That(fixture.Messages.Current?.Text, Is.EqualTo("Возвращено"));
             fixture.Messages.Activate(fixture.Messages.Current!);

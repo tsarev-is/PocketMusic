@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using PocketMusic.Core.Library;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Shell;
@@ -27,8 +28,15 @@ public sealed class HomeView : Grid
     private readonly UniformGrid _continueTiles = new() { Name = "ContinueTiles", Columns = 2 };
     private readonly Shelf _recent = new(ShellTexts.RecentlyAdded, []) { Name = "RecentShelf" };
     private readonly Button _favorites = new() { Name = "FavoritesCard" };
+    private readonly Skeleton _favoritesSkeleton = new() { Height = 64, Margin = new Thickness(16, 0), IsHitTestVisible = false };
     private readonly Control _empty;
     private readonly Button _settings;
+    private readonly PointerInteraction _recentInteraction;
+    private readonly RecentAlbumOrder _recentOrder = new();
+    private IReadOnlyList<RecentAlbum> _shownRecent = [];
+    private IReadOnlyList<ContinueItem> _shownContinue = [];
+    private bool? _recentPending, _continuePending;
+    private bool _refreshRecentAfterRelease;
     private double _lastOffset;
     private bool _refreshWhenVisible;
 
@@ -58,6 +66,14 @@ public sealed class HomeView : Grid
         _continue.Children.Add(_continueTiles);
         _continueTiles.Margin = new Thickness(0, 0, -8, 0);
         this.GetResourceObservable("Font.Scale").Subscribe(new ScaleObserver(this));
+        _recent.AllRequested += model.OpenRecentlyAdded;
+        _recentInteraction = new(_recent);
+        _recentInteraction.Ended += () =>
+        {
+            if (!_refreshRecentAfterRelease) return;
+            _refreshRecentAfterRelease = false;
+            UpdateRecent(model.Snapshot);
+        };
 
         _favorites.Classes.AddRange(["flat", "text"]);
         _favorites.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -106,7 +122,7 @@ public sealed class HomeView : Grid
         };
         interrupted.Click += (_, _) => model.OpenHistoryImport();
 
-        _sections.Children.AddRange([interrupted, _continue, _recent, _favorites, _empty]);
+        _sections.Children.AddRange([interrupted, _continue, _recent, _favoritesSkeleton, _favorites, _empty]);
         _scroll.Content = _sections;
         _scroll.ScrollChanged += (_, _) => OnScrolled();
         Children.Add(_scroll);
@@ -171,30 +187,24 @@ public sealed class HomeView : Grid
         }
         var snapshot = _model.Snapshot;
         _empty.IsVisible = _model.IsEmpty;
-        _continue.IsVisible = _model.HasContinue;
-        _recent.IsVisible = _model.HasRecent;
+        _continue.IsVisible = (snapshot.ContinuePending && _model.ContinueSkeletons > 0) || _model.HasContinue;
+        _favoritesSkeleton.IsVisible = !_model.IsLoaded && _model.FavoritesSkeleton && !_model.HasFavorites;
         _favorites.IsVisible = _model.HasFavorites;
         if (property is null or nameof(HomeViewModel.Snapshot))
         {
-            _continueTiles.Children.Clear();
-            foreach (var item in snapshot.Continue)
+            if (_continuePending != snapshot.ContinuePending || !_shownContinue.SequenceEqual(snapshot.Continue))
             {
-                _continueTiles.Children.Add(Tile(item));
+                _continuePending = snapshot.ContinuePending;
+                _shownContinue = snapshot.Continue;
+                _continueTiles.Children.Clear();
+                if (snapshot.ContinuePending)
+                    for (int i = 0; i < _model.ContinueSkeletons; i++)
+                        _continueTiles.Children.Add(new Skeleton { Height = 56, Margin = new Thickness(0, 0, 8, 8), IsHitTestVisible = false });
+                else
+                    _continueTiles.Children.AddRange(snapshot.Continue.Select(Tile));
             }
 
-            var clock = Ui.Service<TimeProvider>() ?? TimeProvider.System;
-            _recent.SetItems(snapshot.Recent.Select(album =>
-            {
-                var card = new AlbumCard(album.Title, album.AlbumArtist, DateTimeOffset.FromUnixTimeMilliseconds(album.AddedAt), clock);
-                card.Click += (_, _) => _model.OpenAlbum(album);
-                if (album.ArtworkId is { } artwork)
-                {
-                    _ = LoadAsync(card.Cover, artwork);
-                }
-
-                return (Control)card;
-            }).ToList());
-            _recent.IsVisible = _model.HasRecent;
+            UpdateRecent(snapshot);
             var text = _model.FavoritesText;
             _favorites.Content = new StackPanel
             {
@@ -205,6 +215,46 @@ public sealed class HomeView : Grid
             };
             AutomationProperties.SetName(_favorites, text);
         }
+        if (!_recentInteraction.IsActive)
+            _recent.IsVisible = ShowRecent(snapshot);
+    }
+
+    private void UpdateRecent(HomeSnapshot snapshot)
+    {
+        if (_recentInteraction.IsActive)
+        {
+            _refreshRecentAfterRelease = true;
+            return;
+        }
+        if (_recentPending != snapshot.RecentPending || !snapshot.Recent.SequenceEqual(_shownRecent))
+        {
+            _recentPending = snapshot.RecentPending;
+            _shownRecent = snapshot.Recent;
+            if (snapshot.RecentPending)
+                _recent.SetItems(Enumerable.Range(0, _model.RecentSkeletons).Select(_ => new Skeleton
+                {
+                    Width = _model.RecentSkeletons == 1 ? double.NaN : 144,
+                    Height = _model.RecentSkeletons == 1 ? 144 : 196,
+                    CornerRadius = new(10), IsHitTestVisible = false,
+                }));
+            else
+                _recent.SetItems(_recentOrder.Arrange(snapshot.Recent, album => album.Id).Select(RecentCard).ToList());
+        }
+        _recent.SetActionEnabled(!snapshot.RecentPending);
+        _recent.IsVisible = ShowRecent(snapshot);
+    }
+
+    private bool ShowRecent(HomeSnapshot snapshot) =>
+        (snapshot.RecentPending && _model.RecentSkeletons > 0) || _model.HasRecent;
+
+    private AlbumCard RecentCard(RecentAlbum album)
+    {
+        var clock = Ui.Service<TimeProvider>() ?? TimeProvider.System;
+        var card = new AlbumCard(album.Title, album.AlbumArtist, DateTimeOffset.FromUnixTimeMilliseconds(album.AddedAt), clock);
+        card.Click += (_, _) => _model.OpenAlbum(album);
+        if (_model.HasAlbumMenu) card.MenuRequested += () => _model.ShowAlbumMenu(album);
+        if (album.ArtworkId is { } artwork) _ = LoadAsync(card.Cover, artwork);
+        return card;
     }
 
     private ContinueTile Tile(ContinueItem item)

@@ -278,12 +278,13 @@ public sealed class HistoryImportView : UserControl
 
     private static Control SwitchRow(string label, ToggleSwitch toggle)
     {
-        var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
-        var text = Text(null, label);
-        text.VerticalAlignment = VerticalAlignment.Center;
-        row.Place(text, 0);
+        var row = new Grid { ColumnDefinitions = new("*,Auto") };
+        var caption = Ui.Button(label, () => toggle.IsChecked = toggle.IsChecked != true, "row");
+        caption.Focusable = false;
+        AutomationProperties.SetAccessibilityView(caption, AccessibilityView.Raw);
+        row.Place(caption, 0);
         row.Place(toggle, 1);
-        AutomationProperties.SetName(row, label);
+        AutomationProperties.SetName(toggle, label);
         return row;
     }
 

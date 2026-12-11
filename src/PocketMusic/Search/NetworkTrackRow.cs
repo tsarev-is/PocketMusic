@@ -43,7 +43,6 @@ public sealed class NetworkTrackRow : Grid
         Name = "NetworkTrack." + card.ClusterId;
         ColumnDefinitions = new("*,Auto");
         MinHeight = 64;
-        Margin = new Thickness(16, 4);
 
         // The cover comes from the search (the view loads it); until then the tile keeps the note.
         Cover = new Artwork(48, 8) { VerticalAlignment = VerticalAlignment.Center };
@@ -91,20 +90,23 @@ public sealed class NetworkTrackRow : Grid
         _status.IsVisible = false;
 
         // The length has a column of its own, so it never covers the title.
-        var face = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12 };
+        var face = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12, Margin = new Thickness(16, 4, 0, 4), IsHitTestVisible = false };
+        AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
         face.Place(Cover, 0);
         face.Place(texts, 1);
         var length = Ui.Text(duration, "Subhead");
         length.VerticalAlignment = VerticalAlignment.Center;
         face.Place(length, 2);
-        var open1 = new Button { Name = "NetworkTrackOpen", Content = face, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0) };
-        open1.Classes.AddRange(["text", "flat"]);
-        AutomationProperties.SetName(open1, OnlineSearchTexts.SpeakTrack(card));
+        var open1 = new MediaCard(OnlineSearchTexts.SpeakTrack(card), false) { Name = "NetworkTrackOpen" };
         open1.Click += (_, _) => _open(_card);
+        open1.MenuRequested += () => _open(_card);
         this.Place(open1, 0);
+        SetColumnSpan(open1, 2);
+        this.Place(face, 0);
 
         _button.Click += (_, _) => _act(_card, Current());
         _button.VerticalAlignment = VerticalAlignment.Center;
+        _button.Margin = new Thickness(0, 0, 16, 0);
         this.Place(_button, 1);
         // A copy that cannot be had without an account is muted and has no «Скачать».
         if (Restricted)

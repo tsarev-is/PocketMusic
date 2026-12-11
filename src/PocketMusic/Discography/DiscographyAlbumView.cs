@@ -193,16 +193,21 @@ internal sealed partial class DiscographyAlbumView : Grid
         this.Place(NetworkPageParts.Header(model.Target.Release.Title, pages.Shell), 0);
         this.Place(new ScrollViewer { Content = _body }, 0, 1);
         ViewLifetime.Observe(this, model, property => { if (property == nameof(model.Job)) UpdateJob(); else Render(); });
-        ViewLifetime.While(this, () => pages.Store.Changes.Changed += OnLibrary, () => pages.Store.Changes.Changed -= OnLibrary);
-        ViewLifetime.While(this, () => pages.Jobs.Changed += OnJob, () => pages.Jobs.Changed -= OnJob);
+        var changes = pages.Store.Changes;
+        var jobs = pages.Jobs;
+        ViewLifetime.While(this, () => changes.Changed += OnLibrary, () => changes.Changed -= OnLibrary);
+        ViewLifetime.While(this, () => jobs.Changed += OnJob, () => jobs.Changed -= OnJob);
         _progress.Tick += (_, _) => { _progress.Stop(); _ = model.RefreshJobAsync(); };
         AttachedToVisualTree += (_, _) => _ = model.LoadAsync();
         DetachedFromVisualTree += (_, _) => { _progress.Stop(); model.Stop(); _preview?.Cancel(); _awaitingChoice = null; };
         Render();
     }
 
-    private void OnLibrary(object? sender, PocketMusic.Core.Library.LibraryChange change) =>
-        Dispatcher.UIThread.Post(() => _ = _model.RefreshAsync());
+    private void OnLibrary(object? sender, PocketMusic.Core.Library.LibraryChange change) => Dispatcher.UIThread.Post(() =>
+    {
+        if (this.IsAttachedToVisualTree())
+            _ = _model.RefreshAsync();
+    });
 
     private void OnJob() => Dispatcher.UIThread.Post(() =>
     {
@@ -349,7 +354,7 @@ internal sealed partial class DiscographyAlbumView : Grid
                 _preview?.Cancel();
                 _awaitingChoice = null;
                 _ = _model.ChooseAsync(edition);
-            }, "text"));
+            }, "row"));
         }
         host.Show(new BottomSheet(Ui.Text("Выберите издание", "Title2"), list, Ui.Button("Назад", () => host.TryCloseTop(), "text")));
     }

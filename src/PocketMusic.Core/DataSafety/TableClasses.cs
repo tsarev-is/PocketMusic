@@ -123,6 +123,9 @@ public static class TableClasses
         // Preferences and wishlist items are kept in the open part.
         ["discography_preference"] = TableClass.Open,
         ["external_item"] = TableClass.Open,
+
+        // The download's original folder is specific to this collection location.
+        ["release_download_origin"] = TableClass.Excluded,
     };
 
     /// <summary>

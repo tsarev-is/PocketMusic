@@ -64,6 +64,10 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     public static IServiceProvider Services => App.Services
         ?? throw new InvalidOperationException("MainApplication has not been created yet.");
 
+    private readonly TaskCompletionSource _firstFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal void OnFirstFrame() => _firstFrame.TrySetResult();
+
     public override void OnCreate()
     {
         // Library reads start below, before Avalonia claims the UI thread. Hold their updates until it has.
@@ -85,13 +89,18 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         PocketMusic.Imports.HistoryImportPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Search.NetworkPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Downloads.DownloadsPages.Root(Services.GetRequiredService<TabRootRegistry>(), Services);
-        Services.GetRequiredService<AndroidSettingsDiagnostics>().CleanAtStartup();
         HeadingMarker.Install();
         base.OnCreate();
         App.ReleaseInterfaceUpdates();
-        // On a worker thread: the first start may recover and migrate the database, which must not hold up the main looper.
-        _ = Task.Run(() => StartLibraryAsync(App.Services));
-        _ = Task.Run(() => ScheduleExtractorUpdates(this, Services));
+        _ = Task.Run(async () =>
+        {
+            // Let the activity present its first frame before competing for CPU and I/O. Background entry points
+            // also use this process and may never create an activity.
+            await Task.WhenAny(_firstFrame.Task, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
+            _ = Task.Run(() => ScheduleExtractorUpdates(this, Services));
+            _ = Task.Run(() => Services.GetRequiredService<AndroidSettingsDiagnostics>().CleanAtStartup());
+            await StartLibraryAsync(Services).ConfigureAwait(false);
+        });
     }
 
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)

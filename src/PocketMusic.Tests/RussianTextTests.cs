@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Microsoft.Extensions.Time.Testing;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Text;
@@ -7,6 +9,51 @@ namespace PocketMusic.Tests;
 
 public sealed class RussianTextTests
 {
+    [Test]
+    public void InterfaceCopyUsesTheApprovedPunctuation()
+    {
+        var src = Path.Combine(RepositoryPaths.Root(), "src");
+        var app = Path.Combine(src, "PocketMusic");
+        var resources = XDocument.Load(Path.Combine(app, "Resources", "Strings.resx"));
+        var rejected = new List<string>();
+        var forbidden = new Regex(@"[—✓\u2190-\u21ff\u25b2-\u25c5\u25ec-\u25ee\u2794-\u27bf\u27f0-\u27ff\u2900-\u297f]|->|=>", RegexOptions.CultureInvariant);
+        foreach (var data in resources.Root!.Elements("data"))
+            Check((string)data.Attribute("name")!, data.Element("value")!.Value);
+
+        foreach (var path in Sources(app, "*.axaml"))
+        {
+            var xml = XDocument.Load(path);
+            foreach (var attributed in xml.Descendants().Attributes().Where(a => !a.IsNamespaceDeclaration))
+                Check(Path.GetFileName(path), attributed.Value);
+            foreach (var text in xml.DescendantNodes().OfType<XText>())
+                Check(Path.GetFileName(path), text.Value);
+        }
+
+        // Consume comments and character literals along with strings so examples and parser tokens are ignored.
+        var tokens = new Regex(
+            """(?s)//[^\r\n]*|/\*.*?\*/|'(?:\\.|[^'\\])*'|(?<text>\$?(?:"{3,}.*?"{3,}|@"(?:""|[^"])*"|"(?:\\.|[^"\\\r\n])*"))""",
+            RegexOptions.CultureInvariant);
+        var core = Path.Combine(src, "PocketMusic.Core");
+        var uiProjections = new[] { Path.Combine(core, "Acquisition", "LinkOutput.cs"), Path.Combine(core, "Sources", "Imports", "HistoryMatch.cs") };
+        foreach (var path in Sources(app, "*.cs").Concat(Sources(Path.Combine(src, "PocketMusic.Android"), "*.cs")).Concat(uiProjections))
+            foreach (Match token in tokens.Matches(File.ReadAllText(path)))
+                if (token.Groups["text"].Success)
+                {
+                    var literal = token.Groups["text"].Value;
+                    Check(Path.GetFileName(path), literal.StartsWith('$') ? Regex.Replace(literal, @"(?<!\{)\{[^{}]*\}(?!\})", "") : literal);
+                }
+        Assert.That(rejected, Is.Empty);
+
+        void Check(string location, string value)
+        {
+            if (forbidden.IsMatch(value)) rejected.Add(location + ": " + value.Trim());
+        }
+
+        static IEnumerable<string> Sources(string directory, string pattern) =>
+            Directory.EnumerateFiles(directory, pattern, SearchOption.AllDirectories)
+                .Where(path => !Path.GetRelativePath(directory, path).Split(Path.DirectorySeparatorChar).Any(part => part is "obj" or "bin"));
+    }
+
     [Test]
     public void NounFormsFollowUnitsExceptInTheTeens()
     {

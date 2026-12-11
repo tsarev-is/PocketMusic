@@ -42,7 +42,7 @@
     <data name="SeekPosition" xml:space="preserve"><value>{0}, {1} из {2}</value></data>
     <data name="SeekTimeToggle" xml:space="preserve"><value>Время справа: оставшееся или длительность</value></data>
     <data name="NewAlbum" xml:space="preserve"><value>{0}, новое</value></data>
-    <data name="ChoiceChip" xml:space="preserve"><value>{0} ▾</value></data>
+    <data name="ChoiceChip" xml:space="preserve"><value>{0}</value></data>
     <data name="ActionState" xml:space="preserve"><value>{0}, {1}</value></data>
     <data name="PlaybackChannel" xml:space="preserve"><value>Воспроизведение</value></data>
     <data name="PlaybackLoudnessOff" xml:space="preserve"><value>Выкл</value></data>
@@ -655,4 +655,5 @@
   <data name="CoverActionNotFound" xml:space="preserve"><value>Обложка не найдена</value></data>
   <data name="CoverActionUnavailable" xml:space="preserve"><value>Не удалось получить обложку. Попробуйте позже</value></data>
   <data name="CoverArchiveDisabled" xml:space="preserve"><value>Cover Art Archive выключен</value></data>
+  <data name="SettingsFreeSpaceUnavailable" xml:space="preserve"><value>Нет доступа</value></data>
 </root>

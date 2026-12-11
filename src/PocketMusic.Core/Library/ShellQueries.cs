@@ -167,7 +167,7 @@ public sealed class ShellQueries(LibraryDatabase database)
     /// </returns>
     public Task<long> CountVisibleTracksAsync()
     {
-        return database.ReadAsync(c => c.Scalar<long>("SELECT count(*) FROM v_track_status WHERE status = 'visible'"));
+        return database.ReadAsync(c => c.Scalar<long>("SELECT count(*) FROM v_track_visible"));
     }
 
     /// <summary>
@@ -186,8 +186,7 @@ public sealed class ShellQueries(LibraryDatabase database)
             SELECT r.id, r.title, a.name, r.artwork_id, max(t.added_at) AS added
             FROM release r
             JOIN artist a ON a.id = r.album_artist_id
-            JOIN track t ON t.release_id = r.id
-            JOIN v_track_status s ON s.track_id = t.id AND s.status = 'visible'
+            JOIN v_track_visible t ON t.release_id = r.id
             GROUP BY r.id
             ORDER BY added DESC, r.id DESC
             LIMIT @limit

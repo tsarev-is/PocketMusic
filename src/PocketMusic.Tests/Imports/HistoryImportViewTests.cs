@@ -1,4 +1,5 @@
 using System.Text;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -78,6 +79,14 @@ public sealed class HistoryImportViewTests
             Assert.That(ShellHarness.Find<ToggleSwitch>(window, "HeartsSwitch")!.OnContent, Is.EqualTo("вкл"));
             Assert.That(ShellHarness.Find<ToggleSwitch>(window, "HeartsSwitch")!.Parent, Is.InstanceOf<Grid>());
             Assert.That(ShellHarness.Find<ToggleSwitch>(window, "WishlistSwitch")!.IsChecked, Is.True);
+            var heartSwitch = ShellHarness.Find<ToggleSwitch>(window, "HeartsSwitch")!;
+            var heartLabel = ((Grid)heartSwitch.Parent!).Children.OfType<Button>().Single(button => button.Classes.Contains("row"));
+            window.UpdateLayout();
+            var corner = heartLabel.TranslatePoint(new Point(2, heartLabel.Bounds.Height - 2), window)!.Value;
+            DesignControlTests.Tap(window, corner);
+            Assert.That(model.Hearts, Is.False);
+            DesignControlTests.Tap(window, corner);
+            Assert.That(model.Hearts, Is.True);
 
             var preview = library.File("preview.json", """
                 {"playlists":[{"name":"Morning","items":[

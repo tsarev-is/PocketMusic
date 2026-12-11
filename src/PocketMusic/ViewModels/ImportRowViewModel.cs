@@ -53,6 +53,11 @@ public sealed partial class ImportRowViewModel : ObservableObject
     public bool CanOpen => _canNavigate && Row.TrackId is not null && Row.State is ImportItemState.Done or ImportItemState.AlreadyInLibrary;
 
     /// <summary>
+    /// Whether tapping the row can retry or open the import.
+    /// </summary>
+    public bool CanActivate => CanRetry || CanOpen;
+
+    /// <summary>
     /// Text of «Повторить».
     /// </summary>
     public string RetryText => ImportTexts.Retry;
@@ -89,5 +94,12 @@ public sealed partial class ImportRowViewModel : ObservableObject
     private void Open()
     {
         _open(Row);
+    }
+
+    [RelayCommand]
+    private async Task ActivateAsync()
+    {
+        if (CanRetry && RetryCommand.CanExecute(null)) await RetryCommand.ExecuteAsync(null);
+        else if (CanOpen) Open();
     }
 }

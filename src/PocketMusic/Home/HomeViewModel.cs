@@ -2,9 +2,11 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Imports;
+using PocketMusic.Library;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
@@ -16,10 +18,14 @@ namespace PocketMusic.Home;
 /// </summary>
 public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposable
 {
+    internal const string LayoutKey = "home.startup-layout";
     private readonly IHomeSource _source;
     private readonly INavigator _navigator;
     private readonly ILogger<HomeViewModel> _logger;
     private readonly HistoryImportService? _historyImports;
+    private readonly LibraryActions? _library;
+    private readonly IAppSettings? _settings;
+    private string? _savedLayout;
     private int _generation;
 
     [ObservableProperty]
@@ -28,7 +34,7 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     [NotifyPropertyChangedFor(nameof(HasRecent))]
     [NotifyPropertyChangedFor(nameof(HasFavorites))]
     [NotifyPropertyChangedFor(nameof(FavoritesText))]
-    private HomeSnapshot _snapshot = HomeSnapshot.Empty;
+    private HomeSnapshot _snapshot = HomeSnapshot.Loading;
 
     [ObservableProperty]
     private bool _isLoaded;
@@ -48,16 +54,40 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// <param name="logger">
     /// Logger.
     /// </param>
+    /// <param name="historyImports">
+    /// Reads the interrupted import status.
+    /// </param>
+    /// <param name="library">
+    /// Opens the shared context menu for a library album.
+    /// </param>
+    /// <param name="settings">
+    /// Stores the last section sizes for cold-start placeholders.
+    /// </param>
     public HomeViewModel(IHomeSource source, INavigator navigator, ImportEntryViewModel? importEntry = null, ILogger<HomeViewModel>? logger = null,
-        HistoryImportService? historyImports = null)
+        HistoryImportService? historyImports = null, LibraryActions? library = null, IAppSettings? settings = null)
     {
         _source = source;
         _navigator = navigator;
         ImportEntry = importEntry;
         _logger = logger ?? NullLogger<HomeViewModel>.Instance;
         _historyImports = historyImports;
+        _library = library;
+        _settings = settings;
+        _savedLayout = settings?.Get(LayoutKey);
+        if (_savedLayout?.Split(',') is [var resume, var recent, var favorites] &&
+            int.TryParse(resume, out var resumeCount) && int.TryParse(recent, out var recentCount))
+        {
+            ContinueSkeletons = Math.Clamp(resumeCount, 0, LibraryHomeSource.ContinueLimit);
+            RecentSkeletons = Math.Clamp(recentCount, 0, 3);
+            FavoritesSkeleton = favorites == "1";
+            if (ContinueSkeletons == 0 && RecentSkeletons == 0 && !FavoritesSkeleton) RecentSkeletons = 3;
+        }
         _source.Changed += OnSourceChanged;
     }
+
+    internal int ContinueSkeletons { get; } = 2;
+    internal int RecentSkeletons { get; } = 3;
+    internal bool FavoritesSkeleton { get; }
 
     /// <summary>
     /// Raised when a repeated touch on «Главная» asks to scroll to the start.
@@ -130,7 +160,13 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
         var generation = Interlocked.Increment(ref _generation);
         try
         {
-            var snapshot = await _source.LoadAsync().ConfigureAwait(false);
+            void ShowStartupSection(HomeSnapshot section) => UiThread.Run(() =>
+            {
+                if (!IsLoaded && generation == Volatile.Read(ref _generation) &&
+                    (section.Continue.Count > 0 || section.Recent.Count > 0))
+                    Snapshot = section;
+            });
+            var snapshot = await (IsLoaded ? _source.LoadAsync() : _source.LoadAsync(ShowStartupSection)).ConfigureAwait(false);
             UiThread.Run(() =>
             {
                 if (generation != Volatile.Read(ref _generation))
@@ -138,8 +174,14 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
                     return;
                 }
 
-                IsLoaded = true;
                 Snapshot = snapshot;
+                IsLoaded = true;
+                var layout = FormattableString.Invariant($"{snapshot.Continue.Count},{Math.Min(snapshot.Recent.Count, 3)},{(snapshot.FavoritesCount > 0 ? 1 : 0)}");
+                if (_settings is not null && _savedLayout != layout)
+                {
+                    _settings.Set(LayoutKey, layout);
+                    _savedLayout = layout;
+                }
                 OnPropertyChanged(nameof(ImportInterrupted));
                 OnPropertyChanged(nameof(IsEmpty));
                 OnPropertyChanged(nameof(HasContinue));
@@ -205,6 +247,10 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     {
         _navigator.Open(new AlbumRef(album.Id));
     }
+
+    internal bool HasAlbumMenu => _library is not null;
+    internal void ShowAlbumMenu(RecentAlbum album) => _library?.ShowAlbumMenu(album.Id);
+    internal void OpenRecentlyAdded() => _navigator.Open(new RecentlyAddedRef());
 
     /// <summary>
     /// A touch on the card «Любимое».

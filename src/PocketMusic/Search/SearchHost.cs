@@ -77,6 +77,9 @@ public sealed class SearchHost : ISearchHost
     public void ShowTrackMenu(long trackId) => _menu.Show(trackId, TrackMenuContext.Search);
 
     /// <inheritdoc />
+    public void ShowAlbumMenu(long releaseId) => _actions.ShowAlbumMenu(releaseId);
+
+    /// <inheritdoc />
     public Task AddToEndAsync(long trackId) => _playback.AddToEnd([trackId]);
 
     /// <inheritdoc />

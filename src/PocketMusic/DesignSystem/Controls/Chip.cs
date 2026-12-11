@@ -1,5 +1,7 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using PocketMusic.Resources;
 
 namespace PocketMusic.DesignSystem.Controls;
@@ -11,6 +13,7 @@ public sealed class Chip : Button
 {
     protected override Type StyleKeyOverride => typeof(Button);
     private readonly string label;
+    private readonly PmIcon check = new() { Text = Icons.Check, FontSize = 18, VerticalAlignment = VerticalAlignment.Center };
 
     /// <summary>
     /// Gets the chip's current selection state.
@@ -29,6 +32,11 @@ public sealed class Chip : Button
     {
         this.label = label;
         Classes.Add("chip");
+        var text = Ui.Text(label);
+        check.Bind(TextBlock.ForegroundProperty, this.GetObservable(ForegroundProperty));
+        text.Bind(TextBlock.ForegroundProperty, this.GetObservable(ForegroundProperty));
+        AutomationProperties.SetAccessibilityView(check, AccessibilityView.Raw);
+        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { check, text } };
         SetSelected(selected);
         Click += (_, _) => { SetSelected(!Selected); SelectionChanged?.Invoke(Selected); };
     }
@@ -40,7 +48,7 @@ public sealed class Chip : Button
     {
         Selected = selected;
         Classes.Set("selected", selected);
-        Content = label;
+        check.IsVisible = selected;
         AutomationProperties.SetName(this, selected ? string.Format(Strings.ActionState, label, Strings.Selected) : label);
     }
 }

@@ -62,7 +62,7 @@ public sealed partial class LibraryScreen
         var likes = await actions.Catalogue.List(new(Section.Tracks, new(ListSort.Liked, true), Favorites: true)).CountAsync();
         if (!overview || likes > 0 || await actions.Catalogue.List(new(Section.Albums, new(ListSort.Liked, true), Favorites: true)).CountAsync() > 0)
             items.Add(ObjectRow(new(0, Strings.LibFavorites, likes == 0 ? Strings.LibNothingYet : RuPlural.Track.Count(likes), Section.Playlists), false));
-        var create = Ui.Button(Strings.CreatePlaylist, () => actions.PlaylistSheets.NewPlaylist());
+        var create = Ui.Button(Strings.CreatePlaylist, () => actions.PlaylistSheets.NewPlaylist(), "row");
         create.Padding = new(0);
         create.MinHeight = 64;
         create.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -80,7 +80,11 @@ public sealed partial class LibraryScreen
     {
         var page = await actions.Catalogue.List(spec).GetPageAsync(0);
         var rows = page.Where(row => row.Id != except).Take(spec.Limit ?? 20).ToList();
-        if (target is RecentlyAddedRef) itemsHaveMusic = rows.Count != 0;
+        if (target is RecentlyAddedRef)
+        {
+            itemsHaveMusic = rows.Count != 0;
+            rows = recentOrder.Arrange(rows, row => row.Id);
+        }
         if (rows.Count == 0) return;
         var shelf = new Shelf(label, rows.Select(row => ObjectRow(row, true)));
         shelf.AllRequested += () => actions.Open(target);
@@ -108,7 +112,8 @@ public sealed partial class LibraryScreen
             {
                 if (pin.Action == "open") actions.Open(target);
                 else actions.Run(() => actions.PlayAsync(LibraryScreenModel.Contents(target), row.Title, shuffle: pin.Action == "shuffle"));
-            });
+            }, "row");
+            tile.Classes.Add("card");
             var art = await ObjectArt(row, 104);
             var face = new Grid { Children = { art } };
             if (pin.Action != "open") face.Children.Add(new PmIcon
@@ -163,7 +168,7 @@ public sealed partial class LibraryScreen
                 discs = facts.Discs;
                 albumLabel = facts.Label;
                 TrackHeading(AlbumHeading.Add(header, Picture(info, 220, 12), info.Title, info.AlbumArtist,
-                    string.Join(" · ", new[] { LibraryLabels.ReleaseType(info.ReleaseType), Year(info.Date),
+                    string.Join(" · ", new[] { LibraryLabels.ReleaseType(info.ReleaseType), info.Date,
                         total.Format(Section.Tracks), facts.Format }.Where(x => !string.IsNullOrEmpty(x))),
                     () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Artist, info, model))));
                 break;
@@ -334,10 +339,10 @@ public sealed partial class LibraryScreen
         }
         if (model.Target is AlbumRef album && owner != null)
         {
-            if (owner.Date != null && owner.Date != Year(owner.Date)) items.Add(Ui.Text(owner.Date, "Subhead"));
             if (albumLabel != null) items.Add(Ui.Text(albumLabel, "Subhead"));
             var id = await actions.Catalogue.AlbumArtistAsync(album.ReleaseId);
-            await AddShelf(items, Strings.LibMoreByArtist, new(Section.Albums, new(ListSort.Year), Artist: id), new ArtistRef(id), album.ReleaseId);
+            if (id > 0)
+                await AddShelf(items, Strings.LibMoreByArtist, new(Section.Albums, new(ListSort.Year), Artist: id), new ArtistRef(id), album.ReleaseId);
         }
     }
 
@@ -420,7 +425,7 @@ public sealed partial class LibraryScreen
             _ => 64,
         };
         var albumGrid = spec.Section == Section.Albums && !model.Selecting && spec.State.Grid;
-        var host = new Border { MinHeight = height, Margin = new(16, 0, 16, albumGrid ? 16 : 0) };
+        var host = new Border { MinHeight = height, Margin = spec.Section == Section.Tracks ? default : new(16, 0, 16, albumGrid ? 16 : 0) };
         actions.Run(async () =>
         {
             var cells = new Grid { ColumnSpacing = 16 };
@@ -469,25 +474,23 @@ public sealed partial class LibraryScreen
             album.MenuRequested += gridCell ? () => SelectRows(row.Id) : Menu;
             return album;
         }
-        var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12 };
+        var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, IsHitTestVisible = false };
+        AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
         var size = row.Kind == Section.Artists ? 56 : 48;
         var art = new Border { Width = size, Height = size };
         actions.Run(async () => art.Child = await ObjectArt(row, size));
         face.Place(art, 0);
         face.Place(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(row.Title, "Headline", 2), Ui.Text(subtitle, "Subhead", 2) } }, 1);
-        var button = new ObjectButton(row.Title);
+        var button = new MediaCard(row.Title + ", " + subtitle, false);
         button.Click += (_, _) => Open();
-        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        button.Content = face;
-        AutomationProperties.SetName(button, row.Title + ", " + subtitle);
         button.MenuRequested += Menu;
         var line = new Grid { ColumnDefinitions = new("*,Auto") };
         line.Place(button, 0);
+        Grid.SetColumnSpan(button, 2);
+        line.Place(face, 0);
         line.Place(Ui.IconButton(Icons.MoreVert, string.Format(Strings.LibMoreFor, row.Title), Menu), 1);
         return line;
     }
-
-    private sealed class ObjectButton(string title) : MediaCard(title, false);
 
     private Control Track(ListRow row, ListSpec spec, int index)
     {

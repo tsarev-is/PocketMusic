@@ -184,7 +184,9 @@ internal sealed class ListQuery
             FROM release r JOIN artist aa ON aa.id=r.album_artist_id LEFT JOIN artwork art ON art.id=r.artwork_id
             LEFT JOIN release_group rg ON rg.id=r.release_group_id {joins} {Where}
             """;
-        Sort(s, s.Favorites ? "stamp DESC,like_id DESC" : null);
+        Sort(s, s.Favorites ? "stamp DESC,like_id DESC" : s.State.Sort == ListSort.Added
+            ? (s.State.Descending ? "stamp DESC,id DESC" : "stamp,id")
+            : null);
     }
 
     private void Artists(ListSpec s)

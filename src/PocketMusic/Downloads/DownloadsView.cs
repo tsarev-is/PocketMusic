@@ -197,7 +197,7 @@ public sealed class DownloadsView : Grid
         foreach (var wished in _model.WishlistItems)
         {
             var item = wished;
-            var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinHeight = 64, Margin = new Thickness(16, 0, 4, 0), Name = "Wished." + item.Id };
+            var line = new Grid { ColumnDefinitions = new("*,Auto"), RowDefinitions = new("Auto,Auto"), MinHeight = 64, Name = "Wished." + item.Id };
             var origin = item.Origin switch
             {
                 "discography" => "из дискографии",
@@ -210,12 +210,22 @@ public sealed class DownloadsView : Grid
             var description = new StackPanel
             {
                 VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+                Margin = new Thickness(16, 4, 0, 0),
                 Children = { Ui.Text(item.Title, "Headline", 2), Ui.Text(subtitle, "Subhead"), Ui.Text(status, "Caption", 2) },
             };
-            var find = Ui.Button(DiscographyText.FindCopies, () => _ = _model.FindWishlistAsync(item), "text");
-            find.IsEnabled = !_model.IsFinding(item);
-            description.Children.Add(find);
+            AutomationProperties.SetAccessibilityView(description, AccessibilityView.Raw);
+            var menu = new MediaCard(item.Title + " · " + subtitle + " · " + status, false);
+            menu.Click += (_, _) => OpenWishlistMenu(item);
+            menu.MenuRequested += () => OpenWishlistMenu(item);
+            line.Place(menu, 0);
+            Grid.SetColumnSpan(menu, 2);
+            Grid.SetRowSpan(menu, 2);
             line.Place(description, 0);
+            var find = Ui.Button(DiscographyText.FindCopies, () => _ = _model.FindWishlistAsync(item), "text");
+            find.Margin = new Thickness(16, 0, 0, 0);
+            find.IsEnabled = !_model.IsFinding(item);
+            line.Place(find, 0, 1);
             var more = Ui.IconButton(Icons.MoreVert, item.Title + ": " + PocketMusic.Search.OnlineSearchTexts.Actions, () => OpenWishlistMenu(item));
             more.Name = "WishedMenu." + item.Id;
             line.Place(more, 1);
@@ -226,7 +236,8 @@ public sealed class DownloadsView : Grid
 
     private void OpenWishlistMenu(PocketMusic.Core.Acquisition.WishlistItem item)
     {
-        if (this.FindAncestorOfType<SheetHost>() is not { } host || Ui.Service<SnackbarQueue>() is not { } messages)
+        if (this.FindAncestorOfType<SheetHost>() is not { } host ||
+            this.FindAncestorOfType<ShellView>()?.DataContext is not ShellViewModel { Snackbars: { } messages })
         {
             return;
         }
@@ -412,6 +423,7 @@ public sealed class DownloadRowView : Border
     private readonly ProgressBar _progress = new() { Minimum = 0, Maximum = 1, Height = 4, MinHeight = 4 };
     private readonly TextBlock _transfer = Ui.Text("", "Caption");
     private readonly PmIcon _chevron = new();
+    private readonly Border _open = new() { MinHeight = 48, IsHitTestVisible = false };
     private readonly WrapPanel _actions = new() { Orientation = Orientation.Horizontal };
 
     /// <summary>
@@ -425,7 +437,7 @@ public sealed class DownloadRowView : Border
         _row = row;
         Name = "DownloadRow." + row.Id;
         _surface.Name = "DownloadRowSurface." + row.Id;
-        _surface.Classes.AddRange(["text", "flat"]);
+        _surface.Classes.Add("row");
         _surface.Click += (_, _) => _ = row.Owner.TouchAsync(row);
         _source.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         _transfer.Role(TextBlock.ForegroundProperty, "Text.Secondary");
@@ -444,17 +456,23 @@ public sealed class DownloadRowView : Border
         statusLine.Place(_status, 0);
         statusLine.Place(_percent, 1);
         var texts = new StackPanel { Spacing = 2, Children = { _title, _source, statusLine, _progress, _transfer } };
-        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
+        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 12 };
         layout.Place(cover, 0);
         layout.Place(texts, 1);
         layout.Place(_chevron, 2);
-        _surface.Padding = new Thickness(0);
+        var openLabel = Ui.Text(DownloadRowModel.LabelOf(DownloadAction.Open));
+        openLabel.Role(TextBlock.ForegroundProperty, "Accent");
+        _open.Child = openLabel;
+        _open.Name = "DownloadAction.Open." + row.Id;
+        AutomationProperties.SetAccessibilityView(_open, AccessibilityView.Raw);
+        layout.Place(_open, 1, 1);
+        Grid.SetColumnSpan(_open, 2);
+        _surface.Padding = new Thickness(16, 4, 8, 4);
         _surface.Content = layout;
         _surface.MinHeight = 64;
 
-        _actions.Margin = new Thickness(cover.Width + layout.ColumnSpacing, 0, 0, 0);
+        _actions.Margin = new Thickness(16 + cover.Width + layout.ColumnSpacing, 0, 8, 4);
         Child = new StackPanel { Children = { _surface, _actions } };
-        Padding = new Thickness(16, 4, 8, 4);
         ViewLifetime.Observe(this, row, _ => Update());
         Update();
     }
@@ -486,7 +504,9 @@ public sealed class DownloadRowView : Border
         _transfer.IsVisible = row.IsDetailOpen && row.Transfer.Length > 0;
         _chevron.Text = row.IsExpanded ? Icons.ExpandLess : Icons.ExpandMore;
         _chevron.IsVisible = row.IsExpandable;
-        AutomationProperties.SetName(_surface, row.AccessibleName);
+        _open.IsVisible = row.Actions.Contains(DownloadAction.Open);
+        AutomationProperties.SetName(_surface, _open.IsVisible
+            ? row.AccessibleName + ". " + DownloadRowModel.LabelOf(DownloadAction.Open) : row.AccessibleName);
         if (row.IsExpandable)
         {
             AutomationProperties.SetItemStatus(_surface, row.IsExpanded ? "развёрнуто" : "свёрнуто");
@@ -498,7 +518,7 @@ public sealed class DownloadRowView : Border
             _actions.Tag = labels;
             _actions.Children.Clear();
             var first = true;
-            foreach (var action in row.Actions)
+            foreach (var action in row.Actions.Where(action => action != DownloadAction.Open))
             {
                 var label = DownloadRowModel.LabelOf(action);
                 var button = Ui.Button(label, () => _ = row.Owner.ExecuteAsync(row, action), first ? "secondary" : "text");

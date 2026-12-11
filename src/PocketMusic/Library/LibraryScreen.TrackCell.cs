@@ -22,7 +22,7 @@ public sealed partial class LibraryScreen
         if (slot.Spec?.Section != Section.Tracks || model.Editing || (model.Selecting && slot.Source == main))
             return Realize(slot);
 
-        reusable ??= new LibraryTrackCell(this) { Margin = new(16, 0) };
+        reusable ??= new LibraryTrackCell(this);
         reusable.Bind(slot);
         return reusable;
     }

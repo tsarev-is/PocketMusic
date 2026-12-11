@@ -48,7 +48,11 @@ internal sealed class LibraryPlaylistSheets(LibraryActions actions, SnackbarQueu
             NewPlaylist(tracks);
         }));
         items.Add(source, spec, await source.CountAsync());
-        var list = new ListBox { ItemsSource = items };
+        var list = new ItemsControl
+        {
+            ItemsSource = items,
+            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
+        };
         list.ItemTemplate = new FuncDataTemplate<ListSlot>((slot, _) =>
         {
             if (slot?.Content is { } create) return create;
@@ -66,7 +70,6 @@ internal sealed class LibraryPlaylistSheets(LibraryActions actions, SnackbarQueu
             return host;
         });
         var sheet = new BottomSheet(PlayerSheets.Header(Strings.LibActionToPlaylist), list);
-        sheet.Body.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         sheets.Show(sheet);
     }
 

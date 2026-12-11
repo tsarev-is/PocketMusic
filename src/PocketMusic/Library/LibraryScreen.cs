@@ -64,6 +64,8 @@ public sealed partial class LibraryScreen : Grid
     private int discs;
     private AlphabetScrubber? scrubber;
     private bool firstImportLoad = true;
+    private readonly PointerInteraction listInteraction;
+    private readonly RecentAlbumOrder recentOrder = new();
     private int Columns => AdaptiveGrid.Columns(Math.Max(320, Bounds.Width), GetValue(FontScaleProperty));
     internal LibraryScreenModel Model => model;
 
@@ -77,6 +79,7 @@ public sealed partial class LibraryScreen : Grid
         DataContext = model;
         RowDefinitions = new("Auto,*,Auto");
         list = new LibraryListBox(this) { Name = "LibraryList" };
+        listInteraction = new(list);
         // Prepare one newly visible row at a time. A half-viewport buffer realizes rows in bursts.
         list.ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
         list.Background = Brushes.Transparent;
@@ -95,12 +98,6 @@ public sealed partial class LibraryScreen : Grid
         viewport.Children.Add(list);
         AttachRangeSelection();
         AttachScrollDiagnostics();
-        list.Styles.Add(new Avalonia.Styling.Style(x => x.OfType<ListBoxItem>())
-        {
-            Setters = { new Avalonia.Styling.Setter(ListBoxItem.PaddingProperty,new Thickness(0)),
-                new Avalonia.Styling.Setter(MarginProperty,new Thickness(0)),
-                new Avalonia.Styling.Setter(ListBoxItem.HorizontalContentAlignmentProperty,HorizontalAlignment.Stretch) },
-        });
         list.AddHandler(ScrollViewer.ScrollChangedEvent, (_, e) =>
         {
             if (e.Source is not ScrollViewer scroll || scroll != listScroller) return;
@@ -180,6 +177,7 @@ public sealed partial class LibraryScreen : Grid
     private void OnScanStatus(object? sender, PropertyChangedEventArgs e)
     {
         if (strip == null || actions.Shell == null || e.PropertyName != nameof(ViewModels.ScanStatusStripViewModel.IsVisible)) return;
+        if (!actions.Shell.ScanStatus.IsVisible && model.Overview) Schedule();
         var scroll = listScroller;
         var before = list.TranslatePoint(default, this);
         strip.IsVisible = actions.Shell.ScanStatus.IsVisible;
@@ -396,8 +394,7 @@ public sealed partial class LibraryScreen : Grid
             if (model.Target == null && spec.Section != Section.Folders)
             {
                 var label = string.Format(Strings.LibCurrentSort, LibraryLabels.Sort(spec.State.Sort));
-                var sort = new ChoiceChip(label, options.ShowSort);
-                sort.Content = Ui.Text(string.Format(Strings.ChoiceChip, label), "Subhead");
+                var sort = new ChoiceChip(label, options.ShowSort, "Subhead");
                 sort.MinWidth = 0;
                 sort.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 Add(sort, true);
@@ -473,7 +470,7 @@ public sealed partial class LibraryScreen : Grid
     {
         long initialRevision = scrollRevision;
         var initialOffset = listScroller?.Offset;
-        if (preserve && lastScroll != 0 && Stopwatch.GetElapsedTime(lastScroll).TotalMilliseconds < 150)
+        if (preserve && (listInteraction.IsActive || (lastScroll != 0 && Stopwatch.GetElapsedTime(lastScroll).TotalMilliseconds < 150)))
         {
             Schedule();
             return;
@@ -556,7 +553,8 @@ public sealed partial class LibraryScreen : Grid
                     items.Add(discographySection);
             }
             await AddTail(items);
-            if (!model.Overview && !model.Selecting && model.Target is not AddTracksRef)
+            // The album heading already shows the track count and duration.
+            if (!model.Overview && !model.Selecting && model.Target is not (AddTracksRef or AlbumRef))
                 items.Add(Ui.Text(total.Format(spec.Section), "Caption", 2));
             if (generation != version) return;
             if (model.Target is AddTracksRef add) existing = (await actions.Playlists.ItemsAsync(add.PlaylistId)).Select(x => x.Track).ToHashSet();
@@ -568,20 +566,27 @@ public sealed partial class LibraryScreen : Grid
             }
             if (generation != version) return;
             // Do not change the collection under a moving finger or interrupt an inertial scroll.
-            if (preserve && (scrollRevision != initialRevision || initialOffset != listScroller?.Offset)) { Schedule(); return; }
+            if (preserve && (listInteraction.IsActive || scrollRevision != initialRevision || initialOffset != listScroller?.Offset)) { Schedule(); return; }
             var anchor = preserve ? Anchor() : null;
             anchorId = anchor?.Row.Id ?? anchorId;
             var position = anchorId is long id ? await items.IndexOfRowAsync(anchor?.Spec ?? anchorSpec ?? spec, id) : -1;
             if (generation != version) return;
-            if (preserve && (scrollRevision != initialRevision || initialOffset != listScroller?.Offset)) { Schedule(); return; }
+            if (preserve && (listInteraction.IsActive || scrollRevision != initialRevision || initialOffset != listScroller?.Offset)) { Schedule(); return; }
             if (info != null) title.Text = info.Title;
             bool lettersChanged = !letters.SequenceEqual(buckets);
             firstRow = start;
             main = source; totals = total; buckets = letters;
             if (preserve && list.ItemsSource is PagedItems current)
             {
-                var realized = list.GetRealizedContainers().Select(list.IndexFromContainer).Order().ToList();
-                current.RefreshFrom(items, realized.FirstOrDefault(-1), realized.LastOrDefault(-1));
+                if (model.Overview)
+                {
+                    list.ItemsSource = items;
+                }
+                else
+                {
+                    var realized = list.GetRealizedContainers().Select(list.IndexFromContainer).Order().ToList();
+                    current.RefreshFrom(items, realized.FirstOrDefault(-1), realized.LastOrDefault(-1));
+                }
                 if (letterButton != null)
                 {
                     letterButton.IsVisible = letters.Count > 0;
@@ -614,6 +619,11 @@ public sealed partial class LibraryScreen : Grid
                 if (list.ContainerFromIndex(position) is { } container && listScroller is { } scroll &&
                     container.TranslatePoint(default, scroll) is { } p)
                     scroll.Offset = new(scroll.Offset.X, scroll.Offset.Y + p.Y - (anchor?.Offset ?? 0));
+            }
+            else if (preserve && model.Overview && initialOffset is { } offset && listScroller is { } overviewScroll)
+            {
+                list.UpdateLayout();
+                overviewScroll.Offset = offset;
             }
         }
         finally { loading.Stop(); }

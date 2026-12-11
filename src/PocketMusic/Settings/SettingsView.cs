@@ -291,7 +291,7 @@ public sealed class SettingsView : UserControl
         _collection.Value = !access ? Strings.SettingsNoAccess : usage is { HasAccess: true }
             ? SettingsText.Usage(usage.CollectionBytes, usage.TrackCount) : null;
         _access.IsVisible = !access;
-        _free.Value = access && usage is { HasAccess: true } ? SettingsText.Size(usage.FreeBytes) : null;
+        _free.Value = access && usage is { HasAccess: true } ? SettingsText.Size(usage.FreeBytes) : access ? null : Strings.SettingsFreeSpaceUnavailable;
         _trash.Value = usage is null ? null : usage.TrashCount == 0 ? Strings.SettingsEmpty :
             $"{RuPlural.Track.Count(usage.TrashCount)} · {SettingsText.Size(usage.TrashBytes)}";
         _hidden.Value = usage is null ? null : usage.HiddenCount == 0 ? Strings.SettingsNone : RuNumber.Format(usage.HiddenCount);

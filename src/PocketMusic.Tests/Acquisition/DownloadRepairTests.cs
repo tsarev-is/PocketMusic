@@ -340,6 +340,109 @@ public sealed class DownloadRepairTests
                 r.GetStringOrNull(5), r.GetInt64OrNull(6)), ("@track", published.TrackId)).Single());
     }
 
+    [Test]
+    public async Task ScanningAndRepairingTwentyFourWebmDownloadsKeepsTheirAlbumCoverAndNumbers()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var library = h.Library;
+        var published = new List<PublishResult>();
+        foreach (var number in Enumerable.Range(1, 24))
+            published.Add(await PublishAsync(h, "track" + number, damaged: true, number: number));
+
+        var album = library.Count("SELECT id FROM release");
+        var folder = Path.GetDirectoryName(published[0].TargetPath)!;
+        await library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO artwork(id,sha256,source_kind,source_path,mime) VALUES(99,'cover','folder',@path,'image/png');
+            UPDATE release SET artwork_id=99 WHERE id=@album
+            """, ("@path", Path.Combine(folder, "cover.png")), ("@album", album)));
+        Assert.That(await Batches(h).RunAsync(h.WebmCheck(), default), Is.EqualTo(MaintenanceOutcome.Done));
+        var jobs = (await h.Store.GetAllAsync()).ToArray();
+        Assert.That(jobs, Has.Length.EqualTo(24));
+        new Random(24).Shuffle(jobs);
+        var replacement = h.RepairPublisher();
+        var scope = ScanScope.ForFolders([folder]);
+        var scans = Task.Run(async () =>
+        {
+            for (int pass = 0; pass < 4; pass++) await library.Scanner.ScanAsync(scope);
+        });
+        var repairs = Task.Run(async () =>
+        {
+            foreach (var job in jobs)
+            {
+                var staged = AudioFiles.Copy(DownloadContainerTests.CuedWebm, Path.Combine(h.StagingOf(job.Id), "repair.webm"));
+                Assert.That((await replacement.PublishAsync(job, staged)).IsSuccess, Is.True);
+            }
+        });
+        await Task.WhenAll(scans, repairs);
+
+        // A provider can report a changed mtime when it refreshes the replaced documents, forcing a tag reread.
+        foreach (var item in published)
+            File.SetLastWriteTimeUtc(item.TargetPath!, DateTime.UtcNow.AddMinutes(1));
+        await library.Scanner.ScanAsync(scope);
+        var actual = library.Read(c => c.Query("""
+            SELECT t.id,t.track_no,t.release_id,a.name,r.artwork_id FROM track t
+            JOIN release r ON r.id=t.release_id JOIN artist a ON a.id=r.album_artist_id ORDER BY t.track_no
+            """, r => (r.GetInt64(0), r.GetInt32(1), r.GetInt64(2), r.GetString(3), r.GetInt64(4))));
+        Assert.That(actual, Is.EqualTo(published.Select((item, index) => (item.TrackId!.Value, index + 1, album, "An artist", 99L))));
+        Assert.That(library.Count("SELECT count(*) FROM release"), Is.EqualTo(1));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task IdentificationPromotesTheDownloadedAlbumWithoutMovingUnmatchedTracks(bool guestAlreadyDownloaded)
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var library = h.Library;
+        var matched = await PublishAsync(h, "matched", damaged: true, number: 1);
+        var guest = guestAlreadyDownloaded ? await PublishAsync(h, "guest", damaged: true, number: 2) : null;
+        var album = library.Count("SELECT id FROM release");
+        var path = matched.TargetPath!;
+        var edit = new PocketMusic.Core.Metadata.Enrichment.TagEdit
+        {
+            Title = "Matched", Album = "An album (remastered)", AlbumArtist = "An artist",
+            ReleaseMbid = "aaaaaaaa-0000-4000-8000-000000000001", Date = "1983-05-21",
+        };
+        var sniff = library.Tags.Sniff(path);
+        var facts = new PocketMusic.Core.Library.Indexing.FileFacts(path, new FileInfo(path).Length,
+            new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds(), sniff);
+        var request = new PocketMusic.Core.Library.Indexing.IndexRequest(facts, edit.ApplyTo(library.Tags.Read(path, sniff)),
+            null, PocketMusic.Core.Library.Indexing.Provenance.LocalScan);
+        await library.Writer.ExecuteAsync(c => PocketMusic.Core.Metadata.Enrichment.EnrichmentStore.Reindex(c, request,
+            c.Scalar<long>("SELECT id FROM file WHERE path=@path", ("@path", path)), library.Time.GetUtcNow().ToUnixTimeMilliseconds()));
+        guest ??= await PublishAsync(h, "guest", damaged: true, number: 2);
+        var later = await PublishAsync(h, "later", damaged: true, number: 3);
+
+        Assert.That(library.Read(c => c.Query("SELECT id,release_id,track_no FROM track ORDER BY track_no",
+            row => (row.GetInt64(0), row.GetInt64(1), row.GetInt32(2)))), Is.EqualTo(new[]
+        {
+            (matched.TrackId!.Value, album, 1), (guest.TrackId!.Value, album, 2), (later.TrackId!.Value, album, 3),
+        }));
+        Assert.That(library.Read(c => c.Query("SELECT title,mbid,date FROM release",
+            row => (row.GetString(0), row.GetString(1), row.GetString(2)))),
+            Is.EqualTo(new[] { (guestAlreadyDownloaded ? "An album" : edit.Album, edit.ReleaseMbid, edit.Date) }));
+    }
+
+    [Test]
+    public async Task ScanningAKnownWebmDownloadPicksUpANewFolderCover()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var library = h.Library;
+        var published = await PublishAsync(h, "track", damaged: false, number: 7);
+        var album = library.Count("SELECT id FROM release");
+        var folder = Path.GetDirectoryName(published.TargetPath)!;
+        var cover = AudioFiles.Copy("cover-red.jpg", Path.Combine(folder, "cover.jpg"));
+        File.SetLastWriteTimeUtc(published.TargetPath!, DateTime.UtcNow.AddMinutes(1));
+
+        await library.Scanner.ScanAsync(ScanScope.ForFolders([folder]));
+
+        var indexed = library.Read(c => c.Query("""
+            SELECT t.id,t.track_no,t.release_id,a.source_path FROM track t
+            JOIN release r ON r.id=t.release_id JOIN artwork a ON a.id=r.artwork_id
+            JOIN track_file tf ON tf.track_id=t.id JOIN file f ON f.id=tf.file_id AND f.folder_artwork_id=a.id
+            """, r => (r.GetInt64(0), r.GetInt32(1), r.GetInt64(2), r.GetString(3)))).Single();
+        Assert.That(indexed, Is.EqualTo((published.TrackId!.Value, 7, album, cover)));
+    }
+
     private sealed class BlockingListingFileSystem(string target, TaskCompletionSource listing, Task release, TimeSpan timeout)
         : LocalFileSystem
     {
@@ -413,7 +516,7 @@ public sealed class DownloadRepairTests
         Assert.That(h.Engine.Units, Is.Empty, "the verified staged copy suffices");
     }
 
-    private static async Task<PublishResult> PublishAsync(DownloadHarness h, string id, bool damaged, bool download = true)
+    private static async Task<PublishResult> PublishAsync(DownloadHarness h, string id, bool damaged, bool download = true, int number = 6)
     {
         var path = Path.Combine(h.Safety.Directories.StagingDirectory, id + ".webm");
         AudioFiles.Copy(DownloadContainerTests.CuedWebm, path);
@@ -425,7 +528,7 @@ public sealed class DownloadRepairTests
         }
         var result = await h.Safety.Publisher.PublishAsync(new PublishRequest(download ? PublishKind.Download : PublishKind.Share,
             path, Staging: true, ProvenanceSourceId: download ? "YouTubeMusic:" + id : null,
-            Hints: new TagHints(id, "An artist", "An album", TrackNumber: 6, Year: 1983)));
+            Hints: new TagHints(id, "An artist", "An album", TrackNumber: number, Year: 1983, AlbumArtist: "An artist")));
         Assert.That(result.Outcome, Is.EqualTo(PublishOutcome.Published));
         return result;
     }

@@ -23,6 +23,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Keep the saved queue position when a damaged WebM cannot play, and retain source album years for new WebM downloads.
 - Swipe down to collapse Now Playing or dismiss a player sheet whose content is at the top.
 - Fixed a backward jump when scrolling through an artist’s albums.
+- Made list rows and cards respond across their full bounds, with context menus on recent album cards and search album shelves.
+- Kept album metadata when rescanning repaired WebM downloads and restored editions split by the previous repair.
+- Showed Home placeholders during startup and kept recently added cards in place while a touch is in progress.
+- Kept related albums under their own heading and removed the repeated album track count and duration.
+- Reworked interface punctuation and used a design-system icon for selected chips.
+- Home and Library use the same recently added album list rules, including albums whose files are temporarily missing.
 
 ## [0.3.0] — 2026-12-10
 

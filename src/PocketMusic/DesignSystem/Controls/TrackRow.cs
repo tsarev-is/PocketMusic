@@ -264,16 +264,19 @@ public sealed class TrackRow : TemplatedControl
         tracking = true; suppressClick = false;
         pressedAt = Stopwatch.GetTimestamp();
         lastX = origin.X; lastMove = TimeSpan.Zero; velocity = 0;
-        var holdTime = Ui.Service<HostAppearance>()?.LongPressTimeout() ?? TimeSpan.FromMilliseconds(400);
-        hold = new(holdTime);
-        hold.Start(origin.X, origin.Y, Elapsed);
-        if (holdTimer == null)
+        if (HoldRequested is not null || MenuRequested is not null)
         {
-            holdTimer = new DispatcherTimer();
-            holdTimer.Tick += OnHold;
+            var holdTime = Ui.Service<HostAppearance>()?.LongPressTimeout() ?? TimeSpan.FromMilliseconds(400);
+            hold = new(holdTime);
+            hold.Start(origin.X, origin.Y, Elapsed);
+            if (holdTimer == null)
+            {
+                holdTimer = new DispatcherTimer();
+                holdTimer.Tick += OnHold;
+            }
+            holdTimer.Interval = holdTime;
+            holdTimer.Start();
         }
-        holdTimer.Interval = holdTime;
-        holdTimer.Start();
         if (Model.CanQueue && Model.UnavailableReason == null) swipe.Start(origin.X, origin.Y, Bounds.Width, Exclusion);
     }
 
@@ -301,9 +304,9 @@ public sealed class TrackRow : TemplatedControl
             lastMove = now;
             lastX = point.X;
         }
-        hold!.Move(point.X, point.Y);
-        if (!hold.Pending) { holdTimer?.Stop(); suppressClick = true; }
+        hold?.Move(point.X, point.Y);
         if (Model.CanQueue && swipe.Move(point.X, point.Y)) Haptics?.Perform(Haptic.Confirm);
+        if (hold is { Pending: false } || swipe.Horizontal) { holdTimer?.Stop(); suppressClick = true; }
         SetOffset(swipe.Offset);
         stripe.IsVisible = swipe.Horizontal;
     }
@@ -321,7 +324,7 @@ public sealed class TrackRow : TemplatedControl
     {
         if (!tracking) return;
         tracking = false;
-        hold?.Cancel(); holdTimer?.Stop(); swipe.Cancel();
+        hold?.Cancel(); hold = null; holdTimer?.Stop(); swipe.Cancel();
         if (translate.X > 0 && Ui.Animations)
         {
             spring = new(translate.X, Elapsed - lastMove < TimeSpan.FromMilliseconds(80) ? velocity : 0);

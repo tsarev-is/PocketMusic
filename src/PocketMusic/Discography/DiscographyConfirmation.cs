@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
@@ -176,14 +177,18 @@ internal static class DiscographyConfirmation
                 var content = new StackPanel { Spacing = 2, Children = { Ui.Text(row.Release.Title, "Headline", 2) } };
                 if (album?.Candidate is { } candidate)
                 {
-                    var source = Ui.Button(DiscographyText.Source(candidate), () =>
+                    content.Children.Add(Ui.Text(DiscographyText.Source(candidate), "Subhead", 2));
+                    var source = new MediaCard(row.Release.Title + ", " + DiscographyText.Source(candidate))
+                    {
+                        Content = content, MinHeight = 48, Padding = new Thickness(12, 8),
+                        CornerRadius = new(12), HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    };
+                    source.Role(Button.BackgroundProperty, "Surface2");
+                    source.Click += (_, _) =>
                         ShowCandidates(host, album, selected => model.Choose(index, selected),
-                            () => host.Show(Create(host, model, navigator, complete, wish))), "text");
-                    source.Classes.Add("flat");
-                    source.Padding = new Thickness(0, 4);
-                    source.HorizontalContentAlignment = HorizontalAlignment.Left;
-                    source.MinHeight = 44;
-                    content.Children.Add(source);
+                            () => host.Show(Create(host, model, navigator, complete, wish)));
+                    list.Children.Add(source);
+                    continue;
                 }
                 else
                 {
@@ -192,9 +197,13 @@ internal static class DiscographyConfirmation
                     content.Children.Add(status);
                     if (wish is not null && album is { Presence.Complete: false } &&
                         album.Singles is not { Count: > 0 })
-                        content.Children.Add(Ui.Button(OnlineSearchTexts.AddToWishlist, () => _ = wish(album.Edition), "secondary"));
+                    {
+                        var addWish = Ui.Button(OnlineSearchTexts.AddToWishlist, () => _ = wish(album.Edition), "secondary");
+                        AutomationProperties.SetName(addWish, row.Release.Title + ", " + OnlineSearchTexts.AddToWishlist);
+                        content.Children.Add(addWish);
+                    }
                 }
-                var surface = new Border { Child = content, CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 8) };
+                var surface = new Border { Child = content, MinHeight = 48, CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 8) };
                 surface.Role(Border.BackgroundProperty, "Surface2");
                 list.Children.Add(surface);
             }
@@ -263,7 +272,7 @@ internal static class DiscographyConfirmation
                 },
             };
             var button = new Button { Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 48 };
-            button.Classes.Add("text");
+            button.Classes.Add("row");
             button.Click += (_, _) =>
             {
                 choose(index);

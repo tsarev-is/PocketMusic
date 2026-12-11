@@ -9,13 +9,18 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library.Import;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Lyrics;
+using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Presentation.Color;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Home;
 using PocketMusic.Player;
 using PocketMusic.Shell;
 using PocketMusic.Tests.Import;
+using PocketMusic.Tests.Library;
+using PocketMusic.Tests.LibraryUi;
 using PocketMusic.ViewModels;
 
 namespace PocketMusic.Tests.Shell;
@@ -25,6 +30,128 @@ namespace PocketMusic.Tests.Shell;
 /// </summary>
 public sealed class HomeAndLyricsViewTests
 {
+    [Test]
+    public async Task LibraryHomeSourcePublishesRecentAlbumsWhileContinueIsPending()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        await UiCollection.Seed(library, tracks: 1, albums: 1);
+        await library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET publish_state='missing' WHERE id=1"));
+        var resume = new DelayedContinue();
+        using var source = new LibraryHomeSource(new(library.Database), resume, new MemoryFavorites(), library.Events,
+            library.Thumbnails, library.Writer);
+        var first = new TaskCompletionSource<HomeSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource<HomeSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var load = source.LoadAsync(snapshot =>
+        {
+            if (!first.TrySetResult(snapshot)) second.SetResult(snapshot);
+        });
+
+        try
+        {
+            var partial = await first.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(partial.Recent.Select(album => album.Title), Is.EqualTo(new[] { "Album 1" }));
+            Assert.That(partial.Continue, Is.Empty);
+            Assert.That((partial.ContinuePending, partial.RecentPending), Is.EqualTo((true, false)));
+            Assert.That(load.IsCompleted, Is.False);
+        }
+        finally
+        {
+            resume.Read.SetResult([new(ResumeObjectType.Album, 1, "Album 1", null, null, 1, 1000, false, 0)]);
+        }
+
+        var complete = await load.WaitAsync(TimeSpan.FromSeconds(10));
+        var lastPartial = await second.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.That((lastPartial.ContinuePending, lastPartial.RecentPending), Is.EqualTo((false, false)));
+        Assert.That(lastPartial.Continue, Is.EqualTo(resume.Items));
+        Assert.That(complete.TrackCount, Is.EqualTo(1));
+        Assert.That(complete.Recent, Is.EqualTo(lastPartial.Recent));
+    }
+
+    private sealed class DelayedContinue : IContinueProvider
+    {
+        public readonly TaskCompletionSource<IReadOnlyList<ContinueItem>> Read = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public IReadOnlyList<ContinueItem> Items => Read.Task.IsCompletedSuccessfully ? Read.Task.Result : [];
+        public event EventHandler<IReadOnlyList<ContinueItem>>? Changed { add { } remove { } }
+        public Task<IReadOnlyList<ContinueItem>> GetRecentAsync(int limit = 6, CancellationToken cancellationToken = default)
+            => Read.Task.WaitAsync(cancellationToken);
+        public Task<bool> ResumeAsync(ContinueObjectRef target, CancellationToken cancellationToken = default) => Task.FromResult(false);
+    }
+
+    [AvaloniaTest]
+    public async Task ColdHomeShowsBothHeadingsAndUntappablePlaceholdersBeforeTheLibraryRead()
+    {
+        var source = new FakeHomeSource { Pending = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        using var model = new HomeViewModel(source, new ShellNavigator(ShellPages.All()));
+        var window = DesignTestApp.Show(new HomeView(model));
+        try
+        {
+            var resume = ShellHarness.Find<Control>(window, "ContinueSection")!;
+            var recent = ShellHarness.Find<Control>(window, "RecentShelf")!;
+            Assert.That(model.IsLoaded, Is.False);
+            Assert.That(resume.IsEffectivelyVisible && recent.IsEffectivelyVisible, Is.True);
+            Assert.That(resume.GetVisualDescendants().OfType<TextBlock>().Any(x => x.Text == "Продолжить"), Is.True);
+            Assert.That(recent.GetVisualDescendants().OfType<TextBlock>().Any(x => x.Text == "Недавно добавлено"), Is.True);
+            Assert.That(resume.GetVisualDescendants().OfType<Skeleton>().Count(), Is.EqualTo(2));
+            Assert.That(recent.GetVisualDescendants().OfType<Skeleton>().All(x => !x.IsHitTestVisible), Is.True);
+            Assert.That(recent.GetVisualDescendants().OfType<Skeleton>().Count(), Is.EqualTo(3));
+            source.ReportStartupSections!(HomeSnapshot.Empty);
+            Assert.That(resume.IsEffectivelyVisible && recent.IsEffectivelyVisible, Is.True,
+                "Empty partial results keep the startup placeholders until the load completes.");
+            source.Pending.SetResult(new(10, [FakeHomeSource.Item(1, "Продолжить здесь")], [FakeHomeSource.Album(2, "Новый")], 0));
+            ShellHarness.PumpUntil(() => model.IsLoaded);
+            window.UpdateLayout();
+            Assert.That(resume.GetVisualDescendants().OfType<ContinueTile>().Count(), Is.EqualTo(1));
+            Assert.That(recent.GetVisualDescendants().OfType<AlbumCard>().Count(), Is.EqualTo(1));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void TheCachedHomeLayoutKeepsTheRecentShelfInPlaceWhenContinueLoads()
+    {
+        var source = new FakeHomeSource { Pending = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        var settings = new MemorySettings();
+        settings.Set(HomeViewModel.LayoutKey, "5,1,1");
+        using var model = new HomeViewModel(source, new ShellNavigator(ShellPages.All()), settings: settings);
+        var window = DesignTestApp.Show(new HomeView(model));
+        try
+        {
+            var resume = ShellHarness.Find<Control>(window, "ContinueSection")!;
+            var recent = ShellHarness.Find<Control>(window, "RecentShelf")!;
+            var top = recent.TranslatePoint(default, window)!.Value.Y;
+            Assert.That(resume.GetVisualDescendants().OfType<Skeleton>().Count(), Is.EqualTo(5));
+            Assert.That(recent.GetVisualDescendants().OfType<Skeleton>().Single().Bounds.Height, Is.EqualTo(144));
+            source.Pending.SetResult(new(10, Enumerable.Range(1, 5).Select(id => FakeHomeSource.Item(id, "Альбом " + id)).ToList(),
+                [FakeHomeSource.Album(7, "Новый")], 1));
+            ShellHarness.PumpUntil(() => model.IsLoaded);
+            window.UpdateLayout();
+            Assert.That(recent.TranslatePoint(default, window)!.Value.Y, Is.EqualTo(top).Within(1));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task RecentHomeCardOpensTheAlbumUnderTheFingerBeforeARefresh()
+    {
+        await using var shell = ShellHarness.Create();
+        var first = FakeHomeSource.Album(1, "Первый");
+        var second = FakeHomeSource.Album(2, "Второй");
+        shell.HomeSource.Snapshot = new(10, [], [first, second], 0);
+        await shell.Home.RefreshAsync();
+        shell.Pump();
+        var shelf = shell.Get<Control>("RecentShelf");
+        var before = shelf.GetVisualDescendants().OfType<AlbumCard>().ToArray();
+        var point = shell.BoundsInWindow(before[1]).Center;
+        shell.Window.MouseDown(point, MouseButton.Left);
+        shell.HomeSource.Snapshot = new(10, [], [second with { AlbumArtist = "Обновлён" }, first], 0);
+        await shell.Home.RefreshAsync();
+        shell.Pump();
+        Assert.That(shelf.GetVisualDescendants().OfType<AlbumCard>(), Is.EqualTo(before));
+        shell.Window.MouseUp(point, MouseButton.Left);
+        shell.Pump();
+        Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new AlbumRef(2)));
+    }
+
     [AvaloniaTest]
     public async Task HiddenHomeKeepsItsCardsUntilTheTabReturns()
     {

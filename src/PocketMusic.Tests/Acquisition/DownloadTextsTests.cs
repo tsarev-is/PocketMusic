@@ -206,6 +206,6 @@ public sealed class DownloadTextsTests
 
         // The channel message is prescribed verbatim by the link-download spec.
         Assert.That(DownloadTexts.Reason(DownloadReason.Channel), Is.EqualTo("Скачать канал по ссылке нельзя"));
-        Assert.That(constants.Concat(produced).Except([DownloadTexts.Reason(DownloadReason.Channel)]), Has.None.Contains("—"));
+        Assert.That(constants.Concat(produced), Has.None.Contains("—"));
     }
 }

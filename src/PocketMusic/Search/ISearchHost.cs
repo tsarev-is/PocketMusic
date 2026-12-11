@@ -45,6 +45,14 @@ public interface ISearchHost
     void ShowTrackMenu(long trackId);
 
     /// <summary>
+    /// Opens the same album menu as the library.
+    /// </summary>
+    /// <param name="releaseId">
+    /// Library release to show in the menu.
+    /// </param>
+    void ShowAlbumMenu(long releaseId);
+
+    /// <summary>
     /// Adds a track to the end of the queue (swipe of a row).
     /// </summary>
     /// <param name="trackId">

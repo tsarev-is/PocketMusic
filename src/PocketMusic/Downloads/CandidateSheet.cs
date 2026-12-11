@@ -1,6 +1,6 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Texts;
@@ -45,14 +45,15 @@ public static class CandidateSheet
         foreach (var candidate in candidates)
         {
             var text = DownloadTexts.CandidateLine(candidate);
+            var label = Ui.Text(text, "Body", 2);
+            label.Margin = new Thickness(12, 0);
+            label.IsHitTestVisible = false;
+            AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
             var option = new Button
             {
-                Content = Ui.Text(text, "Body", 2),
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
                 MinHeight = 56,
             };
-            option.Classes.AddRange(["text", "flat"]);
+            option.Classes.Add("row");
             AutomationProperties.SetName(option, text);
             option.Click += async (_, _) =>
             {
@@ -61,6 +62,8 @@ public static class CandidateSheet
             };
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
             row.Place(option, 0);
+            Grid.SetColumnSpan(option, 2);
+            row.Place(label, 0);
             if (preview is not null)
             {
                 row.Place(Ui.IconButton(Icons.PlayArrow, DownloadTexts.Preview, () => preview.Play(candidate)), 1);

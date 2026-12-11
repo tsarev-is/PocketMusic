@@ -214,8 +214,11 @@ public sealed class OnlineRowViewTests
         Assert.That(row.Restricted, Is.True);
         Assert.That(row.Button.IsVisible, Is.False, "no «Скачать»");
         Assert.That(row.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == OnlineSearchTexts.SubscriptionOnly), Is.True);
-        Assert.That(row.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "NetworkTrackOpen").Content is Control { Opacity: < 1 }, Is.True,
-            "the copy is muted");
+        var title = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == row.Card.Primary.Title);
+        var mutedTitleParents = title.GetVisualAncestors().TakeWhile(parent => parent != row)
+            .Where(parent => parent.Opacity < 1).ToHashSet();
+        Assert.That(row.Cover.GetVisualAncestors().Any(mutedTitleParents.Contains), Is.True,
+            "the title and cover are muted together");
         scene.OpenMenu("386265671");
         Assert.That(scene.MenuButton(OnlineSearchTexts.Download), Is.Null);
         Assert.That(scene.MenuButton(OnlineSearchTexts.Preview), Is.Null, "no «Послушать фрагмент»");

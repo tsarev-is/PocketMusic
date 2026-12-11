@@ -1,6 +1,10 @@
 using Android.Content.PM;
 using Android.Content.Res;
 using Android.OS;
+using Android.Window;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
 using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem;
 using Microsoft.Extensions.DependencyInjection;
@@ -82,10 +86,55 @@ public class MainActivity : AvaloniaMainActivity
 
     internal static MainActivity? Current { get; private set; }
 
+    private SplashScreenView? _startupSplash;
+    private bool _framePresented;
+
+    private sealed class StartupSplash(MainActivity activity) : Java.Lang.Object, ISplashScreenOnExitAnimationListener
+    {
+        public void OnSplashScreenExit(SplashScreenView view)
+        {
+            if (activity._framePresented)
+                view.Remove();
+            else
+                activity._startupSplash = view;
+        }
+    }
+
+    private void ObserveFirstFrame(Visual visual)
+    {
+        if (TopLevel.GetTopLevel(visual) is { } top)
+        {
+            // The first callback runs before rendering. Keep the system splash over the Android surface
+            // until the next render tick, so its uninitialised buffer is never exposed.
+            top.RequestAnimationFrame(_ => top.RequestAnimationFrame(_ => FinishStartupFrame()));
+            return;
+        }
+
+        visual.AttachedToVisualTree += OnAttached;
+        void OnAttached(object? sender, VisualTreeAttachmentEventArgs args)
+        {
+            visual.AttachedToVisualTree -= OnAttached;
+            ObserveFirstFrame(visual);
+        }
+    }
+
+    private void FinishStartupFrame()
+    {
+        if (_framePresented) return;
+        _framePresented = true;
+        _startupSplash?.Remove();
+        _startupSplash = null;
+        (Application as MainApplication)?.OnFirstFrame();
+    }
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         Current = this;
+        SplashScreen?.SetOnExitAnimationListener(new StartupSplash(this));
         base.OnCreate(savedInstanceState);
+        if (Content is Visual visual)
+            ObserveFirstFrame(visual);
+        Window?.DecorView?.PostDelayed(FinishStartupFrame, 3000);
         _ = MainApplication.Services.GetRequiredService<MediaControllerPlaybackService>().ConnectAsync();
         MainApplication.Services.GetRequiredService<AndroidSystemGestureInsets>().Attach(this);
         HeadingAccessibility.Attach(this);

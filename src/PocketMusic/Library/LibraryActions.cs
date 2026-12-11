@@ -130,6 +130,11 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         });
     });
 
+    internal void ShowAlbumMenu(long releaseId) => Run(async () =>
+    {
+        if (await ObjectAsync(new AlbumRef(releaseId)) is { } row) await MenuAsync(row, null);
+    });
+
     internal static PinTarget PinOf(ListRow row) => row.Kind switch
     {
         Section.Artists => new("artist", row.Id),

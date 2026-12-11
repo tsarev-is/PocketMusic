@@ -356,19 +356,20 @@ public sealed class QueueSheetView : ItemsControl
 
             var artist = Ui.Text(row.Secondary ?? string.Empty, "Subhead");
             artist.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-            var play = new Button
+            var play = new MediaCard(string.IsNullOrEmpty(row.Secondary) ? row.Text : row.Text + ", " + row.Secondary, false)
             {
                 Name = "QueuePlay",
-                Padding = new Thickness(0, 4),
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Stretch,
-                Content = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, artist } },
             };
-            play.Classes.AddRange(["flat", "text"]);
             play.Click += (_, _) => model.Tap(row);
-            AutomationProperties.SetName(play, string.IsNullOrEmpty(row.Secondary) ? row.Text : row.Text + ", " + row.Secondary);
             this.Place(play, 0);
+            SetColumnSpan(play, 3);
+            var face = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4),
+                IsHitTestVisible = false, Children = { title, artist },
+            };
+            AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
+            this.Place(face, 0);
             if (!row.IsUpcoming)
             {
                 return;
@@ -390,6 +391,7 @@ public sealed class QueueSheetView : ItemsControl
             handle.PointerCaptureLost += (_, _) => owner.CancelDrag();
             this.Place(handle, 1);
             var more = Ui.IconButton(Icons.MoreVert, ShellTexts.More + ": " + row.Text, () => owner.RowMenuRequested?.Invoke(row, this));
+            play.MenuRequested += () => owner.RowMenuRequested?.Invoke(row, this);
             more.Name = "QueueRowMenu";
             this.Place(more, 2);
         }

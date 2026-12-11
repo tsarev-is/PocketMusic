@@ -18,7 +18,11 @@ namespace PocketMusic.Tests.Shell;
 public sealed class QueueSheetViewTests
 {
     [AvaloniaTest]
-    public async Task ManualAndSource_InOrder_WithTheSubheadingAndTheTotal_AndTouchesJump()
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public async Task ManualAndSource_InOrder_WithTheSubheadingAndTheTotal_AndTouchesJump(int corner)
     {
         await using var shell = ShellHarness.Create();
         var (manual, _) = ManualAndAlbum(shell);
@@ -39,7 +43,7 @@ public sealed class QueueSheetViewTests
         // «Было» opens and a touch plays from the history.
         shell.Click("HistoryHeader");
         var history = shell.Queue.Rows.First(r => r.Kind == QueueRowKind.History);
-        shell.Queue.Tap(history);
+        DesignControlTests.TapRowCorner(shell.Window, Row(shell, history.EntryId), corner);
         ShellHarness.PumpUntil(() => shell.Playback.Calls.Contains($"JumpTo({history.EntryId})"));
         Assert.That(shell.Playback.Calls, Does.Contain($"JumpTo({history.EntryId})"));
 

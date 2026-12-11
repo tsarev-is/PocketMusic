@@ -3,5 +3,6 @@
     <!-- DayNight: the launch window follows the system theme; its background matches RegionColor in App.axaml (values-night for dark). -->
     <style name="AppTheme" parent="@style/Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/pocketmusic_background</item>
+        <item name="android:windowSplashScreenBackground">@color/pocketmusic_background</item>
     </style>
 </resources>

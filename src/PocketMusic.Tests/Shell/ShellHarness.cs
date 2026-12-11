@@ -399,6 +399,8 @@ internal sealed class ShellHarness : IAsyncDisposable
 internal sealed class FakeHomeSource : IHomeSource
 {
     public HomeSnapshot Snapshot { get; set; } = new(10, [], [], 0);
+    public TaskCompletionSource<HomeSnapshot>? Pending { get; set; }
+    public Action<HomeSnapshot>? ReportStartupSections { get; private set; }
 
     public List<ContinueObjectRef> Resumed { get; } = [];
 
@@ -406,7 +408,13 @@ internal sealed class FakeHomeSource : IHomeSource
 
     public event EventHandler? Changed;
 
-    public Task<HomeSnapshot> LoadAsync() => Task.FromResult(Snapshot);
+    public Task<HomeSnapshot> LoadAsync() => Pending?.Task ?? Task.FromResult(Snapshot);
+
+    public Task<HomeSnapshot> LoadAsync(Action<HomeSnapshot> sectionReady)
+    {
+        ReportStartupSections = sectionReady;
+        return LoadAsync();
+    }
 
     public Task<bool> ResumeAsync(ContinueObjectRef target)
     {

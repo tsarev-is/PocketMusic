@@ -9,7 +9,7 @@ internal sealed class LibraryListBox(LibraryScreen screen) : ListBox
     protected override Type StyleKeyOverride => typeof(ListBox);
 
     protected override Control CreateContainerForItemOverride(object? item, int index, object? recycleKey)
-        => new RowContainer { Focusable = false };
+        => new RowContainer { Focusable = false, Classes = { "row-host" } };
 
     protected override void PrepareContainerForItemOverride(Control container, object? item, int index)
     {

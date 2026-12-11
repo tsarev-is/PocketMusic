@@ -201,11 +201,13 @@ public sealed class StoredItemsView : UserControl
 
     private Control TrackRow(StoredTrack track)
     {
-        var row = new SettingsRow(track.Title) { Description = track.Artist };
+        Action? activate = _trash ? () => OpenTrackMenu(track) : null;
+        var row = new SettingsRow(track.Title, activate: activate) { Description = track.Artist };
         if (_trash)
         {
             row.Value = string.Format(Strings.SettingsRemaining, RuPlural.Day.Count(_model.Remaining(track.TrashedAt)));
             row.SetAction(Ui.IconButton(Icons.MoreVert, $"{Strings.SettingsMore}, {track.Title}", () => OpenTrackMenu(track)));
+            row.OnHold(() => OpenTrackMenu(track));
         }
         else
         {

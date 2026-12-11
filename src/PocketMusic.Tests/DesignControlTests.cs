@@ -38,6 +38,15 @@ public sealed class DesignControlTests
         window.UpdateLayout();
     }
 
+    internal static void TapRowCorner(Window window, Control row, int corner, double rightInset = 0)
+    {
+        window.UpdateLayout();
+        Assert.That(row.Bounds.Height, Is.GreaterThanOrEqualTo(48), row.Name ?? row.GetType().Name);
+        var x = (corner & 1) == 0 ? 2 : row.Bounds.Width - rightInset - 2;
+        var y = (corner & 2) == 0 ? 2 : row.Bounds.Height - 2;
+        Tap(window, At(row, window, x, y));
+    }
+
     [AvaloniaTest]
     public void TextStylesScaleWithConverterAndKeepTabularDigits()
     {
@@ -68,7 +77,8 @@ public sealed class DesignControlTests
     [AvaloniaTest]
     public void PillTextIsCenteredInTheRenderedFace()
     {
-        Button[] buttons = [Ui.Button("Играть", () => { }, "primary"), new Chip("Системная"), Ui.Button("Все", () => { }, "chip")];
+        Button[] buttons = [Ui.Button("Играть", () => { }, "primary"), new Chip("Системная"), new Chip("Выбранная", true),
+            Ui.Button("Все", () => { }, "chip")];
         var panel = new StackPanel { Background = Brushes.Magenta };
         panel.Children.AddRange(buttons);
         var window = DesignTestApp.Show(panel, ThemeVariant.Light);
@@ -83,7 +93,7 @@ public sealed class DesignControlTests
                 var ink = ((ISolidColorBrush)face.Foreground!).Color;
                 var fill = ((ISolidColorBrush)face.Background!).Color;
                 int distance = Math.Abs(fill.R - ink.R) + Math.Abs(fill.G - ink.G) + Math.Abs(fill.B - ink.B);
-                var label = (TextBlock)face.Child!;
+                var label = face.GetVisualDescendants().OfType<TextBlock>().Single(text => text is not PmIcon);
                 var origin = At(label, window, 0, 0);
                 var rows = Enumerable.Range((int)origin.Y, (int)label.Bounds.Height).Where(y =>
                     Enumerable.Range((int)origin.X, (int)label.Bounds.Width).Any(x =>
@@ -92,8 +102,8 @@ public sealed class DesignControlTests
                         int difference = Math.Abs(pixel.Red - ink.R) + Math.Abs(pixel.Green - ink.G) + Math.Abs(pixel.Blue - ink.B);
                         return difference < distance / 2;
                     })).ToArray();
-                Assert.That(rows, Is.Not.Empty, button.Content?.ToString());
-                Assert.That((rows[0] + rows[^1] + 1) / 2d, Is.EqualTo(center.Y).Within(1), button.Content?.ToString());
+                Assert.That(rows, Is.Not.Empty, label.Text);
+                Assert.That((rows[0] + rows[^1] + 1) / 2d, Is.EqualTo(center.Y).Within(1), label.Text);
             }
         }
         finally { window.Close(); }
@@ -115,6 +125,9 @@ public sealed class DesignControlTests
             Assert.That(((ISolidColorBrush)face.Foreground!).Color, Is.EqualTo(Color.Parse("#0B0C0F")));
             Assert.That(disabled.Opacity, Is.EqualTo(.38));
             var p = At(chip, window, 24, 2);
+            var chipFace = (StackPanel)chip.Content!;
+            var check = chipFace.Children.OfType<PmIcon>().Single();
+            Assert.That(check.IsVisible, Is.False);
             var pressed = chip.GetVisualDescendants().OfType<ContentPresenter>().First();
             Assert.That(pressed.Transitions!.OfType<Avalonia.Animation.BrushTransition>().Single().Duration, Is.EqualTo(Motion.Press));
             pressed.Transitions = null;
@@ -123,9 +136,14 @@ public sealed class DesignControlTests
             Assert.That(((ISolidColorBrush)pressed.Background!).Color, Is.EqualTo(Color.Parse("#262A33")));
             window.MouseUp(p, MouseButton.Left);
             Assert.That(chip.Selected, Is.True);
-            Assert.That(chip.Content, Is.EqualTo("Альбомы"));
+            Assert.That(((StackPanel)chip.Content!).Children.OfType<PmIcon>().Single().Text, Is.EqualTo(Icons.Check));
+            Assert.That(((StackPanel)chip.Content!).Children.OfType<TextBlock>().Single(t => t is not PmIcon).Text, Is.EqualTo("Альбомы"));
             Assert.That(chip.Classes.Contains("selected"), Is.True);
             Assert.That(AutomationProperties.GetName(chip), Does.Contain(Resources.Strings.Selected));
+            Assert.That(check.IsVisible, Is.True);
+            Tap(window, p);
+            Assert.That(chip.Content, Is.SameAs(chipFace));
+            Assert.That(check.IsVisible, Is.False);
             Assert.That(filter.Reset.IsVisible, Is.False);
             filter.ActiveCount = 2; window.UpdateLayout();
             Assert.That(filter.Filters.Content, Is.EqualTo("Фильтры (2)"));
@@ -195,6 +213,95 @@ public sealed class DesignControlTests
             Assert.That(row.GetVisualDescendants().OfType<Equalizer>().Single().Running, Is.False);
             Typography.Apply(window.Resources, new Font(2)); window.UpdateLayout();
             Assert.That(row.MinHeight, Is.GreaterThan(64));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void TrackPressCoversTheFullRowIncludingTheOverflowAreaWithoutScaling()
+    {
+        var row = new TrackRow { Model = new("Трек", "Исполнитель", "Альбом", TimeSpan.FromMinutes(3)) };
+        int plays = 0, menus = 0;
+        row.PlayRequested += () => plays++;
+        row.MenuRequested += () => menus++;
+        var window = DesignTestApp.Show(new StackPanel { Children = { row } }, ThemeVariant.Dark);
+        try
+        {
+            var play = row.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("row"));
+            var overflow = row.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("icon"));
+            var face = play.GetVisualDescendants().OfType<ContentPresenter>().Single();
+            face.Transitions = null;
+            var point = At(row, window, 2, 2);
+            window.MouseDown(point, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Multiple(() =>
+            {
+                Assert.That(face.Bounds.Size, Is.EqualTo(row.Bounds.Size));
+                Assert.That(face.CornerRadius, Is.EqualTo(default(CornerRadius)));
+                Assert.That(face.RenderTransform?.Value ?? Matrix.Identity, Is.EqualTo(Matrix.Identity));
+                Assert.That(play.RenderTransform?.Value ?? Matrix.Identity, Is.EqualTo(Matrix.Identity));
+                Assert.That(((ISolidColorBrush)face.Background!).Color, Is.EqualTo(Color.Parse("#262A33")));
+                Assert.That(At(face, window, face.Bounds.Width, 0).X, Is.GreaterThan(At(overflow, window, overflow.Bounds.Width, 0).X));
+            });
+            window.MouseUp(point, MouseButton.Left);
+            Tap(window, At(row, window, row.Bounds.Width - 2, row.Bounds.Height - 2));
+            Tap(window, At(overflow, window, 24, 24));
+            Assert.That((plays, menus), Is.EqualTo((2, 1)));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void MenuLessContinueCardKeepsItsTapAfterAHoldAndMenuCardConsumesIt()
+    {
+        var resume = new ContinueTile("Продолжить");
+        var album = new AlbumCard("Альбом", "Исполнитель", DateTimeOffset.MinValue, TimeProvider.System);
+        int resumed = 0, opened = 0, menus = 0;
+        resume.Click += (_, _) => resumed++;
+        album.Click += (_, _) => opened++;
+        album.MenuRequested += () => menus++;
+        var window = DesignTestApp.Show(new StackPanel { Children = { resume, album } });
+        try
+        {
+            foreach (var card in new MediaCard[] { resume, album })
+            {
+                var point = At(card, window, card.Bounds.Width - 2, card.Bounds.Height - 2);
+                window.MouseDown(point, MouseButton.Left);
+                Shell.ShellHarness.Wait(TimeSpan.FromMilliseconds(850));
+                window.MouseUp(point, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.That((resumed, opened, menus), Is.EqualTo((1, 0, 1)));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void SettingsPlayerChoiceAndFilterRowsAcceptAllFourCorners()
+    {
+        int settingsClicks = 0, choiceClicks = 0, toggles = 0;
+        var settings = new SettingsRow("Настройка", activate: () => settingsClicks++);
+        var choice = Player.PlayerSheets.Row("Выбор", () => choiceClicks++);
+        var filter = new CheckBox { Content = "Фильтр", Classes = { "row" } };
+        filter.IsCheckedChanged += (_, _) => toggles++;
+        var window = DesignTestApp.Show(new StackPanel { Children = { settings, choice, filter } });
+        try
+        {
+            foreach (var row in new Control[] { settings, choice, filter })
+            {
+                Assert.That(row.Bounds.Height, Is.GreaterThanOrEqualTo(48));
+                Assert.That(row.Bounds.Width, Is.EqualTo(window.Bounds.Width));
+                foreach (double x in new[] { 2, row.Bounds.Width - 2 })
+                    foreach (double y in new[] { 2, row.Bounds.Height - 2 })
+                        Tap(window, At(row, window, x, y));
+            }
+            Assert.That((settingsClicks, choiceClicks, toggles), Is.EqualTo((4, 4, 4)));
+            var fill = filter.GetVisualDescendants().OfType<Border>().First();
+            var corner = At(filter, window, filter.Bounds.Width - 2, filter.Bounds.Height - 2);
+            window.MouseDown(corner, MouseButton.Left);
+            Assert.That(fill.Bounds.Size, Is.EqualTo(filter.Bounds.Size));
+            Assert.That(fill.Background, Is.EqualTo(window.FindResource(window.ActualThemeVariant, "Surface3")));
+            window.MouseUp(corner, MouseButton.Left);
         }
         finally { window.Close(); }
     }

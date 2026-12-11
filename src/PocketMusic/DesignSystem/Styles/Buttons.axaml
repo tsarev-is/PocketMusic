@@ -105,6 +105,38 @@
         <Setter Property="MinHeight" Value="{StaticResource Size.Touch}" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="{TemplateBinding Background}">
+                    <Grid ColumnDefinitions="Auto,*" Margin="12,0" ColumnSpacing="12">
+                        <Border Name="RowCheck" Width="20" Height="20" CornerRadius="3" BorderThickness="2"
+                                BorderBrush="{DynamicResource Text.Secondary}" VerticalAlignment="Center">
+                            <Panel>
+                                <Path Name="RowTick" Data="M 2,7 L 6,11 L 13,3" Width="15" Height="15"
+                                      StrokeThickness="2" Stroke="{DynamicResource Accent.Label}" IsVisible="False"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <Border Name="RowDash" Width="10" Height="2" Background="{DynamicResource Accent.Label}"
+                                        IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Panel>
+                        </Border>
+                        <ContentPresenter Grid.Column="1" Name="RowCheckLabel" VerticalAlignment="Center"
+                                          Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
+                        <Border Grid.ColumnSpan="2" Name="RowCheckFocus" Margin="-12,0"
+                                BorderThickness="2" IsHitTestVisible="False" />
+                    </Grid>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="CheckBox.row:checked /template/ Border#RowCheck, CheckBox.row:indeterminate /template/ Border#RowCheck">
+        <Setter Property="Background" Value="{DynamicResource Accent}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="CheckBox.row:checked /template/ Path#RowTick, CheckBox.row:indeterminate /template/ Border#RowDash">
+        <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="CheckBox.row:focus-visible /template/ Border#RowCheckFocus">
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
     </Style>
     <Style Selector="CheckBox.row:pointerover">
         <Setter Property="Background" Value="{DynamicResource Surface2}" />
@@ -118,7 +150,7 @@
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="Template">
             <ControlTemplate>
-                <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                <ContentPresenter Name="RowHostContent" Content="{TemplateBinding Content}"
                                   ContentTemplate="{TemplateBinding ContentTemplate}"
                                   HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" />
             </ControlTemplate>

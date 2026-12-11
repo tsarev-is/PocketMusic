@@ -123,7 +123,7 @@ public sealed class SafeMigratorTests
     [Test]
     public async Task Migrate_Release030WithoutLedger_PreservesDiscographyWishlistAndPlaybackHistory()
     {
-        var migrations = Embedded().Where(m => m.Version <= 21).ToList();
+        var migrations = Embedded().ToList();
         var runner = new MigrationRunner(migrations);
         const string trackPlan = """
             {"position":1,"track":{"position":1,"disc":1,"number":1,"title":"Song","durationMs":225000,"recordingMbid":"d5d9c2c0-637a-4055-a07e-b6704fe9b51b"}}
@@ -152,7 +152,8 @@ public sealed class SafeMigratorTests
             Assert.That(UpgradeDatabasePreview.RequiresFolderGrant(new LibraryDatabase(_path)), Is.True);
             Assert.That(Tables(_path), Does.Not.Contain(MigrationRunner.RecordTable));
             Assert.That(runner.GetPending(released).Select(m => (m.Version, m.Name)),
-                Is.EqualTo(new[] { (20, "history_imports"), (21, "audio_analysis") }));
+                Is.EqualTo(new[] { (20, "history_imports"), (21, "audio_analysis"), (22, "lyrics_and_credits"), (23, "lyrics_steps"),
+                    (24, "cover_origin"), (25, "source_edition"), (26, "restore_webm_albums") }));
         }
 
         var result = await Migrator(runner).MigrateAsync();
@@ -163,7 +164,7 @@ public sealed class SafeMigratorTests
         using var upgraded = Open(_path);
         Assert.Multiple(() =>
         {
-            Assert.That(MigrationRunner.GetVersion(upgraded), Is.EqualTo(21));
+            Assert.That(MigrationRunner.GetVersion(upgraded), Is.EqualTo(new MigrationRunner().LatestVersion));
             Assert.That(runner.GetPending(upgraded), Is.Empty);
             Assert.That(upgraded.Query("SELECT file_id,state,lookup_requested,priority FROM file_analysis",
                 r => (r.GetInt32(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3))), Is.EqualTo(new[] { (9, "pending", 0, 0) }));

@@ -1,5 +1,6 @@
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Artwork;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Favorites;
 using PocketMusic.Core.Playback.Journal;
 
@@ -22,6 +23,9 @@ namespace PocketMusic.Home;
 /// </param>
 public sealed record HomeSnapshot(long TrackCount, IReadOnlyList<ContinueItem> Continue, IReadOnlyList<RecentAlbum> Recent, int FavoritesCount)
 {
+    internal bool ContinuePending { get; init; }
+    internal bool RecentPending { get; init; }
+    internal static HomeSnapshot Loading { get; } = new(0, [], [], 0) { ContinuePending = true, RecentPending = true };
     /// <summary>
     /// Gets an empty home screen.
     /// </summary>
@@ -45,6 +49,17 @@ public interface IHomeSource
     /// The snapshot.
     /// </returns>
     Task<HomeSnapshot> LoadAsync();
+
+    /// <summary>
+    /// Reads the sections and publishes any available startup sections while the remaining reads finish.
+    /// </summary>
+    /// <param name="sectionReady">
+    /// Receives the sections that have finished loading.
+    /// </param>
+    /// <returns>
+    /// The completed snapshot.
+    /// </returns>
+    Task<HomeSnapshot> LoadAsync(Action<HomeSnapshot> sectionReady) => LoadAsync();
 
     /// <summary>
     /// Plays an object from its saved place.
@@ -89,6 +104,7 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
     private readonly IFavoritesService _favorites;
     private readonly LibraryEvents _events;
     private readonly IArtworkProvider _artwork;
+    private readonly LibraryDbWriter? _writer;
 
     /// <summary>
     /// Creates the source.
@@ -108,14 +124,18 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
     /// <param name="artwork">
     /// Thumbnails.
     /// </param>
+    /// <param name="writer">
+    /// Readiness of the current library database.
+    /// </param>
     public LibraryHomeSource(ShellQueries queries, IContinueProvider continueProvider, IFavoritesService favorites, LibraryEvents events,
-        IArtworkProvider artwork)
+        IArtworkProvider artwork, LibraryDbWriter? writer = null)
     {
         _queries = queries;
         _continue = continueProvider;
         _favorites = favorites;
         _events = events;
         _artwork = artwork;
+        _writer = writer;
         _continue.Changed += OnContinueChanged;
         _favorites.Changed += OnChanged;
         _events.Changed += OnLibraryChanged;
@@ -125,14 +145,37 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
     public event EventHandler? Changed;
 
     /// <inheritdoc />
-    public async Task<HomeSnapshot> LoadAsync()
+    public Task<HomeSnapshot> LoadAsync() => ReadAsync(null);
+
+    /// <inheritdoc />
+    public Task<HomeSnapshot> LoadAsync(Action<HomeSnapshot> sectionReady) => ReadAsync(sectionReady);
+
+    private async Task<HomeSnapshot> ReadAsync(Action<HomeSnapshot>? sectionReady)
     {
-        var count = await _queries.CountVisibleTracksAsync().ConfigureAwait(false);
-        var recent = await _queries.GetRecentlyAddedAlbumsAsync(RecentLimit).ConfigureAwait(false);
-        var resume = await _continue.GetRecentAsync(ContinueLimit).ConfigureAwait(false);
+        if (_writer is not null) await _writer.Ready.ConfigureAwait(false);
+        var count = _queries.CountVisibleTracksAsync();
+        var recent = _queries.GetRecentlyAddedAlbumsAsync(RecentLimit);
+        var resume = _continue.GetRecentAsync(ContinueLimit);
+        if (sectionReady is not null)
+        {
+            await Task.WhenAny(recent, resume).ConfigureAwait(false);
+            sectionReady(await SnapshotAsync().ConfigureAwait(false));
+        }
+        await Task.WhenAll(count, recent, resume).ConfigureAwait(false);
+        if (sectionReady is not null)
+            sectionReady(await SnapshotAsync().ConfigureAwait(false));
         await _favorites.EnsureLoadedAsync().ConfigureAwait(false);
         var favorites = await _favorites.GetFavoriteTracksAsync().ConfigureAwait(false);
-        return new(count, resume.Take(ContinueLimit).ToList(), recent, favorites.Count);
+        return new(await count.ConfigureAwait(false), await resume.ConfigureAwait(false), await recent.ConfigureAwait(false), favorites.Count);
+
+        async Task<HomeSnapshot> SnapshotAsync() => new(
+            count.IsCompletedSuccessfully ? await count.ConfigureAwait(false) : 0,
+            resume.IsCompletedSuccessfully ? await resume.ConfigureAwait(false) : [],
+            recent.IsCompletedSuccessfully ? await recent.ConfigureAwait(false) : [], 0)
+        {
+            ContinuePending = !resume.IsCompletedSuccessfully,
+            RecentPending = !recent.IsCompletedSuccessfully,
+        };
     }
 
     /// <inheritdoc />

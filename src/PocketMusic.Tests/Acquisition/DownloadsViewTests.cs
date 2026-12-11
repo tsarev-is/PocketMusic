@@ -278,17 +278,20 @@ public sealed class DownloadsViewTests
         Assert.That(s.Shell.Find<Control>("DownloadRow." + tracks[0]), Is.Null);
         Assert.That(AutomationProperties.GetItemStatus(s.Shell.Get<Button>("DownloadRowSurface." + album)), Is.EqualTo("свёрнуто"));
 
-        s.Shell.Click("DownloadRowSurface." + album);
-
-        Assert.Multiple(() =>
+        var surface = s.Shell.Get<Button>("DownloadRowSurface." + album);
+        var bounds = s.Shell.BoundsInWindow(surface);
+        Assert.That(bounds.Height, Is.GreaterThanOrEqualTo(48));
+        foreach (var corner in new[] { new Avalonia.Point(bounds.Left + 2, bounds.Top + 2), new(bounds.Right - 2, bounds.Top + 2),
+                     new(bounds.Left + 2, bounds.Bottom - 2), new(bounds.Right - 2, bounds.Bottom - 2) })
         {
-            Assert.That(s.Shell.Find<Control>("DownloadRow." + tracks[0])?.IsEffectivelyVisible, Is.True);
-            Assert.That(s.Shell.Find<Control>("DownloadRow." + tracks[1])?.IsEffectivelyVisible, Is.True);
+            DesignControlTests.Tap(s.Shell.Window, corner);
+            s.Settle();
+            Assert.That(tracks.Select(id => s.Shell.Find<Control>("DownloadRow." + id)?.IsEffectivelyVisible), Is.All.True);
             Assert.That(AutomationProperties.GetItemStatus(s.Shell.Get<Button>("DownloadRowSurface." + album)), Is.EqualTo("развёрнуто"));
-        });
 
-        s.Shell.Click("DownloadRowSurface." + album);
-        Assert.That(s.Shell.Find<Control>("DownloadRow." + tracks[0]), Is.Null);
+            s.Shell.Click("DownloadRowSurface." + album);
+            Assert.That(s.Shell.Find<Control>("DownloadRow." + tracks[0]), Is.Null);
+        }
     }
 
     [AvaloniaTest]
@@ -510,7 +513,7 @@ public sealed class DownloadsViewTests
         await s.RefreshAsync();
 
         var title = s.Shell.Get<Control>("DownloadRow." + id).GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Недавно");
-        var open = s.Shell.Get<Button>("DownloadAction.Open." + id);
+        var open = s.Shell.Get<Border>("DownloadAction.Open." + id);
         var clear = s.Shell.Get<Button>("ClearDoneButton");
         var heading = s.Shell.Get<TextBlock>("Section.Done");
         var wifi = s.Shell.Get<Control>("WifiOnlyRow");

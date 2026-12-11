@@ -12,10 +12,12 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Time.Testing;
+using PocketMusic.Core.Acquisition;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using SkiaSharp;
 using PocketMusic.Core.Presentation.Color;
+using PocketMusic.Downloads;
 
 namespace PocketMusic.Tests;
 
@@ -63,7 +65,11 @@ public sealed class DesignHostTests
     }
 
     [AvaloniaTest]
-    public void MenuChoiceClosesSheetAndExposesExactlyOneUndoAboveSlots()
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public void MenuChoiceClosesSheetAndExposesExactlyOneUndoAboveSlots(int corner)
     {
         var clock = new FakeTimeProvider();
         using var messages = new SnackbarQueue(clock, new DesignBehaviorTests.Timeout());
@@ -82,7 +88,7 @@ public sealed class DesignHostTests
             var row = sheet.Body.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "В корзину");
             Assert.That(row.Bounds.Height, Is.EqualTo(56));
             Assert.That(((ISolidColorBrush)row.Foreground!).Color, Is.EqualTo(Color.Parse("#B91C1C")));
-            DesignControlTests.Tap(window, Center(row, window));
+            DesignControlTests.TapRowCorner(window, row, corner);
             Assert.That((removed, host.IsOpen, snack.IsVisible), Is.EqualTo((1, false, true)));
             snack.SetSlot(56, 64); window.UpdateLayout();
             Assert.That(snack.Bounds.Bottom, Is.EqualTo(800 - 56 - 64 - 8));
@@ -92,6 +98,34 @@ public sealed class DesignHostTests
             var undo = snack.GetVisualDescendants().OfType<Button>().Single();
             DesignControlTests.Tap(window, Center(undo, window));
             Assert.That((removed, snack.IsVisible), Is.EqualTo((0, false)));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public void CandidateSheetChoosesFromEveryCorner(int corner)
+    {
+        var host = new SheetHost();
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            var candidate = new DownloadCandidate("candidate", "Трек", null, null, "YouTube", null);
+            DownloadCandidate? chosen = null;
+            var sheet = CandidateSheet.Create(host, "Варианты", [candidate], null, item =>
+            {
+                chosen = item;
+                return Task.CompletedTask;
+            }, () => throw new AssertionException("Candidate tap rejected the choices"));
+            host.Show(sheet);
+            window.UpdateLayout();
+            var row = sheet.Body.GetVisualDescendants().OfType<Button>().Single(button => button.Classes.Contains("row"));
+            DesignControlTests.TapRowCorner(window, row, corner);
+            Assert.That(chosen, Is.SameAs(candidate));
+            Assert.That(host.IsOpen, Is.False);
         }
         finally { window.Close(); }
     }

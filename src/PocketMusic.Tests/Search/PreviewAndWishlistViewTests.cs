@@ -1,4 +1,5 @@
 using Avalonia.Automation;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.VisualTree;
@@ -152,6 +153,15 @@ public sealed class PreviewAndWishlistViewTests
         Assert.That(scene.Shell.Get<Control>("WishlistEmpty").IsEffectivelyVisible, Is.False);
         Assert.That(ids.All(id => scene.Shell.Find<Control>("Wished." + id) is not null), Is.True);
         Assert.That(AutomationProperties.GetName(scene.Shell.Get<Control>("Wished." + ids[0])), Does.StartWith("Let Down"), "the newest first");
+        var bounds = scene.Shell.BoundsInWindow(scene.Shell.Get<Control>("Wished." + ids[0]));
+        foreach (var corner in new[] { new Point(bounds.Left + 2, bounds.Top + 2), new Point(bounds.Right - 2, bounds.Top + 2),
+                     new Point(bounds.Left + 2, bounds.Bottom - 2), new Point(bounds.Right - 2, bounds.Bottom - 2) })
+        {
+            DesignControlTests.Tap(scene.Shell.Window, corner);
+            Assert.That(scene.Shell.View.Sheets.IsOpen, Is.True, corner.ToString());
+            scene.Shell.View.Sheets.TryCloseTop();
+            scene.Settle();
+        }
     }
 
     [AvaloniaTest]
@@ -208,9 +218,13 @@ public sealed class PreviewAndWishlistViewTests
         Assert.That((await scene.Rig.Work.Store.GetAllAsync()).Single().Title, Is.EqualTo("Creep"));
 
         item = (await scene.Store.ListAsync(model.AppliedId)).Single();
+        bool WishIsListed() => scene.Model.WishlistItems.Any(w => w.Source == item.Source && w.SourceId == item.SourceId);
         await scene.Model.RemoveWishlistAsync(item);
+        ShellHarness.PumpUntil(() => !WishIsListed());
+        Assert.That(WishIsListed(), Is.False, "the removed wish leaves the list before undo");
         scene.Model.UndoRemoveWishlist(item);
-        ShellHarness.PumpUntil(() => scene.Model.WishlistItems.Any(w => w.Title == "Creep"));
+        ShellHarness.PumpUntil(WishIsListed);
+        Assert.That(WishIsListed(), Is.True, "undo restores the wish to the list");
         var restored = (await scene.Store.ListAsync(model.AppliedId)).Single();
         Assert.That((restored.ImportLabels, restored.SearchState), Is.EqualTo((item.ImportLabels, item.SearchState)));
         await imports.DeleteAsync(model.AppliedId);

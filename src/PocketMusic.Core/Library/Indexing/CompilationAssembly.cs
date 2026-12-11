@@ -468,7 +468,11 @@ internal static class CompilationAssembly
             JOIN file f ON f.id = tf.file_id AND f.facts_read_at IS NOT NULL
             LEFT JOIN release r ON r.id = t.release_id
             LEFT JOIN artist a ON a.id = r.album_artist_id
-            WHERE t.state <> 'deleted' {filter}
+            WHERE t.state <> 'deleted'
+              AND NOT ((r.mbid IS NOT NULL OR coalesce(r.date,'') GLOB '????-??-??') AND EXISTS (
+                  SELECT 1 FROM track_file received JOIN provenance p ON p.file_id=received.file_id
+                  WHERE received.track_id=t.id AND p.source='download'
+              )) {filter}
             GROUP BY t.id
             ORDER BY t.id
             """,

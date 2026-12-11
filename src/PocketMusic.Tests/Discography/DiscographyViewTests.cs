@@ -85,8 +85,12 @@ public sealed class DiscographyViewTests
             .Where(c => c.IsEffectivelyVisible && c.IsEffectivelyEnabled).ToList();
 
         internal bool HasText(string fragment) => Controls<TextBlock>().Any(t => t.Text?.Contains(fragment, StringComparison.Ordinal) == true);
-        internal bool HasButton(string text) => Controls<Button>().Any(b => Equals(b.Content, text));
-        internal void Click(string text) => Shell.Click(Controls<Button>().Single(b => Equals(b.Content, text)));
+        internal bool HasButton(string text) => Controls<Button>().Any(b => ButtonText(b) == text);
+        internal void Click(string text) => Shell.Click(Controls<Button>().Single(b => ButtonText(b) == text));
+
+        private static string? ButtonText(Button button) => button is Chip
+            ? button.GetVisualDescendants().OfType<TextBlock>().Single(label => label is not PmIcon).Text
+            : button.Content as string;
 
         internal void WaitFor(Func<bool> condition)
         {
@@ -720,8 +724,16 @@ public sealed class DiscographyViewTests
         host.Show(DiscographyConfirmation.Create(host, model, view.Shell.Navigator, () => { },
             e => rig.Wishlist.AddAsync(WishlistItem.ForEdition(e))));
 
-        view.WaitFor(() => view.HasText("Нет источника") && view.HasButton(OnlineSearchTexts.AddToWishlist));
-        view.Click(OnlineSearchTexts.AddToWishlist);
+        var cardName = edition.Title + ", " + OnlineSearchTexts.AddToWishlist;
+        view.WaitFor(() => view.HasText("Нет источника") &&
+            view.Controls<Button>().Any(button => AutomationProperties.GetName(button) == cardName));
+        var button = view.Controls<Button>().Single(button => AutomationProperties.GetName(button) == cardName);
+        var cardBounds = view.Shell.BoundsInWindow(view.Controls<TextBlock>().Single(t => t.Text == "Нет источника"));
+        DesignControlTests.Tap(view.Shell.Window, new Point(cardBounds.Left + 2, cardBounds.Top + 2));
+        Assert.That(await rig.Wishlist.ListAsync(), Is.Empty);
+        var bounds = view.Shell.BoundsInWindow(button);
+        DesignControlTests.Tap(view.Shell.Window, new Point(bounds.Right - 2, bounds.Top + 2));
+        view.WaitFor(() => rig.Wishlist.ListAsync().GetAwaiter().GetResult().Count == 1);
         var items = await rig.Wishlist.ListAsync();
         Assert.That(items.Single().Edition?.Id, Is.EqualTo(edition.Id));
         Assert.That(await rig.Work.Store.GetAllAsync(), Is.Empty);
@@ -881,10 +893,13 @@ public sealed class DiscographyViewTests
             rig.Catalog, rig.Downloads, false, NullLogger<DiscographyConfirmationModel>.Instance);
         var host = view.Shell.View.GetVisualDescendants().OfType<SheetHost>().First();
         host.Show(DiscographyConfirmation.Create(host, confirm, view.Shell.Navigator, () => { }));
-        view.WaitFor(() => view.HasButton("YouTube Music · Opus 160 · 3/3"));
+        var cardName = edition.Title + ", YouTube Music · Opus 160 · 3/3";
+        view.WaitFor(() => view.Controls<MediaCard>().Any(card => AutomationProperties.GetName(card) == cardName));
         Assert.That(view.Controls<SettingsRow>().Single(t => t.Name == "DiscographyWifiOnly").IsOn, Is.True);
 
-        view.Click("YouTube Music · Opus 160 · 3/3");
+        var card = view.Controls<MediaCard>().Single(card => AutomationProperties.GetName(card) == cardName);
+        var bounds = view.Shell.BoundsInWindow(card);
+        DesignControlTests.Tap(view.Shell.Window, new Point(bounds.Right - 2, bounds.Bottom - 2));
         view.WaitFor(() => view.HasText("Длительности совпали · 3/3"));
         var chooser = view.Sheet!;
         var option = chooser.GetVisualDescendants().OfType<Button>().Single(b => b.Content is StackPanel p &&

@@ -309,7 +309,7 @@ internal sealed class DiscographySection : StackPanel
             {
                 host.TryCloseTop();
                 _ = _model.SetOptionsAsync(_model.Options with { ByName = byName });
-            }, "secondary"));
+            }, "row"));
         host.Show(new BottomSheet(Ui.Text("Сортировка", "Title2"), choices, Ui.Button("Назад", () => host.TryCloseTop(), "secondary")));
     }
 
@@ -350,7 +350,7 @@ internal sealed class DiscographySection : StackPanel
                 Content = content, Name = "DiscographyRelease." + row.Release.Id, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(4),
             };
-            _open.Classes.Add("text");
+            _open.Classes.AddRange(["row", "card"]);
             _open.Click += (_, _) => _section.Open(Row);
             _retry = Ui.Button("Ещё раз", () => { if (Row.Job is { } job) _ = _section._pages.RetryAsync(job); }, "text");
             _wish = Ui.Button(OnlineSearchTexts.AddToWishlist, () => { if (Row.Job is { } job) _ = _section._pages.WishAsync(job); }, "text");
@@ -497,7 +497,7 @@ internal sealed class DiscographySection : StackPanel
             };
             var option = new Button { Content = contents, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 56, Padding = new Thickness(12, 8) };
-            option.Classes.Add("text");
+            option.Classes.Add("row");
             AutomationProperties.SetName(option, artist.Name + " · " + description);
             option.Click += (_, _) => { host.TryCloseTop(); _ = _model.ChooseArtistAsync(choice); };
             list.Children.Add(option);
@@ -506,7 +506,7 @@ internal sealed class DiscographySection : StackPanel
         {
             host.TryCloseTop();
             _ = _model.ChooseArtistAsync(null);
-        }, "text"));
+        }, "row"));
         host.Show(new BottomSheet(Ui.Text("Выберите исполнителя", "Title2"), list, Ui.Button("Назад", () => host.TryCloseTop(), "text"))
         {
             Name = "DiscographyArtistChoice",
