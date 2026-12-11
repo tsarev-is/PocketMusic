@@ -63,10 +63,20 @@ internal sealed class LibraryCallback(PlaybackService service, ILogger log) : Ja
         if (!IsOwner(session, controller) || customCommand?.CustomAction != MediaControllerPlaybackService.CommandAction || args is null)
             return Result(new SessionResult(SessionResult.ResultErrorPermissionDenied));
 
+        // The controller lives in this process, so the session gets the controller's own Bundle, which the controller disposes as soon
+        // as the command is sent. The command waits for the saved queue on a cold start, so it reads a copy of its own.
+        var copy = new Bundle(args);
         return Run(async () =>
         {
-            await service.HandleCommandAsync((PlaybackSessionCommand)args.GetInt("command"), args);
-            return new SessionResult(SessionResult.ResultSuccess);
+            try
+            {
+                await service.HandleCommandAsync((PlaybackSessionCommand)copy.GetInt("command"), copy);
+                return new SessionResult(SessionResult.ResultSuccess);
+            }
+            finally
+            {
+                copy.Dispose();
+            }
         });
     }
 

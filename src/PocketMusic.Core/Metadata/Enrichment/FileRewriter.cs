@@ -537,7 +537,7 @@ public sealed class FileRewriter
             current = _reader.Read(job.Path, sniff);
             target = edit.TargetPath is { } wanted && wanted != job.Path
                 && CollectionPaths.IsInLibrary(wanted, CollectionPaths.Library(_storage.CollectionRoot), checkLinks: false)
-                ? LibraryLayout.NextFreePath(wanted, candidate => candidate != job.Path && _files.FileExists(candidate))
+                ? FreePath(wanted, job.Path)
                 : edit.TargetPath is not null ? job.Path : TargetOf(job.Path, current, edit.ApplyTo(current));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -829,8 +829,31 @@ public sealed class FileRewriter
             return path;
         }
 
-        var wanted = Path.Combine(root, newRelative);
-        return LibraryLayout.NextFreePath(wanted, candidate => candidate != path && _files.FileExists(candidate));
+        return FreePath(Path.Combine(root, newRelative), path);
+    }
+
+    /// <summary>
+    /// The place of a moved file: existing folders keep the spelling the storage gives them, and a name that differs from the
+    /// file's own only in letter case keeps the file where it is.
+    /// </summary>
+    /// <param name="wanted">
+    /// Path by the new tags.
+    /// </param>
+    /// <param name="path">
+    /// Current path of the file.
+    /// </param>
+    /// <returns>
+    /// The path the file takes; <paramref name="path"/> when it stays.
+    /// </returns>
+    private string FreePath(string wanted, string path)
+    {
+        // The shared storage ignores letter case: the new name would be the file itself, and a folder spelled otherwise is the same folder.
+        var root = CollectionPaths.Library(_storage.CollectionRoot);
+        wanted = Path.Combine(new CasePath(_files, root).DirectoryPath(Path.GetDirectoryName(wanted)!), Path.GetFileName(wanted));
+        if (string.Equals(wanted, path, StringComparison.OrdinalIgnoreCase))
+            return path;
+        return LibraryLayout.NextFreePath(wanted, candidate =>
+            !string.Equals(candidate, path, StringComparison.OrdinalIgnoreCase) && _files.FileExists(candidate));
     }
 
     private static LayoutRequest LayoutFor(string path, TagSnapshot tags)

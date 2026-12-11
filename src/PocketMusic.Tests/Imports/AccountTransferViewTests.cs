@@ -115,6 +115,7 @@ public sealed class AccountTransferViewTests
             Assert.That(AutomationProperties.GetName(question.FocusTarget), Does.Contain("Road"));
             Assert.That(model.ChoosePlaylist(changed.Playlists[0], changed.Playlists[0].Candidates[0].Id), Is.True);
             Assert.That(apply.IsEnabled, Is.True);
+            Assert.That(apply.Content, Is.EqualTo("Перенести (1)"));
             Assert.That(AutomationProperties.GetName(apply), Is.EqualTo("Перенести (1)"));
             Assert.That(model.Hearts && model.Wishlist, Is.True);
 

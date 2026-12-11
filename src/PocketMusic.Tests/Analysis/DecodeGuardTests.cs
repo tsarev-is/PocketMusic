@@ -248,6 +248,46 @@ public sealed class DecodeGuardTests
         _device.Charging = true;
     }
 
+    [Test]
+    public void AMarkOfAProcessTheOwnerOrAnUpdateStoppedHoldsNothingBack()
+    {
+        // The first process marks two files and is stopped from outside (force stop, app update) while both decodes run.
+        var first = Guard(_marks);
+        first.Enter("analysis", "/stopped.mp3");
+        first.Enter("copy", "/compared.mp3");
+        var marks = Directory.GetFiles(_marks, "active-*.txt");
+        Assert.That(marks.Select(Path.GetFileName), Has.All.StartWith($"active-{Environment.ProcessId}-"));
+
+        var asked = new List<int>();
+        var next = new DecodeGuard(_marks, NullLogger<DecodeGuard>.Instance, _ => null, pid =>
+        {
+            asked.Add(pid);
+            return true;
+        });
+
+        Assert.That(asked, Is.EqualTo(new[] { Environment.ProcessId, Environment.ProcessId }));
+        Assert.That(next.Held, Is.Empty);
+        Assert.That(next.Recovered, Is.Empty);
+        Assert.That(Directory.GetFiles(_marks, "active-*.txt"), Is.Empty);
+        Assert.That(Guard(_marks).Held, Is.Empty, "a later start finds nothing either");
+    }
+
+    [Test]
+    public void AMarkIsHeldWhenTheProcessDiedOnItsOwnOrTheSystemCannotSay()
+    {
+        Directory.CreateDirectory(_marks);
+        File.WriteAllText(Path.Combine(_marks, $"active-41-{Guid.NewGuid():N}.txt"), "analysis\n/crashed.mp3\n");
+        File.WriteAllText(Path.Combine(_marks, $"active-42-{Guid.NewGuid():N}.txt"), "analysis\n/unknown.mp3\n");
+        // A mark from before the process ID was in the name is held whatever the system says.
+        File.WriteAllText(Path.Combine(_marks, $"active-{Guid.NewGuid():N}.txt"), "analysis\n/old.mp3\n");
+
+        var guard = new DecodeGuard(_marks, NullLogger<DecodeGuard>.Instance, _ => null,
+            pid => pid == 42 ? throw new InvalidOperationException("No record.") : pid != 41);
+
+        Assert.That(guard.Held, Is.EquivalentTo(new[] { "/crashed.mp3", "/unknown.mp3", "/old.mp3" }));
+        Assert.That(Directory.GetFiles(_marks, "active-*.txt"), Is.Empty);
+    }
+
     private sealed class Probe : IMediaVerifier
     {
         public Task<MediaProbe> ProbeAsync(string path, CancellationToken cancellationToken) => Task.FromResult(new MediaProbe(true, 1000));

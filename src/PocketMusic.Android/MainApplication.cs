@@ -136,7 +136,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton(sp => new PocketMusic.Core.Analysis.DecodeGuard(Path.Combine(context.FilesDir!.AbsolutePath, "decode-guard"),
             sp.GetRequiredService<ILogger<PocketMusic.Core.Analysis.DecodeGuard>>(),
             // Private files (staged downloads) are checked directly; a collection file is forgotten when the library loses it.
-            path => CollectionPaths.IsInside(Path.GetFullPath(path), context.ApplicationInfo!.DataDir!) ? File.Exists(path) : null));
+            path => CollectionPaths.IsInside(Path.GetFullPath(path), context.ApplicationInfo!.DataDir!) ? File.Exists(path) : null,
+            // A force stop or an update during a decode is not a death on the file.
+            pid => Diagnostics.AndroidProcessExits.StoppedFromOutside(context, pid)));
         services.AddSingleton<PocketMusic.Core.Analysis.DecodeRecovery>(sp => new(sp.GetRequiredService<PocketMusic.Core.Analysis.DecodeGuard>(),
             sp.GetRequiredService<PocketMusic.Core.Analysis.AnalysisStore>(),
             path => CollectionPaths.IsInside(Path.GetFullPath(path), context.ApplicationInfo!.DataDir!),

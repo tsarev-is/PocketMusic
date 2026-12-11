@@ -533,7 +533,8 @@ internal static class SettingsLayout
     {
         var button = Ui.Button(label, action, style);
         AutomationProperties.SetName(button, label);
-        button.Content = Text(label);
+        if (style != "primary")
+            button.Content = Text(label);
         return button;
     }
 

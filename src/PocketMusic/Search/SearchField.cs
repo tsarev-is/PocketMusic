@@ -9,7 +9,7 @@ using PocketMusic.DesignSystem.Controls;
 namespace PocketMusic.Search;
 
 /// <summary>
-/// The query field: 48 dp high, <c>Surface2</c>, a magnifier on the left, «очистить» while there is text and
+/// The query field: at least 48 dp high, <c>Surface2</c>, a magnifier on the left, «очистить» while there is text and
 /// a microphone while the field is empty.
 /// </summary>
 public sealed class SearchField : Border
@@ -41,7 +41,6 @@ public sealed class SearchField : Border
     public SearchField(Action clear, Action voice)
     {
         Name = "SearchField";
-        Height = 48;
         MinHeight = 48;
         CornerRadius = new CornerRadius(24);
         Margin = new Thickness(16, 0);
@@ -49,6 +48,7 @@ public sealed class SearchField : Border
         BorderThickness = new Thickness(2);
         BorderBrush = Brushes.Transparent;
         BareBox(_box);
+        _box.Role(TextBox.FontSizeProperty, "FontSize.Body");
 
         // The pill alone shows focus, with the outline of the design system; the box inside has no border and no background.
         _box.GotFocus += (_, _) => this.Role(BorderBrushProperty, "Accent");

@@ -46,6 +46,34 @@ internal sealed class AndroidProcessExits(Context context, ProcessExitLog log, I
         }
     }
 
+    /// <summary>
+    /// Whether the system says that the owner (force stop, removed task) or an app update ended this earlier process.
+    /// </summary>
+    /// <param name="context">
+    /// The application context.
+    /// </param>
+    /// <param name="pid">
+    /// The ID of the earlier process.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> for any other end, including crashes, signals and low memory, and when there is no record.
+    /// </returns>
+    internal static bool StoppedFromOutside(Context context, int pid)
+    {
+        if (context.GetSystemService(Context.ActivityService) is not ActivityManager manager) return false;
+        var infos = manager.GetHistoricalProcessExitReasons(context.PackageName, pid, 1);
+        if (infos is null) return false;
+        try
+        {
+            return (ApplicationExitInfoReason?)infos.FirstOrDefault(info => info.Pid == pid)?.Reason is ApplicationExitInfoReason.UserRequested
+                or ApplicationExitInfoReason.PackageUpdated or ApplicationExitInfoReason.UserStopped;
+        }
+        finally
+        {
+            foreach (var info in infos) info.Dispose();
+        }
+    }
+
     private static byte[]? ReadTrace(ApplicationExitInfo info)
     {
         try

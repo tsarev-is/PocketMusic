@@ -8,6 +8,7 @@ using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Search;
 using PocketMusic.Tests.Import;
@@ -219,6 +220,31 @@ public sealed class FederatedSearchViewTests
         var status = s.Find<Control>("OnlineSourceStatus")!;
         Assert.That(s.Rig.View.Scroller.Offset.Y, Is.EqualTo(0), "the list stays at its top");
         Assert.That(status.TranslatePoint(default, s.Rig.View.Scroller)!.Value.Y, Is.GreaterThanOrEqualTo(0), "the line of the sources is not under the chips");
+    }
+
+    [AvaloniaTest]
+    public async Task TheQueryAndSectionHeadingFitAtDoubleFontScale()
+    {
+        var source = Source("YouTubeMusic", "YouTube Music", _ =>
+            Enumerable.Range(1, 4).Select(index => Raws.Artist($"UCtoto{index}", $"Toto {index}")).ToArray());
+        await using var s = new Setup(source);
+        var font = new DesignControlTests.Font(2);
+        Typography.Apply(s.Rig.Harness.Window.Resources, font);
+        await s.Model.SubmitAsyncWith("toto");
+        s.Until(() => s.Model.Online?.Searching == false && s.Model.Shown?.Artists.Count == 4);
+
+        var title = s.View.GetVisualDescendants().OfType<TextBlock>().Single(text =>
+            text.Text == OnlineSearchTexts.Artists && AutomationProperties.GetHeadingLevel(text) == 2);
+        var more = s.View.GetVisualDescendants().OfType<Button>().Single(button =>
+            AutomationProperties.GetName(button) == SearchTexts.ShowAllName(OnlineSearchTexts.Artists));
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.View.Field.Box.FontSize, Is.EqualTo(font.ToDip(15)));
+            Assert.That(title.TextLayout.TextLines, Has.Count.EqualTo(1));
+            Assert.That(title.TextLayout.TextLines.Any(line => line.HasCollapsed), Is.False);
+            Assert.That(title.Bounds.Height, Is.GreaterThanOrEqualTo(title.TextLayout.Height));
+            Assert.That(title.Bounds.Bottom, Is.LessThan(more.Bounds.Top));
+        });
     }
 
     [AvaloniaTest]

@@ -471,7 +471,7 @@ public sealed class AccountTransferView : UserControl
     private void UpdateApply()
     {
         var title = $"Перенести ({RuNumber.Format(_model.SelectionCount)})";
-        _apply.Content = SettingsLayout.Text(title);
+        _apply.Content = title;
         AutomationProperties.SetName(_apply, title);
         _apply.IsEnabled = _model.CanApply;
         _hint.Text = _model.Questions > 0 ? $"Ответьте на вопросы о плейлистах ({RuNumber.Format(_model.Questions)})"

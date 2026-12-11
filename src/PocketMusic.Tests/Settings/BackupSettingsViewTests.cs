@@ -171,7 +171,9 @@ public sealed class BackupSettingsViewTests
             Assert.That(Names(host), Does.Contain("Убрать пути и имена каналов, переключатель, включён"));
             Assert.That(VisibleText(host).Select(text => text.Text), Does.Contain("Последние завершения").And.Contain("Завершений не было"));
             Click((Button)Row(host, "Убрать пути и имена каналов").FocusTarget);
-            Click(ButtonNamed(host, "Поделиться журналом"));
+            var share = ButtonNamed(host, "Поделиться журналом");
+            Assert.That(share.Content, Is.EqualTo("Поделиться журналом"));
+            Click(share);
             Assert.That(fixture.Diagnostics.Calls, Is.EqualTo(new[] { false }));
             Assert.That(host.IsOpen, Is.False);
         }
@@ -203,6 +205,27 @@ public sealed class BackupSettingsViewTests
             Assert.That(lines[3], Is.EqualTo("вчера, " + clock + " · Приложение не отвечало"));
             Assert.That(string.Concat(lines), Does.Not.Contain("—").And.Not.Contain("→"));
             Assert.That(ButtonNamed(host, "Поделиться журналом"), Is.Not.Null);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void ShareLabelTakesTheAccentLabelColorOnTheFilledButton()
+    {
+        using var fixture = new SettingsViewFixture();
+        var page = new SettingsView(fixture.Model);
+        var host = new SheetHost { Page = page };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            Click((Button)Row(page, "Диагностика").FocusTarget);
+            var share = ButtonNamed(host, "Поделиться журналом");
+            // The label is plain content, so the primary button style gives it Accent.Label (no TextBlock with Text.Primary).
+            Assert.That(share.Content, Is.TypeOf<string>());
+            Assert.That(share.TryFindResource("Accent.Label", share.ActualThemeVariant, out var accentLabel), Is.True);
+            Assert.That(share.TryFindResource("Text.Primary", share.ActualThemeVariant, out var textPrimary), Is.True);
+            Assert.That(accentLabel, Is.Not.EqualTo(textPrimary));
+            Assert.That(share.Foreground, Is.EqualTo(accentLabel));
         }
         finally { window.Close(); }
     }

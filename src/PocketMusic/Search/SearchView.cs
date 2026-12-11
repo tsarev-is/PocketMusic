@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Reactive;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
@@ -350,15 +351,34 @@ public sealed partial class SearchView : Grid
 
     private Control Heading(string text, string? more = null, Action? showAll = null)
     {
-        var row = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(16, 0) };
-        var title = Ui.Text(text, "Title2");
+        var row = new Grid
+        {
+            ColumnDefinitions = new("*,Auto"),
+            RowDefinitions = new("Auto,Auto"),
+            ColumnSpacing = 8,
+            Margin = new Thickness(16, 0),
+        };
+        var title = Ui.Paragraph(text, "Title2");
         AutomationProperties.SetHeadingLevel(title, 2);
         row.Place(title, 0);
         if (showAll is not null)
         {
             var button = Ui.Button(SearchTexts.ShowAll, showAll, "chip");
+            button.HorizontalAlignment = HorizontalAlignment.Right;
             AutomationProperties.SetName(button, SearchTexts.ShowAllName(more ?? text));
             row.Place(button, 1);
+            IDisposable? scaleSubscription = null;
+            ViewLifetime.While(row,
+                () => scaleSubscription = row.GetResourceObservable("Font.Scale").Subscribe(new AnonymousObserver<object?>(value =>
+                {
+                    var stacked = value is double scale && scale >= 1.5;
+                    Grid.SetColumnSpan(title, stacked ? 2 : 1);
+                    Grid.SetRow(button, stacked ? 1 : 0);
+                    Grid.SetColumn(button, stacked ? 0 : 1);
+                    Grid.SetColumnSpan(button, stacked ? 2 : 1);
+                    row.RowSpacing = stacked ? 4 : 0;
+                })),
+                () => scaleSubscription?.Dispose());
         }
 
         return row;

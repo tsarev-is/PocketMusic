@@ -456,6 +456,30 @@ public sealed class FileRewriterTests
         Assert.That(File.Exists(PathOf(fileId)), Is.True);
     }
 
+    [TestCase("KARMA POLICE", "06 - Karma Police.mp3")]
+    [TestCase("Karma Police (Live)", "06 - Karma Police (Live).mp3")]
+    public async Task Move_ToTheSameNameInAnotherLetterCase_KeepsTheFileAndTheFolderSpelling(string title, string name)
+    {
+        // The shared storage of a phone ignores letter case: the tags of MusicBrainz in capitals once made "06 - KARMA POLICE (2).mp3"
+        // in the folder as it was spelled, while the library recorded the capitals and lost the file on the next scan.
+        var (fileId, _, _) = await ImportAsync();
+        await _rig.Rewriter.PlanAsync(fileId, Edition, null, default, automatic: false);
+        await _rig.Rewriter.RunAsync(fileId, default);
+        var folder = _rig.Library.Lib("Radiohead", "1997 - OK Computer");
+        var expected = Path.Combine(folder, name);
+
+        await _rig.Rewriter.PlanAsync(fileId, Edition with { Title = title, Album = "OK COMPUTER" }, null, default, automatic: false);
+        var result = await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result, Is.EqualTo(RewriteResult.Done));
+            Assert.That(PathOf(fileId), Is.EqualTo(expected));
+            Assert.That(AudioFilesOf(_rig.Library.Lib("Radiohead")), Is.EqualTo(new[] { expected }), "one file, no numbered copy, no second folder");
+            Assert.That(_rig.Library.Tags.Read(expected, ContainerSniffer.Sniff(expected)).Title, Is.EqualTo(title), "the tags are written");
+        });
+    }
+
     // A track that starts while the copy is made
 
     [Test]

@@ -26,7 +26,8 @@ public sealed class DecodeInterruptedException(string path) : Exception("The pre
 
 /// <summary>
 /// Marks each file on disk before a background decode starts and removes the mark after it ends. A mark that is still
-/// there when a new process starts means the decode killed the process: the file is held back until the owner retries it.
+/// there when a new process starts means the process died during the decode: the file is held back until the owner retries
+/// it, unless the system says the owner or an app update stopped that process.
 /// </summary>
 /// <remarks>
 /// The first instance in a process reads the marks left by the previous process; the host registers it as a singleton.
@@ -38,6 +39,7 @@ public sealed class DecodeGuard
 {
     private const string HeldFile = "held.txt";
     private readonly string _directory;
+    private readonly Func<int, bool> _stoppedFromOutside;
     private readonly ILogger<DecodeGuard> _logger;
     private readonly Lock _lock = new();
     private readonly List<string> _held = [];
@@ -56,10 +58,15 @@ public sealed class DecodeGuard
     /// Whether a held file still exists: <see langword="false"/> forgets it, <see langword="null"/> (unknown, for example
     /// while the collection is not mounted) keeps it.
     /// </param>
-    public DecodeGuard(string directory, ILogger<DecodeGuard> logger, Func<string, bool?>? exists = null)
+    /// <param name="stoppedFromOutside">
+    /// Whether the process with this ID was stopped by the owner or by an app update rather than dying on its own; its marks
+    /// then hold nothing back. Without it every leftover mark holds its file back.
+    /// </param>
+    public DecodeGuard(string directory, ILogger<DecodeGuard> logger, Func<string, bool?>? exists = null, Func<int, bool>? stoppedFromOutside = null)
     {
         _directory = directory;
         _logger = logger;
+        _stoppedFromOutside = stoppedFromOutside ?? (_ => false);
         Recover(exists ?? (_ => null));
     }
 
@@ -120,7 +127,8 @@ public sealed class DecodeGuard
     public IDisposable Enter(string kind, string path)
     {
         ThrowIfHeld(path);
-        var mark = System.IO.Path.Combine(_directory, $"active-{Guid.NewGuid():N}.txt");
+        // The ID of the process is in the name, so the next start can ask the system how this process ended.
+        var mark = System.IO.Path.Combine(_directory, $"active-{Environment.ProcessId}-{Guid.NewGuid():N}.txt");
         try
         {
             Directory.CreateDirectory(_directory);
@@ -164,6 +172,13 @@ public sealed class DecodeGuard
                 {
                     var lines = File.ReadAllLines(mark);
                     var kind = lines.FirstOrDefault() ?? "?";
+                    if (ProcessOf(mark) is { } pid && StoppedFromOutside(pid))
+                    {
+                        _logger.LogInformation("The previous process was stopped by the owner or an app update while it decoded a file ({Kind}); the file stays in the queue.",
+                            kind);
+                        continue;
+                    }
+
                     foreach (var path in lines.Skip(1).Where(line => line.Length > 0))
                     {
                         _logger.LogWarning("The previous process ended while it decoded a file ({Kind}). The file {Path} is held back until the owner retries it.",
@@ -193,6 +208,29 @@ public sealed class DecodeGuard
                     _logger.LogWarning("A decode mark could not be removed ({ErrorType}).", exception.GetType().Name);
                 }
             }
+        }
+    }
+
+    private static int? ProcessOf(string mark)
+    {
+        // active-<pid>-<guid>.txt; marks written before the process ID was recorded have none.
+        var parts = System.IO.Path.GetFileNameWithoutExtension(mark).Split('-');
+        return parts.Length == 3 && int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var pid)
+            ? pid
+            : null;
+    }
+
+    private bool StoppedFromOutside(int pid)
+    {
+        try
+        {
+            return _stoppedFromOutside(pid);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Without the system's answer the mark counts as a death on the file.
+            _logger.LogWarning("How the previous process ended could not be read ({ErrorType}).", exception.GetType().Name);
+            return false;
         }
     }
 
