@@ -831,23 +831,8 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                     """, ("@job", next.Id), ("@track", track), ("@publication", next.PublishJobId));
             if (next.ParentId is { } list && next.ItemIndex is { } index)
                 IncludeInPlaylist(c, list, index, track);
-            if (trigger == DownloadTrigger.Published && next.Link is { } metadata)
-                c.Execute("""
-                    UPDATE provenance SET original_format=@format, original_codec=@codec, original_bitrate=@abr,
-                        officiality=@official, engine_version=@engine,
-                        verification_json=CASE WHEN @page IS NULL AND @release IS NULL
-                            THEN json_set(coalesce(verification_json,'{}'),'$.quality',@quality)
-                            ELSE json_set(coalesce(verification_json,'{}'),'$.quality',@quality,'$.releaseId',@release,'$.sourcePage',@page) END
-                    WHERE source='download' AND source_id=@sid AND file_id=(SELECT file_id FROM publish_job WHERE id=@publication)
-                    """, ("@format", metadata.Container), ("@codec", next.Quality?.Split(' ')[0]), ("@abr", metadata.Bitrate), ("@quality", next.Quality),
-                    ("@official", metadata.Officiality), ("@release", metadata.ReleaseId ?? (next.Source == SourceIds.Bandcamp ? next.SourceId : null)),
-                    ("@page", metadata.SourcePage), ("@engine", next.EngineVersion), ("@sid", next.ProvenanceId), ("@publication", next.PublishJobId));
-            // The account that uploaded the file and the way it came («поток»), for «О треке» (SoundCloud).
-            if (trigger == DownloadTrigger.Published && next.Link is { } upload && (upload.Account is not null || upload.Delivery is not null))
-                c.Execute("""
-                    UPDATE provenance SET verification_json=json_set(coalesce(verification_json,'{}'),'$.account',@account,'$.delivery',@delivery)
-                    WHERE source='download' AND source_id=@sid AND file_id=(SELECT file_id FROM publish_job WHERE id=@publication)
-                    """, ("@account", upload.Account), ("@delivery", upload.Delivery), ("@sid", next.ProvenanceId), ("@publication", next.PublishJobId));
+            if (trigger == DownloadTrigger.Published)
+                WriteProvenance(c, next, next.PublishJobId);
         }
         if (next.ParentId is { } parent)
         {
@@ -856,6 +841,52 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
 
         return transition with { Job = next };
     }
+
+    // The origin of a published file: the format, the page, the date of a Telegram message, the account of an upload.
+    private static void WriteProvenance(SqliteConnection c, DownloadJob next, long? publication)
+    {
+        if (next.Link is { } metadata)
+            c.Execute("""
+                UPDATE provenance SET original_format=@format, original_codec=@codec, original_bitrate=@abr,
+                    officiality=@official, engine_version=@engine,
+                    verification_json=CASE WHEN @page IS NULL AND @release IS NULL
+                        THEN json_set(coalesce(verification_json,'{}'),'$.quality',@quality)
+                        ELSE json_set(coalesce(verification_json,'{}'),'$.quality',@quality,'$.releaseId',@release,'$.sourcePage',@page) END
+                WHERE source='download' AND source_id=@sid AND file_id=(SELECT file_id FROM publish_job WHERE id=@publication)
+                """, ("@format", metadata.Container), ("@codec", next.Quality?.Split(' ')[0]), ("@abr", metadata.Bitrate), ("@quality", next.Quality),
+                ("@official", metadata.Officiality), ("@release", metadata.ReleaseId ?? (next.Source == SourceIds.Bandcamp ? next.SourceId : null)),
+                ("@page", metadata.SourcePage), ("@engine", next.EngineVersion), ("@sid", next.ProvenanceId), ("@publication", publication));
+        // The date of the Telegram message the file came from, for «Telegram · канал · сообщение» in «О треке».
+        if (next.Link is { MessageDate: { } sent })
+            c.Execute("""
+                UPDATE provenance SET verification_json=json_set(coalesce(verification_json,'{}'),'$.messageDate',@date)
+                WHERE source='download' AND source_id=@sid AND file_id=(SELECT file_id FROM publish_job WHERE id=@publication)
+                """, ("@date", sent), ("@sid", next.ProvenanceId), ("@publication", publication));
+        // The account that uploaded the file and the way it came («поток»), for «О треке» (SoundCloud).
+        if (next.Link is { } upload && (upload.Account is not null || upload.Delivery is not null))
+            c.Execute("""
+                UPDATE provenance SET verification_json=json_set(coalesce(verification_json,'{}'),'$.account',@account,'$.delivery',@delivery)
+                WHERE source='download' AND source_id=@sid AND file_id=(SELECT file_id FROM publish_job WHERE id=@publication)
+                """, ("@account", upload.Account), ("@delivery", upload.Delivery), ("@sid", next.ProvenanceId), ("@publication", publication));
+    }
+
+    /// <summary>
+    /// Writes the origin of every file a job published besides its own (the files of a Telegram archive).
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <param name="publications">
+    /// The publications of the files.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the rows are written.
+    /// </returns>
+    internal Task WriteProvenanceAsync(DownloadJob job, IReadOnlyList<long> publications) => _writer.ExecuteAsync(c =>
+    {
+        foreach (var publication in publications)
+            WriteProvenance(c, job, publication);
+    });
 
     private void IncludeInPlaylist(SqliteConnection c, long parent, int index, long track)
     {

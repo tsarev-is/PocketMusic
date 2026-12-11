@@ -45,6 +45,12 @@ The full [license](src/PocketMusic/Assets/Licenses/Soulseek.txt) is bundled in t
 The package SHA-256 is `2571fa6f7cccd69678eedd9613deb877e06d1e41eb3961c467ea9f49d972d4c9`.
 PocketMusic uses protocol minor version `838172611`.
 
+## WTelegramClient
+
+[WTelegramClient 4.4.13 on NuGet](https://www.nuget.org/packages/WTelegramClient/4.4.13) is licensed under MIT.
+The full [license](src/PocketMusic/Assets/Licenses/WTelegramClient.txt) is bundled in the app.
+The package SHA-256 is `f32821e37df573ea803547de20f5d2e4f80b2727138b576043a3ecf89883e819`.
+
 ## Extractor runtime artifacts
 
 [The build lock](build/extractor.lock) records source URLs and SHA-256 pins for the two downloaded artifacts.

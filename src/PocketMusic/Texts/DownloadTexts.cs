@@ -233,6 +233,7 @@ public static class DownloadTexts
         "YouTubeMusic" => "YouTube Music",
         "YouTube" => "YouTube",
         "SoundCloud" => "SoundCloud",
+        Core.Sources.SourceIds.Telegram => "Telegram",
         null or "" => "Источник",
         _ => source,
     };
@@ -319,9 +320,16 @@ public static class DownloadTexts
     /// <returns>
     /// The status.
     /// </returns>
-    public static string Status(DownloadJob job, DownloadProgress? progress = null) => job.State switch
+    public static string Status(DownloadJob job, DownloadProgress? progress = null, DateTimeOffset? now = null) => job.State switch
     {
         _ when job.Reason == DownloadReason.ConnectionLost => "Соединение потеряно",
+        _ when job.Reason == DownloadReason.SourceWait => TelegramTexts.WaitOf(job.ErrorDetail, now) is { } wait
+            ? "Telegram попросил подождать · " + TelegramTexts.Term(wait) : "Telegram попросил подождать",
+        _ when job.Reason == DownloadReason.ArchiveRejected => TelegramTexts.ArchiveRejected(job.ErrorDetail),
+        DownloadState.Failed when job is { Source: SourceIds.Telegram, ErrorDetail: "telegram_deleted" } => TelegramTexts.Removed,
+        DownloadState.Failed when job is { Source: SourceIds.Telegram, ErrorDetail: "telegram_channel_unavailable" } => TelegramTexts.ChannelUnavailable,
+        DownloadState.Failed when job is { Source: SourceIds.Telegram, Reason: DownloadReason.Protected } => TelegramTexts.Forbidden,
+        DownloadState.Queued when job.Source == SourceIds.Telegram && job.StopKind == StopKind.None => TelegramTexts.WaitQueue,
         _ when job.Reason == DownloadReason.PeerQueued => int.TryParse(job.ErrorDetail, out var position)
             ? $"В очереди у пира · позиция {position}" : "В очереди у пира",
         _ when job.Source == SourceIds.Soulseek && job.Reason == DownloadReason.ChoiceRequired && job.ErrorDetail == "soulseek_peer_unavailable"
@@ -385,6 +393,10 @@ public static class DownloadTexts
         DownloadReason.PeerQueued => "В очереди у пира",
         DownloadReason.PeerUnavailable => "Пир недоступен",
         DownloadReason.ConnectionLost => "Соединение потеряно",
+        DownloadReason.SourceWait => "Telegram попросил подождать",
+        DownloadReason.ArchiveRejected => "Архив не импортирован",
+        DownloadReason.Unavailable when source == SourceIds.Telegram => TelegramTexts.Removed,
+        DownloadReason.Protected when source == SourceIds.Telegram => TelegramTexts.Forbidden,
         DownloadReason.SourceDisabled when source == "SoundCloud" => "Источник SoundCloud выключен",
         DownloadReason.SubscriptionOnly => "Только по подписке " + SourceLabel(source is null or "" ? "SoundCloud" : source),
         DownloadReason.RegionRestricted => "Недоступен в вашем регионе",

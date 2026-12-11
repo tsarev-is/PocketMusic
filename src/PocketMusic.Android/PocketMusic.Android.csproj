@@ -29,6 +29,9 @@
         <TrimmerRootAssembly Include="Soulseek" RootMode="All" />
         <TrimmerRootDescriptor Include="SoulseekLinker.xml" />
         <_ILLinkSuppressions Include="$(MSBuildProjectDirectory)/SoulseekTrimAnnotations.xml" />
+        <!-- WTelegramClient reads and writes the TL types of the protocol through reflection over their fields (S9b: pending). -->
+        <TrimmerRootAssembly Include="WTelegramClient" RootMode="All" />
+        <_ILLinkSuppressions Include="$(MSBuildProjectDirectory)/TelegramTrimAnnotations.xml" />
     </ItemGroup>
 
     <PropertyGroup Condition="'$(Configuration)' == 'Release' And Exists('$(PocketMusicKeyStore)')">

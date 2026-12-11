@@ -164,6 +164,40 @@ public sealed class ExternalServices
     /// </summary>
     public event EventHandler<ServiceToggledEventArgs>? Toggled;
 
+    internal const string TelegramFeedKey = "privacy.telegram-feed";
+
+    /// <summary>
+    /// Whether one operation of an enabled service may run: «Telegram: лента» can be switched off on its own in «Приватность → Внешние
+    /// сервисы»; every other operation follows its service.
+    /// </summary>
+    /// <param name="operation">
+    /// The operation.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> when the owner switched the operation off.
+    /// </returns>
+    public bool IsOperationEnabled(OutboundOperation operation) =>
+        operation != OutboundOperation.TelegramFeed || settings.Get(TelegramFeedKey) != "off";
+
+    /// <summary>
+    /// Raised when the owner switches «Telegram: лента».
+    /// </summary>
+    public event EventHandler? OperationToggled;
+
+    /// <summary>
+    /// Switches «Telegram: лента»; the background refresh of the feed stops with it.
+    /// </summary>
+    /// <param name="enabled">
+    /// Whether the feed may be requested.
+    /// </param>
+    public void SetTelegramFeedEnabled(bool enabled)
+    {
+        var was = IsOperationEnabled(OutboundOperation.TelegramFeed);
+        settings.Set(TelegramFeedKey, enabled ? "on" : "off");
+        if (was != enabled)
+            OperationToggled?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>
     /// Changes the preference for a switchable service.
     /// </summary>

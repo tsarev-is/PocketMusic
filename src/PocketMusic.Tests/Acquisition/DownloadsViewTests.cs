@@ -135,6 +135,25 @@ public sealed class DownloadsViewTests
     }
 
     [AvaloniaTest]
+    public async Task ATelegramWaitCountsDownOnTheScreenByItsClock()
+    {
+        await using var s = Screen.Create();
+        var (id, _) = await s.Store.EnqueueAsync(new DownloadRequest(DownloadKind.Track,
+            new DownloadItem("Telegram", "c100/5", "telegram:c100:7100/5", "Кукушка")));
+        var end = s.Shell.Library.Time.GetUtcNow() + TimeSpan.FromMinutes(15);
+        await s.Store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.SourceWait,
+            j => j with { ErrorDetail = Core.Sources.Telegram.TelegramDownload.WaitCode(TimeSpan.FromMinutes(15), end) });
+        s.Open();
+        await s.RefreshAsync();
+        Assert.That(s.Model.Rows[id].Status, Is.EqualTo("Telegram попросил подождать · 15 мин"));
+
+        // Nothing changes in the jobs: the minute of the screen alone moves the countdown.
+        s.Shell.Library.Time.Advance(TimeSpan.FromMinutes(6));
+        s.Settle();
+        Assert.That(s.Model.Rows[id].Status, Is.EqualTo("Telegram попросил подождать · 9 мин"));
+    }
+
+    [AvaloniaTest]
     public async Task DownloadsTab_IsLastAndBehavesLikeTheOthers()
     {
         await using var s = Screen.Create();

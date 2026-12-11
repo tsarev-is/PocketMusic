@@ -533,6 +533,8 @@ public static class OnlineSearchTexts
         // line says that more may come.
         if (state.Failure == SourceFailure.ExcludedPhrase)
             return SoulseekExcluded;
+        if (state.Name == SourceIds.Telegram && TelegramStatus(state) is { } telegram)
+            return $"{state.Name} · {telegram}";
 
         return $"{state.Name} · " + state.Status switch
         {
@@ -555,6 +557,30 @@ public static class OnlineSearchTexts
         };
     }
 
+    // Telegram: «Выберите каналы» without selected channels, «Пауза · ещё 9 мин» during a wait, «Источник недоступен» after 8 s.
+    private static string? TelegramStatus(SourceState state) => state.Status switch
+    {
+        SourceStatus.Failed => state.Failure switch
+        {
+            SourceFailure.NeedsChannels => Texts.TelegramTexts.ChooseChannels,
+            SourceFailure.Paused => state.Wait is { } wait ? Texts.TelegramTexts.Pause(wait) : "Пауза",
+            SourceFailure.Unreachable or SourceFailure.NoAnswer => Texts.TelegramTexts.SourceUnavailable,
+            _ => null,
+        },
+        _ => null,
+    };
+
+    /// <summary>
+    /// Gets the note of a source that gave a part of its results: «Telegram: показана часть результатов».
+    /// </summary>
+    /// <param name="state">
+    /// The state.
+    /// </param>
+    /// <returns>
+    /// The note, or <see langword="null"/> when the source gave all it has.
+    /// </returns>
+    public static string? PartialNote(SourceState state) => state.Partial ? $"{state.Name}: {Texts.TelegramTexts.Partial}" : null;
+
     /// <summary>
     /// The line of Soulseek when its server does not search by a phrase of the query.
     /// </summary>
@@ -576,6 +602,8 @@ public static class OnlineSearchTexts
     /// </returns>
     public static string FailureTitle(SourceState state) => state.Failure switch
     {
+        SourceFailure.NeedsChannels => Texts.TelegramTexts.ChooseChannels,
+        SourceFailure.Paused => state.Wait is { } wait ? Texts.TelegramTexts.Asked(wait) : "Telegram попросил подождать",
         SourceFailure.ExcludedPhrase => SoulseekExcluded,
         SourceFailure.ConnectionLost => $"{state.Name}: соединение потеряно",
         SourceFailure.Disabled => $"{state.Name} выключен в настройках",
@@ -844,6 +872,9 @@ public static class OnlineSearchTexts
     public static string SourceReason(SourceState state) => state.Failure switch
     {
         SourceFailure.SignInRequired => $"Сессия {state.Name} завершена. Войдите снова, чтобы искать в нём",
+        SourceFailure.NeedsChannels => "Telegram ищет только в выбранных каналах. Выберите их в «Мои каналы»",
+        SourceFailure.Paused => (state.Wait is { } wait ? Texts.TelegramTexts.Asked(wait) : "Telegram попросил подождать") +
+            ". Другие источники ищут как обычно",
         SourceFailure.ExcludedPhrase => "Сервер Soulseek не ищет по фразе из этого запроса. Измените запрос",
         SourceFailure.ConnectionLost => $"Соединение с {state.Name} потеряно. Попробуйте позже",
         SourceFailure.Disabled => $"{state.Name} выключен в настройках",

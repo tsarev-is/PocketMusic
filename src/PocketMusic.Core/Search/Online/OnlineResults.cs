@@ -213,6 +213,16 @@ public enum SourceStatus
 public sealed record SourceState(string Name, SourceStatus Status, SourceFailure? Failure, int Found)
 {
     /// <summary>
+    /// Whether the source answered with a part of its results: «Telegram: показана часть результатов».
+    /// </summary>
+    public bool Partial { get; init; }
+
+    /// <summary>
+    /// What was left of the wait of a paused source when the search ran: «Пауза · ещё 9 мин».
+    /// </summary>
+    public TimeSpan? Wait { get; init; }
+
+    /// <summary>
     /// The ID of the source in references (<c>Soulseek</c>), or <see langword="null"/> in a session saved before it was kept.
     /// </summary>
     public string? Id { get; init; }

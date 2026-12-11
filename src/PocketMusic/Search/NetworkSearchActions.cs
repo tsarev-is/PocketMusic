@@ -164,20 +164,21 @@ public sealed class NetworkSearchActions : IDisposable
     /// </returns>
     public static bool CanDownload(NormalizedCopy copy) =>
         HasDownloader(copy.Raw.Source) && (copy.Raw.Source != SourceIds.Soulseek || copy.Raw.Soulseek is not null) &&
+        (copy.Raw.Source != SourceIds.Telegram || copy.Raw.Telegram is not null) &&
         copy.Raw.Restriction == Core.Sources.SourceRestriction.None && copy.Raw.StreamAvailable != false;
 
     /// <summary>
-    /// Whether the app has a downloader for the source; a copy of a source without one (Telegram) is never sent to another source.
+    /// Whether the app has a downloader for the source; a copy of a source without one is never sent to another source.
     /// </summary>
     /// <param name="source">
     /// The source of the copy.
     /// </param>
     /// <returns>
-    /// <see langword="true"/> for YouTube Music, SoundCloud, Bandcamp and Soulseek.
+    /// <see langword="true"/> for YouTube Music, SoundCloud, Bandcamp, Soulseek and Telegram.
     /// </returns>
     public static bool HasDownloader(string source) =>
         source is Core.Sources.YouTube.InnerTubeSearchParser.SourceName or Core.Sources.SoundCloud.SoundCloudParser.SourceName or SourceIds.Bandcamp
-            or SourceIds.Soulseek;
+            or SourceIds.Soulseek or SourceIds.Telegram;
 
     /// <summary>
     /// Downloads an album or a playlist of SoundCloud by its address, through the shared pipeline of links: the same choice of the stream,
@@ -309,11 +310,11 @@ public sealed class NetworkSearchActions : IDisposable
             return;
         }
 
-        // The release audio of YouTube Music is looked for only for its own copies; a copy of SoundCloud or Bandcamp is downloaded as it was
-        // shown.
+        // The release audio of YouTube Music is looked for only for its own copies; a copy of SoundCloud, Bandcamp or Telegram is downloaded
+        // as it was shown.
         var id = copy.Raw.Source == SourceIds.Soulseek
             ? await _downloads.EnqueueAsync(NetworkDownloads.SoulseekTrack(copy, alternatives ?? [])).ConfigureAwait(true)
-            : _trackDownloads is null || soundCloud || copy.Raw.Source == SourceIds.Bandcamp
+            : _trackDownloads is null || soundCloud || copy.Raw.Source is SourceIds.Bandcamp or SourceIds.Telegram
             ? await _downloads.EnqueueAsync(NetworkDownloads.Track(copy)).ConfigureAwait(true)
             : await _trackDownloads.DownloadAsync(copy).ConfigureAwait(true);
         _jobs[copy.Ref] = id;

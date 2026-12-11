@@ -26,6 +26,9 @@ public sealed class ExternalServicesView : UserControl
         var coverSources = Toggle(Strings.CoverSourcesTitle, Strings.CoverSourcesHint, async () => await model.ToggleCoverSourcesAsync());
         coverSources.Name = "CoverFromSourcesSwitch";
         var acoustId = Toggle(Strings.AcoustIdTitle, Strings.AcoustIdData, () => model.AcoustIdEnabled = !model.AcoustIdEnabled);
+        var telegramFeed = Toggle(Texts.TelegramTexts.FeedOperation, Texts.TelegramTexts.FeedOperationHint,
+            () => model.TelegramFeedEnabled = !model.TelegramFeedEnabled);
+        telegramFeed.Name = "TelegramFeedSwitch";
         var hint = SettingsLayout.Text(string.Empty, "Subhead");
         hint.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         var edit = new Button { Command = model.EditKeyCommand };
@@ -37,7 +40,7 @@ public sealed class ExternalServicesView : UserControl
         save.Classes.Add("primary");
         AutomationProperties.SetName(save, Strings.SettingsSave);
         var key = new StackPanel { Spacing = 8, IsVisible = model.HasAccount, Children = { hint, edit, input, save } };
-        Content = SettingsLayout.Page(model.Title, musicBrainz, coverArt, lrclib, automatic, acoustId, coverSources, key);
+        Content = SettingsLayout.Page(model.Title, musicBrainz, coverArt, lrclib, automatic, acoustId, coverSources, telegramFeed, key);
         void Refresh(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => ReadStates();
         void ReadStates()
         {
@@ -57,6 +60,7 @@ public sealed class ExternalServicesView : UserControl
             coverSources.IsEnabled = model.CanChangeCoverSources;
             lrclib.IsOn = model.LrclibEnabled;
             automatic.IsOn = model.AutomaticEnabled;
+            telegramFeed.IsOn = model.TelegramFeedEnabled;
         }
 
         ReadStates();

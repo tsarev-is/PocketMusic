@@ -263,6 +263,7 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
             "SoundCloud" => OutboundProvider.SoundCloud,
             SourceIds.Bandcamp => OutboundProvider.Bandcamp,
             SourceIds.Soulseek => OutboundProvider.Soulseek,
+            SourceIds.Telegram => OutboundProvider.Telegram,
             _ => OutboundProvider.ExtractorSite,
         };
     }

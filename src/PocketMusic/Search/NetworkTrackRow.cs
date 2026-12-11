@@ -100,9 +100,18 @@ public sealed class NetworkTrackRow : Grid
             if (!parsed.Recognized)
                 texts.Children.Add(Ui.Paragraph("Теги не распознаны", "Caption"));
         }
+        if (card.Primary.Raw.Telegram is { } message && Core.Sources.Telegram.TelegramFormats.Parse(message) is { } telegram)
+        {
+            // A Telegram copy: the chat it is in, the format with the estimated bitrate «≈», and whether its tags were read.
+            marks.Children.Add(Badge(Core.Sources.SourceIds.Telegram));
+            marks.Children.Add(Ui.Text(telegram.Quality, "Caption"));
+            texts.Children.Add(Ui.Paragraph(message.ChatTitle, "Caption"));
+            if (!telegram.TagsRecognized)
+                texts.Children.Add(Ui.Paragraph(Texts.TelegramTexts.TagsUnknown, "Caption"));
+        }
         if (OnlineSearchTexts.RestrictionText(card.Primary.Raw.Restriction) is { } restriction)
             marks.Children.Add(Ui.Text(restriction, "Caption"));
-        if (card.Primary.Raw.Soulseek is null && OnlineSearchTexts.QualityCaption(card.Primary.Raw.Format) is { Length: > 0 } quality)
+        if (card.Primary.Raw.Soulseek is null && card.Primary.Raw.Telegram is null && OnlineSearchTexts.QualityCaption(card.Primary.Raw.Format) is { Length: > 0 } quality)
             marks.Children.Add(Ui.Text(quality, "Caption"));
         if (card.Owned.State != OwnedState.No)
             marks.Children.Add(Ui.Text(OnlineSearchTexts.Owned, "Caption"));

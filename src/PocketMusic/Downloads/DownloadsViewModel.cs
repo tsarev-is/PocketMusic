@@ -538,6 +538,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                     // The sign-in of the source that asked for it; the jobs go on through DownloadCoordinator.SignedInAsync.
                     if (job.Source == SourceIds.Soulseek)
                         _navigator.Open(new SettingsSoulseekRef());
+                    else if (job.Source == SourceIds.Telegram)
+                        _navigator.Open(new SettingsTelegramRef());
                     else if (job.Source is not { } source || !_navigator.Open(new SourceSignInRef(source)))
                     {
                         _navigator.Open(new SettingsExternalServicesRef());
@@ -889,6 +891,11 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         }
     }
 
+    /// <summary>
+    /// The time of the screen: the countdown of a Telegram wait.
+    /// </summary>
+    internal DateTimeOffset Now => _time.GetUtcNow();
+
     private void ScheduleExpiry(IReadOnlyList<DownloadJob> jobs, DateTimeOffset now)
     {
         // «Готово» keeps a job for 7 days: the list is read again when the next one leaves, also without any change of the jobs.
@@ -897,6 +904,9 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
             .Where(t => t > now)
             .DefaultIfEmpty(DateTimeOffset.MaxValue)
             .Min();
+        // «Telegram попросил подождать · 9 мин» counts down: the rows are read again every minute while a wait is shown.
+        if (jobs.Any(j => j.Reason == DownloadReason.SourceWait) && now + TimeSpan.FromMinutes(1) < next)
+            next = now + TimeSpan.FromMinutes(1);
         _expiry?.Dispose();
         _expiry = null;
         if (next == DateTimeOffset.MaxValue)
@@ -1134,7 +1144,7 @@ public sealed partial class DownloadRowModel : ObservableObject
         Depth = depth;
         IsExpandable = hasChildren;
         IsExpanded = hasChildren && expanded;
-        Status = job is { State: DownloadState.Imported, OtherRecording: true } ? PocketMusic.Resources.Strings.DownloadVerificationMismatch : DownloadTexts.Status(job, progress);
+        Status = job is { State: DownloadState.Imported, OtherRecording: true } ? PocketMusic.Resources.Strings.DownloadVerificationMismatch : DownloadTexts.Status(job, progress, _owner.Now);
         if (job.CoverMissing)
             Status += " · " + PocketMusic.Resources.Strings.DownloadCoverMissing;
         SourceLine = DownloadTexts.SourceLine(job);

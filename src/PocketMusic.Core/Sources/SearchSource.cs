@@ -159,6 +159,11 @@ public sealed record RawResult(
     public Soulseek.SoulseekResult? Soulseek { get; init; }
 
     /// <summary>
+    /// The message of a Telegram copy: its chat, its file and its audio attribute, for the download.
+    /// </summary>
+    public Telegram.TelegramAudio? Telegram { get; init; }
+
+    /// <summary>
     /// The size of the file in bytes, when the source tells it (Soulseek, Telegram).
     /// </summary>
     public long? SizeBytes { get; init; }
@@ -271,6 +276,22 @@ public enum SourceFailure
     /// The connection to the server of the source broke during the search.
     /// </summary>
     ConnectionLost,
+
+    /// <summary>
+    /// Signed in, but no channel is selected and the global search is off: «Выберите каналы»; nothing is sent.
+    /// </summary>
+    NeedsChannels,
+
+    /// <summary>
+    /// The service asked to wait and the term runs: «Пауза · ещё N мин»; nothing is sent.
+    /// </summary>
+    Paused,
+
+    /// <summary>
+    /// The source gave a part of what it has (a page limit, the time, a wait or a paid continuation): «показана часть результатов».
+    /// The results it gave stay; the source counts as answered.
+    /// </summary>
+    Partial,
 }
 
 /// <summary>
@@ -289,6 +310,11 @@ public sealed class SourceSearchException(SourceFailure failure, Exception? inne
     /// The reason.
     /// </summary>
     public SourceFailure Failure { get; } = failure;
+
+    /// <summary>
+    /// What is left of the wait of <see cref="SourceFailure.Paused"/>.
+    /// </summary>
+    public TimeSpan? Wait { get; init; }
 }
 
 /// <summary>

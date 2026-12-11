@@ -31,6 +31,12 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
         "soulseek.search" => OutboundOperation.SoulseekSearch,
         "soulseek.download" => OutboundOperation.SoulseekDownload,
         "soulseek.share" => OutboundOperation.SoulseekShare,
+        "telegram.login" => OutboundOperation.TelegramLogin,
+        "telegram.session" => OutboundOperation.TelegramSession,
+        "telegram.dialogs" => OutboundOperation.TelegramDialogs,
+        "telegram.feed" => OutboundOperation.TelegramFeed,
+        "telegram.search" => OutboundOperation.TelegramSearch,
+        "telegram.download" => OutboundOperation.TelegramDownload,
         _ => Parse<OutboundOperation>(operation),
     };
 
@@ -40,6 +46,12 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
         OutboundOperation.SoulseekSearch => "soulseek.search",
         OutboundOperation.SoulseekDownload => "soulseek.download",
         OutboundOperation.SoulseekShare => "soulseek.share",
+        OutboundOperation.TelegramLogin => "telegram.login",
+        OutboundOperation.TelegramSession => "telegram.session",
+        OutboundOperation.TelegramDialogs => "telegram.dialogs",
+        OutboundOperation.TelegramFeed => "telegram.feed",
+        OutboundOperation.TelegramSearch => "telegram.search",
+        OutboundOperation.TelegramDownload => "telegram.download",
         { } op when Enum.IsDefined(op) => op.ToString(),
         _ => "Unknown",
     };

@@ -58,4 +58,9 @@ public enum OutboundProvider
     /// The Soulseek server and its peers.
     /// </summary>
     Soulseek,
+
+    /// <summary>
+    /// Telegram under the owner's user account (MTProto).
+    /// </summary>
+    Telegram,
 }

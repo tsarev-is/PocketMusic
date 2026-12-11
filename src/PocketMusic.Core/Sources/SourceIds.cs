@@ -13,4 +13,8 @@ public static class SourceIds
     /// The Soulseek source identifier.
     /// </summary>
     public const string Soulseek = "Soulseek";
+    /// <summary>
+    /// The Telegram source identifier.
+    /// </summary>
+    public const string Telegram = "Telegram";
 }

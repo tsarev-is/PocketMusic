@@ -213,6 +213,18 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
             return info with { Origin = bandcamp, SourceUri = bandcampPage, OriginHost = host, Provenance = ProvenanceLines(details, bandcamp, bandcampPage, received) };
         }
 
+        if (details.OriginId?.StartsWith(SourceIds.Telegram + ":", StringComparison.Ordinal) == true)
+        {
+            // «Telegram · канал · сообщение 45 · 12 марта»: the channel, the ID of the message and the day it was sent.
+            var reference = details.OriginId[(SourceIds.Telegram.Length + 1)..];
+            var message = reference[(reference.LastIndexOf('/') + 1)..];
+            var sent = DateTimeOffset.FromUnixTimeMilliseconds(details.MessageDate ?? details.FetchedAt ?? details.AddedAt).ToLocalTime();
+            var telegram = string.Join(" · ", new[] { SourceIds.Telegram, details.Account, "сообщение " + message,
+                sent.ToString(sent.Year == DateTimeOffset.Now.Year ? "d MMMM" : "d MMMM yyyy", Russian) }.OfType<string>());
+            var post = Uri.TryCreate(details.SourcePage, UriKind.Absolute, out var postPage) && postPage.Scheme == "https" ? postPage : null;
+            return info with { Origin = telegram, SourceUri = post, Provenance = ProvenanceLines(details, telegram, post, received) };
+        }
+
         var source = details.OriginId?.Split(':')[0];
         var official = details.Officiality switch
         {

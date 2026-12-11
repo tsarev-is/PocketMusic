@@ -436,6 +436,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             replacement: sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadFileReplacement>(),
             downloadCovers: sp.GetRequiredService<PocketMusic.Core.Metadata.CoverArt.DownloadCoverService>(),
             trackSearch: sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>(),
+            archives: sp.GetRequiredService<PocketMusic.Core.Sources.Telegram.TelegramArchive>(),
             startupGate: token => WaitForDownloadStartupAsync(sp, token)));
         services.AddSingleton<PocketMusic.Core.Acquisition.DownloadCoordinator>();
         services.AddSingleton<PocketMusic.Core.Acquisition.MaintenanceBatches>();
@@ -482,6 +483,22 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Sources.ISearchSource>(sp => sp.GetRequiredService<SoulseekSearch>());
         services.AddSingleton<PocketMusic.Core.Sources.ISource, SoulseekDownload>();
         services.AddTransient<SoulseekSettingsViewModel>();
+
+        // Telegram: the account under WTelegramClient with the session in the secret store, the feed of the
+        // selected channels, the search and the downloads in parts.
+        services.AddSingleton(sp => new PocketMusic.Core.Sources.Telegram.TelegramSession(sp.GetRequiredService<LibraryDbWriter>(),
+            sp.GetRequiredService<ISecretStore>(), sp.GetRequiredService<OutboundBoundary>(),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.Outbound.ExternalServices>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Sources.Telegram.TelegramSession>>(),
+            (app, session) => new PocketMusic.Core.Sources.Telegram.TelegramClientWire(app, session,
+                sp.GetRequiredService<InstalledVersion>().Name, sp.GetRequiredService<ILogger<PocketMusic.Core.Sources.Telegram.TelegramSession>>())));
+        services.AddSingleton<PocketMusic.Core.Sources.Telegram.TelegramFeed>();
+        services.AddSingleton<PocketMusic.Core.Sources.Telegram.TelegramSearch>();
+        services.AddSingleton<PocketMusic.Core.Sources.ISearchSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.Telegram.TelegramSearch>());
+        services.AddSingleton<PocketMusic.Core.Sources.ISource, PocketMusic.Core.Sources.Telegram.TelegramDownload>();
+        services.AddSingleton<PocketMusic.Core.Sources.Telegram.TelegramArchive>();
+        services.AddTransient<PocketMusic.Settings.TelegramSettingsViewModel>();
+        services.AddTransient<PocketMusic.Settings.TelegramChannelsViewModel>();
 
         // SoundCloud: search, account catalog and preview through api-v2, downloads of streams through yt-dlp.
         services.AddSingleton<PocketMusic.Core.Sources.SoundCloud.SoundCloudHealth>();
@@ -633,6 +650,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             var downloads = services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>();
             await downloads.ReconcileAtStartAsync().ConfigureAwait(false);
             await services.GetRequiredService<SoulseekSession>().Ready.ConfigureAwait(false);
+            await StartTelegramAsync(services).ConfigureAwait(false);
 
             // A returned network, a granted access or a freed volume lets waiting jobs go on without a touch.
             void Recheck(object? sender, EventArgs e) => _ = RecheckDownloadsAsync(services);
@@ -741,6 +759,30 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             logger.LogInformation("The last snapshot is older than 36 hours: writing a catch-up snapshot.");
             await backups.RunNowAsync().ConfigureAwait(false);
         }
+    }
+
+    // Telegram downloads follow the account (signed out, a session ended elsewhere, a FLOOD_WAIT term), and the background refresh of
+    // the feed is scheduled only while the owner wants it.
+    private static async Task StartTelegramAsync(IServiceProvider services)
+    {
+        var feed = services.GetRequiredService<PocketMusic.Core.Sources.Telegram.TelegramFeed>();
+        await feed.Session.Ready.ConfigureAwait(false);
+        await services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>().RefreshTelegramJobsAsync().ConfigureAwait(false);
+        var context = services.GetRequiredService<Context>();
+        void Sync(object? sender, EventArgs args)
+        {
+            try
+            {
+                TelegramFeedScheduler.Sync(context, feed);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                services.GetRequiredService<ILogger<MainApplication>>().LogWarning("The Telegram feed job could not be updated ({ErrorType}).",
+                    exception.GetType().Name);
+            }
+        }
+        feed.Session.Changed += Sync;
+        Sync(null, EventArgs.Empty);
     }
 
     private static void ScheduleExtractorUpdates(Context context, IServiceProvider services)

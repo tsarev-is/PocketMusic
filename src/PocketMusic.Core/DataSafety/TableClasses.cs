@@ -135,6 +135,10 @@ public static class TableClasses
 
         // The download's original folder is specific to this collection location.
         ["release_download_origin"] = TableClass.Excluded,
+
+        // The feed of the selected channels is a cache of this phone; the selection is in source_account.
+        ["telegram_feed_item"] = TableClass.Excluded,
+        ["telegram_feed_state"] = TableClass.Excluded,
     };
 
     /// <summary>

@@ -187,7 +187,7 @@ public sealed class SettingsView : UserControl
             }), SettingsText.AlbumPriorityLabel(model.AlbumPriority));
         albumPriority.Name = "AlbumSourcePriority";
         var sources = Group(Strings.SettingsSources, youtube, soundCloud, soundCloudWifi, bandcamp, bandcampWifi, Link(SourceIds.Soulseek, new SettingsSoulseekRef()),
-            albumPriority, update, Link(Strings.ExtractorTitle, new SettingsExtractorRef()));
+            Link(SourceIds.Telegram, new SettingsTelegramRef()), albumPriority, update, Link(Strings.ExtractorTitle, new SettingsExtractorRef()));
         async Task RefreshSource()
         {
             var health = await model.YouTubeHealthAsync();

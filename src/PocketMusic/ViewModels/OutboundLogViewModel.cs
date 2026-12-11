@@ -82,7 +82,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
         }
     }
 
-    private static OutboundLogRow Format(OutboundEntry entry, DateTimeOffset local)
+    internal static OutboundLogRow Format(OutboundEntry entry, DateTimeOffset local)
     {
         var operation = entry.Operation switch
         {
@@ -90,6 +90,12 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.SoulseekSearch => "Soulseek: поиск",
             OutboundOperation.SoulseekDownload => "Soulseek: загрузка",
             OutboundOperation.SoulseekShare => "Soulseek: раздача",
+            OutboundOperation.TelegramLogin => "Telegram: вход",
+            OutboundOperation.TelegramSession => "Telegram: сессия",
+            OutboundOperation.TelegramDialogs => "Telegram: каналы",
+            OutboundOperation.TelegramFeed => "Telegram: лента",
+            OutboundOperation.TelegramSearch => "Telegram: поиск",
+            OutboundOperation.TelegramDownload => "Telegram: загрузка",
             OutboundOperation.AcoustIdLookup => Strings.PrivacyAcoustIdLookup,
             OutboundOperation.SourceSearch => Strings.PrivacySourceSearch,
             OutboundOperation.ArtistCatalog => Strings.PrivacyArtistCatalog,

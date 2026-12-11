@@ -67,8 +67,11 @@ public sealed class DownloadCoordinator
     /// </param>
     public DownloadCoordinator(DownloadJobStore store, DownloadRunner runner, IBackgroundWork work, INetworkStatus network,
         IStorageAccess storage, IDownloadFiles files, IAppDirectories directories, IAppSettings settings, ILogger<DownloadCoordinator> logger,
-        Metadata.Outbound.ExternalServices? services = null, SoulseekSession? soulseek = null)
+        Metadata.Outbound.ExternalServices? services = null, SoulseekSession? soulseek = null, PocketMusic.Core.Sources.Telegram.TelegramSession? telegram = null)
     {
+        _telegram = telegram;
+        if (telegram is not null)
+            telegram.AccountChanged += (_, _) => _ = ReconcileTelegramAsync();
         _store = store;
         _runner = runner;
         _work = work;
@@ -99,6 +102,7 @@ public sealed class DownloadCoordinator
 
     private readonly Metadata.Outbound.ExternalServices _sources;
     private readonly SoulseekSession? _soulseek;
+    private readonly PocketMusic.Core.Sources.Telegram.TelegramSession? _telegram;
 
     /// <summary>
     /// Whether downloads from either YouTube host are enabled.
@@ -641,8 +645,51 @@ public sealed class DownloadCoordinator
         await ScheduleAsync().ConfigureAwait(false);
     }
 
+    private async Task ReconcileTelegramAsync()
+    {
+        try
+        {
+            await RefreshTelegramJobsAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.LogWarning("Telegram downloads could not be reconciled ({ErrorType}).", ex.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// Reconciles unfinished Telegram downloads with the account: signed out or a session ended elsewhere, they wait «Нужен вход»;
+    /// during a FLOOD_WAIT term they wait «Telegram попросил подождать»; afterwards they go on from the last part they received.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the jobs are updated.
+    /// </returns>
+    public async Task RefreshTelegramJobsAsync()
+    {
+        if (_telegram is null)
+            return;
+        await _telegram.Ready.ConfigureAwait(false);
+        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => j.IsWorkItem && j.Source == SourceIds.Telegram
+            && j.StagedFile is null).ToList();
+        var left = _telegram.WaitLeft;
+        var waiting = !_telegram.SignedIn ? DownloadReason.SignInRequired : left is not null ? DownloadReason.SourceWait : DownloadReason.None;
+        static bool Held(DownloadJob j) => j.State == DownloadState.WaitingForUser && j.Reason is DownloadReason.SignInRequired or DownloadReason.SourceWait;
+        if (waiting == DownloadReason.None)
+            await _store.ApplyManyAsync(jobs.Where(Held).Select(j => j.Id), DownloadTrigger.Unblock).ConfigureAwait(false);
+        else
+        {
+            var code = waiting == DownloadReason.SourceWait ? PocketMusic.Core.Sources.Telegram.TelegramDownload.WaitCode(left, _telegram.RetryAfter) : "telegram_login_required";
+            var stopped = await _store.ApplyManyAsync(jobs.Where(j => j.State is DownloadState.Queued or DownloadState.Resolving or
+                DownloadState.Downloading or DownloadState.WaitingForNetwork || Held(j) && j.Reason != waiting).Select(j => j.Id),
+                DownloadTrigger.WaitForUser, waiting, j => j with { ErrorDetail = code, Speed = null }).ConfigureAwait(false);
+            await _runner.ReleaseAsync(stopped.Select(j => j.Id).ToArray()).ConfigureAwait(false);
+        }
+        await ScheduleAsync().ConfigureAwait(false);
+    }
+
     public bool SourceEnabled(string? source) => source switch
     {
+        SourceIds.Telegram => _telegram?.SignedIn == true,
         SoundCloudSource => SoundCloudEnabled,
         SourceIds.Soulseek => _soulseek?.CanUse == true,
         SourceIds.Bandcamp => BandcampEnabled,

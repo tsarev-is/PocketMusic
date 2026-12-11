@@ -22,7 +22,7 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
 
     internal void CheckPreferences(OutboundIntent intent, OutboundProvider provider)
     {
-        if (!services.IsEnabled(provider) ||
+        if (!services.IsEnabled(provider) || !services.IsOperationEnabled(intent.Operation) ||
             intent.Automatic && !services.AutomaticUpdates ||
             intent.Operation == OutboundOperation.CoverFromSources && !services.IsCurrentCoverGrant(intent))
             throw new OutboundServiceDisabledException();
@@ -32,7 +32,7 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
 
     internal async Task<T> SendAsync<T>(OutboundIntent intent, OutboundProvider provider, Func<Task<T>> send,
         Func<T, bool> succeeded, CancellationToken token, CancellationToken ownerCancellation = default,
-        bool optional = false, bool completesRun = false, CancellationToken serviceRevocation = default)
+        bool optional = false, bool completesRun = false, CancellationToken serviceRevocation = default, Func<T, bool>? completes = null)
     {
         CheckPreferences(intent, provider);
         // Commit before dispatch so a killed process or failed transport still leaves an audit record.
@@ -77,7 +77,7 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
         {
             try
             {
-                await journal.SucceedAsync(id, completesRun).ConfigureAwait(false);
+                await journal.SucceedAsync(id, completesRun || completes?.Invoke(result) == true).ConfigureAwait(false);
             }
             catch (Exception exception)
             {

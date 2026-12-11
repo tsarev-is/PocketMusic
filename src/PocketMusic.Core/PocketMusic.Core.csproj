@@ -20,6 +20,7 @@
         <PackageReference Include="Microsoft.Data.Sqlite" />
         <PackageReference Include="z440.atl.core" />
         <PackageReference Include="Soulseek" />
+        <PackageReference Include="WTelegramClient" />
         <PackageReference Include="BouncyCastle.Cryptography" />
         <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     </ItemGroup>

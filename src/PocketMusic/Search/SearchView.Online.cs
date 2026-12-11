@@ -386,7 +386,18 @@ public sealed partial class SearchView
             var text = OnlineSearchTexts.StatusLine(source);
             var item = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 6 };
             item.Place(icon, 0);
-            item.Place(Ui.Paragraph(text, "Subhead"), 1);
+            var status = Ui.Paragraph(text, "Subhead");
+            // «Telegram: показана часть результатов» under a source that answered with a part of its results.
+            if (OnlineSearchTexts.PartialNote(source) is { } note)
+            {
+                var partial = Ui.Paragraph(note, "Subhead");
+                partial.Name = "OnlinePartialNote";
+                partial.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+                item.Place(new StackPanel { Children = { status, partial } }, 1);
+                text += ". " + note;
+            }
+            else
+                item.Place(status, 1);
             AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
             if (source.Status != SourceStatus.Failed || source.Failure == SourceFailure.Disabled)
             {
@@ -441,6 +452,19 @@ public sealed partial class SearchView
             signIn.HorizontalAlignment = HorizontalAlignment.Stretch;
             AutomationProperties.SetName(signIn, OnlineSearchTexts.SignIn);
             body.Children.Add(signIn);
+        }
+        // «Выберите каналы» leads to «Мои каналы»; nothing was sent to Telegram.
+        if (state.Failure == SourceFailure.NeedsChannels)
+        {
+            var channels = Ui.Button(Texts.TelegramTexts.Channels, () =>
+            {
+                host.TryCloseTop();
+                _model.Host.Open(new Settings.SettingsTelegramChannelsRef());
+            }, "primary");
+            channels.Name = "TelegramChooseChannels";
+            channels.HorizontalAlignment = HorizontalAlignment.Stretch;
+            AutomationProperties.SetName(channels, Texts.TelegramTexts.Channels);
+            body.Children.Add(channels);
         }
 
         var heading = Ui.Text(state.Name, "Title2");

@@ -219,4 +219,9 @@ public sealed record LinkMetadata(LinkType Type, string? AlbumArtist = null, int
     /// How the file came: <c>stream</c> for a stream of the source (SoundCloud gives no original without an account).
     /// </summary>
     public string? Delivery { get; init; }
+
+    /// <summary>
+    /// When the Telegram message of the file was sent, in Unix milliseconds, for the provenance «Telegram · канал · сообщение».
+    /// </summary>
+    public long? MessageDate { get; init; }
 }

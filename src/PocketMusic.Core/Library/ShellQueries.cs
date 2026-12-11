@@ -105,6 +105,11 @@ public sealed record TrackFileDetails(
     public string? Delivery { get; init; }
 
     /// <summary>
+    /// When the Telegram message of the file was sent, in Unix milliseconds.
+    /// </summary>
+    public long? MessageDate { get; init; }
+
+    /// <summary>
     /// The public page of the artist or label that supplied the copy.
     /// </summary>
     public string? SourcePage { get; init; }
@@ -230,7 +235,8 @@ public sealed class ShellQueries(LibraryDatabase database)
                 CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.account') END,
                 CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.delivery') END,
                 a.effective_bitrate_kbps,
-                coalesce(a.transcode_confidence='high' AND a.transcode_reference_cutoff_hz-a.transcode_cutoff_hz>=2000,0)
+                coalesce(a.transcode_confidence='high' AND a.transcode_reference_cutoff_hz-a.transcode_cutoff_hz>=2000,0),
+                CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.messageDate') END
             FROM track t
             JOIN track_file tf ON tf.track_id = t.id
             JOIN file f ON f.id = tf.file_id
@@ -256,7 +262,7 @@ public sealed class ShellQueries(LibraryDatabase database)
                 FingerprintIdentity = !r.IsDBNull(26) && r.GetBoolean(26), CanRecognize = !r.IsDBNull(27) && r.GetBoolean(27),
                 SourcePage = r.GetStringOrNull(28),
                 Account = r.GetStringOrNull(29), Delivery = r.GetStringOrNull(30), EffectiveBitrateKbps = r.GetInt32OrNull(31),
-                ConfirmedTranscode = r.GetBoolean(32),
+                ConfirmedTranscode = r.GetBoolean(32), MessageDate = r.IsDBNull(33) ? null : r.GetInt64(33),
             },
             ("@t", trackId)).FirstOrDefault());
     }

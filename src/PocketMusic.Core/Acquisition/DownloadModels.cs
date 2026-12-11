@@ -289,6 +289,17 @@ public enum DownloadReason
     /// The active connection broke while resolving or transferring the file.
     /// </summary>
     ConnectionLost,
+
+    /// <summary>
+    /// The source asked to wait: «Telegram попросил подождать · 15 мин»; the job goes on by itself when the term ends.
+    /// </summary>
+    SourceWait,
+
+    /// <summary>
+    /// The archive of a channel was refused by the safe ZIP unpacking: «Архив не импортирован: &lt;причина&gt;».
+    /// </summary>
+    ArchiveRejected,
+
     /// <summary>
     /// Every audio format of the video is a «stable volume» (<c>-drc</c>) one: «Нет обычного аудиопотока».
     /// </summary>
