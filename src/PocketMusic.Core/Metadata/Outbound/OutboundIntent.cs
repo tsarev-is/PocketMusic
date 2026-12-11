@@ -56,6 +56,11 @@ public sealed class OutboundIntent
     }
 
     /// <summary>
+    /// Load pictures for one restored search session from its saved image addresses.
+    /// </summary>
+    public static OutboundIntent RestoreSearchArtwork => new(OutboundOperation.RestoredSearchArtwork);
+
+    /// <summary>
     /// Opening or retrying the selected artist’s discography.
     /// </summary>
     public static OutboundIntent ArtistDiscography => new(OutboundOperation.ArtistCatalog);

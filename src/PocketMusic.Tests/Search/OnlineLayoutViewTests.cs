@@ -371,7 +371,7 @@ public sealed class OnlineLayoutViewTests
         Assert.Multiple(() =>
         {
             Assert.That(bytes, Is.Null);
-            Assert.That(s.Artwork.Calls.Single().Intent, Is.Null, "what came back from a saved session sends nothing");
+            Assert.That(s.Artwork.Calls.Single().Intent, Is.Null);
         });
     }
 }

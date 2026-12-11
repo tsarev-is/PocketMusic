@@ -98,6 +98,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.TelegramDownload => "Telegram: загрузка",
             OutboundOperation.AcoustIdLookup => Strings.PrivacyAcoustIdLookup,
             OutboundOperation.SourceSearch => Strings.PrivacySourceSearch,
+            OutboundOperation.RestoredSearchArtwork => Strings.PrivacyRestoredSearchArtwork,
             OutboundOperation.ArtistCatalog => Strings.PrivacyArtistCatalog,
             OutboundOperation.CopyLookup => Strings.PrivacyCopyLookup,
             OutboundOperation.Download => Strings.PrivacyDownload,

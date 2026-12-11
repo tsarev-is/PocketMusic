@@ -538,6 +538,7 @@
     <data name="PrivacyAutomatic" xml:space="preserve"><value>Автопроверка обновлений yt-dlp</value></data>
     <data name="PrivacyUpdateHint" xml:space="preserve"><value>Раз в сутки по Wi-Fi проверяется выпуск на GitHub. Для самопроверки открывается тестовая ссылка YouTube Music.</value></data>
     <data name="PrivacySourceSearch" xml:space="preserve"><value>Поиск в источнике</value></data>
+    <data name="PrivacyRestoredSearchArtwork" xml:space="preserve"><value>Изображения сохранённой выдачи</value></data>
     <data name="PrivacyArtistCatalog" xml:space="preserve"><value>Каталог исполнителя</value></data>
     <data name="PrivacyCopyLookup" xml:space="preserve"><value>Подбор копий</value></data>
     <data name="PrivacyDownload" xml:space="preserve"><value>Загрузка</value></data>

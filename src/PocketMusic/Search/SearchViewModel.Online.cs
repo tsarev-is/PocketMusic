@@ -378,6 +378,8 @@ public sealed partial class SearchViewModel
             return;
         }
 
+        online.NetworkChanged += OnOnlineNetworkChanged;
+        _artworkConnected = online.HasNetwork;
         _mode = settings?.Get(ModeKey) == nameof(SearchMode.FindAndDownload) ? SearchMode.FindAndDownload : SearchMode.Collection;
         if (_mode == SearchMode.FindAndDownload && session is not null)
         {
@@ -387,6 +389,11 @@ public sealed partial class SearchViewModel
 
     internal void DisposeOnline()
     {
+        if (_onlineSearch is { } online)
+        {
+            online.NetworkChanged -= OnOnlineNetworkChanged;
+        }
+
         _debounce?.Cancel();
         _onlineCancellation?.Cancel();
     }
@@ -456,9 +463,27 @@ public sealed partial class SearchViewModel
         await RunOnlineAsync(text.Trim(), OutboundIntent.Search(true, SearchTrigger.Typed, text, TypingPause));
     }
 
-    // The explicit trigger of the search that is on the screen: the pictures of its results go out under it. Results that came back from
-    // the saved session have none, so they show what the memory of the screen has and send nothing.
+    // The current results share one intent for their pictures.
     private OutboundIntent? _artworkIntent;
+    private bool _artworkConnected;
+
+    internal bool HasRestoredResults => _artworkIntent?.Operation == OutboundOperation.RestoredSearchArtwork;
+
+    internal event Action? ArtworkNetworkRestored;
+
+    private void OnOnlineNetworkChanged(object? sender, EventArgs e)
+    {
+        var connected = _onlineSearch?.HasNetwork == true;
+        UiThread.Run(() =>
+        {
+            var reconnected = connected && !_artworkConnected;
+            _artworkConnected = connected;
+            if (reconnected)
+            {
+                ArtworkNetworkRestored?.Invoke();
+            }
+        });
+    }
 
     /// <summary>
     /// Loads the picture of a network result for a row.
@@ -562,9 +587,10 @@ public sealed partial class SearchViewModel
                     return;
             }
 
-            // The saved results come back without a request. The field is written like any program replacement.
+            // Restoring the field does not run a search. Visible results can load their saved artwork.
             Chip = Enum.TryParse<SearchChip>(saved.Chip, out var chip) ? chip : SearchChip.All;
             _online = results;
+            _artworkIntent = results is null ? null : OutboundIntent.RestoreSearchArtwork;
             ScrollOffset = saved.Scroll;
             ReplaceQuery(saved.Query);
             ScrollOffset = saved.Scroll;

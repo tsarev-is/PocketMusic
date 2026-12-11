@@ -157,6 +157,27 @@ public sealed class OnlineSearch(
     public bool HasNetwork => network?.IsConnected ?? true;
 
     /// <summary>
+    /// Raised when the phone's network changes.
+    /// </summary>
+    public event EventHandler? NetworkChanged
+    {
+        add
+        {
+            if (network is not null)
+            {
+                network.Changed += value;
+            }
+        }
+        remove
+        {
+            if (network is not null)
+            {
+                network.Changed -= value;
+            }
+        }
+    }
+
+    /// <summary>
     /// Whether the sources can search: at least one is switched on.
     /// </summary>
     public bool AnySourceEnabled => _sources.Any(s => s.IsEnabled);
@@ -165,7 +186,7 @@ public sealed class OnlineSearch(
     /// Gets the picture of a result for the size a row shows.
     /// </summary>
     /// <param name="intent">
-    /// The trigger of the search the result belongs to, or <see langword="null"/> for results that came back from a saved session.
+    /// The intent for the search or restored artwork, or <see langword="null"/> to read only cached pictures.
     /// </param>
     /// <param name="url">
     /// The address of the picture from the result.
@@ -180,7 +201,7 @@ public sealed class OnlineSearch(
     /// The encoded picture, or <see langword="null"/>.
     /// </returns>
     public Task<byte[]?> ArtworkAsync(OutboundIntent? intent, string url, int sizePx, CancellationToken token) =>
-        artwork is null ? Task.FromResult<byte[]?>(null) : artwork.LoadAsync(intent, url, sizePx, token);
+        artwork is null ? Task.FromResult<byte[]?>(null) : artwork.LoadAsync(HasNetwork ? intent : null, url, sizePx, token);
 
     /// <summary>
     /// Tells whether a copy of a source has a stream that can be previewed.

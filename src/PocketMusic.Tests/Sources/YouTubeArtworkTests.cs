@@ -76,6 +76,37 @@ public sealed class YouTubeArtworkTests
         });
     }
 
+    [TestCase(Cover, OutboundProvider.YouTubeMusic)]
+    [TestCase("https://i1.sndcdn.com/avatars-123-large.jpg", OutboundProvider.SoundCloud)]
+    [TestCase("https://f4.bcbits.com/img/a0000001234_3.jpg", OutboundProvider.Bandcamp)]
+    public async Task RestoredArtworkUsesTheSourceImageCacheAndItsOwnJournalOperation(string url, OutboundProvider provider)
+    {
+        var intent = OutboundIntent.RestoreSearchArtwork;
+        var bytes = await _artwork.LoadAsync(intent, url, 56, CancellationToken.None);
+        var cached = await _artwork.LoadAsync(null, url, 56, CancellationToken.None);
+        var entry = (await _journal.ReadAsync()).Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(bytes, Is.Not.Null);
+            Assert.That(cached, Is.SameAs(bytes));
+            Assert.That(_web.Requests, Has.Count.EqualTo(1));
+            Assert.That(entry.Operation, Is.EqualTo(OutboundOperation.RestoredSearchArtwork));
+            Assert.That(entry.Provider, Is.EqualTo(provider));
+        });
+    }
+
+    [TestCase("POST", "https://music.youtube.com/youtubei/v1/search")]
+    [TestCase("GET", "https://api-v2.soundcloud.com/search/users")]
+    [TestCase("POST", "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic")]
+    [TestCase("POST", Cover)]
+    [TestCase("GET", "https://example.com/image.jpg")]
+    public void RestoredArtworkIntentCannotDispatchOtherOperations(string method, string address)
+    {
+        Assert.That(OutboundRegistry.HttpProvider(OutboundOperation.RestoredSearchArtwork, new Uri(address),
+            new HttpMethod(method), redirect: false), Is.Null);
+    }
+
     [Test]
     public async Task ManyPicturesOfOneSearchAreOneRowOfTheJournal()
     {
@@ -97,7 +128,7 @@ public sealed class YouTubeArtworkTests
         Assert.Multiple(() =>
         {
             Assert.That(again, Is.Not.Null);
-            Assert.That(withoutIntent, Is.Not.Null, "the results of a saved session show what the memory has");
+            Assert.That(withoutIntent, Is.Not.Null, "a cache-only read can show this picture");
             Assert.That(_web.Requests, Has.Count.EqualTo(1));
         });
     }
@@ -124,13 +155,15 @@ public sealed class YouTubeArtworkTests
         Assert.That(_web.Requests, Has.Count.EqualTo(1));
     }
 
-    [Test]
-    public async Task AFailedPictureLeavesThePlaceholderAndIsAskedAgainNextTime()
+    [TestCase(OutboundOperation.SourceSearch)]
+    [TestCase(OutboundOperation.RestoredSearchArtwork)]
+    public async Task AFailedPictureLeavesThePlaceholderAndIsAskedAgainNextTime(OutboundOperation operation)
     {
+        var intent = operation == OutboundOperation.SourceSearch ? _search : OutboundIntent.RestoreSearchArtwork;
         _web.Offline = true;
-        var failed = await _artwork.LoadAsync(_search, Cover, 132, CancellationToken.None);
+        var failed = await _artwork.LoadAsync(intent, Cover, 132, CancellationToken.None);
         _web.Offline = false;
-        var later = await _artwork.LoadAsync(_search, Cover, 132, CancellationToken.None);
+        var later = await _artwork.LoadAsync(intent, Cover, 132, CancellationToken.None);
 
         Assert.Multiple(() =>
         {
@@ -163,12 +196,14 @@ public sealed class YouTubeArtworkTests
         });
     }
 
-    [Test]
-    public async Task ASwitchedOffSourceSendsNoPicture()
+    [TestCase(OutboundOperation.SourceSearch)]
+    [TestCase(OutboundOperation.RestoredSearchArtwork)]
+    public async Task ASwitchedOffSourceSendsNoPicture(OutboundOperation operation)
     {
         _services.SetEnabled(OutboundProvider.YouTubeMusic, false);
+        var intent = operation == OutboundOperation.SourceSearch ? _search : OutboundIntent.RestoreSearchArtwork;
 
-        var bytes = await _artwork.LoadAsync(_search, Cover, 132, CancellationToken.None);
+        var bytes = await _artwork.LoadAsync(intent, Cover, 132, CancellationToken.None);
 
         Assert.Multiple(() =>
         {

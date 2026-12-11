@@ -16,6 +16,12 @@ internal static class OutboundRegistry
                     uri.Query.Length == 0 && uri.Fragment.Length == 0 && path is "/youtubei/v1/search" or "/youtubei/v1/browse")
                 ? OutboundProvider.YouTubeMusic : null;
 
+        if (operation == OutboundOperation.RestoredSearchArtwork)
+            return method == HttpMethod.Get ? SearchArtworkProvider(uri, redirect) : null;
+        if (operation == OutboundOperation.SourceSearch && method == HttpMethod.Get &&
+            SearchArtworkProvider(uri, redirect) is { } artwork)
+            return artwork;
+
         if (uri.IdnHost == "music.youtube.com" && method == HttpMethod.Post)
         {
             if (path == "/youtubei/v1/browse" && operation == OutboundOperation.Download)
@@ -39,7 +45,7 @@ internal static class OutboundRegistry
 
         if (method == HttpMethod.Get &&
             (operation == OutboundOperation.Download && BandcampAddresses.IsMedia(uri) ||
-             operation is OutboundOperation.SourceSearch or OutboundOperation.ArtistCatalog && BandcampAddresses.IsArtwork(uri)))
+             operation == OutboundOperation.ArtistCatalog && BandcampAddresses.IsArtwork(uri)))
             return OutboundProvider.Bandcamp;
 
         if (operation == OutboundOperation.Preview && method == HttpMethod.Get)
@@ -83,10 +89,6 @@ internal static class OutboundRegistry
             uri.IdnHost is "yt3.googleusercontent.com" or "yt3.ggpht.com" && path.Length > 1)
             return OutboundProvider.YouTubeMusic;
 
-        // The pictures of the results of a search the owner started: the image hosts of YouTube Music and nothing else.
-        if (operation == OutboundOperation.SourceSearch && uri.IdnHost is "yt3.googleusercontent.com" or "lh3.googleusercontent.com" or "yt3.ggpht.com" or "i.ytimg.com")
-            return OutboundProvider.YouTubeMusic;
-
         if (operation is OutboundOperation.ArtistCatalog or OutboundOperation.FileEnrichment)
         {
             if (uri.IdnHost == "musicbrainz.org" && path.StartsWith("/ws/2/", StringComparison.Ordinal))
@@ -118,6 +120,15 @@ internal static class OutboundRegistry
             return OutboundProvider.GitHub;
 
         return null;
+    }
+
+    private static OutboundProvider? SearchArtworkProvider(Uri uri, bool redirect)
+    {
+        if (uri.IdnHost is "yt3.googleusercontent.com" or "lh3.googleusercontent.com" or "yt3.ggpht.com" or "i.ytimg.com")
+            return OutboundProvider.YouTubeMusic;
+        if (BandcampAddresses.IsArtwork(uri))
+            return OutboundProvider.Bandcamp;
+        return IsSoundCloudArtwork(uri, redirect) ? OutboundProvider.SoundCloud : null;
     }
 
     // SoundCloud: the page of the site and the scripts of its web app, for the public key of the web API
@@ -161,13 +172,16 @@ internal static class OutboundRegistry
         if (operation == OutboundOperation.Preview && Playback.PreviewStreamPolicy.IsSoundCloudMedia(host))
             return OutboundProvider.SoundCloud;
 
-        if (operation is OutboundOperation.SourceSearch or OutboundOperation.ArtistCatalog && !redirect && uri.Query.Length == 0 &&
-            host.EndsWith(".sndcdn.com", StringComparison.Ordinal) && host.Length > ".sndcdn.com".Length && host[0] == 'i' &&
-            (path.StartsWith("/artworks-", StringComparison.Ordinal) || path.StartsWith("/avatars-", StringComparison.Ordinal)))
+        if (operation == OutboundOperation.ArtistCatalog && IsSoundCloudArtwork(uri, redirect))
             return OutboundProvider.SoundCloud;
 
         return null;
     }
+
+    private static bool IsSoundCloudArtwork(Uri uri, bool redirect) =>
+        !redirect && uri.Query.Length == 0 && uri.IdnHost.EndsWith(".sndcdn.com", StringComparison.Ordinal) &&
+        uri.IdnHost[0] == 'i' && (uri.AbsolutePath.StartsWith("/artworks-", StringComparison.Ordinal) ||
+                                uri.AbsolutePath.StartsWith("/avatars-", StringComparison.Ordinal));
 
     private static bool IsNumber(string text) => text.Length is > 0 and < 20 && text.All(char.IsAsciiDigit);
 

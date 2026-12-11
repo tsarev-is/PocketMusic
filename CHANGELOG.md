@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - On-device loudness, true peak, Chromaprint and frequency-band analysis, calculated track and album ReplayGain, and optional AcoustID verification of downloads.
 - Lyrics from tags and LRCLIB with a full-screen lyrics view for any track, credits from MusicBrainz and the playlists of a track in «О треке», search by lyric lines («В текстах», chip «Тексты»), and an LRCLIB switch under external services.
 - Federated «Найти и скачать»: one card per recording across sources, a state for every source, other copies with their facts, filters, and the reason of «Есть копия лучше».
+- The outbound journal records artwork requests made for restored search results as «Изображения сохранённой выдачи».
 - Discography of artists without MusicBrainz from several catalogs, album candidates from every source, and «Приоритет источников для альбомов» in «Источники».
 - Placeholder pictures for albums without a cover, artists without a picture and playlists without a cover, also in Now Playing and on the lock screen. Artists without a photo get one of six colors based on their identity.
 - Replacing a track's file with another copy keeps the track, its history and ♥; a whole album switches at once or not at all, copies waiting for a decision appear under «Нужна проверка», and the previous copy stays in the trash for 30 days with «Вернуть прежний».
@@ -35,6 +36,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- Restored network search results load visible covers and artist photos from their saved addresses without repeating the search. Offline, uncached pictures show placeholders and load when the network returns.
 - An artist's discography shows the releases of YouTube Music when MusicBrainz is unavailable or does not know the artist, without repeating them as chips.
 - The app no longer closes seconds after start on MP3 files with a Xing/Info frame: the analysis read the codec input buffer after handing it to the codec. A file whose decode was running when the process died is no longer taken again by itself: it shows «Анализ прервался: приложение закрылось» and only «Проверить снова» retries it. A download or file replacement interrupted the same way ends «Проверка прервалась: приложение закрылось», keeps the downloaded file and checks it again only on «Повторить».
 - Never download YouTube «stable volume» (`-drc`) formats, also for downloads queued before the update and for repairs; a video with only such audio ends «Нет обычного аудиопотока».

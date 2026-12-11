@@ -624,8 +624,7 @@ public sealed partial class SearchView
             + (card.Sources.Count > 1 ? AlbumSources(card) : OnlineSearchTexts.SourceLabel(card.Raw.Source))
             + (card.Owned.State == OwnedState.No ? "" : ", " + OnlineSearchTexts.OwnedLine(card.Owned));
 
-    // Covers of the network load while the row is on screen, from the memory of the screen or through the search that was started;
-    // a row asks for the size it shows, and the picture is released when the row leaves.
+    // The row asks for artwork at the size it shows and releases the bitmap on detach.
     private void LoadNetworkCover(Control visual, string? url, double sizeDp, Action<Bitmap?> set, bool trimPadding = false)
     {
         if (url is null)
@@ -634,73 +633,107 @@ public sealed partial class SearchView
         }
 
         Bitmap? bitmap = null;
-        CancellationTokenSource? cancellation = null;
-        var version = 0;
+        CancellationTokenSource? loading = null;
+        Rect? viewport = null;
+        var retryAfterLoad = false;
         // A row built for a filter takes its picture only from the memory: a filter sends nothing to the network.
         var cacheOnly = _model.Filter.Active;
 
         async Task Load()
         {
-            var current = ++version;
-            cancellation?.Cancel();
-            var mine = cancellation = new CancellationTokenSource();
+            using var mine = new CancellationTokenSource();
+            loading = mine;
             var scale = TopLevel.GetTopLevel(visual)?.RenderScaling ?? 1;
-            Bitmap? image = null;
             try
             {
                 if (await _model.LoadArtworkAsync(url, (int)Math.Ceiling(sizeDp * scale), mine.Token, cacheOnly) is { } bytes)
                 {
-                    image = await Task.Run(() => Decode(bytes, trimPadding), mine.Token);
+                    var image = await Task.Run(() => Decode(bytes, trimPadding), mine.Token);
+                    if (loading == mine && image is not null)
+                    {
+                        bitmap = image;
+                        set(image);
+                    }
+                    else
+                    {
+                        image?.Dispose();
+                    }
                 }
             }
             catch (OperationCanceledException)
             {
                 // The row left the screen or the search went away.
             }
-
-            if (current != version || image is null)
+            finally
             {
-                image?.Dispose();
-                return;
+                if (loading == mine)
+                {
+                    loading = null;
+                    if (retryAfterLoad)
+                    {
+                        retryAfterLoad = false;
+                        TryLoad();
+                    }
+                }
             }
-
-            bitmap = image;
-            set(image);
         }
 
-        // A row far below the screen asks for its picture only when it comes within a screen of the viewport: a long list of tracks does
-        // not load every cover at once.
-        var attached = false;
-        var asked = false;
-        visual.AttachedToVisualTree += (_, _) =>
+        void TryLoad(bool reconnected = false)
         {
-            attached = true;
-            asked = false;
-        };
-        visual.EffectiveViewportChanged += (_, e) =>
-        {
-            if (!attached || asked || !NearViewport(e.EffectiveViewport, visual.Bounds.Size))
+            if (bitmap is not null || !visual.IsAttachedToVisualTree() || !visual.IsEffectivelyVisible ||
+                viewport is not { } current ||
+                !InArtworkViewport(current, visual.Bounds.Size, _model.HasRestoredResults))
             {
                 return;
             }
 
-            asked = true;
-            Run(Load);
+            if (loading is null)
+            {
+                Run(Load);
+            }
+            else if (reconnected)
+            {
+                // The in-flight load may still be a cache-only attempt made while offline.
+                retryAfterLoad = true;
+            }
+        }
+
+        void OnNetworkRestored()
+        {
+            if (!cacheOnly && _model.HasRestoredResults)
+            {
+                TryLoad(reconnected: true);
+            }
+        }
+
+        ViewLifetime.While(visual, () => _model.ArtworkNetworkRestored += OnNetworkRestored,
+            () => _model.ArtworkNetworkRestored -= OnNetworkRestored);
+        visual.EffectiveViewportChanged += (_, e) =>
+        {
+            viewport = e.EffectiveViewport;
+            TryLoad();
         };
         visual.DetachedFromVisualTree += (_, _) =>
         {
-            attached = false;
-            version++;
-            cancellation?.Cancel();
+            viewport = null;
+            retryAfterLoad = false;
+            var cancelled = loading;
+            loading = null;
+            cancelled?.Cancel();
             set(null);
             bitmap?.Dispose();
             bitmap = null;
         };
     }
 
-    // Whether a control is in its viewport or within one more viewport of it.
-    private static bool NearViewport(Rect viewport, Size size)
+    // Restored results load within the viewport. Fresh results prefetch one extra viewport around it.
+    private static bool InArtworkViewport(Rect viewport, Size size, bool visibleOnly)
     {
+        if (visibleOnly)
+        {
+            return viewport.Width > 0 && viewport.Height > 0 && viewport.Intersects(new Rect(size));
+        }
+
         if (viewport.Width <= 0 && viewport.Height <= 0)
         {
             return false;

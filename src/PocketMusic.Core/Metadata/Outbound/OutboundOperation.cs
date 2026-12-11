@@ -96,4 +96,9 @@ public enum OutboundOperation
     /// «Telegram: загрузка»: the parts of a file the owner chose.
     /// </summary>
     TelegramDownload,
+
+    /// <summary>
+    /// Load pictures from the saved addresses of restored search results.
+    /// </summary>
+    RestoredSearchArtwork,
 }

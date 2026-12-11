@@ -6,8 +6,8 @@ using PocketMusic.Core.Networking;
 namespace PocketMusic.Core.Sources.YouTube;
 
 /// <summary>
-/// The pictures of YouTube Music results. They go through the outbound boundary under the intent of the search, so the journal keeps
-/// one row for the search; the memory of the screen keeps the last pictures, and a row asks for the size it shows.
+/// Pictures of network search results. The outbound boundary journals them under the search or restored artwork intent.
+/// The shared memory cache keeps recent pictures, and a row asks for the size it shows.
 /// </summary>
 /// <param name="clients">
 /// The only way to the network.
