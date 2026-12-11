@@ -5,6 +5,7 @@ using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.VisualTree;
+using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.State;
 using PocketMusic.Core.Settings;
@@ -12,6 +13,7 @@ using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
+using PocketMusic.Texts;
 using PocketMusic.ViewModels;
 
 namespace PocketMusic.Settings;
@@ -20,7 +22,7 @@ namespace PocketMusic.Settings;
 /// Loads either the trash or hidden items and runs their reversible and confirmed operations.
 /// </summary>
 public sealed class StoredItemsViewModel(IStorageSettings storage, ILibraryCommands commands, LibraryEvents library,
-    SnackbarQueue messages, TimeProvider clock, ILogger<StoredItemsViewModel> logger) : ObservableObject
+    SnackbarQueue messages, TimeProvider clock, ILogger<StoredItemsViewModel> logger, FileSwapService? swaps = null) : ObservableObject
 {
     private readonly SettingsRefreshDelay _libraryRefresh = new(clock);
     private int _request;
@@ -84,6 +86,38 @@ public sealed class StoredItemsViewModel(IStorageSettings storage, ILibraryComma
     {
         var result = await commands.PurgeNowAsync(ids);
         if (result.NoAccess || result.FailedTracks > 0) messages.Show(new(Strings.SettingsDeleteFailed));
+        await LoadAsync(trash: true);
+    });
+
+    internal Task EmptyTrashAsync(IReadOnlyList<long> trackIds, IReadOnlyList<long> copies) => RunAsync(async () =>
+    {
+        var result = await commands.PurgeNowAsync(trackIds);
+        var failed = result.NoAccess || result.FailedTracks > 0;
+        if (swaps is not null)
+        {
+            foreach (var id in copies)
+            {
+                var copy = await swaps.PurgePreviousAsync(id);
+                failed |= copy.NoAccess || copy.FailedTracks > 0;
+            }
+        }
+        if (failed) messages.Show(new(Strings.SettingsDeleteFailed));
+        await LoadAsync(trash: true);
+    });
+
+    internal Task PurgeCopyAsync(long id) => RunAsync(async () =>
+    {
+        if (swaps is null) return;
+        var result = await swaps.PurgePreviousAsync(id);
+        if (result.NoAccess || result.FailedTracks > 0) messages.Show(new(Strings.SettingsDeleteFailed));
+        await LoadAsync(trash: true);
+    });
+
+    internal Task RestoreCopyAsync(long id) => RunAsync(async () =>
+    {
+        if (swaps is null) return;
+        var result = await swaps.UndoAsync(id);
+        messages.Show(new(result.Switched ? Strings.SettingsRestored : FileSwapTexts.UndoUnavailable(result)));
         await LoadAsync(trash: true);
     });
 
@@ -167,8 +201,8 @@ public sealed class StoredItemsView : UserControl
     private void UpdateRows()
     {
         if (_model.Items is not { } items) return;
-        var next = new List<object>(items.Tracks.Count + items.Albums.Count + 2);
-        if (items.Tracks.Count + items.Albums.Count == 0) next.Add(RowKind.Empty);
+        var next = new List<object>(items.Tracks.Count + items.Albums.Count + items.PreviousCopies.Count + 2);
+        if (items.Tracks.Count + items.Albums.Count + items.PreviousCopies.Count == 0) next.Add(RowKind.Empty);
         if (!_trash && items.Tracks.Count > 0) next.Add(RowKind.Tracks);
         next.AddRange(items.Tracks);
         if (items.Albums.Count > 0)
@@ -176,7 +210,8 @@ public sealed class StoredItemsView : UserControl
             next.Add(RowKind.Albums);
             next.AddRange(items.Albums);
         }
-        if (_trash && items.Tracks.Count > 0) next.Add(RowKind.EmptyTrash);
+        next.AddRange(items.PreviousCopies);
+        if (_trash && (items.Tracks.Count > 0 || items.PreviousCopies.Count > 0)) next.Add(RowKind.EmptyTrash);
 
         var common = Math.Min(next.Count, _rows.Count);
         var prefix = 0;
@@ -191,6 +226,7 @@ public sealed class StoredItemsView : UserControl
     private Control MakeRow(object? item) => item switch
     {
         StoredTrack track => TrackRow(track),
+        TrashedFileCopy copy => CopyRow(copy),
         HiddenAlbum album => AlbumRow(album),
         RowKind.Tracks => SettingsLayout.Heading(Strings.SettingsTracks, "Title2", 2),
         RowKind.Albums => SettingsLayout.Heading(Strings.SettingsAlbums, "Title2", 2),
@@ -216,6 +252,36 @@ public sealed class StoredItemsView : UserControl
         return row;
     }
 
+    internal SettingsRow CopyRow(TrashedFileCopy copy)
+    {
+        var title = FileSwapTexts.CopyTitle(copy);
+        var remaining = string.Format(Strings.SettingsRemaining, RuPlural.Day.Count(_model.Remaining(copy.TrashedAt)));
+        var row = new SettingsRow(title) { Description = $"{SettingsText.Size(copy.Size)} · {remaining}" };
+        row.SetAction(Ui.IconButton(Icons.MoreVert, $"{Strings.SettingsMore}, {title}", () => OpenCopyMenu(copy, title)));
+        return row;
+    }
+
+    private void OpenCopyMenu(TrashedFileCopy copy, string title)
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host) return;
+        var actions = new List<MenuAction>();
+        if (copy.TrackUndo is { State: "available" })
+            actions.Add(new(FileSwapTexts.ReturnPrevious, Icons.Check, () => { _ = _model.RestoreCopyAsync(copy.Id); return null; }));
+        if (copy.AlbumUndo is { State: "available" })
+            actions.Add(new(FileSwapTexts.ReturnAlbum, Icons.Check, () => { _ = _model.RestoreCopyAsync(copy.GroupId); return null; }));
+        var unavailable = copy.AlbumUndo is { State: "unavailable" } album ? FileSwapTexts.UndoUnavailable(album)
+            : copy.TrackUndo is { State: "unavailable" } track ? FileSwapTexts.UndoUnavailable(track) : null;
+        IReadOnlyList<MenuAction> delete =
+        [
+            new(Strings.SettingsDeleteNow, Icons.Delete, () =>
+            {
+                ConfirmDelete(FileSwapTexts.DeleteCopyQuestion, () => _model.PurgeCopyAsync(copy.Id));
+                return null;
+            }, IsDestructive: true),
+        ];
+        host.Show(ActionMenu.Create(title, unavailable ?? "", null, actions.Count == 0 ? [delete] : [actions, delete], host, _model.Messages));
+    }
+
     private Control AlbumRow(HiddenAlbum album)
     {
         var row = new SettingsRow(album.Title) { Description = album.Artist };
@@ -225,8 +291,11 @@ public sealed class StoredItemsView : UserControl
 
     private void ConfirmEmptyTrash()
     {
-        if (_model.Items is { Tracks.Count: > 0 } items)
-            ConfirmDelete(items.Tracks.Select(track => track.Id).ToArray());
+        if (_model.Items is not { } items) return;
+        var tracks = items.Tracks.Select(track => track.Id).ToArray();
+        var copies = items.PreviousCopies.Select(copy => copy.Id).ToArray();
+        if (copies.Length == 0) ConfirmDelete(tracks);
+        else ConfirmDelete(FileSwapTexts.EmptyTrashQuestion, () => _model.EmptyTrashAsync(tracks, copies));
     }
 
     private void OpenTrackMenu(StoredTrack track)
@@ -238,19 +307,21 @@ public sealed class StoredItemsView : UserControl
             host, _model.Messages));
     }
 
-    private void ConfirmDelete(IReadOnlyList<long> ids)
+    private void ConfirmDelete(IReadOnlyList<long> ids) =>
+        ConfirmDelete(string.Format(Strings.SettingsDeleteQuestion, RuPlural.Track.Count(ids.Count)), () => _model.DeleteAsync(ids));
+
+    private void ConfirmDelete(string question, Func<Task> delete)
     {
         if (this.FindAncestorOfType<SheetHost>() is not { } host) return;
-        var count = RuPlural.Track.Count(ids.Count);
         var confirm = SettingsLayout.Button(Strings.SettingsDelete, async () =>
         {
-            if (host.TryCloseTop()) await _model.DeleteAsync(ids);
+            if (host.TryCloseTop()) await delete();
         }, "secondary");
         confirm.Role(Button.BackgroundProperty, "State.Error");
         if (confirm.Content is TextBlock label) label.Role(TextBlock.ForegroundProperty, "Bg.Base");
         var cancel = SettingsLayout.Button(Strings.SettingsCancel, () => host.TryCloseTop());
         var actions = new StackPanel { Children = { confirm, cancel } };
-        host.Show(new BottomSheet(SettingsLayout.Heading(string.Format(Strings.SettingsDeleteQuestion, count)),
+        host.Show(new BottomSheet(SettingsLayout.Heading(question),
             SettingsLayout.Text(Strings.SettingsDeleteWarning), actions));
     }
 }

@@ -135,6 +135,18 @@ public static class PartBuilder
                     copy.Execute("UPDATE source_account SET secret_ref='needs-login' WHERE secret_ref IS NOT NULL");
                 }
 
+                if (existing.Contains("file_swap"))
+                {
+                    // Only copies already in the trash leave the backup. A previous copy the player still holds stays at its
+                    // library path; keeping its row and link lets a restore on this phone know the file instead of importing it.
+                    copy.Execute("""
+                        DELETE FROM file WHERE NOT EXISTS (SELECT 1 FROM track_file WHERE file_id=file.id)
+                            AND EXISTS (SELECT 1 FROM file_swap s WHERE s.expected_file_id=file.id AND s.trash_path=file.path
+                                AND s.expected_sha256=file.sha256 AND s.state IN ('switched','retired','done'));
+                        UPDATE lyrics SET file_id=NULL WHERE file_id NOT IN (SELECT id FROM file);
+                        """);
+                }
+
                 foreach (var filter in TableClasses.OpenFilters.Where(f => existing.Contains(f.Table)))
                 {
                     copy.Execute($"DELETE FROM \"{filter.Table}\" WHERE NOT ({filter.KeepWhere})");

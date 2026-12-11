@@ -31,6 +31,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     private readonly CancellationTokenSource _measurementLifetime = new();
     private readonly Lock _snapshotLock = new();
     private PlaybackCoordinator _engine = null!;
+    private PlaybackFileLeases _fileLeases = null!;
     private Media3Player _adapter = null!;
     private IExoPlayer _player = null!;
     private MediaLibrarySession? _session;
@@ -110,9 +111,10 @@ public sealed class PlaybackService : PlaybackLibraryService
         var settings = services.GetRequiredService<ISettingsStore>();
         var mode = settings.Get(SettingsKeys.LoudnessMode);
         var preamp = (double)settings.Get(SettingsKeys.Preamp);
+        _fileLeases = services.GetRequiredService<PlaybackFileLeases>();
         _engine = new(_adapter, services.GetRequiredService<IPlaybackCatalogue>(), services.GetService<IPlaylistRepository>(),
             _store, AndroidElapsedClock.Instance, services.GetRequiredService<ILogger<PlaybackCoordinator>>(), mode, preamp,
-            _journal, _resumePoints, _previewMarker)
+            _journal, _resumePoints, _previewMarker, _fileLeases)
         {
             PreviewAddressPolicy = address => PreviewStreamPolicy.IsAllowed(address) || PreviewStreamPolicy.IsBandcamp(address),
         };
@@ -165,6 +167,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             _engine.Pause();
         _session?.Release();
         _player.Release();
+        _fileLeases.Clear();
         _session?.Dispose();
         _forwarding.Dispose();
         _commands.Dispose();

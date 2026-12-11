@@ -32,6 +32,7 @@ public sealed class TableClassTests
             Assert.That(TableClasses.Classify("resume_point"), Is.EqualTo(TableClass.Private));
             Assert.That(TableClasses.Classify("listen_stats"), Is.EqualTo(TableClass.Private));
             Assert.That(TableClasses.Classify("publish_job"), Is.EqualTo(TableClass.Excluded));
+            Assert.That(TableClasses.Classify("file_swap"), Is.EqualTo(TableClass.Excluded));
             Assert.That(TableClasses.Classify("backup_status"), Is.EqualTo(TableClass.Excluded));
             Assert.That(TableClasses.Classify("track"), Is.EqualTo(TableClass.Open));
         });

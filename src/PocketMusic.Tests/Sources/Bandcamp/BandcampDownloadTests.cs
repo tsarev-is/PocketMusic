@@ -170,7 +170,10 @@ public sealed class BandcampDownloadTests
         Assert.That(repaired.State, Is.EqualTo(DownloadState.Imported),
             $"{repaired.Reason}: {repaired.ErrorDetail} (expected {repaired.ExpectedDurationMs} ms)");
         Assert.That(repaired.TrackId, Is.EqualTo(published.TrackId));
-        Assert.That(work.Files.Sha256(published.TargetPath!), Is.EqualTo(work.Files.Sha256(source)));
+        // The repair is a logical replacement: the track's primary file is the new copy under its own name.
+        var primary = work.Library.Read(c => c.Scalar<string>(
+            "SELECT path FROM v_track_playable_file WHERE track_id=@track", ("@track", published.TrackId)))!;
+        Assert.That(work.Files.Sha256(primary), Is.EqualTo(work.Files.Sha256(source)));
         Assert.That((await fixture.Journal.ReadAsync()).Select(e => e.Operation),
             Does.Contain(OutboundOperation.Download));
     }

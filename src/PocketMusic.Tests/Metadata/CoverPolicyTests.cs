@@ -435,7 +435,8 @@ public sealed class CoverPolicyTests
             saved.Execute("VACUUM INTO @path", ("@path", path));
         var database = new LibraryDatabase(path);
         await using var writer = new LibraryDbWriter(database, rig.Library.Log.For<LibraryDbWriter>());
-        await writer.MigrateAsync(new MigrationRunner());
+        var migrations = new MigrationRunner();
+        await writer.MigrateAsync(migrations);
         var publisher = new AlbumCoverPublisher(writer, rig.Files, rig.Library.Thumbnails, rig.Library.Events, rig.Library.Log.For<AlbumCoverPublisher>());
         var policy = new CoverPolicy(writer, rig.Covers, publisher, rig.Services, rig.Files, rig.Library.Log.For<CoverPolicy>());
 
@@ -446,7 +447,7 @@ public sealed class CoverPolicyTests
         Assert.Multiple(() =>
         {
             var classified = database.Read(c => CoverAlbum.Read(c, legacy))!;
-            Assert.That(database.Read(MigrationRunner.GetVersion), Is.EqualTo(new MigrationRunner().LatestVersion));
+            Assert.That(database.Read(MigrationRunner.GetVersion), Is.EqualTo(migrations.LatestVersion));
             Assert.That(classified.Managed && classified.Small, Is.True);
             Assert.That(Path.GetDirectoryName(classified.SourcePath), Is.EqualTo(Path.Combine(rig.Library.Root, "cover-assets")));
             Assert.That(File.ReadAllBytes(classified.SourcePath!), Is.EqualTo(image));

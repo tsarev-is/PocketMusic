@@ -301,6 +301,12 @@ public sealed class DownloadRunner
         }
 
         job = await CompleteMoveAsync(job).ConfigureAwait(false);
+        if (job is { RepairFileId: not null, State: DownloadState.Publishing, StagedFile: not null }
+            && _replacement is not null && await _replacement.HasJournalAsync(job.Id, cancellationToken).ConfigureAwait(false))
+        {
+            await PublishAsync(job.Id).ConfigureAwait(false);
+            return;
+        }
         if (job.StagedFile is { } staged && job.State is DownloadState.Verifying or DownloadState.Publishing)
         {
             var publication = await _store.FindPublicationAsync(staged).ConfigureAwait(false);
@@ -1059,6 +1065,15 @@ public sealed class DownloadRunner
             await _store.ApplyAsync(id, DownloadTrigger.Downloaded).ConfigureAwait(false);
         }
 
+        if (job.RepairFileId is not null && _replacement is not null
+            && await _replacement.HasJournalAsync(id, token).ConfigureAwait(false))
+        {
+            if (job.State == DownloadState.Publishing ||
+                await _store.ApplyAsync(id, DownloadTrigger.Verified).ConfigureAwait(false) is { Accepted: true })
+                await PublishAsync(id).ConfigureAwait(false);
+            return;
+        }
+
         if (!_files.FileExists(staged))
         {
             // Nothing to check: the download starts again, without an error for the owner.
@@ -1142,13 +1157,18 @@ public sealed class DownloadRunner
                     update: j => j with { TrackId = repair.TrackId, StagedFile = null, Speed = null }).ConfigureAwait(false);
                 DeleteQuietly(folder);
             }
+            else if (repair.ErrorCode == FileSwapService.Access)
+            {
+                await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.FileAccessRequired).ConfigureAwait(false);
+            }
             else if (repair.ErrorCode == PublishCodes.NoSpace)
             {
                 await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace).ConfigureAwait(false);
             }
             else
             {
-                await _store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Other,
+                await _store.ApplyAsync(id, DownloadTrigger.Fail,
+                    repair.ErrorCode == PublishCodes.Unsupported ? DownloadReason.VerificationFailed : DownloadReason.Other,
                     j => j with { ErrorDetail = repair.ErrorCode }).ConfigureAwait(false);
             }
             return;

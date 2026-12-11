@@ -14,6 +14,7 @@ public sealed partial class Reconciler : IStartupReconciliation
 {
     private readonly Backup.M3u8Exporter? _playlists;
     private readonly ReplacementJournal? _replacements;
+    private readonly FileSwapService? _swaps;
     private readonly Acquisition.DownloadFileReplacement? _downloadRepairs;
     private readonly Metadata.Enrichment.FileRewriter? _rewrites;
     private readonly PublishJournal _journal;
@@ -42,11 +43,12 @@ public sealed partial class Reconciler : IStartupReconciliation
     /// <param name="logger">
     /// Log.
     /// </param>
-    public Reconciler(PublishJournal journal, Publisher publisher, IPublishFileSystem files, IStorageAccess storage, ILogger<Reconciler> logger, ReplacementJournal? replacements = null, Metadata.Enrichment.FileRewriter? rewrites = null, Backup.M3u8Exporter? playlists = null, Acquisition.DownloadFileReplacement? downloadRepairs = null)
+    public Reconciler(PublishJournal journal, Publisher publisher, IPublishFileSystem files, IStorageAccess storage, ILogger<Reconciler> logger, ReplacementJournal? replacements = null, Metadata.Enrichment.FileRewriter? rewrites = null, Backup.M3u8Exporter? playlists = null, Acquisition.DownloadFileReplacement? downloadRepairs = null, FileSwapService? swaps = null)
     {
         _playlists = playlists;
         _replacements = replacements;
         _downloadRepairs = downloadRepairs;
+        _swaps = swaps;
         _rewrites = rewrites;
         _journal = journal;
         _publisher = publisher;
@@ -93,8 +95,6 @@ public sealed partial class Reconciler : IStartupReconciliation
             {
                 _logger.LogWarning(e, "Collection replacements will be retried.");
             }
-            if (_downloadRepairs is not null)
-                await _downloadRepairs.ReconcileAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 if (_playlists is not null)
@@ -130,6 +130,11 @@ public sealed partial class Reconciler : IStartupReconciliation
                     _logger.LogWarning(exception, "Clean-up of job {Job} failed.", job.Id);
                 }
             }
+
+            if (_swaps is not null)
+                await _swaps.ReconcileAsync(cancellationToken).ConfigureAwait(false);
+            if (_downloadRepairs is not null)
+                await _downloadRepairs.ReconcileAsync(cancellationToken).ConfigureAwait(false);
 
             try { await DeleteAbandonedPartsAsync(cancellationToken).ConfigureAwait(false); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -201,6 +206,7 @@ public sealed partial class Reconciler : IStartupReconciliation
             .Select(j => j.PartPath)
             .ToHashSet(StringComparer.Ordinal);
         if (_replacements is not null) keep.UnionWith(_replacements.PendingTemporaryPaths());
+        if (_swaps is not null) keep.UnionWith(await _swaps.GetReservedPartsAsync(cancellationToken).ConfigureAwait(false));
         foreach (var path in _files.EnumerateFiles(CollectionPaths.Library(_storage.CollectionRoot)))
         {
             if (!IsPartName(Path.GetFileName(path)) || keep.Contains(path) || _journal.IsReserved(path))

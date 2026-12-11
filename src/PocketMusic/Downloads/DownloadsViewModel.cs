@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Discography;
 using PocketMusic.Library;
 using PocketMusic.Player;
@@ -97,6 +98,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
 
     private readonly DownloadCoordinator _coordinator;
     private readonly INavigator _navigator;
+    private readonly FileSwapService? _swaps;
     private readonly IAppSettings _settings;
     private readonly IStorageAccess? _storage;
     private readonly ISystemPanels? _panels;
@@ -106,6 +108,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     private readonly HashSet<long> _expanded = [];
     private readonly Dictionary<long, DownloadRowModel> _rows = [];
     private Dictionary<long, DownloadJob> _snapshot = [];
+    private IReadOnlyList<FileSwapReview> _reviews = [];
     private readonly ITrackDetailsPresenter? _details;
     private readonly ITrackInfoSource? _covers;
     private int _refreshing;
@@ -174,9 +177,10 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         ISystemPanels? panels = null, IAccessibilityAnnouncer? announcer = null, TimeProvider? time = null, IWishlistSink? wishlist = null,
         ICandidatePreview? preview = null, ILogger<DownloadsViewModel>? logger = null, ITrackInfoSource? covers = null,
         WishlistStore? wishlistStore = null, WishlistDownloads? wishlistDownloads = null, DiscographyPages? discographyPages = null,
-        ITrackDetailsPresenter? details = null)
+        ITrackDetailsPresenter? details = null, FileSwapService? swaps = null)
     {
         _details = details;
+        _swaps = swaps;
         _covers = covers;
         _coordinator = coordinator;
         _navigator = navigator;
@@ -191,6 +195,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         _segment = settings.Get(SegmentKey) == nameof(DownloadSegment.Wishlist) ? DownloadSegment.Wishlist : DownloadSegment.Downloads;
         _wifiOnly = coordinator.WifiOnly;
         coordinator.Store.Changed += OnStoreChanged;
+        if (_swaps is not null) _swaps.ReviewsChanged += OnStoreChanged;
         DiscographyPages = discographyPages;
         AttachWishlist(wishlistStore, wishlistDownloads);
         _ = RefreshSafeAsync();
@@ -274,7 +279,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     {
         var version = Interlocked.Increment(ref _readVersion);
         var jobs = await _coordinator.Store.GetOverviewAsync().ConfigureAwait(true);
-        ApplySnapshot(jobs, version);
+        var reviews = _swaps is null ? [] : await _swaps.GetReviewsAsync().ConfigureAwait(true);
+        ApplySnapshot(jobs, reviews, version);
     }
 
     /// <summary>
@@ -601,6 +607,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     public void Dispose()
     {
         _coordinator.Store.Changed -= OnStoreChanged;
+        if (_swaps is not null) _swaps.ReviewsChanged -= OnStoreChanged;
         if (_wishlistStore is not null)
             _wishlistStore.Changed -= OnWishlistChanged;
         if (_wishlistDownloads is not null)
@@ -685,7 +692,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         {
             var version = Interlocked.Increment(ref _readVersion);
             var jobs = await _coordinator.Store.GetOverviewAsync().ConfigureAwait(false);
-            UiThread.Run(() => ApplySnapshot(jobs, version));
+            var reviews = _swaps is null ? [] : await _swaps.GetReviewsAsync().ConfigureAwait(false);
+            UiThread.Run(() => ApplySnapshot(jobs, reviews, version));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -693,11 +701,58 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         }
     }
 
-    private void ApplySnapshot(IReadOnlyList<DownloadJob> jobs, long version)
+    internal sealed record ReviewHeading
+    {
+        internal static ReviewHeading Instance { get; } = new();
+    }
+
+    internal Task<FileSwapResult> ApplySwapReviewAsync(FileSwapReview review, bool asNew) => RunSwapActionAsync(async () =>
+    {
+        if (asNew) return await _swaps!.AddReviewAsNewAsync(review.Id);
+        Dictionary<long, FileSwapVersion>? revised = null;
+        if (review.Kind == FileSwapKind.Import && review.Status.Reason == FileSwapService.Changed)
+        {
+            revised = [];
+            foreach (var candidate in review.Candidates)
+            {
+                if (await _swaps!.GetVersionAsync(candidate.TrackId) is not { } version)
+                    return review.Status;
+                revised[candidate.TrackId] = version;
+            }
+        }
+        return await _swaps!.ApproveReviewAsync(review.Id, revised);
+    }, review.Id);
+
+    internal Task<FileSwapResult> UndoSwapAsync(long id) => RunSwapActionAsync(() => _swaps!.UndoAsync(id), id);
+
+    internal Task<FileSwapResult> DismissSwapReviewAsync(FileSwapReview review) => RunSwapActionAsync(async () =>
+    {
+        await _swaps!.DismissReviewAsync(review.Id);
+        return review.Status;
+    }, review.Id);
+
+    private async Task<FileSwapResult> RunSwapActionAsync(Func<Task<FileSwapResult>> action, long id)
+    {
+        if (_swaps is null) return new(id, "unavailable");
+        try
+        {
+            var result = await action();
+            await RefreshAsync();
+            return result;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.LogWarning(ex, "A replacement action could not be completed.");
+            return new(id, "unavailable");
+        }
+    }
+
+    private void ApplySnapshot(IReadOnlyList<DownloadJob> jobs, IReadOnlyList<FileSwapReview> reviews, long version)
     {
         if (version < _displayedVersion)
             return;
         _displayedVersion = version;
+        _reviews = reviews;
         Apply(jobs);
     }
 
@@ -707,6 +762,11 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         _snapshot = jobs.ToDictionary(j => j.Id);
         var children = jobs.Where(j => j.ParentId is not null).ToLookup(j => j.ParentId!.Value);
         var items = new List<object>();
+        if (_reviews.Count > 0)
+        {
+            items.Add(ReviewHeading.Instance);
+            items.AddRange(_reviews);
+        }
         var seen = new HashSet<long>();
         var now = _time.GetUtcNow();
         foreach (var (section, sectionJobs) in DownloadActions.Group(jobs, now))

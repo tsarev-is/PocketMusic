@@ -458,7 +458,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         if (_covers is not null)
             await _covers.ReconcileFolderCoversAsync(roots, cancellationToken).ConfigureAwait(false);
         var database = _writer.Database;
-        var (snapshot, skips, missing, totalFiles) = await database.ReadAsync(c => LoadSnapshot(c, roots), cancellationToken).ConfigureAwait(false);
+        var (snapshot, skips, missing, totalFiles, excluded) = await database.ReadAsync(c => LoadSnapshot(c, roots), cancellationToken).ConfigureAwait(false);
         var isFirstScan = scope.IsFull && totalFiles == 0;
         _progress.Report(new ScanProgressState(ScanPhase.Checking, 0, 0, isFirstScan));
 
@@ -467,7 +467,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         IReadOnlyList<string> unlisted;
         try
         {
-            (disk, folders, unlisted) = Walk(roots);
+            (disk, folders, unlisted) = Walk(roots, excluded);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -730,7 +730,8 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             var result = new List<IndexOutcome>(requests.Count);
             foreach (var request in requests)
             {
-                if (_reservations.IsReserved(request.Facts.Path))
+                if (_reservations.IsReserved(request.Facts.Path) || c.Scalar<long>(
+                    "SELECT EXISTS(SELECT 1 FROM v_file_swap_scan_exclusion WHERE path=@path)", ("@path", request.Facts.Path)) != 0)
                 {
                     // Reserved by the publisher since the listing: the publisher indexes it itself.
                     continue;
@@ -959,7 +960,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         return null;
     }
 
-    private WalkResult Walk(IReadOnlyList<string> roots)
+    private WalkResult Walk(IReadOnlyList<string> roots, IReadOnlySet<string> excluded)
     {
         var files = new Dictionary<string, DiskEntry>(StringComparer.Ordinal);
         var folders = new HashSet<string>(StringComparer.Ordinal);
@@ -999,7 +1000,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                     continue;
                 if (entry.IsDirectory)
                     stack.Push(entry.Path);
-                else if (!_reservations.IsReserved(entry.Path))
+                else if (!excluded.Contains(entry.Path) && !_reservations.IsReserved(entry.Path))
                     files[entry.Path] = new DiskEntry(entry.Stamp.Size, entry.Stamp.MtimeMs);
             }
         }
@@ -1007,10 +1008,11 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         return new WalkResult(files, folders, unlisted);
     }
 
-    private static (Dictionary<string, FileSnapshot> Snapshot, Dictionary<string, DiskEntry> Skips, List<FileSnapshot> Missing, long Total) LoadSnapshot(
+    private static (Dictionary<string, FileSnapshot> Snapshot, Dictionary<string, DiskEntry> Skips, List<FileSnapshot> Missing, long Total, HashSet<string> Excluded) LoadSnapshot(
         SqliteConnection c, IReadOnlyList<string> roots)
     {
-        var snapshot = LoadFiles(c, roots, "1 = 1").ToDictionary(f => f.Path, StringComparer.Ordinal);
+        var excluded = c.Query("SELECT path FROM v_file_swap_scan_exclusion", row => row.GetString(0)).ToHashSet(StringComparer.Ordinal);
+        var snapshot = LoadFiles(c, roots, "1 = 1").Where(f => !excluded.Contains(f.Path)).ToDictionary(f => f.Path, StringComparer.Ordinal);
         var skips = new Dictionary<string, DiskEntry>(StringComparer.Ordinal);
         foreach (var root in roots)
         {
@@ -1027,7 +1029,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             "SELECT id, path, size, mtime, sha256, tag_digest, publish_state, 0 FROM file WHERE publish_state = 'missing'",
             ReadFile);
         var total = c.Scalar<long>("SELECT count(*) FROM file");
-        return (snapshot, skips, missing, total);
+        return (snapshot, skips, missing, total, excluded);
     }
 
     private static List<FileSnapshot> LoadFiles(SqliteConnection c, IReadOnlyList<string> roots, string condition)

@@ -5,12 +5,14 @@ using Avalonia.Headless.NUnit;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Downloads;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
+using PocketMusic.Tests.DataSafety;
 using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests.Acquisition;
@@ -49,7 +51,7 @@ public sealed class DownloadsViewTests
 
         public FakeBackgroundWork Work { get; }
 
-        public static Screen Create(Action<ShellHarness>? before = null)
+        public static Screen Create(Action<ShellHarness>? before = null, Func<ShellHarness, FileSwapService>? swaps = null)
         {
             DownloadsViewModel? model = null;
             DownloadJobStore? store = null;
@@ -66,7 +68,8 @@ public sealed class DownloadsViewTests
                     h.Library.Storage, network, files, directories, NullLogger<DownloadRunner>.Instance);
                 coordinator = new DownloadCoordinator(store, runner, work, network, h.Library.Storage, files, directories, h.Settings,
                     NullLogger<DownloadCoordinator>.Instance);
-                model = new DownloadsViewModel(coordinator, h.Navigator, h.Settings, h.Library.Storage, announcer: h.Announcer, time: h.Library.Time, details: new DetailsPresenter(() => h.NowPlaying));
+                model = new DownloadsViewModel(coordinator, h.Navigator, h.Settings, h.Library.Storage, announcer: h.Announcer, time: h.Library.Time,
+                    details: new DetailsPresenter(() => h.NowPlaying), swaps: swaps?.Invoke(h));
                 DownloadsPages.Root(roots, model);
             });
             return new Screen(shell, model!, store!, coordinator!, work);
@@ -128,6 +131,41 @@ public sealed class DownloadsViewTests
         Assert.That(s.Shell.View.HandleBack(), Is.True);
         s.Settle();
         Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Home));
+    }
+
+    [AvaloniaTest]
+    public async Task AnExpiredReplacementReviewShowsItsExpiryUntilHidden()
+    {
+        DataSafetyFixture? data = null;
+        FileSwapService? swaps = null;
+        await using var s = Screen.Create(swaps: h =>
+        {
+            data = DataSafetyFixture.Over(h.Library);
+            return swaps = data.Swaps();
+        });
+        var old = await data!.Publisher.PublishAsync(data.Share(data.Stage("Старая копия")));
+        var track = old.TrackId!.Value;
+        var version = (await swaps!.GetVersionAsync(track))!;
+        await swaps.ReplaceAsync(new(FileSwapKind.Manual, [new(track, version, data.Stage("Новая копия"), NeedsReview: true)]));
+        s.Open();
+        await s.RefreshAsync();
+        Assert.That(ReviewRow(s).Description, Is.EqualTo("1 трек"));
+
+        data.Library.Time.Advance(TimeSpan.FromDays(30));
+        await swaps.ReconcileAsync();
+        await s.RefreshAsync();
+        var expired = ReviewRow(s);
+        Assert.That(expired.Description, Is.EqualTo("Срок решения истёк"));
+
+        s.Shell.Click(expired.GetVisualDescendants().OfType<Button>().Single(b =>
+            (AutomationProperties.GetName(b) ?? b.Content as string ?? "").StartsWith("Скрыть", StringComparison.Ordinal)));
+        await s.RefreshAsync();
+        Assert.That(Rows(s), Is.Empty);
+
+        static IEnumerable<SettingsRow> Rows(Screen s) => s.Shell.View.GetVisualDescendants().OfType<SettingsRow>()
+            .Where(row => row.IsEffectivelyVisible && (AutomationProperties.GetName(row.FocusTarget) ?? "").StartsWith("Старая копия", StringComparison.Ordinal));
+
+        static SettingsRow ReviewRow(Screen s) => Rows(s).Single();
     }
 
     [AvaloniaTest]

@@ -223,6 +223,14 @@ public static class YtDlpProtocol
 
     private const string Done = "PMDONE";
 
+    // A repair downloads only the source format of the damaged copy; without a recorded format, the same codec in WebM.
+    private static string RepairFormat(DownloadJob job)
+    {
+        var codec = job.RepairCodec == "vorbis" ? "vorbis" : "opus";
+        var profile = $"[acodec={codec}][ext=webm]";
+        return job.RepairTarget?.Format is { } original ? original + profile : "bestaudio" + profile;
+    }
+
     /// <summary>
     /// The arguments of a process.
     /// </summary>
@@ -239,7 +247,7 @@ public static class YtDlpProtocol
     {
         var profile = unit.Owner.Discography?.Profile ?? DefaultFormat;
         var format = unit.Owner.RepairFileId is not null
-            ? "bestaudio[acodec=opus][ext=webm]"
+            ? RepairFormat(unit.Owner)
             : AudioProfile.ForCodec(unit.Owner.Discography?.Format, profile) ?? profile;
         var args = new List<string>
         {

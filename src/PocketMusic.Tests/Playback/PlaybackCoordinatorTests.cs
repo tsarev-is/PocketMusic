@@ -606,6 +606,104 @@ public sealed class PlaybackCoordinatorTests
         Assert.That(setup.Player.Items[1], Is.Not.SameAs(successor));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void LogicalReplacementLeasesTheCurrentStreamUntilStop(bool playing)
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        if (!playing) setup.Engine.Pause();
+        setup.Player.PositionMs = 3210;
+        var current = setup.Player.Items[0];
+        var queue = setup.Engine.State.Queue;
+        setup.Catalogue.Paths[1] = "101";
+        setup.Engine.OnLibraryChange(new([1], LibraryChangeKind.Updated) { PrimaryFilesChanged = true });
+
+        Assert.That(setup.Player.Items[0], Is.SameAs(current));
+        Assert.That(setup.Leases.TryRunUnleased("1", () => { }), Is.False);
+        Assert.That(setup.Player.PositionMs, Is.EqualTo(3210));
+        Assert.That(setup.Player.IsPlaying, Is.EqualTo(playing));
+        Assert.That(setup.Engine.State.Queue, Is.SameAs(queue));
+
+        setup.Engine.Stop();
+        Assert.That(setup.Leases.TryRunUnleased("1", () => { }), Is.True);
+        setup.Engine.Play();
+        Assert.That(setup.Player.Items[0].Track.Path, Is.EqualTo("101"));
+        Assert.That(setup.Player.PositionMs, Is.EqualTo(3210));
+    }
+
+    [Test]
+    public void TheEndedEventOfTheTimelineEmptiedByStopDoesNotAdvance()
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        setup.Player.PositionMs = 3210;
+
+        setup.Engine.Stop();
+        setup.Engine.OnEnded();
+
+        Assert.That(setup.Engine.State.Queue.CurrentIndex, Is.Zero);
+        Assert.That(setup.Player.IsPlaying, Is.False);
+        Assert.That(setup.Player.Items, Is.Empty);
+        setup.Engine.Play();
+        Assert.That(setup.Player.Items[0].Track.Path, Is.EqualTo("1"));
+        Assert.That(setup.Player.PositionMs, Is.EqualTo(3210));
+    }
+
+    [Test]
+    public void LogicalReplacementKeepsTheBufferedSuccessorUntilAnEditRemovesItsNativeItem()
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        var next = setup.Player.Items[1];
+        setup.Catalogue.Paths[2] = "102";
+        setup.Engine.OnLibraryChange(new([2], LibraryChangeKind.Updated) { PrimaryFilesChanged = true });
+
+        Assert.That(setup.Player.Items[1], Is.SameAs(next));
+        Assert.That(setup.Leases.TryRunUnleased("2", () => { }), Is.False);
+        setup.Engine.Insert([4], next: true);
+        Assert.That(setup.Player.Items.Single(item => item.Entry.TrackId == 2).Track.Path, Is.EqualTo("102"));
+        Assert.That(setup.Leases.TryRunUnleased("2", () => { }), Is.True);
+    }
+
+    [Test]
+    public void AnUnrelatedLibraryUpdateAfterASwapKeepsTheBufferedSuccessorAndItsLease()
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        var next = setup.Player.Items[1];
+        setup.Catalogue.Paths[2] = "102";
+        setup.Engine.OnLibraryChange(new([2], LibraryChangeKind.Updated) { PrimaryFilesChanged = true });
+
+        setup.Engine.OnLibraryChange(new([3], LibraryChangeKind.Updated));
+        setup.Engine.OnLibraryChange(new([2], LibraryChangeKind.Updated));
+
+        Assert.That(setup.Player.Items[1], Is.SameAs(next));
+        Assert.That(setup.Leases.TryRunUnleased("2", () => { }), Is.False);
+        setup.Player.MoveNative();
+        setup.Engine.OnMediaTransition();
+        setup.Player.MoveNative();
+        setup.Engine.OnMediaTransition();
+        Assert.That(setup.Leases.TryRunUnleased("2", () => { }), Is.True);
+    }
+
+    [Test]
+    public void ABufferedPreviousCopyCanBecomeCurrentAndIsReleasedOnTheFollowingTransition()
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        var next = setup.Player.Items[1];
+        setup.Catalogue.Paths[2] = "102";
+        setup.Engine.OnLibraryChange(new([2], LibraryChangeKind.Updated) { PrimaryFilesChanged = true });
+        setup.Player.MoveNative();
+        setup.Engine.OnMediaTransition();
+        Assert.That(setup.Player.Items[setup.Player.CurrentIndex], Is.SameAs(next));
+        Assert.That(setup.Leases.TryRunUnleased("2", () => { }), Is.False);
+        setup.Player.MoveNative();
+        setup.Engine.OnMediaTransition();
+        Assert.That(setup.Leases.TryRunUnleased("2", () => { }), Is.True);
+    }
+
     [Test]
     public void PausedFailedQueueWriteKeepsTickActiveUntilRetried()
     {
@@ -641,13 +739,14 @@ public sealed class PlaybackCoordinatorTests
         public SnapshotStore Store { get; }
         public PlaylistStore Playlists { get; } = new();
         public PlaybackCoordinator Engine { get; }
+        public PlaybackFileLeases Leases { get; } = new();
         public List<PlaybackMessage> Messages { get; } = [];
 
         public Setup(int count, SnapshotStore? store = null)
         {
             Store = store ?? new();
             _tracks = Enumerable.Range(1, count).Select(i => (long)i).ToArray();
-            Engine = new(Player, Catalogue, Playlists, Store, Clock, NullLogger<PlaybackCoordinator>.Instance);
+            Engine = new(Player, Catalogue, Playlists, Store, Clock, NullLogger<PlaybackCoordinator>.Instance, fileLeases: Leases);
             Engine.Message += (_, message) => Messages.Add(message);
         }
 
@@ -662,6 +761,7 @@ public sealed class PlaybackCoordinatorTests
         public bool CanReadFiles { get; set; } = true;
         public ReplayGainTags Gain { get; set; } = new(-3, .5, -7.2, .8);
         public Dictionary<long, long> Releases { get; } = [];
+        public Dictionary<long, string> Paths { get; } = [];
         public int TrackReads { get; private set; }
         public Action? OnGetTracks { get; set; }
         public int FileReads { get; private set; }
@@ -677,7 +777,7 @@ public sealed class PlaybackCoordinatorTests
         {
             OnGetTracks?.Invoke();
             TrackReads += trackIds.Count;
-            return trackIds.ToDictionary(id => id, id => new PlaybackTrack(id, $"Track {id}", id.ToString(),
+            return trackIds.ToDictionary(id => id, id => new PlaybackTrack(id, $"Track {id}", Paths.GetValueOrDefault(id, id.ToString()),
                 ReleaseId: Releases.GetValueOrDefault(id, 1), Gain: Gain)
                 { IsDownloadedWebm = DownloadedWebm.Contains(id) });
         }

@@ -22,6 +22,9 @@ public sealed partial class PlaybackCoordinator
     private readonly IPreviewMarker? _previewMarker;
     private readonly FocusPolicy _focus;
     private readonly SleepTimer _timer;
+    private readonly PlaybackFileLeases? _fileLeases;
+    private (long EntryId, string? Path)? _keptSuccessor;
+    private bool _installingWindow;
     private readonly Dictionary<long, PlaybackTrack?> _tracks = [];
     private readonly SemaphoreSlim _measurementRefresh = new(1, 1);
     private readonly Dictionary<long, bool> _fileAvailability = [];
@@ -63,9 +66,11 @@ public sealed partial class PlaybackCoordinator
     public PlaybackCoordinator(IPlaybackPlayer player, IPlaybackCatalogue catalogue, IPlaylistRepository? playlists,
         IPlaybackSnapshotStore store, TimeProvider clock, ILogger<PlaybackCoordinator> logger,
         LoudnessMode loudnessMode = LoudnessMode.Auto, double preampDb = 0,
-        ListeningJournal? journal = null, ResumePointStore? resumePoints = null, IPreviewMarker? previewMarker = null)
+        ListeningJournal? journal = null, ResumePointStore? resumePoints = null, IPreviewMarker? previewMarker = null,
+        PlaybackFileLeases? fileLeases = null)
     {
         _previewMarker = previewMarker;
+        _fileLeases = fileLeases;
         _player = player;
         _catalogue = catalogue;
         _playlists = playlists;
@@ -533,7 +538,7 @@ public sealed partial class PlaybackCoordinator
     }
 
     /// <summary>
-    /// Stops playback while retaining the prepared queue and its position.
+    /// Stops playback while retaining the queue and its position; the native items are released, so the player holds no file.
     /// </summary>
     public void Stop()
     {
@@ -545,8 +550,11 @@ public sealed partial class PlaybackCoordinator
 
         OnMediaTransition();
         _journal?.Stopped(StopReason.Stop, PositionMs);
-        // Keep the prepared timeline and its last position for the next explicit Play.
+        // Keep the logical queue and position while releasing the native streams.
         Pause();
+        _position = PositionMs;
+        Install(PlaybackWindow.Empty, 0, reset: true);
+        Publish();
     }
 
     /// <summary>
@@ -772,6 +780,10 @@ public sealed partial class PlaybackCoordinator
             return;
         }
 
+        // An emptied native timeline (Stop, a repair hold, missing files) also reports ended; no track finished.
+        if (_window.Items.IsEmpty)
+            return;
+
         OnMediaTransition();
         if (_queue.Current is null || _ended || _advanceOnPlay || _repairBlocked?.EntryId == _queue.Current.EntryId)
             return;
@@ -919,6 +931,7 @@ public sealed partial class PlaybackCoordinator
             or LibraryChangeKind.Restored or LibraryChangeKind.Deleted)
             _excludedTracks = null;
         var before = _queue;
+        var reopenPath = change.ReplacedPath;
         if (change.Kind is LibraryChangeKind.Hidden or LibraryChangeKind.Trashed or LibraryChangeKind.Deleted)
             _queue = _queue.RemoveUpcoming(affected);
 
@@ -928,8 +941,9 @@ public sealed partial class PlaybackCoordinator
             {
                 if (_repairBlocked is { } blocked && blocked.EntryId == entry.EntryId)
                 {
-                    if (blocked.Path != change.ReplacedPath)
+                    if (blocked.Path != change.ReplacedPath && blocked.Path != change.RepairedPath)
                         continue;
+                    reopenPath = blocked.Path;
                     _repairBlocked = null;
                 }
                 _issues = _issues.Remove(entry.EntryId);
@@ -941,8 +955,8 @@ public sealed partial class PlaybackCoordinator
             }
         }
 
-        // Metadata changes keep the native stream. A repaired copy must reopen with the new bytes at the same position.
-        RefreshWindow(change.ReplacedPath);
+        // A logical swap keeps the native current and next items. A blocked repair reopens at the saved position.
+        RefreshWindow(reopenPath, keepNext: change.PrimaryFilesChanged);
         if (_queue != before)
             Save(writeQueue: true);
         Publish();
@@ -1221,17 +1235,36 @@ public sealed partial class PlaybackCoordinator
         }
     }
 
-    private void RefreshWindow(string? replacedPath = null)
+    private void RefreshWindow(string? replacedPath = null, bool keepNext = false)
     {
         if (_preview is not null || !_catalogue.CanReadFiles || _queue.Current is null)
             return;
         PrimeWindow();
         // Keep the exact current MediaItem so a catalogue change cannot replace the playing stream.
         var current = CurrentPlayerItem();
-        var next = PlaybackWindow.Create(_queue, entry => current?.Entry.EntryId == entry.EntryId && current.Track.Path != replacedPath
-            ? current.Track : Resolve(entry));
+        // A successor buffered before a logical swap keeps its native item, and the lease on its previous copy, for as long as
+        // it stays next; later unrelated catalogue changes do not rebuild it from the new path.
+        var successor = NextPlayerItem();
+        if (successor is null || successor.Track.Path == replacedPath
+            || !keepNext && _keptSuccessor != (successor.Entry.EntryId, successor.Track.Path))
+            successor = null;
+        var next = Window(successor);
+        if (successor is not null && (next.CurrentIndex + 1 >= next.Items.Length
+            || next.Items[next.CurrentIndex + 1].Entry.EntryId != successor.Entry.EntryId))
+        {
+            successor = null;
+            next = Window(null);
+        }
+        _keptSuccessor = successor is null ? null : (successor.Entry.EntryId, successor.Track.Path);
         if (!next.Items.IsEmpty)
             Install(next, PositionMs, reset: false, replacedPath);
+
+        PlaybackWindow Window(WindowItem? kept) => PlaybackWindow.Create(_queue, entry =>
+        {
+            if (current?.Entry.EntryId == entry.EntryId && current.Track.Path != replacedPath) return current.Track;
+            if (kept?.Entry.EntryId == entry.EntryId) return kept.Track;
+            return Resolve(entry);
+        });
     }
 
     private void Install(PlaybackWindow next, long position, bool reset, string? replacedPath = null)
@@ -1243,21 +1276,49 @@ public sealed partial class PlaybackCoordinator
         var retainThrough = edit is null ? -1 : next.CurrentIndex + (edit.RemoveAfter > oldCurrent + 1 ? 1 : 0);
         PlanGains(next, retainThrough);
         _player.SetRepeatOne(NativeRepeatOne);
-        _window = next;
-        if (edit is null)
+        _installingWindow = true;
+        if (next.CurrentIndex >= 0)
         {
-            _player.SetWindow(next, position);
-            return;
+            var following = next.CurrentIndex + 1;
+            _fileLeases?.Hold(next.Items[next.CurrentIndex].Track.Path,
+                following < next.Items.Length ? next.Items[following].Track.Path : null);
         }
+        try
+        {
+            _window = next;
+            if (edit is null)
+            {
+                _player.SetWindow(next, position);
+                return;
+            }
 
-        if (edit.RemoveAfter < oldCount)
-            _player.RemoveItems(edit.RemoveAfter, oldCount);
-        if (edit.RemoveBefore > 0)
-            _player.RemoveItems(0, edit.RemoveBefore);
-        if (!edit.Prepend.IsEmpty)
-            _player.AddItems(0, edit.Prepend);
-        if (!edit.Append.IsEmpty)
-            _player.AddItems(edit.RemoveAfter - edit.RemoveBefore + edit.Prepend.Length, edit.Append);
+            if (edit.RemoveAfter < oldCount)
+                _player.RemoveItems(edit.RemoveAfter, oldCount);
+            if (edit.RemoveBefore > 0)
+                _player.RemoveItems(0, edit.RemoveBefore);
+            if (!edit.Prepend.IsEmpty)
+                _player.AddItems(0, edit.Prepend);
+            if (!edit.Append.IsEmpty)
+                _player.AddItems(edit.RemoveAfter - edit.RemoveBefore + edit.Prepend.Length, edit.Append);
+        }
+        finally
+        {
+            _installingWindow = false;
+            UpdateFileLeases();
+        }
+    }
+
+    private WindowItem? NextPlayerItem()
+    {
+        var index = _player.CurrentIndex;
+        return index >= 0 && index + 1 < _window.Items.Length ? _window.Items[index + 1] : null;
+    }
+
+    private void UpdateFileLeases()
+    {
+        if (_fileLeases is null || _installingWindow) return;
+        if (_preview is not null) _fileLeases.Clear();
+        else _fileLeases.Update(CurrentPlayerItem()?.Track.Path, NextPlayerItem()?.Track.Path);
     }
 
     private void PlanGains(PlaybackWindow window, int retainThrough = -1)
@@ -1406,6 +1467,7 @@ public sealed partial class PlaybackCoordinator
 
     private void Publish()
     {
+        UpdateFileLeases();
         var info = _gains.GetValueOrDefault(_queue.Current?.EntryId ?? 0, new(LoudnessBasis.NoData));
         if (!_player.LoudnessAvailable && _loudnessMode != LoudnessMode.Off)
             info = new(LoudnessBasis.Unavailable);

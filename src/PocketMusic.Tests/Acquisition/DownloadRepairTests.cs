@@ -28,6 +28,17 @@ public sealed class DownloadRepairTests
         var healthyHash = h.Files.Sha256(healthy.TargetPath!);
         var localHash = h.Files.Sha256(local.TargetPath!);
         await SeedTrackStateAsync(h, damaged.TrackId!.Value);
+        var damagedFile = h.Library.Read(c => c.Scalar<long>("SELECT id FROM file WHERE path=@p", ("@p", damaged.TargetPath)));
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE provenance SET original_format='webm',original_codec='Opus',original_bitrate=124.2,officiality='music_track',
+                engine_version='2026.12',verification_json='{"quality":"Opus 124"}' WHERE file_id=@id
+            """, ("@id", damagedFile)));
+        string ProvenanceOf(long file) => h.Library.Read(c => c.Scalar<string>("""
+            SELECT source_id||'|'||original_format||'|'||original_codec||'|'||original_bitrate||'|'||officiality||'|'||engine_version
+                ||'|'||verification_json FROM provenance WHERE file_id=@id AND source='download'
+            """, ("@id", file)))!;
+        var provenance = ProvenanceOf(damagedFile);
+        Assert.That(provenance, Does.Contain("Opus 124"));
         h.Settings.Set(DownloadCoordinator.WifiOnlyKey, "on");
         h.Network.IsUnmetered = false;
 
@@ -50,11 +61,24 @@ public sealed class DownloadRepairTests
         Assert.That((await h.JobAsync(job.Id)).State, Is.EqualTo(DownloadState.Imported));
         Assert.That((await h.JobAsync(job.Id)).TrackId, Is.EqualTo(damaged.TrackId));
         Assert.That(h.Engine.Units.Single().WifiOnly, Is.True);
-        Assert.That(h.Files.Sha256(damaged.TargetPath!), Is.EqualTo(healthyHash));
+        var repairedPath = PrimaryPath(h, job.TrackId!.Value);
+        Assert.That(repairedPath, Is.Not.EqualTo(damaged.TargetPath));
+        Assert.That(h.Files.Sha256(repairedPath), Is.EqualTo(healthyHash));
+        Assert.That(h.Library.Read(c => c.Scalar<string>($"""
+            SELECT a.name||'|'||rl.title FROM track t JOIN recording_artist ra ON ra.recording_id=t.recording_id AND ra.role='primary'
+            JOIN artist a ON a.id=ra.artist_id JOIN release rl ON rl.id=t.release_id WHERE t.id={job.TrackId}
+            """)), Is.EqualTo("An artist|An album"));
+        Assert.That(ProvenanceOf(h.Library.Read(c => c.Scalar<long>(
+            $"SELECT file_id FROM track_file WHERE track_id={job.TrackId} AND is_primary=1"))), Is.EqualTo(provenance));
+        Assert.That(File.Exists(damaged.TargetPath), Is.False);
+        var previous = h.Library.Read(c => h.Safety.Swaps().ReadTrash(c)).Single();
+        Assert.That(previous.Damaged, Is.True);
+        Assert.That(previous.TrackUndo, Is.Null);
+        Assert.That(await h.Safety.Swaps().GetUpgradeTrashBytesAsync(), Is.Zero);
         Assert.That(h.Files.Sha256(healthy.TargetPath!), Is.EqualTo(healthyHash));
         Assert.That(h.Files.Sha256(local.TargetPath!), Is.EqualTo(localHash));
         Assert.That(h.Safety.TrackCount(), Is.EqualTo(3));
-        Assert.That(h.Library.Count($"SELECT COUNT(*) FROM track_file WHERE file_id={job.RepairFileId} AND track_id={job.TrackId}"), Is.EqualTo(1));
+        Assert.That(h.Library.Count($"SELECT COUNT(*) FROM track_file WHERE file_id={job.RepairFileId} AND track_id={job.TrackId}"), Is.Zero);
         Assert.That(h.Library.Count($"SELECT COUNT(*) FROM play_event WHERE track_id={job.TrackId}"), Is.EqualTo(1));
         Assert.That(h.Library.Count($"SELECT COUNT(*) FROM feedback WHERE kind='like' AND context_track_id={job.TrackId}"), Is.EqualTo(1));
         Assert.That(h.Library.Count($"SELECT COUNT(*) FROM playlist_item WHERE track_id={job.TrackId} AND pos=4"), Is.EqualTo(1));
@@ -228,7 +252,6 @@ public sealed class DownloadRepairTests
                 return AnalysisWorkTests.Measure();
             },
         };
-        var generation = h.Library.Count("SELECT generation FROM file_analysis");
         var device = new AnalysisWorkTests.Device { CanRead = true, Charging = true };
         var worker = new AnalysisWork(store, decoder, device, new(new MemorySettings()),
             h.Library.Time, h.Library.Log.For<AnalysisWork>());
@@ -244,8 +267,8 @@ public sealed class DownloadRepairTests
         Assert.That(repair.State, Is.EqualTo(DownloadState.Imported), $"{repair.Reason}: {repair.ErrorDetail}");
         Assert.That(repair.TrackId, Is.EqualTo(damaged.TrackId));
         Assert.That(h.Library.Read(c => c.Scalar<string>("SELECT target_recording_mbid FROM download_job")), Is.EqualTo(mbid));
-        Assert.That(h.Library.Read(c => c.Scalar<string>("SELECT target_mbid FROM file_analysis")), Is.EqualTo(mbid));
-        Assert.That(h.Library.Count("SELECT generation FROM file_analysis"), Is.EqualTo(generation + 1));
+        Assert.That(h.Library.Read(c => c.Scalar<string>(
+            "SELECT target_mbid FROM file_analysis WHERE file_id=(SELECT file_id FROM track_file WHERE is_primary=1)")), Is.EqualTo(mbid));
         Assert.That(h.Library.Count("SELECT count(*) FROM file_analysis WHERE state='pending' AND fingerprint IS NULL AND lookup_requested=1 AND priority=1"),
             Is.EqualTo(1));
         device.Charging = false;
@@ -268,6 +291,7 @@ public sealed class DownloadRepairTests
         var writeCompleted = false;
         h.Safety.Files.CopyHook = () =>
         {
+            h.Safety.Files.CopyHook = null;
             h.Library.Writer.ExecuteAsync(c =>
             {
                 if (changeTargetRow)
@@ -280,7 +304,8 @@ public sealed class DownloadRepairTests
 
         Assert.That(writeCompleted, Is.True);
         Assert.That(result.ErrorCode, Is.EqualTo(changeTargetRow ? PublishCodes.SourceChanged : null));
-        Assert.That(h.Files.Sha256(published.TargetPath!), Is.EqualTo(changeTargetRow ? originalHash : h.Files.Sha256(staged)));
+        Assert.That(h.Files.Sha256(PrimaryPath(h, job.TrackId!.Value)),
+            Is.EqualTo(changeTargetRow ? originalHash : h.Files.Sha256(AudioFiles.Fixture(DownloadContainerTests.CuedWebm))));
         Assert.That(File.Exists(PublishJob.PartPathOf(published.TargetPath!)), Is.False);
     }
 
@@ -327,7 +352,8 @@ public sealed class DownloadRepairTests
         }
 
         Assert.That((await replacement!).Outcome, Is.EqualTo(PublishOutcome.Published));
-        Assert.That(h.Files.Sha256(target), Is.EqualTo(h.Files.Sha256(staged)));
+        Assert.That(h.Files.Sha256(PrimaryPath(h, job.TrackId!.Value)),
+            Is.EqualTo(h.Files.Sha256(AudioFiles.Fixture(DownloadContainerTests.CuedWebm))));
         await scanner.ScanAsync(scope);
         Assert.That(Metadata(), Is.EqualTo(original));
 
@@ -375,9 +401,14 @@ public sealed class DownloadRepairTests
         });
         await Task.WhenAll(scans, repairs);
 
+        // Each repair is a logical replacement: the new copy has its own name in the album folder, the damaged one is in the trash.
+        Assert.That(library.Count("SELECT count(*) FROM file_swap WHERE kind='repair' AND state='done'"), Is.EqualTo(24));
+        var repaired = published.Select(item => PrimaryPath(h, item.TrackId!.Value)).ToArray();
+        Assert.That(repaired.Select(Path.GetDirectoryName), Is.All.EqualTo(folder));
+        Assert.That(published.Select(item => File.Exists(item.TargetPath)), Is.All.False);
         // A provider can report a changed mtime when it refreshes the replaced documents, forcing a tag reread.
-        foreach (var item in published)
-            File.SetLastWriteTimeUtc(item.TargetPath!, DateTime.UtcNow.AddMinutes(1));
+        foreach (var path in repaired)
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
         await library.Scanner.ScanAsync(scope);
         var actual = library.Read(c => c.Query("""
             SELECT t.id,t.track_no,t.release_id,a.name,r.artwork_id FROM track t
@@ -476,10 +507,11 @@ public sealed class DownloadRepairTests
         Assert.That((await h.Store.GetAllAsync()).Select(j => j.RepairFileId), Is.EquivalentTo(items.Select(i => (long?)i)));
     }
 
-    [TestCase("replace-ready")]
-    [TestCase("replace-deleted")]
-    [TestCase("replace-renamed")]
-    public async Task InterruptedReplacementRecoversThroughTheCollectionJournal(string step)
+    [TestCase("file-swap-reserved")]
+    [TestCase("file-swap-pending")]
+    [TestCase("file-swap-switched")]
+    [TestCase("file-swap-retire-deleted")]
+    public async Task InterruptedRepairRecoversThroughTheLogicalJournal(string step)
     {
         await using var h = await DownloadHarness.CreateAsync();
         var published = await PublishAsync(h, "interrupted", damaged: true);
@@ -492,29 +524,202 @@ public sealed class DownloadRepairTests
         await h.Store.ApplyAsync(job.Id, DownloadTrigger.Downloaded, update: j => j with { StagedFile = staged });
         await h.Store.ApplyAsync(job.Id, DownloadTrigger.Verified);
 
-        h.Safety.Files.Replacements = new ReplacementJournal(h.Safety.Directories.NoBackupDirectory, new ThrowingCrashPoint(step));
-        Assert.ThrowsAsync<SimulatedCrash>(async () => await h.RepairPublisher().PublishAsync(await h.JobAsync(job.Id), staged));
+        Assert.ThrowsAsync<SimulatedCrash>(async () =>
+            await h.RepairPublisher(new ThrowingCrashPoint(step)).PublishAsync(await h.JobAsync(job.Id), staged));
 
-        var recovery = new ReplacementJournal(h.Safety.Directories.NoBackupDirectory, new NoCrashPoint());
-        h.Safety.Files.Replacements = recovery;
         var reconciler = new Reconciler(h.Safety.Journal, h.Safety.Publisher, h.Safety.Files, h.Library.Storage,
-            h.Library.Log.For<Reconciler>(), replacements: recovery, downloadRepairs: h.RepairPublisher());
+            h.Library.Log.For<Reconciler>(), downloadRepairs: h.RepairPublisher(), swaps: h.Safety.Swaps());
         await reconciler.ReconcileAsync(default);
-        Assert.That(File.Exists(published.TargetPath), Is.True);
-
-        if (step == "replace-ready")
-        {
-            Assert.That((await h.JobAsync(job.Id)).State, Is.EqualTo(DownloadState.Publishing));
-            await h.Runner.RecoverAsync(await h.JobAsync(job.Id), DownloadTrigger.Recover);
-            await h.RunAsync();
-        }
 
         Assert.That((await h.JobAsync(job.Id)).State, Is.EqualTo(DownloadState.Imported));
         Assert.That((await h.JobAsync(job.Id)).TrackId, Is.EqualTo(published.TrackId));
-        Assert.That(h.Files.Sha256(published.TargetPath!), Is.EqualTo(h.Files.Sha256(AudioFiles.Fixture(DownloadContainerTests.CuedWebm))));
+        Assert.That(h.Files.Sha256(PrimaryPath(h, published.TrackId!.Value)),
+            Is.EqualTo(h.Files.Sha256(AudioFiles.Fixture(DownloadContainerTests.CuedWebm))));
         Assert.That(h.Safety.TrackCount(), Is.EqualTo(1));
         Assert.That(h.Engine.Units, Is.Empty, "the verified staged copy suffices");
     }
+
+    [Test]
+    public async Task ARepairCancelledWhileWaitingForAccessIsNotSwitchedLaterAndItsCandidateIsRemoved()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var published = await PublishAsync(h, "cancelled", damaged: true);
+        await Batches(h).RunAsync(h.WebmCheck(), default);
+        var job = (await h.Store.GetAllAsync()).Single();
+        var folder = h.StagingOf(job.Id);
+        Directory.CreateDirectory(folder);
+        var staged = AudioFiles.Copy(DownloadContainerTests.CuedWebm, Path.Combine(folder, "repair.webm"));
+        await h.Store.ApplyAsync(job.Id, DownloadTrigger.Start);
+        await h.Store.ApplyAsync(job.Id, DownloadTrigger.Downloaded, update: j => j with { StagedFile = staged });
+        await h.Store.ApplyAsync(job.Id, DownloadTrigger.Verified);
+
+        // The candidate is published into the collection, then access is lost before the switch.
+        Assert.ThrowsAsync<SimulatedCrash>(async () =>
+            await h.RepairPublisher(new ThrowingCrashPoint("file-swap-pending")).PublishAsync(await h.JobAsync(job.Id), staged));
+        var candidate = h.Library.Read(c => c.Scalar<string>("SELECT target_path FROM file_swap"))!;
+        Assert.That(File.Exists(candidate), Is.True);
+        await h.Store.ApplyAsync(job.Id, DownloadTrigger.WaitForUser, DownloadReason.FileAccessRequired);
+        Assert.That((await h.Store.ApplyAsync(job.Id, DownloadTrigger.Cancel))!.Accepted, Is.True);
+        Assert.That(h.Library.Read(c => c.Scalar<string>("SELECT state FROM file_swap")), Is.EqualTo("cancelled"),
+            "the cancellation is journalled with the job");
+
+        var reconciler = new Reconciler(h.Safety.Journal, h.Safety.Publisher, h.Safety.Files, h.Library.Storage,
+            h.Library.Log.For<Reconciler>(), downloadRepairs: h.RepairPublisher(), swaps: h.Safety.Swaps());
+        await reconciler.ReconcileAsync(default);
+
+        Assert.That(PrimaryPath(h, published.TrackId!.Value), Is.EqualTo(published.TargetPath));
+        Assert.That(File.Exists(candidate), Is.False);
+        Assert.That(File.Exists(staged), Is.False);
+        Assert.That((await h.JobAsync(job.Id)).State, Is.EqualTo(DownloadState.Cancelled));
+        Assert.That(h.Safety.TrackCount(), Is.EqualTo(1));
+    }
+
+    [TestCase("replace-ready")]
+    [TestCase("replace-deleted")]
+    [TestCase("replace-renamed")]
+    public async Task ARepairAnEarlierVersionLeftHalfDoneInPlaceIsFinished(string step)
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var published = await PublishAsync(h, "in-place", damaged: true);
+        var damagedHash = h.Files.Sha256(published.TargetPath!);
+        await Batches(h).RunAsync(h.WebmCheck(), default);
+        var job = (await h.Store.GetAllAsync()).Single();
+        var folder = h.StagingOf(job.Id);
+        Directory.CreateDirectory(folder);
+        var staged = AudioFiles.Copy(DownloadContainerTests.CuedWebm, Path.Combine(folder, "repair.webm"));
+        var repairedHash = h.Files.Sha256(staged);
+        await h.Store.ApplyAsync(job.Id, DownloadTrigger.Start);
+        await h.Store.ApplyAsync(job.Id, DownloadTrigger.Downloaded, update: j => j with { StagedFile = staged });
+        await h.Store.ApplyAsync(job.Id, DownloadTrigger.Verified);
+
+        // As the earlier version left it: its same-path replacement of the damaged copy ended at this step.
+        var part = PublishJob.PartPathOf(published.TargetPath!);
+        File.Copy(staged, part);
+        h.Safety.Files.Replacements = new ReplacementJournal(h.Safety.Directories.NoBackupDirectory, new ThrowingCrashPoint(step));
+        Assert.Throws<SimulatedCrash>(() => h.Safety.Files.Replace(part, published.TargetPath!));
+
+        var recovery = new ReplacementJournal(h.Safety.Directories.NoBackupDirectory, new NoCrashPoint());
+        h.Safety.Files.Replacements = recovery;
+        await new Reconciler(h.Safety.Journal, h.Safety.Publisher, h.Safety.Files, h.Library.Storage, h.Library.Log.For<Reconciler>(),
+            replacements: recovery, downloadRepairs: h.RepairPublisher(), swaps: h.Safety.Swaps()).ReconcileAsync(default);
+
+        Assert.That((await h.JobAsync(job.Id)).State, Is.EqualTo(DownloadState.Imported));
+        Assert.That((await h.JobAsync(job.Id)).TrackId, Is.EqualTo(published.TrackId));
+        Assert.That(h.Files.Sha256(PrimaryPath(h, published.TrackId!.Value)), Is.EqualTo(repairedHash));
+        Assert.That(h.Library.Read(c => c.Scalar<string>("SELECT sha256 FROM file f JOIN track_file tf ON tf.file_id=f.id AND tf.is_primary=1")),
+            Is.EqualTo(repairedHash));
+        Assert.That(h.Safety.TrackCount(), Is.EqualTo(1));
+        Assert.That(h.Engine.Units, Is.Empty, "the verified staged copy suffices");
+        // Bytes the earlier version already installed are finished in place, without the logical journal.
+        if (step != "replace-ready")
+            Assert.That(h.Library.Count("SELECT count(*) FROM file_swap"), Is.Zero);
+    }
+
+    [Test]
+    public async Task RepairQueuedBeforeTheJournalMigrationKeepsItsSourceAndCompletes()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var published = await PublishAsync(h, "legacy-queued", damaged: true);
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("""
+            DROP VIEW v_file_swap_scan_exclusion;
+            DROP VIEW v_shareable_file;
+            DROP TABLE file_swap;
+            DELETE FROM schema_migration WHERE name='file_swap';
+            PRAGMA user_version=25;
+            """));
+        await Batches(h).RunAsync(h.WebmCheck(), default);
+        var queued = (await h.Store.GetAllAsync()).Single();
+        Assert.That(queued.State, Is.EqualTo(DownloadState.Queued));
+
+        await h.Library.Writer.MigrateAsync(new MigrationRunner());
+        h.BuildRunner();
+        h.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
+        await h.RunAsync();
+
+        var completed = await h.JobAsync(queued.Id);
+        Assert.That(completed.State, Is.EqualTo(DownloadState.Imported));
+        Assert.That(completed.TrackId, Is.EqualTo(published.TrackId));
+        Assert.That(h.Engine.Units.Single().Owner.SourceId, Is.EqualTo(queued.SourceId));
+        Assert.That(YtDlpProtocol.Arguments(h.Engine.Units.Single(), h.Safety.Directories.StagingDirectory),
+            Does.Contain("bestaudio[acodec=opus][ext=webm]"));
+        var recorded = queued.RepairTarget!.Value with { Format = "250-drc" };
+        var alternateProfile = h.Engine.Units.Single() with
+        {
+            Owner = queued with { RepairCodec = "vorbis", FormatId = null, TargetRef = recorded.ToString() },
+        };
+        Assert.That(YtDlpProtocol.Arguments(alternateProfile, h.Safety.Directories.StagingDirectory),
+            Does.Contain("250-drc[acodec=vorbis][ext=webm]"), "the recorded profile survives a cleared format ID, without a fallback");
+        Assert.That(h.Library.Count($"SELECT count(*) FROM file_swap WHERE download_job_id={queued.Id} AND kind='repair' AND state='done'"),
+            Is.EqualTo(1));
+        Assert.That(File.Exists(published.TargetPath), Is.False);
+    }
+
+    [TestCase(4000, false, true)]
+    [TestCase(4001, false, false)]
+    [TestCase(2000, true, false)]
+    public async Task RepairRequiresACompleteDecodeWithinTwoSecondsOfTheSource(long duration, bool fail, bool accepted)
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var published = await PublishAsync(h, "duration", damaged: true);
+        await Batches(h).RunAsync(h.WebmCheck(), default);
+        var job = (await h.Store.GetAllAsync()).Single() with { ExpectedDurationMs = 2000 };
+        var staged = AudioFiles.Copy(DownloadContainerTests.CuedWebm, Path.Combine(h.StagingOf(job.Id), "repair.webm"));
+        h.RepairDecoder = new RepairDecode(duration, fail);
+        var result = await h.RepairPublisher().PublishAsync(job, staged);
+        Assert.That(result.IsSuccess, Is.EqualTo(accepted));
+        Assert.That(PrimaryPath(h, job.TrackId!.Value) == published.TargetPath, Is.EqualTo(!accepted));
+        Assert.That(h.Library.Count("SELECT count(*) FROM file_swap"), Is.EqualTo(accepted ? 1 : 0));
+    }
+
+    [TestCase("251", true)]
+    [TestCase("250", false)]
+    [TestCase(null, false)]
+    public async Task RepairAcceptsOnlyTheOriginalSourceFormat(string? downloaded, bool accepted)
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var published = await PublishAsync(h, "profile", damaged: true);
+        await Batches(h).RunAsync(h.WebmCheck(), default);
+        var queued = (await h.Store.GetAllAsync()).Single();
+        var target = queued.RepairTarget!.Value with { Format = "251" };
+        var job = queued with { TargetRef = target.ToString(), FormatId = downloaded, ExpectedDurationMs = 4000 };
+        Assert.That(YtDlpProtocol.Arguments(new DownloadUnit(job, [job]), h.Safety.Directories.StagingDirectory),
+            Does.Contain("251[acodec=opus][ext=webm]"));
+        var staged = AudioFiles.Copy(DownloadContainerTests.CuedWebm, Path.Combine(h.StagingOf(job.Id), "repair.webm"));
+        h.RepairDecoder = new RepairDecode(4000, fail: false);
+
+        var result = await h.RepairPublisher().PublishAsync(job, staged);
+
+        Assert.That(result.IsSuccess, Is.EqualTo(accepted));
+        Assert.That(PrimaryPath(h, job.TrackId!.Value) == published.TargetPath, Is.EqualTo(!accepted));
+    }
+
+    [Test]
+    public async Task RepairWithoutAKnownSourceDurationIsNotSwitched()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var published = await PublishAsync(h, "no-duration", damaged: true);
+        await Batches(h).RunAsync(h.WebmCheck(), default);
+        var job = (await h.Store.GetAllAsync()).Single() with { ExpectedDurationMs = null };
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET duration_ms=NULL"));
+        var staged = AudioFiles.Copy(DownloadContainerTests.CuedWebm, Path.Combine(h.StagingOf(job.Id), "repair.webm"));
+        h.RepairDecoder = new RepairDecode(4000, fail: false);
+
+        var result = await h.RepairPublisher().PublishAsync(job, staged);
+
+        Assert.That(result.ErrorCode, Is.EqualTo(PublishCodes.Unsupported));
+        Assert.That(PrimaryPath(h, job.TrackId!.Value), Is.EqualTo(published.TargetPath));
+        Assert.That(h.Library.Count("SELECT count(*) FROM file_swap"), Is.Zero);
+    }
+
+    private sealed class RepairDecode(long duration, bool fail) : IAudioAnalyzer
+    {
+        public AudioMeasurements Analyze(string path, CancellationToken token) => fail
+            ? throw new InvalidDataException("Malformed audio frames")
+            : new(null, 0, null, null, duration, []);
+    }
+
+    private static string PrimaryPath(DownloadHarness h, long track) => h.Library.Read(c => c.Scalar<string>(
+        "SELECT path FROM v_track_playable_file WHERE track_id=@track", ("@track", track)))!;
 
     private static async Task<PublishResult> PublishAsync(DownloadHarness h, string id, bool damaged, bool download = true, int number = 6)
     {

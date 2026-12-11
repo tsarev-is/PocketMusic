@@ -1,6 +1,7 @@
 using PocketMusic.Core.Sources;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using PocketMusic.Core.DataSafety.Publishing;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library.Data;
@@ -21,7 +22,13 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         + "EXISTS(SELECT 1 FROM file_analysis a WHERE a.file_id=coalesce("
         + "(SELECT file_id FROM publish_job WHERE id=download_job.publish_job_id),"
         + "(SELECT file_id FROM v_track_playable_file WHERE track_id=download_job.track_id)) AND a.acoustid_state='other_recording')";
-    private const string Columns = BaseColumns + ", discography_json";
+    private const string RepairCodecColumn = """
+        , CASE WHEN target_ref GLOB 'pocketmusic-repair:*' THEN
+            (SELECT f.codec FROM track_file tf JOIN file f ON f.id=tf.file_id
+                WHERE tf.track_id=download_job.track_id AND tf.is_primary=1)
+        END
+        """;
+    private const string Columns = BaseColumns + ", discography_json" + RepairCodecColumn;
 
     private readonly Library.Ui.PlaylistService? _playlists;
     private readonly LibraryDbWriter _writer;
@@ -201,7 +208,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 '$.edition.tracks', json('[]'),
                 '$.listedCandidates', coalesce(json_array_length(discography_json, '$.candidates'), 0))
             END
-        """;
+        """ + RepairCodecColumn;
 
     /// <summary>
     /// Reads job progress without materializing album track lists and candidate maps.
@@ -765,16 +772,19 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 resetIndexRetry: trigger is DownloadTrigger.Retry or DownloadTrigger.RetryChild or DownloadTrigger.Chosen),
         });
         Save(c, next);
+        if (next.State == DownloadState.Cancelled && next.RepairFileId is not null)
+            FileSwapService.CancelRepair(c, next.Id);
         if (next.State == DownloadState.Imported && next.TrackId is { } track)
         {
             if (trigger == DownloadTrigger.Published)
                 c.Execute("""
                     UPDATE file_analysis SET target_mbid=(SELECT target_recording_mbid FROM download_job WHERE id=@job),
                       lookup_requested=1,acoustid_state='none',retry_at=0
-                    WHERE file_id=coalesce(@repair, (SELECT file_id FROM publish_job WHERE id=@publication),
+                    WHERE file_id=coalesce((SELECT new_file_id FROM file_swap WHERE download_job_id=@job),
+                        (SELECT file_id FROM publish_job WHERE id=@publication),
                         (SELECT file_id FROM v_track_playable_file WHERE track_id=@track))
                       AND (SELECT target_recording_mbid FROM download_job WHERE id=@job) IS NOT NULL
-                    """, ("@job", next.Id), ("@track", track), ("@publication", next.PublishJobId), ("@repair", next.RepairFileId));
+                    """, ("@job", next.Id), ("@track", track), ("@publication", next.PublishJobId));
             if (next.ParentId is { } list && next.ItemIndex is { } index)
                 IncludeInPlaylist(c, list, index, track);
             if (trigger == DownloadTrigger.Published && next.Link is { } metadata)
@@ -963,6 +973,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             Verified = r.GetBoolean(36),
             Superseded = r.GetBoolean(37),
             Discography = ReadDiscography(r.GetStringOrNull(40)),
+            RepairCodec = r.GetStringOrNull(41),
             Link = r.GetStringOrNull(38) is { } json ? JsonSerializer.Deserialize(json, DownloadJson.Default.LinkMetadata) : null,
         };
     }

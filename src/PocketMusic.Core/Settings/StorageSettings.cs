@@ -1,3 +1,4 @@
+using PocketMusic.Core.DataSafety.Publishing;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Artwork;
@@ -11,7 +12,13 @@ namespace PocketMusic.Core.Settings;
 /// Collection and trash usage, shared volume space, and the number of hidden items.
 /// </summary>
 public sealed record StorageUsage(bool HasAccess, long CollectionBytes, long TrackCount, long FreeBytes, long TrashBytes,
-    int TrashCount, int HiddenCount);
+    int TrashCount, int HiddenCount)
+{
+    /// <summary>
+    /// Previous audio copies in the trash, counted apart from the trashed tracks.
+    /// </summary>
+    public int TrashCopyCount { get; init; }
+}
 
 /// <summary>
 /// A track listed in trash or hidden items.
@@ -24,7 +31,13 @@ public sealed record HiddenAlbum(long Id, string Title, string Artist);
 /// <summary>
 /// The tracks and albums on a stored-items settings page.
 /// </summary>
-public sealed record StoredItems(IReadOnlyList<StoredTrack> Tracks, IReadOnlyList<HiddenAlbum> Albums);
+public sealed record StoredItems(IReadOnlyList<StoredTrack> Tracks, IReadOnlyList<HiddenAlbum> Albums)
+{
+    /// <summary>
+    /// Previous audio copies held by the replacement journal.
+    /// </summary>
+    public IReadOnlyList<TrashedFileCopy> PreviousCopies { get; init; } = [];
+}
 
 /// <summary>
 /// The library and cache reads and operations behind storage settings.
@@ -53,7 +66,7 @@ public interface IStorageSettings
 /// Reads storage settings from the library database and the shared volume.
 /// </summary>
 public sealed class StorageSettings(LibraryDbWriter writer, IStorageAccess access, IPublishFileSystem files, ITrashPurger trash,
-    SettingsCache cache) : IStorageSettings
+    SettingsCache cache, FileSwapService? swaps = null) : IStorageSettings
 {
     /// <inheritdoc />
     public async Task<StorageUsage> ReadUsageAsync()
@@ -76,7 +89,13 @@ public sealed class StorageSettings(LibraryDbWriter writer, IStorageAccess acces
             connection.Scalar<int>("""
                 SELECT (SELECT count(*) FROM track WHERE hidden_at IS NOT NULL AND state = 'active') +
                        (SELECT count(*) FROM release WHERE hidden_at IS NOT NULL)
-                """))).ConfigureAwait(false);
+                """))
+        {
+            TrashCopyCount = connection.Scalar<int>("""
+                SELECT count(*) FROM file_swap s JOIN file f ON f.id=s.expected_file_id AND f.path=s.trash_path
+                WHERE s.previous_removed=0 AND s.retired_at IS NOT NULL
+                """),
+        }).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -101,7 +120,10 @@ public sealed class StorageSettings(LibraryDbWriter writer, IStorageAccess acces
                 SELECT r.id, r.title, a.name FROM release r JOIN artist a ON a.id = r.album_artist_id
                 WHERE r.hidden_at IS NOT NULL ORDER BY r.title_norm, r.id
                 """, row => new HiddenAlbum(row.GetInt64(0), row.GetString(1), row.GetString(2)));
-            return new StoredItems(tracks, albums);
+            return new StoredItems(tracks, albums)
+            {
+                PreviousCopies = trash && swaps is not null ? swaps.ReadTrash(connection) : [],
+            };
         }).ConfigureAwait(false);
     }
 

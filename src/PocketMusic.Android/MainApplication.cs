@@ -211,6 +211,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<AccessGateViewModel>();
         services.AddSingleton<LibraryOverviewViewModel>();
 
+        services.AddSingleton<PlaybackFileLeases>();
         services.AddSingleton<IPlaybackSnapshotStore, PlaybackSnapshotStore>();
         services.AddSingleton<IPlaybackCatalogue, LibraryPlaybackCatalogue>();
         services.AddSingleton<PlaybackSessionState>();
@@ -237,6 +238,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PublishJournal>();
         services.AddSingleton<IPathReservations>(sp => sp.GetRequiredService<PublishJournal>());
         services.AddSingleton<Publisher>();
+        services.AddSingleton<FileSwapService>();
+        services.AddSingleton<PocketMusic.Core.Library.SharingIndex>();
         services.AddSingleton<Reconciler>();
         services.AddSingleton<IStartupReconciliation>(sp => sp.GetRequiredService<Reconciler>());
         services.AddSingleton<PublishQueue>();

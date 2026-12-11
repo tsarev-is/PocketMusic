@@ -1,10 +1,12 @@
 #if DEBUG
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Cryptography;
 using Android.Content;
 using Android.Util;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Crypto;
 using PocketMusic.Core.DataSafety.Publishing;
@@ -99,6 +101,33 @@ internal static class DataSafetyDebug
                 break;
             case "stage":
                 await StageAsync(services, argument).ConfigureAwait(false);
+                break;
+            case "swap":
+                await SwapAsync(services, argument).ConfigureAwait(false);
+                break;
+            case "swap-undo":
+                var undone = await services.GetRequiredService<FileSwapService>().UndoAsync(long.Parse(argument, CultureInfo.InvariantCulture))
+                    .ConfigureAwait(false);
+                Log.Info(Tag, $"swap-undo: {undone}");
+                break;
+            case "swap-reconcile":
+                await services.GetRequiredService<FileSwapService>().ReconcileAsync().ConfigureAwait(false);
+                Log.Info(Tag, "swap-reconcile: done");
+                break;
+            case "sql":
+                Query(services, argument);
+                break;
+            case "playlist":
+                // "<name>|<track ID>,<track ID>,...": a playlist made as the owner would, then the managed M3U8 export.
+                var spec = argument.Split('|');
+                var playlist = await services.GetRequiredService<PocketMusic.Core.Library.Ui.PlaylistService>()
+                    .CreateAsync(spec[0], spec[1].Split(',').Select(id => long.Parse(id, CultureInfo.InvariantCulture)).ToArray()).ConfigureAwait(false);
+                var written = await services.GetRequiredService<M3u8Exporter>()
+                    .ExportAsync(services.GetRequiredService<IStorageAccess>().CollectionRoot).ConfigureAwait(false);
+                Log.Info(Tag, $"playlist: id={playlist} exported files={written}");
+                break;
+            case "webm-check":
+                await WebmCheckAsync(services).ConfigureAwait(false);
                 break;
             default:
                 Log.Warn(Tag, "unknown command " + command);
@@ -236,6 +265,73 @@ internal static class DataSafetyDebug
         Log.Info(Tag, $"stage: before publishing the staged file exists={File.Exists(staged)}");
         var result = await services.GetRequiredService<IPublishRequests>().PublishAsync(new PublishRequest(PublishKind.Share, staged, Staging: true)).ConfigureAwait(false);
         Log.Info(Tag, $"stage: outcome={result.Outcome} track={result.TrackId} code={result.ErrorCode} path={result.TargetPath} staging folder exists afterwards={Directory.Exists(folder)}");
+    }
+
+    private static async Task SwapAsync(IServiceProvider services, string argument)
+    {
+        // "<track ID>|<path of the new copy>[|review]": the copy is put in private staging, as a verified candidate would be, and
+        // the track is replaced through the logical journal.
+        var parts = argument.Split('|');
+        var track = long.Parse(parts[0], CultureInfo.InvariantCulture);
+        var swaps = services.GetRequiredService<FileSwapService>();
+        var files = services.GetRequiredService<IPublishFileSystem>();
+        var folder = Path.Combine(services.GetRequiredService<IAppDirectories>().StagingDirectory, "swap-" + Guid.NewGuid().ToString("N"));
+        files.CreateDirectory(folder);
+        var staged = Path.Combine(folder, Path.GetFileName(parts[1]));
+        files.Copy(parts[1], staged, null, CancellationToken.None);
+        if (await swaps.GetVersionAsync(track).ConfigureAwait(false) is not { } version)
+        {
+            Log.Warn(Tag, $"swap: track {track} has no current version");
+            return;
+        }
+
+        Log.Info(Tag, $"swap: track {track} expected file {version.FileId}, staged {staged}");
+        var result = await swaps.ReplaceAsync(new(FileSwapKind.Manual, [new(track, version, staged, parts.Length > 2 && parts[2] == "review")]))
+            .ConfigureAwait(false);
+        Log.Info(Tag, $"swap: {result}");
+    }
+
+    private static void Query(IServiceProvider services, string sql)
+    {
+        var rows = services.GetRequiredService<LibraryDatabase>().Read(connection =>
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            using var reader = command.ExecuteReader();
+            var result = new List<string>();
+            while (reader.Read())
+            {
+                result.Add(string.Join(" | ", Enumerable.Range(0, reader.FieldCount)
+                    .Select(i => reader.IsDBNull(i) ? "NULL" : Convert.ToString(reader.GetValue(i), CultureInfo.InvariantCulture))));
+            }
+
+            return result;
+        });
+        Log.Info(Tag, $"sql: {rows.Count} rows");
+        foreach (var row in rows)
+        {
+            Log.Info(Tag, "sql: " + row);
+        }
+    }
+
+    private static async Task WebmCheckAsync(IServiceProvider services)
+    {
+        // Runs the one-time check of downloaded WebM copies again, as after an upgrade, without waiting for the batch scheduler.
+        await services.GetRequiredService<LibraryDbWriter>().ExecuteAsync(connection =>
+            Exec(connection, "DELETE FROM app_state WHERE key='downloads.webm-index-check-completed'")).ConfigureAwait(false);
+        var work = services.GetServices<IMaintenanceWork>().Single(w => w.Name == "webm-download-check");
+        long? after = null;
+        while (await work.NextAsync(after, 50, CancellationToken.None).ConfigureAwait(false) is { Count: > 0 } batch)
+        {
+            foreach (var item in batch)
+            {
+                await work.ProcessAsync(item, CancellationToken.None).ConfigureAwait(false);
+                Log.Info(Tag, $"webm-check: file {item} checked");
+                after = item;
+            }
+        }
+
+        Log.Info(Tag, "webm-check: done");
     }
 
     private static void Exec(SqliteConnection connection, string sql, params (string Name, object Value)[] parameters)

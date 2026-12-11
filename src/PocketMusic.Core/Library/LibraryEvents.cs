@@ -61,6 +61,16 @@ public sealed record LibraryChange(IReadOnlyList<long> TrackIds, LibraryChangeKi
     /// Gets the path whose bytes were replaced in place, so playback can reopen an already buffered copy.
     /// </summary>
     public string? ReplacedPath { get; init; }
+
+    /// <summary>
+    /// The primary path changed while existing native streams could remain usable.
+    /// </summary>
+    public bool PrimaryFilesChanged { get; init; }
+
+    /// <summary>
+    /// The previous path of a repaired download, used to reopen a blocked queue entry.
+    /// </summary>
+    public string? RepairedPath { get; init; }
 }
 
 /// <summary>

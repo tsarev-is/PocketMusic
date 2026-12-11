@@ -1,6 +1,9 @@
+using PocketMusic.Core.DataSafety.Backup;
+using PocketMusic.Core.Playback;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.DataSafety.Reconciliation;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Library;
 using PocketMusic.Tests.Library;
 
 namespace PocketMusic.Tests.DataSafety;
@@ -101,9 +104,12 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
 
     public System.Collections.Concurrent.ConcurrentQueue<string> Hashed { get; } = new();
 
+    public Action<string>? HashHook { get; set; }
+
     public string ComputeSha256(string path)
     {
         Hashed.Enqueue(path);
+        HashHook?.Invoke(path);
         return _inner.ComputeSha256(path);
     }
 
@@ -128,8 +134,17 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
         }
     }
 
+    /// <summary>
+    /// The shared collection folder. When set, a rename that touches it must stay within one folder, as the document provider
+    /// of the Android collection allows.
+    /// </summary>
+    public string? DocumentTree { get; set; }
+
     public void Move(string from, string to)
     {
+        if (DocumentTree is { } tree && (CollectionPaths.IsInside(from, tree) || CollectionPaths.IsInside(to, tree))
+            && Path.GetDirectoryName(from) != Path.GetDirectoryName(to))
+            throw new IOException("Collection publication must rename within its destination directory.");
         BeforeMove?.Invoke(from, to);
         _inner.Move(from, to);
         AfterMove?.Invoke(from, to);
@@ -201,10 +216,27 @@ internal sealed class DataSafetyFixture : IAsyncDisposable
 
     public Reconciler Reconciler { get; private set; } = null!;
 
+    public M3u8Exporter Exporter() => new(Library.Database, Library.AppState, Files, Library.Log.For<M3u8Exporter>());
+
+    public FileSwapService Swaps(ICrashPoint? crash = null, PlaybackFileLeases? leases = null,
+        Core.Metadata.Outbound.ExternalServices? grants = null)
+    {
+        // The journal moves files only as the Android collection allows.
+        Files.DocumentTree = Library.CollectionRoot;
+        return new(Library.Writer, Files, Library.Storage, Directories, Library.Tags, Library.Events, Library.MediaIndex,
+            Exporter(), Publisher, leases ?? new PlaybackFileLeases(), Library.ScanGate, crash ?? new NoCrashPoint(),
+            Library.Time, Library.Log.For<FileSwapService>(), grants);
+    }
+
     public static async Task<DataSafetyFixture> CreateAsync()
     {
         return new DataSafetyFixture(await TempLibrary.CreateAsync());
     }
+
+    /// <summary>
+    /// The journal and publisher over a library another harness owns and disposes.
+    /// </summary>
+    public static DataSafetyFixture Over(TempLibrary library) => new(library);
 
     /// <summary>
     /// Builds the journal, the publisher and the reconciliation anew over the same database and disk.

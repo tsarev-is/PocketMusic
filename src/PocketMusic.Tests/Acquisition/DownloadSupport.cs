@@ -1,3 +1,4 @@
+using PocketMusic.Core.Analysis;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Acquisition;
@@ -287,8 +288,16 @@ internal sealed class DownloadHarness : IAsyncDisposable
             Library.Log.For<DownloadCoordinator>());
     }
 
-    public DownloadFileReplacement RepairPublisher() => new(Library.Writer, Safety.Files, Library.Tags, Library.Events,
-        Library.MediaIndex, Store, Files, Safety.Directories, Safety.Journal, Library.ScanGate, Library.Log.For<DownloadFileReplacement>());
+    public IAudioAnalyzer RepairDecoder { get; set; } = new CompleteRepairDecoder();
+
+    public DownloadFileReplacement RepairPublisher(ICrashPoint? crash = null) => new(Library.Writer, Safety.Swaps(crash),
+        Safety.Files, RepairDecoder, Store, Files, Safety.Directories, Library.Storage, Library.Tags, Library.Events, Library.MediaIndex,
+        Library.ScanGate, Library.Log.For<DownloadFileReplacement>());
+
+    private sealed class CompleteRepairDecoder : IAudioAnalyzer
+    {
+        public AudioMeasurements Analyze(string path, CancellationToken token) => new(null, 0, null, null, 2008, []);
+    }
 
     public DownloadedWebmCheck WebmCheck() => new(Library.Writer, Library.AppState, Safety.Files, Coordinator, Library.Events, Library.Log.For<DownloadedWebmCheck>());
 

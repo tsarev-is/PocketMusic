@@ -10,6 +10,9 @@ using Avalonia;
 using CommunityToolkit.Mvvm.Input;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.Core.Text;
+using PocketMusic.Settings;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.DesignSystem;
 using PocketMusic.Discography;
@@ -111,6 +114,8 @@ public sealed class DownloadsView : Grid
             {
                 DownloadSectionHeader header => SectionHeader(header),
                 DownloadRowModel row => new DownloadRowView(row),
+                DownloadsViewModel.ReviewHeading => ReviewHeader(),
+                FileSwapReview review => ReviewRow(review),
                 _ => new Control(),
             }, supportsRecycling: false),
         };
@@ -332,6 +337,71 @@ public sealed class DownloadsView : Grid
         }
 
         return layout;
+    }
+
+    private static Control ReviewHeader()
+    {
+        var title = Ui.Text(FileSwapTexts.ReviewHeading, "Title2", 2);
+        title.Margin = new Thickness(16, 0);
+        AutomationProperties.SetHeadingLevel(title, 2);
+        return title;
+    }
+
+    private Control ReviewRow(FileSwapReview review)
+    {
+        var expired = review.Status.State == "expired";
+        var row = new SettingsRow(review.Title)
+        {
+            Margin = new Thickness(16, 0),
+            Description = expired ? FileSwapTexts.ReviewExpired
+                : review.Status is { Reason: FileSwapService.Changed, TrackPosition: { } position }
+                ? FileSwapTexts.Cancelled(position)
+                : RuPlural.Track.Count(review.Candidates.Count),
+        };
+        row.SetAction(expired
+            ? Ui.Button(Strings.LibActionHide, () => _ = _model.DismissSwapReviewAsync(review), "text")
+            : Ui.Button(FileSwapTexts.Review, () => OpenSwapReview(review), "secondary"));
+        return row;
+    }
+
+    private void OpenSwapReview(FileSwapReview review)
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host || Ui.Service<SnackbarQueue>() is not { } messages) return;
+        var actions = new StackPanel
+        {
+            Spacing = 8,
+            Children = { Ui.Button(FileSwapTexts.ReplaceAnyway, () => _ = ApplyAsync(asNew: false), "secondary") },
+        };
+        if (review.Kind == FileSwapKind.Import)
+            actions.Children.Add(Ui.Button(FileSwapTexts.AddAsNew, () => _ = ApplyAsync(asNew: true), "secondary"));
+        actions.Children.Add(Ui.Button(FileSwapTexts.DecideLater, () => host.TryCloseTop(), "text"));
+        host.Show(new BottomSheet(Ui.Text(review.Title, "Title2", 2), actions));
+
+        async Task ApplyAsync(bool asNew)
+        {
+            if (!host.TryCloseTop()) return;
+            var result = await _model.ApplySwapReviewAsync(review, asNew);
+            var text = result.Reason switch
+            {
+                FileSwapService.Changed when result.TrackPosition is { } position => FileSwapTexts.Cancelled(position),
+                "review_expired" => FileSwapTexts.ReviewExpired,
+                _ when result.AddedAsNew => FileSwapTexts.TracksAdded,
+                _ when result.Switched => FileSwapTexts.CopiesReplaced,
+                _ => Strings.SettingsFailed,
+            };
+            messages.Show(new(text, result.Switched ? new SwapUndo(() => _ = UndoAsync(result.Id)) : null));
+        }
+
+        async Task UndoAsync(long id)
+        {
+            var result = await _model.UndoSwapAsync(id);
+            messages.Show(new(result.Switched ? Strings.SettingsRestored : FileSwapTexts.UndoUnavailable(result)));
+        }
+    }
+
+    private sealed class SwapUndo(Action undo) : IUndoableOperation
+    {
+        public void Undo() => undo();
     }
 
     private void OpenChoice(DownloadRowModel row)

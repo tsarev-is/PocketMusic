@@ -1,0 +1,49 @@
+namespace PocketMusic.Core.DataSafety.Publishing;
+
+/// <summary>
+/// The source of a logical replacement. Import candidates remain available for the owner's decision.
+/// </summary>
+public enum FileSwapKind { Manual, Upgrade, Import, Repair }
+
+/// <summary>
+/// The version captured when a replacement candidate is selected.
+/// </summary>
+public sealed record FileSwapVersion(long FileId, string Sha256);
+
+/// <summary>
+/// A verified candidate in private staging. The journal owns the staged file once it accepts the request.
+/// </summary>
+public sealed record FileSwapCandidate(long TrackId, FileSwapVersion Expected, string StagingPath, bool NeedsReview = false);
+
+/// <summary>
+/// A request to replace one track or a group in the supplied album order.
+/// </summary>
+public sealed record FileSwapRequest(FileSwapKind Kind, IReadOnlyList<FileSwapCandidate> Candidates,
+    string? Operation = null, long? GrantEpoch = null)
+{
+    internal long? DownloadJobId { get; init; }
+    internal long? ExpectedMtime { get; init; }
+}
+
+/// <summary>
+/// A persisted outcome. Only the group ID is needed to undo a complete replacement.
+/// </summary>
+public sealed record FileSwapResult(long Id, string State, string? Reason = null, int? TrackPosition = null, bool AddedAsNew = false)
+{
+    /// <summary>
+    /// Whether the primary file or files were switched successfully.
+    /// </summary>
+    public bool Switched => !AddedAsNew && State is ("switched" or "retired" or "done");
+}
+
+/// <summary>
+/// A staged replacement awaiting the owner's decision.
+/// </summary>
+public sealed record FileSwapReview(long Id, FileSwapKind Kind, string Title, DateTimeOffset ExpiresAt,
+    IReadOnlyList<FileSwapCandidate> Candidates, FileSwapResult Status);
+
+/// <summary>
+/// A previous copy with bytes in the trash directory.
+/// </summary>
+public sealed record TrashedFileCopy(long Id, long GroupId, long TrackId, string Title, string Artist, long Size,
+    DateTimeOffset TrashedAt, bool Damaged, bool Album, FileSwapResult? TrackUndo, FileSwapResult? AlbumUndo);

@@ -60,6 +60,7 @@ public static class TableClasses
 
         // data safety
         ["publish_job"] = TableClass.Excluded,
+        ["file_swap"] = TableClass.Excluded,
         ["backup_status"] = TableClass.Excluded,
 
         // The state of imports in progress on this phone.

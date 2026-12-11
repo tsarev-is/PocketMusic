@@ -1,3 +1,4 @@
+using PocketMusic.Core.DataSafety.Publishing;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
@@ -90,6 +91,7 @@ public sealed class TrashPurger : ITrashPurger
     public static readonly TimeSpan Interval = TimeSpan.FromHours(24);
 
     private readonly IPublishFileSystem _files;
+    private readonly FileSwapService? _swaps;
     private readonly LibraryDbWriter _writer;
     private readonly IStorageAccess _storage;
     private readonly IMediaIndexNotifier _mediaIndex;
@@ -98,9 +100,10 @@ public sealed class TrashPurger : ITrashPurger
     private readonly ILogger<TrashPurger> _logger;
     private readonly SemaphoreSlim _lock = new(1, 1);
 
-    public TrashPurger(LibraryDbWriter writer, IStorageAccess storage, IMediaIndexNotifier mediaIndex, LibraryEvents events, TimeProvider time, ILogger<TrashPurger> logger, IPublishFileSystem files)
+    public TrashPurger(LibraryDbWriter writer, IStorageAccess storage, IMediaIndexNotifier mediaIndex, LibraryEvents events, TimeProvider time, ILogger<TrashPurger> logger, IPublishFileSystem files, FileSwapService? swaps = null)
     {
         _files = files;
+        _swaps = swaps;
         _writer = writer;
         _storage = storage;
         _mediaIndex = mediaIndex;
@@ -116,7 +119,7 @@ public sealed class TrashPurger : ITrashPurger
         var ids = await _writer.Database.ReadAsync(
             c => c.Query("SELECT id FROM track WHERE state = 'trashed' AND trashed_at <= @limit", r => r.GetInt64(0), ("@limit", limit)),
             cancellationToken).ConfigureAwait(false);
-        return await PurgeAsync(ids, cancellationToken).ConfigureAwait(false);
+        return await PurgeAllAsync(ids, limit, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -131,7 +134,16 @@ public sealed class TrashPurger : ITrashPurger
         var ids = await _writer.Database.ReadAsync(
             c => c.Query("SELECT id FROM track WHERE state = 'trashed'", r => r.GetInt64(0)),
             cancellationToken).ConfigureAwait(false);
-        return await PurgeAsync(ids, cancellationToken).ConfigureAwait(false);
+        return await PurgeAllAsync(ids, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<PurgeResult> PurgeAllAsync(IReadOnlyList<long> ids, long? limit, CancellationToken token)
+    {
+        var tracks = await PurgeAsync(ids, token).ConfigureAwait(false);
+        if (_swaps is null) return tracks;
+        var copies = await _swaps.PurgeCopiesAsync(null, limit, token).ConfigureAwait(false);
+        return new(tracks.DeletedTracks, tracks.DeletedFiles + copies.DeletedFiles,
+            tracks.FailedTracks + copies.FailedTracks, tracks.NoAccess || copies.NoAccess);
     }
 
     /// <inheritdoc />
@@ -144,7 +156,7 @@ public sealed class TrashPurger : ITrashPurger
                 WHERE EXISTS (SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = f.id AND t.state = 'trashed')
                   AND NOT EXISTS (SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = f.id AND t.state = 'active')
                   AND f.publish_state = 'published'
-                """),
+                """) + c.Scalar<long>(FileSwapService.TrashBytes),
             cancellationToken);
     }
 
@@ -166,6 +178,7 @@ public sealed class TrashPurger : ITrashPurger
             {
                 try
                 {
+                    if (_swaps is not null) await _swaps.ReconcileAsync(cancellationToken).ConfigureAwait(false);
                     await PurgeExpiredAsync(cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
@@ -226,6 +239,7 @@ public sealed class TrashPurger : ITrashPurger
             if (purged.Count > 0)
             {
                 _events.Raise(new LibraryChange(purged, LibraryChangeKind.Deleted));
+                if (_swaps is not null) await _swaps.ReconcileAsync(cancellationToken).ConfigureAwait(false);
             }
 
             return new PurgeResult(purged.Count, deletedPaths.Count, failed, false);
@@ -248,6 +262,8 @@ public sealed class TrashPurger : ITrashPurger
             SELECT f.id, f.path, f.size, f.mtime,
                 EXISTS (SELECT 1 FROM track_file other JOIN track t ON t.id = other.track_id
                         WHERE other.file_id = f.id AND other.track_id <> @t AND t.state <> 'deleted')
+                OR EXISTS (SELECT 1 FROM file_swap s WHERE s.expected_file_id=f.id AND s.expected_sha256=f.sha256
+                    AND s.previous_removed=0 AND s.state IN ('switched','retired','done'))
             FROM track_file tf JOIN file f ON f.id = tf.file_id
             WHERE tf.track_id = @t
             """,
@@ -308,7 +324,11 @@ public sealed class TrashPurger : ITrashPurger
         if (shared.Count > 0)
         {
             var (list, parameters) = Sql.InList(shared, "f");
-            c.Execute($"DELETE FROM file WHERE id IN {list} AND NOT EXISTS (SELECT 1 FROM track_file WHERE file_id = file.id)", parameters);
+            c.Execute($"""
+                DELETE FROM file WHERE id IN {list} AND NOT EXISTS (SELECT 1 FROM track_file WHERE file_id = file.id)
+                    AND NOT EXISTS (SELECT 1 FROM file_swap s WHERE s.expected_file_id=file.id AND s.expected_sha256=file.sha256
+                        AND s.previous_removed=0 AND s.state IN ('switched','retired','done'))
+                """, parameters);
         }
 
         return new PurgeOutcome(TrackOutcome.Deleted, deleted);

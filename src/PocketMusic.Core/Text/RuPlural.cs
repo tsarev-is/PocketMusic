@@ -31,6 +31,11 @@ public readonly record struct RuPlural(string One, string Few, string Many)
     public static readonly RuPlural File = new("файл", "файла", "файлов");
 
     /// <summary>
+    /// Russian noun forms for counts of previous file copies.
+    /// </summary>
+    public static readonly RuPlural Copy = new("копия", "копии", "копий");
+
+    /// <summary>
     /// Russian noun forms for day counts.
     /// </summary>
     public static readonly RuPlural Day = new("день", "дня", "дней");

@@ -220,7 +220,12 @@ internal sealed class AndroidPublishFileSystem(Context context, AndroidStorageAc
     /// Opens a seekable collection document for a native decoder through the granted tree.
     /// The caller owns the returned descriptor.
     /// </summary>
-    internal ParcelFileDescriptor OpenAudioDocument(string path) => OpenDescriptor(Document(Require(path).Id), "r");
+    internal ParcelFileDescriptor OpenAudioDocument(string path)
+    {
+        if (InTree(path)) return OpenDescriptor(Document(Require(path).Id), "r");
+        using var privateFile = new Java.IO.File(PrivatePath(path));
+        return ParcelFileDescriptor.Open(privateFile, ParcelFileMode.ReadOnly) ?? throw new IOException("Cannot open staged audio.");
+    }
 
     private ParcelFileDescriptor OpenDescriptor(Uri uri, string mode) =>
         Provider(() => _resolver.OpenFileDescriptor(uri, mode)) ?? throw new IOException("Cannot open the document.");

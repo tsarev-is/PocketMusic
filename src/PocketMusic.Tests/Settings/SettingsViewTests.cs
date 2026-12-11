@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Crypto;
+using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Import;
@@ -350,6 +351,26 @@ public sealed class SettingsViewTests
     }
 
     [AvaloniaTest]
+    [TestCase(2, 8, "2 трека · 8 копий · 30 МБ")]
+    [TestCase(0, 1, "1 копия · 30 МБ")]
+    [TestCase(3, 0, "3 трека · 30 МБ")]
+    [TestCase(0, 0, "Пусто")]
+    public void TrashSummaryCountsPreviousCopiesApartFromTracks(int tracks, int copies, string expected)
+    {
+        using var fixture = new SettingsViewFixture();
+        fixture.Usage.Loading = new();
+        var view = new SettingsView(fixture.Model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            fixture.Usage.Loading.SetResult(new(true, 1, 1, 1, 30_000_000, tracks, 0) { TrashCopyCount = copies });
+            ShellHarness.PumpUntil(() => fixture.Model.Usage is not null);
+            Assert.That(Row(view, "Корзина").Value, Is.EqualTo(expected));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public void StoragePlaceholdersResolveAndClearHasItsOwnFocus()
     {
         using var fixture = new SettingsViewFixture();
@@ -533,6 +554,38 @@ public sealed class SettingsViewTests
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
             Assert.That(VisibleText(empty).Select(text => text.Text), Does.Contain("Скрытого нет").And.Contain("Скрытые треки не показываются в списках и поиске"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void TrashShowsPreviousCopySizeAndRetentionAndOffersRestoreOnlyForUndamagedCopies()
+    {
+        using var fixture = new SettingsViewFixture();
+        var now = fixture.Clock.GetUtcNow();
+        fixture.Usage.Items = new([], [])
+        {
+            PreviousCopies =
+            [
+                new(10, 10, 1, "Трек", "Кино", 1024, now.AddDays(-2), false, false, new(10, "available"), null),
+                new(11, 11, 2, "Другой трек", "Кино", 2048, now, true, false, null, null),
+            ],
+        };
+        var trash = new StoredItemsView(Stored(fixture, new RecordingLibraryCommands()), trash: true);
+        var sheets = new SheetHost { Page = trash };
+        var window = DesignTestApp.Show(sheets);
+        try
+        {
+            var previous = Row(trash, "Прежняя копия: Кино - Трек");
+            Assert.That(previous.Description, Is.EqualTo(SettingsText.Size(1024) + " · Осталось 28 дней"));
+            Assert.That(Row(trash, "Повреждённая копия: Кино - Другой трек").Description,
+                Does.Contain("Осталось 30 дней"));
+            Click(ButtonNamed(trash, "Действия, Прежняя копия: Кино - Трек"));
+            Assert.That(ButtonNamed(sheets, "Вернуть прежний"), Is.Not.Null);
+            sheets.TryCloseTop();
+            Click(ButtonNamed(trash, "Действия, Повреждённая копия: Кино - Другой трек"));
+            Assert.That(Visible<Button>(Visible<BottomSheet>(sheets).Last())
+                .Select(button => AutomationProperties.GetName(button)), Does.Not.Contain("Вернуть прежний"));
         }
         finally { window.Close(); }
     }

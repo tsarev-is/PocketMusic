@@ -460,7 +460,7 @@ public sealed class PublishJournal : IPathReservations
             return true;
         }
 
-        return _files.FileExists(path);
+        return FileSwapService.ReservesPath(c, path) || _files.FileExists(path);
     }
 
     private void Reserve(string target)

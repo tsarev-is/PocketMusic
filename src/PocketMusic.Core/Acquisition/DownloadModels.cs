@@ -691,6 +691,7 @@ public sealed record DownloadJob
     public long? RepairFileId => RepairTarget?.FileId;
 
     internal DownloadRepairTarget? RepairTarget => DownloadRepairTarget.Parse(TargetRef);
+    internal string? RepairCodec { get; init; }
 
     /// <summary>
     /// Gets the chosen copy.

@@ -141,7 +141,7 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
     private readonly CancellationTokenSource _lifetime = new();
     private Task? _periodicPurge;
     private bool _started;
-    private bool _reconcileAgain;
+    private int _reconcileAgain;
     private bool _subscribed;
     private bool _disposed;
     private bool _restoreDecided;
@@ -240,7 +240,7 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
         _offer = null;
 
         // The restored database carries the unfinished publications of this phone: they are brought to an end again.
-        _reconcileAgain = true;
+        Volatile.Write(ref _reconcileAgain, 1);
         return ContinueAsync(_lifetime.Token);
     }
 
@@ -332,8 +332,10 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
 
     private void OnStorageChanged(object? sender, EventArgs e)
     {
-        // Raised on every return to the app; with the collection already available there is nothing to continue.
-        if (_status == CollectionStatus.Ready && _reconciliation.IsComplete && _storage.HasCollectionAccess && _storage.IsMounted)
+        // A ready process still needs to replay the journal when a collection grant or mount comes back.
+        var readable = _storage.HasCollectionAccess && _storage.IsMounted;
+        if (!readable) Volatile.Write(ref _reconcileAgain, 1);
+        if (_status == CollectionStatus.Ready && _reconciliation.IsComplete && readable && Volatile.Read(ref _reconcileAgain) == 0)
         {
             return;
         }
@@ -368,6 +370,7 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
         {
             if (!_storage.HasCollectionAccess || !_storage.IsMounted)
             {
+                Volatile.Write(ref _reconcileAgain, 1);
                 SetStatus(CollectionStatus.WaitingForAccess);
                 return;
             }
@@ -394,9 +397,8 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
             // The collection is readable now; only the scan and new publications wait for the journal to be brought in line with
             // the disk. It starts here, with access in hand, so a grant that comes after the first start is not missed.
             SetStatus(CollectionStatus.Ready);
-            if (_reconcileAgain || !_reconciliation.IsComplete)
+            if (Interlocked.Exchange(ref _reconcileAgain, 0) != 0 || !_reconciliation.IsComplete)
             {
-                _reconcileAgain = false;
                 await _reconciliation.ReconcileAsync(cancellationToken).ConfigureAwait(false);
             }
 

@@ -284,6 +284,16 @@ public sealed class SettingsView : UserControl
         _preamp.IsVisible = _model.Loudness == LoudnessMode.Auto;
     }
 
+    private static string TrashSummary(StorageUsage usage)
+    {
+        if (usage.TrashCount == 0 && usage.TrashCopyCount == 0) return Strings.SettingsEmpty;
+        var parts = new List<string>(3);
+        if (usage.TrashCount > 0) parts.Add(RuPlural.Track.Count(usage.TrashCount));
+        if (usage.TrashCopyCount > 0) parts.Add(RuPlural.Copy.Count(usage.TrashCopyCount));
+        parts.Add(SettingsText.Size(usage.TrashBytes));
+        return string.Join(" · ", parts);
+    }
+
     private void UpdateStorage()
     {
         var access = _model.HasAccess;
@@ -292,8 +302,7 @@ public sealed class SettingsView : UserControl
             ? SettingsText.Usage(usage.CollectionBytes, usage.TrackCount) : null;
         _access.IsVisible = !access;
         _free.Value = access && usage is { HasAccess: true } ? SettingsText.Size(usage.FreeBytes) : access ? null : Strings.SettingsFreeSpaceUnavailable;
-        _trash.Value = usage is null ? null : usage.TrashCount == 0 ? Strings.SettingsEmpty :
-            $"{RuPlural.Track.Count(usage.TrashCount)} · {SettingsText.Size(usage.TrashBytes)}";
+        _trash.Value = usage is null ? null : TrashSummary(usage);
         _hidden.Value = usage is null ? null : usage.HiddenCount == 0 ? Strings.SettingsNone : RuNumber.Format(usage.HiddenCount);
         _cache.Value = _model.CacheBytes is { } bytes ? SettingsText.Size(bytes) : null;
         _clearCache.IsEnabled = _model.CanClearCache;

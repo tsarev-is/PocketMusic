@@ -25,6 +25,7 @@ public sealed class M3u8Exporter
     private readonly AppStateStore _state;
     private readonly IPublishFileSystem _files;
     private readonly ILogger<M3u8Exporter> _logger;
+    private readonly SemaphoreSlim _exports = new(1, 1);
 
     /// <summary>
     /// Creates the exporter.
@@ -76,30 +77,55 @@ public sealed class M3u8Exporter
     /// <returns>
     /// The number of files written.
     /// </returns>
-    public async Task<int> ExportAsync(string collectionRoot)
+    public Task<int> ExportAsync(string collectionRoot) => RunExportAsync(collectionRoot, null);
+
+    internal Task<int> RefreshManagedAsync(string collectionRoot, IReadOnlyList<long> tracks) =>
+        RunExportAsync(collectionRoot, tracks.ToHashSet());
+
+    private async Task<int> RunExportAsync(string collectionRoot, IReadOnlySet<long>? changedTracks)
+    {
+        await _exports.WaitAsync().ConfigureAwait(false);
+        try { return await ExportAsync(collectionRoot, changedTracks).ConfigureAwait(false); }
+        finally { _exports.Release(); }
+    }
+
+    private async Task<int> ExportAsync(string collectionRoot, IReadOnlySet<long>? changedTracks)
     {
         var directory = Path.Combine(collectionRoot, FolderName);
-        var playlists = await _database.ReadAsync(connection => ReadPlaylists(connection, directory)).ConfigureAwait(false);
-        var previous = await ReadNamesAsync().ConfigureAwait(false);
-        if (playlists.Count == 0 && previous.Count == 0)
+        var playlists = await _database.ReadAsync(connection => ReadPlaylists(connection, directory, changedTracks)).ConfigureAwait(false);
+        var exported = await ReadNamesAsync().ConfigureAwait(false);
+        var previous = exported.Select(e => e.File).ToList();
+        if (previous.Count == 0 && (changedTracks is not null || playlists.Count == 0))
         {
             return 0;
         }
 
+        // A refresh rewrites the file each playlist was exported to, found by its ID: a rename or a new playlist with the same
+        // name since the last export does not move the content to another file. Names saved before IDs were kept are matched
+        // by the recomputed name, as before.
+        var byId = exported.Where(e => e.Id is not null).ToDictionary(e => e.Id!.Value, e => e.File);
+        var legacy = byId.Count == 0;
         _files.CreateDirectory(directory);
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var written = new List<string>();
-        var expected = new List<string>();
+        var expected = new List<(long Id, string File)>();
         foreach (var playlist in playlists)
         {
-            var name = UniqueName(playlist.Name, used);
-            expected.Add(name + ".m3u8");
+            var filename = UniqueName(playlist.Name, used) + ".m3u8";
+            if (changedTracks is not null)
+            {
+                if (playlist.Content is null) continue;
+                if (!legacy) filename = byId.GetValueOrDefault(playlist.Id) ?? "";
+                if (!previous.Contains(filename, StringComparer.OrdinalIgnoreCase)) continue;
+            }
+            expected.Add((playlist.Id, filename));
+            var name = filename[..^".m3u8".Length];
             var final = Path.Combine(directory, name + ".m3u8");
             var temporary = Path.Combine(directory, "." + name + ".m3u8.tmp");
             var verified = false;
             try
             {
-                Write(temporary, playlist.Content);
+                Write(temporary, playlist.Content!);
                 verified = true;
                 _files.Replace(temporary, final);
                 written.Add(name + ".m3u8");
@@ -115,11 +141,14 @@ public sealed class M3u8Exporter
                 {
                     _logger.LogWarning(deleteFailure, "{Path} could not be deleted.", temporary);
                 }
+                if (changedTracks is not null) throw;
             }
         }
 
+        if (changedTracks is not null) return written.Count;
+
         // Only files of playlists that no longer exist go: a playlist whose rewrite failed keeps its earlier file.
-        foreach (var old in previous.Where(n => !expected.Contains(n, StringComparer.OrdinalIgnoreCase)))
+        foreach (var old in previous.Where(n => !expected.Any(e => string.Equals(e.File, n, StringComparison.OrdinalIgnoreCase))))
         {
             var path = Path.Combine(directory, old);
             if (Path.GetFileName(path) == old && old.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
@@ -128,8 +157,10 @@ public sealed class M3u8Exporter
             }
         }
 
-        var present = expected.Where(n => written.Contains(n, StringComparer.OrdinalIgnoreCase) || previous.Contains(n, StringComparer.OrdinalIgnoreCase));
-        await _state.SetAsync(NamesKey, string.Join('\n', present)).ConfigureAwait(false);
+        var present = expected.Where(e => written.Contains(e.File, StringComparer.OrdinalIgnoreCase)
+            || previous.Contains(e.File, StringComparer.OrdinalIgnoreCase));
+        await _state.SetAsync(NamesKey, string.Join('\n',
+            present.Select(e => e.Id.ToString(CultureInfo.InvariantCulture) + "\t" + e.File))).ConfigureAwait(false);
         return written.Count;
     }
 
@@ -183,7 +214,8 @@ public sealed class M3u8Exporter
             throw new IOException("The playlist did not pass verification.");
     }
 
-    private async Task<List<string>> ReadNamesAsync()
+    // Each line is "<playlist ID>\t<file name>"; a line without an ID was saved by an earlier version.
+    private async Task<List<(long? Id, string File)>> ReadNamesAsync()
     {
         var json = await _state.GetAsync(NamesKey).ConfigureAwait(false);
         if (string.IsNullOrEmpty(json))
@@ -191,10 +223,17 @@ public sealed class M3u8Exporter
             return [];
         }
 
-        return [.. json.Split('\n', StringSplitOptions.RemoveEmptyEntries)];
+        return [.. json.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line =>
+        {
+            var tab = line.IndexOf('\t');
+            return tab > 0 && long.TryParse(line.AsSpan(0, tab), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                ? ((long?)id, line[(tab + 1)..])
+                : (null, line);
+        })];
     }
 
-    private static List<(string Name, string Content)> ReadPlaylists(Microsoft.Data.Sqlite.SqliteConnection connection, string directory)
+    private static List<(long Id, string Name, string? Content)> ReadPlaylists(Microsoft.Data.Sqlite.SqliteConnection connection, string directory,
+        IReadOnlySet<long>? changedTracks)
     {
         var tables = TableClasses.ListTables(connection);
         if (!tables.Contains("playlist") || !tables.Contains("playlist_item"))
@@ -202,10 +241,19 @@ public sealed class M3u8Exporter
             return [];
         }
 
-        var result = new List<(string, string)>();
+        var result = new List<(long, string, string?)>();
+        var affected = changedTracks is null ? null : connection.Query("SELECT playlist_id,track_id FROM playlist_item WHERE track_id IS NOT NULL",
+            row => (Playlist: row.GetInt64(0), Track: row.GetInt64(1)))
+            .Where(item => changedTracks.Contains(item.Track)).Select(item => item.Playlist).ToHashSet();
         var playlists = connection.Query("SELECT id, name FROM playlist WHERE kind <> 'generated' ORDER BY id", r => (Id: r.GetInt64(0), Name: r.GetString(1)));
         foreach (var playlist in playlists)
         {
+            if (affected is not null && !affected.Contains(playlist.Id))
+            {
+                result.Add((playlist.Id, playlist.Name, null));
+                continue;
+            }
+
             var artists = connection.Query(
                 """
                 SELECT ra.recording_id, a.name
@@ -240,7 +288,7 @@ public sealed class M3u8Exporter
                 content.Append(Path.GetRelativePath(directory, item.Path).Replace('\\', '/')).Append('\n');
             }
 
-            result.Add((playlist.Name, content.ToString()));
+            result.Add((playlist.Id, playlist.Name, content.ToString()));
         }
 
         return result;
