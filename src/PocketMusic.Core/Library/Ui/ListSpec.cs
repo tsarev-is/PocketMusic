@@ -7,10 +7,10 @@ namespace PocketMusic.Core.Library.Ui;
 
 public enum Section { Tracks, Albums, Artists, Playlists, Folders, History }
 public enum ListSort { Name, Artist, Album, Year, Added, LastPlayed, PlayCount, Duration, Quality, Modified, Position, Liked, Path }
-public sealed record FilterSet(string[]? Formats = null, bool OnlyFavorite = false, bool WithLyrics = false, bool ShowHidden = false)
+public sealed record FilterSet(string[]? Formats = null, bool OnlyFavorite = false, bool WithLyrics = false, bool ShowHidden = false, bool SavedInServices = false)
 {
     public int Count => Convert.ToInt32(Formats?.Length > 0) + Convert.ToInt32(OnlyFavorite)
-        + Convert.ToInt32(WithLyrics) + Convert.ToInt32(ShowHidden);
+        + Convert.ToInt32(WithLyrics) + Convert.ToInt32(ShowHidden) + Convert.ToInt32(SavedInServices);
 }
 public sealed record ListState(ListSort Sort, bool Descending = false, bool Grid = false, FilterSet? Filters = null)
 {
@@ -59,7 +59,7 @@ public sealed class ListStateStore(LibraryDbWriter writer)
 
 public sealed record ListRow(long Id, string Title, string Subtitle, Section Kind, long Duration = 0, string Status = "visible",
     long? ReleaseId = null, string Album = "", string AlbumArtist = "", int Disc = 0, int Number = 0, string? Cover = null,
-    int Tracks = 0, int Albums = 0, string? Path = null, string? Date = null, long Timestamp = 0, string? ReleaseType = null);
+    int Tracks = 0, int Albums = 0, string? Path = null, string? Date = null, long Timestamp = 0, string? ReleaseType = null, long? PlaylistEntryId = null);
 
 public sealed record ListTotals(int Count, long Duration)
 {

@@ -1,3 +1,4 @@
+using PocketMusic.Player;
 using System.ComponentModel;
 using Avalonia.Automation;
 using Avalonia.Controls.Primitives;
@@ -210,7 +211,7 @@ public sealed class DownloadsView : Grid
                 "playlist" => "из плейлиста",
                 _ => "из поиска",
             };
-            var subtitle = string.Join(" · ", new[] { item.Artist, origin, item.ImportLabels }.Where(p => !string.IsNullOrEmpty(p)));
+            var subtitle = string.Join(" · ", new[] { item.Kind == WishlistKind.Release ? "Альбом" : null, item.Artist, origin, item.ImportLabels }.Where(p => !string.IsNullOrEmpty(p)));
             var status = WishlistStatus(item, _model.IsFinding(item), DateTimeOffset.Now);
             var description = new StackPanel
             {
@@ -275,7 +276,7 @@ public sealed class DownloadsView : Grid
     private async Task RemoveWishedAsync(WishlistItem item, SnackbarQueue messages)
     {
         await _model.RemoveWishlistAsync(item);
-        messages.Show(new SnackbarMessage("Убрано", new WishlistUndo(() => _model.UndoRemoveWishlist(item))));
+        messages.Show(new SnackbarMessage("Убрано", new WishlistUndo(() => _ = _model.UndoRemoveWishlistAsync(item))));
     }
 
     private sealed class WishlistUndo(Action undo) : IUndoableOperation
@@ -307,6 +308,27 @@ public sealed class DownloadsView : Grid
 
     private async Task DownloadWished(PocketMusic.Core.Acquisition.WishlistItem item, SnackbarQueue messages)
     {
+        if (item.Kind == WishlistKind.Release && item.Edition is null &&
+            this.FindAncestorOfType<SheetHost>() is { } host)
+        {
+            var candidates = await _model.AlbumWishChoicesAsync(item);
+            if (candidates.Count > 0)
+            {
+                var body = new StackPanel();
+                foreach (var candidate in candidates)
+                {
+                    body.Children.Add(new SettingsRow(candidate.Title, Strings.SettingsOpen, async () =>
+                    {
+                        host.TryCloseTop();
+                        if (await _model.DownloadAlbumWishChoiceAsync(item, candidate.Id) is { } notice)
+                            messages.Show(new SnackbarMessage(notice));
+                    }) { Description = string.Join(" · ", new[] { candidate.Artist, candidate.Date, RuPlural.Track.Count(candidate.Tracks.Count) }
+                        .Where(part => !string.IsNullOrEmpty(part))) });
+                }
+                host.Show(new BottomSheet(PlayerSheets.Header("Выберите копию альбома"), body));
+                return;
+            }
+        }
         if (await _model.DownloadWishlistAsync(item) is { } text)
         {
             messages.Show(new SnackbarMessage(text));

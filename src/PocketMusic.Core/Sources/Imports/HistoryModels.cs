@@ -83,7 +83,11 @@ public enum ExportProblem
 /// <param name="Path">
 /// A path from an M3U line, relative to the collection.
 /// </param>
-public sealed record ExportTrack(string Artist, string Title, string? Album, long? DurationMs, string? VideoId, string? Path);
+public sealed record ExportTrack(string Artist, string Title, string? Album, long? DurationMs, string? VideoId, string? Path)
+{
+    public string? SourceId { get; init; }
+    public DateTimeOffset? AddedAt { get; init; }
+}
 
 /// <summary>
 /// A playlist from an export, in the export's order.
@@ -94,7 +98,10 @@ public sealed record ExportTrack(string Artist, string Title, string? Album, lon
 /// <param name="Tracks">
 /// The tracks, including ones that are not in the collection.
 /// </param>
-public sealed record ExportPlaylist(string Name, IReadOnlyList<ExportTrack> Tracks);
+public sealed record ExportPlaylist(string Name, IReadOnlyList<ExportTrack> Tracks)
+{
+    public string? SourceId { get; init; }
+}
 
 /// <summary>
 /// One listen. Fields the export also carries (IP address, country, device) are not part of this record.

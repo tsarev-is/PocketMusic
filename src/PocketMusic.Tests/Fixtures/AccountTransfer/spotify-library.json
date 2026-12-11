@@ -1,0 +1,3 @@
+{"tracks":[{"artist":"Kept","track":"Song","album":"Existing","uri":"spotify:track:synthetic1"}],
+ "albums":[{"artistName":"Kept","albumName":"Existing","uri":"spotify:album:synthetic1"}, {"artist":"Unknown","album":"Missing"}],
+ "artists":[{"name":"Kept","uri":"spotify:artist:synthetic1"},{"artist":"Unknown"}]}

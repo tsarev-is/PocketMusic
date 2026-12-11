@@ -151,6 +151,13 @@ public static class PartBuilder
                 {
                     copy.Execute($"DELETE FROM \"{filter.Table}\" WHERE NOT ({filter.KeepWhere})");
                 }
+                if (existing.Contains("external_item") && HasColumn(copy, "external_item", "active_download_id"))
+                {
+                    copy.Execute("""
+                        DELETE FROM external_item WHERE active_download_id IS NOT NULL AND origin='import' AND import_batches='{}';
+                        UPDATE external_item SET active_download_id=NULL WHERE active_download_id IS NOT NULL;
+                        """);
+                }
                 if (existing.Contains("app_setting"))
                 {
                     copy.CreateFunction<string, bool>("is_secret_setting", Diagnostics.LogRedactor.IsSecret, isDeterministic: true);

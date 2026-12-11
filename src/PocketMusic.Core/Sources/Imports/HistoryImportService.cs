@@ -356,18 +356,11 @@ public sealed class HistoryImportService
                 ("@h", export.FileHash));
             var alreadyPlaylists = 0;
             var origin = Origin(export.Kind);
+            var bindings = TransferPlaylists.Load(connection, origin);
             foreach (var playlist in export.Playlists)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (connection.Scalar<long?>(
-                    """
-                    SELECT id FROM playlist
-                    WHERE import_origin = @origin AND source_title = @title AND composition_hash = @hash
-                    LIMIT 1
-                    """,
-                    ("@origin", origin),
-                    ("@title", playlist.Name),
-                    ("@hash", Composition(playlist))) is not null)
+                if (TransferPlaylists.Exact(bindings, playlist, TransferPlaylists.Occurrences(playlist)) is { PlaylistId: not null })
                 {
                     alreadyPlaylists++;
                 }
@@ -553,10 +546,12 @@ public sealed class HistoryImportService
         {
             var batch = connection.Scalar<string>("SELECT batch_key FROM history_import WHERE id = @id", ("@id", id));
             connection.Execute("DELETE FROM play_event WHERE import_batch = @batch", ("@batch", batch));
-            connection.Execute("DELETE FROM feedback WHERE import_batch = @batch", ("@batch", batch));
-            connection.Execute("DELETE FROM playlist WHERE import_batch = @batch", ("@batch", batch));
             if (batch is not null)
+            {
+                TransferPlaylists.RemoveBatch(connection, batch);
+                TransferContributions.Remove(connection, batch);
                 WishlistStore.RemoveImport(connection, batch);
+            }
             connection.Execute("DELETE FROM history_import WHERE id = @id", ("@id", id));
         }, cancellationToken).ConfigureAwait(false);
         _wishlist.NotifyChanged();
@@ -594,9 +589,10 @@ public sealed class HistoryImportService
         var label = OriginLabel(plan.Export.Kind);
         var source = WishlistSource(plan.Export.Kind);
         var playlists = 0;
+        var bindings = TransferPlaylists.Load(connection, origin).ToDictionary(binding => binding.Id);
         foreach (var playlist in plan.Export.Playlists)
         {
-            if (WritePlaylist(connection, importId, batch, origin, label, playlist, byKey, now))
+            if (WritePlaylist(connection, importId, batch, origin, label, playlist, byKey, bindings, now))
             {
                 playlists++;
             }
@@ -609,18 +605,8 @@ public sealed class HistoryImportService
                 var pair = byKey.GetValueOrDefault(HistoryMatcher.Key(loved.Artist, loved.Title, loved.VideoId));
                 if (pair is { Applied: MatchBand.Found, RecordingId: { } recording, TrackId: { } track })
                 {
-                    connection.Execute(
-                        """
-                        INSERT INTO feedback(target_type, target_id, kind, created_at_utc, surface, context_track_id, history_import_id, import_batch)
-                        SELECT 'recording', @recording, 'like', @now, 'import', @track, @import, @batch
-                        WHERE NOT EXISTS (
-                            SELECT 1 FROM feedback WHERE target_type = 'recording' AND target_id = @recording AND kind = 'like')
-                        """,
-                        ("@recording", recording),
-                        ("@track", track),
-                        ("@import", importId),
-                        ("@batch", batch),
-                        ("@now", now));
+                    TransferContributions.AddHeart(connection, origin, batch, TransferPlaylists.Pair(loved.Artist, loved.Title),
+                        loved.Title, loved.SourceId ?? loved.VideoId, recording, track, now, importId);
                 }
             }
         }
@@ -759,73 +745,33 @@ public sealed class HistoryImportService
             false);
     }
 
-    private static bool WritePlaylist(SqliteConnection connection, long importId, string batch, string origin, string label, ExportPlaylist playlist, Dictionary<string, PlannedPair> byKey, long now)
+    private static bool WritePlaylist(SqliteConnection connection, long importId, string batch, string origin, string label, ExportPlaylist playlist, Dictionary<string, PlannedPair> byKey,
+        Dictionary<long, TransferPlaylists.Binding> bindings, long now)
     {
-        var hash = Composition(playlist);
-        var existing = connection.Scalar<long?>(
-            """
-            SELECT id FROM playlist
-            WHERE import_origin = @origin AND source_title = @title AND composition_hash = @hash
-            LIMIT 1
-            """,
-            ("@origin", origin),
-            ("@title", playlist.Name),
-            ("@hash", hash));
-        if (existing is not null)
-        {
+        var rows = TransferPlaylists.Occurrences(playlist);
+        var binding = TransferPlaylists.Exact(bindings.Values, playlist, rows);
+        if (binding is { PlaylistId: not null })
             return false;
-        }
 
-        var name = FreshName(connection, playlist.Name);
-        var id = connection.Insert(
-            """
-            INSERT INTO playlist(name, name_norm, kind, created_at, modified_at, description, history_import_id, import_batch, import_origin, source_title, composition_hash, origin_label)
-            VALUES(@name, @norm, 'imported', @now, @now, @label, @import, @batch, @origin, @title, @hash, @label)
-            """,
-            ("@name", name),
-            ("@norm", NameNormalizer.Normalize(name)),
-            ("@now", now),
-            ("@label", label),
-            ("@import", importId),
-            ("@batch", batch),
-            ("@origin", origin),
-            ("@title", playlist.Name),
-            ("@hash", hash));
+        var transfer = TransferPlaylists.Bind(connection, binding, origin, playlist, batch);
+        var id = TransferPlaylists.EnsurePlaylist(connection, transfer, null, playlist.Name, label, batch, now);
+        var hash = Composition(playlist);
+        connection.Execute("""
+            UPDATE playlist SET history_import_id=@import,import_batch=@batch,import_origin=@origin,
+                source_title=@title,composition_hash=@hash,description=@label WHERE id=@id
+            """, ("@import", importId), ("@batch", batch), ("@origin", origin), ("@title", playlist.Name), ("@hash", hash),
+            ("@label", label), ("@id", id));
+        var alias = new TransferPlaylists.Alias(playlist.Name, TransferPlaylists.Composition(rows), rows.Select(row => row.Key).ToArray());
+        TransferPlaylists.SaveAlias(connection, transfer, alias);
+        TransferPlaylists.Remember(bindings, binding, transfer, id, playlist.SourceId, alias, batch);
         var pos = 0;
-        foreach (var track in playlist.Tracks)
+        foreach (var row in rows)
         {
+            var track = row.Track;
             var pair = byKey.GetValueOrDefault(HistoryMatcher.Key(track.Artist, track.Title, track.VideoId, track.Path));
-            if (pair is { Applied: MatchBand.Found, TrackId: { } trackId })
-            {
-                connection.Execute(
-                    "INSERT INTO playlist_item(playlist_id, pos, track_id, added_at) VALUES(@id, @pos, @track, @now)",
-                    ("@id", id),
-                    ("@pos", pos++),
-                    ("@track", trackId),
-                    ("@now", now));
-                continue;
-            }
-
-            var title = string.IsNullOrWhiteSpace(track.Title) ? pair?.Title ?? "" : track.Title;
-            if (title.Length == 0 && track.VideoId is { Length: > 0 })
-            {
-                title = "Видео YouTube · " + track.VideoId;
-            }
-
-            connection.Execute(
-                """
-                INSERT INTO playlist_item(playlist_id, pos, artist, title, album, video_id, added_at)
-                VALUES(@id, @pos, @artist, @title, @album, @video, @now)
-                """,
-                ("@id", id),
-                ("@pos", pos++),
-                ("@artist", track.Artist),
-                ("@title", title),
-                ("@album", track.Album),
-                ("@video", track.VideoId),
-                ("@now", now));
+            var entry = TransferPlaylists.Append(connection, id, pos++, track, pair, now);
+            TransferPlaylists.Journal(connection, transfer, row.Key, row.Pair, batch, entry, "applied");
         }
-
         return true;
     }
 
@@ -870,7 +816,7 @@ public sealed class HistoryImportService
         return (TextNormalizer.Normalize(listen.Artist), TextNormalizer.Normalize(listen.Title));
     }
 
-    private static string FreshName(SqliteConnection connection, string name)
+    internal static string FreshName(SqliteConnection connection, string name)
     {
         var taken = connection.Scalar<long>("SELECT COUNT(*) FROM playlist WHERE name = @name", ("@name", name)) > 0;
         if (!taken)
@@ -888,7 +834,7 @@ public sealed class HistoryImportService
         }
     }
 
-    private static string Composition(ExportPlaylist playlist)
+    internal static string Composition(ExportPlaylist playlist)
     {
         var builder = new StringBuilder();
         foreach (var track in playlist.Tracks)

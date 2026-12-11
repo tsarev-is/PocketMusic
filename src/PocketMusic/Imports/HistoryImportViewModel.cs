@@ -184,8 +184,10 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
         _logger = logger ?? NullLogger<HistoryImportViewModel>.Instance;
         _picker = picker;
         _downloads = downloads;
-        _ = RefreshPastAsync(_initialPastRead);
+        InitialPastRefresh = RefreshPastAsync(_initialPastRead);
     }
+
+    internal Task InitialPastRefresh { get; }
 
     /// <summary>
     /// Whether «Импортировать» is shown. An empty export and an already-imported file do not offer it.

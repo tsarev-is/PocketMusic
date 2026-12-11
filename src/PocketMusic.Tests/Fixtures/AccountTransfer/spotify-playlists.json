@@ -1,0 +1,7 @@
+{"playlists":[{"name":"Morning","items":[
+  {"track":{"trackName":"Song","artistName":"Kept","albumName":"Existing","trackUri":"spotify:track:synthetic1"},"addedDate":"2024-01-02"},
+  {"track":{"trackName":"Without ID","artistName":"Test Artist"}},
+  {"episode":{"name":"A podcast"}},
+  {"track":{"trackName":"Local","artistName":"Kept","trackUri":"spotify:local:synthetic"}},
+  {"audiobook":{"name":"An audiobook"}}
+]}]}

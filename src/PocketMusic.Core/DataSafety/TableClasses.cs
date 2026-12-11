@@ -80,6 +80,13 @@ public static class TableClasses
         // Tables of the features that come later.
         ["playlist"] = TableClass.Open,
         ["playlist_item"] = TableClass.Open,
+        ["transfer_batch"] = TableClass.Open,
+        ["transfer_playlist"] = TableClass.Open,
+        ["transfer_playlist_alias"] = TableClass.Open,
+        ["transfer_entry"] = TableClass.Open,
+        ["transfer_item"] = TableClass.Open,
+        ["transfer_removed_batch"] = TableClass.Open,
+        ["transfer_follow_channel"] = TableClass.Open,
         ["pin"] = TableClass.Open,
         ["ui_list_state"] = TableClass.Open,
         ["app_setting"] = TableClass.Open,
@@ -142,6 +149,7 @@ public static class TableClasses
         new("playlist", "kind <> 'generated'"),
         new("playlist_item", "playlist_id IN (SELECT id FROM playlist)"),
         new("feedback", "kind IN ('like', 'never')"),
+        new("transfer_batch", "state = 'applied'"),
     ];
 
     /// <summary>

@@ -337,8 +337,10 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 if (spec.Playlist is long playlist)
                 {
                     var items = await playlists.ItemsAsync(playlist);
-                    var pos = Math.Clamp(items.FindIndex(i => i.Track == row.Id) + (action == Up ? -1 : 1), 0, items.Count - 1);
-                    await playlists.MoveAsync(playlist, row.Id, pos);
+                    if (row.PlaylistEntryId is not long entry || items.FindIndex(i => i.EntryId == entry) is not (>= 0 and var index))
+                        return;
+                    var pos = Math.Clamp(index + (action == Up ? -1 : 1), 0, items.Count - 1);
+                    await playlists.MoveEntryAsync(playlist, entry, pos);
                     Announce(string.Format(Strings.LibPositionOf, RuNumber.Format(pos + 1), RuNumber.Format(items.Count)));
                 }
                 return;
@@ -378,7 +380,9 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 break;
             case Remove when model?.Target is PlaylistRef p:
                 var owner = await ObjectAsync(p);
-                var removed = await playlists.RemoveAsync(p.PlaylistId, ids);
+                var removed = row?.PlaylistEntryId is long entry
+                    ? await playlists.RemoveEntriesAsync(p.PlaylistId, [entry])
+                    : await playlists.RemoveAsync(p.PlaylistId, ids);
                 Notice(ids.Count == 1 ? string.Format(Strings.LibRemovedFromPlaylist, owner?.Title) : string.Format(Strings.LibTracksRemovedFromPlaylist, RuPlural.Track.Count(ids.Count), owner?.Title), removed);
                 break;
         }

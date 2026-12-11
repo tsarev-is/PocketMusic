@@ -43,6 +43,7 @@ public sealed record WishlistItem(long Id, string Source, string SourceId, strin
     /// The selected edition for an album wish.
     /// </summary>
     public DiscographyEdition? Edition { get; init; }
+    public WishlistKind Kind { get; init; }
     /// <summary>
     /// The surface from which the item was added.
     /// </summary>
@@ -72,8 +73,10 @@ public sealed record WishlistItem(long Id, string Source, string SourceId, strin
     /// Creates a wishlist entry for the selected edition of an album.
     /// </summary>
     public static WishlistItem ForEdition(DiscographyEdition edition) => new(0, "Edition", edition.Id, null,
-        edition.Title, edition.Artist, null, null, default) { Edition = edition with { CoverUrl = null }, Origin = "discography" };
+        edition.Title, edition.Artist, null, null, default) { Edition = edition with { CoverUrl = null }, Origin = "discography", Kind = WishlistKind.Release };
 }
+
+public enum WishlistKind { Recording, Release }
 
 public enum WishlistSearchState { New, Found, NoSource, NeedsChoice, Unavailable }
 
@@ -93,7 +96,7 @@ public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
         origin, last_searched_at, search_state, copy_count, import_batches,
         (SELECT group_concat(value, ' · ') FROM (SELECT DISTINCT value FROM json_each(import_batches))),
         (SELECT json_group_array(key) FROM json_each(import_batches)
-         WHERE key NOT IN (SELECT batch_key FROM history_import))
+         WHERE key NOT IN (SELECT batch_key FROM history_import UNION SELECT batch_key FROM transfer_batch)), kind
         """;
 
     /// <summary>
@@ -126,21 +129,25 @@ public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
             {
                 var batches = c.Scalar<string>("""
                     SELECT json_group_object(key, value) FROM json_each(@batches)
-                    WHERE key IN (SELECT batch_key FROM history_import) OR key IN (SELECT value FROM json_each(@archived))
+                    WHERE (key IN (SELECT batch_key FROM history_import UNION SELECT batch_key FROM transfer_batch)
+                        OR key IN (SELECT value FROM json_each(@archived)))
+                        AND key NOT IN (SELECT batch_key FROM transfer_removed_batch)
                     """, ("@batches", item.ImportBatches), ("@archived", item.ArchivedBatches))!;
                 if (batches == "{}" && item.Origin == "import")
                     return false;
                 item = item with { ImportBatches = batches };
             }
-            if (item.Edition is null)
+            if (item.Kind == WishlistKind.Recording)
             {
                 // A recording first saved by an import can subsequently be kept by hand.
                 var id = FindRecording(c, item);
                 if (restoring && item.Origin == "import" && id is not null)
                 {
-                    return c.Execute("""
+                    c.Execute("""
                         UPDATE external_item SET import_batches=json_patch(import_batches,@batches) WHERE id=@id
-                        """, ("@batches", item.ImportBatches), ("@id", id)) > 0;
+                        """, ("@batches", item.ImportBatches), ("@id", id));
+                    RestoreContributions(c, item, id.Value);
+                    return true;
                 }
                 if (id is not null && c.Execute("""
                     UPDATE external_item SET origin=@origin, source=@source, source_id=@sid, url=@url,
@@ -154,7 +161,25 @@ public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
                     ("@now", item.CreatedAt.ToUnixTimeMilliseconds())) > 0)
                     return true;
             }
-            return Insert(c, item);
+            if (item.Kind == WishlistKind.Release && FindRelease(c, item) is long release)
+            {
+                var updated = c.Execute("""
+                    UPDATE external_item SET origin=CASE WHEN @restoring=0 THEN @origin ELSE origin END,
+                        edition_json=coalesce(edition_json,@edition), import_batches=json_patch(import_batches,@batches)
+                    WHERE id=@id AND (
+                        (@restoring=0 AND origin<>@origin) OR (edition_json IS NULL AND @edition IS NOT NULL)
+                        OR json_patch(import_batches,@batches)<>import_batches)
+                    """, ("@id", release), ("@restoring", restoring ? 1 : 0), ("@origin", item.Origin),
+                    ("@edition", EditionJson(item.Edition)), ("@batches", item.ImportBatches)) > 0;
+                if (restoring && updated)
+                    RestoreContributions(c, item, release);
+                return updated;
+            }
+            if (!Insert(c, item))
+                return false;
+            if (restoring)
+                RestoreContributions(c, item, c.Scalar<long>("SELECT last_insert_rowid()"));
+            return true;
         }).ConfigureAwait(false);
         if (added)
             NotifyChanged();
@@ -163,20 +188,69 @@ public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
 
     internal void NotifyChanged() => Changed?.Invoke();
 
+    private static void RestoreContributions(SqliteConnection c, WishlistItem item, long id) => c.Execute("""
+        UPDATE transfer_item SET state='applied',wishlist_id=@id WHERE wishlist_id=@previous AND state='removed_by_owner'
+        AND batch_key IN (SELECT key FROM json_each(@batches) JOIN transfer_batch ON batch_key=key)
+        """, ("@id", id), ("@previous", item.Id), ("@batches", item.ImportBatches));
+
     private static bool Insert(SqliteConnection c, WishlistItem item) => c.Execute(
             """
             INSERT INTO external_item
-                (source,source_id,url,title,artist,album,duration_ms,created_at,kind,edition_json,origin,last_searched_at,search_state,copy_count,import_batches,recording_key)
-            VALUES (@source,@sid,@url,@title,@artist,@album,@duration,@now,@kind,@edition,@origin,@last,@state,@count,@batches,@key)
+                (source,source_id,url,title,artist,album,duration_ms,created_at,kind,edition_json,origin,last_searched_at,search_state,copy_count,import_batches,recording_key,release_key)
+            VALUES (@source,@sid,@url,@title,@artist,@album,@duration,@now,@kind,@edition,@origin,@last,@state,@count,@batches,@key,@release)
             ON CONFLICT(source, source_id) DO NOTHING
             """,
             ("@source", item.Source), ("@sid", item.SourceId), ("@url", item.Url), ("@title", item.Title), ("@artist", item.Artist),
             ("@album", item.Album), ("@duration", item.DurationMs), ("@now", item.CreatedAt.ToUnixTimeMilliseconds()),
-            ("@kind", item.Edition is null ? "recording" : "release"),
-            ("@edition", item.Edition is { } edition ? JsonSerializer.Serialize(edition, DiscographyJson.Default.DiscographyEdition) : null),
+            ("@kind", item.Kind == WishlistKind.Recording ? "recording" : "release"),
+            ("@edition", EditionJson(item.Edition)),
             ("@origin", item.Origin), ("@last", item.LastSearchedAt?.ToUnixTimeMilliseconds()),
             ("@state", item.SearchState.ToString()), ("@count", item.CopyCount), ("@batches", item.ImportBatches),
-            ("@key", item.Edition is null ? RecordingKey(item.Artist, item.Title) : null)) > 0;
+            ("@key", item.Kind == WishlistKind.Recording ? RecordingKey(item.Artist, item.Title) : null),
+            ("@release", item.Kind == WishlistKind.Release ? ReleaseKey(item.Artist, item.Title) : null)) > 0;
+
+    private static string? EditionJson(DiscographyEdition? edition) =>
+        edition is null ? null : JsonSerializer.Serialize(edition, DiscographyJson.Default.DiscographyEdition);
+
+    private static string ReleaseKey(string? artist, string title) =>
+        DiscographyMatching.AlbumKey(artist ?? "") + "|" + DiscographyMatching.AlbumKey(title);
+
+    private static long? FindRelease(SqliteConnection c, WishlistItem item)
+    {
+        if (c.Scalar<long?>("SELECT id FROM external_item WHERE source=@s AND source_id=@id AND kind='release'",
+            ("@s", item.Source), ("@id", item.SourceId)) is long exact)
+            return exact;
+        foreach (var legacy in c.Query("SELECT id,artist,title FROM external_item WHERE kind='release' AND release_key IS NULL",
+            r => (Id: r.GetInt64(0), Artist: r.GetStringOrNull(1), Title: r.GetString(2))))
+            c.Execute("UPDATE external_item SET release_key=@key WHERE id=@id", ("@key", ReleaseKey(legacy.Artist, legacy.Title)), ("@id", legacy.Id));
+        var matches = c.Query("""
+            SELECT id FROM external_item WHERE kind='release' AND status='wishlist' AND release_key=@key
+            AND (@edition=0 OR edition_json IS NULL) LIMIT 2
+            """,
+            r => r.GetInt64(0), ("@key", ReleaseKey(item.Artist, item.Title)), ("@edition", item.Edition is null ? 0 : 1));
+        return matches.Count == 1 ? matches[0] : null;
+    }
+
+    internal static long AddImportedRelease(SqliteConnection c, string batch, string label, string source,
+        string? sourceId, string artist, string title, long now)
+    {
+        var item = new WishlistItem(0, source, sourceId ?? ReleaseKey(artist, title), null, title, artist, null,
+            null, DateTimeOffset.FromUnixTimeMilliseconds(now)) { Kind = WishlistKind.Release, Origin = "import" };
+        var id = FindRelease(c, item);
+        if (id is null)
+        {
+            if (!Insert(c, item))
+                throw new InvalidOperationException("The wishlist album could not be inserted.");
+            id = c.Scalar<long>("SELECT last_insert_rowid()");
+        }
+        AddBatch(c, id.Value, batch, label);
+        return id.Value;
+    }
+
+    private static bool AddBatch(SqliteConnection c, long id, string batch, string label) => c.Execute("""
+        UPDATE external_item SET import_batches=json_set(import_batches, '$.' || json_quote(@batch), @label)
+        WHERE id=@id AND json_extract(import_batches, '$.' || json_quote(@batch)) IS NULL
+        """, ("@id", id), ("@batch", batch), ("@label", label)) > 0;
 
     private static string RecordingKey(string? artist, string title) =>
         TextNormalizer.Normalize(artist) + "|" + TextNormalizer.Normalize(title);
@@ -225,17 +299,33 @@ public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
     {
         var item = Recording(artist, title, album, duration, videoId, "import", DateTimeOffset.FromUnixTimeMilliseconds(now));
         var id = GetOrAddRecording(c, item);
-        return c.Execute("""
-            UPDATE external_item SET import_batches=json_set(import_batches, '$.' || json_quote(@batch), @label)
-            WHERE id=@id AND json_extract(import_batches, '$.' || json_quote(@batch)) IS NULL
-            """, ("@id", id), ("@batch", batch), ("@label", label)) > 0;
+        return AddBatch(c, id, batch, label);
     }
+
+    internal static long AddTransferredRecording(SqliteConnection c, string batch, string label, string artist, string title,
+        string? album, long? duration, string? videoId, long now)
+    {
+        var id = GetOrAddRecording(c, Recording(artist, title, album, duration, videoId, "import", DateTimeOffset.FromUnixTimeMilliseconds(now)));
+        AddBatch(c, id, batch, label);
+        return id;
+    }
+
+    internal static void AttachDownload(SqliteConnection c, long id, long job, DiscographyEdition? edition) =>
+        c.Execute("""
+            UPDATE external_item SET active_download_id=@job,edition_json=coalesce(@edition,edition_json),
+                search_state=CASE WHEN @edition IS NOT NULL AND edition_json IS NULL THEN NULL ELSE search_state END,
+                last_searched_at=CASE WHEN @edition IS NOT NULL AND edition_json IS NULL THEN NULL ELSE last_searched_at END,
+                copy_count=CASE WHEN @edition IS NOT NULL AND edition_json IS NULL THEN 0 ELSE copy_count END
+            WHERE id=@id
+            """, ("@id", id), ("@job", job), ("@edition", EditionJson(edition)));
 
     internal static void RemoveImport(SqliteConnection c, string batch)
     {
         c.Execute("""
             DELETE FROM external_item WHERE origin='import' AND json_extract(import_batches, '$.' || json_quote(@batch)) IS NOT NULL
             AND json_remove(import_batches, '$.' || json_quote(@batch))='{}'
+            AND NOT EXISTS (SELECT 1 FROM download_job j WHERE j.id=external_item.active_download_id
+                AND j.state NOT IN ('imported','failed','cancelled'))
             """, ("@batch", batch));
         c.Execute("""
             UPDATE external_item SET import_batches=json_remove(import_batches, '$.' || json_quote(@batch))
@@ -295,6 +385,7 @@ public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
                 ImportBatches = r.GetString(14),
                 ImportLabels = r.GetStringOrNull(15) ?? "",
                 ArchivedBatches = r.GetString(16),
+                Kind = r.GetString(17) == "release" ? WishlistKind.Release : WishlistKind.Recording,
             };
 
     internal Task<WishlistItem?> GetAsync(long id) => writer.Database.ReadAsync(c =>
@@ -320,8 +411,10 @@ public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
     public async Task<bool> ContainsAsync(string source, string sourceId)
     {
         await writer.Ready.ConfigureAwait(false);
-        return await writer.Database.ReadAsync(c => c.Scalar<long?>("SELECT id FROM external_item WHERE source = @s AND source_id = @i",
-            ("@s", source), ("@i", sourceId)) is not null).ConfigureAwait(false);
+        return await writer.Database.ReadAsync(c => c.Scalar<long?>("""
+            SELECT id FROM external_item WHERE (source=@s AND source_id=@i)
+            OR (@s='Edition' AND kind='release' AND json_extract(edition_json,'$.id')=@i) LIMIT 1
+            """, ("@s", source), ("@i", sourceId)) is not null).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -333,10 +426,25 @@ public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
     /// <returns>
     /// A task that completes when it is removed.
     /// </returns>
-    public async Task RemoveAsync(long id)
+    public Task RemoveAsync(long id) => RemoveCoreAsync(id, owner: true);
+
+    internal Task RemoveAcquiredAsync(long id) => RemoveCoreAsync(id, owner: false);
+
+    private async Task RemoveCoreAsync(long id, bool owner)
     {
         await writer.Ready.ConfigureAwait(false);
-        if (await writer.ExecuteAsync(c => c.Execute("DELETE FROM external_item WHERE id = @id", ("@id", id))).ConfigureAwait(false) > 0)
+        if (await writer.ExecuteAsync(c =>
+        {
+            if (owner)
+                c.Execute("""
+                    UPDATE transfer_item SET state='removed_by_owner'
+                    WHERE wishlist_id=@id AND state IN ('applied','observed') AND batch_key IN (
+                        SELECT j.key FROM external_item x,json_each(x.import_batches) j WHERE x.id=@id)
+                    """, ("@id", id));
+            else
+                c.Execute("UPDATE transfer_item SET wishlist_id=NULL WHERE wishlist_id=@id AND state IN ('applied','observed')", ("@id", id));
+            return c.Execute("DELETE FROM external_item WHERE id=@id", ("@id", id));
+        }).ConfigureAwait(false) > 0)
             Changed?.Invoke();
     }
 }

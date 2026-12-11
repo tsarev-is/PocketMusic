@@ -13,6 +13,40 @@ public sealed class WishlistTests
         new(0, "YouTubeMusic", id, null, title, "Radiohead", "Pablo Honey", duration, default);
 
     [Test]
+    public async Task ImportedAlbumWaitsForChoiceAndSurvivesTransferRemovalUntilPublished()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Route(u => u.AbsolutePath == "/youtubei/v1/search", _ =>
+            Metadata.FakeWeb.JsonAnswer(DiscographyRig.SearchPage("rick-albums.json")));
+        rig.Metadata.Network.Route(u => u.AbsolutePath == "/youtubei/v1/browse", _ =>
+            Metadata.FakeWeb.JsonAnswer(DiscographyRig.SearchPage("hold-album-page.json")));
+        var library = rig.Work.Library;
+        var id = await library.Writer.ExecuteAsync(c => WishlistStore.AddImportedRelease(c, "transfer-test", "Перенос из Spotify",
+            "Spotify", "spotify:album:synthetic", "Rick Astley", "Hold Me in Your Arms", 1));
+        var item = (await rig.Wishlist.ListAsync()).Single();
+        Assert.That(item.Edition, Is.Null);
+        Assert.That(rig.Metadata.Network.Requests, Is.Empty);
+
+        await rig.WishlistDownloads.FindAsync(item);
+        item = (await rig.Wishlist.ListAsync()).Single();
+        Assert.That(item.Id, Is.EqualTo(id));
+        Assert.That(item.SearchState, Is.EqualTo(WishlistSearchState.NeedsChoice));
+        Assert.That(await rig.WishlistDownloads.DownloadFoundAsync(item, allowChoice: true), Is.EqualTo(WishlistOutcome.NeedsChoice));
+        Assert.That(await rig.Work.Store.GetAllAsync(), Is.Empty);
+        var chosen = (await rig.WishlistDownloads.AlbumChoicesAsync(item)).First();
+        rig.Work.Files.Free = _ => 2_000_000_000;
+        Assert.That(await rig.WishlistDownloads.DownloadAlbumChoiceAsync(item, chosen.Id), Is.EqualTo(WishlistOutcome.Started));
+        var queued = (await rig.Work.Store.GetAllAsync()).Single(job => job.ParentId is null);
+        Assert.That(queued.Discography?.Edition?.Id, Is.EqualTo(chosen.Id));
+        Assert.That(library.Database.Read(c => c.Scalar<string>("SELECT url FROM download_cover WHERE job_id=@id", ("@id", queued.Id))), Is.Not.Null);
+        await library.Writer.ExecuteAsync(c => WishlistStore.RemoveImport(c, "transfer-test"));
+        Assert.That((await rig.Wishlist.ListAsync()).Single().Id, Is.EqualTo(id));
+        await rig.SeedAlbumAsync(chosen, chosen.Tracks.Count, tagged: false);
+        await rig.WishlistDownloads.RemoveAcquiredAsync();
+        Assert.That(await rig.Wishlist.ListAsync(), Is.Empty);
+    }
+
+    [Test]
     public async Task ReadingTwentyWishesNeverAsksTheNetworkAndExplicitSearchDoes()
     {
         await using var rig = await DiscographyRig.CreateAsync();

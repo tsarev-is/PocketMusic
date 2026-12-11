@@ -6,7 +6,7 @@ namespace PocketMusic.Tests.Library;
 /// <summary>
 /// The record of applied schema scripts: changes made on separate branches take numbers out of order and are renumbered when they
 /// are integrated, so scripts are told by their names, and no script is skipped because a higher number ran first. A database of
-/// release 0.3.0, a fresh one, and both histories of the development builds of this change are upgraded here.
+/// release 0.3.0, a fresh one, and databases from earlier development and stage builds are upgraded here.
 /// </summary>
 public sealed class MigrationRecordTests
 {
@@ -76,7 +76,7 @@ public sealed class MigrationRecordTests
     }
 
     [Test]
-    public async Task ADatabaseOfRelease030_GetsTheScriptsFrom20To27_AndKeepsItsLyrics()
+    public async Task ADatabaseOfRelease030_GetsTheScriptsFrom20To28_AndKeepsItsLyrics()
     {
         // Release 0.3.0: scripts 1 to 19, user_version 19, no record.
         MakeLegacy(19);
@@ -88,17 +88,18 @@ public sealed class MigrationRecordTests
         Assert.That(runner.GetPending(connection).Select(m => (m.Version, m.Name)), Is.EqualTo(new[]
         {
             (20, "history_imports"), (21, "audio_analysis"), (22, "lyrics_and_credits"), (23, "lyrics_steps"), (24, "cover_origin"), (25, "source_edition"),
-            (26, "restore_webm_albums"), (27, "file_swap"),
+            (26, "restore_webm_albums"), (27, "file_swap"), (28, "account_transfer"),
         }));
         await runner.ApplyAsync(connection, CancellationToken.None);
 
         Assert.Multiple(() =>
         {
-            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 27)));
-            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(27));
+            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 28)));
+            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(28));
             Assert.That(runner.GetPending(connection), Is.Empty);
             Assert.That(connection.Scalar<string>("SELECT outcome FROM lyrics WHERE recording_id = 1"), Is.EqualTo("plain"));
-            Assert.That(new[] { "enrichment_step", "history_import", "file_analysis", "cover_origin", "file_swap" }.Select(t => HasTable(connection, t)), Is.All.True);
+            Assert.That(new[] { "enrichment_step", "history_import", "file_analysis", "cover_origin", "file_swap", "transfer_batch" }
+                .Select(t => HasTable(connection, t)), Is.All.True);
         });
     }
 
@@ -116,17 +117,17 @@ public sealed class MigrationRecordTests
         using (var connection = Open())
         {
             var merged = new MigrationRunner();
-            Assert.That(merged.GetPending(connection).Select(m => m.Version), Is.EqualTo(new[] { 16, 17, 18, 19, 20, 21, 24, 25, 26, 27 }),
+            Assert.That(merged.GetPending(connection).Select(m => m.Version), Is.EqualTo(new[] { 16, 17, 18, 19, 20, 21, 24, 25, 26, 27, 28 }),
                 "the scripts are told by their names: 20 and 21 of that build are the lyrics scripts, 22 and 23 now");
             await merged.ApplyAsync(connection, CancellationToken.None);
 
             Assert.Multiple(() =>
             {
-                Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 27)));
+                Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 28)));
                 Assert.That(connection.Query($"SELECT name FROM {MigrationRunner.RecordTable} WHERE version>=20 ORDER BY version", r => r.GetString(0)),
                     Is.EqualTo(new[] { "history_imports", "audio_analysis", "lyrics_and_credits", "lyrics_steps", "cover_origin", "source_edition", "restore_webm_albums",
-                        "file_swap" }));
-                Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(27), "user_version stays the highest applied number");
+                        "file_swap", "account_transfer" }));
+                Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(28), "user_version stays the highest applied number");
                 Assert.That(merged.GetPending(connection), Is.Empty);
                 Assert.That(connection.Scalar<string>("SELECT outcome FROM lyrics WHERE recording_id = 1"), Is.EqualTo("plain"));
                 Assert.That(new[] { "history_import", "file_analysis", "enrichment_step", "cover_origin" }.Select(t => HasTable(connection, t)), Is.All.True);
@@ -151,18 +152,49 @@ public sealed class MigrationRecordTests
         }
 
         var merged = new MigrationRunner();
-        Assert.That(merged.GetPending(connection).Select(m => m.Version), Is.EqualTo(new[] { 16, 17, 18, 19, 20, 21, 23, 24, 25, 26, 27 }),
+        Assert.That(merged.GetPending(connection).Select(m => m.Version), Is.EqualTo(new[] { 16, 17, 18, 19, 20, 21, 23, 24, 25, 26, 27, 28 }),
             "the real 16 to 21 are still to come; the lyrics script, number 22 now, has run");
         await merged.ApplyAsync(connection, CancellationToken.None);
 
         Assert.Multiple(() =>
         {
-            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 27)), "nothing of the other changes is skipped");
-            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(27));
+            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 28)), "nothing of the other changes is skipped");
+            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(28));
             Assert.That(connection.Scalar<string>("SELECT outcome FROM lyrics WHERE recording_id = 1"), Is.EqualTo("plain"), "the lyrics are kept");
             Assert.That(connection.Scalar<string>("SELECT lyrics_step || '/' || credits_step FROM enrichment_step WHERE file_id = 7"), Is.EqualTo("waiting/done"),
                 "the steps of that build move to their own table");
             Assert.That(connection.Scalar<long>("SELECT count(*) FROM pragma_table_info('enrichment_item') WHERE name IN ('lyrics_step', 'credits_step')"), Is.Zero);
+            Assert.That(merged.GetPending(connection), Is.Empty);
+        });
+    }
+
+    [TestCase(25)]
+    [TestCase(26)]
+    public async Task ADevelopmentDatabaseWithAnEarlierAccountTransferNumberKeepsItsRows(int previousVersion)
+    {
+        using var connection = Open();
+        var scripts = Embedded();
+        var previous = new MigrationRunner([.. scripts.Where(m => m.Version < previousVersion),
+            Script("account_transfer") with { Version = previousVersion }]);
+        await previous.ApplyAsync(connection, default);
+        connection.Execute("""
+            INSERT INTO transfer_batch(batch_key,source,file_hash,created_at,state)
+            VALUES('old','spotify','sample',1,'applied')
+            """);
+
+        var merged = new MigrationRunner();
+        var expected = previousVersion == 25
+            ? new[] { (25, "source_edition"), (26, "restore_webm_albums"), (27, "file_swap") }
+            : new[] { (26, "restore_webm_albums"), (27, "file_swap") };
+        Assert.That(merged.GetPending(connection).Select(m => (m.Version, m.Name)), Is.EqualTo(expected));
+        await merged.ApplyAsync(connection, default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 28)));
+            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(28));
+            Assert.That(connection.Scalar<string>("SELECT state FROM transfer_batch WHERE batch_key='old'"), Is.EqualTo("applied"));
+            Assert.That(connection.Scalar<string>($"SELECT name FROM {MigrationRunner.RecordTable} WHERE version=28"), Is.EqualTo("account_transfer"));
             Assert.That(merged.GetPending(connection), Is.Empty);
         });
     }
@@ -175,32 +207,44 @@ public sealed class MigrationRecordTests
         await new MigrationRunner(Embedded().Where(m => m.Version < 25).Append(oldRepair)).ApplyAsync(connection, default);
 
         var merged = new MigrationRunner();
-        Assert.That(merged.GetPending(connection).Select(m => m.Name), Is.EqualTo(new[] { "source_edition", "file_swap" }));
+        Assert.That(merged.GetPending(connection).Select(m => m.Name), Is.EqualTo(new[] { "source_edition", "file_swap", "account_transfer" }));
         await merged.ApplyAsync(connection, default);
 
         Assert.That(connection.Query($"SELECT name FROM {MigrationRunner.RecordTable} WHERE version>=25 ORDER BY version", r => r.GetString(0)),
-            Is.EqualTo(new[] { "source_edition", "restore_webm_albums", "file_swap" }));
-        Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(27));
+            Is.EqualTo(new[] { "source_edition", "restore_webm_albums", "file_swap", "account_transfer" }));
+        Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(28));
         Assert.That(merged.GetPending(connection), Is.Empty);
     }
 
-    [Test]
-    public async Task ADatabaseThatRanTheWebmAlbumRestore_GetsOnlyTheFileSwapJournal()
+    [TestCase(26)]
+    [TestCase(27)]
+    public async Task AStageDatabaseGetsTheRemainingScriptsAndKeepsItsRows(int stageVersion)
     {
-        // stage/m3 with phone round 1: scripts 1 to 26, the last one 0026_restore_webm_albums.
         using var connection = Open();
-        await new MigrationRunner(Embedded().Where(m => m.Version <= 26)).ApplyAsync(connection, default);
+        await new MigrationRunner(Embedded().Where(m => m.Version <= stageVersion)).ApplyAsync(connection, default);
         Assert.That(connection.Scalar<string>($"SELECT name FROM {MigrationRunner.RecordTable} WHERE version=26"), Is.EqualTo("restore_webm_albums"));
+        connection.Execute("""
+            INSERT INTO playlist(id,name,created_at,import_batch) VALUES(1,'Road',10,'history');
+            INSERT INTO playlist_item(playlist_id,pos,added_at,title) VALUES(1,0,10,'Song');
+            """);
+        if (stageVersion == 27)
+            connection.Execute("INSERT INTO file_swap(id,kind,state,created_at) VALUES(7,'manual','review',15)");
 
         var merged = new MigrationRunner();
-        Assert.That(merged.GetPending(connection).Select(m => (m.Version, m.Name)), Is.EqualTo(new[] { (27, "file_swap") }));
+        var expected = stageVersion == 26 ? new[] { (27, "file_swap"), (28, "account_transfer") } : new[] { (28, "account_transfer") };
+        Assert.That(merged.GetPending(connection).Select(m => (m.Version, m.Name)), Is.EqualTo(expected));
         await merged.ApplyAsync(connection, default);
 
         Assert.Multiple(() =>
         {
-            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 27)));
-            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(27));
+            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 28)));
+            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(28));
             Assert.That(HasTable(connection, "file_swap"), Is.True);
+            Assert.That(HasTable(connection, "transfer_batch"), Is.True);
+            Assert.That(connection.Query("SELECT title,legacy_batch,entry_id FROM playlist_item WHERE playlist_id=1",
+                row => (row.GetString(0), row.GetString(1), row.GetInt64(2))), Is.EqualTo(new[] { ("Song", "history", 1L) }));
+            if (stageVersion == 27)
+                Assert.That(connection.Scalar<string>("SELECT state FROM file_swap WHERE id=7"), Is.EqualTo("review"));
             Assert.That(merged.GetPending(connection), Is.Empty);
         });
     }

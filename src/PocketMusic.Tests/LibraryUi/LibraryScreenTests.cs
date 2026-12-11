@@ -101,6 +101,48 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task TransferredAlbumBadgeAndFilterShowTheMarkedRelease()
+    {
+        await using var h = Start(height: 1100);
+        var library = h.Library;
+        var store = new PocketMusic.Core.Acquisition.WishlistStore(library.Writer, library.Time);
+        var transfers = new PocketMusic.Core.Sources.Imports.AccountTransferService(library.Database, library.Writer, store,
+            new PocketMusic.Core.Sources.Imports.IdleImportNetworkFactory(),
+            library.Log.For<PocketMusic.Core.Sources.Imports.AccountTransferService>());
+        await library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO transfer_item(source,kind,item_key,local_ref,name,batch_key,state)
+            VALUES('spotify','album','synthetic',1,'Album 1','transfer-test','applied')
+            """));
+        var original = App.Services;
+        using var provider = new ServiceCollection().AddSingleton(transfers).BuildServiceProvider();
+        App.Services = provider;
+        try
+        {
+            h.Navigator.Open(new AlbumRef(1));
+            Rendered(h, "Сохранён в Spotify");
+            h.Shell.HandleBack();
+            h.View.FinishTransitions();
+            h.Pump();
+            h.Click(Button(Screen(h), "Альбомы"));
+            var root = Screen(h);
+            h.Click(Button(root, "Фильтры"));
+            CheckBox? filter = null;
+            ShellHarness.PumpUntil(() => (filter = Find<CheckBox>(h.View.Sheets, row =>
+                AutomationProperties.GetName(row) == "Сохранённые в сервисах")) is not null);
+            Assert.That(filter, Is.Not.Null);
+            h.Tap(filter!);
+            Assert.That(filter!.IsChecked, Is.True);
+            h.View.Sheets.TryCloseTop();
+            Assert.That(root.Model.MakeSpec().State.Active.SavedInServices, Is.True);
+            Assert.That(await actions.Catalogue.List(root.Model.MakeSpec()).CountAsync(), Is.EqualTo(1));
+        }
+        finally
+        {
+            App.Services = original;
+        }
+    }
+
+    [AvaloniaTest]
     public async Task ArtistKeepsItsCollectionAlbumsWhenTheDiscographyIsOffline()
     {
         await using var catalog = await DiscographyRig.CreateAsync();

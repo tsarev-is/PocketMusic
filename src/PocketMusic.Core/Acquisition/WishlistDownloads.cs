@@ -65,7 +65,7 @@ public enum WishlistOutcome
 /// Finds recordings already present in the collection.
 /// </param>
 public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch search, DownloadCoordinator downloads,
-    MetadataCache cache, DiscographyDownloads albums, CollectionMatcher matcher)
+    MetadataCache cache, DiscographyDownloads albums, CollectionMatcher matcher, YouTubeAlbums? albumPages = null)
 {
     private const string Provider = "wishlist";
 
@@ -134,6 +134,16 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
                 return;
             }
 
+            if (item.Kind == WishlistKind.Release)
+            {
+                var editions = await FindEditionsAsync(item, token).ConfigureAwait(false);
+                await cache.PutAsync(Provider, Key(item), JsonSerializer.Serialize(editions, DiscographyJson.Default.IReadOnlyListDiscographyEdition),
+                    null, token).ConfigureAwait(false);
+                await wishlist.SaveSearchAsync(item.Id, editions.Count == 0 ? WishlistSearchState.NoSource : WishlistSearchState.NeedsChoice,
+                    editions.Count, item).ConfigureAwait(false);
+                return;
+            }
+
             var result = await FindTrackAsync(item, token).ConfigureAwait(false);
             if (result.Request is { } request)
                 await cache.PutAsync(Provider, Key(item), JsonSerializer.Serialize(request, DiscographyJson.Default.DownloadRequest), null, token).ConfigureAwait(false);
@@ -157,8 +167,65 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
         }
     }
 
+    private async Task<IReadOnlyList<DiscographyEdition>> FindEditionsAsync(WishlistItem item, CancellationToken token)
+    {
+        if (albumPages is null || item.Artist is not { } artist)
+            return [];
+        var results = await search.FindAlbumsAsync(artist + " " + item.Title, OutboundIntent.FindSelectedCopies, token).ConfigureAwait(false);
+        var candidates = results.Where(result => DiscographyMatching.AlbumKey(result.Title) == DiscographyMatching.AlbumKey(item.Title) &&
+                RecordingMatcher.ArtistSimilarity([artist], result.Artists) >= 0.9)
+            .OrderByDescending(result => result.Officiality).DistinctBy(result => result.Id).Take(5);
+        var editions = new List<DiscographyEdition>();
+        foreach (var result in candidates)
+        {
+            if (await albumPages.ReadAsync(result.Id, OutboundIntent.FindSelectedCopies, token).ConfigureAwait(false) is not { Tracks.Count: > 0 } page)
+                continue;
+            var tracks = page.Tracks.Select((track, i) => new DiscographyTrack(i + 1, 1, i + 1,
+                track.Title ?? "", track.DurationMs, VideoId: track.VideoId)).ToArray();
+            if (tracks.Count(track => track.VideoId is not null) < Math.Ceiling(tracks.Length * 0.9))
+                continue;
+            editions.Add(new(result.Id, result.Id, page.Title ?? result.Title, page.Artist ?? artist,
+                page.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture), null, true, tracks, CoverUrl: page.CoverUrl));
+        }
+        return editions;
+    }
+
+    public async Task<IReadOnlyList<DiscographyEdition>> AlbumChoicesAsync(WishlistItem item)
+    {
+        if (item.Kind != WishlistKind.Release || item.Edition is not null || item.SearchState != WishlistSearchState.NeedsChoice ||
+            await cache.TryGetAsync(Provider, Key(item)).ConfigureAwait(false) is not { } cached)
+            return [];
+        return JsonSerializer.Deserialize(cached.Payload, DiscographyJson.Default.IReadOnlyListDiscographyEdition) ?? [];
+    }
+
+    public async Task<WishlistOutcome> DownloadAlbumChoiceAsync(WishlistItem item, string editionId)
+    {
+        if (await wishlist.GetAsync(item.Id).ConfigureAwait(false) is not { } current || Key(current) != Key(item))
+            return WishlistOutcome.NoSource;
+        var choices = await AlbumChoicesAsync(current).ConfigureAwait(false);
+        if (choices.FirstOrDefault(choice => choice.Id == editionId) is not { } edition)
+            return WishlistOutcome.NoSource;
+        var presence = await albums.PresenceAsync(edition).ConfigureAwait(false);
+        if (presence.Complete)
+        {
+            await wishlist.RemoveAcquiredAsync(current.Id).ConfigureAwait(false);
+            return WishlistOutcome.Started;
+        }
+        var tracks = edition.Tracks.Where(track => track.VideoId is not null)
+            .Select(track => new AlbumCopyTrack(track.Position, track.VideoId!, track.Title, track.DurationMs)).ToArray();
+        var copy = new AlbumCopy(edition.Id, edition.Title, edition.Artist, tracks, 1, IsPlaylist: false);
+        var candidate = new AlbumCandidate(copy, tracks.ToDictionary(track => track.Index), edition.Tracks.Count);
+        if (await albums.StartAsync(new(edition.Artist), null, [new(edition, presence, [candidate])], downloads.WifiOnly, true,
+            current.Id).ConfigureAwait(false) is null)
+            return WishlistOutcome.NoSpace;
+        wishlist.NotifyChanged();
+        return WishlistOutcome.Started;
+    }
+
     public async Task<WishlistOutcome> DownloadFoundAsync(WishlistItem item, bool allowChoice = false)
     {
+        if (item.Kind == WishlistKind.Release && item.Edition is null && item.SearchState == WishlistSearchState.NeedsChoice)
+            return WishlistOutcome.NeedsChoice;
         if (item.SearchState == WishlistSearchState.Unavailable)
             return WishlistOutcome.Unavailable;
         if (item.SearchState == WishlistSearchState.NeedsChoice && !allowChoice)
@@ -174,15 +241,15 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
             var presence = await albums.PresenceAsync(edition).ConfigureAwait(false);
             if (presence.Complete)
             {
-                await wishlist.RemoveAsync(item.Id).ConfigureAwait(false);
+                await wishlist.RemoveAcquiredAsync(item.Id).ConfigureAwait(false);
                 return WishlistOutcome.Started;
             }
-            return await albums.StartAsync(new(edition.Artist), edition.ArtistMbid, [new(edition, presence, candidates)], downloads.WifiOnly, true)
+            return await albums.StartAsync(new(edition.Artist), edition.ArtistMbid, [new(edition, presence, candidates)], downloads.WifiOnly, true, item.Id)
                 .ConfigureAwait(false) is not null ? WishlistOutcome.Started : WishlistOutcome.NoSpace;
         }
         if (JsonSerializer.Deserialize(result.Payload, DiscographyJson.Default.DownloadRequest) is not { } request)
             return WishlistOutcome.NoSource;
-        await downloads.EnqueueAsync(request).ConfigureAwait(false);
+        await downloads.EnqueueWishlistAsync(request, item.Id).ConfigureAwait(false);
         return item.SearchState == WishlistSearchState.NeedsChoice ? WishlistOutcome.NeedsChoice : WishlistOutcome.Started;
     }
 
@@ -193,7 +260,7 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
             var owned = false;
             if (item.Edition is { } edition)
                 owned = (await albums.PresenceAsync(edition).ConfigureAwait(false)).Complete;
-            else
+            else if (item.Kind == WishlistKind.Recording)
             {
                 var copy = ResultNormalizer.Normalize(new(RawKind.Track, item.Source, item.SourceId, item.Title,
                     item.Artist is { } artist ? [artist] : [], item.Album, item.DurationMs, 1));
@@ -201,7 +268,7 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
                 owned = mark is { State: OwnedState.Yes, TrackId: { } id } && await wishlist.TrackAvailableAsync(id).ConfigureAwait(false);
             }
             if (owned)
-                await wishlist.RemoveAsync(item.Id).ConfigureAwait(false);
+                await wishlist.RemoveAcquiredAsync(item.Id).ConfigureAwait(false);
         }
     }
 }

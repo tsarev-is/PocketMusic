@@ -39,6 +39,7 @@ public static class HistoryImportPages
             }
 
             return model;
-        }, model => new HistoryImportView((HistoryImportViewModel)model), availableWithoutCollection: true);
+        }, model => new HistoryImportView((HistoryImportViewModel)model,
+            () => services.GetRequiredService<INavigator>().Open(new AccountTransferRef())), availableWithoutCollection: true);
     }
 }

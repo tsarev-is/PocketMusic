@@ -127,30 +127,12 @@ public static class ExportReader
                 return true;
             }
 
-            return archive.Entries.Any(entry => IsExportEntry(entry.FullName));
+            return ExportArchive.Recognize(archive.Entries.Select(entry => entry.FullName)) != ExportArchiveKind.Unknown;
         }
         catch (InvalidDataException)
         {
             return false;
         }
-    }
-
-    private static bool IsExportEntry(string fullName)
-    {
-        var name = fullName.Replace('\\', '/');
-        var file = Path.GetFileName(name);
-        if (file.Contains("StreamingHistory", StringComparison.OrdinalIgnoreCase)
-            || file.Contains("Streaming_History", StringComparison.OrdinalIgnoreCase)
-            || file.Equals("YourLibrary.json", StringComparison.OrdinalIgnoreCase)
-            || (file.StartsWith("Playlist", StringComparison.OrdinalIgnoreCase) && file.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-            || name.Contains("YouTube and YouTube Music", StringComparison.OrdinalIgnoreCase)
-            || file.Equals("watch-history.json", StringComparison.OrdinalIgnoreCase)
-            || file.Equals("watch-history.html", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        return false;
     }
 
     private static async Task<ParsedExport> ReadZipAsync(Stream stream, CsvColumnChoice? columns, IProgress<ParseProgress>? progress, CancellationToken cancellationToken)
@@ -174,11 +156,22 @@ public static class ExportReader
             }
 
             var builder = new ExportBuilder();
+            var isTakeout = ExportArchive.Recognize(archive.Entries.Select(entry => entry.FullName)) == ExportArchiveKind.Takeout;
+            if (isTakeout)
+            {
+                var library = await ExportArchive.ReadArchiveEntriesAsync(archive, null, cancellationToken).ConfigureAwait(false);
+                if (library.Problem != ExportProblem.None)
+                    return new ParsedExport(ExportKind.YouTubeMusic, library.Problem);
+                builder.SawTakeout = true;
+                builder.Playlists.AddRange(library.Playlists.Where(playlist => playlist.Tracks.Count > 0));
+                builder.Loved.AddRange(library.SavedTracks);
+            }
             long done = 0;
             foreach (var entry in archive.Entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (entry.Name.Length == 0 || entry.FullName.EndsWith('/'))
+                if (entry.Name.Length == 0 || entry.FullName.EndsWith('/') ||
+                    isTakeout && ExportArchive.IsTakeoutLibraryEntry(entry.FullName))
                 {
                     continue;
                 }
@@ -188,8 +181,7 @@ public static class ExportReader
                     return new ParsedExport(ExportKind.Spotify, ExportProblem.Unsafe);
                 }
 
-                await using var raw = entry.Open();
-                var limited = new LimitedEntryStream(raw, entry, ZipLimits.Default);
+                await using var limited = new LimitedEntryStream(entry.Open(), entry, ZipLimits.Default);
                 IProgress<ParseProgress>? entryProgress = progress is null
                     ? null
                     : new Progress<ParseProgress>(update => progress.Report(new ParseProgress(done + update.Done, Math.Max(done + update.EstimatedTotal, done + update.Done))));
@@ -393,7 +385,7 @@ internal sealed class ExportBuilder
 
             if (changed)
             {
-                Playlists[i] = new ExportPlaylist(playlist.Name, tracks);
+                Playlists[i] = playlist with { Tracks = tracks };
             }
         }
     }
@@ -529,6 +521,13 @@ internal sealed class LimitedEntryStream : Stream
         {
             BrokeLimit = true;
         }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _inner.Dispose();
+        base.Dispose(disposing);
     }
 
     public override void Flush()

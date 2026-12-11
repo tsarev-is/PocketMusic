@@ -159,6 +159,13 @@ public sealed class DownloadCoordinator
         return id;
     }
 
+    internal async Task<long> EnqueueWishlistAsync(DownloadRequest request, long wishlistId)
+    {
+        var id = await _store.EnqueueWishlistAsync(WithPreferences(request), wishlistId).ConfigureAwait(false);
+        await ScheduleAsync().ConfigureAwait(false);
+        return id;
+    }
+
     internal async Task EnqueueRepairAsync(long fileId, string path, string originalHash, CancellationToken token)
     {
         if (await _store.EnqueueRepairAsync(fileId, path, originalHash, WithPreferences, token).ConfigureAwait(false))

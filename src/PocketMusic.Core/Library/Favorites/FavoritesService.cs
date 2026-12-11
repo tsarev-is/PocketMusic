@@ -408,6 +408,7 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
             if (existing is not null)
             {
                 connection.Execute("DELETE FROM feedback WHERE id = @id", ("@id", existing.Id));
+                Sources.Imports.TransferContributions.OwnerHeart(connection, recId, removed: true);
                 var seq = Interlocked.Increment(ref _writerSequence);
                 return new MutationCommit(
                     HasTarget: true,
@@ -430,6 +431,7 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
                 now,
                 normalizedSurface,
                 trackId);
+            Sources.Imports.TransferContributions.OwnerHeart(connection, recId, removed: false);
             var addSeq = Interlocked.Increment(ref _writerSequence);
             return new MutationCommit(
                 HasTarget: true,
@@ -486,6 +488,7 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
             now,
             normalizedSurface,
             trackId);
+        Sources.Imports.TransferContributions.OwnerHeart(connection, recId, removed: false);
         var seq = Interlocked.Increment(ref _writerSequence);
         return new MutationCommit(
             HasTarget: true,
@@ -513,6 +516,8 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
 
             var siblingTracks = QueryTracksForRecording(connection, recId);
             var removed = FeedbackRepository.RemoveCore(connection, FeedbackTargetType.Recording, recId, FeedbackKind.Like);
+            if (removed is not null)
+                Sources.Imports.TransferContributions.OwnerHeart(connection, recId, removed: true);
             var seq = Interlocked.Increment(ref _writerSequence);
             return new MutationCommit(
                 HasTarget: true,

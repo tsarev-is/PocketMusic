@@ -525,6 +525,8 @@ public sealed partial class LibraryScreen : Grid
             var items = new PagedItems();
             if (model.Overview || model.RootSection == Section.Playlists) await AddOverview(items, model.Overview);
             else if (model.Target != null) await AddHeader(items, spec, total, info);
+            else if (model.RootSection == Section.Artists)
+                await AddTransferredArtists(items);
             if (generation != version) return;
             var start = items.Count;
             var albumGrid = spec.Section == Section.Albums && spec.State.Grid && !model.Selecting;

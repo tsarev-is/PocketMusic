@@ -5,6 +5,7 @@ namespace PocketMusic.Core.Acquisition.Discography;
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(DiscographyEdition))]
+[JsonSerializable(typeof(IReadOnlyList<DiscographyEdition>))]
 [JsonSerializable(typeof(DiscographyJob))]
 [JsonSerializable(typeof(IReadOnlyList<AlbumCopyTrack>))]
 [JsonSerializable(typeof(IReadOnlyList<CatalogRelease>))]

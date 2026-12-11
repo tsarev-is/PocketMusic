@@ -40,8 +40,8 @@ internal sealed class LibraryListOptions(LibraryScreenModel model, Action<ListSt
         var body = new StackPanel();
         void Add(string text, bool on, Func<FilterSet, bool, FilterSet> set)
         {
-            var check = new CheckBox { Content = text, IsChecked = on };
-            check.Classes.Add("row");
+            var check = new CheckBox { Content = text, IsChecked = on, Classes = { "row" } };
+            AutomationProperties.SetName(check, text);
             check.IsCheckedChanged += (_, _) =>
             {
                 var state = model.MakeSpec().State;
@@ -58,6 +58,8 @@ internal sealed class LibraryListOptions(LibraryScreenModel model, Action<ListSt
                 Add(Core.Presentation.FormatLabel.Of(format, null), spec.State.Active.Formats?.Contains(format) == true,
                     (f, b) => f with { Formats = b ? [.. (f.Formats ?? []), format] : f.Formats?.Where(x => x != format).ToArray() });
             Add(Strings.LibOnlyFavorites, spec.State.Active.OnlyFavorite, (f, b) => f with { OnlyFavorite = b });
+            if (spec.Section == Section.Albums)
+                Add(Texts.AccountTransferTexts.SavedFilter, spec.State.Active.SavedInServices, (f, b) => f with { SavedInServices = b });
             if (spec.Section == Section.Tracks) Add(Strings.LibWithLyrics, spec.State.Active.WithLyrics, (f, b) => f with { WithLyrics = b });
         }
         sheet.Show(new BottomSheet(PlayerSheets.Header(Strings.Filters), body, Ui.Button(Strings.LibDone, () => sheet.TryCloseTop())));

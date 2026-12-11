@@ -153,7 +153,7 @@ public sealed class SafeMigratorTests
             Assert.That(Tables(_path), Does.Not.Contain(MigrationRunner.RecordTable));
             Assert.That(runner.GetPending(released).Select(m => (m.Version, m.Name)),
                 Is.EqualTo(new[] { (20, "history_imports"), (21, "audio_analysis"), (22, "lyrics_and_credits"), (23, "lyrics_steps"),
-                    (24, "cover_origin"), (25, "source_edition"), (26, "restore_webm_albums"), (27, "file_swap") }));
+                    (24, "cover_origin"), (25, "source_edition"), (26, "restore_webm_albums"), (27, "file_swap"), (28, "account_transfer") }));
         }
 
         var result = await Migrator(runner).MigrateAsync();

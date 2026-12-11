@@ -159,6 +159,7 @@ public sealed class HistoryImportReviewTests
         var model = new HistoryImportViewModel(library.Service);
         await model.OpenFileAsync(file!, deleteAfterRead: true, displayName: "export");
         Assert.That(File.Exists(file), Is.False);
+        await model.InitialPastRefresh;
     }
 
     [Test]

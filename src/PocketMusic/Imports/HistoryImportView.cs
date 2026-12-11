@@ -19,6 +19,7 @@ namespace PocketMusic.Imports;
 public sealed class HistoryImportView : UserControl
 {
     private readonly HistoryImportViewModel _model;
+    private readonly Control? _transfer;
     private readonly StackPanel _root = new() { Spacing = 12, Margin = new Avalonia.Thickness(16) };
     private readonly TextBlock _supported;
     private readonly TextBlock _howTo;
@@ -52,7 +53,7 @@ public sealed class HistoryImportView : UserControl
     /// <param name="model">
     /// The screen.
     /// </param>
-    public HistoryImportView(HistoryImportViewModel model)
+    public HistoryImportView(HistoryImportViewModel model, Action? openTransfer = null)
     {
         _model = model;
         DataContext = model;
@@ -153,6 +154,11 @@ public sealed class HistoryImportView : UserControl
             _summary, _unrecognized, SwitchRow(HistoryImportTexts.Hearts, _hearts), SwitchRow(HistoryImportTexts.ToWishlist, _wishlist),
             _reviews, _import, _cancel, _find, _findButton, _searchNote, _confirm,
         ]);
+        if (openTransfer is not null)
+        {
+            _transfer = new SettingsRow(AccountTransferTexts.Transfer, Strings.SettingsOpen, openTransfer);
+            _root.Children.Insert(0, _transfer);
+        }
         var scroll = new ScrollViewer { Content = _root };
         Content = Page(HistoryImportTexts.SettingsEntry, scroll);
         model.PropertyChanged += (_, change) => UiThread.Run(() => Show(change.PropertyName));
@@ -163,6 +169,7 @@ public sealed class HistoryImportView : UserControl
     {
         var phase = _model.Phase;
         _interrupted.IsVisible = _model.ShowInterrupted;
+        if (_transfer is not null) _transfer.IsVisible = phase == HistoryImportPhase.Intro;
         _supported.IsVisible = phase == HistoryImportPhase.Intro;
         _howTo.IsVisible = phase == HistoryImportPhase.Intro;
         _pick.IsVisible = phase is HistoryImportPhase.Intro or HistoryImportPhase.Error;

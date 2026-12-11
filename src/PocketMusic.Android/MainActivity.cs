@@ -249,10 +249,14 @@ public class MainActivity : AvaloniaMainActivity
         if (await cache.CopyAsync(input, described.DisplayName, shared: true).ConfigureAwait(false) is not { } path)
             return false;
 
+        var archive = PocketMusic.Core.Sources.Imports.ExportArchive.Recognize(path);
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            var opened = services.GetRequiredService<PocketMusic.Shell.INavigator>().Open(
-                new PocketMusic.Imports.HistoryImportRef(path, DeleteAfterRead: true, DisplayName: described.DisplayName));
+            PocketMusic.Shell.NavRef target = archive is PocketMusic.Core.Sources.Imports.ExportArchiveKind.SpotifyAccount
+                or PocketMusic.Core.Sources.Imports.ExportArchiveKind.Takeout
+                ? new PocketMusic.Imports.AccountTransferRef(File: new(described.DisplayName, path, DeleteAfterRead: true), SharedChoice: true)
+                : new PocketMusic.Imports.HistoryImportRef(path, DeleteAfterRead: true, DisplayName: described.DisplayName);
+            var opened = services.GetRequiredService<PocketMusic.Shell.INavigator>().Open(target);
             if (!opened)
                 services.GetRequiredService<PocketMusic.Core.Platform.IPublishFileSystem>().Delete(path);
         });

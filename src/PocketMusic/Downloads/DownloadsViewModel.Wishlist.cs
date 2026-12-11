@@ -1,3 +1,4 @@
+using PocketMusic.Core.Acquisition.Discography;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Sources;
@@ -152,10 +153,43 @@ public sealed partial class DownloadsViewModel
         return string.Join(" · ", summary);
     }
 
-    internal void UndoRemoveWishlist(WishlistItem item)
+    internal async Task UndoRemoveWishlistAsync(WishlistItem item)
     {
-        if (_wishlistStore is { } store)
-            _ = store.RestoreAsync(item);
+        if (_wishlistStore is not { } store)
+            return;
+        try
+        {
+            if (await store.RestoreAsync(item).ConfigureAwait(true))
+                await LoadWishlistAsync().ConfigureAwait(true);
+        }
+        catch (Exception exception) when (exception is IOException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            _logger.LogWarning(exception, "The removed wishlist item could not be restored.");
+        }
+    }
+
+    /// <summary>
+    /// Reads the edition choices found for an album wish.
+    /// </summary>
+    internal async Task<IReadOnlyList<DiscographyEdition>> AlbumWishChoicesAsync(WishlistItem item) =>
+        _wishlistDownloads is { } downloads ? await downloads.AlbumChoicesAsync(item) : [];
+
+    /// <summary>
+    /// Queues the album edition the listener selected for the wish.
+    /// </summary>
+    internal async Task<string?> DownloadAlbumWishChoiceAsync(WishlistItem item, string edition)
+    {
+        if (_wishlistDownloads is not { } downloads)
+            return null;
+        try
+        {
+            return OnlineSearchTexts.WishlistNotice(await downloads.DownloadAlbumChoiceAsync(item, edition));
+        }
+        catch (Exception exception) when (exception is IOException or Microsoft.Data.Sqlite.SqliteException or SourceSearchException)
+        {
+            _logger.LogWarning(exception, "A selected wishlist album could not be queued.");
+            return OnlineSearchTexts.Unreachable;
+        }
     }
 
     /// <summary>

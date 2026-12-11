@@ -54,13 +54,14 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec) :
     });
     private readonly Dictionary<int, Task<IReadOnlyList<ListRow>>> pages = [];
     private readonly LinkedList<int> recent = [];
-    private const string Fields = "id,title,subtitle,kind,duration,status,release_id,album,album_artist,disc,number,cover,tracks,albums,path,date,stamp,release_type";
+    private string Fields => "id,title,subtitle,kind,duration,status,release_id,album,album_artist,disc,number,cover,tracks,albums,path,date,stamp,release_type,"
+        + (spec.Section == Section.Tracks ? "entry_id" : "NULL");
 
     private static ListRow Read(SqliteDataReader r) => new(r.GetInt64(0), r.GetString(1), r.GetString(2),
         Enum.Parse<Section>(r.GetString(3)), r.GetInt64(4), r.GetString(5), r.GetInt64OrNull(6),
         r.GetStringOrNull(7) ?? "", r.GetStringOrNull(8) ?? "", r.GetInt32OrNull(9) ?? 1, r.GetInt32OrNull(10) ?? 0,
         r.GetStringOrNull(11), r.GetInt32(12), r.GetInt32(13), r.GetStringOrNull(14), r.GetStringOrNull(15),
-        r.GetInt64OrNull(16) ?? 0, r.GetStringOrNull(17));
+        r.GetInt64OrNull(16) ?? 0, r.GetStringOrNull(17), r.GetInt64OrNull(18));
 
     /// <inheritdoc />
     public Task<int> CountAsync() => ReadAsync((c, sql) => c.Scalar<int>("SELECT count(*)" + sql.From, sql.Parameters));
@@ -204,6 +205,12 @@ public sealed class LibraryCatalogue(LibraryDatabase database)
             SELECT a.sha256 FROM release r JOIN artwork a ON a.id=r.artwork_id WHERE r.album_artist_id=@id
             AND EXISTS(SELECT 1 FROM v_track_visible t WHERE t.release_id=r.id) GROUP BY a.id ORDER BY max(r.date) DESC LIMIT 4
             """, r => r.GetString(0), ("@id", id)));
+
+    public Task<(long Artist, string? ArtistMbid, string? GroupMbid, string? ReleaseMbid)> AlbumIdentityAsync(long id) =>
+        database.ReadAsync(c => c.Query("""
+            SELECT a.id,a.mbid,g.mbid,r.mbid FROM release r JOIN artist a ON a.id=r.album_artist_id
+            LEFT JOIN release_group g ON g.id=r.release_group_id WHERE r.id=@id
+            """, r => (r.GetInt64(0), r.GetStringOrNull(1), r.GetStringOrNull(2), r.GetStringOrNull(3)), ("@id", id)).FirstOrDefault());
 
     /// <summary>
     /// Reads disc count, common format and record label for an edition.

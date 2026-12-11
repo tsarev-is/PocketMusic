@@ -86,6 +86,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         }
         Services.GetRequiredService<PlaybackSettingsBridge>();
         SettingsPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
+        PocketMusic.Imports.AccountTransferPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Imports.HistoryImportPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Search.NetworkPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Downloads.DownloadsPages.Root(Services.GetRequiredService<TabRootRegistry>(), Services);
@@ -519,6 +520,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Sources.Imports.IImportNetworkFactory, PocketMusic.Core.Sources.Imports.IdleImportNetworkFactory>();
         services.AddSingleton<PocketMusic.Core.Sources.Imports.HistoryImportService>();
         services.AddTransient<PocketMusic.Imports.HistoryImportViewModel>();
+        services.AddSingleton<PocketMusic.Core.Sources.Imports.AccountTransferService>();
+        services.AddTransient<PocketMusic.Imports.AccountTransferViewModel>();
+        services.AddTransient<PocketMusic.Imports.TransferredArtistsViewModel>();
 
         return services.BuildServiceProvider();
     }
@@ -554,6 +558,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             // The search index is built in the background once the database is migrated.
             _ = EnsureSearchIndexAsync(services, logger);
             await services.GetRequiredService<LibraryStartup>().StartAsync().ConfigureAwait(false);
+            await services.GetRequiredService<PocketMusic.Core.Sources.Imports.AccountTransferService>().RecoverAsync().ConfigureAwait(false);
 
             // Lyrics are read from the tags in the background, at a low priority, and again on every library change.
             _ = services.GetRequiredService<LyricsIndexer>().RunAsync();

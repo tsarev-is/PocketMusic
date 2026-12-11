@@ -454,7 +454,9 @@ public static class HistoryMatcher
     private static PlannedPair Found(string key, string artist, string title, string? album, string? videoId, LibraryTrack track)
     {
         var label = track.Artists.FirstOrDefault() is { Length: > 0 } name ? name + " · " + track.Title : track.Title;
-        return new PlannedPair(key, artist, DisplayTitle(title, videoId), album, videoId, MatchBand.Found, track.TrackId, track.RecordingId, track.DurationMs, label, track.Album);
+        return new PlannedPair(key, artist.Length == 0 ? track.Artists.FirstOrDefault() ?? "" : artist,
+            title.Length == 0 ? track.Title : title, album ?? track.Album, videoId, MatchBand.Found,
+            track.TrackId, track.RecordingId, track.DurationMs, label, track.Album);
     }
 
     private static string DisplayTitle(string title, string? videoId)
@@ -546,7 +548,7 @@ public static class HistoryMatcher
             .ToList();
     }
 
-    private static Dictionary<long, List<string>> AliasNames(SqliteConnection connection)
+    internal static Dictionary<long, List<string>> AliasNames(SqliteConnection connection)
     {
         var result = new Dictionary<long, List<string>>();
         List<(long Id, string? Aliases)> rows;

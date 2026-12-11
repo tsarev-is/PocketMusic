@@ -127,7 +127,7 @@ internal static class JsonExports
                     }
                     else if (kind == ExportKind.Spotify && element.TryGetProperty("items", out _))
                     {
-                        if (PlaylistOf(element) is { } playlist)
+                        if (ExportArchive.ReadSpotify(element, cancellationToken).Playlists.FirstOrDefault() is { Tracks.Count: > 0 } playlist)
                         {
                             playlists.Add(playlist);
                         }
@@ -188,46 +188,17 @@ internal static class JsonExports
 
     private static ParsedExport ReadObject(JsonElement root, string name)
     {
-        var list = new List<ExportPlaylist>();
-        var loved = new List<ExportTrack>();
-        if (root.TryGetProperty("playlists", out var playlists) && playlists.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var playlist in playlists.EnumerateArray())
-            {
-                if (PlaylistOf(playlist) is { } one)
-                {
-                    list.Add(one);
-                }
-            }
-        }
-        else if (root.TryGetProperty("items", out _) && root.TryGetProperty("name", out _))
-        {
-            if (PlaylistOf(root) is { } one)
-            {
-                list.Add(one);
-            }
-        }
-
-        if (root.TryGetProperty("tracks", out var tracks) && tracks.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var track in tracks.EnumerateArray())
-            {
-                var title = Text(track, "track") ?? Text(track, "trackName");
-                var artist = Text(track, "artist") ?? Text(track, "artistName");
-                if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(artist))
-                {
-                    continue;
-                }
-
-                loved.Add(new ExportTrack(artist, title, Text(track, "album") ?? Text(track, "albumName"), null, null, null));
-            }
-        }
-
+        var library = ExportArchive.ReadSpotify(root);
         var recognised = root.TryGetProperty("playlists", out _) || root.TryGetProperty("tracks", out _)
             || (root.TryGetProperty("items", out _) && root.TryGetProperty("name", out _));
         if (recognised)
         {
-            return new ParsedExport(ExportKind.Spotify, ExportProblem.None) { Playlists = list, Loved = loved, Recognized = true };
+            return new ParsedExport(ExportKind.Spotify, ExportProblem.None)
+            {
+                Playlists = library.Playlists.Where(playlist => playlist.Tracks.Count > 0).ToArray(),
+                Loved = library.SavedTracks,
+                Recognized = true,
+            };
         }
 
         if (IsSpotifyName(name) || name.Contains("YouTube", StringComparison.OrdinalIgnoreCase))
@@ -257,7 +228,7 @@ internal static class JsonExports
 
     private static ExportKind Classify(JsonElement element, string name)
     {
-        if (Text(element, "header") is not null || name.Contains("watch-history", StringComparison.OrdinalIgnoreCase))
+        if (Text(element, "header") is not null || (name.Contains("watch-history", StringComparison.OrdinalIgnoreCase) || name.Contains("история просмотров", StringComparison.OrdinalIgnoreCase)))
         {
             return ExportKind.YouTubeMusic;
         }
@@ -286,7 +257,7 @@ internal static class JsonExports
             return ExportKind.Spotify;
         }
 
-        if (name.Contains("watch-history", StringComparison.OrdinalIgnoreCase) || name.Contains("YouTube", StringComparison.OrdinalIgnoreCase))
+        if ((name.Contains("watch-history", StringComparison.OrdinalIgnoreCase) || name.Contains("история просмотров", StringComparison.OrdinalIgnoreCase)) || name.Contains("YouTube", StringComparison.OrdinalIgnoreCase))
         {
             return ExportKind.YouTubeMusic;
         }
@@ -299,35 +270,6 @@ internal static class JsonExports
         return name.Contains("Streaming", StringComparison.OrdinalIgnoreCase)
             || name.Contains("YourLibrary", StringComparison.OrdinalIgnoreCase)
             || name.Contains("Playlist", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static ExportPlaylist? PlaylistOf(JsonElement playlist)
-    {
-        var name = Text(playlist, "name");
-        if (string.IsNullOrWhiteSpace(name) || !playlist.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
-        {
-            return null;
-        }
-
-        var tracks = new List<ExportTrack>();
-        foreach (var item in items.EnumerateArray())
-        {
-            if (!item.TryGetProperty("track", out var track) || track.ValueKind != JsonValueKind.Object)
-            {
-                continue;
-            }
-
-            var title = Text(track, "trackName");
-            var artist = Text(track, "artistName");
-            if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(artist))
-            {
-                continue;
-            }
-
-            tracks.Add(new ExportTrack(artist, title, Text(track, "albumName"), null, null, null));
-        }
-
-        return new ExportPlaylist(name, tracks);
     }
 
     private static ExportListen? ShortListen(JsonElement element)
@@ -561,6 +503,8 @@ internal static class ExportTime
 
         if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var unix) && text.Length >= 9)
         {
+            if (unix is < 0 or > 253402300799999)
+                return null;
             return unix > 10_000_000_000 ? DateTimeOffset.FromUnixTimeMilliseconds(unix) : DateTimeOffset.FromUnixTimeSeconds(unix);
         }
 

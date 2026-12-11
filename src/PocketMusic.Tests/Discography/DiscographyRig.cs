@@ -40,7 +40,7 @@ internal sealed class DiscographyRig : IAsyncDisposable
             work.Safety.Directories, work.Library.Log.For<DiscographyDownloads>(), Metadata.YouTubeCovers);
         Wishlist = new(work.Library.Writer, work.Library.Time);
         WishlistDownloads = new(Wishlist, Search, work.Coordinator, Metadata.Cache, Downloads,
-            new CollectionMatcher(work.Library.Database, new AlbumTotals()));
+            new CollectionMatcher(work.Library.Database, new AlbumTotals()), youTubeAlbums);
     }
 
     private readonly YouTubeAlbums _albums;

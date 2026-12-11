@@ -93,6 +93,12 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         return (result.Id!.Value, result.Created);
     }
 
+    internal async Task<long> EnqueueWishlistAsync(DownloadRequest request, long wishlistId)
+    {
+        var result = await EnqueueCoreAsync(request, false, default, wishlistId).ConfigureAwait(false);
+        return result.Id!.Value;
+    }
+
     internal async Task<long?> ReceiveLinkAsync(DownloadRequest request)
     {
         var result = await EnqueueCoreAsync(request, true, default).ConfigureAwait(false);
@@ -100,7 +106,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
     }
 
     private async Task<(long? Id, bool Created, long? CollectedTrack)> EnqueueCoreAsync(DownloadRequest request, bool receivingLink,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, long? wishlistId = null)
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         var result = await _writer.ExecuteAsync<(long? Id, bool Created, long? CollectedTrack)>(c =>
@@ -110,13 +116,12 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 "SELECT id FROM download_job WHERE parent_id IS NULL AND target_ref IN (@t,@alias) AND (kind = @k OR (@k = 'link' AND link_json IS NOT NULL)) AND state NOT IN ('imported', 'failed', 'cancelled') ORDER BY id LIMIT 1",
                 ("@t", request.Item.TargetRef), ("@alias", request.Item is { Link.Type: LinkType.Playlist, Source: "YouTube" or "YouTubeMusic", SourceId: { } list }
                     ? "YouTubeMusic:" + list : request.Item.TargetRef), ("@k", KindName(request.Kind)));
-            if (existing is { } id)
-            {
-                SaveCover(c, id, request.Item.Cover);
-                return (id, false, null);
-            }
-            var root = Insert(c, request, null);
-            return (root, true, null);
+            var root = existing ?? Insert(c, request, null);
+            if (existing is not null)
+                SaveCover(c, root, request.Item.Cover);
+            if (wishlistId is long wish)
+                WishlistStore.AttachDownload(c, wish, root, request.Item.Discography?.Edition);
+            return (root, existing is null, null);
         }, cancellationToken).ConfigureAwait(false);
         if (result.Created) Changed?.Invoke();
         return result;

@@ -23,6 +23,7 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     private readonly INavigator _navigator;
     private readonly ILogger<HomeViewModel> _logger;
     private readonly HistoryImportService? _historyImports;
+    private readonly AccountTransferService? _accountTransfers;
     private readonly LibraryActions? _library;
     private readonly IAppSettings? _settings;
     private string? _savedLayout;
@@ -63,14 +64,19 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// <param name="settings">
     /// Stores the last section sizes for cold-start placeholders.
     /// </param>
+    /// <param name="accountTransfers">
+    /// Recovers interrupted account transfers.
+    /// </param>
     public HomeViewModel(IHomeSource source, INavigator navigator, ImportEntryViewModel? importEntry = null, ILogger<HomeViewModel>? logger = null,
-        HistoryImportService? historyImports = null, LibraryActions? library = null, IAppSettings? settings = null)
+        HistoryImportService? historyImports = null, LibraryActions? library = null, IAppSettings? settings = null,
+        AccountTransferService? accountTransfers = null)
     {
         _source = source;
         _navigator = navigator;
         ImportEntry = importEntry;
         _logger = logger ?? NullLogger<HomeViewModel>.Instance;
         _historyImports = historyImports;
+        _accountTransfers = accountTransfers;
         _library = library;
         _settings = settings;
         _savedLayout = settings?.Get(LayoutKey);
@@ -144,6 +150,11 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// </summary>
     public bool ImportInterrupted { get; private set; }
 
+    [ObservableProperty]
+    private bool _transferInterrupted;
+
+    public void OpenAccountTransfer() => _navigator.Open(new AccountTransferRef());
+
     /// <summary>
     /// Gets the source of thumbnails.
     /// </summary>
@@ -192,6 +203,19 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             _logger.LogWarning(exception, "The home screen could not be read.");
+        }
+
+        if (_accountTransfers is not null)
+        {
+            try
+            {
+                var interrupted = await _accountTransfers.RecoverAsync().ConfigureAwait(false);
+                UiThread.Run(() => TransferInterrupted = interrupted);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                _logger.LogWarning(exception, "Could not recover a pending account transfer.");
+            }
         }
 
         if (_historyImports is not null)

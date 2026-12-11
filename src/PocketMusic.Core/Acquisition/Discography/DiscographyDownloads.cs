@@ -258,7 +258,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
 
     private static bool IsSoundCloud(DiscographyEdition edition) => edition.Source == Sources.SoundCloud.SoundCloudParser.SourceName;
 
-    public async Task<long?> StartAsync(DiscographyArtist artist, string? mbid, IReadOnlyList<PreparedAlbum> selected, bool wifiOnly, bool albumOnly)
+    public async Task<long?> StartAsync(DiscographyArtist artist, string? mbid, IReadOnlyList<PreparedAlbum> selected, bool wifiOnly, bool albumOnly, long? wishlistId = null)
     {
         if (selected.Count == 0 || ReserveShortfall(selected.Sum(a => a.Estimate), FreeSpace) > 0)
             return null;
@@ -273,10 +273,13 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         if (albumOnly && requests.Count == 1)
         {
             var request = requests[0];
-            return await downloads.EnqueueAsync(request with
+            request = request with
             {
                 Item = request.Item with { Discography = request.Item.Discography! with { Budget = BudgetFor(request.Item.Discography!.EstimatedBytes) } },
-            }).ConfigureAwait(false);
+            };
+            return wishlistId is long wish
+                ? await downloads.EnqueueWishlistAsync(request, wish).ConfigureAwait(false)
+                : await downloads.EnqueueAsync(request).ConfigureAwait(false);
         }
 
         var editions = selected.Select(a => a.Edition.Id).Distinct().Order(StringComparer.Ordinal);

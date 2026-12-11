@@ -120,7 +120,6 @@ internal sealed class ListQuery
         if (s.State.Active.WithLyrics) conditions.Add("EXISTS(SELECT 1 FROM lyrics WHERE recording_id=t.recording_id AND outcome IN ('synced','plain'))");
         Search(s, "t.id");
         var stamp = s.Favorites ? "fb.created_at_utc" : "t.added_at";
-        var position = s.Playlist != null ? "pi.pos" : "t.track_no";
         body = $"""
             SELECT t.id, coalesce(t.title_override,rec.title) title, coalesce({TrackArtists},aa.name,'') subtitle,
                 'Tracks' kind, coalesce(rec.duration_ms,f.duration_ms,0) duration, {status} status,
@@ -129,7 +128,7 @@ internal sealed class ListQuery
                 t.sort_key, t.alpha_bucket, coalesce((SELECT a.sort_name FROM recording_artist ra JOIN artist a ON a.id=ra.artist_id
                     WHERE ra.recording_id=t.recording_id ORDER BY ra.position,a.id LIMIT 1),aa.sort_name) artist_key, r.sort_key album_key,
                 ls.last_played_at_utc last_played, ls.play_count plays,
-                (CASE WHEN f.id IS NULL THEN NULL WHEN lower(f.codec) IN ('flac','alac','wav','pcm','ape','wavpack') THEN 10000000 ELSE 0 END + coalesce(f.bitrate,0)) quality, {position} pos, {(like ? "fb.id" : "NULL")} like_id
+                (CASE WHEN f.id IS NULL THEN NULL WHEN lower(f.codec) IN ('flac','alac','wav','pcm','ape','wavpack') THEN 10000000 ELSE 0 END + coalesce(f.bitrate,0)) quality, {(s.Playlist is not null ? "pi.pos" : "t.track_no")} pos, {(s.Playlist is not null ? "pi.entry_id" : "NULL")} entry_id, {(like ? "fb.id" : "NULL")} like_id
             FROM track t JOIN recording rec ON rec.id=t.recording_id LEFT JOIN release r ON r.id=t.release_id
             LEFT JOIN artist aa ON aa.id=r.album_artist_id
             LEFT JOIN listen_stats ls ON ls.track_id=t.id {FileJoin}
@@ -140,10 +139,10 @@ internal sealed class ListQuery
             var missingId = Param(missingPlaylist);
             body += $"""
                  UNION ALL
-                 SELECT -pi.rowid, coalesce(nullif(pi.title, ''), 'Видео YouTube · ' || pi.video_id, 'Нет в коллекции'),
+                 SELECT -pi.entry_id, coalesce(nullif(pi.title, ''), 'Видео YouTube · ' || pi.video_id, 'Нет в коллекции'),
                     coalesce(pi.artist, ''), 'Tracks', 0, 'not_in_library',
                     NULL, coalesce(pi.album, ''), '', 0, 0, NULL, 0, 0, pi.video_id, NULL, coalesce(pi.added_at, 0), NULL,
-                    '9' || coalesce(pi.title, ''), '#', coalesce(pi.artist, ''), NULL, NULL, 0, 0, pi.pos, NULL
+                    '9' || coalesce(pi.title, ''), '#', coalesce(pi.artist, ''), NULL, NULL, 0, 0, pi.pos, pi.entry_id, NULL
                  FROM playlist_item pi WHERE pi.playlist_id={missingId} AND pi.track_id IS NULL
                 """;
         }
@@ -163,6 +162,10 @@ internal sealed class ListQuery
     private void Albums(ListSpec s)
     {
         conditions.Add(VisibleAlbum);
+        if (s.State.Active.SavedInServices)
+            conditions.Add("""
+                EXISTS (SELECT 1 FROM transfer_item i WHERE i.kind='album' AND i.local_ref=r.id AND i.state IN ('applied','observed'))
+                """);
         if (s.Album != null) conditions.Add("r.id=" + Param(s.Album));
         if (s.Artist != null) conditions.Add("aa.id=" + Param(s.Artist));
         if (s.ReleaseType != null) conditions.Add(Type + "=" + Param(s.ReleaseType));

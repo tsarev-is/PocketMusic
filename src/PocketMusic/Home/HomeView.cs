@@ -29,6 +29,7 @@ public sealed class HomeView : Grid
     private readonly Shelf _recent = new(ShellTexts.RecentlyAdded, []) { Name = "RecentShelf" };
     private readonly Button _favorites = new() { Name = "FavoritesCard" };
     private readonly Skeleton _favoritesSkeleton = new() { Height = 64, Margin = new Thickness(16, 0), IsHitTestVisible = false };
+    private readonly SettingsRow _transfer;
     private readonly Control _empty;
     private readonly Button _settings;
     private readonly PointerInteraction _recentInteraction;
@@ -122,7 +123,9 @@ public sealed class HomeView : Grid
         };
         interrupted.Click += (_, _) => model.OpenHistoryImport();
 
-        _sections.Children.AddRange([interrupted, _continue, _recent, _favoritesSkeleton, _favorites, _empty]);
+        _transfer = new SettingsRow(AccountTransferTexts.Interrupted, null, model.OpenAccountTransfer)
+        { IsVisible = model.TransferInterrupted, Name = "HomeTransferInterrupted", Margin = new Thickness(16, 0) };
+        _sections.Children.AddRange([interrupted, _transfer, _continue, _recent, _favoritesSkeleton, _favorites, _empty]);
         _scroll.Content = _sections;
         _scroll.ScrollChanged += (_, _) => OnScrolled();
         Children.Add(_scroll);
@@ -185,6 +188,7 @@ public sealed class HomeView : Grid
         {
             homeInterrupted.IsVisible = _model.ImportInterrupted;
         }
+        _transfer.IsVisible = _model.TransferInterrupted;
         var snapshot = _model.Snapshot;
         _empty.IsVisible = _model.IsEmpty;
         _continue.IsVisible = (snapshot.ContinuePending && _model.ContinueSkeletons > 0) || _model.HasContinue;

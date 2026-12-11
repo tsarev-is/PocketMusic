@@ -157,6 +157,37 @@ public sealed partial class LibraryScreen
         actions.Menu(row.Title, TypeName(row), [group, move, [actions.Item(LibraryAction.Unpin, () => actions.ExecuteAsync(LibraryAction.Unpin, row, model))]]);
     }
 
+    private async Task AddTransferredArtists(PagedItems items)
+    {
+        if (Ui.Service<Core.Sources.Imports.AccountTransferService>() is not { } transfers)
+            return;
+        var count = await transfers.ArtistCountAsync();
+        var label = $"{AccountTransferTexts.ImportedArtists} ({RuNumber.Format(count)})";
+        items.Add(new SettingsRow(label, Strings.SettingsOpen, () => actions.Open(new Imports.TransferredArtistsRef())));
+    }
+
+    private async Task AddKnownAlbumDownload(StackPanel header, AlbumRef album, ListRow info)
+    {
+        if (Ui.Service<PocketMusic.Discography.DiscographyPages>() is not { } pages)
+            return;
+        var identity = await actions.Catalogue.AlbumIdentityAsync(album.ReleaseId);
+        if (identity.GroupMbid is not { } group)
+            return;
+        var artist = new Core.Acquisition.Discography.DiscographyArtist(info.AlbumArtist, identity.Artist);
+        var release = new Core.Acquisition.Discography.CatalogRelease(group, info.Title, Core.Acquisition.Discography.ReleaseTypes.Album);
+        var cached = await pages.Catalog.EditionsAsync(artist, release, identity.ArtistMbid, fetch: false, default);
+        var edition = identity.ReleaseMbid is { } mbid ? cached.FirstOrDefault(e => e.Id == mbid) :
+            await pages.Catalog.SelectedEditionAsync(release, cached);
+        if (edition is null)
+            return;
+        var presence = await pages.Downloads.PresenceAsync(edition);
+        var missing = edition.Tracks.Count - presence.Tracks.Count;
+        if (missing > 0)
+            header.Children.Add(Ui.Button($"Скачать недостающее ({RuNumber.Format(missing)})",
+                () => pages.ShowConfirmation(this, artist, identity.ArtistMbid, [new(release, edition, MissingSingles: true)],
+                    albumOnly: true, () => { })));
+    }
+
     private async Task AddHeader(PagedItems items, ListSpec spec, ListTotals total, ListRow? info)
     {
         if (info == null) return;
@@ -171,6 +202,14 @@ public sealed partial class LibraryScreen
                     string.Join(" · ", new[] { LibraryLabels.ReleaseType(info.ReleaseType), info.Date,
                         total.Format(Section.Tracks), facts.Format }.Where(x => !string.IsNullOrEmpty(x))),
                     () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Artist, info, model))));
+                if (Ui.Service<Core.Sources.Imports.AccountTransferService>() is { } transfers)
+                {
+                    var sources = await transfers.AlbumSourcesAsync(album.ReleaseId);
+                    foreach (var source in sources)
+                        header.Children.Add(Ui.Text(AccountTransferTexts.SavedIn(source), "Subhead"));
+                    if (sources.Count > 0)
+                        await AddKnownAlbumDownload(header, album, info);
+                }
                 break;
             case PlaylistRef:
                 header.Children.Add(await Mosaic(info, 144));
@@ -496,12 +535,12 @@ public sealed partial class LibraryScreen
     {
         var track = new LibraryTrackCell(this);
         track.Show(row, spec);
-        if (row.Status == "not_in_library" || !model.Editing || model.Target is not PlaylistRef p) return track;
+        if (!model.Editing || model.Target is not PlaylistRef p || row.PlaylistEntryId is not long entry) return track;
         var line = new Grid { ColumnDefinitions = new("Auto,*,Auto") };
         var handle = Ui.IconButton(Icons.DragHandle, Strings.LibMove, () => actions.Run(() => actions.MenuAsync(row, model)));
         line.Place(handle, 0); line.Place(track, 1);
         line.Place(Ui.IconButton(Icons.Remove, Strings.LibRemove, () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Remove, row, model))), 2);
-        LibraryDrag.Track(handle, list, index, totals.Count, actions.Haptics, to => actions.Run(() => MoveTrack(row.Id, p.PlaylistId, to)));
+        LibraryDrag.Track(handle, list, index, totals.Count, actions.Haptics, to => actions.Run(() => MoveTrack(entry, p.PlaylistId, to)));
         return line;
     }
 
@@ -525,13 +564,14 @@ public sealed partial class LibraryScreen
 
     private async Task MoveTrack(long id, long playlist, int listPosition)
     {
-        var visible = await main!.IdsAsync();
-        if (listPosition < 0 || listPosition >= visible.Count) return;
+        if (listPosition < 0 || main is null) return;
+        var rows = await main.GetPageAsync(listPosition / LibraryListSource.PageSize * LibraryListSource.PageSize);
+        if (rows.ElementAtOrDefault(listPosition % LibraryListSource.PageSize)?.PlaylistEntryId is not long target) return;
         var all = await actions.Playlists.ItemsAsync(playlist);
-        var pos = all.FindIndex(x => x.Track == visible[listPosition]);
+        var pos = all.FindIndex(x => x.EntryId == target);
         if (pos >= 0)
         {
-            await actions.Playlists.MoveAsync(playlist, id, pos);
+            await actions.Playlists.MoveEntryAsync(playlist, id, pos);
             actions.Announce(string.Format(Strings.LibPositionOf, RuNumber.Format(pos + 1), RuNumber.Format(all.Count)));
         }
     }

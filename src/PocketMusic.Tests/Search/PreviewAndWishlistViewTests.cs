@@ -220,9 +220,10 @@ public sealed class PreviewAndWishlistViewTests
         item = (await scene.Store.ListAsync(model.AppliedId)).Single();
         bool WishIsListed() => scene.Model.WishlistItems.Any(w => w.Source == item.Source && w.SourceId == item.SourceId);
         await scene.Model.RemoveWishlistAsync(item);
+        Assert.That(await scene.Store.ListAsync(model.AppliedId), Is.Empty);
         ShellHarness.PumpUntil(() => !WishIsListed());
         Assert.That(WishIsListed(), Is.False, "the removed wish leaves the list before undo");
-        scene.Model.UndoRemoveWishlist(item);
+        await scene.Model.UndoRemoveWishlistAsync(item);
         ShellHarness.PumpUntil(WishIsListed);
         Assert.That(WishIsListed(), Is.True, "undo restores the wish to the list");
         var restored = (await scene.Store.ListAsync(model.AppliedId)).Single();
