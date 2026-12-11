@@ -48,7 +48,8 @@ public sealed partial class LibraryScreenTests
     private LibraryActions actions = null!;
     private ServiceProvider services = null!;
     private ShellHarness Start(int tracks = 24, double width = 360, double scale = 1, Action<ShellHarness>? arrange = null, LibraryDbWriter? readiness = null, double height = 800, bool journal = false,
-        bool player = false, ITrackInfoSource? artwork = null, IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null)
+        bool player = false, ITrackInfoSource? artwork = null, IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null,
+        Action<ShellHarness, TabRootRegistry>? configureRoots = null)
     {
         var shell = ShellHarness.Create(tracks: Math.Min(100, Math.Max(tracks, 24)), width: width, height: height, fontScale: scale, configureRoots: (h, roots) =>
         {
@@ -71,6 +72,7 @@ public sealed partial class LibraryScreenTests
             LibraryPages.Root(roots, actions);
             h.Home = new HomeViewModel(h.HomeSource, h.Navigator, library: actions);
             ShellRoots.Register(roots, h.Home, null);
+            configureRoots?.Invoke(h, roots);
         });
         shell.Shell.SelectTab(TabId.Library);
         shell.View.FinishTransitions();

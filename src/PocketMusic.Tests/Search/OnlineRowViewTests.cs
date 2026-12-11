@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Preview;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
@@ -561,8 +562,30 @@ public sealed class OnlineRowViewTests
             // The test shell has no route for the page; the host still got the request.
         }
 
-        Assert.That(scene.Rig.Host.Opened.OfType<NetworkArtistRef>().Single(), Is.EqualTo(new NetworkArtistRef(
-            "UCradiohead", "Radiohead", "https://yt3.googleusercontent.com/UCradiohead=w120-h120-l90-rj")));
+        var opened = scene.Rig.Host.Opened.OfType<NetworkArtistRef>().Single();
+        Assert.That((opened.BrowseId, opened.Name, opened.Thumbnail), Is.EqualTo(
+            ("UCradiohead", "Radiohead", "https://yt3.googleusercontent.com/UCradiohead=w120-h120-l90-rj")));
+        Assert.That(opened.ArtistPlaceholder, Is.EqualTo(scene.Rig.Model.Online!.Artists.Single().Placeholder));
+    }
+
+    [AvaloniaTest]
+    public async Task TheSoundCloudCopyOpensTheUploadersAccountByItsName()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads);
+        var copy = SoundCloud("track-downloadable.json");
+        scene.Source.Results = _ => [copy];
+        await scene.Rig.Model.SubmitAsyncWith("archangel");
+        scene.Until(() => scene.Row(copy.Id) is not null);
+        scene.OpenMenu(copy.Id);
+        scene.Choose(OnlineSearchTexts.ToAccount);
+        scene.Until(() => scene.Rig.Host.Opened.OfType<SoundCloudAccountRef>().Any());
+
+        var opened = scene.Rig.Host.Opened.OfType<SoundCloudAccountRef>().Single();
+        Assert.That(opened.Name, Is.EqualTo("Burial Uk"));
+        Assert.That(opened.AccountId, Is.EqualTo(copy.ArtistId));
+        Assert.That(opened.ArtistPlaceholder,
+            Is.EqualTo(ArtworkPlaceholders.ForArtist(opened.Name, source: copy.Source, sourceId: copy.ArtistId)));
     }
 
     private static FakeSource Soulseek(params RawResult[] results) => new()

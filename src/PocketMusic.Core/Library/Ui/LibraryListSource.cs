@@ -55,13 +55,14 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec) :
     private readonly Dictionary<int, Task<IReadOnlyList<ListRow>>> pages = [];
     private readonly LinkedList<int> recent = [];
     private string Fields => "id,title,subtitle,kind,duration,status,release_id,album,album_artist,disc,number,cover,tracks,albums,path,date,stamp,release_type,"
-        + (spec.Section == Section.Tracks ? "entry_id" : "NULL");
+        + (spec.Section == Section.Tracks ? "entry_id," : "NULL,")
+        + (spec.Section is Section.Artists or Section.History ? "artist_mbid" : "NULL");
 
     private static ListRow Read(SqliteDataReader r) => new(r.GetInt64(0), r.GetString(1), r.GetString(2),
         Enum.Parse<Section>(r.GetString(3)), r.GetInt64(4), r.GetString(5), r.GetInt64OrNull(6),
         r.GetStringOrNull(7) ?? "", r.GetStringOrNull(8) ?? "", r.GetInt32OrNull(9) ?? 1, r.GetInt32OrNull(10) ?? 0,
         r.GetStringOrNull(11), r.GetInt32(12), r.GetInt32(13), r.GetStringOrNull(14), r.GetStringOrNull(15),
-        r.GetInt64OrNull(16) ?? 0, r.GetStringOrNull(17), r.GetInt64OrNull(18));
+        r.GetInt64OrNull(16) ?? 0, r.GetStringOrNull(17), r.GetInt64OrNull(18), r.GetStringOrNull(19));
 
     /// <inheritdoc />
     public Task<int> CountAsync() => ReadAsync((c, sql) => c.Scalar<int>("SELECT count(*)" + sql.From, sql.Parameters));

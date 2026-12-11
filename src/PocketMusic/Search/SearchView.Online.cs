@@ -854,10 +854,11 @@ public sealed partial class SearchView
         var anchor = card.AllSources.FirstOrDefault(r => r.Source == "YouTubeMusic") ?? card.AllSources.FirstOrDefault(r => r.Source == SourceIds.Bandcamp)
             ?? raw;
         var soundCloudOnly = card.Mbid is null && card.AllSources.All(r => r.Source == "SoundCloud");
+        var fallback = card.Placeholder;
         return ObjectRow(raw.Title, mark, phrase, null, true, () => _model.Host.Open(soundCloudOnly
-            ? new SoundCloudAccountRef(raw.Id, raw.Title, raw.ThumbnailUrl)
-            : new NetworkArtistRef(anchor.Id, raw.Title, anchor.ThumbnailUrl ?? raw.ThumbnailUrl, anchor.Source, card.Mbid)), networkCover: raw.ThumbnailUrl,
-            fallback: PlaceholderArt.Artist);
+            ? new SoundCloudAccountRef(raw.Id, raw.Title, raw.ThumbnailUrl) { ArtistPlaceholder = fallback }
+            : new NetworkArtistRef(anchor.Id, raw.Title, anchor.ThumbnailUrl ?? raw.ThumbnailUrl, anchor.Source, card.Mbid) { ArtistPlaceholder = fallback }),
+            networkCover: raw.ThumbnailUrl, fallback: fallback);
     }
 
     private Control OnlineAlbumRow(OnlineAlbumCard card)
@@ -953,16 +954,11 @@ public sealed partial class SearchView
                 network?.OpenPage(copy.Raw.PageUrl);
                 return null;
             }, soundCloud && copy.Raw.OriginalOnSite && copy.Raw.PageUrl is not null),
-            new(OnlineSearchTexts.ToArtist, Icons.Person, () =>
+            new(soundCloud ? OnlineSearchTexts.ToAccount : OnlineSearchTexts.ToArtist, Icons.Person, () =>
             {
-                _model.Host.Open(new NetworkArtistRef(copy.Raw.ArtistId!, artist ?? "", Source: copy.Raw.Source));
+                Run(() => _model.OpenCopyArtistAsync(copy.Raw, artist));
                 return null;
-            }, copy.Raw.ArtistId is not null && !soundCloud),
-            new(OnlineSearchTexts.ToAccount, Icons.Person, () =>
-            {
-                _model.Host.Open(new SoundCloudAccountRef(copy.Raw.ArtistId!, ""));
-                return null;
-            }, copy.Raw.ArtistId is not null && soundCloud),
+            }, copy.Raw.ArtistId is not null),
             // A channel upload or a reserve result has no page of the artist; the name that was recovered goes to the explicit search.
             new(OnlineSearchTexts.FindArtist, Icons.Person, () =>
             {

@@ -82,6 +82,11 @@ public sealed record RawResult(
     public string? ArtistId { get; init; }
 
     /// <summary>
+    /// The name on the page identified by <see cref="ArtistId"/>, when it can differ from the track's artist credit.
+    /// </summary>
+    public string? SourceArtistName { get; init; }
+
+    /// <summary>
     /// The year of a release.
     /// </summary>
     public int? Year { get; init; }

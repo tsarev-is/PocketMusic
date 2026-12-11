@@ -13,6 +13,7 @@ using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Preview;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Sources.SoundCloud;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources.YouTube;
@@ -299,6 +300,9 @@ public sealed class DiscographyViewTests
 
         view.Shell.Navigator.Open(new NetworkArtistRef("UCradiohead", "Radiohead"));
         view.WaitFor(() => view.HasText("Каталог по YouTube Music") && view.HasText("OK Computer") && view.HasText("Kid A"));
+        var header = view.Controls<ContentControl>().Single(c => c.Name == "NetworkArtistHeader");
+        Assert.That(header.GetVisualDescendants().OfType<Artwork>().Single().ShownFallback,
+            Is.EqualTo(ArtworkPlaceholders.ForArtist("Radiohead", source: "YouTubeMusic", sourceId: "UCradiohead")));
         Assert.That(view.Controls<Button>().Count(b => b.Name?.StartsWith("DiscographyRelease.", StringComparison.Ordinal) == true), Is.EqualTo(2));
         Assert.That(rig.Runtime.Calls.Select(c => c.Operation), Has.All.EqualTo(PocketMusic.Core.Metadata.Outbound.OutboundOperation.ArtistCatalog));
     }

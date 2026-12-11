@@ -155,7 +155,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _thumbnails.Rendered += OnThumbnailRendered;
         _output = new(this, _handler, _engine.SetOutput, _log);
         var cache = CacheDir!.AbsolutePath;
-        _ = Task.Run(() => PreparePlaceholders(cache));
+        _ = Task.Run(() => PreparePlaceholders(cache, documents));
     }
 
     protected override MediaLibrarySession? PlaybackSession => _session;
@@ -623,12 +623,21 @@ public sealed class PlaybackService : PlaybackLibraryService
         _placeholderUris.TryGetValue(art, out var uri) ? uri : _notePlaceholder;
 
     /// <summary>
-    /// Copies the placeholder pictures from the app's assets into the cache, off the main looper, then shows them on the queued
-    /// items. Written again in every process, so a file cut short by a killed process never lasts.
+    /// Copies the cover placeholders into the cache off the main looper and makes them available to queued tracks.
+    /// They are rewritten on process start to recover from an interrupted write.
     /// </summary>
-    private void PreparePlaceholders(string cache)
+    private void PreparePlaceholders(string cache, IPublishFileSystem files)
     {
-        foreach (var art in ArtworkPlaceholders.All)
+        try
+        {
+            files.Delete(System.IO.Path.Combine(cache, "placeholder-artist.webp"));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _log.LogWarning(exception, "The obsolete media session artist placeholder could not be removed.");
+        }
+
+        foreach (var art in ArtworkPlaceholders.Covers)
         {
             try
             {

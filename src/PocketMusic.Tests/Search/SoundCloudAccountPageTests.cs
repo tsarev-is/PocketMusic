@@ -6,7 +6,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search.Online;
+using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Search;
 using PocketMusic.Tests.Metadata;
 using PocketMusic.Tests.Sources;
@@ -108,6 +110,8 @@ public sealed class SoundCloudAccountPageTests
         window.Show();
         await Settle(model);
 
+        var photo = view.GetVisualDescendants().OfType<Artwork>().Single(a => a.Width == 120);
+        Assert.That(photo.ShownFallback, Is.EqualTo(ArtworkPlaceholders.ForArtist("After The Burial", source: "SoundCloud", sourceId: Account)));
         Assert.That(view.GetVisualDescendants().OfType<ScrollViewer>().Any(s => s.Name == "SoundCloudAlbums"), Is.True);
         Assert.That(view.List.ItemsPanelRoot, Is.TypeOf<VirtualizingStackPanel>());
         var first = view.GetVisualDescendants().OfType<NetworkTrackRow>().Count();

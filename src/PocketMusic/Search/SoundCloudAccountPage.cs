@@ -34,7 +34,10 @@ namespace PocketMusic.Search;
 /// <param name="Picture">
 /// The picture the result showed.
 /// </param>
-public sealed record SoundCloudAccountRef(string AccountId, string Name, string? Picture = null) : NavRef;
+public sealed record SoundCloudAccountRef(string AccountId, string Name, string? Picture = null) : NavRef
+{
+    internal PlaceholderArt? ArtistPlaceholder { get; init; }
+}
 
 /// <summary>
 /// What the page of a SoundCloud account shows.
@@ -493,7 +496,12 @@ public sealed class SoundCloudAccountView : Grid
 
     private Control Header()
     {
-        var art = new Artwork(120, 60) { Fallback = PlaceholderArt.Artist };
+        var target = _model.Target;
+        var art = new Artwork(120, 60)
+        {
+            Fallback = target.ArtistPlaceholder
+                ?? ArtworkPlaceholders.ForArtist(target.Name, source: SoundCloudParser.SourceName, sourceId: target.AccountId),
+        };
         Load(art, _model.Picture, 120);
         var name = Ui.Text(_model.Name, "Title1", 2);
         AutomationProperties.SetHeadingLevel(name, 1);

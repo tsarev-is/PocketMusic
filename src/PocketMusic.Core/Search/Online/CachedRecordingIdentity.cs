@@ -51,7 +51,7 @@ public sealed class CachedRecordingIdentity(MusicBrainzClient musicBrainz) : IRe
     {
         var remembered = await musicBrainz.TryGetRememberedArtistsAsync(name, token).ConfigureAwait(false);
         var exact = remembered?.Where(a => PocketMusic.Core.Text.NameNormalizer.Normalize(a.Name) == PocketMusic.Core.Text.NameNormalizer.Normalize(name)).ToList() ?? [];
-        return exact.Count > 1 ? exact.Select(a => new ArtistIdentityChoice(a.Id, ArtistDetail(a))).ToList() : [];
+        return exact.Select(a => new ArtistIdentityChoice(a.Id, ArtistDetail(a))).ToList();
     }
 
     /// <summary>

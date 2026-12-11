@@ -118,7 +118,10 @@ public sealed record SearchTrack(long Id, string Title, string Artist, string Al
 /// <param name="Albums">
 /// Albums with tracks of the artist.
 /// </param>
-public sealed record SearchArtist(long Id, string Name, int Tracks, int Albums);
+/// <param name="Mbid">
+/// The MusicBrainz ID when known.
+/// </param>
+public sealed record SearchArtist(long Id, string Name, int Tracks, int Albums, string? Mbid = null);
 
 /// <summary>
 /// A found album.

@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Sources;
 
 namespace PocketMusic.Core.Search.Online;
@@ -68,7 +69,7 @@ public interface IRecordingIdentity
     /// Cancels the look-up.
     /// </param>
     /// <returns>
-    /// The artists with exactly this name and their disambiguation; empty when none or one is known.
+    /// The artists with exactly this name and their disambiguation.
     /// </returns>
     Task<IReadOnlyList<ArtistIdentityChoice>> ArtistChoicesAsync(string name, CancellationToken token) =>
         Task.FromResult<IReadOnlyList<ArtistIdentityChoice>>([]);
@@ -319,18 +320,98 @@ public sealed class OnlineSearch(
 
         if (builder.Add(raw, mbid, canonical) is not { } key)
             return false;
-        if (raw.Kind == RawKind.Artist && identity is not null &&
-            await SafeAsync(() => identity.ArtistChoicesAsync(raw.Title, token), []).ConfigureAwait(false) is { Count: > 1 } choices)
-            builder.SetArtistChoices(raw.Title, choices);
+        if (raw.Kind == RawKind.Artist)
+        {
+            // Resolve the card before its first snapshot. Later sources add copies to the card already shown.
+            if (key == raw.Ref)
+            {
+                var local = await LocalArtistsAsync(raw.Title, token).ConfigureAwait(false);
+                var choices = await ArtistChoicesAsync(raw.Title, token).ConfigureAwait(false);
+                builder.SetArtistCards(key, ArtistCards(raw, local, choices));
+            }
+            return true;
+        }
+
         var mark = raw.Kind switch
         {
             RawKind.Track => await SafeAsync(() => collection.TrackAsync(copy! with { Mbid = mbid }, token), OwnedMark.None).ConfigureAwait(false),
-            RawKind.Album => await SafeAsync(() => collection.AlbumAsync(raw, token), OwnedMark.None).ConfigureAwait(false),
-            _ => await SafeAsync(() => collection.ArtistAsync(raw, token), OwnedMark.None).ConfigureAwait(false),
+            _ => await SafeAsync(() => collection.AlbumAsync(raw, token), OwnedMark.None).ConfigureAwait(false),
         };
         if (mark.State != OwnedState.No)
             builder.SetOwned(key, mark);
         return true;
+    }
+
+    internal static IReadOnlyList<ArtistCard> ArtistCards(RawResult raw, IReadOnlyList<CollectionMatcher.LocalArtist> local,
+        IReadOnlyList<ArtistIdentityChoice> choices)
+    {
+        var card = new ArtistCard(raw, OwnedMark.None);
+        return choices.Count > 1
+            ? choices.Select(choice => ResolveArtistCard(card with { Mbid = choice.Mbid, Detail = choice.Detail }, local)).ToList()
+            : [ResolveArtistCard(card, local, choices.FirstOrDefault()?.Mbid)];
+    }
+
+    private static ArtistCard ResolveArtistCard(ArtistCard card, IReadOnlyList<CollectionMatcher.LocalArtist> local, string? rememberedMbid = null)
+    {
+        var mbid = card.Mbid ?? rememberedMbid;
+        var match = MatchLocalArtist(local, mbid, allowUntagged: card.Mbid is null);
+        return card with
+        {
+            Owned = match is not null || (mbid is null && local.Count > 0) ? new(OwnedState.Yes) : OwnedMark.None,
+            ArtworkFallback = match?.Placeholder ?? ArtworkPlaceholders.ForArtist(card.Raw.Title, mbid, card.Raw.Source, card.Raw.Id),
+        };
+    }
+
+    private static CollectionMatcher.LocalArtist? MatchLocalArtist(IReadOnlyList<CollectionMatcher.LocalArtist> local, string? mbid, bool allowUntagged)
+    {
+        if (mbid is not null && local.FirstOrDefault(artist => string.Equals(artist.Mbid, mbid, StringComparison.OrdinalIgnoreCase)) is { } tagged)
+            return tagged;
+        return local.Count == 1 && (mbid is null || (allowUntagged && string.IsNullOrWhiteSpace(local[0].Mbid))) ? local[0] : null;
+    }
+
+    private Task<IReadOnlyList<CollectionMatcher.LocalArtist>> LocalArtistsAsync(string name, CancellationToken token) =>
+        SafeAsync(() => collection.FindArtistsAsync(name, token), []);
+
+    private Task<IReadOnlyList<ArtistIdentityChoice>> ArtistChoicesAsync(string name, CancellationToken token) =>
+        identity is not null && !string.IsNullOrWhiteSpace(name)
+            ? SafeAsync(() => identity.ArtistChoicesAsync(name, token), [])
+            : Task.FromResult<IReadOnlyList<ArtistIdentityChoice>>([]);
+
+    /// <summary>
+    /// Chooses the artwork for an artist opened by a track copy when no matching artist card is available.
+    /// </summary>
+    public async Task<PlaceholderArt> ArtistPlaceholderAsync(string name, string source, string sourceId, CancellationToken token = default)
+    {
+        var local = await LocalArtistsAsync(name, token).ConfigureAwait(false);
+        var choices = await ArtistChoicesAsync(name, token).ConfigureAwait(false);
+        var mbid = choices.Count == 1 ? choices[0].Mbid : null;
+        return MatchLocalArtist(local, mbid, allowUntagged: true)?.Placeholder
+            ?? ArtworkPlaceholders.ForArtist(name, mbid, source, sourceId);
+    }
+
+    /// <summary>
+    /// Fills in the artwork of artist cards saved by an earlier version, using only on-device data.
+    /// </summary>
+    public async Task<OnlineResults> RestoreArtistArtworkAsync(OnlineResults results)
+    {
+        if (results.Artists.All(card => card.ArtworkFallback is not null))
+            return results;
+
+        var artists = new List<ArtistCard>(results.Artists.Count);
+        foreach (var card in results.Artists)
+        {
+            if (card.ArtworkFallback is not null)
+            {
+                artists.Add(card);
+                continue;
+            }
+
+            var local = await LocalArtistsAsync(card.Raw.Title, default).ConfigureAwait(false);
+            var choices = card.Mbid is null ? await ArtistChoicesAsync(card.Raw.Title, default).ConfigureAwait(false) : [];
+            var restored = ResolveArtistCard(card, local, choices.Count == 1 ? choices[0].Mbid : null);
+            artists.Add(card with { ArtworkFallback = restored.ArtworkFallback });
+        }
+        return results with { Artists = artists };
     }
 
     private async Task<T> SafeAsync<T>(Func<Task<T>> work, T fallback)

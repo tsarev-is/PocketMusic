@@ -6,6 +6,7 @@ using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Sources.YouTube;
 
 namespace PocketMusic.Discography;
@@ -21,7 +22,8 @@ internal sealed record DiscographyRow(CatalogRelease Release, DiscographyEdition
 }
 
 internal sealed class DiscographyViewModel(DiscographyArtist artist, DiscographyStore store, DiscographyCatalog catalog,
-    DiscographyDownloads downloads, DownloadJobStore jobs, ILogger<DiscographyViewModel> logger, INetworkStatus? network = null, string? presetMbid = null)
+    DiscographyDownloads downloads, DownloadJobStore jobs, ILogger<DiscographyViewModel> logger, INetworkStatus? network = null,
+    string? presetMbid = null, PlaceholderArt? presetPlaceholder = null)
     : ObservableObject
 {
     private CancellationTokenSource? _load;
@@ -40,6 +42,11 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
     private bool _ready;
 
     internal DiscographyArtist Artist => artist;
+
+    // Keep the search row's identity while the catalog is loading and after its metadata arrives.
+    internal PlaceholderArt ArtistPlaceholder { get; } = presetPlaceholder
+        ?? ArtworkPlaceholders.ForArtist(artist.Name, presetMbid, artist.Source, artist.NetworkId);
+
     internal DiscographyOptions Options { get; private set; } = new();
     internal ArtistCatalog? Catalog { get; private set; }
     internal ArtistPage? NetworkPage { get; private set; }

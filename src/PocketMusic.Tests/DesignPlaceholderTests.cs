@@ -12,7 +12,7 @@ using SkiaSharp;
 namespace PocketMusic.Tests;
 
 /// <summary>
-/// The placeholder pictures: the bundled files, the stable choice of an album's picture, its accent and the artwork slot that shows it.
+/// The bundled placeholder pictures, their stable selection, their palettes and the artwork slot that shows them.
 /// </summary>
 public sealed class DesignPlaceholderTests
 {
@@ -25,7 +25,7 @@ public sealed class DesignPlaceholderTests
         var folder = RepositoryPaths.File("src", "PocketMusic", "Assets", "Placeholders");
         Assert.That(Directory.GetFiles(folder).Select(Path.GetFileName),
             Is.EquivalentTo(ArtworkPlaceholders.All.Select(ArtworkPlaceholders.FileName)));
-        Assert.That(ArtworkPlaceholders.All, Has.Count.EqualTo(8));
+        Assert.That(ArtworkPlaceholders.All, Has.Count.EqualTo(13));
         foreach (var art in ArtworkPlaceholders.All)
         {
             Assert.That(AssetLoader.Exists(PlaceholderImages.Address(art)), Is.True, art.ToString());
@@ -68,6 +68,43 @@ public sealed class DesignPlaceholderTests
         {
             var counts = picks.GroupBy(art => art).ToDictionary(group => group.Key, group => group.Count());
             Assert.That(counts.Keys, Is.EquivalentTo(ArtworkPlaceholders.Covers));
+            Assert.That(counts.Values.Max(), Is.LessThanOrEqualTo(2 * counts.Values.Min()), string.Join(", ", counts));
+        }
+    }
+
+    [Test]
+    public void AnArtistGetsTheSamePictureByMbidThenSourceThenName()
+    {
+        const string mbid = "a8d9f3fd-2a44-46e7-9c2c-c8924122320d";
+        Assert.That(ArtworkPlaceholders.ForArtist("Земфира", mbid), Is.EqualTo(PlaceholderArt.ArtistRose));
+        Assert.That(ArtworkPlaceholders.ForArtist("Zemfira", " " + mbid.ToUpperInvariant(), "Bandcamp", "42"),
+            Is.EqualTo(PlaceholderArt.ArtistRose));
+
+        Assert.That(ArtworkPlaceholders.ForArtist("Radiohead", source: "YouTubeMusic", sourceId: "UCradiohead"),
+            Is.EqualTo(PlaceholderArt.ArtistTeal));
+        Assert.That(ArtworkPlaceholders.ForArtist("A different display name", " ", "YouTubeMusic", "UCradiohead"),
+            Is.EqualTo(PlaceholderArt.ArtistTeal));
+        Assert.That(ArtworkPlaceholders.ForArtist("Radiohead", source: "SoundCloud", sourceId: "UCradiohead"),
+            Is.EqualTo(PlaceholderArt.ArtistBlue));
+
+        Assert.That(ArtworkPlaceholders.ForArtist("  ЗЕМФИРА ", source: "YouTubeMusic", sourceId: " "),
+            Is.EqualTo(PlaceholderArt.ArtistSage));
+        Assert.That(ArtworkPlaceholders.ForArtist("Ёлка — «Live»"),
+            Is.EqualTo(ArtworkPlaceholders.ForArtist("елка   - \"live\"")));
+    }
+
+    [Test]
+    public void SixHundredArtistIdentitiesSpreadOverAllSixPictures()
+    {
+        foreach (var picks in new[]
+        {
+            Enumerable.Range(1, 600).Select(i => ArtworkPlaceholders.ForArtist($"Artist {i}")),
+            Enumerable.Range(1, 600).Select(i => ArtworkPlaceholders.ForArtist("Same name", source: "YouTubeMusic", sourceId: $"UCartist{i}")),
+            Enumerable.Range(1, 600).Select(i => ArtworkPlaceholders.ForArtist("Same name", mbid: $"00000000-0000-0000-0000-{i:D12}")),
+        })
+        {
+            var counts = picks.GroupBy(art => art).ToDictionary(group => group.Key, group => group.Count());
+            Assert.That(counts.Keys, Is.EquivalentTo(ArtworkPlaceholders.Artists));
             Assert.That(counts.Values.Max(), Is.LessThanOrEqualTo(2 * counts.Values.Min()), string.Join(", ", counts));
         }
     }

@@ -37,7 +37,10 @@ public sealed record RecentQuery(long Id, string Query);
 /// <param name="Cover">
 /// Hash of the cover, or <see langword="null"/>.
 /// </param>
-public sealed record RecentObject(SearchKind Kind, long Id, string? Path, string Title, string Subtitle, string? Cover);
+/// <param name="ArtistMbid">
+/// The MusicBrainz ID when this is an artist and the ID is known.
+/// </param>
+public sealed record RecentObject(SearchKind Kind, long Id, string? Path, string Title, string Subtitle, string? Cover, string? ArtistMbid = null);
 
 /// <summary>
 /// A genre of the collection.
@@ -261,9 +264,9 @@ public sealed class SearchHistory
         {
             case "artist" when long.TryParse(key, out var id):
                 return c.Query(
-                    $"SELECT a.name, {SearchVisibility.ArtistTrackCount("a.id")} FROM artist a WHERE a.id = @id",
-                    r => (Name: r.GetString(0), Tracks: r.GetInt32(1)), ("@id", id))
-                    .Where(a => a.Tracks > 0).Select(a => new RecentObject(SearchKind.Artist, id, null, a.Name, "", null)).FirstOrDefault();
+                    $"SELECT a.name, {SearchVisibility.ArtistTrackCount("a.id")}, a.mbid FROM artist a WHERE a.id = @id",
+                    r => (Name: r.GetString(0), Tracks: r.GetInt32(1), Mbid: r.GetStringOrNull(2)), ("@id", id))
+                    .Where(a => a.Tracks > 0).Select(a => new RecentObject(SearchKind.Artist, id, null, a.Name, "", null, a.Mbid)).FirstOrDefault();
             case "album" when long.TryParse(key, out var id):
                 return c.Query(
                     $"""

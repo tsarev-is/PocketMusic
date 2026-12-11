@@ -38,8 +38,8 @@ public sealed class DiscographyPages(IServiceProvider services)
     internal DiscographyDownloads Downloads => services.GetRequiredService<DiscographyDownloads>();
     internal DownloadJobStore Jobs => services.GetRequiredService<DownloadJobStore>();
 
-    internal DiscographyViewModel Artist(DiscographyArtist artist, string? mbid = null) => new(artist, Store, Catalog, Downloads, Jobs, Logger<DiscographyViewModel>(),
-        services.GetService<Core.Platform.INetworkStatus>(), mbid);
+    internal DiscographyViewModel Artist(DiscographyArtist artist, string? mbid = null, PlaceholderArt? placeholder = null) =>
+        new(artist, Store, Catalog, Downloads, Jobs, Logger<DiscographyViewModel>(), services.GetService<Core.Platform.INetworkStatus>(), mbid, placeholder);
 
     internal void OpenSource(string? url)
     {
@@ -60,7 +60,8 @@ public sealed class DiscographyPages(IServiceProvider services)
     internal void Register(PageRegistry pages)
     {
         pages.Register<DiscographyAlbumRef>(target => target, context => Album((DiscographyAlbumRef)context));
-        pages.Register<NetworkArtistRef>(target => Artist(new(target.Name, NetworkId: target.BrowseId, NetworkImage: target.Thumbnail, Source: target.Source), target.Mbid),
+        pages.Register<NetworkArtistRef>(target => Artist(new(target.Name, NetworkId: target.BrowseId, NetworkImage: target.Thumbnail, Source: target.Source),
+                target.Mbid, target.ArtistPlaceholder),
             context => ArtistPage((DiscographyViewModel)context));
         pages.Register<NetworkAlbumRef>(target => new DiscographyAlbumRef(new(target.Artist ?? ""),
             target.Source == SourceIds.Bandcamp
@@ -84,7 +85,7 @@ public sealed class DiscographyPages(IServiceProvider services)
         void UpdateArtist()
         {
             var leadContent = new StackPanel { Spacing = 8 };
-            var art = DiscographySection.Picture(model.ArtistPicture, 120, PlaceholderArt.Artist);
+            var art = DiscographySection.Picture(model.ArtistPicture, 120, model.ArtistPlaceholder);
             art.CornerRadius = new CornerRadius(60);
             leadContent.Children.Add(art);
             var name = Ui.Text(model.NetworkPage?.Name ?? model.Artist.Name, "Title1", 2);

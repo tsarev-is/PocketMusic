@@ -59,7 +59,8 @@ public sealed class ListStateStore(LibraryDbWriter writer)
 
 public sealed record ListRow(long Id, string Title, string Subtitle, Section Kind, long Duration = 0, string Status = "visible",
     long? ReleaseId = null, string Album = "", string AlbumArtist = "", int Disc = 0, int Number = 0, string? Cover = null,
-    int Tracks = 0, int Albums = 0, string? Path = null, string? Date = null, long Timestamp = 0, string? ReleaseType = null, long? PlaylistEntryId = null);
+    int Tracks = 0, int Albums = 0, string? Path = null, string? Date = null, long Timestamp = 0, string? ReleaseType = null,
+    long? PlaylistEntryId = null, string? ArtistMbid = null);
 
 public sealed record ListTotals(int Count, long Duration)
 {

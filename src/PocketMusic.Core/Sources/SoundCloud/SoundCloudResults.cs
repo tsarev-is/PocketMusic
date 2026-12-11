@@ -89,6 +89,7 @@ public static partial class SoundCloudResults
             track.PublisherAlbum, track.DurationMs, officiality)
         {
             ArtistId = track.User is { } owner ? Id(owner.Id) : null,
+            SourceArtistName = track.User?.Username,
             ArtistIsChannel = track.PublisherArtist is null,
             Popularity = track.Plays,
             Year = track.Year,

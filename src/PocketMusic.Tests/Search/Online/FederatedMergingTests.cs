@@ -1,3 +1,4 @@
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
@@ -288,8 +289,10 @@ public sealed class FederatedMergingTests
     public void AmbiguousArtistIsOneRowForEachArtistOfMusicBrainz()
     {
         var builder = new OnlineResultsBuilder(1, "nirvana");
-        builder.Add(Artist("YouTubeMusic", "UC1", "Nirvana"));
-        builder.SetArtistChoices("Nirvana", [new("mb-us", "группа, US, 1987–1994"), new("mb-gb", "группа, GB, 1965–1971")]);
+        var result = Artist("YouTubeMusic", "UC1", "Nirvana");
+        builder.Add(result);
+        builder.SetArtistCards(result.Ref, OnlineSearch.ArtistCards(result, [],
+            [new("mb-us", "группа, US, 1987–1994"), new("mb-gb", "группа, GB, 1965–1971")]));
 
         var artists = builder.Publish().Artists;
 
@@ -302,10 +305,13 @@ public sealed class FederatedMergingTests
     public void SingleArtistOfMusicBrainzLeavesOneRow()
     {
         var builder = new OnlineResultsBuilder(1, "radiohead");
-        builder.Add(Artist("YouTubeMusic", "UC1", "Radiohead"));
-        builder.SetArtistChoices("Radiohead", [new("mb", "группа, GB")]);
+        var result = Artist("YouTubeMusic", "UC1", "Radiohead");
+        builder.Add(result);
+        builder.SetArtistCards(result.Ref, OnlineSearch.ArtistCards(result, [], [new("mb", "группа, GB")]));
 
-        Assert.That(builder.Publish().Artists.Single().Detail, Is.Null);
+        var card = builder.Publish().Artists.Single();
+        Assert.That(card.Detail, Is.Null);
+        Assert.That(card.Placeholder, Is.EqualTo(ArtworkPlaceholders.ForArtist("Radiohead", "mb")));
     }
 
     // ---------- Filters ----------

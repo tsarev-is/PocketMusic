@@ -5,6 +5,7 @@ using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Search.Text;
 using PocketMusic.Core.Sources;
 using PocketMusic.Core.Text;
+using PocketMusic.Core.Presentation;
 
 namespace PocketMusic.Core.Search.Online;
 
@@ -68,6 +69,11 @@ public sealed class CollectionMatcher(LibraryDatabase database, AlbumTotals tota
     public const long DurationToleranceMs = 3000;
 
     private sealed record LocalTrack(long Id, long? DurationMs, string? Mbid, string Artists);
+
+    internal sealed record LocalArtist(string Name, string? Mbid)
+    {
+        internal PlaceholderArt Placeholder => ArtworkPlaceholders.ForArtist(Name, Mbid);
+    }
 
     /// <summary>
     /// Checks a recording.
@@ -191,18 +197,24 @@ public sealed class CollectionMatcher(LibraryDatabase database, AlbumTotals tota
     /// «в коллекции» when the collection has tracks of an artist with this name, otherwise no mark.
     /// </returns>
     public async Task<OwnedMark> ArtistAsync(RawResult artist, CancellationToken token = default)
+        => (await FindArtistsAsync(artist.Title, token).ConfigureAwait(false)).Count == 0 ? OwnedMark.None : new(OwnedState.Yes);
+
+    internal async Task<IReadOnlyList<LocalArtist>> FindArtistsAsync(string? name, CancellationToken token)
     {
-        var key = NameNormalizer.Normalize(artist.Title);
+        var key = NameNormalizer.Normalize(name);
+        if (key.Length == 0)
+            return [];
         var translit = TranslitKey.Compute(key);
-        var found = await database.ReadAsync(c => c.Scalar<long?>(
+        var found = await database.ReadAsync(c => c.Query(
             """
-            SELECT a.id FROM artist a
-            WHERE (a.name_norm = @name OR pm_translit(a.name_norm) = @translit)
+            SELECT a.name, a.mbid, a.name_norm = @name FROM artist a
+            WHERE (a.name_norm = @name OR (@translit <> '' AND pm_translit(a.name_norm) = @translit))
                 AND EXISTS (SELECT 1 FROM recording_artist ra JOIN track t ON t.recording_id = ra.recording_id AND t.state = 'active'
                     WHERE ra.artist_id = a.id)
-            LIMIT 1
             """,
+            r => (Artist: new LocalArtist(r.GetString(0), r.GetStringOrNull(1)), Exact: r.GetBoolean(2)),
             ("@name", key), ("@translit", translit)), token).ConfigureAwait(false);
-        return found is null ? OwnedMark.None : new OwnedMark(OwnedState.Yes);
+        var hasExact = found.Any(row => row.Exact);
+        return found.Where(row => row.Exact || !hasExact).Select(row => row.Artist).ToList();
     }
 }

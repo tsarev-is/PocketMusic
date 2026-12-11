@@ -210,7 +210,7 @@ public sealed class DesignHostTests
             Assert.That(360 - left, Is.InRange(1, 143));
             var artistFace = artist.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>().First();
             Assert.That(((ISolidColorBrush)artistFace.Background!).Color.A, Is.Zero);
-            Assert.That(artist.Picture.ShownFallback, Is.EqualTo(PlaceholderArt.Artist));
+            Assert.That(artist.Picture.ShownFallback, Is.EqualTo(ArtworkPlaceholders.ForArtist("Земфира")));
             Assert.That(artist.GetVisualDescendants().OfType<Border>().Any(b => b.Width == 120), Is.True);
             Assert.That(tile.Bounds.Height, Is.EqualTo(56));
             Assert.That(tile.GetVisualDescendants().OfType<TextBlock>().Any(t => t.MaxLines == 2), Is.True);
@@ -247,7 +247,7 @@ public sealed class DesignHostTests
                 var side = list ? 56 : 120;
                 Assert.That(card.Picture.Bounds.Size, Is.EqualTo(new Size(side, side)));
                 Assert.That(card.Picture.CornerRadius, Is.EqualTo(new CornerRadius(side / 2.0)));
-                Assert.That(card.Picture.ShownFallback, Is.EqualTo(PlaceholderArt.Artist));
+                Assert.That(card.Picture.ShownFallback, Is.EqualTo(ArtworkPlaceholders.ForArtist("Земфира")));
                 Shell.ShellHarness.PumpUntil(() => card.Picture.FallbackSource is not null);
                 Assert.That(card.Picture.FallbackSource, Is.Not.Null);
                 Assert.That(card.Picture.Placeholder.IsVisible, Is.False, "the picture replaces the initial");

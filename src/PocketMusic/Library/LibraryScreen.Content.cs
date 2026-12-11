@@ -421,7 +421,7 @@ public sealed partial class LibraryScreen
     internal static PlaceholderArt? Fallback(ListRow row) => row.Kind switch
     {
         Section.Albums => ArtworkPlaceholders.ForRelease(row.Id),
-        Section.Artists => PlaceholderArt.Artist,
+        Section.Artists => ArtworkPlaceholders.ForArtist(row.Title, row.ArtistMbid),
         Section.Playlists => PlaceholderArt.Playlist,
         Section.Tracks or Section.History => ArtworkPlaceholders.ForTrack(row.Id, row.ReleaseId),
         _ => null,

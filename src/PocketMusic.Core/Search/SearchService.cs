@@ -488,10 +488,10 @@ public class SearchService
     {
         return Ordered(connection, ids, a => a.Id, list => connection.Query(
             $"""
-            SELECT a.id, a.name, {SearchVisibility.ArtistTrackCount("a.id")}, {SearchVisibility.ArtistAlbumCount("a.id")}
+            SELECT a.id, a.name, {SearchVisibility.ArtistTrackCount("a.id")}, {SearchVisibility.ArtistAlbumCount("a.id")}, a.mbid
             FROM artist a WHERE a.id IN {list.List}
             """,
-            r => new SearchArtist(r.GetInt64(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3)), list.Parameters));
+            r => new SearchArtist(r.GetInt64(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3), r.GetStringOrNull(4)), list.Parameters));
     }
 
     private static List<SearchAlbum> Albums(SqliteConnection connection, IReadOnlyList<long> ids)

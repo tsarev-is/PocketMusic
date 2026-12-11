@@ -567,7 +567,7 @@ public sealed partial class SearchView : Grid
         };
         var fallback = best.Item switch
         {
-            SearchArtist => PlaceholderArt.Artist,
+            SearchArtist a => ArtworkPlaceholders.ForArtist(a.Name, a.Mbid),
             SearchAlbum a => ArtworkPlaceholders.ForRelease(a.Id),
             SearchTrack t => ArtworkPlaceholders.ForTrack(t.Id, t.ReleaseId),
             SearchPlaylist => PlaceholderArt.Playlist,
@@ -604,7 +604,7 @@ public sealed partial class SearchView : Grid
 
     private Control ArtistRow(SearchArtist artist) =>
         ObjectRow(artist.Name, SearchTexts.ArtistLine(artist.Albums, artist.Tracks), SearchTexts.SpeakArtist(artist.Name), null, true,
-            () => Run(() => _model.OpenAsync(SearchKind.Artist, artist)), fallback: PlaceholderArt.Artist);
+            () => Run(() => _model.OpenAsync(SearchKind.Artist, artist)), fallback: ArtworkPlaceholders.ForArtist(artist.Name, artist.Mbid));
 
     private Control AlbumRow(SearchAlbum album) =>
         ObjectRow(album.Title, SearchTexts.AlbumLine(album.Artist, album.Date), SearchTexts.SpeakAlbum(album.Title, album.Artist), album.Cover, false,
@@ -828,7 +828,7 @@ public sealed partial class SearchView : Grid
                 };
                 var fallback = recent.Kind switch
                 {
-                    SearchKind.Artist => PlaceholderArt.Artist,
+                    SearchKind.Artist => ArtworkPlaceholders.ForArtist(recent.Title, recent.ArtistMbid),
                     SearchKind.Album => ArtworkPlaceholders.ForRelease(recent.Id),
                     SearchKind.Playlist => PlaceholderArt.Playlist,
                     _ => (PlaceholderArt?)null,

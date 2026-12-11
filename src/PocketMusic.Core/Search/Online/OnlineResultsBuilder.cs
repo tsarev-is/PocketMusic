@@ -25,7 +25,7 @@ public sealed class OnlineResultsBuilder
     {
         public RawResult First { get; } = first;
         public List<RawResult> Sources { get; } = [first];
-        public IReadOnlyList<ArtistIdentityChoice>? Choices { get; set; }
+        public IReadOnlyList<ArtistCard>? ArtistCards { get; set; }
     }
 
     private readonly long _sequence;
@@ -160,19 +160,10 @@ public sealed class OnlineResultsBuilder
         return cluster.Id;
     }
 
-    /// <summary>
-    /// Splits an artist whose name has several artists in MusicBrainz into rows with a disambiguation each.
-    /// </summary>
-    /// <param name="name">
-    /// The name as a source gave it.
-    /// </param>
-    /// <param name="choices">
-    /// The artists of MusicBrainz with that name; fewer than two leave one row.
-    /// </param>
-    public void SetArtistChoices(string name, IReadOnlyList<ArtistIdentityChoice> choices)
+    internal void SetArtistCards(string key, IReadOnlyList<ArtistCard> cards)
     {
-        foreach (var group in _artists.Where(g => SameName(g.First.Title, name)))
-            group.Choices = choices.Count > 1 ? choices : null;
+        var group = _artists.Single(g => g.First.Ref == key);
+        group.ArtistCards ??= cards;
     }
 
     private string? AddArtist(RawResult raw)
@@ -270,11 +261,9 @@ public sealed class OnlineResultsBuilder
         var artists = new List<ArtistCard>();
         foreach (var group in _artists)
         {
-            var card = new ArtistCard(group.First, _owned.GetValueOrDefault(group.First.Ref, OwnedMark.None)) { Others = group.Sources.Skip(1).ToList() };
-            if (group.Choices is { } choices)
-                artists.AddRange(choices.Select(choice => card with { Mbid = choice.Mbid, Detail = choice.Detail }));
-            else
-                artists.Add(card);
+            var others = group.Sources.Skip(1).ToList();
+            var rows = group.ArtistCards ?? [new ArtistCard(group.First, _owned.GetValueOrDefault(group.First.Ref, OwnedMark.None))];
+            artists.AddRange(rows.Select(card => card with { Others = others }));
         }
 
         return new OnlineResults(

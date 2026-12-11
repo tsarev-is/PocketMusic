@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Sources;
 
@@ -160,6 +161,17 @@ public sealed record ArtistCard(RawResult Raw, OwnedMark Owned)
     /// The disambiguation of the row («группа, Великобритания, 1985»), when the name has several artists in MusicBrainz.
     /// </summary>
     public string? Detail { get; init; }
+
+    /// <summary>
+    /// The fallback selected when the card first appears, saved with the search results.
+    /// </summary>
+    public PlaceholderArt? ArtworkFallback { get; init; }
+
+    /// <summary>
+    /// The artwork for this card and for the page it opens.
+    /// </summary>
+    [JsonIgnore]
+    public PlaceholderArt Placeholder => ArtworkFallback ?? ArtworkPlaceholders.ForArtist(Raw.Title, Mbid, Raw.Source, Raw.Id);
 
     /// <summary>
     /// The key of the row: the reference, and the MBID of a disambiguated row.

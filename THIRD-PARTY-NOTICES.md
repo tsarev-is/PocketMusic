@@ -92,6 +92,7 @@ The complete resolved dependency versions are in `native/pmaudio/Cargo.lock`.
 
 ## Placeholder artwork
 
-The pictures in `src/PocketMusic/Assets/Placeholders` (`cover-blue`, `cover-teal`, `cover-plum`, `cover-amber`, `cover-rose`,
-`cover-sage`, `artist` and `playlist`, WebP, 512 px) were made for PocketMusic, for the app's own use. They contain no third-party material and carry no
-third-party license.
+The WebP pictures in `src/PocketMusic/Assets/Placeholders` are 512 px square. The six covers
+(`cover-{blue,teal,plum,amber,rose,sage}.webp`), `artist-blue.webp` and `playlist.webp` were made for PocketMusic, for the app's own use.
+The other five artist pictures (`artist-{teal,plum,amber,rose,sage}.webp`) are recolored and rotated copies of
+`artist-blue.webp`. The pictures contain no third-party material and carry no third-party license.

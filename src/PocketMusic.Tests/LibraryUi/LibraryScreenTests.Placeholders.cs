@@ -7,12 +7,18 @@ using Avalonia.Platform;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Ui;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Search;
+using PocketMusic.Core.Search.Index;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Library;
 using PocketMusic.Player;
+using PocketMusic.Search;
 using PocketMusic.Shell;
+using PocketMusic.Tests.Search;
 using PocketMusic.Tests.Shell;
+using OwnedState = PocketMusic.Core.Search.Online.OwnedState;
 
 namespace PocketMusic.Tests.LibraryUi;
 
@@ -62,23 +68,101 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
-    public async Task AnArtistWithoutPicturesShowsTheArtistPictureInARowAndInTheHeader()
+    public async Task AnArtistKeepsTheirMbidPictureInSearchTheArtistPageAndTheLibrary()
     {
-        await using var h = Start();
+        const string mbid = "a8d9f3fd-2a44-46e7-9c2c-c8924122320d";
+        const PlaceholderArt expected = PlaceholderArt.ArtistRose;
+        SearchViewModel search = null!;
+        await using var h = Start(arrange: h =>
+        {
+            h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE artist SET mbid=@mbid WHERE id=1", ("@mbid", mbid))).GetAwaiter().GetResult();
+            actions.Pins.PinAsync(new("artist", 1)).GetAwaiter().GetResult();
+        }, configureRoots: (h, roots) => search = RegisterArtistSearch(h, roots));
+        using var searchLifetime = search;
+        Assert.That(Slot(h, 104, expected).CornerRadius.TopLeft, Is.EqualTo(52));
         h.Click(Button(Screen(h), "Исполнители"));
         Rendered(h, "2 исполнителя");
-        var row = Slot(h, 56, PlaceholderArt.Artist);
+        var row = Slot(h, 56, expected);
         Assert.That(row.CornerRadius.TopLeft, Is.EqualTo(28), "cropped to a circle");
 
-        h.Navigator.Open(new ArtistRef(1));
+        h.Shell.SelectTab(TabId.Search);
+        h.View.FinishTransitions();
+        h.Pump();
+        var searchView = (SearchView)h.Shell.SelectedTab.Stack.Top.GetOrCreateView();
+        await search.SetQueryAsync("Земфира", SearchInput.Pasted);
+        ShellHarness.PumpUntil(() => search.Results?.Best?.Item is SearchArtist);
+        var best = Find<Artwork>(searchView, a => a.Width == 72);
+        var artistRow = Find<Artwork>(searchView, a => a.Width == 56);
+        Assert.That(best?.ShownFallback, Is.EqualTo(expected));
+        Assert.That(artistRow?.ShownFallback, Is.EqualTo(expected));
+
+        await search.OpenAsync(SearchKind.Artist, search.Results!.Artists.Single());
         Rendered(h, "Земфира");
-        var header = Slot(h, 168, PlaceholderArt.Artist);
+        var header = Slot(h, 168, expected);
         Assert.That(header.CornerRadius.TopLeft, Is.EqualTo(84));
+
+        Assert.That(h.Shell.HandleBack(), Is.True);
+        h.View.FinishTransitions();
+        h.Pump();
+        await search.ClearQueryAsync();
+        h.Pump();
+        var recent = Find<StackPanel>(searchView, c => c.Name == "RecentObjects");
+        Assert.That(recent, Is.Not.Null);
+        Assert.That(Find<Artwork>(recent!, a => a.Width == 56)?.ShownFallback, Is.EqualTo(expected));
+    }
+
+    [AvaloniaTest]
+    [TestCase("YouTubeMusic", null)]
+    [TestCase("SoundCloud", "a8d9f3fd-2a44-46e7-9c2c-c8924122320d")]
+    public async Task AnOwnedArtistShowsTheLibraryPictureInNetworkSearch(string provider, string? mbid)
+    {
+        var source = new FakeSource
+        {
+            Id = provider,
+            Results = _ => [Raws.Artist("UCZemfira", "Zemfira") with { Source = provider, ThumbnailUrl = null }],
+        };
+        var expected = ArtworkPlaceholders.ForArtist("Земфира", mbid);
+        SearchViewModel search = null!;
+        await using var h = Start(arrange: h => h.Library.Writer.ExecuteAsync(c =>
+            c.Execute("UPDATE artist SET mbid=@mbid WHERE id=1", ("@mbid", mbid))).GetAwaiter().GetResult(),
+            configureRoots: (h, roots) => search = RegisterArtistSearch(h, roots, source));
+        using var searchLifetime = search;
+        h.Click(Button(Screen(h), "Исполнители"));
+        var libraryPicture = Slot(h, 56, expected).ShownFallback;
+
+        h.Shell.SelectTab(TabId.Search);
+        h.View.FinishTransitions();
+        h.Pump();
+        await search.SubmitAsyncWith("Zemfira");
+        h.Pump();
+        var view = (SearchView)h.Shell.SelectedTab.Stack.Top.GetOrCreateView();
+        var online = search.Online!;
+        var card = online.Artists.Single();
+        Assert.That(card.Owned.State, Is.EqualTo(OwnedState.Yes));
+        Assert.That(Find<Artwork>(view, a => a.Width == 56)?.ShownFallback, Is.EqualTo(libraryPicture));
+
+        var legacy = online with { Artists = [card with { ArtworkFallback = null }] };
+        var restored = await OnlineRig.Create(h.Library, source).RestoreArtistArtworkAsync(legacy);
+        Assert.That(restored.Artists.Single().Placeholder, Is.EqualTo(libraryPicture));
+    }
+
+    private static SearchViewModel RegisterArtistSearch(ShellHarness h, TabRootRegistry roots, FakeSource? source = null)
+    {
+        var index = new FakeIndexStatus();
+        var history = new SearchHistory(h.Library.Writer, h.Library.Database, h.Library.Time);
+        var settings = new MemorySettings();
+        if (source is not null)
+            settings.Set(SearchViewModel.ModeKey, nameof(SearchMode.FindAndDownload));
+        var model = new SearchViewModel(new ControlledSearch(h.Library.Database, index), history, new TestSearchHost(h),
+            h.Playback, index, h.Playback.Clock, online: source is null ? null : OnlineRig.Create(h.Library, source), settings: settings);
+        SearchPages.Root(roots, model);
+        return model;
     }
 
     [AvaloniaTest]
     public async Task AnArtistWhoseAlbumsHaveCoversStillShowsTheArtistPictureInTheRowThePinAndTheHeader()
     {
+        var expected = ArtworkPlaceholders.ForArtist("Земфира");
         await using var h = Start(arrange: h =>
         {
             h.Playback.Catalogue.WithArtwork = true;
@@ -91,23 +175,23 @@ public sealed partial class LibraryScreenTests
         });
 
         // The pinned card on the library root.
-        var pin = Slot(h, 104, PlaceholderArt.Artist);
+        var pin = Slot(h, 104, expected);
         Assert.That(pin.CornerRadius.TopLeft, Is.EqualTo(52), "cropped to a circle");
 
         h.Click(Button(Screen(h), "Исполнители"));
         Rendered(h, "2 исполнителя");
-        var row = Slot(h, 56, PlaceholderArt.Artist);
+        var row = Slot(h, 56, expected);
         Assert.That(row.CornerRadius.TopLeft, Is.EqualTo(28));
 
         h.Navigator.Open(new ArtistRef(1));
         Rendered(h, "Земфира");
-        var header = Slot(h, 168, PlaceholderArt.Artist);
+        var header = Slot(h, 168, expected);
         Assert.That(header.CornerRadius.TopLeft, Is.EqualTo(84));
 
         // The albums of the artist keep their covers: only the artist's own picture is the placeholder.
         ShellHarness.PumpUntil(() => Find<Artwork>(Screen(h), art => art.Source is not null) != null);
         h.Pump();
-        Assert.That(Find<Artwork>(Screen(h), art => art.Source is not null && art.Fallback == PlaceholderArt.Artist), Is.Null,
+        Assert.That(Find<Artwork>(Screen(h), art => art.Source is not null && art.Fallback == expected), Is.Null,
             "no album cover stands in for the artist");
         Assert.That(header.Source, Is.Null);
     }

@@ -3,8 +3,11 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.SoundCloud;
 using PocketMusic.ViewModels;
 
 namespace PocketMusic.Search;
@@ -341,6 +344,27 @@ public sealed partial class SearchViewModel
     /// </returns>
     public Task FindOnlineAsync(SearchTrigger trigger) => RunOnlineAsync(Query.Trim(), OutboundIntent.Search(true, trigger, Query));
 
+    internal async Task OpenCopyArtistAsync(RawResult copy, string? artist)
+    {
+        if (copy.ArtistId is not { } id)
+            return;
+
+        bool IsSourceArtist(RawResult raw) => raw.Source == copy.Source && raw.Id == id;
+
+        var matches = _online?.Artists.Where(card => card.AllSources.Any(IsSourceArtist)).ToList() ?? [];
+        var owned = matches.Where(card => card.Owned.State == OwnedState.Yes).ToList();
+        var match = matches.Count == 1 ? matches[0] : owned.Count == 1 ? owned[0] : null;
+        var soundCloud = copy.Source == SoundCloudParser.SourceName;
+        var name = copy.SourceArtistName ?? matches.FirstOrDefault()?.AllSources.First(IsSourceArtist).Title
+            ?? (!soundCloud || copy.ArtistIsChannel ? copy.Artists.FirstOrDefault() ?? artist ?? "" : "");
+        var fallback = match?.Placeholder
+            ?? (_onlineSearch is { } search ? await search.ArtistPlaceholderAsync(name, copy.Source, id)
+                : ArtworkPlaceholders.ForArtist(name, source: copy.Source, sourceId: id));
+        _host.Open(soundCloud
+            ? new SoundCloudAccountRef(id, name) { ArtistPlaceholder = fallback }
+            : new NetworkArtistRef(id, name, Source: copy.Source) { ArtistPlaceholder = fallback });
+    }
+
     internal void InitializeOnline(OnlineSearch? online, IAppSettings? settings, SearchSessionStore? session, NetworkSearchActions? network,
         IAccessibilityAnnouncer? announcer = null)
     {
@@ -530,9 +554,17 @@ public sealed partial class SearchViewModel
                 return;
             }
 
+            var results = saved.Results;
+            if (results is not null && _onlineSearch is { } search)
+            {
+                results = await search.RestoreArtistArtworkAsync(results);
+                if (_ownerTyped || Query.Length > 0)
+                    return;
+            }
+
             // The saved results come back without a request. The field is written like any program replacement.
             Chip = Enum.TryParse<SearchChip>(saved.Chip, out var chip) ? chip : SearchChip.All;
-            _online = saved.Results;
+            _online = results;
             ScrollOffset = saved.Scroll;
             ReplaceQuery(saved.Query);
             ScrollOffset = saved.Scroll;

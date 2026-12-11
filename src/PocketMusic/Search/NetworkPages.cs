@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Microsoft.Extensions.DependencyInjection;
+using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
@@ -28,7 +29,10 @@ namespace PocketMusic.Search;
 /// <param name="Mbid">
 /// The MBID of one of several artists of MusicBrainz with this name, chosen in the results; <see langword="null"/> otherwise.
 /// </param>
-public sealed record NetworkArtistRef(string BrowseId, string Name, string? Thumbnail = null, string Source = "YouTubeMusic", string? Mbid = null) : NavRef;
+public sealed record NetworkArtistRef(string BrowseId, string Name, string? Thumbnail = null, string Source = "YouTubeMusic", string? Mbid = null) : NavRef
+{
+    internal PlaceholderArt? ArtistPlaceholder { get; init; }
+}
 
 /// <summary>
 /// The page of an album found in the network.

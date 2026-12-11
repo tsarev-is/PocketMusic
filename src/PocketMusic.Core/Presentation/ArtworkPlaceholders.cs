@@ -42,9 +42,34 @@ public enum PlaceholderArt
     CoverSage,
 
     /// <summary>
-    /// An artist without a picture; shown cropped to a circle.
+    /// Blue sphere, for an artist without a photo.
     /// </summary>
-    Artist,
+    ArtistBlue,
+
+    /// <summary>
+    /// Teal sphere, for an artist without a photo.
+    /// </summary>
+    ArtistTeal,
+
+    /// <summary>
+    /// Plum sphere, for an artist without a photo.
+    /// </summary>
+    ArtistPlum,
+
+    /// <summary>
+    /// Amber sphere, for an artist without a photo.
+    /// </summary>
+    ArtistAmber,
+
+    /// <summary>
+    /// Rose sphere, for an artist without a photo.
+    /// </summary>
+    ArtistRose,
+
+    /// <summary>
+    /// Sage sphere, for an artist without a photo.
+    /// </summary>
+    ArtistSage,
 
     /// <summary>
     /// A playlist without its own cover and without a mosaic.
@@ -53,8 +78,8 @@ public enum PlaceholderArt
 }
 
 /// <summary>
-/// Chooses the placeholder picture of an album, artist or playlist. An album gets one of the six cover pictures by a stable hash of
-/// its identity, so it keeps the same picture on every screen and after a restart.
+/// Chooses the placeholder picture of an album, artist or playlist. Albums and artists get one of six pictures by a stable hash
+/// of their identity, keeping the picture consistent across screens and restarts.
 /// </summary>
 public static class ArtworkPlaceholders
 {
@@ -68,9 +93,18 @@ public static class ArtworkPlaceholders
     ];
 
     /// <summary>
+    /// Gets the six artist pictures in the order the hash indexes them.
+    /// </summary>
+    public static IReadOnlyList<PlaceholderArt> Artists { get; } =
+    [
+        PlaceholderArt.ArtistBlue, PlaceholderArt.ArtistTeal, PlaceholderArt.ArtistPlum,
+        PlaceholderArt.ArtistAmber, PlaceholderArt.ArtistRose, PlaceholderArt.ArtistSage,
+    ];
+
+    /// <summary>
     /// Gets every placeholder picture.
     /// </summary>
-    public static IReadOnlyList<PlaceholderArt> All { get; } = [.. Covers, PlaceholderArt.Artist, PlaceholderArt.Playlist];
+    public static IReadOnlyList<PlaceholderArt> All { get; } = [.. Covers, .. Artists, PlaceholderArt.Playlist];
 
     /// <summary>
     /// Gets the file name of a picture in the app's assets.
@@ -89,7 +123,12 @@ public static class ArtworkPlaceholders
         PlaceholderArt.CoverAmber => "cover-amber.webp",
         PlaceholderArt.CoverRose => "cover-rose.webp",
         PlaceholderArt.CoverSage => "cover-sage.webp",
-        PlaceholderArt.Artist => "artist.webp",
+        PlaceholderArt.ArtistBlue => "artist-blue.webp",
+        PlaceholderArt.ArtistTeal => "artist-teal.webp",
+        PlaceholderArt.ArtistPlum => "artist-plum.webp",
+        PlaceholderArt.ArtistAmber => "artist-amber.webp",
+        PlaceholderArt.ArtistRose => "artist-rose.webp",
+        PlaceholderArt.ArtistSage => "artist-sage.webp",
         PlaceholderArt.Playlist => "playlist.webp",
         _ => throw new ArgumentOutOfRangeException(nameof(art), art, null),
     };
@@ -104,7 +143,7 @@ public static class ArtworkPlaceholders
     /// One of <see cref="Covers"/>.
     /// </returns>
     public static PlaceholderArt ForRelease(long releaseId) =>
-        Pick("release:" + releaseId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Pick("release:" + releaseId.ToString(System.Globalization.CultureInfo.InvariantCulture), Covers);
 
     /// <summary>
     /// Picks the picture of an album known only by its names (an album from the network).
@@ -119,7 +158,34 @@ public static class ArtworkPlaceholders
     /// One of <see cref="Covers"/>; names that differ only in case, spaces, dashes or quotes get the same picture.
     /// </returns>
     public static PlaceholderArt ForAlbum(string? artist, string? title) =>
-        Pick("album:" + NameNormalizer.Normalize(artist) + "\n" + NameNormalizer.Normalize(title));
+        Pick("album:" + NameNormalizer.Normalize(artist) + "\n" + NameNormalizer.Normalize(title), Covers);
+
+    /// <summary>
+    /// Picks the round picture of an artist using their MusicBrainz ID, source key or normalised name, in that order.
+    /// </summary>
+    /// <param name="name">
+    /// The artist name.
+    /// </param>
+    /// <param name="mbid">
+    /// The MusicBrainz ID, when known.
+    /// </param>
+    /// <param name="source">
+    /// The provider of the source ID, when known.
+    /// </param>
+    /// <param name="sourceId">
+    /// The artist ID at that provider, when known.
+    /// </param>
+    /// <returns>
+    /// One of <see cref="Artists"/>.
+    /// </returns>
+    public static PlaceholderArt ForArtist(string? name, string? mbid = null, string? source = null, string? sourceId = null)
+    {
+        if (!string.IsNullOrWhiteSpace(mbid))
+            return Pick("artist:mbid:" + mbid.Trim().ToLowerInvariant(), Artists);
+        if (!string.IsNullOrWhiteSpace(source) && !string.IsNullOrWhiteSpace(sourceId))
+            return Pick("artist:source:" + source + ":" + sourceId, Artists);
+        return Pick("artist:name:" + NameNormalizer.Normalize(name), Artists);
+    }
 
     /// <summary>
     /// Picks the picture of a release from the network: a playlist (a SoundCloud set that is not an album) gets the playlist picture,
@@ -154,7 +220,7 @@ public static class ArtworkPlaceholders
     /// </returns>
     public static PlaceholderArt ForTrack(long trackId, long? releaseId) => releaseId is { } release
         ? ForRelease(release)
-        : Pick("track:" + trackId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        : Pick("track:" + trackId.ToString(System.Globalization.CultureInfo.InvariantCulture), Covers);
 
     /// <summary>
     /// Gets the colors of a picture as the accent reads them: the ribbons as the vibrant swatch, the whole picture as the dominant one.
@@ -175,7 +241,12 @@ public static class ArtworkPlaceholders
             PlaceholderArt.CoverAmber => (Rgb.FromBytes(143, 96, 64), .315, Rgb.FromBytes(62, 44, 35)),
             PlaceholderArt.CoverRose => (Rgb.FromBytes(140, 80, 83), .395, Rgb.FromBytes(76, 46, 50)),
             PlaceholderArt.CoverSage => (Rgb.FromBytes(90, 105, 78), .272, Rgb.FromBytes(40, 48, 40)),
-            PlaceholderArt.Artist => (Rgb.FromBytes(102, 121, 168), .354, Rgb.FromBytes(47, 57, 80)),
+            PlaceholderArt.ArtistBlue => (Rgb.FromBytes(102, 121, 168), .354, Rgb.FromBytes(47, 57, 80)),
+            PlaceholderArt.ArtistTeal => (Rgb.FromBytes(109, 155, 145), .416, Rgb.FromBytes(55, 80, 75)),
+            PlaceholderArt.ArtistPlum => (Rgb.FromBytes(160, 123, 159), .389, Rgb.FromBytes(80, 60, 79)),
+            PlaceholderArt.ArtistAmber => (Rgb.FromBytes(158, 135, 102), .400, Rgb.FromBytes(80, 68, 50)),
+            PlaceholderArt.ArtistRose => (Rgb.FromBytes(166, 111, 119), .362, Rgb.FromBytes(80, 52, 56)),
+            PlaceholderArt.ArtistSage => (Rgb.FromBytes(134, 154, 121), .421, Rgb.FromBytes(69, 80, 62)),
             PlaceholderArt.Playlist => (Rgb.FromBytes(107, 128, 158), .631, Rgb.FromBytes(80, 91, 114)),
             _ => throw new ArgumentOutOfRangeException(nameof(art), art, null),
         };
@@ -183,13 +254,13 @@ public static class ArtworkPlaceholders
     }
 
     /// <summary>
-    /// Maps an identity to a cover picture through SHA-256, which, unlike <see cref="string.GetHashCode()"/>, is the same in every run.
+    /// Maps an identity to a picture using SHA-256, which gives the same result in every run.
     /// </summary>
-    private static PlaceholderArt Pick(string identity)
+    private static PlaceholderArt Pick(string identity, IReadOnlyList<PlaceholderArt> pictures)
     {
         Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
         SHA256.HashData(Encoding.UTF8.GetBytes(identity), hash);
         var value = BinaryPrimitives.ReadUInt64BigEndian(hash);
-        return Covers[(int)(value % (ulong)Covers.Count)];
+        return pictures[(int)(value % (ulong)pictures.Count)];
     }
 }

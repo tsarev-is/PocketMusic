@@ -200,7 +200,7 @@ internal sealed class ListQuery
             SELECT a.id,a.name title,'' subtitle,'Artists' kind,0 duration,'visible' status,NULL release_id,NULL album,
                 NULL album_artist,0 disc,0 number,NULL cover,count(distinct t.id) tracks,count(distinct t.release_id) albums,
                 NULL path,NULL date,max(t.added_at) stamp,NULL release_type,a.sort_name sort_key,substr(a.sort_name,2,1) alpha_bucket,
-                max(ls.last_played_at_utc) last_played
+                max(ls.last_played_at_utc) last_played,a.mbid artist_mbid
             FROM artist a JOIN recording_artist ra ON ra.artist_id=a.id JOIN v_track_visible t ON t.recording_id=ra.recording_id
             LEFT JOIN listen_stats ls ON ls.track_id=t.id {Where} GROUP BY a.id
             """;
@@ -249,7 +249,7 @@ internal sealed class ListQuery
             SELECT cast(e.surface_id AS INTEGER) id,coalesce(r.title,p.name,a.name) title,'' subtitle,
                 CASE e.surface_type WHEN 'album' THEN 'Albums' WHEN 'playlist' THEN 'Playlists' ELSE 'Artists' END kind,
                 0 duration,'visible' status,NULL release_id,NULL album,NULL album_artist,0 disc,0 number,art.sha256 cover,
-                0 tracks,0 albums,NULL path,NULL date,max(e.ended_at_utc) stamp,NULL release_type,'' sort_key,'' alpha_bucket
+                0 tracks,0 albums,NULL path,NULL date,max(e.ended_at_utc) stamp,NULL release_type,'' sort_key,'' alpha_bucket,a.mbid artist_mbid
             FROM play_event e LEFT JOIN release r ON e.surface_type='album' AND r.id=cast(e.surface_id AS INTEGER)
               AND EXISTS(SELECT 1 FROM v_track_visible t WHERE t.release_id=r.id)
             LEFT JOIN playlist p ON e.surface_type='playlist' AND p.id=cast(e.surface_id AS INTEGER)

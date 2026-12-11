@@ -16,7 +16,7 @@ public sealed class ArtistCard : MediaCard
     public ArtistCard(string artist, IImage? photo = null, bool list = false) : base(artist, useSurface: false)
     {
         double size = list ? 56 : 120;
-        Picture = new Artwork(size, size / 2) { Source = photo, Fallback = PlaceholderArt.Artist };
+        Picture = new Artwork(size, size / 2) { Source = photo, Fallback = ArtworkPlaceholders.ForArtist(artist) };
         var name = Ui.Text(artist);
         if (!list) name.HorizontalAlignment = HorizontalAlignment.Center;
         Content = new StackPanel
