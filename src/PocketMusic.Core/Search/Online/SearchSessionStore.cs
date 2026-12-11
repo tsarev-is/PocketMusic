@@ -65,9 +65,16 @@ public sealed class SearchSessionStore(LibraryDbWriter writer, TimeProvider time
             try
             {
                 results = JsonSerializer.Deserialize(json, OnlineJson.Default.OnlineResults)?.Settled();
+                // Results saved by an older version must still be shown; ones that cannot be filtered are dropped, not shown.
+                if (results is not null)
+                {
+                    _ = ResultFilter.SourcesOf(results);
+                    _ = ResultFilter.FormatsOf(results);
+                }
             }
-            catch (JsonException)
+            catch (Exception e) when (e is JsonException or NullReferenceException or ArgumentException or InvalidOperationException)
             {
+                results = null;
             }
         }
 

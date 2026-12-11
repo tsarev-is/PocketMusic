@@ -113,7 +113,8 @@ public sealed record AlbumCard(RawResult Raw, OwnedMark Owned)
     /// Every source of the edition with what it has, the first shown first: «Soulseek · FLAC · 12/12». Empty for a card of one source
     /// read from an older session.
     /// </summary>
-    public IReadOnlyList<RawResult> Sources { get; init; } = [];
+    // A session saved before this property existed reads it as null (source-generated JSON sets every init property).
+    public IReadOnlyList<RawResult> Sources { get; init => field = value ?? []; } = [];
 
     /// <summary>
     /// The number of tracks of the edition, when a source tells it.
@@ -147,7 +148,8 @@ public sealed record ArtistCard(RawResult Raw, OwnedMark Owned)
     /// <summary>
     /// The same artist in the other sources.
     /// </summary>
-    public IReadOnlyList<RawResult> Others { get; init; } = [];
+    // A session saved before this property existed reads it as null (source-generated JSON sets every init property).
+    public IReadOnlyList<RawResult> Others { get; init => field = value ?? []; } = [];
 
     /// <summary>
     /// The MBID of the artist, when the name has several artists in MusicBrainz and this row is one of them.

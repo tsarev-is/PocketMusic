@@ -336,6 +336,30 @@ public sealed class ResultModelTests
     }
 
     [Test]
+    public async Task SavedResults_FromAnOlderVersionWithoutSourceLists_AreRestoredAndFiltered()
+    {
+        // 0.3.4 saved album and artist cards without «sources» and «others»; 0.3.5 crashed on start when it filtered them.
+        var store = new SearchSessionStore(_library.Writer, _library.Time);
+        var builder = Builder();
+        builder.Add(Raws.Album("MPREb_1", "OK Computer", "Radiohead"));
+        builder.Add(Raws.Artist("UC1", "Radiohead"));
+        await store.SaveAsync(new SearchSession("radiohead", "All", 0, builder.Publish()));
+        var json = System.Text.Json.Nodes.JsonNode.Parse(_library.Database.Read(c =>
+            c.Query("SELECT results_json FROM search_session", r => r.GetString(0)).Single()))!;
+        foreach (var album in json["albums"]!.AsArray())
+            album!.AsObject().Remove("sources");
+        foreach (var artist in json["artists"]!.AsArray())
+            artist!.AsObject().Remove("others");
+        await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE search_session SET results_json = @j", ("@j", json.ToJsonString())));
+
+        var loaded = (await store.LoadAsync())!.Results!;
+
+        Assert.That(loaded.Albums.Single().AllSources.Single().Title, Is.EqualTo("OK Computer"));
+        Assert.That(loaded.Artists.Single().AllSources.Single().Title, Is.EqualTo("Radiohead"));
+        Assert.That(ResultFilter.SourcesOf(loaded), Is.EqualTo(new[] { "YouTubeMusic" }));
+    }
+
+    [Test]
     public async Task SavedResults_AreOneRowThatIsOverwritten()
     {
         var store = new SearchSessionStore(_library.Writer, _library.Time);
