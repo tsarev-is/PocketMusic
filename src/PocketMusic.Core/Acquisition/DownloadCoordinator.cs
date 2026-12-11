@@ -373,7 +373,9 @@ public sealed class DownloadCoordinator
             DeleteQuietly(job.StagingPath ?? DownloadStaging.Of(_directories.StagingDirectory, job.Id));
         }
 
-        if (changed.Count == tracks.Count && tree.All(j => !j.IsWorkItem || j.IsTerminal || tracks.Contains(j)))
+        // A row read before its candidate went to «Нужна проверка» may still be cancelled: the journal's staged copy stays.
+        if (changed.Count == tracks.Count && tree.All(j => !j.IsWorkItem || j.IsTerminal || tracks.Contains(j))
+            && !await _store.JournalHoldsStagingAsync(tree.Select(j => j.Id)).ConfigureAwait(false))
         {
             DeleteQuietly(DownloadStaging.Of(_directories.StagingDirectory, id));
         }
@@ -758,6 +760,9 @@ public sealed class DownloadCoordinator
             var tree = await TreeAsync(id).ConfigureAwait(false);
             await _store.ApplyManyAsync(tree.Where(j => !j.IsFinished).Select(j => j.Id), DownloadTrigger.Cancel).ConfigureAwait(false);
             await _runner.ReleaseAsync(tree.Select(j => j.Id).ToList()).ConfigureAwait(false);
+            // A candidate waiting for review keeps its staged copy: «Нужна проверка» still decides about it.
+            if (await _store.JournalHoldsStagingAsync(tree.Select(j => j.Id)).ConfigureAwait(false))
+                continue;
             DeleteQuietly(DownloadStaging.Of(_directories.StagingDirectory, id));
             foreach (var job in tree.Where(j => j.StagingPath is not null))
             {
@@ -777,10 +782,21 @@ public sealed class DownloadCoordinator
     public async Task ClearDoneAsync()
     {
         var jobs = await _store.GetAllAsync().ConfigureAwait(false);
-        // Everything «Готово» shows, also a replacement candidate that stopped because its track changed.
-        await _store.RemoveAsync(jobs.Where(j => j.ParentId is null && DownloadActions.SectionOf(j) == DownloadSection.Done).Select(j => j.Id).ToList())
+        // Everything «Готово» shows, also a replacement candidate that stopped because its track changed. A candidate that waits
+        // for review stays: its row leads to «Нужна проверка» and shows the owner's decision.
+        await _store.RemoveAsync(jobs.Where(j => j.ParentId is null && DownloadActions.SectionOf(j) == DownloadSection.Done
+                && j.Reason != DownloadReason.AwaitingReview).Select(j => j.Id).ToList())
             .ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Updates the replacement candidates that waited for review («Ждёт проверки») once the owner decided in «Нужна проверка»,
+    /// or the decision expired: «Заменено» or «Оставлен прежний файл».
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the rows are updated.
+    /// </returns>
+    public Task SettleReviewsAsync() => _runner.SettleReviewsAsync();
 
     /// <summary>
     /// Ends the waits whose cause is gone: space freed, access granted, the network back. Called when the app comes to the front,
@@ -792,6 +808,7 @@ public sealed class DownloadCoordinator
     public async Task RecheckAsync()
     {
         await ReconcileAtStartAsync().ConfigureAwait(false);
+        await SettleReviewsAsync().ConfigureAwait(false);
         var jobs = await _store.GetAllAsync().ConfigureAwait(false);
         var unblock = new List<long>();
         foreach (var job in jobs.Where(j => j.IsWorkItem && j.State == DownloadState.WaitingForUser))

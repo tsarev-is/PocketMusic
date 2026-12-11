@@ -62,7 +62,13 @@ public sealed record FileSwapResult(long Id, string State, string? Reason = null
 /// A staged replacement awaiting the owner's decision.
 /// </summary>
 public sealed record FileSwapReview(long Id, FileSwapKind Kind, string Title, DateTimeOffset ExpiresAt,
-    IReadOnlyList<FileSwapCandidate> Candidates, FileSwapResult Status);
+    IReadOnlyList<FileSwapCandidate> Candidates, FileSwapResult Status)
+{
+    /// <summary>
+    /// The download job whose candidate waits here, when the review came from a download («Ждёт проверки» in «Загрузки»).
+    /// </summary>
+    public long? DownloadJobId { get; init; }
+}
 
 /// <summary>
 /// A previous copy with bytes in the trash directory.

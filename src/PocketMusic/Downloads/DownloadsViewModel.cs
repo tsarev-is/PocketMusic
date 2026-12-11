@@ -202,7 +202,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
             _libraryEvents.Changed += OnLibraryChanged;
         if (_swaps is not null)
         {
-            _swaps.ReviewsChanged += OnStoreChanged;
+            _swaps.ReviewsChanged += OnReviewsChanged;
             _swaps.Comparing += OnComparing;
         }
         DiscographyPages = discographyPages;
@@ -235,6 +235,11 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     /// Raised when a row asks for «Подробности».
     /// </summary>
     public event Action<DownloadRowModel>? DetailsRequested;
+
+    /// <summary>
+    /// Raised when a candidate that waits for review asks for its row in «Нужна проверка» («Открыть»).
+    /// </summary>
+    public event Action<FileSwapReview>? ReviewRequested;
 
     /// <summary>
     /// Gets the items of the list: section headers and rows, with the tracks of expanded albums below them.
@@ -397,6 +402,13 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     /// </returns>
     public async Task TouchAsync(DownloadRowModel row)
     {
+        // A candidate that waits for review opens its row in «Нужна проверка», not the track.
+        if (row.Actions.Contains(DownloadAction.OpenReview))
+        {
+            await OpenReviewAsync(row.Job).ConfigureAwait(true);
+            return;
+        }
+
         // A candidate that stopped because its track changed still opens that track, like a finished row.
         if (row.Job.State == DownloadState.Imported
             || row.Job is { State: DownloadState.Cancelled, IsReplacement: true } && row.Actions.Contains(DownloadAction.Open))
@@ -566,6 +578,9 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                 case DownloadAction.Open:
                     await OpenAsync(job).ConfigureAwait(true);
                     return;
+                case DownloadAction.OpenReview:
+                    await OpenReviewAsync(job).ConfigureAwait(true);
+                    return;
             }
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -632,7 +647,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
             _libraryEvents.Changed -= OnLibraryChanged;
         if (_swaps is not null)
         {
-            _swaps.ReviewsChanged -= OnStoreChanged;
+            _swaps.ReviewsChanged -= OnReviewsChanged;
             _swaps.Comparing -= OnComparing;
         }
         if (_wishlistStore is not null)
@@ -772,6 +787,46 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         return await _swaps!.ApproveReviewAsync(review.Id, revised);
     }, review.Id);
 
+    internal Task<FileSwapResult> KeepSwapReviewAsync(FileSwapReview review) =>
+        RunSwapActionAsync(() => _swaps!.KeepReviewAsync(review.Id), review.Id);
+
+    // The review of a candidate is found by its job; a review already decided updates the row instead.
+    private async Task OpenReviewAsync(DownloadJob job)
+    {
+        if (_reviews.FirstOrDefault(review => review.DownloadJobId == job.Id) is { } open)
+        {
+            ReviewRequested?.Invoke(open);
+            return;
+        }
+        await RefreshAsync().ConfigureAwait(true);
+        if (_reviews.FirstOrDefault(review => review.DownloadJobId == job.Id) is { } read)
+        {
+            ReviewRequested?.Invoke(read);
+            return;
+        }
+        await SettleReviewsSafeAsync().ConfigureAwait(true);
+        await RefreshAsync().ConfigureAwait(true);
+    }
+
+    // The owner's decision (or an expiry) ends «Ждёт проверки» of the candidate's row.
+    private void OnReviewsChanged()
+    {
+        OnStoreChanged();
+        _ = Task.Run(SettleReviewsSafeAsync);
+    }
+
+    private async Task SettleReviewsSafeAsync()
+    {
+        try
+        {
+            await _coordinator.SettleReviewsAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The candidates that waited for review could not be updated.");
+        }
+    }
+
     internal Task<FileSwapResult> UndoSwapAsync(long id) => RunSwapActionAsync(() => _swaps!.UndoAsync(id), id);
 
     internal Task<FileSwapResult> DismissSwapReviewAsync(FileSwapReview review) => RunSwapActionAsync(async () =>
@@ -786,6 +841,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         try
         {
             var result = await action();
+            await SettleReviewsSafeAsync();
             await RefreshAsync();
             return result;
         }

@@ -146,6 +146,7 @@ public sealed class DownloadsView : Grid
         _model.ChoiceRequested += OpenChoice;
         _model.CancelConfirmationRequested += OpenCancel;
         _model.DetailsRequested += OpenDetails;
+        _model.ReviewRequested += OpenRequestedReview;
     }
 
     private void Unsubscribe()
@@ -154,6 +155,7 @@ public sealed class DownloadsView : Grid
         _model.ChoiceRequested -= OpenChoice;
         _model.CancelConfirmationRequested -= OpenCancel;
         _model.DetailsRequested -= OpenDetails;
+        _model.ReviewRequested -= OpenRequestedReview;
     }
 
     private Button Segment(string label, string name, DownloadSegment segment)
@@ -394,9 +396,17 @@ public sealed class DownloadsView : Grid
         _ => null,
     };
 
+    // «Открыть» of a candidate that waits for review: «Нужна проверка» is at the top of the list, and its row's sheet opens.
+    private void OpenRequestedReview(FileSwapReview review)
+    {
+        ScrollToTop();
+        OpenSwapReview(review);
+    }
+
     private void OpenSwapReview(FileSwapReview review)
     {
-        if (this.FindAncestorOfType<SheetHost>() is not { } host || Ui.Service<SnackbarQueue>() is not { } messages) return;
+        if (this.FindAncestorOfType<SheetHost>() is not { } host) return;
+        var messages = Ui.Service<SnackbarQueue>();
         var actions = new StackPanel { Spacing = 8 };
         if (ReviewConflict(review) is { } conflict)
             actions.Children.Add(Ui.Text(conflict, "Body", 2));
@@ -405,6 +415,8 @@ public sealed class DownloadsView : Grid
         actions.Children.Add(Ui.Button(replace, () => _ = ApplyAsync(asNew: false), "secondary"));
         if (review.Kind == FileSwapKind.Import)
             actions.Children.Add(Ui.Button(FileSwapTexts.AddAsNew, () => _ = ApplyAsync(asNew: true), "secondary"));
+        else
+            actions.Children.Add(Ui.Button(FileSwapTexts.Keep, () => _ = KeepAsync(), "secondary"));
         actions.Children.Add(Ui.Button(FileSwapTexts.DecideLater, () => host.TryCloseTop(), "text"));
         host.Show(new BottomSheet(Ui.Text(review.Title, "Title2", 2), actions));
 
@@ -420,13 +432,20 @@ public sealed class DownloadsView : Grid
                 _ when result.Switched => FileSwapTexts.CopiesReplaced,
                 _ => Strings.SettingsFailed,
             };
-            messages.Show(new(text, result.Switched ? new SwapUndo(() => _ = UndoAsync(result.Id)) : null));
+            messages?.Show(new(text, result.Switched ? new SwapUndo(() => _ = UndoAsync(result.Id)) : null));
+        }
+
+        async Task KeepAsync()
+        {
+            if (!host.TryCloseTop()) return;
+            var result = await _model.KeepSwapReviewAsync(review);
+            messages?.Show(new(result.Reason == FileSwapService.Kept ? FileSwapTexts.Kept : Strings.SettingsFailed));
         }
 
         async Task UndoAsync(long id)
         {
             var result = await _model.UndoSwapAsync(id);
-            messages.Show(new(result.Switched ? Strings.SettingsRestored : FileSwapTexts.UndoUnavailable(result)));
+            messages?.Show(new(result.Switched ? Strings.SettingsRestored : FileSwapTexts.UndoUnavailable(result)));
         }
     }
 
@@ -613,7 +632,8 @@ public sealed class DownloadRowView : Border
         _transfer.IsVisible = row.IsDetailOpen && row.Transfer.Length > 0;
         _chevron.Text = row.IsExpanded ? Icons.ExpandLess : Icons.ExpandMore;
         _chevron.IsVisible = row.IsExpandable;
-        _open.IsVisible = row.Actions.Contains(DownloadAction.Open);
+        // «Открыть» of a candidate that waits for review leads to «Нужна проверка»; the whole row opens it too.
+        _open.IsVisible = row.Actions.Contains(DownloadAction.Open) || row.Actions.Contains(DownloadAction.OpenReview);
         AutomationProperties.SetName(_surface, _open.IsVisible
             ? row.AccessibleName + ". " + DownloadRowModel.LabelOf(DownloadAction.Open) : row.AccessibleName);
         if (row.IsExpandable)
@@ -630,7 +650,7 @@ public sealed class DownloadRowView : Border
             _actions.Children.Clear();
             PseudoClasses.Set(":pressed", _surface.IsPressed);
             var first = true;
-            foreach (var action in row.Actions.Where(action => action != DownloadAction.Open))
+            foreach (var action in row.Actions.Where(action => action is not (DownloadAction.Open or DownloadAction.OpenReview)))
             {
                 var label = DownloadRowModel.LabelOf(action);
                 var button = Ui.Button(label, () => _ = row.Owner.ExecuteAsync(row, action), first ? "secondary" : "text");

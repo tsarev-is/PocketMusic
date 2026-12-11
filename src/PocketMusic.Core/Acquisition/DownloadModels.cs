@@ -320,6 +320,24 @@ public enum DownloadReason
     /// A replacement candidate has the same bytes as the track's primary file: «Уже эта копия».
     /// </summary>
     AlreadyThisCopy,
+    /// <summary>
+    /// The copy check sent a replacement candidate to «Нужна проверка»: «Ждёт проверки», with the conflict in
+    /// <see cref="DownloadJob.ErrorDetail"/>. Not an error: the owner decides there.
+    /// </summary>
+    AwaitingReview,
+    /// <summary>
+    /// The copy check found that a replacement candidate is another recording: «Другая запись, замены нет».
+    /// </summary>
+    DifferentRecording,
+    /// <summary>
+    /// The owner accepted a candidate that waited for review and it replaced the track's file: «Заменено».
+    /// </summary>
+    ReviewReplaced,
+    /// <summary>
+    /// A candidate that waited for review did not replace the file (the owner kept it, or the decision expired):
+    /// «Оставлен прежний файл».
+    /// </summary>
+    ReviewKept,
 }
 
 /// <summary>
@@ -440,6 +458,15 @@ public enum DownloadTrigger
     /// Updates the reason of an active transfer in place.
     /// </summary>
     TransferCondition,
+    /// <summary>
+    /// The journal kept a replacement candidate for the owner's review, or rejected it as another recording: the job ends
+    /// without an error and without a replacement yet.
+    /// </summary>
+    ReplacementSettled,
+    /// <summary>
+    /// The owner's decision in «Нужна проверка» (or its expiry) updates a candidate that waited for review.
+    /// </summary>
+    Reviewed,
 }
 
 /// <summary>

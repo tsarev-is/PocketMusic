@@ -92,6 +92,22 @@ public sealed partial class FileSwapService
     /// </summary>
     public event Action? ReviewsChanged;
 
+    /// <summary>
+    /// Raised once a replacement that came from a download job reached a final state (switched, kept, expired, cancelled),
+    /// also when the journal finished it in the background; the argument is the job.
+    /// </summary>
+    public event Action<long>? DownloadSettled;
+
+    // Tells the download job of a finished replacement, if it has one.
+    private async Task NotifyDownloadAsync(long id, CancellationToken token)
+    {
+        if (DownloadSettled is null) return;
+        var job = await _writer.Database.ReadAsync(c => c.Scalar<long?>("""
+            SELECT download_job_id FROM file_swap WHERE id=@id AND state NOT IN ('review','pending')
+            """, ("@id", id)), token).ConfigureAwait(false);
+        if (job is { } settled) DownloadSettled?.Invoke(settled);
+    }
+
     public const string RecordingConflict = "copy_recording_conflict";
 
     /// <summary>
@@ -103,6 +119,11 @@ public sealed partial class FileSwapService
     /// Copy verification rejected the audio or its version.
     /// </summary>
     public const string DifferentRecording = "copy_different_recording";
+
+    /// <summary>
+    /// The owner kept the track's file in «Нужна проверка» («Оставить как есть»).
+    /// </summary>
+    public const string Kept = "review_kept";
 
     private int _comparing;
 
@@ -210,7 +231,11 @@ public sealed partial class FileSwapService
                     CurrentMatches(c, prepared), token).ConfigureAwait(false))
                     return new(0, "cancelled", Changed, index + 1);
                 if (prepared.Verification?.Verification.Decision == CopyDecision.DifferentRecording)
-                    return await RecordRejectionAsync(request, prepared, index + 1, token).ConfigureAwait(false);
+                {
+                    var rejected = await RecordRejectionAsync(request, prepared, index + 1, token).ConfigureAwait(false);
+                    if (rejected.Reason == DifferentRecording) _crash.Reach("file-swap-rejected");
+                    return rejected;
+                }
             }
             var state = candidates.Any(row => row.Candidate.NeedsReview
                 || row.Verification?.Verification.Decision == CopyDecision.NeedsReview) ? "review" : "pending";
@@ -294,9 +319,11 @@ public sealed partial class FileSwapService
         if (!CurrentStampMatches(c, prepared)) return new FileSwapResult(0, "cancelled", Changed, position);
         var candidate = prepared.Candidate;
         var version = prepared.Verification!.Verification.VerifierVersion;
-        // A terminal rejection records the expected and candidate hashes. The caller still owns the staging path.
+        // A terminal rejection records the expected and candidate hashes. The caller still owns the staging path. A download
+        // job's rejection names the job, so a restart before the job heard of it reads the verdict instead of comparing again.
         var id = Insert(c, null, candidate.TrackId, position, request.Kind.ToString().ToLowerInvariant(), "cancelled",
-            Now(), candidate.Expected, hash: prepared.Hash, operation: request.Operation, epoch: request.GrantEpoch);
+            Now(), candidate.Expected, hash: prepared.Hash, operation: request.Operation, epoch: request.GrantEpoch,
+            job: request.DownloadJobId);
         c.Execute("UPDATE file_swap SET verifier_version=@version,error_code=@reason,error_position=@pos WHERE id=@id",
             ("@version", version), ("@reason", DifferentRecording), ("@pos", position), ("@id", id));
         return Result(Root(c, id));
@@ -328,7 +355,10 @@ public sealed partial class FileSwapService
                     """, ("@album", row.TrackId is null), ("@track", members[0].TrackId)) ?? "";
                 return new FileSwapReview(row.Id, Enum.Parse<FileSwapKind>(row.Kind, ignoreCase: true), title,
                     Time(row.Created) + TrashPurger.RetentionPeriod, members.Select(member =>
-                        new FileSwapCandidate(member.TrackId!.Value, member.Expected!, member.Staging ?? "", true)).ToArray(), Result(row));
+                        new FileSwapCandidate(member.TrackId!.Value, member.Expected!, member.Staging ?? "", true)).ToArray(), Result(row))
+                {
+                    DownloadJobId = c.Scalar<long?>("SELECT download_job_id FROM file_swap WHERE id=@id", ("@id", row.Id)),
+                };
             }).ToArray(), token).ConfigureAwait(false);
     }
 
@@ -369,6 +399,41 @@ public sealed partial class FileSwapService
             ReviewsChanged?.Invoke();
             return await ContinueAsync(id, token, measured).ConfigureAwait(false);
         }, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// «Оставить как есть» of a replacement that waits for review: the track keeps its file, and the staged copy goes.
+    /// An import review is decided by «Добавить как новые» instead.
+    /// </summary>
+    /// <param name="id">
+    /// The review group.
+    /// </param>
+    /// <param name="token">
+    /// Stops the wait for the journal.
+    /// </param>
+    /// <returns>
+    /// The review's state now: <c>cancelled</c> with <see cref="Kept"/> once kept.
+    /// </returns>
+    public async Task<FileSwapResult> KeepReviewAsync(long id, CancellationToken token = default)
+    {
+        var (result, kept) = await RunAsync(async () =>
+        {
+            var root = await _writer.ExecuteAsync(c =>
+            {
+                var row = Root(c, id);
+                if (row is not { State: "review", AsNew: false } || row.Kind == "import") return null;
+                SetGroup(c, id, "cancelled", Kept);
+                return row;
+            }, token).ConfigureAwait(false);
+            if (root is not null) await CleanStagingAsync(root, token).ConfigureAwait(false);
+            return (await _writer.Database.ReadAsync(c => Result(Root(c, id)), token).ConfigureAwait(false), root is not null);
+        }, token).ConfigureAwait(false);
+        if (kept)
+        {
+            ReviewsChanged?.Invoke();
+            await NotifyDownloadAsync(id, token).ConfigureAwait(false);
+        }
+        return result;
     }
 
     /// <summary>
@@ -521,6 +586,7 @@ public sealed partial class FileSwapService
             }, token).ConfigureAwait(false);
             if (!settled) continue;
             await CleanStagingAsync(review, token).ConfigureAwait(false);
+            await NotifyDownloadAsync(review.Id, token).ConfigureAwait(false);
             changed = true;
         }
         if (changed) ReviewsChanged?.Invoke();

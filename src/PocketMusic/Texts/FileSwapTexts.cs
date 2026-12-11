@@ -16,6 +16,8 @@ public static class FileSwapTexts
         Review = "Проверить",
         Replace = "Заменить",
         ReplaceAnyway = "Заменить всё равно",
+        Keep = "Оставить как есть",
+        Kept = "Оставлен прежний файл",
         Comparing = "Сравниваем копии…",
         RecordingConflict = "Источник называет другую запись",
         IsrcConflict = "Коды ISRC различаются",

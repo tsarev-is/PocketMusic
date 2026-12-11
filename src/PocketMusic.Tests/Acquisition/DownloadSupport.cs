@@ -162,7 +162,16 @@ internal sealed class FakeDownloadFiles : IDownloadFiles
 
     public void EnsureFolder(string folder) => _inner.EnsureFolder(folder);
 
-    public void DeleteTree(string folder) => _inner.DeleteTree(folder);
+    /// <summary>
+    /// Folders whose deletion fails with an I/O error, as on a busy disk.
+    /// </summary>
+    public Func<string, bool>? FailDelete { get; set; }
+
+    public void DeleteTree(string folder)
+    {
+        if (FailDelete?.Invoke(folder) == true) throw new IOException("The folder is busy.");
+        _inner.DeleteTree(folder);
+    }
 
     public int DeleteOthers(string folder, string keepPrefix) => _inner.DeleteOthers(folder, keepPrefix);
 
@@ -291,7 +300,19 @@ internal sealed class DownloadHarness : IAsyncDisposable
 
     public IAudioAnalyzer RepairDecoder { get; set; } = new CompleteRepairDecoder();
 
-    public DownloadFileReplacement RepairPublisher(ICrashPoint? crash = null) => new(Library.Writer, Safety.Swaps(crash),
+    /// <summary>
+    /// The copy check the journal runs for manual and upgrade candidates; without it candidates switch without a comparison.
+    /// </summary>
+    public Core.Analysis.CopyVerifier? SwapVerifier { get; set; }
+
+    /// <summary>
+    /// The decoder the journal measures staged copies with, together with <see cref="SwapVerifier"/>.
+    /// </summary>
+    public IAudioAnalyzer? SwapAudio { get; set; }
+
+    public FileSwapService Swaps(ICrashPoint? crash = null) => Safety.Swaps(crash, verifier: SwapVerifier, audio: SwapAudio);
+
+    public DownloadFileReplacement RepairPublisher(ICrashPoint? crash = null, FileSwapService? swaps = null) => new(Library.Writer, swaps ?? Swaps(crash),
         Safety.Files, RepairDecoder, Store, Files, Safety.Directories, Library.Storage, Library.Tags, Library.Events, Library.MediaIndex,
         Library.ScanGate, Library.Log.For<DownloadFileReplacement>());
 
@@ -322,8 +343,14 @@ internal sealed class DownloadHarness : IAsyncDisposable
     /// <summary>
     /// Runs the executor until it ends, or until it only waits (for a network) with nothing to download; then it is stopped.
     /// </summary>
-    public async Task RunAsync()
+    public Task RunAsync() => RunUntilIdleAsync(Runner);
+
+    /// <summary>
+    /// Runs an executor until it ends, or until it only waits with nothing to download; then it is stopped.
+    /// </summary>
+    public static async Task RunUntilIdleAsync(DownloadRunner runner)
     {
+        var Runner = runner;
         var run = Runner.RunAsync();
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
         while (!run.IsCompleted)

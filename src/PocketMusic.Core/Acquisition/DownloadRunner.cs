@@ -146,6 +146,7 @@ public sealed class DownloadRunner
         _downloadCovers = downloadCovers;
         _tags = tags;
         _replacement = replacement;
+        replacement?.Listen();
         _trackSearch = trackSearch;
         _store = store;
         _engine = engine;
@@ -282,6 +283,14 @@ public sealed class DownloadRunner
     /// Lets the running executor look at the queue and the network again.
     /// </summary>
     public void Nudge() => Wake();
+
+    /// <summary>
+    /// Updates the replacement candidates that waited for review once the owner decided in «Нужна проверка».
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the rows are updated.
+    /// </returns>
+    internal Task SettleReviewsAsync() => _replacement?.SettleReviewsAsync() ?? Task.CompletedTask;
 
     /// <summary>
     /// Puts a job left in a working state by a process that is gone back on its way: a publication the journal confirmed ends
@@ -1392,9 +1401,13 @@ public sealed class DownloadRunner
         }
 
         var folder = TrackFolderOf(job);
-        var repair = await (_replacement ?? throw new InvalidOperationException("Download replacement is unavailable."))
-            .PublishAsync(job, staged).ConfigureAwait(false);
-        if (repair.Outcome == PublishOutcome.Duplicate)
+        var replacement = _replacement ?? throw new InvalidOperationException("Download replacement is unavailable.");
+        var repair = await replacement.PublishAsync(job, staged).ConfigureAwait(false);
+        if (await replacement.SettleAsync(job, repair).ConfigureAwait(false))
+        {
+            // «Ждёт проверки» or «Другая запись, замены нет»: the copy check decided, and neither is an error.
+        }
+        else if (repair.Outcome == PublishOutcome.Duplicate)
         {
             // The candidate is the track's file already: nothing to replace, «Уже эта копия».
             await _store.ApplyAsync(id, DownloadTrigger.AlreadyImported, DownloadReason.AlreadyThisCopy,

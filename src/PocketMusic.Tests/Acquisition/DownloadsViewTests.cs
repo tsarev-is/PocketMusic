@@ -32,8 +32,10 @@ public sealed class DownloadsViewTests
     /// </summary>
     private sealed class Screen : IAsyncDisposable
     {
-        private Screen(ShellHarness shell, DownloadsViewModel model, DownloadJobStore store, DownloadCoordinator coordinator, FakeBackgroundWork work)
+        private Screen(ShellHarness shell, DownloadsViewModel model, DownloadJobStore store, DownloadCoordinator coordinator, FakeBackgroundWork work,
+            DownloadRunner runner)
         {
+            Runner = runner;
             Shell = shell;
             Model = model;
             Store = store;
@@ -51,28 +53,41 @@ public sealed class DownloadsViewTests
 
         public FakeBackgroundWork Work { get; }
 
-        public static Screen Create(Action<ShellHarness>? before = null, Func<ShellHarness, FileSwapService>? swaps = null)
+        public DownloadRunner Runner { get; }
+
+        /// <summary>
+        /// The screen; with <paramref name="replacement"/> its executor hands replacement candidates to the journal, in the
+        /// staging of the directories the replacement returns.
+        /// </summary>
+        public static Screen Create(Action<ShellHarness>? before = null, Func<ShellHarness, FileSwapService>? swaps = null,
+            Func<ShellHarness, FileSwapService, DownloadJobStore, IDownloadFiles, (IAppDirectories Directories, DownloadFileReplacement Publisher)>? replacement = null,
+            FakeEngine? engine = null)
         {
             DownloadsViewModel? model = null;
             DownloadJobStore? store = null;
             DownloadCoordinator? coordinator = null;
+            DownloadRunner? runner = null;
             var work = new FakeBackgroundWork();
             var shell = ShellHarness.Create(configureRoots: (h, roots) =>
             {
                 before?.Invoke(h);
-                var directories = new AppDirectories(Path.Combine(h.Library.Root, "files"), Path.Combine(h.Library.Root, "nobackup"));
+                IAppDirectories directories = new AppDirectories(Path.Combine(h.Library.Root, "files"), Path.Combine(h.Library.Root, "nobackup"));
                 var files = new FakeDownloadFiles();
                 var network = new FakeNetwork();
                 store = new DownloadJobStore(h.Library.Writer, h.Library.Time, NullLogger<DownloadJobStore>.Instance);
-                var runner = new DownloadRunner(store, new FakeEngine(), new FakeVerifier(), new DirectPublishing(() => throw new InvalidOperationException()),
-                    h.Library.Storage, network, files, directories, NullLogger<DownloadRunner>.Instance);
+                var journal = swaps?.Invoke(h);
+                DownloadFileReplacement? publisher = null;
+                if (journal is not null && replacement is not null)
+                    (directories, publisher) = replacement(h, journal, store, files);
+                runner = new DownloadRunner(store, engine ?? new FakeEngine(), new FakeVerifier(), new DirectPublishing(() => throw new InvalidOperationException()),
+                    h.Library.Storage, network, files, directories, NullLogger<DownloadRunner>.Instance, replacement: publisher);
                 coordinator = new DownloadCoordinator(store, runner, work, network, h.Library.Storage, files, directories, h.Settings,
                     NullLogger<DownloadCoordinator>.Instance);
                 model = new DownloadsViewModel(coordinator, h.Navigator, h.Settings, h.Library.Storage, announcer: h.Announcer, time: h.Library.Time,
-                    details: new DetailsPresenter(() => h.NowPlaying), swaps: swaps?.Invoke(h));
+                    details: new DetailsPresenter(() => h.NowPlaying), swaps: journal);
                 DownloadsPages.Root(roots, model);
             });
-            return new Screen(shell, model!, store!, coordinator!, work);
+            return new Screen(shell, model!, store!, coordinator!, work, runner!);
         }
 
         public async Task RefreshAsync()
@@ -351,6 +366,79 @@ public sealed class DownloadsViewTests
             Assert.That(transfer.IsEffectivelyVisible, Is.True);
             Assert.That(transfer.Text, Is.EqualTo("12,4 / 31 МБ · 1,2 МБ/с · ~15 с"));
         });
+    }
+
+    [AvaloniaTest]
+    public async Task ACandidateWaitingForReviewIsNoError_OpensItsReview_AndShowsTheOwnersDecision()
+    {
+        DataSafetyFixture? data = null;
+        var decoder = new Analysis.CopyVerificationStorageTests.Decoder();
+        var engine = new FakeEngine();
+        await using var s = Screen.Create(swaps: h =>
+        {
+            data = DataSafetyFixture.Over(h.Library);
+            return data.Swaps(verifier: new Core.Analysis.CopyVerifier(decoder, new ReplacementReviewStateTests.Conditions(), h.Library.Time,
+                NullLogger<Core.Analysis.CopyVerifier>.Instance), audio: decoder);
+        }, replacement: (h, swaps, store, files) => (data!.Directories, new DownloadFileReplacement(h.Library.Writer, swaps, data.Files,
+            new NoDecoder(), store, files, data.Directories, h.Library.Storage, h.Library.Tags, h.Library.Events, h.Library.MediaIndex,
+            h.Library.ScanGate, NullLogger<DownloadFileReplacement>.Instance)), engine: engine);
+        var swaps = data!.Swaps();
+        // The track's file says one ISRC and the library another: the copy check asks the owner about any candidate.
+        var track = await ReplacementReviewStateTests.PublishWithIsrcConflictAsync(data);
+        var version = (await swaps.GetVersionAsync(track))!;
+        engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
+        var waiting = (await s.Coordinator.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, Track("better", "Другая копия")))!.Value;
+        await DownloadHarness.RunUntilIdleAsync(s.Runner);
+        // Another track's candidate whose sound differs: another recording.
+        var second = (await data.Publisher.PublishAsync(data.Share(data.Stage("Звезда")))).TrackId!.Value;
+        decoder.Alignment = Analysis.CopyVerdictTests.Agreement with { StartShift = 0, MiddleShift = 0, EndShift = 900 };
+        engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
+        var other = (await s.Coordinator.EnqueueReplacementAsync(second, (await swaps.GetVersionAsync(second))!, FileSwapKind.Manual,
+            Track("other", "Ещё копия")))!.Value;
+        await DownloadHarness.RunUntilIdleAsync(s.Runner);
+        Assert.That((await s.Store.GetAsync(waiting))!.ErrorDetail, Is.EqualTo(FileSwapService.IsrcConflict), "the reason the check found");
+        s.Open();
+        await s.RefreshAsync();
+
+        var open = s.Shell.Get<Control>("DownloadAction.Open." + waiting);
+        var surface = s.Shell.Get<Button>("DownloadRowSurface." + waiting);
+        var texts = Texts(s);
+        Assert.Multiple(() =>
+        {
+            Assert.That(Texts(s, "DownloadRow." + waiting), Does.Contain("Ждёт проверки: другой ISRC"));
+            Assert.That(Texts(s, "DownloadRow." + other), Does.Contain("Другая запись, замены нет"));
+            Assert.That(open.IsEffectivelyVisible, Is.True);
+            Assert.That(AutomationProperties.GetName(surface), Does.EndWith(". Открыть"));
+            Assert.That(s.Model.Rows[waiting].Actions, Is.EqualTo(new[] { DownloadAction.OpenReview }));
+            Assert.That(s.Model.Rows[waiting].IsError, Is.False, "no error mark");
+            Assert.That(s.Model.Rows[other].IsError, Is.False);
+            Assert.That(texts, Does.Not.Contain(DownloadTexts.SectionTitle(DownloadSection.Errors)));
+            Assert.That(texts.Any(t => t.Contains('—') || t.Contains('→')), Is.False);
+        });
+
+        // «Открыть» leads to the row in «Нужна проверка»: its sheet with the decision.
+        s.Shell.Click(surface);
+        ShellHarness.PumpUntil(() => s.Sheet() is not null);
+        var sheet = s.Sheet();
+        Assert.That(sheet, Is.Not.Null);
+        s.Shell.Click(sheet!.GetVisualDescendants().OfType<Button>().Single(b =>
+            (AutomationProperties.GetName(b) ?? b.Content as string) == "Оставить как есть"));
+        ShellHarness.PumpUntil(() => Texts(s, "DownloadRow." + waiting).Contains("Оставлен прежний файл"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Model.Rows[waiting].Actions, Is.EqualTo(new[] { DownloadAction.Open }), "a decided row opens the track");
+            Assert.That(data.Library.Read(c => c.Scalar<string>($"SELECT state FROM file_swap WHERE download_job_id={waiting}")), Is.EqualTo("cancelled"));
+        });
+
+        static List<string> Texts(Screen s, string? under = null) =>
+            (under is null ? s.Shell.View : s.Shell.Get<Control>(under)).GetVisualDescendants().OfType<TextBlock>()
+                .Where(t => t.IsEffectivelyVisible && t.Text is not null).Select(t => t.Text!).ToList();
+    }
+
+    private sealed class NoDecoder : Core.Analysis.IAudioAnalyzer
+    {
+        public Core.Analysis.AudioMeasurements Analyze(string path, CancellationToken token) => throw new NotSupportedException();
     }
 
     [AvaloniaTest]

@@ -1,3 +1,4 @@
+using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Sources;
 using System.Globalization;
 using PocketMusic.Core.Acquisition;
@@ -213,7 +214,7 @@ public static class DownloadTexts
         DownloadAction.UpdateExtractor => "Обновить yt-dlp",
         DownloadAction.DownloadAgain => "Скачать снова",
         DownloadAction.AddToWishlist => "В список желаний",
-        DownloadAction.Open => "Открыть",
+        DownloadAction.Open or DownloadAction.OpenReview => "Открыть",
         DownloadAction.Cancel => "Отменить",
         _ => Details,
     };
@@ -339,7 +340,9 @@ public static class DownloadTexts
         DownloadState.Failed when job is { IsReplacement: true, ErrorDetail: "source_changed" } => Reason(DownloadReason.TargetChanged),
         DownloadState.Publishing when job.IsReplacement => "Заменяем файл",
         DownloadState.Cancelled when job is { IsReplacement: true, Reason: not DownloadReason.None } => Reason(job.Reason),
-        DownloadState.Imported when job.Reason == DownloadReason.AlreadyThisCopy => Reason(job.Reason),
+        DownloadState.Imported when job.Reason == DownloadReason.AwaitingReview => AwaitingReview(job.ErrorDetail),
+        DownloadState.Imported when job.Reason is DownloadReason.AlreadyThisCopy or DownloadReason.DifferentRecording
+            or DownloadReason.ReviewReplaced or DownloadReason.ReviewKept => Reason(job.Reason),
         DownloadState.Failed when job.ErrorDetail == "album_format_mismatch" => "Формат трека отличается от формата альбома",
         _ when job is { Kind: DownloadKind.Discography, Discography: not null, State: DownloadState.Failed or DownloadState.Imported }
             && progress is { } result => $"Скачано {result.AlbumsDone} из {result.Albums}" +
@@ -372,6 +375,23 @@ public static class DownloadTexts
         DownloadState.Cancelled => "Отменено",
         DownloadState.Failed when job.Reason == DownloadReason.PartialAlbum && progress is not null => "Скачано частично: " + Count(progress),
         _ => Reason(job.Reason, job.Source),
+    };
+
+    /// <summary>
+    /// The status of a replacement candidate the copy check left for the owner, with why it was not replaced at once.
+    /// </summary>
+    /// <param name="conflict">
+    /// The conflict the journal recorded (<see cref="DownloadJob.ErrorDetail"/>), or <see langword="null"/> when the
+    /// comparison was only not certain.
+    /// </param>
+    /// <returns>
+    /// «Ждёт проверки: другой ISRC» and the like.
+    /// </returns>
+    public static string AwaitingReview(string? conflict) => Reason(DownloadReason.AwaitingReview) + ": " + conflict switch
+    {
+        FileSwapService.IsrcConflict => "другой ISRC",
+        FileSwapService.RecordingConflict => "источник называет другую запись",
+        _ => "нет уверенности, что запись та же",
     };
 
     /// <summary>
@@ -436,6 +456,10 @@ public static class DownloadTexts
         DownloadReason.TargetRemoved => "Трек удалён",
         DownloadReason.TargetRevoked => "Замена отозвана",
         DownloadReason.AlreadyThisCopy => "Уже эта копия",
+        DownloadReason.AwaitingReview => "Ждёт проверки",
+        DownloadReason.DifferentRecording => "Другая запись, замены нет",
+        DownloadReason.ReviewReplaced => "Заменено",
+        DownloadReason.ReviewKept => "Оставлен прежний файл",
         DownloadReason.FormatUnsupported => "Ссылка распознана, но этот формат не скачивается",
         DownloadReason.Other => "Не удалось скачать. Попробуйте ещё раз.",
         _ => "",
@@ -553,6 +577,9 @@ public static class DownloadTexts
 
         return after.State switch
         {
+            // A replacement candidate that ended without a switch says how, not «готово».
+            DownloadState.Imported when after.Reason is DownloadReason.AwaitingReview or DownloadReason.DifferentRecording =>
+                "„" + after.Title + "“: " + Status(after),
             DownloadState.Imported => "„" + after.Title + "“: готово",
             DownloadState.Failed => "„" + after.Title + "“: ошибка. " + Reason(after.Reason, after.Source),
             _ => null,

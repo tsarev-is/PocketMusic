@@ -20,8 +20,40 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
     IStorageAccess storage, TagReader tags, LibraryEvents events, IMediaIndexNotifier media, CollectionScanGate scanGate,
     ILogger<DownloadFileReplacement> logger)
 {
+    private int _listening;
+
+    /// <summary>
+    /// Follows the journal: once a replacement that came from a download job is final (also when the journal finished an
+    /// accepted switch in the background), the row of a candidate that waited for review shows the outcome.
+    /// </summary>
+    internal void Listen()
+    {
+        if (Interlocked.Exchange(ref _listening, 1) == 0)
+            swaps.DownloadSettled += OnDownloadSettled;
+    }
+
+    private void OnDownloadSettled(long job) => _ = Task.Run(async () =>
+    {
+        try
+        {
+            await SettleReviewsAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning(exception, "Could not update the row of replacement candidate {Job}.", job);
+        }
+    });
+
     internal async Task ReconcileAsync(CancellationToken token)
     {
+        // A candidate rejected as another recording whose staging could not be deleted then: the deletion is tried again.
+        foreach (var leftover in (await jobs.GetAllAsync().ConfigureAwait(false)).Where(j =>
+            j is { IsReplacement: true, State: DownloadState.Imported, Reason: DownloadReason.DifferentRecording, StagedFile: not null }))
+        {
+            if (DeleteStaging(leftover))
+                await jobs.ClearStagedFileAsync(leftover.Id).ConfigureAwait(false);
+        }
+
         foreach (var job in await jobs.GetAllAsync().ConfigureAwait(false))
         {
             token.ThrowIfCancellationRequested();
@@ -53,6 +85,10 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
                         update: j => j with { TrackId = result.TrackId, StagedFile = null, Speed = null }).ConfigureAwait(false);
                     stagingFiles.DeleteTree(job.StagingPath ?? DownloadStaging.Of(directories.StagingDirectory, job.Id));
                 }
+                else if (await SettleAsync(job, result).ConfigureAwait(false))
+                {
+                    // The journal kept the candidate for the owner's review or rejected it: the job ends without an error.
+                }
                 else if (result.ErrorCode == PublishCodes.SourceChanged
                     && await jobs.CancelReplacementAsync(job.Id, await StaleReasonAsync(job, token).ConfigureAwait(false), check: false)
                         .ConfigureAwait(false) is not null)
@@ -71,6 +107,83 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
             {
                 logger.LogWarning(exception, "Could not reconcile repaired download {Job}.", job.Id);
             }
+        }
+        // A review the journal settled at this start (expired, or a switch the owner accepted before the process ended).
+        await SettleReviewsAsync(token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Ends a candidate the journal kept for the owner's review («Ждёт проверки») or rejected as another recording («Другая
+    /// запись, замены нет»). Neither is an error, and neither leaves the job publishing.
+    /// </summary>
+    /// <param name="job">
+    /// The publishing candidate.
+    /// </param>
+    /// <param name="result">
+    /// What <see cref="PublishAsync"/> returned.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the result was one of the two and the job is settled; otherwise the caller handles it.
+    /// </returns>
+    internal async Task<bool> SettleAsync(DownloadJob job, PublishResult result)
+    {
+        switch (result.Outcome)
+        {
+            case PublishOutcome.AwaitingReview:
+                // The journal owns the staged file now: it stays in staging until the owner decides in «Нужна проверка».
+                await jobs.ApplyAsync(job.Id, DownloadTrigger.ReplacementSettled, DownloadReason.AwaitingReview,
+                    j => j with { TrackId = result.TrackId ?? j.TrackId, StagedFile = null, Speed = null, ErrorDetail = result.ErrorCode })
+                    .ConfigureAwait(false);
+                logger.LogInformation("Replacement candidate {Job} waits for review ({Reason}).", job.Id, result.ErrorCode ?? "uncertain");
+                // The owner may have decided already, between the review's appearance and this row.
+                await SettleReviewsAsync().ConfigureAwait(false);
+                return true;
+            case PublishOutcome.Rejected:
+                // The rejection keeps no staged file: the candidate leaves staging first. The journal row names the job, so a
+                // restart before the row below replays the verdict. A deletion that failed keeps the path for the next start.
+                var deleted = DeleteStaging(job);
+                await jobs.ApplyAsync(job.Id, DownloadTrigger.ReplacementSettled, DownloadReason.DifferentRecording,
+                    j => j with
+                    {
+                        TrackId = result.TrackId ?? j.TrackId, Speed = null, ErrorDetail = null,
+                        StagedFile = deleted ? null : j.StagedFile ?? StagingOf(j),
+                    }).ConfigureAwait(false);
+                logger.LogInformation("Replacement candidate {Job} is another recording; nothing is replaced.", job.Id);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Updates the candidates that waited for review once the owner decided in «Нужна проверка» (or the decision expired):
+    /// «Заменено» or «Оставлен прежний файл». Their staging folders go.
+    /// </summary>
+    /// <param name="token">
+    /// Stops the wait for the database.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the rows are updated.
+    /// </returns>
+    internal async Task SettleReviewsAsync(CancellationToken token = default)
+    {
+        foreach (var job in await jobs.SettleReviewsAsync(token).ConfigureAwait(false))
+            DeleteStaging(job);
+    }
+
+    private string StagingOf(DownloadJob job) => job.StagingPath ?? DownloadStaging.Of(directories.StagingDirectory, job.Id);
+
+    private bool DeleteStaging(DownloadJob job)
+    {
+        try
+        {
+            stagingFiles.DeleteTree(StagingOf(job));
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(exception, "Could not delete the staging of replacement candidate {Job}.", job.Id);
+            return false;
         }
     }
 
@@ -93,7 +206,9 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
     /// </summary>
     /// <returns>
     /// <see cref="PublishOutcome.Published"/> once the track's primary file is switched, <see cref="PublishOutcome.Duplicate"/>
-    /// when the candidate already is that file («Уже эта копия»), otherwise a failure with the journal's code.
+    /// when the candidate already is that file («Уже эта копия»), <see cref="PublishOutcome.AwaitingReview"/> or
+    /// <see cref="PublishOutcome.Rejected"/> after the copy check (<see cref="Unswitched"/>), otherwise a failure with the
+    /// journal's code.
     /// </returns>
     internal async Task<PublishResult> PublishAsync(DownloadJob job, string staged, CancellationToken token = default)
     {
@@ -211,11 +326,33 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
     private async Task<PublishResult> ResultAsync(FileSwapResult result, long track, CancellationToken token)
     {
         if (!result.Switched)
-            return Failed(result.Reason == FileSwapService.Changed ? PublishCodes.SourceChanged : result.Reason ?? PublishCodes.IoError);
+            return Unswitched(result, track);
         var path = await writer.Database.ReadAsync(c => c.Scalar<string>(
             "SELECT target_path FROM file_swap WHERE id=@id", ("@id", result.Id)), token).ConfigureAwait(false);
         return new(PublishOutcome.Published, TargetPath: path, TrackId: track);
     }
+
+    /// <summary>
+    /// Maps a journal result that did not switch the file to what the download job does with it.
+    /// </summary>
+    /// <param name="result">
+    /// The journal's result.
+    /// </param>
+    /// <param name="track">
+    /// The candidate's track.
+    /// </param>
+    /// <returns>
+    /// <see cref="PublishOutcome.AwaitingReview"/> for a review with its conflict (or none when the comparison was not certain),
+    /// <see cref="PublishOutcome.Rejected"/> for another recording, otherwise a failure with the journal's code.
+    /// </returns>
+    internal static PublishResult Unswitched(FileSwapResult result, long track) => result switch
+    {
+        { State: "review", Reason: null or FileSwapService.IsrcConflict or FileSwapService.RecordingConflict } =>
+            new(PublishOutcome.AwaitingReview, ErrorCode: result.Reason, TrackId: track),
+        { State: "cancelled", Reason: FileSwapService.DifferentRecording } =>
+            new(PublishOutcome.Rejected, ErrorCode: FileSwapService.DifferentRecording, TrackId: track),
+        _ => Failed(result.Reason == FileSwapService.Changed ? PublishCodes.SourceChanged : result.Reason ?? PublishCodes.IoError),
+    };
 
     // The same-path replacement journal of an earlier version may have put these exact bytes under the damaged copy's name before
     // the process ended. The file row then only catches up with the bytes; nothing goes through the logical journal.

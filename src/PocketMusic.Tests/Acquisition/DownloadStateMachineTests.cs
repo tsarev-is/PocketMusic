@@ -26,6 +26,7 @@ public sealed class DownloadStateMachineTests
         (Publishing, Published, Imported),
         (Queued, AlreadyImported, Imported), (Resolving, AlreadyImported, Imported), (Downloading, AlreadyImported, Imported),
         (Verifying, AlreadyImported, Imported), (Publishing, AlreadyImported, Imported),
+        (Publishing, ReplacementSettled, Imported), (Imported, Reviewed, Imported),
         (Queued, Pause, Paused), (Resolving, Pause, Paused), (WaitingForNetwork, Pause, Paused), (Downloading, Pause, Paused),
         (WaitingForUser, Pause, Paused), (Verifying, Pause, Paused),
         (Paused, Resume, Queued),

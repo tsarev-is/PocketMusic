@@ -45,10 +45,13 @@ public sealed partial class DownloadJobStore
             // An unhashed primary file cannot confirm the version: the caller reads it again (FileSwapService.GetVersionAsync).
             if (TargetState(c, target) != ReplacementTargetState.Current) return null;
             // One candidate at a time per track and version (file ID and bytes): a repeated request finds the unfinished job.
+            // A candidate that waits for review in «Нужна проверка» is unfinished for this purpose too.
             if (c.Scalar<long?>("""
                 SELECT id FROM download_job WHERE target_kind='replacement' AND target_track_id=@track AND expected_file_id=@file
-                    AND expected_sha256=@sha AND superseded=0 AND state NOT IN ('imported','failed','cancelled') ORDER BY id LIMIT 1
-                """, ("@track", trackId), ("@file", expected.FileId), ("@sha", expected.Sha256)) is { } existing)
+                    AND expected_sha256=@sha AND superseded=0
+                    AND (state NOT IN ('imported','failed','cancelled') OR state='imported' AND reason=@waiting) ORDER BY id LIMIT 1
+                """, ("@track", trackId), ("@file", expected.FileId), ("@sha", expected.Sha256),
+                ("@waiting", Snake(nameof(DownloadReason.AwaitingReview)))) is { } existing)
                 return (existing, false);
             var names = c.Query("""
                 SELECT coalesce(t.title_override,r.title), a.name, rel.title FROM track t JOIN recording r ON r.id=t.recording_id
@@ -133,6 +136,79 @@ public sealed partial class DownloadJobStore
             SELECT id FROM download_job WHERE target_kind='replacement' AND target_track_id=@track AND superseded=0
                 AND state NOT IN ('imported','failed','cancelled') ORDER BY id
             """, r => r.GetInt64(0), ("@track", trackId)), token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Updates the candidates that wait for the owner's review once their journal row is decided: «Заменено» when it switched
+    /// the file, «Оставлен прежний файл» when it ended without a switch (kept, expired, or its track changed meanwhile).
+    /// </summary>
+    /// <param name="token">
+    /// Stops the wait for the writer.
+    /// </param>
+    /// <returns>
+    /// The jobs updated now.
+    /// </returns>
+    internal async Task<IReadOnlyList<DownloadJob>> SettleReviewsAsync(CancellationToken token = default)
+    {
+        await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        var settled = await _writer.ExecuteAsync<IReadOnlyList<DownloadJob>>(c =>
+        {
+            var done = new List<DownloadJob>();
+            var waiting = c.Query("""
+                SELECT d.id, s.state FROM download_job d LEFT JOIN file_swap s ON s.download_job_id=d.id AND s.parent_id IS NULL
+                WHERE d.target_kind='replacement' AND d.state=@state AND d.reason=@reason
+                """, r => (Id: r.GetInt64(0), Swap: r.GetStringOrNull(1)),
+                ("@state", StateName(DownloadState.Imported)), ("@reason", Snake(nameof(DownloadReason.AwaitingReview))));
+            foreach (var (id, swap) in waiting)
+            {
+                // The owner has not decided yet, or the switch they accepted is still under way.
+                if (swap is "review" or "pending") continue;
+                var reason = swap is "switched" or "retired" or "done" ? DownloadReason.ReviewReplaced : DownloadReason.ReviewKept;
+                if (ApplyCore(c, id, DownloadTrigger.Reviewed, reason, j => j with { StagedFile = null, ErrorDetail = null })
+                    is { Accepted: true } transition)
+                    done.Add(transition.Job);
+            }
+            return done;
+        }, token).ConfigureAwait(false);
+        if (settled.Count > 0) Changed?.Invoke();
+        return settled;
+    }
+
+    /// <summary>
+    /// Forgets the staged path of a finished candidate once its staging is deleted.
+    /// </summary>
+    /// <param name="id">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the row is updated.
+    /// </returns>
+    internal async Task ClearStagedFileAsync(long id)
+    {
+        await _writer.ExecuteAsync(c => c.Execute("UPDATE download_job SET staged_file=NULL WHERE id=@id AND state=@state",
+            ("@id", id), ("@state", StateName(DownloadState.Imported)))).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Whether the replacement journal holds the staged copy of any of these jobs (a candidate waiting for review, or a switch
+    /// under way): their staging must stay.
+    /// </summary>
+    /// <param name="ids">
+    /// The jobs.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the journal still needs a staged file of one of them.
+    /// </returns>
+    internal async Task<bool> JournalHoldsStagingAsync(IEnumerable<long> ids)
+    {
+        var list = ids.ToList();
+        if (list.Count == 0) return false;
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => list.Any(id => c.Scalar<long>("""
+            SELECT EXISTS(SELECT 1 FROM file_swap s WHERE (s.download_job_id=@id
+                    OR s.parent_id IN (SELECT p.id FROM file_swap p WHERE p.download_job_id=@id))
+                AND s.staging_path IS NOT NULL AND s.state IN ('review','pending','switched','retired'))
+            """, ("@id", id)) != 0)).ConfigureAwait(false);
     }
 
     internal static DownloadReason ReasonOf(ReplacementTargetState state) => state switch

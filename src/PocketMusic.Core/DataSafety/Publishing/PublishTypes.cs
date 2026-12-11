@@ -343,6 +343,18 @@ public enum PublishOutcome
     /// The source changed while it was copied: nothing was published, the source waits for quiet again.
     /// </summary>
     SourceChanged,
+
+    /// <summary>
+    /// A replacement candidate waits in «Нужна проверка» for the owner's decision; <see cref="PublishResult.ErrorCode"/> holds
+    /// the conflict (<see cref="FileSwapService.IsrcConflict"/>, <see cref="FileSwapService.RecordingConflict"/>) or nothing
+    /// when the comparison was only not certain. Nothing is switched yet, and nothing failed.
+    /// </summary>
+    AwaitingReview,
+
+    /// <summary>
+    /// The copy check found that a replacement candidate is another recording: nothing is switched, and nothing failed.
+    /// </summary>
+    Rejected,
 }
 
 /// <summary>

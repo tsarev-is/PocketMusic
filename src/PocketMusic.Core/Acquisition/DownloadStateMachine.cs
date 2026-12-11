@@ -139,6 +139,8 @@ public static class DownloadStateMachine
             DownloadTrigger.WaitForNetwork => reason == DownloadReason.WifiRequired ? DownloadReason.WifiRequired : DownloadReason.NoNetwork,
             // A cancel keeps the reason it was given: a replacement candidate says why it stopped («Файл трека изменился»).
             DownloadTrigger.WaitForUser or DownloadTrigger.Fail or DownloadTrigger.TransferCondition or DownloadTrigger.Cancel => reason,
+            // A replacement candidate that ends without a switch says why: «Ждёт проверки», «Другая запись, замены нет».
+            DownloadTrigger.ReplacementSettled or DownloadTrigger.Reviewed => reason,
             _ => DownloadReason.None,
         };
     }
@@ -184,6 +186,10 @@ public static class DownloadStateMachine
         Add(DownloadTrigger.Published, DownloadState.Imported, DownloadState.Publishing);
         Add(DownloadTrigger.AlreadyImported, DownloadState.Imported,
             DownloadState.Queued, DownloadState.Resolving, DownloadState.Downloading, DownloadState.Verifying, DownloadState.Publishing);
+        // A replacement candidate the journal kept for review or rejected leaves publishing without an error; the decision in
+        // «Нужна проверка» then updates the finished row (the store allows it only from «Ждёт проверки»).
+        Add(DownloadTrigger.ReplacementSettled, DownloadState.Imported, DownloadState.Publishing);
+        Add(DownloadTrigger.Reviewed, DownloadState.Imported, DownloadState.Imported);
 
         // Pause and continue: a paused job continues only by «Продолжить».
         Add(DownloadTrigger.Pause, DownloadState.Paused,

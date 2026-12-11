@@ -33,6 +33,10 @@ public sealed class DownloadTextsTests
     [TestCase(DownloadReason.TargetChanged, DownloadAction.Open)]
     [TestCase(DownloadReason.TargetRemoved, DownloadAction.Remove)]
     [TestCase(DownloadReason.TargetRevoked, DownloadAction.Remove)]
+    [TestCase(DownloadReason.AwaitingReview, DownloadAction.OpenReview)]
+    [TestCase(DownloadReason.DifferentRecording, DownloadAction.Open)]
+    [TestCase(DownloadReason.ReviewReplaced, DownloadAction.Open)]
+    [TestCase(DownloadReason.ReviewKept, DownloadAction.Open)]
     public void EveryReason_HasItsAction(DownloadReason reason, DownloadAction action)
     {
         Assert.Multiple(() =>

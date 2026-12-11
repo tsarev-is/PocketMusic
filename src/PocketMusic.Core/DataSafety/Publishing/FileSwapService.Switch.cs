@@ -93,6 +93,7 @@ public sealed partial class FileSwapService
             await FinishSwitchAsync(current, token).ConfigureAwait(false);
         else if (current.State is "expired" or "done")
             await CleanStagingAsync(current, token).ConfigureAwait(false);
+        await NotifyDownloadAsync(id, token).ConfigureAwait(false);
         return Result(await _writer.Database.ReadAsync(c => Root(c, id), token).ConfigureAwait(false));
     }
 

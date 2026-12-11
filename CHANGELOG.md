@@ -29,6 +29,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - Never download YouTube «stable volume» (`-drc`) formats, also for downloads queued before the update and for repairs; a video with only such audio ends «Нет обычного аудиопотока».
 - Preserve seek indexes in downloaded WebM audio and repair older damaged copies from their recorded source while keeping the library track.
+- A downloaded better copy that the copy check sends to «Нужна проверка» no longer looks failed or stays «Заменяем файл»: the row reads «Ждёт проверки» with the reason and opens the review, a copy of another recording ends «Другая запись, замены нет» and leaves staging, and the owner's «Заменить» or «Оставить как есть» shows on the row as «Заменено» or «Оставлен прежний файл».
 - Keep the saved queue position when a damaged WebM cannot play, and retain source album years for new WebM downloads.
 - Swipe down to collapse Now Playing or dismiss a player sheet whose content is at the top.
 - Fixed a backward jump when scrolling through an artist’s albums.

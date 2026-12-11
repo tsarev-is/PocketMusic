@@ -128,6 +128,10 @@ public enum DownloadAction
     /// Finds individual copies of the tracks still missing from the edition.
     /// </summary>
     DownloadMissingTracks,
+    /// <summary>
+    /// «Открыть» of a replacement candidate that waits for review: opens its row in «Нужна проверка».
+    /// </summary>
+    OpenReview,
 }
 
 /// <summary>
@@ -210,6 +214,8 @@ public static class DownloadActions
         DownloadReason.Lost => DownloadAction.DownloadAgain,
         DownloadReason.NoMatchingCopy => DownloadAction.AddToWishlist,
         DownloadReason.AlreadyInCollection or DownloadReason.AlreadyThisCopy or DownloadReason.TargetChanged => DownloadAction.Open,
+        DownloadReason.AwaitingReview => DownloadAction.OpenReview,
+        DownloadReason.DifferentRecording or DownloadReason.ReviewReplaced or DownloadReason.ReviewKept => DownloadAction.Open,
         DownloadReason.TargetRemoved or DownloadReason.TargetRevoked => DownloadAction.Remove,
         DownloadReason.Live => DownloadAction.RetryLater,
         DownloadReason.SourceDisabled => DownloadAction.EnableSource,
@@ -252,6 +258,9 @@ public static class DownloadActions
             return [DownloadAction.RetryAlbum, DownloadAction.Remove, DownloadAction.Details];
         if (job is { Kind: DownloadKind.Discography, Discography: not null, State: DownloadState.Imported })
             return [DownloadAction.Remove];
+        // A candidate the copy check left for the owner leads to its row in «Нужна проверка», not to the track.
+        if (job is { State: DownloadState.Imported, Reason: DownloadReason.AwaitingReview })
+            return [DownloadAction.OpenReview];
         var actions = new List<DownloadAction>();
         switch (job.State)
         {
@@ -373,7 +382,9 @@ public static class DownloadActions
             .Where(j => j.ParentId is null || (j.Kind == DownloadKind.Track && SectionOf(j) == DownloadSection.NeedsAction))
             .Select(j => (Job: j, Section: SectionOf(j)))
             .Where(x => x.Section is not null)
-            .Where(x => x.Section != DownloadSection.Done || now - (x.Job.FinishedAt ?? x.Job.UpdatedAt) <= DoneWindow)
+            // A candidate that waits for review stays listed until the owner decides, however long that takes.
+            .Where(x => x.Section != DownloadSection.Done || x.Job.Reason == DownloadReason.AwaitingReview
+                || now - (x.Job.FinishedAt ?? x.Job.UpdatedAt) <= DoneWindow)
             .GroupBy(x => x.Section!.Value)
             .OrderBy(g => g.Key)
             .Select(g => (g.Key, (IReadOnlyList<DownloadJob>)g.Select(x => x.Job)
