@@ -51,6 +51,9 @@ public sealed partial class LibraryScreen : Grid
     private readonly DispatcherTimer refreshTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private bool attached;
     private int generation;
+    private int scheduled;
+    private int loadsRunning;
+    private int listStateWaits;
     private int layoutColumns;
     private static readonly StyledProperty<double> FontScaleProperty = AvaloniaProperty.Register<LibraryScreen, double>("FontScale", 1);
     private IReadOnlyList<(string Type, int Count)> artistTypes = [];
@@ -68,6 +71,26 @@ public sealed partial class LibraryScreen : Grid
     private readonly RecentAlbumOrder recentOrder = new();
     private int Columns => AdaptiveGrid.Columns(Math.Max(320, Bounds.Width), GetValue(FontScaleProperty));
     internal LibraryScreenModel Model => model;
+
+    /// <summary>
+    /// How many reads of the catalogue have ended, also those put off for a moving finger (tests wait for an attempt, not for a time).
+    /// </summary>
+    internal int LoadsFinished { get; private set; }
+
+    /// <summary>
+    /// Whether no read of the catalogue runs, none is scheduled or waits for its timer, and no edit of a playlist is being written.
+    /// </summary>
+    internal bool Quiet => Volatile.Read(ref scheduled) == 0 && !refreshTimer.IsEnabled && loadsRunning == 0 && metadataWrites == 0;
+
+    /// <summary>
+    /// Whether a read waits for the saved list state (sort, view) that is still being written.
+    /// </summary>
+    internal bool WaitingForListState => listStateWaits > 0;
+
+    /// <summary>
+    /// Holds a read that has started open until the task it returns completes (tests that move the list during a read).
+    /// </summary>
+    internal Func<Task>? ReadGate { get; set; }
 
     public LibraryScreen(LibraryScreenModel model, Discography.DiscographyPages? discographyPages = null)
     {
@@ -191,10 +214,16 @@ public sealed partial class LibraryScreen : Grid
         if (e.PropertyName is nameof(ShellViewModel.SelectedTab) or nameof(ShellViewModel.IsNowPlayingOpen)) RegisterMode();
     }
     private void ScrollToTop() => list.ScrollIntoView(0);
-    private void Schedule() => Dispatcher.UIThread.Post(() =>
+    private void Schedule()
     {
-        if (attached && !refreshTimer.IsEnabled) refreshTimer.Start();
-    });
+        // Counted from the call (often on the writer's thread) until the timer runs, so that Quiet has no gap while the post is queued.
+        Interlocked.Increment(ref scheduled);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (attached && !refreshTimer.IsEnabled) refreshTimer.Start();
+            Interlocked.Decrement(ref scheduled);
+        });
+    }
 
     private void RegisterMode()
     {
@@ -447,6 +476,7 @@ public sealed partial class LibraryScreen : Grid
     {
         if (!attached) return;
         var version = ++generation;
+        loadsRunning++;
         actions.Run(async () =>
         {
             try { await LoadAsync(version, preserve); }
@@ -455,6 +485,11 @@ public sealed partial class LibraryScreen : Grid
                 if (version != generation) return;
                 actions.LogListFailure(e);
                 ShowError();
+            }
+            finally
+            {
+                loadsRunning--;
+                LoadsFinished++;
             }
         });
     }
@@ -495,9 +530,12 @@ public sealed partial class LibraryScreen : Grid
         {
             await actions.Ready;
             if (generation != version) return;
+            if (ReadGate is { } gate) await gate();
             if (model.State == null)
             {
-                await pendingListState;
+                listStateWaits++;
+                try { await pendingListState; }
+                finally { listStateWaits--; }
                 if (generation != version) return;
                 var state = await actions.States.ReadAsync(model.Key, model.MakeSpec().State);
                 if (generation != version) return;

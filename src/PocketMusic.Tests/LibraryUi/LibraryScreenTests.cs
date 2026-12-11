@@ -93,12 +93,20 @@ public sealed partial class LibraryScreenTests
         ShellHarness.PumpUntil(() => (button = Find<Button>(root, b => Label(b) == label || AutomationProperties.GetName(b) == label || (b is Chip && AutomationProperties.GetName(b)?.StartsWith(label + ",") == true))) != null);
         return button ?? throw new AssertionException($"No visible button '{label}'");
     }
+    private static bool Shown(ShellHarness h, string label) => Find<TextBlock>(Screen(h), t => t.Text == label) != null ||
+        Find<ListBox>(Screen(h), _ => true)?.Items.LastOrDefault() is ListSlot { Content: TextBlock footer } && footer.Text == label;
     private static void Rendered(ShellHarness h, string label)
     {
-        bool Found() => Find<TextBlock>(Screen(h), t => t.Text == label) != null ||
-            Find<ListBox>(Screen(h), _ => true)?.Items.LastOrDefault() is ListSlot { Content: TextBlock footer } && footer.Text == label;
-        ShellHarness.PumpUntil(Found);
-        Assert.That(Found(), Is.True, label);
+        ShellHarness.PumpUntil(() => Shown(h, label));
+        Assert.That(Shown(h, label), Is.True, label);
+    }
+
+    // What a change of the library brings: the screen reads the catalogue again 500 ms after the last change, on a dispatcher timer that
+    // runs only while the dispatcher loop does. Under load the timer starts late, so no fixed wait is long enough: wait for the label.
+    private static void Refreshed(ShellHarness h, string label)
+    {
+        ShellHarness.RunUntil(() => Shown(h, label));
+        Assert.That(Shown(h, label), Is.True, label);
     }
 
     [AvaloniaTest]
@@ -335,8 +343,10 @@ public sealed partial class LibraryScreenTests
         list.ScrollIntoView(list.ItemCount - 1);
         h.Pump();
         Assert.That(small.IsVisible, Is.True);
-        ShellHarness.Wait(ScrollIndicator.Linger + TimeSpan.FromMilliseconds(120));
-        Assert.That(list.GetVisualDescendants().OfType<ScrollViewer>().First().VerticalScrollBarVisibility, Is.EqualTo(ScrollBarVisibility.Hidden));
+        var scrollViewer = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+        Assert.That(scrollViewer.VerticalScrollBarVisibility, Is.EqualTo(ScrollBarVisibility.Auto), "the bar shows while the list scrolls");
+        ShellHarness.RunUntil(() => scrollViewer.VerticalScrollBarVisibility == ScrollBarVisibility.Hidden);
+        Assert.That(scrollViewer.VerticalScrollBarVisibility, Is.EqualTo(ScrollBarVisibility.Hidden));
         h.Click(Button(root, "Ещё"));
         h.Click(Button(h.View.Sheets, "Выбрать"));
         Assert.That(root.Model.Selecting, Is.True);
@@ -382,8 +392,10 @@ public sealed partial class LibraryScreenTests
             h.Window.MouseDown(point, MouseButton.Left);
             Assert.That(cards[1].IsPressed, Is.True);
             await h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET added_at=100 WHERE release_id=1"));
+            // Wait for the read to end (put off for the finger or done), not for a time: a late read cannot pass for a kept card.
+            var loads = screen.LoadsFinished;
             screen.RefreshCatalogue();
-            ShellHarness.Wait(TimeSpan.FromMilliseconds(120));
+            ShellHarness.RunUntil(() => screen.LoadsFinished > loads);
             Assert.That(shelf.GetVisualDescendants().OfType<AlbumCard>().ElementAt(1), Is.SameAs(cards[1]));
             h.Window.MouseUp(point, MouseButton.Left);
             ShellHarness.PumpUntil(() => h.Shell.SelectedTab.Stack.Top.Target is AlbumRef);
@@ -416,8 +428,7 @@ public sealed partial class LibraryScreenTests
             UPDATE track SET release_id=4,added_at=100 WHERE id=1;
             """));
         h.Library.Events.Raise(new LibraryChange([1], LibraryChangeKind.Added));
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(650));
-        Rendered(h, "New scan album");
+        Refreshed(h, "New scan album");
         Assert.That(Screen(h), Is.SameAs(screen));
     }
 
@@ -674,7 +685,8 @@ public sealed partial class LibraryScreenTests
             h.Click(Button(Screen(h), "Вид"));
             Assert.That(Screen(h).Model.State?.Grid, Is.False);
             h.Click(Button(Screen(h), "Треки")); h.Click(Button(Screen(h), "Альбомы"));
-            ShellHarness.Wait(TimeSpan.FromMilliseconds(100));
+            // The read has reached the saved state and waits for the blocked write instead of taking what is stored now.
+            ShellHarness.RunUntil(() => Screen(h).WaitingForListState);
             Assert.That(Screen(h).Model.State, Is.Null);
         }
         finally
@@ -711,8 +723,7 @@ public sealed partial class LibraryScreenTests
             INSERT INTO track(recording_id,release_id,title_norm,added_at) SELECT 1,1,'ария',1 FROM n
             """));
         h.Library.Events.Raise(new([1], LibraryChangeKind.Added));
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(650));
-        ShellHarness.PumpUntil(() => list.ItemCount == 2801 && Find<TextBlock>(list, t => t.Text == "Song 002101") != null);
+        ShellHarness.RunUntil(() => list.ItemCount == 2801 && Find<TextBlock>(list, t => t.Text == "Song 002101") != null);
         h.Pump();
         Assert.That(list.ItemCount, Is.EqualTo(2801));
         Assert.That(list.ItemsSource, Is.SameAs(source));
@@ -734,16 +745,30 @@ public sealed partial class LibraryScreenTests
         Rendered(h, "Song 001601");
         list.ScrollIntoView(400);
         h.Pump();
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(200));
         await h.Library.Writer.ExecuteAsync(c => c.Execute("""
             INSERT INTO track(recording_id,release_id,title_norm,added_at) VALUES (1,1,'ария',1)
             """));
-        Screen(h).RefreshCatalogue();
+        // The read is held open once it has started (a read put off for the scroll just before starts with the next refresh); the list
+        // moves while it runs.
+        var screen = Screen(h);
+        var started = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        screen.ReadGate = () =>
+        {
+            started.TrySetResult();
+            return release.Task;
+        };
+        screen.RefreshCatalogue();
+        ShellHarness.RunUntil(() => started.Task.IsCompleted);
+        screen.ReadGate = null;
         list.ScrollIntoView(1600);
         h.Pump();
         Rendered(h, "Song 001601");
         var y = h.BoundsInWindow(Find<TextBlock>(list, t => t.Text == "Song 001601")!).Y;
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(700));
+        Assert.That(list.ItemCount, Is.EqualTo(2501), "the held read has not changed the list");
+        release.SetResult();
+        // The read that saw the scroll puts itself off; the next one lands.
+        ShellHarness.RunUntil(() => list.ItemCount == 2502);
         Assert.That(list.ItemCount, Is.EqualTo(2502));
         Rendered(h, "Song 001601");
         Assert.That(h.BoundsInWindow(Find<TextBlock>(list, t => t.Text == "Song 001601")!).Y,
@@ -871,7 +896,7 @@ public sealed partial class LibraryScreenTests
             await using var ready = new LibraryDbWriter(new LibraryDatabase(path), NullLogger<LibraryDbWriter>.Instance);
             await using var h = Start(readiness: ready);
             h.Click(Button(Screen(h), "Альбомы"));
-            ShellHarness.Wait(TimeSpan.FromMilliseconds(600));
+            ShellHarness.RunUntil(() => Find<Skeleton>(Screen(h), _ => true) != null);
             Assert.That(Find<Skeleton>(Screen(h), _ => true), Is.Not.Null);
             await h.Library.Writer.ExecuteAsync(c => c.Execute("ALTER TABLE ui_list_state RENAME TO broken"));
             await ready.MigrateAsync(new MigrationRunner());
@@ -902,8 +927,7 @@ public sealed partial class LibraryScreenTests
         Assert.That(Screen(h).Model.Selecting, Is.False);
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Скрыто 12 треков"));
         h.Snackbars.Activate(h.Snackbars.Current);
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(650));
-        Rendered(h, "12 треков · 12 мин");
+        Refreshed(h, "12 треков · 12 мин");
     }
 
     [AvaloniaTest]
@@ -918,7 +942,9 @@ public sealed partial class LibraryScreenTests
         ShellHarness.PumpUntil(() => (name = Find<TextBox>(Screen(h), t => t.PlaceholderText == "Название")) != null);
         name!.Text = "Дорога";
         ShellHarness.PumpUntil(() => actions.Playlists.FindByNameAsync("Дорога").GetAwaiter().GetResult() == id);
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(550));
+        // The write is announced before it ends: once no edit is being written, the screen has decided about a read; a read it scheduled
+        // would run before the screen is quiet.
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
         Assert.That(Find<TextBox>(Screen(h), t => t.PlaceholderText == "Название"), Is.SameAs(name));
         h.Click(Button(Screen(h), "Выбрать обложку"));
         Assert.That((await actions.ObjectAsync(new PlaylistRef(id)))!.Cover, Is.EqualTo("original.jpg"));
@@ -985,7 +1011,7 @@ public sealed partial class LibraryScreenTests
         h.Click(Button(h.View.Sheets, "Р"));
         var list = Find<ListBox>(Screen(h), _ => true)!;
         Assert.That(list.GetRealizedContainers().Any(row => list.IndexFromContainer(row) == 60), Is.True);
-        ShellHarness.Wait(TimeSpan.FromSeconds(1.7));
+        ShellHarness.RunUntil(() => !scrubber.IsVisible);
         Assert.That(scrubber.IsVisible, Is.False);
     }
 
@@ -1223,8 +1249,7 @@ public sealed partial class LibraryScreenTests
         Rendered(h, "Пока пусто");
         await actions.Favorites.ToggleAsync(3, "library");
         await actions.Favorites.ToggleAsync(4, "library");
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(650));
-        Rendered(h, "2 трека · 2 мин");
+        Refreshed(h, "2 трека · 2 мин");
         Assert.That(Find<PocketMusic.DesignSystem.Controls.TrackRow>(Screen(h), _ => true)!.Model.Title, Is.EqualTo("Song 000004"));
         await h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET codec='mp3',bitrate=320"));
         h.Navigator.Open(new AlbumRef(1));
@@ -1282,8 +1307,7 @@ public sealed partial class LibraryScreenTests
         var ids = await actions.Catalogue.List(LibraryScreenModel.Contents(new ArtistRef(2))).IdsAsync();
         Assert.That(ids, Does.Contain(5));
         await h.Library.Commands.HideTracksAsync(ids);
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(650));
-        Rendered(h, "У исполнителя не осталось треков в библиотеке");
+        Refreshed(h, "У исполнителя не осталось треков в библиотеке");
         h.Tap(Button(Screen(h), "К библиотеке"));
         Assert.That(h.Shell.SelectedTab.Stack.CanPop, Is.False);
     }
@@ -1385,6 +1409,9 @@ public sealed partial class LibraryScreenTests
     public async Task OverviewKeepsShelfOrderAndAllDoesNotChangeAlbumSort()
     {
         await using var h = Start(journal: true, height: 1800);
+        // The first overview is read before the changes: it cannot mix with them.
+        Rendered(h, "Недавно добавлено");
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
         await actions.States.SaveAsync("library.albums", new(ListSort.Name));
         await actions.Playlists.CreateAsync("Вечер", [2]);
         await actions.Favorites.ToggleAsync(2, "library");
@@ -1393,10 +1420,13 @@ public sealed partial class LibraryScreenTests
             INSERT INTO play_event(track_id,recording_id,session_id,started_at_utc,tz_offset_min,surface_type,surface_id,initiated_by,route,counted,ended_at_utc,last_checkpoint_at_utc)
             VALUES(2,2,'a',1,0,'album','1','user','speaker',1,2,2)
             """));
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(650));
-        Rendered(h, "Недавно игравшее");
         var list = Find<ListBox>(Screen(h), _ => true)!;
-        var blocks = list.Items.Cast<ListSlot>().ToList();
+        List<ListSlot> Blocks() => list.Items.Cast<ListSlot>().ToList();
+        // Every change is in: the pin, the history, the heart and the playlist.
+        ShellHarness.RunUntil(() => Blocks().Any(b => b.Content is UniformGrid { Children.Count: > 0 }) && Shown(h, "Недавно игравшее")
+            && Blocks().Any(b => b.Content is Control c && Find<Button>(c, x => AutomationProperties.GetName(x)?.StartsWith("Любимое") == true) != null)
+            && Shown(h, "Вечер"));
+        var blocks = Blocks();
         Assert.That(blocks[0].Content, Is.TypeOf<UniformGrid>());
         Assert.That(blocks[1].Content, Is.TypeOf<Shelf>());
         Assert.That(blocks[2].Content, Is.TypeOf<Shelf>());

@@ -40,6 +40,7 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
     IHealthNavigation navigation, SnackbarQueue messages, TimeProvider clock, ILogger<HealthCategoryViewModel> logger) : ObservableObject
 {
     private readonly SettingsRefreshDelay _refresh = new(clock);
+    private int _busy;
     private int _request;
     private bool _observing;
 
@@ -254,6 +255,25 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
     /// A task that completes when the batch is saved.
     /// </returns>
     public async Task FindLyricsAsync(IReadOnlyList<long>? tracks = null)
+    {
+        Interlocked.Increment(ref _busy);
+        try
+        {
+            await FindLyricsCoreAsync(tracks);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _busy);
+        }
+    }
+
+    /// <summary>
+    /// Whether nothing is in flight: no change of the library waits to be taken, no read or action runs and no read waits for a burst
+    /// of changes to settle.
+    /// </summary>
+    internal bool Idle => Volatile.Read(ref _busy) == 0 && !_refresh.Pending;
+
+    private async Task FindLyricsCoreAsync(IReadOnlyList<long>? tracks)
     {
         IReadOnlyList<long> subjects;
         try
@@ -491,7 +511,7 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
     private void EnrichmentChanged(object? sender, EventArgs e) => Schedule();
 
     // The result reaches the screen the batch was started from, also when the report is not on screen.
-    private void BatchFinished(HealthBatchProgress progress) => UiThread.Run(() =>
+    private void BatchFinished(HealthBatchProgress progress) => Take(() =>
     {
         if (_observing && progress.Kind == BatchKind)
         {
@@ -500,7 +520,7 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
         }
     });
 
-    private void Schedule() => UiThread.Run(() =>
+    private void Schedule() => Take(() =>
     {
         if (_observing)
         {
@@ -508,8 +528,26 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
         }
     });
 
+    // Busy from the notification (often on the writer's thread) until the UI thread took it: no moment looks idle while it is queued.
+    private void Take(Action action)
+    {
+        Interlocked.Increment(ref _busy);
+        UiThread.Run(() =>
+        {
+            try
+            {
+                action();
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _busy);
+            }
+        });
+    }
+
     private async Task RunAsync(Func<Task> action)
     {
+        Interlocked.Increment(ref _busy);
         try
         {
             await action();
@@ -518,6 +556,10 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
         {
             logger.LogWarning(exception, "An action of the library health report failed.");
             messages.Show(new SnackbarMessage(HealthTexts.Failed));
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _busy);
         }
     }
 

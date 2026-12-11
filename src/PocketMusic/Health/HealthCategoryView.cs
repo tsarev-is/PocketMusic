@@ -53,6 +53,8 @@ public sealed class HealthCategoryView : UserControl
         Update();
         AttachedToVisualTree += (_, _) =>
         {
+            // What the model holds now, also what changed while the list was covered and not listening.
+            Update();
             _model.PropertyChanged += ModelChanged;
             _model.StartObserving();
         };

@@ -8,6 +8,11 @@ internal sealed class SettingsRefreshDelay(TimeProvider clock)
     private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(500);
     private CancellationTokenSource? _pending;
 
+    /// <summary>
+    /// Whether a refresh waits for the burst to settle.
+    /// </summary>
+    internal bool Pending => _pending is not null;
+
     internal void Schedule(Action refresh)
     {
         Cancel();

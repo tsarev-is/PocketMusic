@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -158,6 +160,56 @@ internal sealed class ShellHarness : IAsyncDisposable
 
         Dispatcher.UIThread.RunJobs();
     }
+
+    /// <summary>
+    /// Runs the dispatcher loop with its timers and the render timer until <paramref name="condition"/> holds, and fails the test when it
+    /// does not within ten seconds: for a state that a dispatcher timer brings (a debounce, a linger), which <see cref="PumpUntil"/> never
+    /// reaches, since running the queued jobs fires no timer. Under load such a timer starts late, so a fixed <see cref="Wait"/> may end
+    /// before it fires.
+    /// </summary>
+    /// <param name="condition">
+    /// The condition.
+    /// </param>
+    /// <param name="expression">
+    /// The text of the condition, for the failure.
+    /// </param>
+    public static void RunUntil(Func<bool> condition, [CallerArgumentExpression(nameof(condition))] string expression = "")
+    {
+        if (!condition())
+        {
+            // A monotonic clock, and an expiry of its own: neither a changed wall clock nor a flood of queued work keeps the loop running.
+            var elapsed = Stopwatch.StartNew();
+            var frame = new DispatcherFrame();
+            var check = new DispatcherTimer(TimeSpan.FromMilliseconds(5), DispatcherPriority.Background, (_, _) =>
+            {
+                Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                if (condition() || elapsed.Elapsed >= RunLimit)
+                {
+                    frame.Continue = false;
+                }
+            });
+            var expiry = new DispatcherTimer(RunLimit, DispatcherPriority.Send, (_, _) => frame.Continue = false);
+            try
+            {
+                check.Start();
+                expiry.Start();
+                Dispatcher.UIThread.PushFrame(frame);
+            }
+            finally
+            {
+                check.Stop();
+                expiry.Stop();
+            }
+        }
+
+        Dispatcher.UIThread.RunJobs();
+        if (!condition())
+        {
+            throw new AssertionException($"Not reached in {RunLimit.TotalSeconds:0} s: {expression}");
+        }
+    }
+
+    private static readonly TimeSpan RunLimit = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// Runs the dispatcher and the render timer for a while of real time, for dispatcher timers and animations.

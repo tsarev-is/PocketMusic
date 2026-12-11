@@ -72,6 +72,7 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
 {
     private readonly SettingsRefreshDelay _refresh = new(clock);
     private int _request;
+    private int _busy;
     private bool _observing;
     private ReportRelay? _relay;
     private IReadOnlyDictionary<HealthBatchKind, HealthBatchProgress> _batches = new Dictionary<HealthBatchKind, HealthBatchProgress>();
@@ -156,6 +157,12 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
     }
 
     /// <summary>
+    /// Whether nothing is in flight: no change of the library waits to be taken, no read runs and none waits for a burst of changes
+    /// to settle.
+    /// </summary>
+    internal bool Idle => Volatile.Read(ref _busy) == 0 && !_refresh.Pending;
+
+    /// <summary>
     /// Replaces the read of the report (tests that hold it open to see the skeletons).
     /// </summary>
     internal Func<Task<HealthReport>>? ReadOverride { get; set; }
@@ -231,6 +238,19 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
     /// </returns>
     public async Task LoadAsync()
     {
+        Interlocked.Increment(ref _busy);
+        try
+        {
+            await ReadAsync();
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _busy);
+        }
+    }
+
+    private async Task ReadAsync()
+    {
         _refresh.Cancel();
         var request = ++_request;
         try
@@ -292,7 +312,22 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
     private void BatchFinished(HealthBatchProgress progress) => UiThread.Run(() =>
         messages.Show(new SnackbarMessage(HealthTexts.BatchDone(progress.Kind, progress.Found, progress.NotFound))));
 
-    private void Schedule() => UiThread.Run(() => _refresh.Schedule(() => _ = LoadAsync()));
+    // Busy from the notification (often on the writer's thread) until the read again is armed: no moment looks idle while it is queued.
+    private void Schedule()
+    {
+        Interlocked.Increment(ref _busy);
+        UiThread.Run(() =>
+        {
+            try
+            {
+                _refresh.Schedule(() => _ = LoadAsync());
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _busy);
+            }
+        });
+    }
 
     /// <summary>
     /// Follows the library for a report without keeping it alive.
@@ -388,6 +423,8 @@ public sealed class HealthReportView : UserControl
         Update();
         AttachedToVisualTree += (_, _) =>
         {
+            // The model followed the library while the screen was covered: «назад» shows what it holds now, not the rows it had then.
+            Update();
             _model.PropertyChanged += ModelChanged;
             _model.StartObserving();
         };

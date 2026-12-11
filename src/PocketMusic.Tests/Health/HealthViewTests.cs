@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -109,16 +110,25 @@ public sealed class HealthViewTests
         await fixture.Report().LoadAsync();
         var model = fixture.Report();
         var pending = new TaskCompletionSource<HealthReport>();
-        model.ReadOverride = () => pending.Task;
+        var reads = 0;
+        model.ReadOverride = () =>
+        {
+            reads++;
+            return pending.Task;
+        };
         var view = new HealthReportView(model);
         var window = DesignTestApp.Show(view);
         try
         {
+            // The clock stands still between the steps: the queued work runs, and the skeletons come exactly at 150 ms.
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(reads, Is.EqualTo(1), "the read started with the screen");
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(149));
             Dispatcher.UIThread.RunJobs();
             Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.Zero, "nothing flashes before 150 ms");
-            fixture.Clock.Advance(TimeSpan.FromMilliseconds(200));
-            await fixture.SettleAsync();
-            Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.EqualTo(8));
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(1));
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.EqualTo(8), "the skeletons at 150 ms");
             window.UpdateLayout();
             var skeletons = Places(view);
 
@@ -400,18 +410,52 @@ public sealed class HealthViewTests
             Assert.That(report.Report!.Counts.Single(c => c.Category == HealthCategory.Unsupported).Count, Is.EqualTo(1));
             await category.HideAsync(category.Items.Single());
 
-            // While covered, the report reads the counts again by itself (under load this may take more than one settle).
-            for (var i = 0; i < 100 && report.Report!.Counts.Single(c => c.Category == HealthCategory.Unsupported).Count != 0; i++)
-            {
-                await fixture.SettleAsync();
-            }
+            // While covered, the report reads the counts again by itself.
+            await fixture.SettleAsync();
 
             Assert.That(report.Report!.Counts.Single(c => c.Category == HealthCategory.Unsupported).Count, Is.Zero,
                 "the covered report followed the change");
+
+            // The read that «назад» starts again does not land before the first frame: the frame shows the counts the covered report holds.
+            var reread = new TaskCompletionSource<HealthReport>();
+            report.ReadOverride = () => reread.Task;
             stack.Pop();
-            Dispatcher.UIThread.RunJobs();
+            Assert.That(((Control)window.Content!).IsAttachedToVisualTree(), Is.True);
             Assert.That(Row((Control)window.Content!, "Неподдерживаемые форматы").Value, Is.EqualTo("В порядке"),
                 "the covered report read the counts again, so the first frame after «назад» is fresh");
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task TheListIsFreshInTheFirstFrameAfterBackToIt()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        AudioFiles.Copy("audio.wma", library.Lib("Artist - Song.wma"));
+        await library.ScanAsync();
+        using var fixture = new Fixture(library);
+        var model = fixture.Category(HealthCategory.Unsupported);
+        var view = new HealthCategoryView(model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(Names(view), Has.Some.StartsWith("Artist - Song.wma"));
+
+            // Covered, the list does not listen; what its model does meanwhile (here a hide and the read after it) lands in the model only.
+            window.Content = new Panel();
+            await model.HideAsync(model.Items.Single());
+            Assert.That(model.Items, Is.Empty);
+
+            // The first frame after «назад»: laid out, before any queued work, so the read that the return starts cannot have landed.
+            window.Content = view;
+            Assert.That(view.IsAttachedToVisualTree(), Is.True);
+            window.UpdateLayout();
+            Assert.Multiple(() =>
+            {
+                Assert.That(Names(view), Has.None.StartsWith("Artist - Song.wma"));
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("В порядке"));
+            });
         }
         finally { window.Close(); }
     }
@@ -834,20 +878,36 @@ public sealed class HealthViewTests
         }
 
         /// <summary>
-        /// Lets the reads on the pool and the continuations on the UI thread finish.
+        /// Lets the reads on the pool and the continuations on the UI thread finish: runs until the report and the list (the last made of
+        /// each) have nothing in flight, and fails the test when they do not within ten seconds. A change of the library counts from the
+        /// moment it is raised, so no queued notification looks idle; the fake clock moves on between the rounds, so that the waits for a
+        /// burst of changes end. No fixed time: a read slowed down by a loaded machine is waited for.
         /// </summary>
+        /// <returns>
+        /// A task that completes when both screens are idle.
+        /// </returns>
         public async Task SettleAsync()
         {
-            for (var i = 0; i < 20; i++)
+            var elapsed = Stopwatch.StartNew();
+            while (true)
             {
                 Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
+                if (Idle)
+                {
+                    return;
+                }
+
+                if (elapsed.Elapsed >= TimeSpan.FromSeconds(10))
+                {
+                    throw new AssertionException("The health screens did not settle in 10 s.");
+                }
+
+                await Task.Delay(1);
                 Clock.Advance(TimeSpan.FromMilliseconds(600));
             }
-
-            Dispatcher.UIThread.RunJobs();
-            _ = _category;
         }
+
+        private bool Idle => _report?.Idle != false && _category?.Idle != false;
 
         public void Dispose() => Messages.Dispose();
     }
