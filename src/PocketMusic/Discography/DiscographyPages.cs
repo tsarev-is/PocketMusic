@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
@@ -75,7 +76,7 @@ public sealed class DiscographyPages(IServiceProvider services)
         void UpdateArtist()
         {
             var leadContent = new StackPanel { Spacing = 8 };
-            var art = DiscographySection.Picture(model.ArtistPicture, 120);
+            var art = DiscographySection.Picture(model.ArtistPicture, 120, PlaceholderArt.Artist);
             art.CornerRadius = new CornerRadius(60);
             leadContent.Children.Add(art);
             var name = Ui.Text(model.NetworkPage?.Name ?? model.Artist.Name, "Title1", 2);

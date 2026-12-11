@@ -136,6 +136,35 @@ public sealed class SoundCloudDiscographyTests
     }
 
     [Test]
+    public async Task ASetThatIsNotAnAlbumOpensAsAPlaylistWithThePlaylistPicture()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await using var sc = await SoundCloudRig.CreateAsync();
+        var album = AlbumWithTrackPolicies(sc);
+        rig.UseSoundCloud(sc.NewCatalog());
+        var albumEdition = (await rig.Catalog.EditionsAsync(new("After The Burial"), album, null, true, default)).Single();
+        Assert.That(albumEdition.IsPlaylist, Is.False);
+        Assert.That(PocketMusic.Discography.DiscographyAlbumView.Placeholder(albumEdition),
+            Is.EqualTo(PocketMusic.Core.Presentation.ArtworkPlaceholders.ForAlbum(albumEdition.Artist, albumEdition.Title)));
+
+        // The same release as a plain set of the account: not an album and without a kind.
+        var set = JsonNode.Parse(SoundCloudFixtures.Read("user-albums.json"))!["collection"]!.AsArray()
+            .Single(p => p!["id"]!.ToString() == Evergreen)!.DeepClone();
+        set["is_album"] = false;
+        set["set_type"] = "";
+        set["tracks"] = new JsonArray(JsonNode.Parse(SoundCloudFixtures.Read("track-downloadable.json")));
+        set["track_count"] = 1;
+        await using var sets = await SoundCloudRig.CreateAsync();
+        sets.Web.Json(FakeWeb.Path("/playlists/" + Evergreen), set.ToJsonString());
+        rig.UseSoundCloud(sets.NewCatalog());
+        var edition = (await rig.Catalog.EditionsAsync(new("After The Burial"), album, null, true, default)).Single();
+
+        Assert.That(edition.IsPlaylist, Is.True);
+        Assert.That(PocketMusic.Discography.DiscographyAlbumView.Placeholder(edition), Is.EqualTo(PocketMusic.Core.Presentation.PlaceholderArt.Playlist),
+            "the header keeps the picture the set had in the results");
+    }
+
+    [Test]
     public async Task WithSoundCloudOff_TheCatalogAsksItNothing()
     {
         await using var rig = await DiscographyRig.CreateAsync();

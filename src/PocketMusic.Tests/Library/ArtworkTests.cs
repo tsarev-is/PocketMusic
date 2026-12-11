@@ -254,6 +254,40 @@ public sealed class ArtworkTests
     }
 
     [Test]
+    public async Task FolderCoverAddedLater_IsGivenToTheAlbumByTheNextScanOfItsFolder()
+    {
+        AudioFiles.Tagged(_library.Lib("Album", "01.mp3"), title: "Song 1", artist: "A", album: "Album", trackNo: 1);
+        AudioFiles.Tagged(_library.Lib("Album", "02.mp3"), title: "Song 2", artist: "A", album: "Album", trackNo: 2);
+        await _library.ScanAsync();
+        Assert.That((await _library.Queries.GetReleasesAsync()).Single().ArtworkId, Is.Null, "the album starts without a cover");
+        var changes = new List<LibraryChange>();
+        _library.Events.Changed += (_, change) => changes.Add(change);
+
+        // Only the image arrives; the audio files stay as they are, and the watcher asks for a scan of the folder.
+        AudioFiles.Copy("cover-red.jpg", _library.Lib("Album", "folder.jpg"));
+        var result = await _library.Scanner.ScanAsync(PocketMusic.Core.Library.Scanning.ScanScope.ForFolders([_library.Lib("Album")]));
+        await _library.Thumbnails.Idle;
+
+        var tracks = (await _library.Queries.GetAllTracksAsync()).Select(t => t.Id).ToList();
+        Assert.Multiple(async () =>
+        {
+            Assert.That(result.UpdatedFiles, Is.Zero, "no audio file was read again");
+            Assert.That(await ReleaseCoverSourceAsync(), Is.EqualTo(("folder", _library.Lib("Album", "folder.jpg"))));
+            Assert.That(changes.Where(c => c.Kind == LibraryChangeKind.Updated).SelectMany(c => c.TrackIds), Is.EquivalentTo(tracks),
+                "the views, the player and the lock screen hear that the tracks have a cover");
+            Assert.That(Directory.GetFiles(_library.Thumbnails.Directory), Is.Not.Empty, "its thumbnails are rendered");
+        });
+
+        // The image is replaced by another one: the album takes the new picture.
+        File.Delete(_library.Lib("Album", "folder.jpg"));
+        AudioFiles.Copy("cover-blue.png", _library.Lib("Album", "folder.png"));
+        await _library.ScanAsync();
+        var kind = _library.Read(c => PocketMusic.Core.Library.Data.Sql.Query(c,
+            "SELECT a.source_path FROM release r JOIN artwork a ON a.id = r.artwork_id", r => r.GetString(0)).Single());
+        Assert.That(kind, Is.EqualTo(_library.Lib("Album", "folder.png")));
+    }
+
+    [Test]
     public async Task FolderImageReplacedWithoutRescan_IsNotRenderedUnderTheOldCover()
     {
         AudioFiles.Tagged(_library.Lib("Album", "01.mp3"), title: "Song", artist: "A", album: "Album", trackNo: 1);

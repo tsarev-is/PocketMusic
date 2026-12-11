@@ -21,4 +21,17 @@ public interface IPlaybackPlayer
     void SetPauseAtEnd(bool enabled);
     void SetVolume(float volume);
     void SetGains(IReadOnlyDictionary<long, LoudnessInfo> gains);
+
+    /// <summary>
+    /// Replaces the title, artist and artwork shown for an item (lock screen, notification) without touching its stream or position.
+    /// </summary>
+    /// <param name="index">
+    /// Index of the item in the player.
+    /// </param>
+    /// <param name="item">
+    /// The same entry and file with fresh metadata.
+    /// </param>
+    void UpdateMetadata(int index, WindowItem item)
+    {
+    }
 }

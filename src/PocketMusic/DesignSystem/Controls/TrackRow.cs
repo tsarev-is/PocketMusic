@@ -90,6 +90,16 @@ public sealed class TrackRow : TemplatedControl
     public IImage? ArtworkSource { get => artwork.Source; set => artwork.Source = value; }
 
     /// <summary>
+    /// Gets or sets the placeholder picture shown in the artwork slot while the track has no cover.
+    /// </summary>
+    public PlaceholderArt? ArtworkFallback { get => artwork.Fallback; set => artwork.Fallback = value; }
+
+    /// <summary>
+    /// Gets the artwork slot (for tests).
+    /// </summary>
+    internal Artwork ArtworkSlot => artwork;
+
+    /// <summary>
     /// Gets or sets the metadata and playback state displayed by the row.
     /// </summary>
     public TrackRowModel Model { get => GetValue(ModelProperty); set => SetValue(ModelProperty, value); }

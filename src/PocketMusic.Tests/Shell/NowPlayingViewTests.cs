@@ -150,20 +150,23 @@ public sealed class NowPlayingViewTests
     }
 
     [AvaloniaTest]
-    public async Task ChangingTheTrack_FadesTheBackgroundIn400ms_AndWithoutACoverTheAlbumColorIsUsed()
+    public async Task ChangingTheTrack_FadesTheBackgroundIn400ms_AndWithoutACoverThePictureOfTheAlbumIsUsed()
     {
         await using var shell = ShellHarness.Create();
         shell.StartAlbum();
         shell.OpenNowPlaying();
+        ShellHarness.PumpUntil(() => shell.Session.Cover is not null);
+        var first = shell.Session.Cover;
 
         shell.Playback.Engine.Next();
-        ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == 2);
+        ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == 2 && shell.Session.Cover is not null && shell.Session.Cover != first);
+        shell.Pump();
 
         var view = shell.Get<NowPlayingView>("NowPlaying");
         Assert.That(view.LastBackgroundTransition, Is.EqualTo(TimeSpan.FromMilliseconds(400)));
-        var background = (LinearGradientBrush)shell.Get<Border>("NowPlayingBackground").Background!;
-        var album = ArtworkScrim.AlbumColor(shell.Session.Current!.Album ?? shell.Session.Current.Title);
-        Assert.That(background.GradientStops[0].Color, Is.EqualTo(Color.FromUInt32(0xff000000 | album.Packed)));
+        Assert.That(shell.Session.CoverPlaceholder, Is.EqualTo(PocketMusic.Core.Presentation.ArtworkPlaceholders.ForRelease(7)));
+        Assert.That(shell.Get<Image>("NowPlayingBackdrop").Source, Is.SameAs(shell.Session.Cover));
+        Assert.That(shell.Get<Border>("NowPlayingBackground").Background, Is.Null, "the blurred picture, not the flat album colour");
     }
 
     [AvaloniaTest]

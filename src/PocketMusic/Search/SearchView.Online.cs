@@ -7,6 +7,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
@@ -401,6 +402,7 @@ public sealed partial class SearchView
         if (raw.Source == SourceIds.Bandcamp)
             tile.AddBadge(SourceIds.Bandcamp);
         AutomationProperties.SetName(tile, AlbumPhrase(card));
+        tile.Cover.Fallback = ArtworkPlaceholders.ForNetworkRelease(raw.Artists.FirstOrDefault(), raw.Title, raw.ReleaseType);
         LoadNetworkCover(tile, raw.ThumbnailUrl, 144, image => tile.Cover.Source = image);
         tile.Click += (_, _) => OpenAlbum(raw);
         tile.MenuRequested += () => ShowOnlineAlbumMenu(card);
@@ -619,14 +621,16 @@ public sealed partial class SearchView
         // A SoundCloud account opens its own page; the artists of the other sources open the page of the network artist.
         return ObjectRow(raw.Title, mark, phrase, null, true, () => _model.Host.Open(raw.Source == "SoundCloud"
             ? new SoundCloudAccountRef(raw.Id, raw.Title, raw.ThumbnailUrl)
-            : new NetworkArtistRef(raw.Id, raw.Title, raw.ThumbnailUrl, raw.Source)), networkCover: raw.ThumbnailUrl);
+            : new NetworkArtistRef(raw.Id, raw.Title, raw.ThumbnailUrl, raw.Source)), networkCover: raw.ThumbnailUrl,
+            fallback: PlaceholderArt.Artist);
     }
 
     private Control OnlineAlbumRow(OnlineAlbumCard card)
     {
         var raw = card.Raw;
         return ObjectRow(raw.Title, AlbumLine(card), AlbumPhrase(card), null, false, () => OpenAlbum(raw), networkCover: raw.ThumbnailUrl,
-            badge: raw.Source == SourceIds.Bandcamp ? SourceIds.Bandcamp : null);
+            badge: raw.Source == SourceIds.Bandcamp ? SourceIds.Bandcamp : null,
+            fallback: ArtworkPlaceholders.ForNetworkRelease(raw.Artists.FirstOrDefault(), raw.Title, raw.ReleaseType));
     }
 
     // A release of YouTube Music, Bandcamp or SoundCloud (an album or a set) opens its album page; only that page's button leads to the site.
@@ -743,7 +747,7 @@ public sealed partial class SearchView
                 return null;
             }));
         }
-        host.Show(ActionMenu.Create(copy.Title, CopySubtitle(copy, artist), null, [actions], host, messages));
+        host.Show(ActionMenu.Create(copy.Title, CopySubtitle(copy, artist), null, [actions], host, messages, NetworkTrackRow.Placeholder(copy.Raw)));
     }
 
     // The source and the artist (for Bandcamp, that a purchase is needed); for SoundCloud also why the copy cannot be had, or that the original of the uploader is on the site.

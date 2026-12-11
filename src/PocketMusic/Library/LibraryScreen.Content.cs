@@ -388,12 +388,14 @@ public sealed partial class LibraryScreen
     private static string? Year(string? date) => date?.Length >= 4 ? date[..4] : date;
     private async Task<Control> Mosaic(ListRow row, double size)
     {
+        // The library has no artist photos: an artist shows the round artist picture, not the covers of its albums.
+        if (row.Kind == Section.Artists) return Picture(row with { Cover = null }, size, size / 2);
         if (row.Kind == Section.Playlists && row.Cover is { } path && await Task.Run(() => actions.Files.FileExists(path))) return Picture(row, size, 12);
         var covers = await actions.Catalogue.CoversAsync(row.Id, row.Kind);
-        if (covers.Count < 4) return Picture(row with { Cover = covers.FirstOrDefault() }, size, row.Kind == Section.Artists ? size / 2 : 12);
+        if (covers.Count < 4) return Picture(row with { Cover = covers.FirstOrDefault() }, size, 12);
         if (actions.Mosaics is { } cache)
         {
-            var art = Picture(row with { Cover = null }, size, row.Kind == Section.Artists ? size / 2 : 12);
+            var art = Picture(row with { Cover = null }, size, 12);
             AttachArt(art, () => cache.LoadAsync(covers), image => art.Source = image);
             return art;
         }
@@ -408,15 +410,22 @@ public sealed partial class LibraryScreen
 
     private Artwork Picture(ListRow row, double size, double radius)
     {
-        var art = new Artwork(size, radius) { HorizontalAlignment = HorizontalAlignment.Center };
-        if (row.Kind == Section.Artists)
-        {
-            art.Placeholder.FontFamily = FontFamily.Default;
-            art.Placeholder.Text = System.Globalization.StringInfo.GetNextTextElement(row.Title).ToUpperInvariant();
-        }
-        if (row.Cover != null) LoadArt(art, row.Cover, size > 104 ? 480 : 160, image => art.Source = image);
+        var art = new Artwork(size, radius) { HorizontalAlignment = HorizontalAlignment.Center, Fallback = Fallback(row) };
+        if (row.Cover != null && row.Kind != Section.Artists) LoadArt(art, row.Cover, size > 104 ? 480 : 160, image => art.Source = image);
         return art;
     }
+
+    /// <summary>
+    /// The placeholder picture of an object without a cover: its album's, the artist's or the playlist's; folders keep the glyph.
+    /// </summary>
+    internal static PlaceholderArt? Fallback(ListRow row) => row.Kind switch
+    {
+        Section.Albums => ArtworkPlaceholders.ForRelease(row.Id),
+        Section.Artists => PlaceholderArt.Artist,
+        Section.Playlists => PlaceholderArt.Playlist,
+        Section.Tracks or Section.History => ArtworkPlaceholders.ForTrack(row.Id, row.ReleaseId),
+        _ => null,
+    };
 
     private void LoadArt(Control visual, string cover, int size, Action<IImage?> set)
         => AttachArt(visual, () => ReadCover(cover, size), set);
@@ -508,6 +517,7 @@ public sealed partial class LibraryScreen
             var album = new AlbumCard(row.Title, subtitle, DateTimeOffset.FromUnixTimeMilliseconds(row.Timestamp), actions.Time);
             if (GetValue(FontScaleProperty) >= 1.5 && gridCell) album.UseLargeTypeRow();
             else if (gridCell) album.FillGridCell();
+            album.Cover.Fallback = Fallback(row);
             if (row.Cover != null) LoadArt(album, row.Cover, 160, img => album.Cover.Source = img);
             album.Click += (_, _) => Open();
             album.MenuRequested += gridCell ? () => SelectRows(row.Id) : Menu;

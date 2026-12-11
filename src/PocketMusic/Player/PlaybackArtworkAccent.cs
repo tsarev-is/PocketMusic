@@ -1,11 +1,12 @@
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem;
 
 namespace PocketMusic.Player;
 
 /// <summary>
-/// Follows the current playback cover for the application accent.
+/// Follows the current playback cover, or the placeholder picture of an album without one, for the application accent.
 /// </summary>
 internal static class PlaybackArtworkAccent
 {
@@ -21,6 +22,13 @@ internal static class PlaybackArtworkAccent
 
         async Task RefreshAsync()
         {
+            if (session.Cover is not null && session.CoverPlaceholder is { } placeholder)
+            {
+                // A track without a cover takes the accent from the placeholder picture of its album.
+                accent.Set(ArtworkPlaceholders.Palette(placeholder));
+                return;
+            }
+
             if (session.Cover is null || session.Current?.ArtworkHash is not { } artwork)
             {
                 accent.Set(null);

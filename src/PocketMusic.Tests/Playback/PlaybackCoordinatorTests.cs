@@ -730,6 +730,40 @@ public sealed class PlaybackCoordinatorTests
         Assert.That(setup.Engine.NeedsTick, Is.False);
     }
 
+    [Test]
+    public void ACoverTheAlbumGetsWhilePlaying_ReachesTheLockScreenWithoutReplacingTheStream()
+    {
+        var setup = new Setup(3);
+        setup.Start(1);
+        setup.Player.PositionMs = 30_000;
+        var resets = setup.Player.Resets;
+        var entry = setup.Player.Items[setup.Player.CurrentIndex].Entry;
+        Assert.That(setup.Player.Items[setup.Player.CurrentIndex].Track.ArtworkHash, Is.Null, "built with the placeholder");
+
+        // Identification gave the album a cover.
+        setup.Catalogue.Artwork[2] = "new-cover";
+        setup.Engine.OnLibraryChange(new([2], LibraryChangeKind.Updated));
+
+        var update = setup.Player.Updates.Single();
+        Assert.That(update.Index, Is.EqualTo(setup.Player.CurrentIndex));
+        Assert.That(update.Item.Entry, Is.EqualTo(entry));
+        Assert.That(update.Item.Track.ArtworkHash, Is.EqualTo("new-cover"));
+        Assert.That(setup.Player.Resets, Is.EqualTo(resets), "the stream was not replaced");
+        Assert.That(setup.Player.PositionMs, Is.EqualTo(30_000));
+
+        // Its thumbnail was still rendering: once it is written, the items that use it show it.
+        setup.Player.Updates.Clear();
+        setup.Engine.OnArtworkReady("other-cover");
+        Assert.That(setup.Player.Updates, Is.Empty);
+        setup.Engine.OnArtworkReady("new-cover");
+        Assert.That(setup.Player.Updates.Select(u => u.Item.Track.TrackId), Is.EqualTo(new long[] { 2 }));
+
+        // The placeholder pictures got ready: every item is shown again.
+        setup.Player.Updates.Clear();
+        setup.Engine.OnArtworkReady();
+        Assert.That(setup.Player.Updates.Select(u => u.Index), Is.EqualTo(Enumerable.Range(0, setup.Player.Items.Count)));
+    }
+
     private sealed class Setup
     {
         private readonly long[] _tracks;
@@ -761,6 +795,8 @@ public sealed class PlaybackCoordinatorTests
         public bool CanReadFiles { get; set; } = true;
         public ReplayGainTags Gain { get; set; } = new(-3, .5, -7.2, .8);
         public Dictionary<long, long> Releases { get; } = [];
+        public Dictionary<long, string> Artwork { get; } = [];
+
         public Dictionary<long, string> Paths { get; } = [];
         public int TrackReads { get; private set; }
         public Action? OnGetTracks { get; set; }
@@ -778,7 +814,7 @@ public sealed class PlaybackCoordinatorTests
             OnGetTracks?.Invoke();
             TrackReads += trackIds.Count;
             return trackIds.ToDictionary(id => id, id => new PlaybackTrack(id, $"Track {id}", Paths.GetValueOrDefault(id, id.ToString()),
-                ReleaseId: Releases.GetValueOrDefault(id, 1), Gain: Gain)
+                ReleaseId: Releases.GetValueOrDefault(id, 1), ArtworkHash: Artwork.GetValueOrDefault(id), Gain: Gain)
                 { IsDownloadedWebm = DownloadedWebm.Contains(id) });
         }
         public bool FileExists(string path)
@@ -844,6 +880,16 @@ public sealed class PlaybackCoordinatorTests
         public void SetPauseAtEnd(bool enabled) => PauseAtEnd = enabled;
         public void SetVolume(float volume) => Volume = volume;
         public void SetGains(IReadOnlyDictionary<long, LoudnessInfo> gains) => Gains = gains;
+
+        public List<(int Index, WindowItem Item)> Updates { get; } = [];
+
+        public void UpdateMetadata(int index, WindowItem item)
+        {
+            Assert.That(Items[index].Entry.EntryId, Is.EqualTo(item.Entry.EntryId), "the same entry");
+            Assert.That(Items[index].Track.Path, Is.EqualTo(item.Track.Path), "the same stream");
+            Updates.Add((index, item));
+            Items[index] = item;
+        }
     }
 
     private sealed class SnapshotStore : IPlaybackSnapshotStore

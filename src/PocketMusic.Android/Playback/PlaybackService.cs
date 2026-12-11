@@ -15,6 +15,8 @@ using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
+using PocketMusic.Core.Presentation;
+using PocketMusic.DesignSystem;
 using PocketMusic.Texts;
 using static AndroidX.Media3.Common.BasePlayer.InterfaceConsts;
 using MediaLibrarySession = AndroidX.Media3.Session.MediaLibraryService.MediaLibrarySession;
@@ -49,6 +51,9 @@ public sealed class PlaybackService : PlaybackLibraryService
     private IPlaybackSnapshotStore _store = null!;
     private IPreviewMarker? _previewMarker;
     private ILogger _log = null!;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<PlaceholderArt, global::Android.Net.Uri> _placeholderUris = new();
+    private global::Android.Net.Uri _notePlaceholder = null!;
+    private ThumbnailCache _thumbnails = null!;
     private ListeningJournal _journal = null!;
     private ResumePointStore _resumePoints = null!;
     private Java.Lang.Runnable _tick = null!;
@@ -106,7 +111,11 @@ public sealed class PlaybackService : PlaybackLibraryService
         _player.SetWakeMode(C.WakeModeLocal);
         _player.ShuffleModeEnabled = false;
 
-        _adapter = new(_player, _gain, services.GetRequiredService<ThumbnailCache>(), MakePlaceholder(), documents.MediaUri,
+        var thumbnails = services.GetRequiredService<ThumbnailCache>();
+        var artwork = new MediaSessionArtwork(hash => thumbnails.GetPath(hash, ThumbnailSizes.Small), () => thumbnails.Generation,
+            TimeProvider.System);
+        _notePlaceholder = MakePlaceholder();
+        _adapter = new(_player, _gain, artwork, _notePlaceholder, PlaceholderUri, documents.MediaUri,
             new PreviewRequests(services.GetRequiredService<PocketMusic.Core.Preview.PreviewStreamGuard>()));
         var settings = services.GetRequiredService<ISettingsStore>();
         var mode = settings.Get(SettingsKeys.LoudnessMode);
@@ -141,7 +150,11 @@ public sealed class PlaybackService : PlaybackLibraryService
         _library.Changed += OnLibraryChange;
         _library.AnalysisChanged += OnAnalysisChanged;
         _access.Changed += OnAccessChange;
+        _thumbnails = thumbnails;
+        _thumbnails.Rendered += OnThumbnailRendered;
         _output = new(this, _handler, _engine.SetOutput, _log);
+        var cache = CacheDir!.AbsolutePath;
+        _ = Task.Run(() => PreparePlaceholders(cache));
     }
 
     protected override MediaLibrarySession? PlaybackSession => _session;
@@ -156,6 +169,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _library.Changed -= OnLibraryChange;
         _library.AnalysisChanged -= OnAnalysisChanged;
         _access.Changed -= OnAccessChange;
+        _thumbnails.Rendered -= OnThumbnailRendered;
         _output.Close();
         _engine.StateChanged -= Publish;
         _engine.Message -= _stream.Publish;
@@ -599,6 +613,47 @@ public sealed class PlaybackService : PlaybackLibraryService
         provider.SetSmallIcon(Resource.Drawable.playback_note);
         SetMediaNotificationProvider(provider);
     }
+
+    /// <summary>
+    /// The placeholder picture of an album for the MediaSession once its file is prepared; the note picture until then or when it
+    /// could not be prepared. Never writes on the main looper.
+    /// </summary>
+    private global::Android.Net.Uri PlaceholderUri(PlaceholderArt art) =>
+        _placeholderUris.TryGetValue(art, out var uri) ? uri : _notePlaceholder;
+
+    /// <summary>
+    /// Copies the placeholder pictures from the app's assets into the cache, off the main looper, then shows them on the queued
+    /// items. Written again in every process, so a file cut short by a killed process never lasts.
+    /// </summary>
+    private void PreparePlaceholders(string cache)
+    {
+        foreach (var art in ArtworkPlaceholders.All)
+        {
+            try
+            {
+                var path = System.IO.Path.Combine(cache, "placeholder-" + ArtworkPlaceholders.FileName(art));
+                using (var source = PlaceholderImages.Open(art))
+                using (var target = File.Create(path))
+                    source.CopyTo(target);
+                _placeholderUris[art] = global::Android.Net.Uri.FromFile(new Java.IO.File(path))!;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                _log.LogWarning(exception, "Placeholder artwork {Art} could not be prepared for the media session.", art);
+            }
+        }
+
+        Post(() => _engine.OnArtworkReady());
+    }
+
+    // A cover whose thumbnail was still rendering when the items were built: the lock screen gets it now, not at the next track.
+    private void OnThumbnailRendered(string artworkHash) => Post(() =>
+    {
+        if (!_restored)
+            return;
+        _adapter.InvalidateArtwork();
+        _engine.OnArtworkReady(artworkHash);
+    });
 
     private global::Android.Net.Uri MakePlaceholder()
     {

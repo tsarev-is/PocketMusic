@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Album details show artwork from another edition and offer a larger matching cover when one is already available.
 - On-device loudness, true peak, Chromaprint and frequency-band analysis, calculated track and album ReplayGain, and optional AcoustID verification of downloads.
 - Lyrics from tags and LRCLIB with a full-screen lyrics view for any track, credits from MusicBrainz and the playlists of a track in «О треке», search by lyric lines («В текстах», chip «Тексты»), and an LRCLIB switch under external services.
+- Placeholder pictures for albums without a cover, artists without a picture and playlists without a cover, also in Now Playing and on the lock screen.
 - Replacing a track's file with another copy keeps the track, its history and ♥; a whole album switches at once or not at all, copies waiting for a decision appear under «Нужна проверка», and the previous copy stays in the trash for 30 days with «Вернуть прежний».
 
 ### Fixed

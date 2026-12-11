@@ -12,7 +12,10 @@ namespace PocketMusic.Player;
 /// <param name="bitmap">
 /// The decoded cover.
 /// </param>
-public sealed class CoverImage(Bitmap bitmap) : IImage, IDisposable
+/// <param name="owned">
+/// Whether releasing the image disposes the bitmap; a shared bitmap (a placeholder picture) is only let go.
+/// </param>
+public sealed class CoverImage(Bitmap bitmap, bool owned = true) : IImage, IDisposable
 {
     private Bitmap? _bitmap = bitmap;
 
@@ -45,6 +48,9 @@ public sealed class CoverImage(Bitmap bitmap) : IImage, IDisposable
     {
         var current = _bitmap;
         _bitmap = null;
-        current?.Dispose();
+        if (owned)
+        {
+            current?.Dispose();
+        }
     }
 }

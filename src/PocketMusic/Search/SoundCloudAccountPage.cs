@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.SoundCloud;
@@ -492,7 +493,7 @@ public sealed class SoundCloudAccountView : Grid
 
     private Control Header()
     {
-        var art = new Artwork(120, 60);
+        var art = new Artwork(120, 60) { Fallback = PlaceholderArt.Artist };
         Load(art, _model.Picture, 120);
         var name = Ui.Text(_model.Name, "Title1", 2);
         AutomationProperties.SetHeadingLevel(name, 1);
@@ -543,6 +544,8 @@ public sealed class SoundCloudAccountView : Grid
             Margin = new Thickness(0, 0, 12, 0),
         };
         AutomationProperties.SetName(tile, item.Raw.Title + ", " + line);
+        tile.Cover.Fallback = ArtworkPlaceholders.ForNetworkRelease(item.Raw.Artists.FirstOrDefault() ?? _model.Name, item.Raw.Title,
+            item.Raw.ReleaseType);
         Load(tile.Cover, item.Raw.ThumbnailUrl, 144);
         var raw = item.Raw;
         // The release opens as an album page of the app; its page on the site is one button away there.
@@ -616,7 +619,8 @@ public sealed class SoundCloudAccountView : Grid
             }, copy.Raw.PageUrl is not null && copy.Raw.OriginalOnSite),
         };
         var note = OnlineSearchTexts.RestrictionText(copy.Raw.Restriction) ?? (copy.Raw.OriginalOnSite ? OnlineSearchTexts.OriginalOnSite : null);
-        host.Show(ActionMenu.Create(copy.Title, "SoundCloud · " + _model.Name + (note is null ? "" : "\n" + note), null, [list], host, messages));
+        host.Show(ActionMenu.Create(copy.Title, "SoundCloud · " + _model.Name + (note is null ? "" : "\n" + note), null, [list], host, messages,
+            NetworkTrackRow.Placeholder(copy.Raw)));
     }
 
     // The picture of a realized row: read when the row is shown, released when the list lets the row go.

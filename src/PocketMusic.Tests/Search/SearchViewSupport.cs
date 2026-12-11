@@ -54,6 +54,16 @@ internal sealed class TestSearchHost(ShellHarness harness) : ISearchHost
 
     public Task<Bitmap?> LoadCoverAsync(string? cover, int size) => Task.FromResult<Bitmap?>(null);
 
+    public Func<long, Bitmap?> PlaylistArt { get; set; } = _ => null;
+
+    public List<long> PlaylistArtRequests { get; } = [];
+
+    public Task<Bitmap?> LoadPlaylistArtAsync(long playlistId, int size)
+    {
+        PlaylistArtRequests.Add(playlistId);
+        return Task.FromResult(PlaylistArt(playlistId));
+    }
+
     public void ShowMessage(string text) => Messages.Add(text);
 
     public Task<bool> ConfirmClearHistoryAsync() => Task.FromResult(Confirm);

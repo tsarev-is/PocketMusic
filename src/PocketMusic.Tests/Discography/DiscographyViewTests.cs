@@ -307,6 +307,9 @@ public sealed class DiscographyViewTests
         rig.Work.Network.IsConnected = false;
         view.Shell.StartAlbum();
         await view.Shell.Playback.PlayNext([6, 5]);
+        // The confirmation may lift a list that ends above it: the row is tapped where it stands once the layout settled.
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(400));
+        view.Shell.Pump();
         var before = rig.Metadata.Network.Requests.Count;
         var bounds = view.Shell.BoundsInWindow(row);
         foreach (var point in new[] { new Point(bounds.X + 12, bounds.Center.Y), new Point(bounds.X + 55, bounds.Center.Y),

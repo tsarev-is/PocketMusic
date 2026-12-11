@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Sources;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
@@ -215,6 +216,18 @@ internal sealed partial class DiscographyAlbumView : Grid
             _progress.Start();
     });
 
+    /// <summary>
+    /// The picture of an edition without a cover: the playlist picture for a set of its source, else the picture of the album.
+    /// </summary>
+    /// <param name="edition">
+    /// The edition.
+    /// </param>
+    /// <returns>
+    /// The placeholder picture.
+    /// </returns>
+    internal static PlaceholderArt Placeholder(DiscographyEdition edition) =>
+        edition.IsPlaylist ? PlaceholderArt.Playlist : ArtworkPlaceholders.ForAlbum(edition.Artist, edition.Title);
+
     private void Render()
     {
         _rows.Clear();
@@ -241,7 +254,7 @@ internal sealed partial class DiscographyAlbumView : Grid
         var metadata = $"Издание: {string.Join(" · ", new[] { edition.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture),
             RuPlural.Track.Count(edition.Tracks.Count), RuDuration.Total(TimeSpan.FromMilliseconds(edition.Tracks.Sum(t => t.DurationMs ?? 0))) }
             .Where(s => s is not null))}";
-        AlbumHeading.Add(_body, DiscographySection.Picture(_model.Cover, 220), edition.Title, edition.Artist, metadata, null);
+        AlbumHeading.Add(_body, DiscographySection.Picture(_model.Cover, 220, Placeholder(edition)), edition.Title, edition.Artist, metadata, null);
         if (edition.Source == SourceIds.Bandcamp)
         {
             var available = edition.Tracks.Count(track => track.StreamAvailable == true);

@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Playback.Journal;
+using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
@@ -255,6 +256,7 @@ public sealed class HomeView : Grid
     {
         var clock = Ui.Service<TimeProvider>() ?? TimeProvider.System;
         var card = new AlbumCard(album.Title, album.AlbumArtist, DateTimeOffset.FromUnixTimeMilliseconds(album.AddedAt), clock);
+        card.Cover.Fallback = ArtworkPlaceholders.ForRelease(album.Id);
         card.Click += (_, _) => _model.OpenAlbum(album);
         if (_model.HasAlbumMenu) card.MenuRequested += () => _model.ShowAlbumMenu(album);
         if (album.ArtworkId is { } artwork) _ = LoadAsync(card.Cover, artwork);
@@ -268,6 +270,12 @@ public sealed class HomeView : Grid
 
         // Every tile fills its cell: the two of a row are equally wide.
         tile.HorizontalAlignment = HorizontalAlignment.Stretch;
+        tile.Cover.Fallback = item.ObjectType switch
+        {
+            ResumeObjectType.Album => ArtworkPlaceholders.ForRelease(item.ObjectId),
+            ResumeObjectType.Playlist => PlaceholderArt.Playlist,
+            _ => ArtworkPlaceholders.ForTrack(item.TrackId, null),
+        };
         tile.Click += (_, _) => _ = _model.ResumeAsync(item);
         if (item.ArtworkId is { } artwork)
         {

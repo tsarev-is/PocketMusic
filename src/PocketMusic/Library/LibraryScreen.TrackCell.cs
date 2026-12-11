@@ -137,6 +137,7 @@ public sealed partial class LibraryScreen
             }
             UpdateModel();
             if (attached && next.Status == "missing") screen.actions.FindingChanged += UpdateModel;
+            track.ArtworkFallback = Fallback(next);
             // Album tracks display the track number in place of a cover.
             var hash = spec.Album == null ? next.Cover : null;
             if (cover == hash) return;

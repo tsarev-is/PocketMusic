@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
+using PocketMusic.Core.Presentation;
 using Avalonia.Animation.Easings;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
@@ -685,6 +686,16 @@ public sealed class LyricsView : Grid
     private async void LoadCover()
     {
         var version = ++_coverVersion;
+        _cover.Fallback = _model.Placeholder;
+        if (_model.ArtworkHash is null && _model.Placeholder is { } placeholder)
+        {
+            // An album without a cover colours the page from its placeholder picture, as «Сейчас играет» does.
+            var colors = ArtworkPlaceholders.Palette(placeholder);
+            _accent?.Set(colors);
+            Tint(TintOf(colors.Vibrant!.Color));
+            return;
+        }
+
         if (_model.ArtworkHash is not { } hash || Ui.Service<ITrackInfoSource>() is not { } source)
         {
             return;

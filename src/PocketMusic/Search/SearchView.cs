@@ -565,7 +565,20 @@ public sealed partial class SearchView : Grid
             SearchFolder f => (f.Name, RuTracks(f.Tracks), SearchTexts.SpeakFolder(f.Name, f.Tracks), (string?)null, false),
             _ => ("", "", "", null, false),
         };
-        var art = Picture(title, cover, 72, round ? 36 : 12, best.Kind == SearchKind.Artist);
+        var fallback = best.Item switch
+        {
+            SearchArtist => PlaceholderArt.Artist,
+            SearchAlbum a => ArtworkPlaceholders.ForRelease(a.Id),
+            SearchTrack t => ArtworkPlaceholders.ForTrack(t.Id, t.ReleaseId),
+            SearchPlaylist => PlaceholderArt.Playlist,
+            _ => (PlaceholderArt?)null,
+        };
+        var art = Picture(title, cover, 72, round ? 36 : 12, fallback);
+        if (best.Item is SearchPlaylist { CoverPath: null } list)
+        {
+            LoadPlaylistArt(art, list.Id, 160);
+        }
+
         var texts = new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
@@ -592,24 +605,30 @@ public sealed partial class SearchView : Grid
 
     private Control ArtistRow(SearchArtist artist) =>
         ObjectRow(artist.Name, SearchTexts.ArtistLine(artist.Albums, artist.Tracks), SearchTexts.SpeakArtist(artist.Name), null, true,
-            () => Run(() => _model.OpenAsync(SearchKind.Artist, artist)));
+            () => Run(() => _model.OpenAsync(SearchKind.Artist, artist)), fallback: PlaceholderArt.Artist);
 
     private Control AlbumRow(SearchAlbum album) =>
         ObjectRow(album.Title, SearchTexts.AlbumLine(album.Artist, album.Date), SearchTexts.SpeakAlbum(album.Title, album.Artist), album.Cover, false,
-            () => Run(() => _model.OpenAsync(SearchKind.Album, album)));
+            () => Run(() => _model.OpenAsync(SearchKind.Album, album)), fallback: ArtworkPlaceholders.ForRelease(album.Id));
 
     private Control PlaylistRow(SearchPlaylist playlist) =>
         ObjectRow(playlist.Name, RuTracks(playlist.Tracks), SearchTexts.SpeakPlaylist(playlist.Name, playlist.Tracks), playlist.CoverPath, false,
-            () => Run(() => _model.OpenAsync(SearchKind.Playlist, playlist)));
+            () => Run(() => _model.OpenAsync(SearchKind.Playlist, playlist)), fallback: PlaceholderArt.Playlist,
+            playlistId: playlist.CoverPath is null ? playlist.Id : null);
 
     private Control FolderRow(SearchFolder folder) =>
         ObjectRow(folder.Name, RuTracks(folder.Tracks), SearchTexts.SpeakFolder(folder.Name, folder.Tracks), null, false,
             () => Run(() => _model.OpenAsync(SearchKind.Folder, folder)), Icons.Folder);
 
     private Control ObjectRow(string title, string subtitle, string phrase, string? cover, bool round, Action open, string? glyph = null,
-        string? networkCover = null, string? badge = null)
+        string? networkCover = null, string? badge = null, PlaceholderArt? fallback = null, long? playlistId = null)
     {
-        var art = Picture(title, cover, round ? 56 : 48, round ? 28 : 8, round, glyph);
+        var art = Picture(title, cover, round ? 56 : 48, round ? 28 : 8, fallback, glyph);
+        if (playlistId is { } id)
+        {
+            LoadPlaylistArt(art, id, 160);
+        }
+
         if (networkCover is not null)
         {
             LoadNetworkCover(art, networkCover, round ? 56 : 48, image => art.Source = image, trimPadding: round);
@@ -626,15 +645,10 @@ public sealed partial class SearchView : Grid
         return button;
     }
 
-    private Artwork Picture(string title, string? cover, double size, double radius, bool initial, string? glyph = null)
+    private Artwork Picture(string title, string? cover, double size, double radius, PlaceholderArt? fallback, string? glyph = null)
     {
-        var art = new Artwork(size, radius) { HorizontalAlignment = HorizontalAlignment.Center };
-        if (initial)
-        {
-            art.Placeholder.FontFamily = FontFamily.Default;
-            art.Placeholder.Text = System.Globalization.StringInfo.GetNextTextElement(title).ToUpperInvariant();
-        }
-        else if (glyph is not null)
+        var art = new Artwork(size, radius) { HorizontalAlignment = HorizontalAlignment.Center, Fallback = fallback };
+        if (fallback is null && glyph is not null)
         {
             art.Placeholder.Text = glyph;
         }
@@ -654,6 +668,7 @@ public sealed partial class SearchView : Grid
         {
             var item = album;
             var card = new AlbumCard(item.Title, SearchTexts.AlbumLine(item.Artist, item.Date), DateTimeOffset.MinValue, TimeProvider.System);
+            card.Cover.Fallback = ArtworkPlaceholders.ForRelease(item.Id);
             AutomationProperties.SetName(card, SearchTexts.SpeakAlbum(item.Title, item.Artist));
             if (item.Cover is not null)
             {
@@ -691,6 +706,7 @@ public sealed partial class SearchView : Grid
             row.Exclusion = new SystemGestureExclusion(insets, () => (Bounds.Width, Bounds.Height));
         }
 
+        row.ArtworkFallback = ArtworkPlaceholders.ForTrack(track.Id, track.ReleaseId);
         if (track.Cover is not null)
         {
             LoadCover(row, track.Cover, 160, image => row.ArtworkSource = image);
@@ -711,7 +727,7 @@ public sealed partial class SearchView : Grid
     {
         var track = hit.Track;
         var missing = track.IsMissing ? Strings.FileMissing : null;
-        var art = Picture(track.Title, track.Cover, 48, 8, false);
+        var art = Picture(track.Title, track.Cover, 48, 8, ArtworkPlaceholders.ForTrack(track.Id, track.ReleaseId));
         var line = new TextBlock { Name = "LyricsHitLine", TextWrapping = TextWrapping.Wrap };
         line.Classes.Add("TextBody");
         var at = 0;
@@ -757,7 +773,16 @@ public sealed partial class SearchView : Grid
     }
 
     // Covers load while the row is on screen and are released when it leaves.
-    private void LoadCover(Control visual, string cover, int size, Action<Bitmap?> set)
+    private void LoadCover(Control visual, string cover, int size, Action<Bitmap?> set) =>
+        LoadArt(visual, () => Path.IsPathRooted(cover)
+            ? Task.Run(() => File.Exists(cover) ? new Bitmap(cover) : null)
+            : _model.Host.LoadCoverAsync(cover, size), set);
+
+    // A playlist without its own cover: the mosaic or the cover of its tracks, as in the library; the playlist picture without them.
+    private void LoadPlaylistArt(Artwork art, long playlistId, int size) =>
+        LoadArt(art, () => _model.Host.LoadPlaylistArtAsync(playlistId, size), image => art.Source = image);
+
+    private void LoadArt(Control visual, Func<Task<Bitmap?>> read, Action<Bitmap?> set)
     {
         Bitmap? bitmap = null;
         var version = 0;
@@ -765,9 +790,7 @@ public sealed partial class SearchView : Grid
         async Task Load()
         {
             var current = ++version;
-            var image = Path.IsPathRooted(cover)
-                ? await Task.Run(() => File.Exists(cover) ? new Bitmap(cover) : null)
-                : await _model.Host.LoadCoverAsync(cover, size);
+            var image = await read();
             if (current != version)
             {
                 image?.Dispose();
@@ -818,8 +841,16 @@ public sealed partial class SearchView : Grid
                     SearchKind.Playlist => SearchTexts.SpeakPlaylist(recent.Title, 0).Split(',')[0],
                     _ => "Папка " + recent.Title,
                 };
+                var fallback = recent.Kind switch
+                {
+                    SearchKind.Artist => PlaceholderArt.Artist,
+                    SearchKind.Album => ArtworkPlaceholders.ForRelease(recent.Id),
+                    SearchKind.Playlist => PlaceholderArt.Playlist,
+                    _ => (PlaceholderArt?)null,
+                };
                 section.Children.Add(ObjectRow(recent.Title, recent.Subtitle, phrase, recent.Cover, recent.Kind == SearchKind.Artist,
-                    () => Run(() => _model.OpenRecentAsync(recent)), recent.Kind == SearchKind.Folder ? Icons.Folder : recent.Kind == SearchKind.Playlist ? Icons.PlaylistPlay : null));
+                    () => Run(() => _model.OpenRecentAsync(recent)), recent.Kind == SearchKind.Folder ? Icons.Folder : recent.Kind == SearchKind.Playlist ? Icons.PlaylistPlay : null,
+                    fallback: fallback, playlistId: recent is { Kind: SearchKind.Playlist, Cover: null } ? recent.Id : null));
             }
 
             _content.Children.Add(section);

@@ -1,44 +1,34 @@
-using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using PocketMusic.Core.Presentation.Color;
+using PocketMusic.Core.Presentation;
 
 namespace PocketMusic.DesignSystem.Controls;
 
 /// <summary>
-/// Shows an artist photo or a readable initial on the album color.
+/// Shows an artist photo, or the artist placeholder picture, cropped to a circle.
 /// </summary>
 public sealed class ArtistCard : MediaCard
 {
     /// <summary>
-    /// Creates a grid or list card using a photo or the artist's first text element.
+    /// Creates a grid or list card using a photo or, without one, the artist placeholder picture.
     /// </summary>
-    public ArtistCard(string artist, IImage? photo = null, Rgb? albumColor = null, bool list = false) : base(artist, useSurface: false)
+    public ArtistCard(string artist, IImage? photo = null, bool list = false) : base(artist, useSurface: false)
     {
         double size = list ? 56 : 120;
-        var circle = new Border { Width = size, Height = size, CornerRadius = new(size / 2), ClipToBounds = true };
-
-        string letter = StringInfo.GetNextTextElement(artist.Trim()).ToUpperInvariant();
-        var initial = Ui.Text(letter, "Title1");
-        if (albumColor is { } color)
-        {
-            var fill = Color.FromUInt32(0xff000000 | color.Packed);
-            circle.Background = new SolidColorBrush(fill);
-            var displayed = Rgb.FromBytes(fill.R, fill.G, fill.B);
-            initial.Foreground = displayed.Contrast(default) >= displayed.Contrast(new Rgb(1, 1, 1))
-                ? Brushes.Black : Brushes.White;
-        }
-        else circle.Role(Border.BackgroundProperty, "Surface3");
-        initial.HorizontalAlignment = HorizontalAlignment.Center;
-        circle.Child = photo == null ? initial : new Image { Source = photo, Stretch = Stretch.UniformToFill };
+        Picture = new Artwork(size, size / 2) { Source = photo, Fallback = PlaceholderArt.Artist };
         var name = Ui.Text(artist);
         if (!list) name.HorizontalAlignment = HorizontalAlignment.Center;
         Content = new StackPanel
         {
             Orientation = list ? Orientation.Horizontal : Orientation.Vertical,
             Spacing = 4,
-            Children = { circle, name }
+            Children = { Picture, name }
         };
     }
+
+    /// <summary>
+    /// Gets the round picture slot.
+    /// </summary>
+    public Artwork Picture { get; }
 }

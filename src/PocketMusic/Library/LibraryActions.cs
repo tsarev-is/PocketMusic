@@ -32,6 +32,18 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
 {
     internal IPublishFileSystem Files { get; } = files ?? new LocalFileSystem();
     internal LibraryMosaicCache? Mosaics { get; } = thumbnails == null ? null : new(thumbnails);
+
+    /// <summary>
+    /// The picture of a playlist without its own cover, as the library shows it: the mosaic of four covers of its tracks, or the one
+    /// cover when there are fewer; <see langword="null"/> when its tracks have none (the playlist placeholder is shown).
+    /// </summary>
+    internal async Task<Avalonia.Media.Imaging.Bitmap?> LoadPlaylistArtAsync(long playlistId, int size)
+    {
+        var covers = await catalogue.CoversAsync(playlistId, Section.Playlists).ConfigureAwait(false);
+        if (covers.Count >= 4 && Mosaics is { } mosaics)
+            return await mosaics.LoadAsync(covers).ConfigureAwait(false);
+        return covers.Count > 0 ? await artwork.LoadCoverAsync(covers[0], size).ConfigureAwait(false) : null;
+    }
     private LibraryPlaylistSheets? playlistSheets;
     internal LibraryPlaylistSheets PlaylistSheets => playlistSheets ??= new(this,messages);
     internal Task Ready => writer?.Ready ?? Task.CompletedTask;
@@ -171,10 +183,11 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 })]);
         }
         if (extra?.Count > 0) items.Insert(0, extra);
-        var bitmap = row.Cover == null ? null : await artwork.LoadCoverAsync(row.Cover, 160);
+        // An artist has no photo in the library: its sheet shows the artist picture, as its row does.
+        var bitmap = row.Cover == null || row.Kind == Section.Artists ? null : await artwork.LoadCoverAsync(row.Cover, 160);
         var cover = bitmap == null ? null : new CoverImage(bitmap);
         if (Sheets is not { } host) { cover?.Dispose(); return; }
-        var sheet = ActionMenu.Create(row.Title, row.Subtitle, cover, items, host, messages);
+        var sheet = ActionMenu.Create(row.Title, row.Subtitle, cover, items, host, messages, LibraryScreen.Fallback(row));
         sheet.DetachedFromVisualTree += (_, _) => cover?.Dispose();
         host.Show(sheet);
     }

@@ -109,6 +109,7 @@ public sealed class ShellView : UserControl, IShellSurface
         _insets.Changed += ApplyInsets;
         SizeChanged += (_, _) => ApplyInsets();
         _content.AddHandler(GotFocusEvent, (_, _) => BringFocusIntoView(), RoutingStrategies.Bubble);
+        _content.AddHandler(ScrollViewer.ScrollChangedEvent, (_, e) => KeepAboveSnackbar(e), RoutingStrategies.Bubble);
     }
 
     /// <summary>
@@ -381,7 +382,13 @@ public sealed class ShellView : UserControl, IShellSurface
                 {
                     UpdateSnackbarSlot();
                 }
+
+                if (e.Property == IsVisibleProperty)
+                {
+                    Dispatcher.UIThread.Post(UpdateSnackbarInset, DispatcherPriority.Loaded);
+                }
             };
+            _snackbarHost.SizeChanged += (_, _) => Dispatcher.UIThread.Post(UpdateSnackbarInset, DispatcherPriority.Loaded);
             _aboveSheets.Children.Add(_snackbarHost);
         }
 
@@ -1016,7 +1023,7 @@ public sealed class ShellView : UserControl, IShellSurface
         // The keyboard covers the mini player and the tab bar first; whatever it covers above them the tab content gives up.
         var keyboard = _insets.Keyboard;
         var below = (_miniSlot.IsVisible ? _miniSlot.Bounds.Height : 0) + (_tabBar.IsVisible ? _tabBar.Bounds.Height : 0);
-        _content.Margin = _fullScreen ? default : new Thickness(safe.Left, safe.Top, safe.Right, Math.Max(0, keyboard - below));
+        _content.Margin = _fullScreen ? default : new Thickness(safe.Left, safe.Top, safe.Right, Math.Max(0, keyboard - below) + _snackbarInset);
         foreach (var tab in _model?.Tabs ?? [])
         {
             if (tab.Stack.Top.View is { } top && FullScreenPage.GetIsFullScreen(top))
@@ -1070,12 +1077,113 @@ public sealed class ShellView : UserControl, IShellSurface
         }, DispatcherPriority.Loaded);
     }
 
+    /// <summary>
+    /// Keeps the tab content above a message that covers its bottom: the content gives up the covered strip, and a list at its end
+    /// keeps its last row in sight while the message shows.
+    /// </summary>
+    internal void UpdateSnackbarInset()
+    {
+        var inset = 0.0;
+        if (_snackbarHost is { IsVisible: true } host && host.Bounds.Height > 0 && !_fullScreen && _model?.IsNowPlayingOpen != true
+            && !_sheets.IsOpen && !_rowSheets.IsOpen
+            // Its laid-out place, not the slide of its entrance.
+            && host.GetVisualParent() is { } parent && parent.TranslatePoint(new Point(0, host.Bounds.Top), this) is { } top)
+        {
+            // Measured against where the content ends without any strip given up (above the mini player and the tab bar, or above
+            // the keyboard), not against its current edge: the same message always gives the same strip, so the update settles
+            // even when no layout pass runs between two updates.
+            inset = Math.Max(0, ContentBottomWithoutSnackbar() - top.Y);
+        }
+
+        if (Math.Abs(inset - _snackbarInset) < 0.5)
+        {
+            return;
+        }
+
+        // A list at its end stays at its end, so its last row stays in sight; any other list stays where it is, so nothing moves
+        // under the finger.
+        var atEnd = inset > _snackbarInset
+            ? _content.GetVisualDescendants().OfType<ScrollViewer>()
+                .Where(scroller => scroller.IsEffectivelyVisible && scroller.Offset.Y >= scroller.Extent.Height - scroller.Viewport.Height - 1)
+                .ToList()
+            : [];
+        _snackbarInset = inset;
+        if (inset <= 0)
+        {
+            _pinnedToEnd.Clear();
+            _endCorrections = 0;
+        }
+
+        _pinnedToEnd.UnionWith(atEnd);
+        ApplyInsets();
+        if (atEnd.Count > 0)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                foreach (var scroller in atEnd)
+                {
+                    scroller.Offset = scroller.Offset.WithY(Math.Max(0, scroller.Extent.Height - scroller.Viewport.Height));
+                }
+            }, DispatcherPriority.Loaded);
+        }
+    }
+
+    private double _snackbarInset;
+
+    private double ContentBottomWithoutSnackbar()
+    {
+        var below = (_miniSlot.IsVisible ? _miniSlot.Bounds.Height : 0) + (_tabBar.IsVisible ? _tabBar.Bounds.Height : 0);
+        return Bounds.Height - Math.Max(below, _insets.Keyboard);
+    }
+
+    private readonly HashSet<ScrollViewer> _pinnedToEnd = [];
+
+    /// <summary>
+    /// While a message shows, a list that was at its end stays at its end when its rows change (a playlist reloads with the row just
+    /// added), until the owner scrolls it: the last row stays in sight above the message, not under its edge.
+    /// </summary>
+    /// <param name="e">
+    /// The change of a scroller in the tab content.
+    /// </param>
+    private void KeepAboveSnackbar(ScrollChangedEventArgs e)
+    {
+        if (_snackbarInset <= 0 || e.Source is not ScrollViewer scroller || !_pinnedToEnd.Contains(scroller))
+        {
+            return;
+        }
+
+        var end = Math.Max(0, scroller.Extent.Height - scroller.Viewport.Height);
+        if (e.ExtentDelta.Y == 0 && e.ViewportDelta.Y == 0)
+        {
+            // Only the offset moved: the owner scrolled away from the end.
+            if (scroller.Offset.Y < end - 1)
+            {
+                _pinnedToEnd.Remove(scroller);
+            }
+
+            return;
+        }
+
+        // Only a few corrections per message: a list whose estimated height shifts as it scrolls cannot keep the dispatcher busy.
+        if (scroller.Offset.Y < end - 0.5 && _endCorrections < MaxEndCorrections)
+        {
+            _endCorrections++;
+            scroller.Offset = scroller.Offset.WithY(end);
+        }
+    }
+
+    private const int MaxEndCorrections = 8;
+
+    private int _endCorrections;
+
     private void UpdateSnackbarSlot()
     {
         if (_snackbarHost is null)
         {
             return;
         }
+
+        Dispatcher.UIThread.Post(UpdateSnackbarInset, DispatcherPriority.Loaded);
 
         // Over a sheet with a footer («3 трека · 8 мин · Очистить») the message stands above the footer, not on it.
         if (!_rowSheets.IsOpen && _sheets.Current is { Footer: { IsEffectivelyVisible: true } footer }

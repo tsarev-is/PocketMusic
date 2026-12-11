@@ -658,6 +658,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            await AttachNewFolderCoversAsync(libraryRoot, toRead, folderCovers, cancellationToken).ConfigureAwait(false);
             if (!StorageStillAvailable(libraryRoot))
             {
                 _logger.LogWarning("Storage went away during the scan; nothing is marked missing.");
@@ -922,6 +923,57 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             return new ReadItem(path, entry, new SniffResult(SniffStatus.Unreadable, null, "", "файл не читается: " + exception.Message), null, null, IoError: true);
         }
     }
+
+    /// <summary>
+    /// Gives the tracks of a folder the cover image that was added or replaced there. The audio files did not change, so they are not
+    /// read again; without this an album would keep its placeholder until one of its files changed.
+    /// </summary>
+    /// <param name="libraryRoot">
+    /// The library folder.
+    /// </param>
+    /// <param name="toRead">
+    /// The new and changed paths of this pass; an image among them is new or changed.
+    /// </param>
+    /// <param name="folderCovers">
+    /// The folder covers found by this pass.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the work.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the tracks carry their folder cover.
+    /// </returns>
+    private async Task AttachNewFolderCoversAsync(string libraryRoot, IReadOnlyList<string> toRead,
+        ConcurrentDictionary<string, FolderArtwork?> folderCovers, CancellationToken cancellationToken)
+    {
+        var folders = toRead.Where(IsCoverName).Select(Path.GetDirectoryName).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        foreach (var folder in folders)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (folderCovers.GetOrAdd(folder, FindFolderArtwork) is not { } cover)
+            {
+                continue;
+            }
+
+            var tracks = await _writer.ExecuteAsync(c =>
+            {
+                EnsureAvailable(libraryRoot);
+                return LibraryIndexer.AttachFolderArtwork(c, folder, cover);
+            }, cancellationToken).ConfigureAwait(false);
+            if (tracks.Count == 0)
+            {
+                continue;
+            }
+
+            _logger.LogInformation("Folder cover {Path} given to {Tracks} tracks.", cover.Path, tracks.Count);
+            _thumbnails.Enqueue([cover.Artwork.Sha256]);
+            _events.Raise(new LibraryChange(tracks, LibraryChangeKind.Updated));
+        }
+    }
+
+    private static bool IsCoverName(string path) =>
+        CoverNames.Contains(Path.GetFileNameWithoutExtension(path), StringComparer.OrdinalIgnoreCase)
+        && CoverExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
     private FolderArtwork? FindFolderArtwork(string folder)
     {

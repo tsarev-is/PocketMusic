@@ -4,6 +4,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Library.Artwork;
+using PocketMusic.Core.Presentation;
+using PocketMusic.DesignSystem;
 
 namespace PocketMusic.Player;
 
@@ -27,6 +29,8 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     private readonly TimeProvider _clock;
     private readonly LibraryEvents? _events;
     private readonly Dictionary<long, PlaybackTrack> _known = [];
+    private readonly Dictionary<long, long> _changedAt = [];
+    private long _libraryRevision;
     private ITimer? _poll;
     private long _coverGeneration;
     private (string Ref, string Path)? _previewCover;
@@ -45,6 +49,12 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
 
     [ObservableProperty]
     private CoverImage? _cover;
+
+    /// <summary>
+    /// The placeholder picture that <see cref="Cover"/> shows when the current track's album has no cover; set before the cover changes.
+    /// </summary>
+    [ObservableProperty]
+    private PlaceholderArt? _coverPlaceholder;
 
     /// <summary>
     /// Creates the session and follows the playback service.
@@ -167,7 +177,12 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     {
         // The cache of known tracks belongs to the UI thread.
         List<long> missing = [];
-        await OnUi(() => missing = trackIds.Where(id => !_known.ContainsKey(id)).Distinct().ToList()).ConfigureAwait(false);
+        var started = 0L;
+        await OnUi(() =>
+        {
+            missing = trackIds.Where(id => !_known.ContainsKey(id)).Distinct().ToList();
+            started = _libraryRevision;
+        }).ConfigureAwait(false);
         if (missing.Count == 0)
         {
             return;
@@ -178,7 +193,11 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
         {
             foreach (var (id, track) in found)
             {
-                _known[id] = track;
+                // A read that started before the library changed the track is stale: the next read gets the new facts.
+                if (_changedAt.GetValueOrDefault(id) <= started)
+                {
+                    _known[id] = track;
+                }
             }
         }).ConfigureAwait(false);
     }
@@ -212,13 +231,16 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
         {
             // What was read about a track is stale once the library changed it (identification gave it new tags or a cover): it is read again,
             // and the current track shows its new facts and cover without a change of the track.
-            var changed = false;
+            // A read still in flight is marked stale too, so the current track is read again even before it reached the cache.
+            _libraryRevision++;
             foreach (var id in change.TrackIds)
             {
-                changed |= _known.Remove(id);
+                _known.Remove(id);
+                _changedAt[id] = _libraryRevision;
             }
 
-            if (changed && State.Queue.Current?.TrackId is { } current && change.TrackIds.Contains(current))
+            // During a preview the queue's cover comes back when the preview ends, read afresh then.
+            if (State.Preview is null && State.Queue.Current?.TrackId is { } current && change.TrackIds.Contains(current))
             {
                 _ = LoadCurrentAsync(current, ++_coverGeneration);
             }
@@ -353,14 +375,16 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     {
         await EnsureTracksAsync([trackId]).ConfigureAwait(false);
         string? artwork = null;
+        PlaceholderArt? placeholder = null;
         var stillCurrent = false;
         await OnUi(() =>
         {
-            stillCurrent = _coverGeneration == generation && State.Queue.Current?.TrackId == trackId;
+            stillCurrent = _coverGeneration == generation && State.Preview is null && State.Queue.Current?.TrackId == trackId;
             if (stillCurrent)
             {
                 Current = _known.GetValueOrDefault(trackId);
                 artwork = Current?.ArtworkHash;
+                placeholder = Current is { } track ? ArtworkPlaceholders.ForTrack(track.TrackId, track.ReleaseId) : null;
             }
         }).ConfigureAwait(false);
         if (!stillCurrent)
@@ -369,15 +393,28 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
         }
 
         var cover = await _tracks.LoadCoverAsync(artwork, ThumbnailSizes.Large).ConfigureAwait(false);
+        CoverImage? image = null;
+        if (cover is not null)
+        {
+            placeholder = null;
+            image = new CoverImage(cover);
+        }
+        else if (placeholder is { } art)
+        {
+            // An album without a cover plays with its placeholder picture: the cover, the backdrop and the accent follow it. The
+            // picture is the shared one, decoded once for every track.
+            image = new CoverImage(await PlaceholderImages.GetAsync(art, PlaceholderImages.FullPixels).ConfigureAwait(false), owned: false);
+        }
+
         await OnUi(() =>
         {
-            if (_coverGeneration == generation && State.Queue.Current?.TrackId == trackId)
+            if (_coverGeneration == generation && State.Preview is null && State.Queue.Current?.TrackId == trackId)
             {
-                ReplaceCover(cover is null ? null : new CoverImage(cover));
+                ReplaceCover(image, placeholder);
             }
             else
             {
-                cover?.Dispose();
+                image?.Dispose();
             }
         }).ConfigureAwait(false);
     }
@@ -388,7 +425,10 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// <param name="cover">
     /// The new cover.
     /// </param>
-    private void ReplaceCover(CoverImage? cover)
+    /// <param name="placeholder">
+    /// The placeholder picture that <paramref name="cover"/> shows, or <see langword="null"/> for a real cover or none.
+    /// </param>
+    private void ReplaceCover(CoverImage? cover, PlaceholderArt? placeholder = null)
     {
         var old = Cover;
         if (ReferenceEquals(old, cover))
@@ -396,6 +436,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
             return;
         }
 
+        CoverPlaceholder = cover is null ? null : placeholder;
         Cover = cover;
         if (old is not null)
         {

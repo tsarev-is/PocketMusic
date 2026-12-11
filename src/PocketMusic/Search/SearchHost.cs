@@ -86,6 +86,9 @@ public sealed class SearchHost : ISearchHost
     public Task<Bitmap?> LoadCoverAsync(string? cover, int size) => _covers.LoadCoverAsync(cover, size);
 
     /// <inheritdoc />
+    public Task<Bitmap?> LoadPlaylistArtAsync(long playlistId, int size) => _actions.LoadPlaylistArtAsync(playlistId, size);
+
+    /// <inheritdoc />
     public void ShowMessage(string text) => _messages.Show(new SnackbarMessage(text));
 
     /// <inheritdoc />

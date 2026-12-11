@@ -208,7 +208,7 @@ internal sealed partial class DiscographyAlbumView
             cover?.Dispose();
             return;
         }
-        var sheet = ActionMenu.Create(track.Title, subtitle, cover, [actions], host, _pages.Messages);
+        var sheet = ActionMenu.Create(track.Title, subtitle, cover, [actions], host, _pages.Messages, Placeholder(edition));
         sheet.DetachedFromVisualTree += (_, _) => cover?.Dispose();
         host.Show(sheet);
     }

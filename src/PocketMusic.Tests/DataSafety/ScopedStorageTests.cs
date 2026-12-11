@@ -345,7 +345,7 @@ public sealed class ScopedStorageTests
             "AndroidStorageAccess" => method.Name == "EnsureFolders" && call.Name == "CreateDirectory",
             "AndroidCoverPicker" => method.Name == "Copy",
             "AndroidThumbnailRenderer" => method.Name == "TryRender" && call.Name == "Create",
-            "PlaybackService" => method.Name == "MakePlaceholder" && call.Name == "Create",
+            "PlaybackService" => method.Name is "MakePlaceholder" or "PreparePlaceholders" && call.Name == "Create",
             "AndroidSettingsDiagnostics" => site.Contains("<ExportAsync>") && call.Name == "Delete",
             "DataSafetyDebug" => method.Name == "RenameProbe" || site.Contains("<StageAsync>") && call.Name == "CreateDirectory",
             "AndroidExtractorHost" => type.Name == "PrefixFiles" || site.Contains("<RunChildAsync>") && call.Name == "CreateDirectory",

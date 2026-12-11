@@ -2,6 +2,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using PocketMusic.Core.Presentation;
 
 namespace PocketMusic.DesignSystem.Controls;
 
@@ -13,11 +14,35 @@ public static class ActionMenu
     /// <summary>
     /// Creates a sheet that dismisses on selection and displays any returned message.
     /// </summary>
+    /// <param name="title">
+    /// The title of the object.
+    /// </param>
+    /// <param name="subtitle">
+    /// The line under the title.
+    /// </param>
+    /// <param name="cover">
+    /// The cover, or <see langword="null"/> without one.
+    /// </param>
+    /// <param name="actions">
+    /// The groups of actions.
+    /// </param>
+    /// <param name="host">
+    /// The sheet host.
+    /// </param>
+    /// <param name="messages">
+    /// The queue of messages the actions return.
+    /// </param>
+    /// <param name="fallback">
+    /// The placeholder picture shown without a cover, as in the row the sheet was opened from.
+    /// </param>
+    /// <returns>
+    /// The sheet.
+    /// </returns>
     public static BottomSheet Create(string title, string subtitle, IImage? cover, IEnumerable<IEnumerable<MenuAction>> actions,
-        SheetHost host, SnackbarQueue messages)
+        SheetHost host, SnackbarQueue messages, PlaceholderArt? fallback = null)
     {
         var header = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12 };
-        header.Place(new Artwork { Source = cover }, 0);
+        header.Place(new Artwork { Fallback = fallback, Source = cover, Name = "ActionMenuArtwork" }, 0);
         header.Place(new StackPanel { Children = { Ui.Text(title, "Headline", 2), Ui.Text(subtitle, "Subhead", 2) } }, 1);
         AutomationProperties.SetName(header, title + ", " + subtitle);
         var items = new StackPanel();

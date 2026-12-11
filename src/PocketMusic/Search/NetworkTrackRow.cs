@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.DesignSystem.Controls;
 
@@ -14,6 +15,17 @@ namespace PocketMusic.Search;
 /// </summary>
 public sealed class NetworkTrackRow : Grid
 {
+    /// <summary>
+    /// The placeholder picture of a track from the network: the picture of its album, by the names of the artist and the album.
+    /// </summary>
+    /// <param name="raw">
+    /// The result of the source.
+    /// </param>
+    /// <returns>
+    /// The picture.
+    /// </returns>
+    internal static PlaceholderArt Placeholder(RawResult raw) => ArtworkPlaceholders.ForAlbum(raw.Artists.FirstOrDefault(), raw.Album ?? raw.Title);
+
     private readonly TrackCard _card;
     private readonly NetworkSearchActions? _actions;
     private readonly DownloadButton _button = new();
@@ -45,7 +57,12 @@ public sealed class NetworkTrackRow : Grid
         MinHeight = 64;
 
         // The cover comes from the search (the view loads it); until then the tile keeps the note.
-        Cover = new Artwork(48, 8) { VerticalAlignment = VerticalAlignment.Center };
+        var raw = card.Primary.Raw;
+        Cover = new Artwork(48, 8)
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Fallback = Placeholder(raw),
+        };
 
         // The title ends with an ellipsis inside its own column; the labels after it never clip.
         var title = Ui.Text(card.Primary.Title, "Headline");

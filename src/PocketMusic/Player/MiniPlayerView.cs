@@ -353,7 +353,9 @@ public sealed class MiniPlayerView : Border
 
         if (property is null or nameof(PlaybackSession.Cover))
         {
-            _cover.Source = session.Cover;
+            // An album without a cover: the 44 dp slot takes the small shared picture, not the full one of «Сейчас играет».
+            _cover.Fallback = session.CoverPlaceholder;
+            _cover.Source = session.CoverPlaceholder is null ? session.Cover : null;
         }
 
         if (property is null or nameof(PlaybackSession.PositionMs) or nameof(PlaybackSession.Current))

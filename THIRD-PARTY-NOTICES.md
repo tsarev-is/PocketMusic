@@ -83,3 +83,9 @@ The native analyzer uses [ebur128 0.1.11](https://crates.io/crates/ebur128/0.1.1
 [rusty-chromaprint 0.3.0](https://crates.io/crates/rusty-chromaprint/0.3.0) (MIT) and
 [RustFFT 6.4.1](https://crates.io/crates/rustfft/6.4.1) (MIT or Apache-2.0).
 The complete resolved dependency versions are in `native/pmaudio/Cargo.lock`.
+
+## Placeholder artwork
+
+The pictures in `src/PocketMusic/Assets/Placeholders` (`cover-blue`, `cover-teal`, `cover-plum`, `cover-amber`, `cover-rose`,
+`cover-sage`, `artist` and `playlist`, WebP, 512 px) were made for PocketMusic, for the app's own use. They contain no third-party material and carry no
+third-party license.

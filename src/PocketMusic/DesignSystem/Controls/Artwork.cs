@@ -2,15 +2,19 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
+using PocketMusic.Core.Presentation;
 
 namespace PocketMusic.DesignSystem.Controls;
 
 /// <summary>
-/// Reserves space for an image and shows a music glyph until a source is available.
+/// Reserves space for an image and shows the placeholder picture (or, without one, a music glyph) until a source is available.
 /// </summary>
 public sealed class Artwork : Border
 {
     private readonly Image image = new() { Stretch = Stretch.UniformToFill };
+    private readonly Image fallbackImage = new() { Name = "ArtworkFallback", Stretch = Stretch.UniformToFill, IsVisible = false };
+    private int fallbackVersion;
 
     /// <summary>
     /// Gets the glyph displayed while the artwork source is missing.
@@ -27,13 +31,102 @@ public sealed class Artwork : Border
     /// </summary>
     public IImage? Source { get => GetValue(SourceProperty); set => SetValue(SourceProperty, value); }
 
+    /// <summary>
+    /// Identifies the bindable Fallback property.
+    /// </summary>
+    public static readonly StyledProperty<PlaceholderArt?> FallbackProperty =
+        AvaloniaProperty.Register<Artwork, PlaceholderArt?>(nameof(Fallback));
+
+    /// <summary>
+    /// Gets or sets the placeholder picture shown while <see cref="Source"/> is missing; without one the music glyph is shown.
+    /// </summary>
+    public PlaceholderArt? Fallback { get => GetValue(FallbackProperty); set => SetValue(FallbackProperty, value); }
+
+    /// <summary>
+    /// Gets the picture shown in place of the missing source, or <see langword="null"/> while a source or the glyph is shown.
+    /// </summary>
+    public PlaceholderArt? ShownFallback => Source == null ? Fallback : null;
+
+    /// <summary>
+    /// Gets the decoded placeholder bitmap of the slot (for tests).
+    /// </summary>
+    internal IImage? FallbackSource => fallbackImage.Source;
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property != SourceProperty) return;
-        image.Source = Source;
-        Placeholder.IsVisible = Source == null;
-        if (Source != null) Motion.Motion.Animate(image, "Opacity", Motion.Motion.Short, 0, 1);
+        if (change.Property == SourceProperty)
+        {
+            image.Source = Source;
+            if (Source != null) Motion.Motion.Animate(image, "Opacity", Motion.Motion.Short, 0, 1);
+            UpdateFallback(Source != null && Ui.Animations);
+        }
+        else if (change.Property == FallbackProperty || (change.Property == WidthProperty && Fallback != null))
+        {
+            UpdateFallback(false);
+        }
+    }
+
+    /// <summary>
+    /// Shows the placeholder picture decoded for the size of the slot. When a source arrives, the picture stays under it while the
+    /// source fades in, so the slot does not flash empty.
+    /// </summary>
+    private void UpdateFallback(bool fadeOut)
+    {
+        var version = ++fallbackVersion;
+        Placeholder.IsVisible = Source == null && Fallback == null;
+        if (Fallback is not { } art)
+        {
+            fallbackImage.Source = null;
+            fallbackImage.IsVisible = false;
+            return;
+        }
+
+        if (Source == null)
+        {
+            var pixels = PlaceholderImages.PixelsFor(fitWidth ? double.NaN : Width);
+            fallbackImage.IsVisible = true;
+            if (PlaceholderImages.TryGet(art, pixels, out var ready))
+            {
+                fallbackImage.Source = ready;
+            }
+            else
+            {
+                // The first use of a picture decodes it off the UI thread; the reserved slot shows its surface meanwhile.
+                fallbackImage.Source = null;
+                _ = ShowFallbackAsync(art, pixels, version);
+            }
+        }
+        else if (fadeOut && fallbackImage.IsVisible)
+        {
+            DispatcherTimer.RunOnce(() =>
+            {
+                if (version == fallbackVersion) fallbackImage.IsVisible = false;
+            }, Motion.Motion.Short);
+        }
+        else
+        {
+            fallbackImage.IsVisible = false;
+        }
+    }
+
+    private async Task ShowFallbackAsync(PlaceholderArt art, int pixels, int version)
+    {
+        Avalonia.Media.Imaging.Bitmap bitmap;
+        try
+        {
+            bitmap = await PlaceholderImages.GetAsync(art, pixels);
+        }
+        catch (Exception exception) when (exception is IOException or ArgumentException or InvalidOperationException)
+        {
+            return;
+        }
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            // The cell may have been rebound or given a cover while the picture was decoding.
+            if (version == fallbackVersion && Source == null && Fallback == art) fallbackImage.Source = bitmap;
+        });
     }
 
     private bool fitWidth;
@@ -42,6 +135,7 @@ public sealed class Artwork : Border
     {
         fitWidth = true;
         Width = Height = double.NaN;
+        if (Fallback != null) UpdateFallback(false);
         HorizontalAlignment = HorizontalAlignment.Stretch;
     }
 
@@ -93,7 +187,7 @@ public sealed class Artwork : Border
         var clip = new Border
         {
             ClipToBounds = true,
-            Child = new Grid { Children = { Placeholder, image } }
+            Child = new Grid { Children = { Placeholder, fallbackImage, image } }
         };
         clip.Bind(CornerRadiusProperty, this.GetObservable(CornerRadiusProperty));
         Child = clip;

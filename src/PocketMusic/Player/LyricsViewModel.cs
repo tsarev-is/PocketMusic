@@ -6,6 +6,7 @@ using PocketMusic.Core.Lyrics;
 using PocketMusic.Core.Metadata.Lrclib;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
@@ -237,6 +238,13 @@ public sealed partial class LyricsViewModel : ObservableObject, IDisposable
     /// Gets the hash of the cover of the track, for the 56 dp cover in the header.
     /// </summary>
     public string? ArtworkHash => IsCurrentTrack && _session.Current is { } current ? current.ArtworkHash : _track?.ArtworkHash;
+
+    /// <summary>
+    /// Gets the placeholder picture of the track's album, shown while the track has no cover.
+    /// </summary>
+    public PlaceholderArt? Placeholder => (IsCurrentTrack && _session.Current is { } current ? current : _track) is { } track
+        ? ArtworkPlaceholders.ForTrack(track.TrackId, track.ReleaseId)
+        : null;
 
     /// <summary>
     /// Gets whether the lyrics have timestamps.

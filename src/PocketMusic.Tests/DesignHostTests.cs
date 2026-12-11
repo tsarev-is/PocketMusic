@@ -1,3 +1,4 @@
+using PocketMusic.Core.Presentation;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
@@ -209,7 +210,7 @@ public sealed class DesignHostTests
             Assert.That(360 - left, Is.InRange(1, 143));
             var artistFace = artist.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>().First();
             Assert.That(((ISolidColorBrush)artistFace.Background!).Color.A, Is.Zero);
-            Assert.That(artist.GetVisualDescendants().OfType<TextBlock>().Any(x => x.Text == "З"), Is.True);
+            Assert.That(artist.Picture.ShownFallback, Is.EqualTo(PlaceholderArt.Artist));
             Assert.That(artist.GetVisualDescendants().OfType<Border>().Any(b => b.Width == 120), Is.True);
             Assert.That(tile.Bounds.Height, Is.EqualTo(56));
             Assert.That(tile.GetVisualDescendants().OfType<TextBlock>().Any(t => t.MaxLines == 2), Is.True);
@@ -235,28 +236,21 @@ public sealed class DesignHostTests
     }
 
     [AvaloniaTest]
-    public void ArtistInitialMeetsContrastOnAlbumColorsAndThemeFallback()
+    public void ArtistWithoutPhotoShowsTheArtistPictureInACircle()
     {
-        Rgb Read(IBrush? brush)
+        foreach (var list in new[] { false, true })
         {
-            var c = ((ISolidColorBrush)brush!).Color;
-            return Rgb.FromBytes(c.R, c.G, c.B);
-        }
-        foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
-        {
-            var cards = new Rgb?[] { null, new(.95, .95, .9), new(.1, .05, .2), new(.46, .46, .46) }
-                .Select(color => new ArtistCard("Земфира", albumColor: color)).ToArray();
-            var panel = new StackPanel();
-            panel.Children.AddRange(cards);
-            var window = DesignTestApp.Show(panel, theme);
+            var card = new ArtistCard("Земфира", list: list);
+            var window = DesignTestApp.Show(card);
             try
             {
-                foreach (var card in cards)
-                {
-                    var initial = card.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "З");
-                    var circle = (Border)initial.Parent!;
-                    Assert.That(Read(initial.Foreground).Contrast(Read(circle.Background)), Is.GreaterThanOrEqualTo(4.5));
-                }
+                var side = list ? 56 : 120;
+                Assert.That(card.Picture.Bounds.Size, Is.EqualTo(new Size(side, side)));
+                Assert.That(card.Picture.CornerRadius, Is.EqualTo(new CornerRadius(side / 2.0)));
+                Assert.That(card.Picture.ShownFallback, Is.EqualTo(PlaceholderArt.Artist));
+                Shell.ShellHarness.PumpUntil(() => card.Picture.FallbackSource is not null);
+                Assert.That(card.Picture.FallbackSource, Is.Not.Null);
+                Assert.That(card.Picture.Placeholder.IsVisible, Is.False, "the picture replaces the initial");
             }
             finally { window.Close(); }
         }

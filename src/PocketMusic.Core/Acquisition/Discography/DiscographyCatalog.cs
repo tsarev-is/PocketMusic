@@ -257,6 +257,7 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         {
             Source = SoundCloudParser.SourceName,
             SourceUrl = playlist.PermalinkUrl,
+            IsPlaylist = SoundCloudResults.Playlist(playlist).ReleaseType == "Playlist",
         }];
     }
 

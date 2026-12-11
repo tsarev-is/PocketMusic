@@ -79,6 +79,11 @@ public sealed record DiscographyEdition(string Id, string GroupId, string Title,
     public bool FreeArchive { get; init; }
 
     /// <summary>
+    /// Gets whether the edition is a playlist of its source (a SoundCloud set that is not an album), shown with the playlist picture.
+    /// </summary>
+    public bool IsPlaylist { get; init; }
+
+    /// <summary>
     /// The path of the cached edition cover available to a queued download.
     /// </summary>
     public string? CachedCover { get; init; }

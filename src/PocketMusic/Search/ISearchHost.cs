@@ -78,6 +78,20 @@ public interface ISearchHost
     Task<Bitmap?> LoadCoverAsync(string? cover, int size);
 
     /// <summary>
+    /// Loads the picture of a playlist without its own cover, as the library shows it (a mosaic or the cover of its tracks).
+    /// </summary>
+    /// <param name="playlistId">
+    /// ID of the playlist.
+    /// </param>
+    /// <param name="size">
+    /// Size in pixels.
+    /// </param>
+    /// <returns>
+    /// The image, or <see langword="null"/> when its tracks have no covers.
+    /// </returns>
+    Task<Bitmap?> LoadPlaylistArtAsync(long playlistId, int size) => Task.FromResult<Bitmap?>(null);
+
+    /// <summary>
     /// Shows a message in the snackbar.
     /// </summary>
     /// <param name="text">

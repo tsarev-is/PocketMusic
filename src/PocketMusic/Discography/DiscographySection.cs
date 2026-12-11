@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Downloads;
@@ -332,6 +333,7 @@ internal sealed class DiscographySection : StackPanel
         {
             _section = section;
             Row = row;
+            _cover.Art.Fallback = ArtworkPlaceholders.ForAlbum(row.Release.Artist ?? section._model.Artist.Name, row.Release.Title);
             var content = new StackPanel
             {
                 Spacing = 4, Margin = new Thickness(0, 4),
@@ -399,9 +401,10 @@ internal sealed class DiscographySection : StackPanel
         _ = _model.ToggleAsync(row);
     }
 
-    internal static Artwork Picture(string? cover, double size)
+    internal static Artwork Picture(string? cover, double size, PlaceholderArt? fallback = null)
     {
         var picture = new CoverPicture(size);
+        picture.Art.Fallback = fallback;
         picture.Set(cover);
         return picture.Art;
     }

@@ -1240,7 +1240,8 @@ public sealed partial class PlaybackCoordinator
         if (_preview is not null || !_catalogue.CanReadFiles || _queue.Current is null)
             return;
         PrimeWindow();
-        // Keep the exact current MediaItem so a catalogue change cannot replace the playing stream.
+        // Keep the exact current MediaItem so a catalogue change cannot replace the playing stream; what the library learnt about it
+        // (a cover the album got, new tags) reaches the lock screen as a metadata update of the same item.
         var current = CurrentPlayerItem();
         // A successor buffered before a logical swap keeps its native item, and the lease on its previous copy, for as long as
         // it stays next; later unrelated catalogue changes do not rebuild it from the new path.
@@ -1248,6 +1249,7 @@ public sealed partial class PlaybackCoordinator
         if (successor is null || successor.Track.Path == replacedPath
             || !keepNext && _keptSuccessor != (successor.Entry.EntryId, successor.Track.Path))
             successor = null;
+        PlaybackTrack? refreshed = null;
         var next = Window(successor);
         if (successor is not null && (next.CurrentIndex + 1 >= next.Items.Length
             || next.Items[next.CurrentIndex + 1].Entry.EntryId != successor.Entry.EntryId))
@@ -1257,14 +1259,47 @@ public sealed partial class PlaybackCoordinator
         }
         _keptSuccessor = successor is null ? null : (successor.Entry.EntryId, successor.Track.Path);
         if (!next.Items.IsEmpty)
+        {
             Install(next, PositionMs, reset: false, replacedPath);
+            if (refreshed is not null && CurrentPlayerItem() is { } live && live.Entry.EntryId == current!.Entry.EntryId)
+                UpdateMetadata(_player.CurrentIndex, live with { Track = refreshed });
+        }
 
         PlaybackWindow Window(WindowItem? kept) => PlaybackWindow.Create(_queue, entry =>
         {
-            if (current?.Entry.EntryId == entry.EntryId && current.Track.Path != replacedPath) return current.Track;
+            if (current?.Entry.EntryId == entry.EntryId && current.Track.Path != replacedPath)
+            {
+                // The same file with new facts: the playing item stays, its metadata is updated after the install.
+                if (Resolve(entry) is { } fresh && fresh.Path == current.Track.Path && fresh != current.Track)
+                    refreshed = fresh;
+                return current.Track;
+            }
+
             if (kept?.Entry.EntryId == entry.EntryId) return kept.Track;
             return Resolve(entry);
         });
+    }
+
+    /// <summary>
+    /// Shows artwork that has just become available on every queued item that uses it: a cover whose thumbnail was still rendering
+    /// when the items were built, or (without a hash) the placeholder pictures once they are prepared.
+    /// </summary>
+    /// <param name="artworkHash">
+    /// SHA-256 of the cover, or <see langword="null"/> for every item.
+    /// </param>
+    public void OnArtworkReady(string? artworkHash = null)
+    {
+        for (var index = 0; index < _window.Items.Length; index++)
+        {
+            if (artworkHash is null || _window.Items[index].Track.ArtworkHash == artworkHash)
+                _player.UpdateMetadata(index, _window.Items[index]);
+        }
+    }
+
+    private void UpdateMetadata(int index, WindowItem item)
+    {
+        _window = _window with { Items = _window.Items.SetItem(index, item) };
+        _player.UpdateMetadata(index, item);
     }
 
     private void Install(PlaybackWindow next, long position, bool reset, string? replacedPath = null)

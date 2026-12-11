@@ -4,20 +4,16 @@ using AndroidX.Media3.DataSource;
 using AndroidX.Media3.ExoPlayer;
 using AndroidX.Media3.ExoPlayer.Source;
 using Com.Pocketmusic.Playback;
-using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Presentation;
 using Uri = Android.Net.Uri;
 
 namespace PocketMusic.Android.Playback;
 
-internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor gain,
-    ThumbnailCache artwork, Uri placeholder, Func<string, Uri> mediaUri, IStreamPolicy previews) : IPlaybackPlayer, IPreviewPlayer
+internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor gain, MediaSessionArtwork artwork, Uri placeholder,
+    Func<PlaceholderArt, Uri> placeholderUri, Func<string, Uri> mediaUri, IStreamPolicy previews) : IPlaybackPlayer, IPreviewPlayer
 {
-    private readonly Dictionary<string, (Uri? Uri, long RetryAt)> _artworkUris = new(StringComparer.Ordinal);
-
-    private long _artworkGeneration = artwork.Generation;
-
-    public void InvalidateArtwork() => _artworkUris.Clear();
+    public void InvalidateArtwork() => artwork.Invalidate();
 
     public int CurrentIndex => player.MediaItemCount == 0 ? -1 : player.CurrentMediaItemIndex;
     public long PositionMs => player.CurrentPosition;
@@ -39,6 +35,13 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
     }
 
     public void AddItems(int index, IReadOnlyList<WindowItem> items) => PlaybackMediaItems.Insert(player, index, Items(items));
+
+    // The same media ID and URI: Media3 swaps the metadata of the item and keeps its stream and position.
+    public void UpdateMetadata(int index, WindowItem item)
+    {
+        if (index >= 0 && index < player.MediaItemCount)
+            player.ReplaceMediaItem(index, Item(item));
+    }
     public void RemoveItems(int start, int end) => player.RemoveMediaItems(start, end);
     public void Seek(int index, long positionMs) => player.SeekTo(index, positionMs);
 
@@ -115,7 +118,7 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
             .SetTitle(track.Title)!
             .SetArtist(track.Artist)!
             .SetAlbumTitle(track.Album)!
-            .SetArtworkUri(ArtworkUri(track.ArtworkHash))!
+            .SetArtworkUri(ArtworkUri(track))!
             .SetIsPlayable(Java.Lang.Boolean.True)!
             .SetIsBrowsable(Java.Lang.Boolean.False)!
             .SetExtras(extras)!
@@ -127,31 +130,13 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
             .Build()!;
     }
 
-    private Uri ArtworkUri(string? hash)
+    // The cover thumbnail, or the placeholder picture of the album while there is none (the lock screen never shows an empty cover).
+    private Uri ArtworkUri(PlaybackTrack track)
     {
-        if (hash is null)
-            return placeholder;
-        var generation = artwork.Generation;
-        if (_artworkGeneration != generation)
-        {
-            _artworkGeneration = generation;
-            InvalidateArtwork();
-        }
-        var now = SystemClock.ElapsedRealtime();
-        if (_artworkUris.TryGetValue(hash, out var cached) && (cached.Uri is not null || now < cached.RetryAt))
-            return cached.Uri ?? placeholder;
-
-        var path = artwork.GetPath(hash, ThumbnailSizes.Small);
-        if (!File.Exists(path))
-        {
-            // A thumbnail may still be rendering. Share the placeholder across the batch and retry later.
-            _artworkUris[hash] = (null, now + 1000);
-            return placeholder;
-        }
-
+        var choice = artwork.For(track);
+        if (choice.ThumbnailPath is not { } path)
+            return placeholderUri(choice.Placeholder);
         using var file = new Java.IO.File(path);
-        var uri = Uri.FromFile(file)!;
-        _artworkUris[hash] = (uri, 0);
-        return uri;
+        return Uri.FromFile(file)!;
     }
 }

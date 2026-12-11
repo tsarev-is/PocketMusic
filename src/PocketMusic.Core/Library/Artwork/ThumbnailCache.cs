@@ -107,6 +107,11 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
 
     public long Generation => Interlocked.Read(ref _generation);
 
+    /// <summary>
+    /// Raised on a background thread with the SHA-256 of a cover once one of its thumbnails is written.
+    /// </summary>
+    public event Action<string>? Rendered;
+
     internal async Task<long> ClearAsync(Func<string, long> remove)
     {
         await _renderLock.WaitAsync().ConfigureAwait(false);
@@ -257,6 +262,7 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
             }
 
             File.Move(temporary, target, overwrite: true);
+            Rendered?.Invoke(artwork.Sha256);
             return target;
         }
         finally

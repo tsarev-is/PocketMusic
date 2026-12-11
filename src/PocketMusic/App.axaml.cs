@@ -65,6 +65,8 @@ public partial class App : Application
     /// </summary>
     public override void OnFrameworkInitializationCompleted()
     {
+        // The placeholder pictures of small slots decode in the background while the first screen is built.
+        PlaceholderImages.Warm();
         if (ApplicationLifetime is IActivityApplicationLifetime activityLifetime)
         {
             var services = HostServices;
