@@ -204,6 +204,34 @@ public sealed class HomeAndLyricsViewTests
     }
 
     [AvaloniaTest]
+    public async Task NarrowHomeAtLargeTypeKeepsLongNamesClearOfArtworkAndOtherTiles()
+    {
+        const string title = "Очень длинное название альбома для продолжения воспроизведения";
+        await using var shell = ShellHarness.Create(width: 280, fontScale: 1.3);
+        shell.HomeSource.Snapshot = new HomeSnapshot(10, [FakeHomeSource.Item(1, title), FakeHomeSource.Item(2, title)],
+            [FakeHomeSource.Album(3, title), FakeHomeSource.Album(4, title)], 0);
+        await shell.Home.RefreshAsync();
+        shell.Pump();
+
+        var tiles = shell.Get<Control>("ContinueTiles").GetVisualChildren().OfType<ContinueTile>().ToArray();
+        Assert.That(tiles, Has.Length.EqualTo(2));
+        Assert.That(shell.BoundsInWindow(tiles[0]).Right, Is.LessThanOrEqualTo(shell.BoundsInWindow(tiles[1]).Left + .5));
+        foreach (var tile in tiles)
+        {
+            var label = tile.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == title);
+            Assert.That(label.TextTrimming, Is.EqualTo(TextTrimming.CharacterEllipsis));
+            Assert.That(shell.BoundsInWindow(label).Left, Is.GreaterThanOrEqualTo(shell.BoundsInWindow(tile.Cover).Right));
+            DesignControlTests.AssertInside(label, tile);
+        }
+
+        var card = shell.Get<Control>("RecentShelf").GetVisualDescendants().OfType<AlbumCard>().First();
+        var cardTitle = card.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == title);
+        Assert.That(cardTitle.TextTrimming, Is.EqualTo(TextTrimming.CharacterEllipsis));
+        DesignControlTests.AssertInside(cardTitle, card);
+        DesignResourceTests.AssertSharedRows(shell.Shell.SelectedTab.Stack.Top.View!);
+    }
+
+    [AvaloniaTest]
     public async Task Home_ContinueTilesAreEquallyWide_AndTheCardTextKeepsOffThePlateEdges()
     {
         await using var shell = ShellHarness.Create();

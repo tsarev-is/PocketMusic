@@ -333,17 +333,7 @@ public sealed partial class SearchView : Grid
 
     private static Control State(string glyph, string title, string text, string action, System.Windows.Input.ICommand command, string name)
     {
-        var state = new EmptyState(glyph, title, text, action, command) { Name = name, Margin = new Thickness(24, 40) };
-        foreach (var button in state.Children.OfType<Button>())
-        {
-            button.HorizontalAlignment = HorizontalAlignment.Center;
-            if (button.Content is string label)
-            {
-                AutomationProperties.SetName(button, label);
-            }
-        }
-
-        return state;
+        return new EmptyState(glyph, title, text, action, command) { Name = name, Margin = new Thickness(24, 40) };
     }
 
     private void BuildIndexing()
@@ -507,31 +497,21 @@ public sealed partial class SearchView : Grid
             first = Math.Max(0, last - 2 * WindowMargin);
         }
 
-        foreach (var index in _realized.Keys.Where(i => i < first || i > last).ToList())
+        if (_realized.Count != last - first + 1 || !_realized.ContainsKey(first) || !_realized.ContainsKey(last))
         {
-            _content.Children.Remove(_realized[index]);
-            _realized.Remove(index);
-        }
-
-        for (var index = first; index <= last; index++)
-        {
-            if (!_realized.ContainsKey(index))
+            foreach (var index in _realized.Keys.Where(i => i < first || i > last).ToArray())
             {
+                _content.Children.Remove(_realized[index]);
+                _realized.Remove(index);
+            }
+
+            var at = _content.Children.IndexOf(_topSpacer) + 1;
+            for (var index = first; index <= last; index++)
+            {
+                if (_realized.ContainsKey(index)) continue;
                 var row = _items[index]();
                 _realized[index] = row;
-                _content.Children.Insert(_content.Children.IndexOf(_bottomSpacer), row);
-            }
-        }
-
-        // Rows are kept in the order of the list.
-        var ordered = _realized.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToList();
-        var at = _content.Children.IndexOf(_topSpacer) + 1;
-        for (var i = 0; i < ordered.Count; i++)
-        {
-            if (!ReferenceEquals(_content.Children[at + i], ordered[i]))
-            {
-                _content.Children.Remove(ordered[i]);
-                _content.Children.Insert(at + i, ordered[i]);
+                _content.Children.Insert(at + index - first, row);
             }
         }
 
@@ -588,16 +568,15 @@ public sealed partial class SearchView : Grid
         AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
         face.Place(art, 0);
         face.Place(texts, 1);
-        var open = new MediaCard(SearchTexts.BestResult + ". " + phrase) { Name = "BestResult", CornerRadius = new(16) };
-        open.Click += (_, _) => Run(() => best.Item is SearchTrack t ? _model.PlayTrackAsync(t, [t]) : _model.OpenAsync(best.Kind, best.Item));
-        var play = new Button { Name = "BestPlay", Content = SearchTexts.Play, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
-        play.Classes.Add("primary");
+        var play = Ui.Button(SearchTexts.Play, () => Run(_model.PlayBestAsync), "primary");
+        play.Name = "BestPlay";
+        play.VerticalAlignment = VerticalAlignment.Center;
+        play.Margin = new Thickness(0, 0, 12, 0);
         AutomationProperties.SetName(play, SearchTexts.Play + ": " + title);
-        play.Click += (_, _) => Run(_model.PlayBestAsync);
-        var card = new Border { CornerRadius = new CornerRadius(16), Margin = new Thickness(16, 0), Child = new Grid { ColumnDefinitions = new("*,Auto"), Children = { open, face, play } } };
-        Grid.SetColumnSpan(open, 2);
-        Grid.SetColumn(play, 1);
-        card.Role(Border.BackgroundProperty, "Surface1");
+        var card = new ItemRow(SearchTexts.BestResult + ". " + phrase,
+            () => Run(() => best.Item is SearchTrack track ? _model.PlayTrackAsync(track, [track]) : _model.OpenAsync(best.Kind, best.Item)),
+            face, play, card: true) { Margin = new Thickness(16, 0) };
+        card.Surface.Name = "BestResult";
         return card;
     }
 
@@ -634,15 +613,8 @@ public sealed partial class SearchView : Grid
             LoadNetworkCover(art, networkCover, round ? 56 : 48, image => art.Source = image, trimPadding: round);
         }
 
-        var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(16, 4) };
-        face.Place(art, 0);
-        var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(title, "Headline", 2), Ui.Text(subtitle, "Subhead", 2) } };
-        if (badge is not null)
-            labels.Children.Add(AlbumCard.SourceBadge(badge));
-        face.Place(labels, 1);
-        var button = new ObjectButton(phrase) { Content = face, HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 56 };
-        button.Click += (_, _) => open();
-        return button;
+        var face = ItemRow.ArtworkAndLabels(art, title, subtitle, badge);
+        return new ItemSurface(phrase, open) { Content = face, MinHeight = 56 };
     }
 
     private Artwork Picture(string title, string? cover, double size, double radius, PlaceholderArt? fallback, string? glyph = null)
@@ -750,16 +722,6 @@ public sealed partial class SearchView : Grid
         var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(16, 6, 4, 6) };
         face.Place(art, 0);
         face.Place(texts, 1);
-        var open = new ObjectButton(SearchTexts.SpeakLyricsHit(track.Title, track.Artist, hit.Line, missing))
-        {
-            Name = "LyricsHit" + track.Id,
-            Content = face,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            MinHeight = 64,
-            Opacity = missing is null ? 1 : .5,
-        };
-        open.Click += (_, _) => Run(() => _model.OpenLyricsAsync(hit));
-        open.MenuRequested += () => _model.ShowTrackMenu(track);
         var play = Ui.IconButton(Icons.PlayArrow, SearchTexts.SpeakPlayFromLine(track.Title), () => Run(() => _model.PlayFromLineAsync(hit)));
         play.Name = "PlayFromLine" + track.Id;
         play.MinWidth = play.MinHeight = 48;
@@ -767,8 +729,11 @@ public sealed partial class SearchView : Grid
         play.Margin = new Thickness(0, 0, 8, 0);
         play.IsEnabled = missing is null;
         ToolTip.SetTip(play, SearchTexts.PlayFromLine);
-        var row = new Grid { ColumnDefinitions = new("*,Auto"), Children = { open, play } };
-        Grid.SetColumn(play, 1);
+        var row = new ItemRow(SearchTexts.SpeakLyricsHit(track.Title, track.Artist, hit.Line, missing),
+            () => Run(() => _model.OpenLyricsAsync(hit)), face, play) { MinHeight = 64 };
+        row.Surface.Name = "LyricsHit" + track.Id;
+        row.Surface.Opacity = face.Opacity = missing is null ? 1 : .5;
+        row.Surface.MenuRequested += () => _model.ShowTrackMenu(track);
         return row;
     }
 
@@ -882,28 +847,17 @@ public sealed partial class SearchView : Grid
 
     private Control RecentQueryRow(RecentQuery recent)
     {
-        var line = new Grid { ColumnDefinitions = new("*,Auto"), MinHeight = 48 };
-        var face = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 12,
-            Margin = new Thickness(16, 0),
-            IsHitTestVisible = false,
-            Children = { new PmIcon { Text = Icons.Restore }, Ui.Text(recent.Query, "Body") },
-        };
-        var button = new ObjectButton(recent.Query);
-        AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
-        button.Click += (_, _) => Run(() => _model.UseRecentAsync(recent));
-        line.Place(button, 0);
-        Grid.SetColumnSpan(button, 2);
-        line.Place(face, 0);
-        line.Place(Ui.IconButton(Icons.Close, SearchTexts.RemoveQuery(recent.Query), () => Run(() => _model.RemoveRecentAsync(recent))), 1);
-        return line;
+        var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(16, 0) };
+        face.Place(new PmIcon { Text = Icons.Restore }, 0);
+        face.Place(Ui.Text(recent.Query), 1);
+        var remove = Ui.IconButton(Icons.Close, SearchTexts.RemoveQuery(recent.Query), () => Run(() => _model.RemoveRecentAsync(recent)));
+        return new ItemRow(recent.Query, () => Run(() => _model.UseRecentAsync(recent)), face, remove) { MinHeight = 48 };
     }
 
     private Control GenreTile(SearchGenre genre)
     {
-        var background = new Border { CornerRadius = new CornerRadius(16), MinHeight = 80 };
+        var background = new Border { MinHeight = 80 };
+        background.Role(Border.CornerRadiusProperty, "Radius.Card");
         background.Role(Border.BackgroundProperty, "Surface2");
         var texts = new StackPanel
         {
@@ -918,7 +872,6 @@ public sealed partial class SearchView : Grid
             Padding = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            CornerRadius = new(16),
             Content = new Grid { Children = { background, texts } },
         };
         tile.Click += (_, _) => _model.OpenGenre(genre);
@@ -1014,7 +967,6 @@ public sealed partial class SearchView : Grid
         }
     }
 
-    private sealed class ObjectButton(string name) : MediaCard(name, false);
 
     private sealed class ScaleObserver(SearchView view) : IObserver<object?>
     {

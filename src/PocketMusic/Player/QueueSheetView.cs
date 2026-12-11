@@ -345,8 +345,6 @@ public sealed class QueueSheetView : ItemsControl
             _owner = owner;
             _row = row;
             Name = "QueueRow" + row.EntryId;
-            ColumnDefinitions = new("*,Auto,Auto");
-            MinHeight = 56;
             var title = Ui.Text(row.Text, "Body");
             if (row.Kind == QueueRowKind.Current)
             {
@@ -356,24 +354,17 @@ public sealed class QueueSheetView : ItemsControl
 
             var artist = Ui.Text(row.Secondary ?? string.Empty, "Subhead");
             artist.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-            var play = new MediaCard(string.IsNullOrEmpty(row.Secondary) ? row.Text : row.Text + ", " + row.Secondary, false)
-            {
-                Name = "QueuePlay",
-            };
-            play.Click += (_, _) => model.Tap(row);
-            this.Place(play, 0);
-            SetColumnSpan(play, 3);
             var face = new StackPanel
             {
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4),
-                IsHitTestVisible = false, Children = { title, artist },
+                Children = { title, artist },
             };
-            AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
-            this.Place(face, 0);
-            if (!row.IsUpcoming)
-            {
-                return;
-            }
+            var actions = row.IsUpcoming ? new StackPanel { Orientation = Orientation.Horizontal } : null;
+            var line = new ItemRow(string.IsNullOrEmpty(row.Secondary) ? row.Text : row.Text + ", " + row.Secondary,
+                () => model.Tap(row), face, actions);
+            line.Surface.Name = "QueuePlay";
+            Children.Add(line);
+            if (actions is null) return;
 
             var handle = new Border
             {
@@ -389,11 +380,11 @@ public sealed class QueueSheetView : ItemsControl
             handle.PointerMoved += OnHandleMoved;
             handle.PointerReleased += OnHandleReleased;
             handle.PointerCaptureLost += (_, _) => owner.CancelDrag();
-            this.Place(handle, 1);
+            actions.Children.Add(handle);
             var more = Ui.IconButton(Icons.MoreVert, ShellTexts.More + ": " + row.Text, () => owner.RowMenuRequested?.Invoke(row, this));
-            play.MenuRequested += () => owner.RowMenuRequested?.Invoke(row, this);
+            line.Surface.MenuRequested += () => owner.RowMenuRequested?.Invoke(row, this);
             more.Name = "QueueRowMenu";
-            this.Place(more, 2);
+            actions.Children.Add(more);
         }
 
         private void OnHandlePressed(object? sender, PointerPressedEventArgs e)

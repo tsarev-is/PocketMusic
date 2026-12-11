@@ -40,7 +40,7 @@ internal sealed class LibraryListOptions(LibraryScreenModel model, Action<ListSt
         var body = new StackPanel();
         void Add(string text, bool on, Func<FilterSet, bool, FilterSet> set)
         {
-            var check = new CheckBox { Content = text, IsChecked = on, Classes = { "row" } };
+            var check = Ui.CheckRow(text, on);
             AutomationProperties.SetName(check, text);
             check.IsCheckedChanged += (_, _) =>
             {

@@ -41,13 +41,13 @@ internal sealed class HistoryLibrary : IAsyncDisposable
 
     public HistoryImportService NewSession() => new(Database, Writer, Network, new TestLog().For<HistoryImportService>(), Wishlist);
 
-    public static async Task<HistoryLibrary> Create()
+    public static async Task<HistoryLibrary> Create(Action<SqliteConnection>? afterWrite = null)
     {
         var root = Path.Combine(TestContext.CurrentContext.WorkDirectory, "history-import", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var database = new LibraryDatabase(Path.Combine(root, "library.db"));
         var log = new TestLog();
-        var writer = new LibraryDbWriter(database, log.For<LibraryDbWriter>());
+        var writer = new LibraryDbWriter(database, log.For<LibraryDbWriter>(), afterWrite is null ? null : [afterWrite]);
         await writer.MigrateAsync(new MigrationRunner());
         var network = new IdleImportNetworkFactory();
         var wishlist = new WishlistStore(writer, TimeProvider.System);

@@ -285,12 +285,10 @@ public sealed class HistoryImportView : UserControl
 
     private static Control SwitchRow(string label, ToggleSwitch toggle)
     {
-        var row = new Grid { ColumnDefinitions = new("*,Auto") };
-        var caption = Ui.Button(label, () => toggle.IsChecked = toggle.IsChecked != true, "row");
-        caption.Focusable = false;
-        AutomationProperties.SetAccessibilityView(caption, AccessibilityView.Raw);
-        row.Place(caption, 0);
-        row.Place(toggle, 1);
+        var caption = Ui.Text(label, lines: 2);
+        var row = new ItemRow(label, () => toggle.IsChecked = toggle.IsChecked != true, caption, toggle);
+        row.Surface.Focusable = false;
+        AutomationProperties.SetAccessibilityView(row.Surface, AccessibilityView.Raw);
         AutomationProperties.SetName(toggle, label);
         return row;
     }

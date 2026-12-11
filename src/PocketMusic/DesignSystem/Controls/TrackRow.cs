@@ -23,7 +23,7 @@ namespace PocketMusic.DesignSystem.Controls;
 public sealed class TrackRow : TemplatedControl
 {
     private readonly Grid layout = new() { ColumnDefinitions = new("16,Auto,*,Auto,Auto,Auto,Auto,16"), RowDefinitions = new("*,Auto,Auto,*") };
-    private readonly Button play = new() { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+    private readonly ItemSurface play = new();
     private readonly TextBlock title = Ui.Text(""), subtitle = Ui.Text("", "Subhead"), time = Ui.Text("", "Caption");
     private readonly TextBlock number = Ui.Text("", "Caption");
     private readonly StackPanel badges = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
@@ -152,6 +152,7 @@ public sealed class TrackRow : TemplatedControl
         AutomationProperties.SetAccessibilityView(stripe, AccessibilityView.Raw);
         // The tapping surface stays put while the contents follow the finger or spring back.
         Template = new FuncControlTemplate<TrackRow>((_, _) => layout);
+        play.SetArtworkScope(layout);
         layout.Place(play, 0);
         Grid.SetColumnSpan(play, 8);
         Grid.SetRowSpan(play, 4);
@@ -162,8 +163,6 @@ public sealed class TrackRow : TemplatedControl
         Grid.SetColumnSpan(stripe, 8);
         Grid.SetRowSpan(stripe, 4);
 
-        play.Classes.Add("row");
-        play.Padding = new Thickness(0);
         play.Click += (_, _) =>
         {
             if (suppressClick) { suppressClick = false; return; }

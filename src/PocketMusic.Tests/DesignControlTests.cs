@@ -9,6 +9,7 @@ using Avalonia.Headless.NUnit;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Input.Raw;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -45,6 +46,52 @@ public sealed class DesignControlTests
         var x = (corner & 1) == 0 ? 2 : row.Bounds.Width - rightInset - 2;
         var y = (corner & 2) == 0 ? 2 : row.Bounds.Height - 2;
         Tap(window, At(row, window, x, y));
+    }
+
+    internal static void AssertItemFeedback(Window window, Control item, Control surface)
+    {
+        var feedback = surface.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "ItemFeedback");
+        Assert.That(feedback.Transitions!.OfType<Avalonia.Animation.DoubleTransition>().Single().Duration, Is.EqualTo(Motion.Press));
+
+        // Inspect the pressed value directly without waiting for a compositor frame.
+        feedback.Transitions = null;
+        var layers = ((Panel)feedback.GetVisualParent()!).Children;
+        var presenter = layers.OfType<ContentPresenter>().SingleOrDefault();
+        var foreground = presenter?.Foreground;
+        var point = At(item, window, 2, 2);
+        window.MouseDown(point, MouseButton.Left);
+        try
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(feedback.Bounds.Size, Is.EqualTo(item.Bounds.Size));
+                Assert.That(feedback.TranslatePoint(default, item), Is.EqualTo(new Point()));
+                Assert.That(feedback.CornerRadius, Is.EqualTo(surface is ItemSurface button ? button.CornerRadius : default));
+                Assert.That(feedback.Opacity, Is.EqualTo(1));
+                if (surface is ItemSurface)
+                {
+                    Assert.That(layers[0], Is.InstanceOf<Border>().With.Property(nameof(Control.Name)).EqualTo("ItemBackground"));
+                    Assert.That(layers[1], Is.SameAs(feedback));
+                    Assert.That(layers[2], Is.SameAs(presenter));
+                    Assert.That(presenter!.Background, Is.Null.Or.EqualTo(Brushes.Transparent));
+                    Assert.That(presenter.Foreground, Is.EqualTo(foreground));
+                }
+                else
+                {
+                    Assert.That(layers[0], Is.SameAs(feedback));
+                    Assert.That(layers[1], Is.TypeOf<Grid>());
+                }
+                Assert.That(feedback.Background, Is.EqualTo(window.FindResource(window.ActualThemeVariant, "Surface3")));
+                Assert.That(surface.RenderTransform?.Value ?? Matrix.Identity, Is.EqualTo(Matrix.Identity));
+                Assert.That(feedback.IsHitTestVisible, Is.False);
+            });
+        }
+        finally
+        {
+            // Release outside so this geometry check doesn't invoke a navigation or destructive action.
+            window.MouseMove(new Point(-1, -1), RawInputModifiers.LeftMouseButton);
+            window.MouseUp(new Point(-1, -1), MouseButton.Left);
+        }
     }
 
     [AvaloniaTest]
@@ -227,23 +274,11 @@ public sealed class DesignControlTests
         var window = DesignTestApp.Show(new StackPanel { Children = { row } }, ThemeVariant.Dark);
         try
         {
-            var play = row.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("row"));
+            var play = row.GetVisualDescendants().OfType<ItemSurface>().Single();
             var overflow = row.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("icon"));
-            var face = play.GetVisualDescendants().OfType<ContentPresenter>().Single();
-            face.Transitions = null;
-            var point = At(row, window, 2, 2);
-            window.MouseDown(point, MouseButton.Left);
-            Dispatcher.UIThread.RunJobs();
-            Assert.Multiple(() =>
-            {
-                Assert.That(face.Bounds.Size, Is.EqualTo(row.Bounds.Size));
-                Assert.That(face.CornerRadius, Is.EqualTo(default(CornerRadius)));
-                Assert.That(face.RenderTransform?.Value ?? Matrix.Identity, Is.EqualTo(Matrix.Identity));
-                Assert.That(play.RenderTransform?.Value ?? Matrix.Identity, Is.EqualTo(Matrix.Identity));
-                Assert.That(((ISolidColorBrush)face.Background!).Color, Is.EqualTo(Color.Parse("#262A33")));
-                Assert.That(At(face, window, face.Bounds.Width, 0).X, Is.GreaterThan(At(overflow, window, overflow.Bounds.Width, 0).X));
-            });
-            window.MouseUp(point, MouseButton.Left);
+            AssertItemFeedback(window, row, play);
+            AssertArtworkFeedback(window, row.ArtworkSlot);
+            Tap(window, At(row, window, 2, 2));
             Tap(window, At(row, window, row.Bounds.Width - 2, row.Bounds.Height - 2));
             Tap(window, At(overflow, window, 24, 24));
             Assert.That((plays, menus), Is.EqualTo((2, 1)));
@@ -282,7 +317,7 @@ public sealed class DesignControlTests
         int settingsClicks = 0, choiceClicks = 0, toggles = 0;
         var settings = new SettingsRow("Настройка", activate: () => settingsClicks++);
         var choice = Player.PlayerSheets.Row("Выбор", () => choiceClicks++);
-        var filter = new CheckBox { Content = "Фильтр", Classes = { "row" } };
+        var filter = Ui.CheckRow("Фильтр", false);
         filter.IsCheckedChanged += (_, _) => toggles++;
         var window = DesignTestApp.Show(new StackPanel { Children = { settings, choice, filter } });
         try
@@ -296,12 +331,117 @@ public sealed class DesignControlTests
                         Tap(window, At(row, window, x, y));
             }
             Assert.That((settingsClicks, choiceClicks, toggles), Is.EqualTo((4, 4, 4)));
-            var fill = filter.GetVisualDescendants().OfType<Border>().First();
-            var corner = At(filter, window, filter.Bounds.Width - 2, filter.Bounds.Height - 2);
-            window.MouseDown(corner, MouseButton.Left);
-            Assert.That(fill.Bounds.Size, Is.EqualTo(filter.Bounds.Size));
-            Assert.That(fill.Background, Is.EqualTo(window.FindResource(window.ActualThemeVariant, "Surface3")));
-            window.MouseUp(corner, MouseButton.Left);
+            AssertItemFeedback(window, settings, settings.FocusTarget);
+            AssertItemFeedback(window, choice, choice);
+            AssertItemFeedback(window, filter, filter);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void CardsShareFullPressFeedbackInBothThemes()
+    {
+        foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            var album = new AlbumCard("Альбом", "Исполнитель", DateTimeOffset.MinValue, TimeProvider.System);
+            var artist = new ArtistCard("Исполнитель");
+            var resume = new ContinueTile("Продолжить");
+            var window = DesignTestApp.Show(new StackPanel { Children = { album, artist, resume } }, theme);
+            try
+            {
+                foreach (var card in new MediaCard[] { album, artist, resume })
+                    AssertItemFeedback(window, card, card);
+
+                AssertArtworkFeedback(window, album.Cover);
+                AssertArtworkFeedback(window, artist.Picture);
+            }
+            finally { window.Close(); }
+        }
+    }
+
+    private static void AssertArtworkFeedback(Window window, Artwork artwork)
+    {
+        var shade = artwork.GetVisualDescendants().OfType<Border>()
+            .Single(border => border.Classes.Contains("artwork-feedback"));
+        Assert.That(shade.Transitions!.OfType<Avalonia.Animation.DoubleTransition>().Single().Duration, Is.EqualTo(Motion.Press));
+        shade.Transitions = null;
+        Assert.That(shade.Opacity, Is.Zero);
+        var point = At(artwork, window, artwork.Bounds.Width / 2, artwork.Bounds.Height / 2);
+        window.MouseDown(point, MouseButton.Left);
+        try
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(shade.Bounds.Size, Is.EqualTo(artwork.Bounds.Size));
+                Assert.That(shade.TranslatePoint(default, artwork), Is.EqualTo(new Point()));
+                Assert.That(shade.Background, Is.EqualTo(Brushes.Black));
+                Assert.That(shade.Opacity, Is.EqualTo(.12));
+                Assert.That(shade.IsHitTestVisible, Is.False);
+            });
+        }
+        finally { window.MouseUp(new Point(window.ClientSize.Width - 2, window.ClientSize.Height - 2), MouseButton.Left); }
+        Assert.That(shade.Opacity, Is.Zero);
+    }
+
+    [AvaloniaTest]
+    public void LargeTypeInNarrowTrackAndHealthRowsLeavesRoomForTheTrailingAction()
+    {
+        const string title = "Очень длинное название трека, которое целиком не помещается в строку";
+        var track = new TrackRow { Model = new(title, "Исполнитель", "Альбом", TimeSpan.FromMinutes(250)) };
+        var health = new SettingsRow(title, activate: () => { }) { Description = "Нужно проверить" };
+        var menu = Ui.IconButton(Icons.MoreVert, "Действия", () => { });
+        health.SetAction(menu);
+        var window = DesignTestApp.Show(new StackPanel { Children = { track, health } }, font: new Font(1.3), width: 260);
+        try
+        {
+            var titleLabel = track.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == title);
+            var trackMenu = track.GetVisualDescendants().OfType<Button>().Single(button => button.Classes.Contains("icon"));
+            var healthLabel = health.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == title);
+            Assert.Multiple(() =>
+            {
+                Assert.That(titleLabel.FontSize, Is.GreaterThan(15));
+                Assert.That(titleLabel.TextTrimming, Is.EqualTo(TextTrimming.CharacterEllipsis));
+                Assert.That(titleLabel.Bounds.Width, Is.GreaterThan(0));
+                Assert.That(At(titleLabel, window, titleLabel.Bounds.Width, 0).X, Is.LessThan(At(trackMenu, window, 0, 0).X));
+                Assert.That(At(healthLabel, window, healthLabel.Bounds.Width, 0).X, Is.LessThanOrEqualTo(At(menu, window, 0, 0).X));
+                Assert.That(At(menu, window, menu.Bounds.Width, 0).X, Is.LessThanOrEqualTo(window.ClientSize.Width));
+            });
+            AssertItemFeedback(window, track, track.GetVisualDescendants().OfType<ItemSurface>().Single());
+            AssertItemFeedback(window, health, health.FocusTarget);
+        }
+        finally { window.Close(); }
+    }
+
+    internal static void AssertInside(Control child, Control container)
+    {
+        var origin = child.TranslatePoint(default, container)!.Value;
+        Assert.That(origin.X, Is.GreaterThanOrEqualTo(-.5), child.Name);
+        Assert.That(origin.X + child.Bounds.Width, Is.LessThanOrEqualTo(container.Bounds.Width + .5), child.Name);
+        Assert.That(child.Bounds.Width, Is.GreaterThan(0), child.Name);
+    }
+
+    [AvaloniaTest]
+    public void NarrowSheetAtLargeTypeKeepsTheLongTitleChoicesAndFooterInTheirOwnSlots()
+    {
+        var title = Player.PlayerSheets.Header("Длинный заголовок листа, который переносится на несколько строк");
+        var row = Ui.Row("Очень длинное название альбома для проверки ширины строки", () => { });
+        var footer = Ui.Button("Продолжить загрузку выбранного альбома", () => { }, "primary");
+        var sheet = new BottomSheet(title, new StackPanel { Children = { row } }, footer);
+        var window = DesignTestApp.Show(sheet, font: new Font(1.3), width: 280);
+        try
+        {
+            var rowTitle = row.GetVisualDescendants().OfType<TextBlock>().Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(title.TextLayout.TextLines.Count, Is.GreaterThan(1));
+                Assert.That(rowTitle.TextTrimming, Is.EqualTo(TextTrimming.CharacterEllipsis));
+                Assert.That(At(title, window, 0, title.Bounds.Height).Y, Is.LessThanOrEqualTo(At(sheet.Body, window, 0, 0).Y));
+                Assert.That(At(sheet.Body, window, 0, sheet.Body.Bounds.Height).Y, Is.LessThanOrEqualTo(At(footer, window, 0, 0).Y));
+                AssertInside(title, sheet);
+                AssertInside(rowTitle, row);
+                AssertInside(footer, sheet);
+            });
+            DesignResourceTests.AssertSharedRows(sheet);
         }
         finally { window.Close(); }
     }

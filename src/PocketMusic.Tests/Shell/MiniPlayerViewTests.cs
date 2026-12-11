@@ -30,6 +30,9 @@ public sealed class MiniPlayerViewTests
         shell.StartAlbum();
 
         Assert.That(mini.IsEffectivelyVisible, Is.True);
+        DesignResourceTests.AssertSharedRows(mini);
+        Assert.That(mini.OpenButton, Is.TypeOf<ItemSurface>());
+        DesignControlTests.AssertItemFeedback(shell.Window, mini.OpenButton, mini.OpenButton);
         Assert.That(shell.BoundsInWindow(mini).Bottom, Is.EqualTo(shell.BoundsInWindow(shell.Get<Border>("TabBar")).Top).Within(.5));
         Assert.That(AutomationProperties.GetName(mini.OpenButton), Is.EqualTo("Сейчас играет: „Трек 1“, Исполнитель"));
         Assert.That(shell.Get<PlayPauseButton>("MiniPlayPause").Playing, Is.True);
@@ -138,6 +141,7 @@ public sealed class MiniPlayerViewTests
         shell.Pump();
 
         Assert.That(shell.Menu.Shown, Is.EqualTo(new[] { (1L, TrackMenuContext.NowPlaying) }));
+        Assert.That(shell.Haptics.Performed, Is.EqualTo(new[] { Haptic.LongPress }));
         Assert.That(shell.Shell.IsNowPlayingOpen, Is.False);
     }
 

@@ -76,6 +76,8 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool HasMenu => _menu is not null;
 
+    internal IHaptics? Haptics => _haptics;
+
     /// <summary>
     /// Gets the name TalkBack reads for the mini player.
     /// </summary>
@@ -170,7 +172,6 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     {
         if (_menu is not null && !Session.IsPreview && Session.Queue.Current is { } current)
         {
-            _haptics?.Perform(Haptic.LongPress);
             _menu.Show(current.TrackId, TrackMenuContext.NowPlaying);
         }
     }

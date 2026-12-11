@@ -54,7 +54,7 @@ public sealed class BottomSheet : Border
         Header = header;
         Header.Focusable = true;
         VerticalAlignment = VerticalAlignment.Bottom;
-        CornerRadius = new(24, 24, 0, 0);
+        this.Role(CornerRadiusProperty, "Radius.Sheet");
         BoxShadow = BoxShadows.Parse("0 -2 16 0 #66000000");
         Padding = new(16, 8, 16, 8);
         this.Role(BackgroundProperty, "Surface2");

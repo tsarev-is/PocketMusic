@@ -763,6 +763,31 @@ public sealed class DownloadsViewTests
     }
 
     [AvaloniaTest]
+    public async Task NarrowDownloadsAtLargeTypeKeepsTitleActionsAndFeedbackInsideTheRow()
+    {
+        await using var s = Screen.Create();
+        s.Shell.Window.Width = 280;
+        DesignSystem.Typography.Apply(s.Shell.Window.Resources, new DesignControlTests.Font(1.3));
+        const string title = "Очень длинное название трека, который ещё предстоит скачать";
+        var id = (await s.Store.EnqueueAsync(Track("v1", title))).Id;
+        s.Open();
+        await s.RefreshAsync();
+
+        var row = s.Shell.Get<DownloadRowView>("DownloadRow." + id);
+        var surface = s.Shell.Get<ItemSurface>("DownloadRowSurface." + id);
+        var label = row.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == title);
+        var bounds = s.Shell.BoundsInWindow(row);
+        Assert.Multiple(() =>
+        {
+            Assert.That(label.TextTrimming, Is.EqualTo(Avalonia.Media.TextTrimming.CharacterEllipsis));
+            Assert.That(label.Bounds.Width, Is.GreaterThan(0));
+            foreach (var action in row.GetVisualDescendants().OfType<Button>().Where(button => button != surface && button.IsEffectivelyVisible))
+                Assert.That(s.Shell.BoundsInWindow(action).Right, Is.LessThanOrEqualTo(bounds.Right + .5));
+        });
+        DesignControlTests.AssertItemFeedback(s.Shell.Window, row, surface);
+    }
+
+    [AvaloniaTest]
     public async Task LongList_RealizesOnlyTheVisibleRows()
     {
         await using var s = Screen.Create();

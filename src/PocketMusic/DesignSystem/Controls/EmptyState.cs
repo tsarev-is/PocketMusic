@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 
@@ -24,12 +25,21 @@ public class EmptyState : StackPanel
             Child = new PmIcon { Text = glyph, FontSize = 48 }
         };
         icon.Role(Border.BackgroundProperty, "Surface2");
-        Children.AddRange([icon, Ui.Text(title, "Headline", 2), Ui.Text(explanation, "Body", 3)]);
+        Children.Add(icon);
+        if (!string.IsNullOrEmpty(title)) Children.Add(Ui.Text(title, "Headline", 2));
+        if (!string.IsNullOrEmpty(explanation)) Children.Add(Ui.Text(explanation, "Body", 3));
         if (command != null && actionLabel != null)
         {
-            var action = new Button { Content = actionLabel, Command = command };
-            action.Classes.Add("primary");
-            Children.Add(action);
+            AddAction(actionLabel, command, "primary");
         }
+    }
+
+    internal Button AddAction(string label, ICommand command, string style = "secondary")
+    {
+        var action = new Button { Content = label, Command = command, HorizontalAlignment = HorizontalAlignment.Center };
+        action.Classes.Add(style);
+        AutomationProperties.SetName(action, label);
+        Children.Add(action);
+        return action;
     }
 }

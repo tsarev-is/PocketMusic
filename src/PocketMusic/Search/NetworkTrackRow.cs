@@ -53,13 +53,13 @@ public sealed class NetworkTrackRow : Grid
         _open = open;
         _act = act;
         Name = "NetworkTrack." + card.ClusterId;
-        ColumnDefinitions = new("*,Auto");
         MinHeight = 64;
 
         // The cover comes from the search (the view loads it); until then the tile keeps the note.
         var raw = card.Primary.Raw;
-        Cover = new Artwork(48, 8)
+        Cover = new Artwork(ArtworkSize.Row)
         {
+            CornerRadius = new(8),
             VerticalAlignment = VerticalAlignment.Center,
             Fallback = Placeholder(raw),
         };
@@ -67,8 +67,9 @@ public sealed class NetworkTrackRow : Grid
         // The title ends with an ellipsis inside its own column; the labels after it never clip.
         var title = Ui.Text(card.Primary.Title, "Headline");
         var labels = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        labels.ClipToBounds = true;
         foreach (var label in OnlineSearchTexts.Badges(card.Version))
-            labels.Children.Add(Badge(label));
+            labels.Children.Add(Ui.Badge(label));
         var titleLine = new Grid { ColumnDefinitions = new("*,Auto") };
         titleLine.Place(title, 0);
         titleLine.Place(labels, 1);
@@ -77,16 +78,15 @@ public sealed class NetworkTrackRow : Grid
 
         // The officiality is a compact label at the head of the second line: on a narrow screen it would take the place of the title.
         var sourceLine = new Grid { ColumnDefinitions = new("Auto,*") };
-        sourceLine.Place(Badge(OnlineSearchTexts.OfficialityLabel(card.Primary.Raw.Officiality)), 0);
+        sourceLine.Place(Ui.Badge(OnlineSearchTexts.OfficialityLabel(card.Primary.Raw.Officiality)), 0);
         var subtitle = Ui.Text(line, "Subhead", 1);
         subtitle.Margin = new Thickness(6, 0, 0, 0);
         sourceLine.Place(subtitle, 1);
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { titleLine, sourceLine } };
         var duration = card.Primary.Raw.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms).ToString(ms >= 3_600_000 ? @"h\:mm\:ss" : @"m\:ss") : "";
 
-        // The marks of the card share one line, headed by the source of the copy the card shows: it is always there and the marks after it
-        // give way first.
-        var marks = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        // The source comes first. The remaining marks can wrap when the row is narrow.
+        var marks = new WrapPanel { ItemSpacing = 8, ClipToBounds = true };
         var source = Ui.Text(OnlineSearchTexts.SourceNameOf(card.Primary.Raw.Source), "Caption");
         source.Name = "NetworkTrackSource";
         marks.Children.Add(source);
@@ -103,7 +103,7 @@ public sealed class NetworkTrackRow : Grid
         if (card.Primary.Raw.Telegram is { } message && Core.Sources.Telegram.TelegramFormats.Parse(message) is { } telegram)
         {
             // A Telegram copy: the chat it is in, the format with the estimated bitrate «≈», and whether its tags were read.
-            marks.Children.Add(Badge(Core.Sources.SourceIds.Telegram));
+            marks.Children.Add(Ui.Badge(Core.Sources.SourceIds.Telegram));
             marks.Children.Add(Ui.Text(telegram.Quality, "Caption"));
             texts.Children.Add(Ui.Paragraph(message.ChatTitle, "Caption"));
             if (!telegram.TagsRecognized)
@@ -140,17 +140,13 @@ public sealed class NetworkTrackRow : Grid
         var length = Ui.Text(duration, "Subhead");
         length.VerticalAlignment = VerticalAlignment.Center;
         face.Place(length, 2);
-        var open1 = new MediaCard(OnlineSearchTexts.SpeakTrack(card), false) { Name = "NetworkTrackOpen" };
-        open1.Click += (_, _) => _open(_card);
-        open1.MenuRequested += () => _open(_card);
-        this.Place(open1, 0);
-        SetColumnSpan(open1, 2);
-        this.Place(face, 0);
-
         _button.Click += (_, _) => _act(_card, Current());
         _button.VerticalAlignment = VerticalAlignment.Center;
         _button.Margin = new Thickness(0, 0, 16, 0);
-        this.Place(_button, 1);
+        var row = new ItemRow(OnlineSearchTexts.SpeakTrack(card), () => _open(_card), face, _button) { MinHeight = 64 };
+        row.Surface.Name = "NetworkTrackOpen";
+        row.Surface.MenuRequested += () => _open(_card);
+        Children.Add(row);
         // A copy that cannot be had without an account is muted and has no «Скачать».
         if (Restricted)
         {
@@ -215,14 +211,5 @@ public sealed class NetworkTrackRow : Grid
         _button.IsVisible = !Restricted && (!closed || state.Phase == NetworkPhase.Done);
         _status.IsVisible = preparing || closed;
         _status.Text = closed ? OnlineSearchTexts.BandcampPurchase : preparing ? OnlineSearchTexts.PreparingPreview : "";
-    }
-
-    private static Control Badge(string text)
-    {
-        var label = Ui.Text(text, "Caption");
-        var badge = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1), VerticalAlignment = VerticalAlignment.Center, Child = label };
-        badge.Role(Border.BackgroundProperty, "Surface2");
-        AutomationProperties.SetAccessibilityView(badge, AccessibilityView.Raw);
-        return badge;
     }
 }

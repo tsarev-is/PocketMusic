@@ -63,6 +63,9 @@
     <x:Double x:Key="FontSize.Badge">11</x:Double>
     <x:Double x:Key="LineHeight.Badge">14</x:Double>
     <FontWeight x:Key="FontWeight.Badge">SemiBold</FontWeight>
+    <x:Double x:Key="Opacity.ItemHover">0.20</x:Double>
+    <x:Double x:Key="Opacity.ItemPress">1</x:Double>
+    <x:Double x:Key="Opacity.ArtworkPress">0.12</x:Double>
     <x:TimeSpan x:Key="Motion.Press">00:00:00.100</x:TimeSpan>
     <x:TimeSpan x:Key="Motion.Short">00:00:00.180</x:TimeSpan>
     <x:TimeSpan x:Key="Motion.Medium">00:00:00.280</x:TimeSpan>

@@ -61,21 +61,21 @@ public static class ActionMenu
             }
             foreach (var action in group)
             {
-                var row = Ui.Button(action.Label, () =>
+                var row = Ui.Row(action.Label, () =>
                 {
                     if (!host.TryCloseTop()) return;
                     if (action.Execute() is { } result) messages.Show(result);
-                }, "row");
-                row.MinHeight = 56;
-                row.HorizontalAlignment = HorizontalAlignment.Stretch;
-                row.HorizontalContentAlignment = HorizontalAlignment.Left;
+                });
                 var icon = new PmIcon { Text = action.Glyph };
                 var label = Ui.Text(action.Label, "Body", 2);
                 var color = action.IsDestructive ? "State.Error" : "Text.Primary";
                 icon.Role(TextBlock.ForegroundProperty, color);
                 label.Role(TextBlock.ForegroundProperty, color);
                 row.Role(Button.ForegroundProperty, color);
-                row.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { icon, label } };
+                var content = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 16 };
+                content.Place(icon, 0);
+                content.Place(label, 1);
+                row.Content = content;
                 AutomationProperties.SetName(row, action.Label);
                 items.Children.Add(row);
             }

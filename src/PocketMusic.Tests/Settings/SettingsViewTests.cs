@@ -230,9 +230,9 @@ public sealed class SettingsViewTests
     }
 
     [AvaloniaTest]
-    public async Task M2PageTitlesWrapInsideTheRightInsetAtLargerFontScale()
+    public async Task M2PageTitlesWrapInsideTheRightInsetOnANarrowScreenAtLargeType()
     {
-        await using var shell = ShellHarness.Create(width: 360, fontScale: 1.3);
+        await using var shell = ShellHarness.Create(width: 280, fontScale: 1.3);
         using var settings = new SettingsViewFixture(shell.Navigator, shell.Library.Storage);
         using var services = Register(shell, settings, new RecordingLibraryCommands());
         foreach (NavRef route in new NavRef[] { new SettingsExtractorRef(), new SettingsExternalServicesRef(), new SettingsOutboundLogRef() })
@@ -244,6 +244,8 @@ public sealed class SettingsViewTests
             Assert.That(title.TextWrapping, Is.EqualTo(Avalonia.Media.TextWrapping.Wrap), title.Text);
             Assert.That(title.TextTrimming, Is.EqualTo(Avalonia.Media.TextTrimming.None), title.Text);
             Assert.That(title.MaxLines, Is.Zero);
+            DesignControlTests.AssertInside(title, page);
+            DesignResourceTests.AssertSharedRows(page);
             Assert.That(shell.BoundsInWindow(page).Right - shell.BoundsInWindow(title).Right, Is.EqualTo(16).Within(1));
             if (route is SettingsOutboundLogRef)
                 Assert.That(title.TextLayout.TextLines.Count, Is.GreaterThan(1));

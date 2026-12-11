@@ -1,4 +1,22 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Styles.Resources>
+        <DataTemplate x:Key="ButtonLabel" DataType="x:String">
+            <TextBlock Text="{ReflectionBinding}" TextAlignment="Center" TextWrapping="Wrap"
+                       Foreground="{ReflectionBinding Foreground, RelativeSource={RelativeSource AncestorType=ContentPresenter}}"
+                       FontSize="{ReflectionBinding FontSize, RelativeSource={RelativeSource AncestorType=Button}}" />
+        </DataTemplate>
+        <ControlTheme x:Key="ItemFeedback" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Surface3}" />
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="{StaticResource Motion.Press}"
+                                      Easing="{StaticResource Curve.Standard}" />
+                </Transitions>
+            </Setter>
+        </ControlTheme>
+    </Styles.Resources>
     <Style Selector="Button">
         <Setter Property="MinWidth" Value="{StaticResource Size.Touch}" />
         <Setter Property="MinHeight" Value="{StaticResource Size.Touch}" />
@@ -21,14 +39,15 @@
                             Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
                             HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                             VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}">
+                            <ContentPresenter.DataTemplates>
+                                <StaticResource ResourceKey="ButtonLabel" />
+                            </ContentPresenter.DataTemplates>
                             <ContentPresenter.Transitions>
                                 <Transitions>
                                     <BrushTransition Property="Background" Duration="{StaticResource Motion.Press}" />
                                 </Transitions>
                             </ContentPresenter.Transitions>
                         </ContentPresenter>
-                        <Border Name="CardFeedback" IsHitTestVisible="False"
-                                CornerRadius="{Binding #PART_ContentPresenter.CornerRadius}" />
                         <Border Name="FocusOutline" IsHitTestVisible="False" BorderThickness="2"
                                 BorderBrush="Transparent"
                                 CornerRadius="{Binding #PART_ContentPresenter.CornerRadius}" />
@@ -62,7 +81,7 @@
     <Style Selector="Button.chip">
         <Setter Property="CornerRadius" Value="{StaticResource Radius.Chip}" />
     </Style>
-    <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button:not(.row):pressed /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Surface3}" />
         <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
     </Style>
@@ -72,34 +91,68 @@
     <Style Selector="Button.row">
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="VerticalAlignment" Value="Stretch" />
-        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Padding" Value="0" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="RenderTransform" Value="scale(1)" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Panel Background="Transparent">
+                    <Border Name="ItemBackground" IsHitTestVisible="False"
+                            Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}" />
+                    <Border Name="ItemFeedback" Theme="{StaticResource ItemFeedback}"
+                            CornerRadius="{TemplateBinding CornerRadius}" />
+                    <ContentPresenter Name="PART_ContentPresenter"
+                        Foreground="{TemplateBinding Foreground}" Padding="{TemplateBinding Padding}"
+                        Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                        HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                        VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}">
+                        <ContentPresenter.DataTemplates>
+                            <DataTemplate DataType="x:String">
+                                <TextBlock Text="{ReflectionBinding}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2"
+                                           Foreground="{ReflectionBinding Foreground, RelativeSource={RelativeSource AncestorType=ContentPresenter}}"
+                                           FontSize="{ReflectionBinding FontSize, RelativeSource={RelativeSource AncestorType=Button}}" />
+                            </DataTemplate>
+                        </ContentPresenter.DataTemplates>
+                    </ContentPresenter>
+                    <Border Name="FocusOutline" IsHitTestVisible="False" BorderThickness="2"
+                            BorderBrush="Transparent" CornerRadius="{TemplateBinding CornerRadius}" />
+                </Panel>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <!-- Keep the base button theme from tinting the presenter over the shared press fill. -->
+    <Style Selector="Button.row /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{ReflectionBinding Foreground, RelativeSource={RelativeSource TemplatedParent}}" />
     </Style>
     <Style Selector="Button.row.card">
         <Setter Property="CornerRadius" Value="{StaticResource Radius.Card}" />
     </Style>
-    <Style Selector="Button.row /template/ Panel#PillFace">
-        <Setter Property="Margin" Value="0" />
-        <Setter Property="MinHeight" Value="0" />
+    <Style Selector="Button.row:pointerover /template/ Border#ItemFeedback">
+        <Setter Property="Opacity" Value="{StaticResource Opacity.ItemHover}" />
     </Style>
-    <Style Selector="Button.row:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Surface2}" />
-        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+    <Style Selector="Button.row:pressed /template/ Border#ItemFeedback, Button.row:action-pressed /template/ Border#ItemFeedback">
+        <Setter Property="Opacity" Value="{StaticResource Opacity.ItemPress}" />
+    </Style>
+    <!-- Opaque covers hide the surface underneath them. Shade the artwork separately and keep the labels clear. -->
+    <Style Selector="Border.artwork-feedback">
+        <Setter Property="Background" Value="Black" />
+        <Setter Property="Opacity" Value="0" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="Opacity" Duration="{StaticResource Motion.Press}"
+                                  Easing="{StaticResource Curve.Standard}" />
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Button.row:pressed Border.artwork-feedback, Button.row:action-pressed Border.artwork-feedback, :is(Control).item-artwork-pressed Border.artwork-feedback">
+        <Setter Property="Opacity" Value="{StaticResource Opacity.ArtworkPress}" />
     </Style>
     <Style Selector="Button.row:pressed">
         <Setter Property="RenderTransform" Value="scale(1)" />
-    </Style>
-    <Style Selector="Button.row:pressed /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Surface3}" />
-    </Style>
-    <Style Selector="Button.row.card:pointerover /template/ Border#CardFeedback">
-        <Setter Property="Background" Value="{DynamicResource Surface2}" />
-        <Setter Property="Opacity" Value="0.15" />
-    </Style>
-    <Style Selector="Button.row.card:pressed /template/ Border#CardFeedback">
-        <Setter Property="Background" Value="{DynamicResource Surface3}" />
-        <Setter Property="Opacity" Value="0.26" />
     </Style>
     <Style Selector="CheckBox.row">
         <Setter Property="MinHeight" Value="{StaticResource Size.Touch}" />
@@ -107,7 +160,8 @@
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Template">
             <ControlTemplate>
-                <Border Background="{TemplateBinding Background}">
+                <Panel Background="Transparent">
+                    <Border Name="ItemFeedback" Theme="{StaticResource ItemFeedback}" />
                     <Grid ColumnDefinitions="Auto,*" Margin="12,0" ColumnSpacing="12">
                         <Border Name="RowCheck" Width="20" Height="20" CornerRadius="3" BorderThickness="2"
                                 BorderBrush="{DynamicResource Text.Secondary}" VerticalAlignment="Center">
@@ -120,11 +174,17 @@
                             </Panel>
                         </Border>
                         <ContentPresenter Grid.Column="1" Name="RowCheckLabel" VerticalAlignment="Center"
-                                          Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
+                                          Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}">
+                            <ContentPresenter.DataTemplates>
+                                <DataTemplate DataType="x:String">
+                                    <TextBlock Text="{ReflectionBinding}" TextWrapping="Wrap" />
+                                </DataTemplate>
+                            </ContentPresenter.DataTemplates>
+                        </ContentPresenter>
                         <Border Grid.ColumnSpan="2" Name="RowCheckFocus" Margin="-12,0"
                                 BorderThickness="2" IsHitTestVisible="False" />
                     </Grid>
-                </Border>
+                </Panel>
             </ControlTemplate>
         </Setter>
     </Style>
@@ -138,11 +198,11 @@
     <Style Selector="CheckBox.row:focus-visible /template/ Border#RowCheckFocus">
         <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
     </Style>
-    <Style Selector="CheckBox.row:pointerover">
-        <Setter Property="Background" Value="{DynamicResource Surface2}" />
+    <Style Selector="CheckBox.row:pointerover /template/ Border#ItemFeedback">
+        <Setter Property="Opacity" Value="{StaticResource Opacity.ItemHover}" />
     </Style>
-    <Style Selector="CheckBox.row:pressed">
-        <Setter Property="Background" Value="{DynamicResource Surface3}" />
+    <Style Selector="CheckBox.row:pressed /template/ Border#ItemFeedback">
+        <Setter Property="Opacity" Value="{StaticResource Opacity.ItemPress}" />
     </Style>
     <Style Selector="ListBoxItem.row-host">
         <Setter Property="Padding" Value="0" />
@@ -156,15 +216,6 @@
             </ControlTemplate>
         </Setter>
     </Style>
-    <Style Selector=":is(Border).download-row:pressed">
-        <Setter Property="Background" Value="{DynamicResource Surface3}" />
-    </Style>
-    <Style Selector="Button.download-row-surface:pressed, Button.download-row-action:pressed">
-        <Setter Property="RenderTransform" Value="scale(1)" />
-    </Style>
-    <Style Selector="Button.download-row-surface:pressed /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="Transparent" />
-    </Style>
     <Style Selector="Button:disabled">
         <Setter Property="Opacity" Value="0.38" />
     </Style>
@@ -174,7 +225,10 @@
     <Style Selector="Button.row-action:disabled TextBlock.row-action-label">
         <Setter Property="Opacity" Value="0.38" />
     </Style>
-    <Style Selector="Button.flat:disabled /template/ ContentPresenter#PART_ContentPresenter, Button.row:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.flat:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.row:disabled /template/ Border#ItemBackground">
         <Setter Property="Background" Value="Transparent" />
     </Style>
 </Styles>

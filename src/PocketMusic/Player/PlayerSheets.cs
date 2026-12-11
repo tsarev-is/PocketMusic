@@ -49,12 +49,8 @@ internal static class PlayerSheets
     /// </returns>
     public static Button Row(string label, Action click, string? name = null)
     {
-        var row = Ui.Button(label, click, "row");
+        var row = Ui.Row(label, click);
         row.Name = name;
-        row.MinHeight = 56;
-        row.HorizontalAlignment = HorizontalAlignment.Stretch;
-        row.HorizontalContentAlignment = HorizontalAlignment.Left;
-        AutomationProperties.SetName(row, label);
         return row;
     }
 
@@ -467,7 +463,7 @@ internal static class PlayerSheets
         total.TextWrapping = TextWrapping.Wrap;
         total.TextTrimming = TextTrimming.None;
         total.MaxLines = 0;
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { save, clear } };
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { save, clear } };
         actions.Margin = new Thickness(0, 0, -12, 0);
         var footer = new StackPanel { Children = { total, actions } };
         void Update()

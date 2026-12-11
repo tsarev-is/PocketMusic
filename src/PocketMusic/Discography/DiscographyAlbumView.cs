@@ -361,13 +361,13 @@ internal sealed partial class DiscographyAlbumView : Grid
         {
             var line = string.Join(" · ", new[] { edition.Title, edition.Date, edition.Country,
                 PocketMusic.Core.Text.RuPlural.Track.Count(edition.Tracks.Count), edition == _model.Edition ? "Выбрано" : null }.Where(s => s is not null));
-            list.Children.Add(Ui.Button(line, () =>
+            list.Children.Add(Ui.Row(line, () =>
             {
                 host.TryCloseTop();
                 _preview?.Cancel();
                 _awaitingChoice = null;
                 _ = _model.ChooseAsync(edition);
-            }, "row"));
+            }));
         }
         host.Show(new BottomSheet(Ui.Text("Выберите издание", "Title2"), list, Ui.Button("Назад", () => host.TryCloseTop(), "text")));
     }

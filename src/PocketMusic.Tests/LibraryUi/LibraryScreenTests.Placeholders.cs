@@ -123,14 +123,19 @@ public sealed partial class LibraryScreenTests
         var left = cards.First();
         var line = left.FindAncestorOfType<ListBoxItem>()!;
         Assert.That(cards.Count(card => card.FindAncestorOfType<ListBoxItem>() == line), Is.EqualTo(2), "two cards share the grid line");
+        var right = cards.Single(card => card != left && card.FindAncestorOfType<ListBoxItem>() == line);
         var point = h.BoundsInWindow(left).Center;
+        var leftFeedback = left.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "ItemFeedback");
+        var rightFeedback = right.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "ItemFeedback");
+        leftFeedback.Transitions = rightFeedback.Transitions = null;
 
         h.Window.MouseDown(point, Avalonia.Input.MouseButton.Left);
         h.Pump();
         try
         {
-            var feedback = left.GetVisualDescendants().OfType<Avalonia.Controls.Border>().Single(b => b.Name == "CardFeedback");
-            Assert.That(feedback.Opacity, Is.GreaterThan(0), "the pressed card shows its feedback");
+            Assert.That(leftFeedback.Bounds.Size, Is.EqualTo(left.Bounds.Size));
+            Assert.That(leftFeedback.Opacity, Is.GreaterThan(0), "the pressed card shows its feedback");
+            Assert.That(rightFeedback.Opacity, Is.Zero, "the adjacent card stays unlit");
             var presenter = line.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>()
                 .First(p => p.TemplatedParent == line);
             var lit = line.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>()

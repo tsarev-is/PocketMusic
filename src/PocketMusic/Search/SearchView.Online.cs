@@ -31,38 +31,21 @@ public sealed partial class SearchView
     // The switch «Коллекция | Найти и скачать»: two segments in the style of «Загрузки | Желаемое».
     private Control CreateModeBar()
     {
-        _modeCollection = ModeSegment(OnlineSearchTexts.ModeCollection, "SearchModeCollection", SearchMode.Collection);
-        _modeNetwork = ModeSegment(OnlineSearchTexts.ModeFindAndDownload, "SearchModeNetwork", SearchMode.FindAndDownload);
+        _modeCollection = Ui.Segment(OnlineSearchTexts.ModeCollection, "SearchModeCollection", () => Run(() => _model.SelectModeAsync(SearchMode.Collection)));
+        _modeNetwork = Ui.Segment(OnlineSearchTexts.ModeFindAndDownload, "SearchModeNetwork", () => Run(() => _model.SelectModeAsync(SearchMode.FindAndDownload)));
         var bar = new UniformGrid { Name = "SearchModes", Columns = 2, Margin = new Thickness(16, 8, 16, 0), Children = { _modeCollection, _modeNetwork } };
         AutomationProperties.SetName(bar, OnlineSearchTexts.ModeName);
         _modeBar = bar;
         return bar;
     }
 
-    private Button ModeSegment(string label, string name, SearchMode mode)
-    {
-        var button = Ui.Button(label, () => Run(() => _model.SelectModeAsync(mode)), "secondary");
-        button.Name = name;
-        button.HorizontalAlignment = HorizontalAlignment.Stretch;
-        button.HorizontalContentAlignment = HorizontalAlignment.Center;
-        button.MinHeight = 48;
-        return button;
-    }
-
     private void ShowMode()
     {
         _modeBar!.IsVisible = _model.OnlineAvailable;
-        SetSelected(_modeCollection!, !_model.InOnline);
-        SetSelected(_modeNetwork!, _model.InOnline);
+        Ui.SelectSegment(_modeCollection!, !_model.InOnline);
+        Ui.SelectSegment(_modeNetwork!, _model.InOnline);
         _chips[4].IsVisible = !_model.InOnline;
         _field.SetMode(_model.InOnline);
-    }
-
-    private static void SetSelected(Button button, bool selected)
-    {
-        button.Classes.Set("primary", selected);
-        button.Classes.Set("secondary", !selected);
-        AutomationProperties.SetItemStatus(button, selected ? "выбрано" : "");
     }
 
     // The screen of the mode «Найти и скачать».
@@ -409,7 +392,7 @@ public sealed partial class SearchView
             }
 
             var state = source;
-            var press = new Button
+            var press = new ItemSurface
             {
                 Name = "OnlineSourceItem",
                 Content = item,
@@ -419,7 +402,6 @@ public sealed partial class SearchView
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 VerticalContentAlignment = VerticalAlignment.Center,
             };
-            press.Classes.AddRange(["text", "flat"]);
             AutomationProperties.SetName(press, text + ". " + OnlineSearchTexts.SourceReason(state));
             press.Click += (_, _) => ShowSourceState(state);
             row.Children.Add(press);
@@ -1035,7 +1017,7 @@ public sealed partial class SearchView
             // The title line and the facts of the copy: the source, the format, the size, the duration, the slot or queue of a peer.
             var facts = OnlineSearchTexts.CopyFacts(item);
             var lines = new StackPanel { Children = { Ui.Text(text, "Body", 2), Ui.Text(facts, "Caption", 2) } };
-            var option = new Button
+            var option = new ItemSurface
             {
                 Name = "CopyOption",
                 Content = lines,
@@ -1044,7 +1026,6 @@ public sealed partial class SearchView
                 MinHeight = 56,
             };
             text = text + ". " + facts;
-            option.Classes.Add("row");
             AutomationProperties.SetName(option, text);
             option.Click += (_, _) =>
             {

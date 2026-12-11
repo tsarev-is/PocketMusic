@@ -305,13 +305,18 @@ public sealed class HistoryImportService
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        return await _writer.ExecuteAsync(connection => connection.Insert(
-            """
-            INSERT INTO history_import(batch_key, source, file_hash, state, phase, created_at)
-            VALUES(@key, 'pending', '', 'running', 'parsing', @now)
-            """,
-            ("@key", NewBatch()),
-            ("@now", now)), cancellationToken).ConfigureAwait(false);
+        // A cancellation during the commit must still return the marker ID so the caller can remove it.
+        return await _writer.ExecuteAsync(connection =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return connection.Insert(
+                """
+                INSERT INTO history_import(batch_key, source, file_hash, state, phase, created_at)
+                VALUES(@key, 'pending', '', 'running', 'parsing', @now)
+                """,
+                ("@key", NewBatch()),
+                ("@now", now));
+        }).ConfigureAwait(false);
     }
 
     /// <summary>

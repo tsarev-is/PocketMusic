@@ -47,28 +47,12 @@ public static class CandidateSheet
             var text = DownloadTexts.CandidateLine(candidate);
             var label = Ui.Text(text, "Body", 2);
             label.Margin = new Thickness(12, 0);
-            label.IsHitTestVisible = false;
-            AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
-            var option = new Button
-            {
-                MinHeight = 56,
-            };
-            option.Classes.Add("row");
-            AutomationProperties.SetName(option, text);
-            option.Click += async (_, _) =>
+            var play = preview is null ? null : Ui.IconButton(Icons.PlayArrow, DownloadTexts.Preview, () => preview.Play(candidate));
+            var row = new ItemRow(text, async () =>
             {
                 host.TryCloseTop();
                 await choose(candidate);
-            };
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            row.Place(option, 0);
-            Grid.SetColumnSpan(option, 2);
-            row.Place(label, 0);
-            if (preview is not null)
-            {
-                row.Place(Ui.IconButton(Icons.PlayArrow, DownloadTexts.Preview, () => preview.Play(candidate)), 1);
-            }
-
+            }, label, play);
             body.Children.Add(row);
         }
 

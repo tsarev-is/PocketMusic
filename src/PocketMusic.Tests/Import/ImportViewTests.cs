@@ -412,7 +412,7 @@ public sealed class ImportViewTests
         var sheet = window.GetVisualDescendants().OfType<ImportSheetView>().Single();
         var retry = sheet.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RetryButton" && b.IsEffectivelyVisible);
         var rowText = sheet.GetVisualDescendants().OfType<StackPanel>().First(p => p.Name == "RowText");
-        var rowSurface = sheet.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("row") && b.IsEffectivelyVisible);
+        var rowSurface = sheet.GetVisualDescendants().OfType<ItemSurface>().First(b => b.IsEffectivelyVisible);
 
         Assert.Multiple(() =>
         {
@@ -424,6 +424,7 @@ public sealed class ImportViewTests
             Assert.That(retry.Content, Is.EqualTo("Повторить"));
             Assert.That(retry.Focusable, Is.True);
         });
+        DesignControlTests.AssertItemFeedback(window, (Control)rowSurface.Parent!, rowSurface);
     }
 
     [AvaloniaTest]

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.Layout;
@@ -259,6 +260,42 @@ public sealed class OnlineLayoutViewTests
     }
 
     [AvaloniaTest]
+    public async Task NarrowSearchAtLargeTypeKeepsFullArtistAndTrackSurfaces()
+    {
+        const string artist = "Исполнитель с очень длинным именем, которое занимает больше одной строки";
+        const string track = "Очень длинное название концертной записи в полной версии";
+        await using var s = new Scene(src => src.Results = _ =>
+        [
+            Raws.Artist("UClongname", artist),
+            Raws.Track("vid00000001", track, artist, durationMs: 213_000),
+        ]);
+        var window = s.Rig.Harness.Window;
+        window.Width = 280;
+        DesignSystem.Typography.Apply(window.Resources, new DesignControlTests.Font(1.3));
+        await s.SearchAsync();
+
+        var artistRow = s.Section(OnlineSearchTexts.Artists)!.Children.OfType<ItemSurface>().Single();
+        Assert.That(AutomationProperties.GetName(artistRow), Does.Contain(artist));
+        var artistLabel = artistRow.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == artist);
+        var trackRow = s.All<NetworkTrackRow>().Single();
+        var trackTitle = trackRow.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Text == track);
+        var download = trackRow.Button;
+        Assert.Multiple(() =>
+        {
+            Assert.That(artistRow.Bounds.Width, Is.EqualTo(s.View.Scroller.Viewport.Width));
+            Assert.That(artistLabel.TextTrimming, Is.EqualTo(TextTrimming.CharacterEllipsis));
+            Assert.That(trackTitle.Bounds.Width, Is.GreaterThan(0));
+            Assert.That(trackTitle.TranslatePoint(new Point(trackTitle.Bounds.Width, 0), trackRow)!.Value.X,
+                Is.LessThan(download.TranslatePoint(default, trackRow)!.Value.X));
+            Assert.That(download.TranslatePoint(new Point(download.Bounds.Width, 0), trackRow)!.Value.X,
+                Is.LessThanOrEqualTo(trackRow.Bounds.Width));
+        });
+        DesignResourceTests.AssertSharedRows(s.View);
+        DesignControlTests.AssertItemFeedback(window, artistRow, artistRow);
+        DesignControlTests.AssertItemFeedback(window, trackRow, trackRow.GetVisualDescendants().OfType<ItemSurface>().Single());
+    }
+
+    [AvaloniaTest]
     public async Task LabelsAreCompactAndTakeNoLineOfTheirOwn()
     {
         await using var s = new Scene(src => src.Results = _ =>
@@ -275,7 +312,10 @@ public sealed class OnlineLayoutViewTests
         Assert.Multiple(() =>
         {
             Assert.That(Chip(live, "LIVE"), Is.Not.Null, "the version label after the title");
-            Assert.That(Chip(live, OnlineSearchTexts.Official), Is.Not.Null);
+            var official = Chip(live, OnlineSearchTexts.Official);
+            Assert.That(official, Is.TypeOf<Border>());
+            Assert.That(official!.VerticalAlignment, Is.EqualTo(VerticalAlignment.Center));
+            Assert.That(official.Bounds.Height, Is.EqualTo(official.DesiredSize.Height).Within(.5));
             Assert.That(Chip(upload, OnlineSearchTexts.ReuploadLabel), Is.Not.Null);
             Assert.That(upload.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == OnlineSearchTexts.Reupload), Is.False, "no long phrase on a line of its own");
             Assert.That(live.Bounds.Height, Is.LessThanOrEqualTo(72), "two lines, as a row of a track (64 dp)");

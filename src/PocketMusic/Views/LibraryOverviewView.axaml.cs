@@ -1,5 +1,4 @@
 using System.Windows.Input;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
@@ -34,12 +33,7 @@ public partial class LibraryOverviewView : UserControl
     {
         var empty = new EmptyState(Icons.LibraryMusic, Strings.LibraryEmptyTitle, Strings.LibraryEmptyText, label, command);
         if (secondLabel is not null && secondCommand is not null)
-        {
-            var second = new Button { Content = secondLabel, Command = secondCommand };
-            second.Classes.Add("secondary");
-            AutomationProperties.SetName(second, secondLabel);
-            empty.Children.Add(second);
-        }
+            empty.AddAction(secondLabel, secondCommand);
 
         EmptyHost.Content = empty;
     }

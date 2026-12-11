@@ -62,7 +62,7 @@ public sealed partial class LibraryScreen
         var likes = await actions.Catalogue.List(new(Section.Tracks, new(ListSort.Liked, true), Favorites: true)).CountAsync();
         if (!overview || likes > 0 || await actions.Catalogue.List(new(Section.Albums, new(ListSort.Liked, true), Favorites: true)).CountAsync() > 0)
             items.Add(ObjectRow(new(0, Strings.LibFavorites, likes == 0 ? Strings.LibNothingYet : RuPlural.Track.Count(likes), Section.Playlists), false));
-        var create = Ui.Button(Strings.CreatePlaylist, () => actions.PlaylistSheets.NewPlaylist(), "row");
+        var create = Ui.Row(Strings.CreatePlaylist, () => actions.PlaylistSheets.NewPlaylist());
         create.Padding = new(0);
         create.MinHeight = 64;
         create.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -108,12 +108,12 @@ public sealed partial class LibraryScreen
             var row = await actions.ObjectAsync(target);
             if (row == null) continue;
             var position = index;
-            var tile = Ui.Button("", () =>
+            var tile = new MediaCard(row.Title);
+            tile.Click += (_, _) =>
             {
                 if (pin.Action == "open") actions.Open(target);
                 else actions.Run(() => actions.PlayAsync(LibraryScreenModel.Contents(target), row.Title, shuffle: pin.Action == "shuffle"));
-            }, "row");
-            tile.Classes.Add("card");
+            };
             var art = await ObjectArt(row, 104);
             var face = new Grid { Children = { art } };
             if (pin.Action != "open") face.Children.Add(new PmIcon
@@ -523,21 +523,15 @@ public sealed partial class LibraryScreen
             album.MenuRequested += gridCell ? () => SelectRows(row.Id) : Menu;
             return album;
         }
-        var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, IsHitTestVisible = false };
-        AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
         var size = row.Kind == Section.Artists ? 56 : 48;
         var art = new Border { Width = size, Height = size };
         actions.Run(async () => art.Child = await ObjectArt(row, size));
-        face.Place(art, 0);
-        face.Place(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(row.Title, "Headline", 2), Ui.Text(subtitle, "Subhead", 2) } }, 1);
-        var button = new MediaCard(row.Title + ", " + subtitle, false);
-        button.Click += (_, _) => Open();
-        button.MenuRequested += Menu;
-        var line = new Grid { ColumnDefinitions = new("*,Auto") };
-        line.Place(button, 0);
-        Grid.SetColumnSpan(button, 2);
-        line.Place(face, 0);
-        line.Place(Ui.IconButton(Icons.MoreVert, string.Format(Strings.LibMoreFor, row.Title), Menu), 1);
+        var face = ItemRow.ArtworkAndLabels(art, row.Title, subtitle);
+        // The list already supplies its horizontal gutters.
+        face.Margin = new Thickness(0, 4);
+        var line = new ItemRow(row.Title + ", " + subtitle, Open, face,
+            Ui.IconButton(Icons.MoreVert, string.Format(Strings.LibMoreFor, row.Title), Menu));
+        line.Surface.MenuRequested += Menu;
         return line;
     }
 

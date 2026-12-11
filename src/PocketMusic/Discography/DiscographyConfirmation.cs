@@ -181,7 +181,7 @@ internal static class DiscographyConfirmation
                     var source = new MediaCard(row.Release.Title + ", " + DiscographyText.Source(candidate))
                     {
                         Content = content, MinHeight = 48, Padding = new Thickness(12, 8),
-                        CornerRadius = new(12), HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                        HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     };
                     source.Role(Button.BackgroundProperty, "Surface2");
                     source.Click += (_, _) =>
@@ -282,9 +282,8 @@ internal static class DiscographyConfirmation
             }
 
             // The whole row is pressed, in the shared row style.
-            var button = new Button { Name = "AlbumCandidate", Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 48 };
+            var button = new ItemSurface { Name = "AlbumCandidate", Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 48 };
             AutomationProperties.SetName(button, candidate.Copy.Title + ". " + DiscographyText.CandidateLine(AlbumCandidateFacts.Of(candidate, candidate.Copy.Source)));
-            button.Classes.Add("row");
             button.Click += (_, _) =>
             {
                 choose(index);

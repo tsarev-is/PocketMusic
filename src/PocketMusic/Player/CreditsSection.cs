@@ -216,12 +216,10 @@ internal sealed class CreditsSection : StackPanel
                     return;
                 }
 
-                var link = Ui.Button(line, () => open(artist));
+                var link = Ui.Row(line, () => open(artist));
                 link.Name = "CreditArtist" + artist;
-                link.Classes.Add("flat");
                 link.MinHeight = PersonHeight;
                 link.Padding = new Thickness(0);
-                link.HorizontalAlignment = HorizontalAlignment.Left;
                 link.Role(Button.ForegroundProperty, "Accent");
                 AutomationProperties.SetName(link, line);
                 host.Content = link;

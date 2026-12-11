@@ -262,6 +262,49 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task NarrowLibraryAtLargeTypeKeepsLongAlbumAndTrackTitlesInsideTheirRows()
+    {
+        const string albumName = "Очень длинное название альбома для проверки раскладки на экране библиотеки";
+        const string trackName = "Очень длинное название трека, которое целиком не помещается";
+        await using var h = Start(width: 280, scale: 1.3, height: 1000, arrange: shell =>
+            shell.Library.Writer.ExecuteAsync(db =>
+            {
+                db.Execute("UPDATE release SET title=@title,title_norm=@title WHERE id=1", ("@title", albumName));
+                db.Execute("UPDATE recording SET title=@title WHERE id=1", ("@title", trackName));
+                db.Execute("UPDATE track SET title_norm=@title,disc_no=1 WHERE id=1", ("@title", trackName));
+            }).GetAwaiter().GetResult());
+        h.Click(Button(Screen(h), "Альбомы"));
+        Rendered(h, albumName);
+        var root = Screen(h);
+        var card = Find<AlbumCard>(root, card => card.Tag is ListRow { Id: 1 })!;
+        var cardTitle = Find<TextBlock>(card, text => text.Text == albumName)!;
+        Assert.That(cardTitle.TextTrimming, Is.EqualTo(TextTrimming.CharacterEllipsis));
+        DesignControlTests.AssertInside(cardTitle, card);
+        var neighbor = card.FindAncestorOfType<ListBoxItem>()!.GetVisualDescendants().OfType<AlbumCard>().FirstOrDefault(other => other != card);
+        if (neighbor is not null)
+            Assert.That(h.BoundsInWindow(card).Intersects(h.BoundsInWindow(neighbor)), Is.False);
+        DesignResourceTests.AssertSharedRows(root);
+
+        h.Navigator.Open(new AlbumRef(1));
+        Rendered(h, trackName);
+        root = Screen(h);
+        var heading = Find<TextBlock>(root, text => text.Name == "AlbumHeading")!;
+        var track = Find<PocketMusic.DesignSystem.Controls.TrackRow>(root, row => row.Model.Title == trackName)!;
+        var trackTitle = Find<TextBlock>(track, label => label.Text == trackName)!;
+        var menu = track.GetVisualDescendants().OfType<Button>().Single(button => button.Classes.Contains("icon"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(heading.Text, Is.EqualTo(albumName));
+            Assert.That(heading.TextTrimming, Is.EqualTo(TextTrimming.CharacterEllipsis));
+            Assert.That(trackTitle.TextTrimming, Is.EqualTo(TextTrimming.CharacterEllipsis));
+            Assert.That(h.BoundsInWindow(trackTitle).Right, Is.LessThanOrEqualTo(h.BoundsInWindow(menu).Left));
+            DesignControlTests.AssertInside(heading, root);
+            DesignControlTests.AssertInside(menu, track);
+        });
+        DesignResourceTests.AssertSharedRows(root);
+    }
+
+    [AvaloniaTest]
     public async Task AlbumHeroScrollsIntoToolbarAndFooterEndsList()
     {
         await using var h = Start(90);
@@ -732,11 +775,14 @@ public sealed partial class LibraryScreenTests
         h.Shell.HandleBack();
         h.View.FinishTransitions();
         h.Click(Button(Screen(h), "Исполнители"));
-        MediaCard? artist = null;
+        ItemSurface? artist = null;
         ShellHarness.PumpUntil(() =>
-            (artist = Find<MediaCard>(Screen(h), row => AutomationProperties.GetName(row)?.StartsWith("Земфира,", StringComparison.Ordinal) == true)) is not null);
-        var menu = ((Grid)artist!.Parent!).Children.OfType<Button>().Single(button => button != artist);
-        DesignControlTests.TapRowCorner(h.Window, artist, corner, rightInset: menu.Bounds.Width);
+            (artist = Find<ItemSurface>(Screen(h), row => AutomationProperties.GetName(row)?.StartsWith("Земфира,", StringComparison.Ordinal) == true)) is not null);
+        Assert.That(artist?.Parent, Is.TypeOf<ItemRow>());
+        var row = (ItemRow)artist!.Parent!;
+        var menu = row.Children.OfType<Button>().Single(button => button != artist);
+        DesignControlTests.AssertItemFeedback(h.Window, row, artist);
+        DesignControlTests.TapRowCorner(h.Window, row, corner, rightInset: menu.Bounds.Width);
         Assert.That(Screen(h).Model.Target, Is.EqualTo(new ArtistRef(1)));
     }
 
@@ -1355,7 +1401,7 @@ public sealed partial class LibraryScreenTests
         Assert.That(blocks[1].Content, Is.TypeOf<Shelf>());
         Assert.That(blocks[2].Content, Is.TypeOf<Shelf>());
         Assert.That(Find<Button>(blocks[3].Content!, b => AutomationProperties.GetName(b)?.StartsWith("Любимое") == true), Is.Not.Null);
-        Assert.That(blocks[4].Content, Is.TypeOf<Button>());
+        Assert.That(blocks[4].Content, Is.TypeOf<ItemSurface>());
         Assert.That(blocks[5].Spec!.Section, Is.EqualTo(Section.Playlists));
         h.Click(Button(blocks[1].Content!, "Все"));
         Rendered(h, "3 альбома");

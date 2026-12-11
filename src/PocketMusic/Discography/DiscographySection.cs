@@ -30,7 +30,7 @@ internal sealed class DiscographySection : StackPanel
     private readonly DispatcherTimer _progress = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly DispatcherTimer _presence = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly DispatcherTimer _visibleCovers = new() { Interval = TimeSpan.FromMilliseconds(120) };
-    private readonly Dictionary<string, AlbumCard> _cards = [];
+    private readonly Dictionary<string, ReleaseTile> _cards = [];
     private Button? _downloadMissing;
     private ScrollViewer? _scroll;
 
@@ -309,7 +309,7 @@ internal sealed class DiscographySection : StackPanel
         var cards = new AdaptiveGridPanel { Name = "DiscographyReleases" };
         foreach (var row in rows)
         {
-            var card = new AlbumCard(this, row, showSource);
+            var card = new ReleaseTile(this, row, showSource);
             _cards[row.Release.Id] = card;
             cards.Children.Add(card);
         }
@@ -345,15 +345,15 @@ internal sealed class DiscographySection : StackPanel
             return;
         var choices = new StackPanel();
         foreach (var (label, byName) in new[] { ("По году", false), ("По названию", true) })
-            choices.Children.Add(Ui.Button(label, () =>
+            choices.Children.Add(Ui.Row(label, () =>
             {
                 host.TryCloseTop();
                 _ = _model.SetOptionsAsync(_model.Options with { ByName = byName });
-            }, "row"));
+            }));
         host.Show(new BottomSheet(Ui.Text("Сортировка", "Title2"), choices, Ui.Button("Назад", () => host.TryCloseTop(), "secondary")));
     }
 
-    private sealed class AlbumCard : StackPanel
+    private sealed class ReleaseTile : StackPanel
     {
         private readonly DiscographySection _section;
         private readonly Button _open;
@@ -368,10 +368,12 @@ internal sealed class DiscographySection : StackPanel
         internal DiscographyRow Row { get; private set; }
         internal void KeepCoverDecoded(bool decode) => _cover.SetDecode(decode);
 
-        internal AlbumCard(DiscographySection section, DiscographyRow row, bool showSource)
+        internal ReleaseTile(DiscographySection section, DiscographyRow row, bool showSource)
         {
             _section = section;
             Row = row;
+            _cover.Art.FillWidth();
+            _cover.Art.HorizontalAlignment = HorizontalAlignment.Center;
             _cover.Art.Fallback = ArtworkPlaceholders.ForAlbum(row.Release.Artist ?? section._model.Artist.Name, row.Release.Title);
             var content = new StackPanel
             {
@@ -398,12 +400,11 @@ internal sealed class DiscographySection : StackPanel
                 content.Children.Add(Ui.Text(date[..4], "Caption"));
             content.Children.Add(_mark);
             content.Children.Add(_selection);
-            _open = new Button
+            _open = new MediaCard(row.Release.Title)
             {
                 Content = content, Name = "DiscographyRelease." + row.Release.Id, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(4),
             };
-            _open.Classes.AddRange(["row", "card"]);
             _open.Click += (_, _) => _section.Open(Row);
             _retry = Ui.Button("Ещё раз", () => { if (Row.Job is { } job) _ = _section._pages.RetryAsync(job); }, "text");
             _wish = Ui.Button(OnlineSearchTexts.AddToWishlist, () => { if (Row.Job is { } job) _ = _section._pages.WishAsync(job); }, "text");
@@ -553,18 +554,17 @@ internal sealed class DiscographySection : StackPanel
                 Spacing = 4,
                 Children = { Ui.Text(artist.Name, "Headline", 2), Ui.Text(description, "Subhead", 2), covers },
             };
-            var option = new Button { Content = contents, HorizontalAlignment = HorizontalAlignment.Stretch,
+            var option = new ItemSurface { Content = contents, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 56, Padding = new Thickness(12, 8) };
-            option.Classes.Add("row");
             AutomationProperties.SetName(option, artist.Name + " · " + description);
             option.Click += (_, _) => { host.TryCloseTop(); _ = _model.ChooseArtistAsync(choice); };
             list.Children.Add(option);
         }
-        list.Children.Add(Ui.Button("Нет в списке", () =>
+        list.Children.Add(Ui.Row("Нет в списке", () =>
         {
             host.TryCloseTop();
             _ = _model.ChooseArtistAsync(null);
-        }, "row"));
+        }));
         host.Show(new BottomSheet(Ui.Text("Выберите исполнителя", "Title2"), list, Ui.Button("Назад", () => host.TryCloseTop(), "text"))
         {
             Name = "DiscographyArtistChoice",

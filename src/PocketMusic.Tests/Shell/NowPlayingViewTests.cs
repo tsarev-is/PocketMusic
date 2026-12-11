@@ -583,6 +583,34 @@ public sealed class NowPlayingViewTests
     }
 
     [AvaloniaTest]
+    public async Task NarrowNowPlayingAtLargeTypeFitsTransportAndAllRoundButtonsInsideTheInsets()
+    {
+        await using var shell = ShellHarness.Create(width: 280, fontScale: 1.3);
+        shell.Facts.Lyrics[1] = new LyricsText("Строка", null);
+        shell.View.Insets.Override(new Thickness(28, 24, 20, 32));
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+        ShellHarness.PumpUntil(() => shell.NowPlaying.HasLyrics);
+        Settle(shell);
+
+        var names = new[] { "ShuffleButton", "PreviousButton", "NowPlayingPlayPause", "NextButton", "RepeatButton",
+            "LyricsButton", "QueueButton", "TimerButton", "OutputButton", "FormatButton" };
+        var targets = names.Select(name => shell.BoundsInWindow(shell.Get<Button>(name))).ToArray();
+        for (var index = 0; index < names.Length; index++)
+        {
+            var target = targets[index];
+            Assert.Multiple(() =>
+            {
+                Assert.That(target.Width, Is.GreaterThanOrEqualTo(48), names[index]);
+                Assert.That(target.Left, Is.GreaterThanOrEqualTo(28 - .5), names[index]);
+                Assert.That(target.Right, Is.LessThanOrEqualTo(280 - 20 + .5), names[index]);
+                Assert.That(target.Bottom, Is.LessThanOrEqualTo(800 - 32 + .5), names[index]);
+                Assert.That(targets.Take(index).Any(other => other.Intersects(target.Deflate(new Thickness(.5)))), Is.False, names[index]);
+            });
+        }
+    }
+
+    [AvaloniaTest]
     public async Task WithoutLyrics_FourRoundButtons_WithoutAGap()
     {
         await using var shell = ShellHarness.Create();

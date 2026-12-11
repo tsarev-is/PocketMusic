@@ -128,6 +128,58 @@ public sealed class SearchViewReviewTests
     }
 
     [AvaloniaTest]
+    public async Task ScrollingForwardOneRowAtATimeKeepsTheViewportAlignedWithTheResults()
+    {
+        await using var h = new Disposer(LongList(150));
+        var rig = h.Rig;
+        Show(rig, "paged");
+        rig.Harness.Click(Find<Chip>(rig, c => c.Name == "ChipTracks")!);
+        Await(rig, () => rig.Model.Results?.Chip == SearchChip.Tracks && All<TrackRow>(rig).Any());
+
+        var scroll = rig.View.Scroller;
+        var viewport = scroll.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ScrollContentPresenter>()
+            .Single(presenter => presenter.TemplatedParent == scroll);
+        var first = All<TrackRow>(rig).First();
+        var height = first.Bounds.Height;
+        var origin = first.TranslatePoint(default, viewport)!.Value.Y;
+
+        for (var index = 20; index <= 30; index++)
+        {
+            scroll.Offset = new Vector(0, origin + index * height + 1);
+            rig.Harness.Pump();
+
+            var top = All<TrackRow>(rig).Single(row =>
+            {
+                var y = row.TranslatePoint(default, viewport)!.Value.Y;
+                return y <= 0 && y + row.Bounds.Height > 0;
+            });
+            Assert.That(top.Model.Title, Is.EqualTo(rig.Model.Results!.Tracks[index].Title), $"row at offset {scroll.Offset.Y}");
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task ScrollingBackKeepsSharedRowsThatAreStillInTheViewport()
+    {
+        await using var h = new Disposer(LongList(150));
+        var rig = h.Rig;
+        Show(rig, "paged");
+        rig.Harness.Click(Find<Chip>(rig, c => c.Name == "ChipTracks")!);
+        Await(rig, () => rig.Model.Results?.Chip == SearchChip.Tracks && All<TrackRow>(rig).Any());
+
+        var height = All<TrackRow>(rig).First().Bounds.Height;
+        rig.View.Scroller.Offset = new Vector(0, 20 * height);
+        rig.Harness.Pump();
+        var rows = All<TrackRow>(rig).ToArray();
+        var middle = rows[rows.Length / 2];
+        rig.View.Scroller.Offset = new Vector(0, 18 * height);
+        rig.Harness.Pump();
+        var scrolled = All<TrackRow>(rig).ToArray();
+        Assert.That(scrolled, Does.Contain(middle));
+        Assert.That(scrolled.Select(row => row.Model.Title), Is.Ordered.Using<string>(StringComparer.Ordinal));
+        Assert.That(scrolled, Has.Length.LessThan(60));
+    }
+
+    [AvaloniaTest]
     public async Task ReturningFromAPage_KeepsTheScrollPositionBeyondTheFirstRows()
     {
         await using var h = new Disposer(LongList(150));

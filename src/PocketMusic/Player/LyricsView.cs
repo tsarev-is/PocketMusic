@@ -304,7 +304,7 @@ public sealed class LyricsView : Grid
             label.Classes.Add("TextBody");
 
             // The highlight of a selected line reaches past the text on both sides; the text itself stays in line with the header.
-            var line = new Button
+            var line = new ItemSurface(text)
             {
                 Name = "LyricsLine" + i,
                 Content = label,
@@ -313,7 +313,6 @@ public sealed class LyricsView : Grid
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
             };
-            line.Classes.AddRange(["flat", "text"]);
             line.Click += (_, _) =>
             {
                 if (_held)
@@ -343,7 +342,6 @@ public sealed class LyricsView : Grid
                     _model.StartSelection(index);
                 }
             };
-            AutomationProperties.SetName(line, text);
             _lines.Children.Add(line);
         }
 

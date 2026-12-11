@@ -10,6 +10,7 @@ using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Shell;
+using PocketMusic.Resources;
 using PocketMusic.Texts;
 
 namespace PocketMusic.Home;
@@ -28,7 +29,7 @@ public sealed class HomeView : Grid
     private readonly StackPanel _continue = new() { Name = "ContinueSection", Spacing = 12, Margin = new Thickness(16, 0) };
     private readonly UniformGrid _continueTiles = new() { Name = "ContinueTiles", Columns = 2 };
     private readonly Shelf _recent = new(ShellTexts.RecentlyAdded, []) { Name = "RecentShelf" };
-    private readonly Button _favorites = new() { Name = "FavoritesCard" };
+    private readonly MediaCard _favorites = new(Strings.LibFavorites) { Name = "FavoritesCard" };
     private readonly Skeleton _favoritesSkeleton = new() { Height = 64, Margin = new Thickness(16, 0), IsHitTestVisible = false };
     private readonly SettingsRow _transfer;
     private readonly Control _empty;
@@ -77,52 +78,26 @@ public sealed class HomeView : Grid
             UpdateRecent(model.Snapshot);
         };
 
-        _favorites.Classes.AddRange(["flat", "text"]);
         _favorites.HorizontalAlignment = HorizontalAlignment.Stretch;
         _favorites.HorizontalContentAlignment = HorizontalAlignment.Left;
         _favorites.Margin = new Thickness(16, 0);
         _favorites.MinHeight = 64;
-        _favorites.Role(Button.BackgroundProperty, "Surface1");
         _favorites.Click += (_, _) => model.OpenFavorites();
 
         var emptyState = new EmptyState(Icons.LibraryMusic, ShellTexts.HomeEmptyTitle, ShellTexts.HomeEmptyText,
             ImportTexts.FindMusic, model.ImportEntry?.FindMusicCommand);
         emptyState.Name = "HomeEmpty";
         if (model.ImportEntry is { } entry)
-        {
-            var addFiles = new Button { Name = "HomeAddFiles", Content = ImportTexts.AddFiles, Command = entry.AddFilesCommand };
-            addFiles.Classes.Add("secondary");
-            AutomationProperties.SetName(addFiles, ImportTexts.AddFiles);
-            emptyState.Children.Add(addFiles);
-        }
-
+            emptyState.AddAction(ImportTexts.AddFiles, entry.AddFilesCommand).Name = "HomeAddFiles";
         if (model.CanOpenHistoryImport)
-        {
-            var history = new Button { Name = "HomeImportHistory", Content = Texts.HistoryImportTexts.HomeButton };
-            history.Classes.Add("secondary");
-            AutomationProperties.SetName(history, Texts.HistoryImportTexts.HomeButton);
-            history.Click += (_, _) => model.OpenHistoryImport();
-            emptyState.Children.Add(history);
-        }
-
-        foreach (var button in emptyState.Children.OfType<Button>())
-        {
-            button.HorizontalAlignment = HorizontalAlignment.Center;
-            if (button.Content is string label)
-            {
-                AutomationProperties.SetName(button, label);
-            }
-        }
+            emptyState.AddAction(HistoryImportTexts.HomeButton, new CommunityToolkit.Mvvm.Input.RelayCommand(model.OpenHistoryImport))
+                .Name = "HomeImportHistory";
 
         emptyState.Margin = new Thickness(24, 48);
         _empty = emptyState;
-        var interrupted = new Button
-        {
-            Name = "HomeImportInterrupted",
-            Content = Texts.HistoryImportTexts.Interrupted,
-            IsVisible = false,
-        };
-        interrupted.Click += (_, _) => model.OpenHistoryImport();
+        var interrupted = Ui.Row(HistoryImportTexts.Interrupted, model.OpenHistoryImport);
+        interrupted.Name = "HomeImportInterrupted";
+        interrupted.IsVisible = false;
 
         _transfer = new SettingsRow(AccountTransferTexts.Interrupted, null, model.OpenAccountTransfer)
         { IsVisible = model.TransferInterrupted, Name = "HomeTransferInterrupted", Margin = new Thickness(16, 0) };
@@ -211,13 +186,10 @@ public sealed class HomeView : Grid
 
             UpdateRecent(snapshot);
             var text = _model.FavoritesText;
-            _favorites.Content = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 12,
-                Margin = new Thickness(12, 0),
-                Children = { new PmIcon { Text = Icons.Favorite, IsFilled = true }, Ui.Text(text, "Headline") },
-            };
+            var label = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(12, 0) };
+            label.Place(new PmIcon { Text = Icons.Favorite, IsFilled = true }, 0);
+            label.Place(Ui.Text(text, "Headline"), 1);
+            _favorites.Content = label;
             AutomationProperties.SetName(_favorites, text);
         }
         if (!_recentInteraction.IsActive)

@@ -165,6 +165,37 @@ public sealed class DiscographyViewTests
     }
 
     [AvaloniaTest]
+    public async Task NarrowDiscographyAtLargeTypeKeepsLongTitlesAndCoversInsideTheirCards()
+    {
+        const string title = "Очень длинное название издания для проверки раскладки дискографии";
+        await using var rig = await DiscographyRig.CreateAsync();
+        var longRelease = Edition(1, "long-title", title, "long-title") with { Date = "1999" };
+        var other = Edition(1, "other-release", "Альбом", "other-release") with { Date = "2001" };
+        CatalogFixture(rig, [longRelease, other]);
+        var artist = new DiscographyArtist("Исполнитель с очень длинным именем для проверки раскладки", NetworkId: "UCtest");
+        await rig.Store.SaveOptionsAsync(artist, new(CatalogTests.Nirvana));
+        await using var view = new Screen(rig);
+        view.Shell.Window.Width = 280;
+        Typography.Apply(view.Shell.Window.Resources, new DesignControlTests.Font(1.3));
+
+        view.Shell.Navigator.Open(new NetworkArtistRef(artist.NetworkId!, artist.Name));
+        view.WaitFor(() => view.Controls<MediaCard>().Count(b => b.Name?.StartsWith("DiscographyRelease.", StringComparison.Ordinal) == true) == 2);
+        var card = view.Controls<MediaCard>().Single(b => b.Name == "DiscographyRelease.long-title");
+        var neighbor = view.Controls<MediaCard>().Single(b => b.Name == "DiscographyRelease.other-release");
+        var label = card.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == title);
+        var cover = card.GetVisualDescendants().OfType<Artwork>().Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(label.TextTrimming, Is.EqualTo(Avalonia.Media.TextTrimming.CharacterEllipsis));
+            Assert.That(view.Shell.BoundsInWindow(label).Top, Is.GreaterThanOrEqualTo(view.Shell.BoundsInWindow(cover).Bottom));
+            Assert.That(view.Shell.BoundsInWindow(card).Intersects(view.Shell.BoundsInWindow(neighbor)), Is.False);
+            DesignControlTests.AssertInside(label, card);
+            DesignControlTests.AssertInside(cover, card);
+        });
+        DesignResourceTests.AssertSharedRows(view.Shell.Shell.SelectedTab.Stack.Top.View!);
+    }
+
+    [AvaloniaTest]
     public async Task ArtistPageAnnouncesNewCompletionOnceAndPlaysTheAlbumWithoutRebuildingTheCard()
     {
         await using var rig = await DiscographyRig.CreateAsync();

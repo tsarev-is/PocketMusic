@@ -36,12 +36,56 @@ internal static class Ui
         return label;
     }
 
+    internal static Control Badge(string text)
+    {
+        var badge = new Border
+        {
+            Child = Ui.Text(text, "Caption"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            CornerRadius = new(4),
+            Padding = new(6, 1),
+        };
+        badge.Role(Border.BackgroundProperty, "Surface2");
+        AutomationProperties.SetAccessibilityView(badge, AccessibilityView.Raw);
+        return badge;
+    }
+
     internal static Button Button(string label, Action click, string style = "text")
     {
         var button = new Button { Content = label };
         button.Classes.Add(style);
         button.Click += (_, _) => click();
         return button;
+    }
+
+    internal static ItemSurface Row(string label, Action click) => new(label, click)
+    {
+        Content = label,
+        Padding = new Thickness(12, 4),
+        MinHeight = 56,
+    };
+
+    internal static CheckBox CheckRow(string label, bool isChecked) => new()
+    {
+        Content = label,
+        IsChecked = isChecked,
+        Classes = { "row" },
+    };
+
+    internal static Button Segment(string label, string name, Action activate)
+    {
+        var button = Button(label, activate, "secondary");
+        button.Name = name;
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        return button;
+    }
+
+    internal static void SelectSegment(Button button, bool selected)
+    {
+        button.Classes.Set("primary", selected);
+        button.Classes.Set("secondary", !selected);
+        AutomationProperties.SetItemStatus(button, selected ? "выбрано" : "");
     }
 
     internal static Button IconButton(string glyph, string name, Action click)

@@ -67,13 +67,11 @@ public sealed class SettingsRow : Grid
         }
         else
         {
-            var button = new MediaCard(label, false)
+            var button = new ItemSurface(label, activate)
             {
-                Classes = { "flat" },
                 Content = _layout, Padding = new Thickness(0, 8), MinHeight = 56,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             };
-            button.Click += (_, _) => activate();
             _content = button;
         }
         Children.Add(_content);
@@ -158,7 +156,7 @@ public sealed class SettingsRow : Grid
     public void SetAction(Control action)
     {
         _action = action;
-        if (_content is MediaCard button && ReferenceEquals(button.Content, _layout))
+        if (_content is ItemSurface button && ReferenceEquals(button.Content, _layout))
         {
             button.Content = null;
             _layout.Margin = new Thickness(0, 8);
@@ -190,7 +188,7 @@ public sealed class SettingsRow : Grid
 
     internal void OnHold(Action menu)
     {
-        if (_content is MediaCard button) button.MenuRequested += menu;
+        if (_content is ItemSurface button) button.MenuRequested += menu;
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -236,7 +234,7 @@ public sealed class SettingsRow : Grid
         var stackAction = scale >= 1.5;
         ColumnDefinitions = new(stackAction ? "*" : "*,Auto");
         RowDefinitions = new(stackAction ? "Auto,Auto" : "Auto");
-        if (_content is MediaCard)
+        if (_content is ItemSurface)
         {
             SetColumnSpan(_content, stackAction ? 1 : 2);
             SetRowSpan(_content, stackAction ? 2 : 1);

@@ -423,6 +423,39 @@ public sealed class ShellViewTests
     }
 
     [AvaloniaTest]
+    public async Task NarrowShellAtLargeTypeReservesTheCutoutMiniPlayerAndNavigationBar()
+    {
+        await using var shell = ShellHarness.Create(width: 280, fontScale: 1.3);
+        shell.View.Insets.Override(new Thickness(12, 24, 8, 24));
+        shell.StartAlbum();
+        shell.Navigator.Open(new AlbumRef(3));
+        Settle(shell);
+
+        var content = shell.Get<Control>("ContentArea");
+        var mini = shell.Get<Control>("MiniPlayer");
+        var tabs = shell.Get<Border>("TabBar");
+        Assert.Multiple(() =>
+        {
+            var page = shell.BoundsInWindow(content);
+            var player = shell.BoundsInWindow(mini);
+            Assert.That(page.Top, Is.GreaterThanOrEqualTo(24 - .5));
+            Assert.That(page.Left, Is.GreaterThanOrEqualTo(12 - .5));
+            Assert.That(page.Right, Is.LessThanOrEqualTo(280 - 8 + .5));
+            Assert.That(page.Bottom, Is.LessThanOrEqualTo(player.Top + .5));
+            Assert.That(player.Bottom, Is.LessThanOrEqualTo(shell.BoundsInWindow(tabs).Top + .5));
+            Assert.That(shell.BoundsInWindow(shell.Get<Grid>("TabButtons")).Bottom, Is.LessThanOrEqualTo(800 - 24 + .5));
+        });
+
+        var field = shell.Get<TextBox>("TestPageField");
+        field.Focus();
+        shell.View.Insets.Override(new Thickness(12, 24, 8, 24), keyboard: 300);
+        shell.Pump();
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(50));
+        Assert.That(shell.BoundsInWindow(content).Bottom, Is.LessThanOrEqualTo(800 - 300 + .5));
+        Assert.That(shell.BoundsInWindow(field).Bottom, Is.LessThanOrEqualTo(800 - 300 + .5));
+    }
+
+    [AvaloniaTest]
     public async Task Sheets_KeepTheirContentInsideTheSafeAreaAtTheSides()
     {
         await using var shell = ShellHarness.Create();

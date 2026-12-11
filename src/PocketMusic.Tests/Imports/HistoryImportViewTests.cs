@@ -1,4 +1,3 @@
-using System.Text;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -125,37 +124,39 @@ public sealed class HistoryImportViewTests
     }
 
     [AvaloniaTest]
-    public async Task Cancel_DuringParse_WritesNothing()
+    public async Task CancelWhileTheParseMarkerCommitsRemovesIt()
     {
-        await using var library = await HistoryLibrary.Create();
+        var markerWritten = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var commit = new ManualResetEventSlim();
+        await using var library = await HistoryLibrary.Create(connection =>
+        {
+            if (connection.Scalar<long>("SELECT COUNT(*) FROM history_import WHERE phase = 'parsing'") == 1
+                && markerWritten.TrySetResult() && !commit.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("The test did not release the parse marker.");
+        });
         var model = new HistoryImportViewModel(library.Service);
-        var view = new HistoryImportView(model);
-        var window = DesignTestApp.Show(view);
+        var window = DesignTestApp.Show(new HistoryImportView(model));
         try
         {
-            var builder = new StringBuilder();
-            builder.Append('[');
-            for (var i = 0; i < 8000; i++)
+            var path = library.File("StreamingHistory_music_0.json",
+                """[{"endTime":"2024-01-02 03:04","artistName":"A","trackName":"T","msPlayed":1}]""");
+            var open = model.OpenFileAsync(path);
+            try
             {
-                if (i > 0)
-                {
-                    builder.Append(',');
-                }
-
-                builder.Append("{\"endTime\":\"2024-01-02 03:04\",\"artistName\":\"A\",\"trackName\":\"T");
-                builder.Append(i);
-                builder.Append("\",\"msPlayed\":1}");
+                await markerWritten.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                var cancel = ShellHarness.Find<Button>(window, "CancelParse")!;
+                Assert.That(cancel.Content, Is.EqualTo("Отменить"));
+                model.CancelParse();
+            }
+            finally
+            {
+                commit.Set();
             }
 
-            builder.Append(']');
-            var path = library.File("big.json", builder.ToString());
-            var open = model.OpenFileAsync(path);
-            Dispatcher.UIThread.RunJobs();
-            Assert.That(ShellHarness.Find<Button>(window, "CancelParse")!.Content, Is.EqualTo("Отменить"));
-            model.CancelParse();
             await open;
             Dispatcher.UIThread.RunJobs();
-            Assert.That(library.Database.Read(connection => connection.Scalar<long>("SELECT COUNT(*) FROM history_import")), Is.EqualTo(0));
+            Assert.That(model.Phase, Is.EqualTo(HistoryImportPhase.Intro));
+            Assert.That(library.Database.Read(connection => connection.Scalar<long>("SELECT COUNT(*) FROM history_import")), Is.Zero);
         }
         finally
         {

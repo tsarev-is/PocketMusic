@@ -168,7 +168,7 @@ public sealed class AccountTransferViewTests
             Assert.That(ControlAutomationPeer.CreatePeerForElement(host).GetName(), Is.Empty);
         }
         var actions = list.GetVisualDescendants().OfType<SettingsRow>().Select(row => row.FocusTarget).OfType<Button>();
-        Assert.That(actions.All(row => row is MediaCard && row.Classes.Contains("row") && !row.Classes.Contains("card")), Is.True);
+        Assert.That(actions.All(row => row is ItemSurface && row.Classes.Contains("row") && !row.Classes.Contains("card")), Is.True);
         var names = GetNames(ControlAutomationPeer.CreatePeerForElement(list)).ToArray();
         Assert.That(names, Has.None.Contains("{"));
 

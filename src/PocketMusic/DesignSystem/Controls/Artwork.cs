@@ -14,6 +14,7 @@ public sealed class Artwork : Border
 {
     private readonly Image image = new() { Stretch = Stretch.UniformToFill };
     private readonly Image fallbackImage = new() { Name = "ArtworkFallback", Stretch = Stretch.UniformToFill, IsVisible = false };
+    private readonly bool animateSource = true;
     private int fallbackVersion;
 
     /// <summary>
@@ -58,8 +59,9 @@ public sealed class Artwork : Border
         if (change.Property == SourceProperty)
         {
             image.Source = Source;
-            if (Source != null) Motion.Motion.Animate(image, "Opacity", Motion.Motion.Short, 0, 1);
-            UpdateFallback(Source != null && Ui.Animations);
+            var fadeIn = Source != null && animateSource && Ui.Animations;
+            if (fadeIn) Motion.Motion.Animate(image, "Opacity", Motion.Motion.Short, 0, 1);
+            UpdateFallback(fadeIn);
         }
         else if (change.Property == FallbackProperty || (change.Property == WidthProperty && Fallback != null))
         {
@@ -157,6 +159,8 @@ public sealed class Artwork : Border
     }, usage switch
     { ArtworkSize.MiniPlayer or ArtworkSize.Row => 6, ArtworkSize.AlbumCard or ArtworkSize.Pin => 10, _ => 12 })
     {
+        // A scrolling list can bind several thumbnails per frame.
+        animateSource = usage != ArtworkSize.Row;
         if (usage != ArtworkSize.NowPlaying) return;
         fitWidth = true;
         Width = Height = double.NaN;
@@ -187,7 +191,10 @@ public sealed class Artwork : Border
         var clip = new Border
         {
             ClipToBounds = true,
-            Child = new Grid { Children = { Placeholder, fallbackImage, image } }
+            Child = new Grid
+            {
+                Children = { Placeholder, fallbackImage, image, new Border { Classes = { "artwork-feedback" } } },
+            },
         };
         clip.Bind(CornerRadiusProperty, this.GetObservable(CornerRadiusProperty));
         Child = clip;

@@ -1,9 +1,7 @@
-using System.Diagnostics;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -38,16 +36,13 @@ public sealed class MiniPlayerView : Border
     private readonly TextBlock _artist = new() { Name = "MiniArtist", MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly StackPanel _line = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _badge = new() { Name = "MiniPreview", IsVisible = false, FontWeight = FontWeight.Medium };
+    private readonly ItemSurface _open;
     private readonly Button _close;
     private Button? _next;
     private readonly PlayPauseButton _playPause = new() { Name = "MiniPlayPause" };
     private readonly Border _progress = new() { Name = "MiniProgress", Height = 2, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ScaleTransform _progressScale = new(0, 1);
     private readonly TextBlock _increment = new() { Name = "MiniIncrement", IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
-    private readonly LongPressTracker _hold = new(Ui.Service<HostAppearance>()?.LongPressTimeout() ?? TimeSpan.FromMilliseconds(400));
-    private DispatcherTimer? _holdTimer;
-    private long _pressedAt;
-    private bool _held;
     private TrackSwipe? _entering;
     private int _incrementVersion;
 
@@ -77,9 +72,10 @@ public sealed class MiniPlayerView : Border
         _increment.Classes.Add("TextSubhead");
         _increment.Role(TextBlock.ForegroundProperty, "Accent");
 
-        var open = new Button
+        _open = new ItemSurface
         {
             Name = "MiniOpen",
+            Haptics = model.Haptics,
 
             // The cover stands on the 16 dp margin of the pages above it.
             Padding = new Thickness(16, 0, 0, 0),
@@ -88,17 +84,16 @@ public sealed class MiniPlayerView : Border
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Center,
         };
-        open.Classes.AddRange(["flat", "text"]);
         var text = new Grid { Children = { _line, _increment } };
         var content = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12 };
         content.Place(_cover, 0);
         content.Place(text, 1);
-        open.Content = content;
-        Swipe = new SwipeGesture(open, text);
+        _open.Content = content;
+        Swipe = new SwipeGesture(_open, text);
 
         // One gesture wins a pointer sequence: a swipe that took the pointer ends the long press, a long press that fired ends
         // the swipe.
-        Swipe.Engaged += StopHold;
+        Swipe.Engaged += _open.StopHold;
         Swipe.Swiped += swipe =>
         {
             _entering = swipe;
@@ -107,21 +102,11 @@ public sealed class MiniPlayerView : Border
             // Without a new track (the end of the queue) the title comes back anyway.
             DispatcherTimer.RunOnce(() => Enter(), DesignSystem.Motion.Motion.Long);
         };
-        open.Click += (_, _) =>
+        _open.Click += (_, _) =>
         {
-            if (!Swipe.ConsumeClick() && !_held)
-            {
-                _model.Open();
-            }
-
-            _held = false;
+            if (!Swipe.ConsumeClick())
+                model.Open();
         };
-        // A long press is timed like the one of the track rows of the design system: the system timeout, cancelled by movement.
-        open.AddHandler(PointerPressedEvent, OnPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        open.AddHandler(PointerMovedEvent, OnMoved, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        open.AddHandler(PointerReleasedEvent, (_, _) => StopHold(), Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        open.AddHandler(PointerCaptureLostEvent, (_, _) => StopHold(), Avalonia.Interactivity.RoutingStrategies.Bubble);
-        OpenButton = open;
 
         _playPause.Click += (_, _) =>
         {
@@ -136,7 +121,7 @@ public sealed class MiniPlayerView : Border
         _close.IsVisible = false;
 
         var row = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto"), Margin = new Thickness(0, 0, 4, 0) };
-        row.Place(open, 0);
+        row.Place(_open, 0);
         row.Place(_playPause, 1);
         row.Place(next, 2);
         row.Place(_close, 3);
@@ -162,7 +147,7 @@ public sealed class MiniPlayerView : Border
     /// <summary>
     /// Gets the surface that opens «Сейчас играет».
     /// </summary>
-    public Button OpenButton { get; }
+    public Button OpenButton => _open;
 
     /// <summary>
     /// Gets the swipe over the title.
@@ -182,8 +167,6 @@ public sealed class MiniPlayerView : Border
         }
     }
 
-    private TimeSpan HoldElapsed => Stopwatch.GetElapsedTime(_pressedAt);
-
     /// <summary>
     /// The new track after a swipe: its title arrives from the side and its cover fades in.
     /// </summary>
@@ -200,67 +183,6 @@ public sealed class MiniPlayerView : Border
         {
             DesignSystem.Motion.Motion.Animate(_cover, "Opacity", DesignSystem.Motion.Motion.Medium, 0, 1);
         }
-    }
-
-    private void OnPressed(object? sender, PointerPressedEventArgs e)
-    {
-        _held = false;
-        if (!_model.HasMenu || !e.GetCurrentPoint(OpenButton).Properties.IsLeftButtonPressed)
-        {
-            return;
-        }
-
-        var point = e.GetPosition(OpenButton);
-        _pressedAt = Stopwatch.GetTimestamp();
-        _hold.Start(point.X, point.Y, HoldElapsed);
-        if (_holdTimer is null)
-        {
-            _holdTimer = new DispatcherTimer();
-            _holdTimer.Tick += OnHoldTick;
-        }
-
-        _holdTimer.Interval = Ui.Service<HostAppearance>()?.LongPressTimeout() ?? TimeSpan.FromMilliseconds(400);
-        _holdTimer.Start();
-    }
-
-    private void OnMoved(object? sender, PointerEventArgs e)
-    {
-        if (!_hold.Pending)
-        {
-            return;
-        }
-
-        var point = e.GetPosition(OpenButton);
-        _hold.Move(point.X, point.Y);
-        if (!_hold.Pending)
-        {
-            _holdTimer?.Stop();
-        }
-    }
-
-    private void OnHoldTick(object? sender, EventArgs e)
-    {
-        if (_hold.Poll(HoldElapsed))
-        {
-            _holdTimer?.Stop();
-            _held = true;
-            Swipe.Cancel();
-            _model.ShowMenu();
-        }
-        else if (_hold.Pending)
-        {
-            _holdTimer!.Interval = TimeSpan.FromMilliseconds(1);
-        }
-        else
-        {
-            _holdTimer?.Stop();
-        }
-    }
-
-    private void StopHold()
-    {
-        _hold.Cancel();
-        _holdTimer?.Stop();
     }
 
     private static Rgb ToRgb(Color color) => Rgb.FromBytes(color.R, color.G, color.B);
@@ -364,9 +286,17 @@ public sealed class MiniPlayerView : Border
         }
     }
 
+    private void ShowTrackMenu()
+    {
+        Swipe.Cancel();
+        _model.ShowMenu();
+    }
+
     // In a preview the cover is a placeholder, «Скачать» takes the place of «следующий» and «Закрыть превью» appears.
     private void ShowPreview(bool preview)
     {
+        _open.MenuRequested -= ShowTrackMenu;
+        if (_model.HasMenu && !preview) _open.MenuRequested += ShowTrackMenu;
         _badge.IsVisible = preview;
         _badge.Text = _model.PreviewLabel;
         _close.IsVisible = preview;

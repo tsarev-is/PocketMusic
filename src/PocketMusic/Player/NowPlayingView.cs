@@ -39,6 +39,8 @@ public sealed class NowPlayingView : Grid
     /// The side margin of the page's content.
     /// </summary>
     internal const double PageMargin = 24;
+    private const double TouchSize = 48;
+    private const double PlaySize = 72;
 
     /// <summary>
     /// The room between «Играет из …» and the cover.
@@ -70,7 +72,7 @@ public sealed class NowPlayingView : Grid
     private readonly ShuffleButton _shuffle = new() { Name = "ShuffleButton" };
     private readonly RepeatModeButton _repeat = new() { Name = "RepeatButton" };
     private readonly Ellipse _shuffleDot = Dot("ShuffleDot"), _repeatDot = Dot("RepeatDot");
-    private readonly PlayPauseButton _playPause = new() { Name = "NowPlayingPlayPause", Width = 72, Height = 72 };
+    private readonly PlayPauseButton _playPause = new() { Name = "NowPlayingPlayPause", Width = PlaySize, Height = PlaySize };
     private readonly WrapPanel _buttons = new() { Name = "RoundButtons", HorizontalAlignment = HorizontalAlignment.Center, LineSpacing = 8 };
     private readonly Button _format, _timer, _output, _queue, _lyrics;
     private readonly DoubleTapDetector _doubleTap = new(TimeSpan.FromMilliseconds(300));
@@ -184,7 +186,7 @@ public sealed class NowPlayingView : Grid
         // The play circle is translucent white over the backdrop; shuffle and repeat show a dot while on.
         _playPause.Background = new SolidColorBrush(Color.FromArgb(41, 255, 255, 255));
         _playPause.CornerRadius = new CornerRadius(36);
-        var transport = new Grid { ColumnDefinitions = new("*,*,Auto,*,*"), Margin = new Thickness(16, 0) };
+        var transport = new Grid { ColumnDefinitions = new("*,*,Auto,*,*"), Margin = new Thickness(16, 0), RowSpacing = 4 };
         var shuffle = new StackPanel { Children = { _shuffle, _shuffleDot } };
         var repeat = new StackPanel { Children = { _repeat, _repeatDot } };
         foreach (var (control, column) in new (Control, int)[] { (shuffle, 0), (previous, 1), (_playPause, 2), (next, 3), (repeat, 4) })
@@ -195,6 +197,30 @@ public sealed class NowPlayingView : Grid
         }
 
         _layout.Place(transport, 0, 5);
+        var twoRows = false;
+        _layout.SizeChanged += (_, _) =>
+        {
+            var width = _layout.Bounds.Width;
+            if (width <= 0) return;
+
+            var compact = width < 5 * TouchSize;
+            var margin = compact ? 0 : Math.Clamp((width - 4 * TouchSize - PlaySize) / 2, 0, 16);
+            transport.Margin = new Thickness(margin, 0);
+            var playSize = Math.Clamp(width - 2 * margin - (compact ? 2 : 4) * TouchSize, TouchSize, PlaySize);
+            _playPause.Width = _playPause.Height = playSize;
+            _playPause.CornerRadius = new CornerRadius(playSize / 2);
+            if (twoRows == compact) return;
+
+            twoRows = compact;
+            transport.ColumnDefinitions = new(compact ? "*,Auto,*" : "*,*,Auto,*,*");
+            transport.RowDefinitions = new(compact ? "Auto,Auto" : "Auto");
+            Grid.SetColumn(previous, compact ? 0 : 1);
+            Grid.SetColumn(_playPause, compact ? 1 : 2);
+            Grid.SetColumn(next, compact ? 2 : 3);
+            Grid.SetColumn(repeat, compact ? 2 : 4);
+            Grid.SetRow(shuffle, compact ? 1 : 0);
+            Grid.SetRow(repeat, compact ? 1 : 0);
+        };
 
         // Round buttons.
         _format = Round("FormatButton", Icons.Info, string.Empty, () => model.OpenLayer(NowPlayingLayer.About));
@@ -330,7 +356,8 @@ public sealed class NowPlayingView : Grid
         }
 
         var scale = this.TryFindResource("Font.Scale", out var value) && value is double factor ? factor : 1;
-        var columns = scale > 1.3 ? Math.Min(3, visible.Count) : visible.Count;
+        var fits = Math.Max(1, (int)(width / TouchSize));
+        var columns = Math.Min(visible.Count, scale > 1.3 ? Math.Min(3, fits) : fits);
         var cell = Math.Floor(width / columns);
         foreach (var child in visible)
         {

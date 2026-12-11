@@ -57,8 +57,8 @@ public sealed class DownloadsView : Grid
         var header = new StackPanel { Spacing = 8 };
         header.Role(Panel.BackgroundProperty, "Bg.Base");
         header.Children.Add(new RootHeader(DownloadTexts.Downloads, "RootHeader"));
-        _downloadsSegment = Segment(DownloadTexts.Downloads, "SegmentDownloads", DownloadSegment.Downloads);
-        _wishlistSegment = Segment(DownloadTexts.Wishlist, "SegmentWishlist", DownloadSegment.Wishlist);
+        _downloadsSegment = Ui.Segment(DownloadTexts.Downloads, "SegmentDownloads", () => model.SelectSegment(DownloadSegment.Downloads));
+        _wishlistSegment = Ui.Segment(DownloadTexts.Wishlist, "SegmentWishlist", () => model.SelectSegment(DownloadSegment.Wishlist));
         var segments = new UniformGrid { Columns = 2, Margin = new Thickness(16, 0), Children = { _downloadsSegment, _wishlistSegment } };
         header.Children.Add(segments);
 
@@ -158,21 +158,11 @@ public sealed class DownloadsView : Grid
         _model.ReviewRequested -= OpenRequestedReview;
     }
 
-    private Button Segment(string label, string name, DownloadSegment segment)
-    {
-        var button = Ui.Button(label, () => _model.SelectSegment(segment), "secondary");
-        button.Name = name;
-        button.HorizontalAlignment = HorizontalAlignment.Stretch;
-        button.HorizontalContentAlignment = HorizontalAlignment.Center;
-        button.MinHeight = 48;
-        return button;
-    }
-
     private void OnModelChanged(string? property)
     {
         var downloads = _model.IsDownloadsSegment;
-        SetSelected(_downloadsSegment, downloads);
-        SetSelected(_wishlistSegment, !downloads);
+        Ui.SelectSegment(_downloadsSegment, downloads);
+        Ui.SelectSegment(_wishlistSegment, !downloads);
         _banner.IsVisible = downloads && _model.HasStopBanner;
         _toolbar.IsVisible = downloads && !_model.IsEmpty;
         _pauseAll.IsVisible = _model.CanPauseAll || _model.CanResumeAll;
@@ -206,7 +196,6 @@ public sealed class DownloadsView : Grid
         foreach (var wished in _model.WishlistItems)
         {
             var item = wished;
-            var line = new Grid { ColumnDefinitions = new("*,Auto"), RowDefinitions = new("Auto,Auto"), MinHeight = 64, Name = "Wished." + item.Id };
             var origin = item.Origin switch
             {
                 "discography" => "из дискографии",
@@ -223,22 +212,19 @@ public sealed class DownloadsView : Grid
                 Margin = new Thickness(16, 4, 0, 0),
                 Children = { Ui.Text(item.Title, "Headline", 2), Ui.Text(subtitle, "Subhead"), Ui.Text(status, "Caption", 2) },
             };
-            AutomationProperties.SetAccessibilityView(description, AccessibilityView.Raw);
-            var menu = new MediaCard(item.Title + " · " + subtitle + " · " + status, false);
-            menu.Click += (_, _) => OpenWishlistMenu(item);
-            menu.MenuRequested += () => OpenWishlistMenu(item);
-            line.Place(menu, 0);
-            Grid.SetColumnSpan(menu, 2);
-            Grid.SetRowSpan(menu, 2);
-            line.Place(description, 0);
             var find = Ui.Button(DiscographyText.FindCopies, () => _ = _model.FindWishlistAsync(item), "text");
             find.Margin = new Thickness(16, 0, 0, 0);
             find.IsEnabled = !_model.IsFinding(item);
-            line.Place(find, 0, 1);
             var more = Ui.IconButton(Icons.MoreVert, item.Title + ": " + PocketMusic.Search.OnlineSearchTexts.Actions, () => OpenWishlistMenu(item));
             more.Name = "WishedMenu." + item.Id;
-            line.Place(more, 1);
-            AutomationProperties.SetName(line, item.Title + " · " + subtitle + " · " + status);
+            var name = item.Title + " · " + subtitle + " · " + status;
+            var line = new ItemRow(name, () => OpenWishlistMenu(item), description, more, find)
+            {
+                MinHeight = 64,
+                Name = "Wished." + item.Id,
+            };
+            line.Surface.MenuRequested += () => OpenWishlistMenu(item);
+            AutomationProperties.SetName(line, name);
             _wishlist.Children.Add(line);
         }
     }
@@ -338,12 +324,6 @@ public sealed class DownloadsView : Grid
         }
     }
 
-    private static void SetSelected(Button button, bool selected)
-    {
-        button.Classes.Set("primary", selected);
-        button.Classes.Set("secondary", !selected);
-        AutomationProperties.SetItemStatus(button, selected ? "выбрано" : "");
-    }
 
     private Control SectionHeader(DownloadSectionHeader header)
     {
@@ -502,7 +482,7 @@ public sealed class DownloadsView : Grid
             _ = _model.ConfirmCancelAsync(row);
         }, "primary");
         cancel.Name = "ConfirmCancelButton";
-        var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { keep, cancel } };
+        var footer = new WrapPanel { ItemSpacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { keep, cancel } };
         host.Show(new BottomSheet(heading, body, footer));
     }
 
@@ -533,9 +513,8 @@ public sealed class DownloadsView : Grid
 public sealed class DownloadRowView : Border
 {
     private readonly DownloadRowModel _row;
-    private readonly Button _surface = new() { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-    private readonly PmIcon _glyph = new();
-    private readonly Image _cover = new() { Width = 48, Height = 48, Stretch = Stretch.UniformToFill };
+    private readonly ItemSurface _surface;
+    private readonly Artwork _cover = new();
     private readonly TextBlock _title = Ui.Text("", "Body");
     private readonly TextBlock _source = Ui.Text("", "Caption");
     private readonly TextBlock _status = Ui.Text("", "Caption", 2);
@@ -544,6 +523,8 @@ public sealed class DownloadRowView : Border
     private readonly TextBlock _transfer = Ui.Text("", "Caption");
     private readonly PmIcon _chevron = new();
     private readonly Border _open = new() { MinHeight = 48, IsHitTestVisible = false };
+    private bool? _error;
+    private IDisposable? _statusColor;
     private readonly WrapPanel _actions = new() { Orientation = Orientation.Horizontal };
 
     /// <summary>
@@ -556,30 +537,19 @@ public sealed class DownloadRowView : Border
     {
         _row = row;
         Name = "DownloadRow." + row.Id;
-        _surface.Name = "DownloadRowSurface." + row.Id;
-        Classes.Add("download-row");
-        _surface.Classes.AddRange(["row", "download-row-surface"]);
-        _surface.PropertyChanged += PressedChanged;
-        _surface.Click += (_, _) => _ = row.Owner.TouchAsync(row);
         _source.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         _transfer.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         _transfer.Name = "DownloadTransfer." + row.Id;
         _percent.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-        AutomationProperties.SetAccessibilityView(_glyph, AccessibilityView.Raw);
         AutomationProperties.SetAccessibilityView(_chevron, AccessibilityView.Raw);
-
         _cover.Name = "DownloadCover." + row.Id;
         AutomationProperties.SetAccessibilityView(_cover, AccessibilityView.Raw);
-        var cover = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = new Panel { Children = { _glyph, _cover } } };
-        cover.Role(Border.BackgroundProperty, "Surface2");
-        _glyph.HorizontalAlignment = HorizontalAlignment.Center;
-        _glyph.VerticalAlignment = VerticalAlignment.Center;
         var statusLine = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         statusLine.Place(_status, 0);
         statusLine.Place(_percent, 1);
         var texts = new StackPanel { Spacing = 2, Children = { _title, _source, statusLine, _progress, _transfer } };
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 12 };
-        layout.Place(cover, 0);
+        layout.Place(_cover, 0);
         layout.Place(texts, 1);
         layout.Place(_chevron, 2);
         var openLabel = Ui.Text(DownloadRowModel.LabelOf(DownloadAction.Open));
@@ -589,40 +559,45 @@ public sealed class DownloadRowView : Border
         AutomationProperties.SetAccessibilityView(_open, AccessibilityView.Raw);
         layout.Place(_open, 1, 1);
         Grid.SetColumnSpan(_open, 2);
-        _surface.Padding = new Thickness(16, 4, 8, 4);
-        _surface.Content = layout;
-        _surface.MinHeight = 64;
-
-        _actions.Margin = new Thickness(16 + cover.Width + layout.ColumnSpacing, 0, 8, 4);
-        Child = new StackPanel { Children = { _surface, _actions } };
+        layout.Margin = new Thickness(16, 4, 8, 4);
+        layout.MinHeight = 56;
+        _actions.Margin = new Thickness(16 + _cover.Width + layout.ColumnSpacing, 0, 8, 4);
+        var line = new ItemRow(row.AccessibleName, () => _ = row.Owner.TouchAsync(row), layout, footer: _actions);
+        _surface = line.Surface;
+        _surface.Name = "DownloadRowSurface." + row.Id;
+        Child = line;
         ViewLifetime.Observe(this, row, _ => Update());
         Update();
     }
 
-    private void PressedChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
+    private void ActionPressedChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
     {
         if (args.Property == Button.IsPressedProperty)
-            PseudoClasses.Set(":pressed", _surface.IsPressed || _actions.Children.OfType<Button>().Any(button => button.IsPressed));
+            _surface.SetActionPressed(_actions.Children.OfType<Button>().Any(button => button.IsPressed));
     }
 
     private void Update()
     {
         var row = _row;
         Margin = new Thickness(row.Depth * 24, 0, 0, 0);
-        _glyph.Text = row.Job.Kind switch
+        _cover.Placeholder.Text = row.Job.Kind switch
         {
             DownloadKind.Track => Icons.MusicNote,
             _ => Icons.Album,
         };
         // The cover of the album once the library has it; the glyph until then.
         _cover.Source = row.Cover;
-        _cover.IsVisible = row.Cover is not null;
-        _glyph.IsVisible = row.Cover is null;
         _title.Text = row.Title;
         _source.Text = row.SourceLine;
         _source.IsVisible = row.SourceLine.Length > 0;
         _status.Text = row.Status;
-        _status.Role(TextBlock.ForegroundProperty, row.IsError ? "State.Error" : "Text.Secondary");
+        if (_error != row.IsError)
+        {
+            _error = row.IsError;
+            _statusColor?.Dispose();
+            _statusColor = _status.Bind(TextBlock.ForegroundProperty,
+                _status.GetResourceObservable(row.IsError ? "State.Error" : "Text.Secondary"));
+        }
         _percent.Text = row.Percent;
         _percent.IsVisible = row.Percent.Length > 0;
         _progress.IsVisible = row.ShowProgress;
@@ -646,17 +621,16 @@ public sealed class DownloadRowView : Border
         {
             _actions.Tag = labels;
             foreach (var previous in _actions.Children.OfType<Button>())
-                previous.PropertyChanged -= PressedChanged;
+                previous.PropertyChanged -= ActionPressedChanged;
             _actions.Children.Clear();
-            PseudoClasses.Set(":pressed", _surface.IsPressed);
+            _surface.SetActionPressed(false);
             var first = true;
             foreach (var action in row.Actions.Where(action => action is not (DownloadAction.Open or DownloadAction.OpenReview)))
             {
                 var label = DownloadRowModel.LabelOf(action);
                 var button = Ui.Button(label, () => _ = row.Owner.ExecuteAsync(row, action), first ? "secondary" : "text");
                 button.Name = $"DownloadAction.{action}.{row.Id}";
-                button.Classes.Add("download-row-action");
-                button.PropertyChanged += PressedChanged;
+                button.PropertyChanged += ActionPressedChanged;
                 button.MinHeight = 48;
                 AutomationProperties.SetName(button, $"{label}: {row.Title}");
                 _actions.Children.Add(button);

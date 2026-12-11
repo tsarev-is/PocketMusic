@@ -1,6 +1,12 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless.NUnit;
+using Avalonia.Layout;
+using Avalonia.Styling;
+using Avalonia.VisualTree;
 using PocketMusic.DesignSystem.Controls;
 using SkiaSharp;
 
@@ -49,6 +55,81 @@ public sealed partial class DesignResourceTests
         var markup = Directory.GetFiles(root, "*.axaml", SearchOption.AllDirectories).SelectMany(path => XElement.Load(path)
             .DescendantsAndSelf().Attributes().Where(x => x.Name.LocalName is "Content" or "Text").Select(x => x.Value));
         Assert.That(strings.Concat(markup).Where(s => ForbiddenCopy().IsMatch(s)), Is.Empty);
+    }
+
+    [Test]
+    public void ScreensDoNotDeclarePressTemplatesOrLocalFlatStyles()
+    {
+        var root = RepositoryPaths.File("src", "PocketMusic");
+        var screens = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .Where(file => Path.GetExtension(file) is ".cs" or ".axaml")
+            .Where(file => Path.GetRelativePath(root, file).Split(Path.DirectorySeparatorChar)[0] is not ("DesignSystem" or "obj" or "bin"));
+        foreach (var screen in screens)
+        {
+            var code = File.ReadAllText(screen);
+            var expectedFlatUses = Path.GetRelativePath(root, screen).Replace(Path.DirectorySeparatorChar, '/') switch
+            {
+                "Player/NowPlayingView.cs" => 4, // Playback controls and metadata actions.
+                "Shell/ShellView.cs" => 1, // Bottom navigation.
+                _ => 0,
+            };
+            var declaredClasses = Path.GetExtension(screen) == ".axaml"
+                ? XElement.Parse(code).DescendantsAndSelf().Attributes("Classes")
+                    .SelectMany(a => a.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                : Regex.Matches(Regex.Replace(code, @"(?m)^\s*//.*$", ""), @"""(flat|row)""").Select(match => match.Groups[1].Value);
+            Assert.Multiple(() =>
+            {
+                Assert.That(code, Does.Not.Contain("ItemFeedback"), screen);
+                Assert.That(code, Does.Not.Contain("PillFace"), screen);
+                Assert.That(code, Does.Not.Contain(":action-pressed"), screen);
+                Assert.That(declaredClasses.Count(name => name == "flat"), Is.EqualTo(expectedFlatUses), screen);
+                Assert.That(declaredClasses, Does.Not.Contain("row"), screen);
+            });
+        }
+    }
+
+    internal static void AssertSharedRows(Control screen)
+    {
+        var buttons = screen.GetVisualDescendants().OfType<Button>()
+            .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+        var localRows = buttons.Where(button => button is not (ItemSurface or CheckBox) &&
+            (button.Classes.Contains("row") ||
+             button.Classes.Contains("flat") && button.HorizontalAlignment == HorizontalAlignment.Stretch &&
+             button.Bounds.Height >= 56 && double.IsNaN(button.Width) && button.Parent is not Grid { Name: "TabButtons" }));
+        Assert.That(localRows.Select(button => button.Name ?? AutomationName(button)), Is.Empty, screen.Name ?? screen.GetType().Name);
+
+        static string AutomationName(Button button) =>
+            Avalonia.Automation.AutomationProperties.GetName(button) ?? button.Content?.ToString() ?? button.GetType().Name;
+    }
+
+    [AvaloniaTest]
+    public void SharedComponentsResolveTheirDesignTokens()
+    {
+        var card = new AlbumCard("Альбом", "Исполнитель", DateTimeOffset.MinValue, TimeProvider.System);
+        var track = new TrackRow();
+        var action = Ui.Row("Открыть", () => { });
+        var chip = new Chip("Треки");
+        var sheet = new BottomSheet(Ui.Text("Выбрать"), new StackPanel { Children = { card, track, chip, action } });
+        var window = DesignTestApp.Show(sheet, ThemeVariant.Light);
+        try
+        {
+            var face = card.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "ItemBackground");
+            var feedback = card.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "ItemFeedback");
+            Assert.Multiple(() =>
+            {
+                Assert.That(sheet.CornerRadius, Is.EqualTo(window.FindResource("Radius.Sheet")));
+                Assert.That(sheet.Background, Is.EqualTo(window.FindResource(ThemeVariant.Light, "Surface2")));
+                Assert.That(card.CornerRadius, Is.EqualTo(window.FindResource("Radius.Card")));
+                Assert.That(face.Background, Is.EqualTo(window.FindResource(ThemeVariant.Light, "Surface1")));
+                Assert.That(track.MinHeight, Is.EqualTo(window.FindResource("Size.TrackRow")));
+                Assert.That(action.MinWidth, Is.EqualTo(window.FindResource("Size.Touch")));
+                Assert.That(chip.CornerRadius, Is.EqualTo(window.FindResource("Radius.Chip")));
+                Assert.That(feedback.Transitions!.OfType<Avalonia.Animation.DoubleTransition>().Single().Duration,
+                    Is.EqualTo(window.FindResource("Motion.Press")));
+            });
+            AssertSharedRows(sheet);
+        }
+        finally { window.Close(); }
     }
 
     [Test]

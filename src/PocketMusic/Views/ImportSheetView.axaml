@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ds="using:PocketMusic.DesignSystem.Controls"
              xmlns:vm="using:PocketMusic.ViewModels"
              x:Class="PocketMusic.Views.ImportSheetView"
              x:DataType="vm:ImportSheetViewModel">
@@ -15,7 +16,7 @@
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:ImportRowViewModel">
                     <Grid ColumnDefinitions="*,Auto" MinHeight="{StaticResource Size.TrackRow}" ColumnSpacing="{StaticResource Space.8}">
-                        <Button Grid.ColumnSpan="2" Classes="row" IsVisible="{Binding CanActivate}"
+                        <ds:ItemSurface Grid.ColumnSpan="2" IsVisible="{Binding CanActivate}"
                                 Command="{Binding ActivateCommand}" AutomationProperties.Name="{Binding AccessibleName}" />
                         <StackPanel x:Name="RowText"
                                     VerticalAlignment="Center"
