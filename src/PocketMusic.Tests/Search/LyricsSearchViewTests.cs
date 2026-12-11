@@ -86,7 +86,8 @@ public sealed class LyricsSearchViewTests
 
         Type(rig, "группа крови на рукаве");
 
-        var hit = Named<Control>(rig, "LyricsHit" + _blood);
+        // The texts of a row stand beside its press surface (ItemRow), so they are read from the row.
+        var hit = (Control)Named<Control>(rig, "LyricsHit" + _blood).GetVisualParent()!;
         var line = hit.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "LyricsHitLine");
         var runs = line.Inlines!.OfType<Run>().Where(r => !string.IsNullOrEmpty(r.Text)).ToList();
         var titles = SectionTitles(rig);
@@ -230,7 +231,7 @@ public sealed class LyricsSearchViewTests
         Assert.Multiple(() =>
         {
             Assert.That(hit.Opacity, Is.EqualTo(.5), "the row is grey");
-            Assert.That(hit.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain("Файл не найден"));
+            Assert.That(((Control)hit.GetVisualParent()!).GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain("Файл не найден"));
             Assert.That(play.IsEffectivelyEnabled, Is.False);
             Assert.That(AutomationProperties.GetName(hit), Does.EndWith("Файл не найден"));
         });
@@ -264,7 +265,9 @@ public sealed class LyricsSearchViewTests
         {
             Assert.That(AutomationProperties.GetName(hit), Is.EqualTo("Трек „Группа крови“, Кино, в тексте: „Группа крови на рукаве“"));
             Assert.That(peer.GetChildren(), Is.Empty, "the cover and the labels are not stops of their own");
-            Assert.That(row.Children.IndexOf(play), Is.EqualTo(row.Children.IndexOf(hit) + 1), "the button follows the row in the focus order");
+            Assert.That(row.Children.Skip(row.Children.IndexOf(hit) + 1).TakeWhile(c => c != play).Where(c => c.Focusable || c.GetVisualDescendants().Any(d => d is Avalonia.Input.InputElement { Focusable: true })),
+                Is.Empty, "the button follows the row in the focus order");
+            Assert.That(row.Children.IndexOf(play), Is.GreaterThan(row.Children.IndexOf(hit)));
             Assert.That(play.Focusable, Is.True);
             Assert.That(AutomationProperties.GetName(play), Is.EqualTo("Играть с этой строки: Группа крови"));
             Assert.That(Math.Min(play.Bounds.Width, play.Bounds.Height), Is.GreaterThanOrEqualTo(48));
@@ -279,7 +282,8 @@ public sealed class LyricsSearchViewTests
         await using var shell = rig.Harness;
         Type(rig, "группа крови на рукаве");
 
-        var line = Named<Control>(rig, "LyricsHit" + _blood).GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "LyricsHitLine");
+        var line = ((Control)Named<Control>(rig, "LyricsHit" + _blood).GetVisualParent()!).GetVisualDescendants().OfType<TextBlock>()
+            .Single(t => t.Name == "LyricsHitLine");
 
         Assert.Multiple(() =>
         {

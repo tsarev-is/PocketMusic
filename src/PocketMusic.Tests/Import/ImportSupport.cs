@@ -146,6 +146,39 @@ internal sealed class ImportFixture : IAsyncDisposable
 
     public List<ImportSummary> Summaries { get; } = [];
 
+    /// <summary>
+    /// The journal of the files held as better copies, when the fixture holds them (<see cref="HoldBetterCopies"/>).
+    /// </summary>
+    public FileSwapService? Swaps { get; private set; }
+
+    /// <summary>
+    /// The files held as better copies of tracks of the library («Присланный файл как кандидат замены»).
+    /// </summary>
+    public Core.Library.Health.ImportHold? Hold { get; private set; }
+
+    /// <summary>
+    /// Makes the import hold the files that are better copies of tracks of the library; the service is built again.
+    /// </summary>
+    /// <param name="crash">
+    /// Where the journal of the held files is killed, until the next <see cref="Restart"/>.
+    /// </param>
+    /// <param name="decoder">
+    /// The audio of the copy check of the journal; without it the journal checks nothing.
+    /// </param>
+    public void HoldBetterCopies(ICrashPoint? crash = null, Analysis.CopyVerificationStorageTests.Decoder? decoder = null)
+    {
+        _hold = true;
+        _swapCrash = crash;
+        _decoder = decoder;
+        Service.Dispose();
+        Progress.Dispose();
+        Build();
+    }
+
+    private bool _hold;
+    private ICrashPoint? _swapCrash;
+    private Analysis.CopyVerificationStorageTests.Decoder? _decoder;
+
     public static async Task<ImportFixture> CreateAsync(ZipLimits? limits = null, IPhoneMusic? phone = null)
     {
         return new ImportFixture(await DataSafetyFixture.CreateAsync(), limits, phone);
@@ -158,6 +191,7 @@ internal sealed class ImportFixture : IAsyncDisposable
     {
         Service.Dispose();
         Progress.Dispose();
+        _swapCrash = null;
         Data.Restart(rewrites: rewrites);
         Build();
     }
@@ -222,9 +256,14 @@ internal sealed class ImportFixture : IAsyncDisposable
         var zip = new ZipExtractor(Detector, Data.Files, Library.Log.For<ZipExtractor>(), _limits);
         var covers = new AlbumCoverPublisher(Library.Writer, Data.Files, Library.Thumbnails, Library.Events, Library.Log.For<AlbumCoverPublisher>());
         Publishing = new DirectPublishing(() => Data.Publisher);
+        Swaps = !_hold ? null : _decoder is null ? Data.Swaps(_swapCrash)
+            : Data.Swaps(_swapCrash, verifier: new Core.Analysis.CopyVerifier(_decoder, new Acquisition.ReplacementReviewStateTests.Conditions(), Library.Time,
+                Library.Log.For<Core.Analysis.CopyVerifier>()), audio: _decoder);
+        Hold = Swaps is null ? null : new Core.Library.Health.ImportHold(Library.Writer, Swaps, Library.Tags, Data.Files, Data.Directories, Library.Time,
+            Library.Log.For<Core.Library.Health.ImportHold>(), new Core.Library.Health.ReplacementRejections(Library.Writer, Library.Time));
         Service = new ImportService(
             Store, Intake, Detector, zip, Publishing, covers, Library.Storage, Data.Reconciler, Data.Files, Data.Directories, Library.Log.For<ImportService>(), _phone,
-            new DeferredShares(Data.Directories, Streams, new LocalStagingWriter()));
+            new DeferredShares(Data.Directories, Streams, new LocalStagingWriter()), Hold);
         Progress = new ImportProgressService(Store, Library.Time, Library.Log.For<ImportProgressService>());
         Service.BatchFinished += (_, summary) =>
         {

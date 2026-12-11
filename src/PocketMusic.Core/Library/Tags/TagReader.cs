@@ -212,31 +212,8 @@ public sealed class TagReader
 
     private TagSnapshot ReadTags(Track track, TagSnapshot technical, Id3Info? id3, SniffResult sniff, string path, bool withArtwork)
     {
-        var fields = new Dictionary<string, string?>
-        {
-            ["TIT2"] = Clean(track.Title),
-            ["TPE1"] = Clean(track.Artist),
-            ["TALB"] = Clean(track.Album),
-            ["TPE2"] = Clean(track.AlbumArtist),
-            ["TCON"] = Clean(track.Genre),
-        };
-
-        if (id3 is not null)
-        {
-            var singleByte = new Dictionary<string, string>();
-            foreach (var (frame, value) in fields)
-            {
-                if (value is not null && id3.IsSingleByte(frame, inV1: frame is "TIT2" or "TPE1" or "TALB"))
-                {
-                    singleByte[frame] = value;
-                }
-            }
-
-            foreach (var (frame, value) in LegacyCyrillicDecoder.DecodeFile(singleByte))
-            {
-                fields[frame] = value;
-            }
-        }
+        var fields = TextFields(track);
+        var legacy = id3 is not null && DecodeLegacy(fields, id3).Count > 0;
 
         var extra = new Dictionary<string, string>();
         foreach (var (key, value) in track.AdditionalFields)
@@ -304,7 +281,75 @@ public sealed class TagReader
             RgAlbumGain = albumGain,
             RgAlbumPeak = ParseNumber(Extra("replaygainalbumpeak")),
             Artwork = withArtwork ? PickArtwork(track, path) : null,
+            LegacyEncoding = legacy,
         };
+    }
+
+    /// <summary>
+    /// Reads the single-byte fields of an MP3 that hold cp1251 text («Теги в старой кодировке»), decoded as the index has them.
+    /// </summary>
+    /// <param name="path">
+    /// The file.
+    /// </param>
+    /// <returns>
+    /// The decoded text keyed by ID3v2.3 frame ID (<c>TIT2</c>, <c>TPE1</c>, <c>TALB</c>, <c>TPE2</c>, <c>TCON</c>); empty when the tags are
+    /// not in the old encoding or the file is not an MP3.
+    /// </returns>
+    public IReadOnlyDictionary<string, string> ReadLegacyFields(string path)
+    {
+        var sniff = Sniff(path);
+        if (sniff.Container != ContainerKind.Mp3)
+        {
+            return new Dictionary<string, string>();
+        }
+
+        using var stream = OpenFile(path);
+        var id3 = Id3Probe.Probe(stream);
+        if (id3.IsCorrupt)
+        {
+            return new Dictionary<string, string>();
+        }
+
+        stream.Position = 0;
+        var track = new Track(stream, sniff.MimeType);
+        var fields = TextFields(track);
+        return DecodeLegacy(fields, id3);
+    }
+
+    private static Dictionary<string, string?> TextFields(Track track) => new()
+    {
+        ["TIT2"] = Clean(track.Title),
+        ["TPE1"] = Clean(track.Artist),
+        ["TALB"] = Clean(track.Album),
+        ["TPE2"] = Clean(track.AlbumArtist),
+        ["TCON"] = Clean(track.Genre),
+    };
+
+    /// <summary>
+    /// Decodes the single-byte fields that hold cp1251 text in place and gives the decoded ones.
+    /// </summary>
+    private static Dictionary<string, string> DecodeLegacy(Dictionary<string, string?> fields, Id3Info id3)
+    {
+        var singleByte = new Dictionary<string, string>();
+        foreach (var (frame, value) in fields)
+        {
+            if (value is not null && id3.IsSingleByte(frame, inV1: frame is "TIT2" or "TPE1" or "TALB"))
+            {
+                singleByte[frame] = value;
+            }
+        }
+
+        var decoded = new Dictionary<string, string>();
+        foreach (var (frame, value) in LegacyCyrillicDecoder.DecodeFile(singleByte))
+        {
+            if (value != singleByte[frame])
+            {
+                decoded[frame] = value;
+                fields[frame] = value;
+            }
+        }
+
+        return decoded;
     }
 
     private ArtworkFacts? PickArtwork(Track track, string path)

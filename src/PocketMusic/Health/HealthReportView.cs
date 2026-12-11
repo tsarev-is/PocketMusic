@@ -113,6 +113,15 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
     internal static string? LastAnalysisLine { get; private set; }
 
     /// <summary>
+    /// Forgets the report read in this process, as at the first open after a start (tests of the cold report).
+    /// </summary>
+    internal static void ForgetLast()
+    {
+        LastOrder = Enum.GetValues<HealthCategory>();
+        LastAnalysisLine = null;
+    }
+
+    /// <summary>
     /// «Анализ библиотеки: N из M, часть проверок ещё не готова», or the reason it waits; <see langword="null"/> once it is complete.
     /// </summary>
     public string? AnalysisLine => Report?.Analysis is { Complete: false } analysis ? HealthTexts.Analysis(analysis.Done, analysis.Total, wait?.Reason) : null;
@@ -377,6 +386,7 @@ public sealed class HealthReportView : UserControl
     private readonly HealthReportViewModel _model;
     private readonly StackPanel _list = new() { Margin = new Thickness(16, 8, 16, 24), Spacing = 0 };
     private readonly TextBlock _analysis = SettingsLayout.Text(string.Empty, "Subhead");
+    private readonly TextRoom _analysisRoom;
     private readonly Dictionary<HealthCategory, (SettingsRow Open, SettingsRow Info)> _rows = [];
     private readonly Dictionary<HealthCategory, (SettingsRow Row, TextBlock Reserve)> _skeletons = [];
 
@@ -398,13 +408,21 @@ public sealed class HealthReportView : UserControl
         Name = "HealthReport";
         _analysis.Name = "HealthAnalysisLine";
         _analysis.Margin = new Thickness(0, 0, 0, 8);
+
+        // Every row keeps the room of the longest texts any row can show, and the analysis line the room of its longest line: the first
+        // count of the process moves the categories with problems up and may show the line, and still nothing moves.
+        _analysisRoom = new TextRoom(_analysis, AnalysisReserves());
+        var (names, descriptions, values) = RowReserves();
         foreach (var category in Enum.GetValues<HealthCategory>())
         {
             var name = HealthTexts.Name(category);
             var open = new SettingsRow(name, activate: () => _model.Open(category)) { Name = "HealthRow" + category };
             var info = new SettingsRow(name) { Name = "HealthOk" + category };
+            open.ReserveRoom(names, descriptions, values);
+            info.ReserveRoom(names, descriptions, values);
             _rows[category] = (open, info);
             var placeholder = new SettingsRow(name) { Name = "HealthSkeleton" + category, Description = HealthTexts.Hint(category) };
+            placeholder.ReserveRoom(names, descriptions, values);
             var skeleton = new Skeleton { Height = 14, MinHeight = 14, Width = 48, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
             var reserve = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0, IsHitTestVisible = false, Classes = { "TextBody" } };
             AutomationProperties.SetAccessibilityView(reserve, AccessibilityView.Raw);
@@ -435,6 +453,15 @@ public sealed class HealthReportView : UserControl
         };
     }
 
+    /// <summary>
+    /// Forgets what the rows of the last report showed, as at the first open after a start (tests of the cold report).
+    /// </summary>
+    internal static void ForgetLast()
+    {
+        LastTexts.Clear();
+        HealthReportViewModel.ForgetLast();
+    }
+
     private void ModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => Update();
 
     private void Update()
@@ -447,7 +474,7 @@ public sealed class HealthReportView : UserControl
                 {
                     // The place of the analysis line is kept, and the rows stand in the order of the last report: nothing moves after the count.
                     SetAnalysisLine(null, HealthReportViewModel.LastAnalysisLine);
-                    children.Add(_analysis);
+                    children.Add(_analysisRoom);
                     foreach (var category in HealthReportViewModel.LastOrder)
                     {
                         var (skeletonRow, reserve) = _skeletons[category];
@@ -470,7 +497,7 @@ public sealed class HealthReportView : UserControl
                 break;
             default:
                 SetAnalysisLine(_model.AnalysisLine);
-                children.Add(_analysis);
+                children.Add(_analysisRoom);
                 foreach (var row in _model.Rows)
                 {
                     children.Add(Row(row));
@@ -486,6 +513,29 @@ public sealed class HealthReportView : UserControl
 
         _list.Children.Clear();
         _list.Children.AddRange(children);
+    }
+
+    // Counts far over the size of a phone library: the room of the longest numbers.
+    private const int Large = 100_000;
+
+    private static string[] AnalysisReserves() =>
+        new string?[] { null, HealthTexts.WaitingAccess, HealthTexts.WaitingCool, HealthTexts.WaitingCharge, HealthTexts.WaitingPause }
+            .Select(reason => HealthTexts.Analysis(Large, Large, reason)).ToArray();
+
+    // The few longest texts of each place of a row: the width of the letters differs, so not only the very longest.
+    private static (string[] Names, string[] Descriptions, string[] Values) RowReserves()
+    {
+        static string[] Longest(IEnumerable<string> texts) => texts.Distinct().OrderByDescending(text => text.Length).Take(3).ToArray();
+
+        var categories = Enum.GetValues<HealthCategory>();
+        return (
+            Longest(categories.Select(HealthTexts.Name)),
+            Longest(categories.Select(HealthTexts.Hint).Concat(new[]
+            {
+                HealthTexts.Unchecked(Large), HealthTexts.WaitingNetwork, HealthTexts.BatchProgress(HealthBatchKind.Covers, Large, Large),
+                HealthTexts.BatchProgress(HealthBatchKind.Lyrics, Large, Large),
+            })),
+            Longest(new[] { HealthTexts.Ok, HealthTexts.Checked(Large, Large), Large.ToString(System.Globalization.CultureInfo.InvariantCulture) }));
     }
 
     /// <summary>

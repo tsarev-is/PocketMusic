@@ -127,6 +127,36 @@ public interface ITrackFileActions
 }
 
 /// <summary>
+/// The file actions at the end of the menu of an album: «Найти копию лучше», «Дополнить альбом», «Изменить теги».
+/// </summary>
+public interface IAlbumFileActions
+{
+    /// <summary>
+    /// «Найти копию лучше» for the whole album.
+    /// </summary>
+    /// <param name="releaseId">
+    /// The album.
+    /// </param>
+    void FindBetterCopy(long releaseId);
+
+    /// <summary>
+    /// «Дополнить альбом».
+    /// </summary>
+    /// <param name="releaseId">
+    /// The album.
+    /// </param>
+    void Complete(long releaseId);
+
+    /// <summary>
+    /// «Изменить теги» of the album.
+    /// </summary>
+    /// <param name="releaseId">
+    /// The album.
+    /// </param>
+    void EditTags(long releaseId);
+}
+
+/// <summary>
 /// What the sheet «О треке» can do beyond showing: open a page of the library, start «В плейлист…», and the file actions.
 /// </summary>
 /// <param name="Open">

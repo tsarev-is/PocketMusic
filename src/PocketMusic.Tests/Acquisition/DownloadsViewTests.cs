@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -416,11 +417,27 @@ public sealed class DownloadsViewTests
             Assert.That(texts.Any(t => t.Contains('—') || t.Contains('→')), Is.False);
         });
 
-        // «Открыть» leads to the row in «Нужна проверка»: its sheet with the decision.
-        s.Shell.Click(surface);
-        ShellHarness.PumpUntil(() => s.Sheet() is not null);
+        // «Открыть» leads to the row in «Нужна проверка»: its sheet with the decision and «Послушать новую».
+        var previous = App.Services;
+        var listened = new ListenedCopies();
+        App.Services = new LayeredServices(new ServiceCollection().AddSingleton<IStagedCopyPreview>(listened).BuildServiceProvider(), previous);
+        try
+        {
+            s.Shell.Click(surface);
+            ShellHarness.PumpUntil(() => s.Sheet() is not null);
+        }
+        finally
+        {
+            App.Services = previous;
+        }
         var sheet = s.Sheet();
         Assert.That(sheet, Is.Not.Null);
+        s.Shell.Click(sheet!.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ListenNew"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(listened.Paths.Single(), Does.StartWith(data.Directories.StagingDirectory), "the copy in staging plays");
+            Assert.That(sheet.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain("Коды ISRC различаются"));
+        });
         s.Shell.Click(sheet!.GetVisualDescendants().OfType<Button>().Single(b =>
             (AutomationProperties.GetName(b) ?? b.Content as string) == "Оставить как есть"));
         ShellHarness.PumpUntil(() => Texts(s, "DownloadRow." + waiting).Contains("Оставлен прежний файл"));
@@ -434,6 +451,71 @@ public sealed class DownloadsViewTests
         static List<string> Texts(Screen s, string? under = null) =>
             (under is null ? s.Shell.View : s.Shell.Get<Control>(under)).GetVisualDescendants().OfType<TextBlock>()
                 .Where(t => t.IsEffectivelyVisible && t.Text is not null).Select(t => t.Text!).ToList();
+    }
+
+    [AvaloniaTest]
+    public async Task AnUncertainCopyIsReplacedOnlyAnyway_AndTheSnackbarNamesOneTrackWithUndo()
+    {
+        DataSafetyFixture? data = null;
+        var decoder = new Analysis.CopyVerificationStorageTests.Decoder();
+        var engine = new FakeEngine();
+        await using var s = Screen.Create(swaps: h =>
+        {
+            data = DataSafetyFixture.Over(h.Library);
+            return data.Swaps(verifier: new Core.Analysis.CopyVerifier(decoder, new ReplacementReviewStateTests.Conditions(), h.Library.Time,
+                NullLogger<Core.Analysis.CopyVerifier>.Instance), audio: decoder);
+        }, replacement: (h, swaps, store, files) => (data!.Directories, new DownloadFileReplacement(h.Library.Writer, swaps, data.Files,
+            new NoDecoder(), store, files, data.Directories, h.Library.Storage, h.Library.Tags, h.Library.Events, h.Library.MediaIndex,
+            h.Library.ScanGate, NullLogger<DownloadFileReplacement>.Instance)), engine: engine);
+        var swaps = data!.Swaps();
+        var track = (await data.Publisher.PublishAsync(data.Share(data.Stage("Кукушка")))).TrackId!.Value;
+        var version = (await swaps.GetVersionAsync(track))!;
+        engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
+        var waiting = (await s.Coordinator.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, Track("better", "Кукушка")))!.Value;
+        await DownloadHarness.RunUntilIdleAsync(s.Runner);
+        Assert.That(data.Library.Read(c => c.Scalar<string?>($"SELECT error_code FROM file_swap WHERE download_job_id={waiting}")), Is.Null,
+            "the check is not sure, without a conflict to name");
+        s.Open();
+        await s.RefreshAsync();
+
+        var previous = App.Services;
+        using var messages = new PocketMusic.DesignSystem.SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout(60));
+        App.Services = new LayeredServices(new ServiceCollection().AddSingleton(messages).BuildServiceProvider(), previous);
+        try
+        {
+            s.Shell.Click(s.Shell.Get<Button>("DownloadRowSurface." + waiting));
+            ShellHarness.PumpUntil(() => s.Sheet() is not null);
+            var labels = s.Sheet()!.GetVisualDescendants().OfType<Button>().Select(b => AutomationProperties.GetName(b) ?? b.Content as string).ToList();
+            Assert.That(labels, Does.Contain("Заменить всё равно").And.Not.Contain("Заменить"));
+
+            s.Shell.Click(s.Sheet()!.GetVisualDescendants().OfType<Button>().Single(b =>
+                (AutomationProperties.GetName(b) ?? b.Content as string) == "Заменить всё равно"));
+            ShellHarness.PumpUntil(() => messages.Current is not null);
+        }
+        finally
+        {
+            App.Services = previous;
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(messages.Current!.Text, Is.EqualTo("Копия заменена"), "one track, not «Копии заменены»");
+            Assert.That(messages.Current.Operation, Is.Not.Null, "with «Отменить»");
+            Assert.That(data.Library.Read(c => c.Scalar<long>($"SELECT file_id FROM track_file WHERE track_id={track} AND is_primary=1")),
+                Is.Not.EqualTo(version.FileId));
+        });
+    }
+
+    private sealed class ListenedCopies : IStagedCopyPreview
+    {
+        public List<string> Paths { get; } = [];
+
+        public void Play(string path, string title) => Paths.Add(path);
+    }
+
+    private sealed class LayeredServices(IServiceProvider own, IServiceProvider? fallback) : IServiceProvider
+    {
+        public object? GetService(Type serviceType) => own.GetService(serviceType) ?? fallback?.GetService(serviceType);
     }
 
     private sealed class NoDecoder : Core.Analysis.IAudioAnalyzer

@@ -48,4 +48,23 @@ public static class PreviewStreamPolicy
     public static bool IsSoundCloudMedia(string host) =>
         host.EndsWith(".sndcdn.com", StringComparison.Ordinal) && !host.StartsWith("a-v2.", StringComparison.Ordinal)
         || host.EndsWith(".media-streaming.soundcloud.cloud", StringComparison.Ordinal);
+    /// <summary>
+    /// Checks the address of a copy that waits in «Нужна проверка» («Послушать новую»): a file under the staging directory of the app.
+    /// </summary>
+    /// <param name="address">
+    /// The address of the stream.
+    /// </param>
+    /// <param name="stagingRoot">
+    /// The staging directory.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> for a <c>file</c> address inside the staging directory.
+    /// </returns>
+    public static bool IsStagedCopy(string? address, string stagingRoot)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || !uri.IsFile || uri.Host.Length != 0)
+            return false;
+        var root = Path.GetFullPath(stagingRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(uri.LocalPath).StartsWith(root, StringComparison.Ordinal);
+    }
 }

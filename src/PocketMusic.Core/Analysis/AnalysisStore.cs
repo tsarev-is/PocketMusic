@@ -180,15 +180,39 @@ public sealed class AnalysisStore(LibraryDbWriter writer, TimeProvider time, Lib
     /// </summary>
     public async Task RecognizeAsync(long file)
     {
-        var tracks = await writer.ExecuteAsync(c =>
-        {
-            var updated = c.Execute("""
-                UPDATE file_analysis SET lookup_requested=1,acoustid_state='none',retry_at=0,attempts=0 WHERE file_id=@id AND local_replacement=0
-                """, ("@id", file));
-            return updated == 0 ? null : c.Query("SELECT track_id FROM track_file WHERE file_id=@id",
-                r => r.GetInt64(0), ("@id", file));
-        }).ConfigureAwait(false);
+        var tracks = await writer.ExecuteAsync(c => Authorize(c, file)).ConfigureAwait(false);
         if (tracks == null) return;
+        Announce(tracks);
+    }
+
+    /// <summary>
+    /// Authorizes an AcoustID lookup inside the caller's transaction, so that it commits with what the caller records about it.
+    /// </summary>
+    /// <param name="c">
+    /// The open transaction of the writer.
+    /// </param>
+    /// <param name="file">
+    /// The file.
+    /// </param>
+    /// <returns>
+    /// The tracks of the file to pass to <see cref="Announce"/> after the commit, or <see langword="null"/> when the file cannot be asked about.
+    /// </returns>
+    internal static IReadOnlyList<long>? Authorize(SqliteConnection c, long file)
+    {
+        var updated = c.Execute("""
+            UPDATE file_analysis SET lookup_requested=1,acoustid_state='none',retry_at=0,attempts=0 WHERE file_id=@id AND local_replacement=0
+            """, ("@id", file));
+        return updated == 0 ? null : c.Query("SELECT track_id FROM track_file WHERE file_id=@id", r => r.GetInt64(0), ("@id", file));
+    }
+
+    /// <summary>
+    /// Tells the screens and the worker of an authorization committed by <see cref="Authorize"/>.
+    /// </summary>
+    /// <param name="tracks">
+    /// The tracks of the file.
+    /// </param>
+    internal void Announce(IReadOnlyList<long> tracks)
+    {
         events.RaiseAnalysis(tracks, false);
         WorkAdded?.Invoke();
     }

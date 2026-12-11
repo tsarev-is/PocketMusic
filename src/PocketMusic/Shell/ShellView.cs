@@ -90,6 +90,7 @@ public sealed class ShellView : UserControl, IShellSurface
         // The shell pads itself (InsetsHost): Avalonia reads this switch on the main view as well as on the top level, and
         // left on it pads the whole shell, so the backgrounds stop short of the bars and the safe area counts twice.
         TopLevel.SetAutoSafeAreaPadding(this, false);
+        Ui.Service<SheetPresenter>()?.Attach(_sheets);
 
         // On Android every text that is a control element becomes a stop of its own for TalkBack, and a touch on the title of the
         // mini player focuses the title, not the button. The button already speaks its text in its name: the texts inside it

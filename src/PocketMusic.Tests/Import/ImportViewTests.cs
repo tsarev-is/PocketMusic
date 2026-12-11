@@ -14,6 +14,7 @@ using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Tests.DataSafety;
+using PocketMusic.Tests.Settings;
 using PocketMusic.ViewModels;
 using PocketMusic.Views;
 
@@ -639,6 +640,38 @@ public sealed class ImportViewTests
             Assert.That(batches[0].Origin, Is.EqualTo(ImportOrigin.Picker));
             Assert.That(_fx.Tracks(), Is.EqualTo(5));
         });
+    }
+
+    [AvaloniaTest]
+    public void Summary_WithBetterCopies_OffersTheChoice_AndDecideLaterLeavesThemWaiting()
+    {
+        _fx.HoldBetterCopies();
+        var (_, sheet) = Strips();
+        var host = new SheetHost { Page = new Border() };
+        var sheets = new SheetPresenter();
+        sheets.Attach(host);
+        var presenter = new ImportSummaryPresenter(_fx.Service, _snackbars, sheet, _navigator, _fx.Hold, sheets);
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            presenter.ShowHeld(new ImportSummary(1, ImportOrigin.Share, 2, 0, 0, 0, [1, 2], [7]) { Held = 10 });
+            var shown = host.Current!;
+            var texts = shown.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+            var buttons = shown.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)
+                .Select(b => AutomationProperties.GetName(b) ?? b.Content as string).ToList();
+            Assert.Multiple(() =>
+            {
+                Assert.That(texts, Does.Contain("Найдены копии лучше для 10 треков"));
+                Assert.That(texts, Does.Contain("Добавлено 2 трека"), "what was published at once stays");
+                Assert.That(buttons, Is.SupersetOf(new[] { "Заменить копиями лучше (10)", "Добавить как новые", "Решить позже" }));
+                Assert.That(texts.Concat(buttons).Any(t => t is not null && (t.Contains('—') || t.Contains('→'))), Is.False);
+            });
+
+            SettingsViewTests.Click(shown.GetVisualDescendants().OfType<Button>()
+                .Single(b => (AutomationProperties.GetName(b) ?? b.Content as string) == "Решить позже"));
+            Assert.That(host.IsOpen, Is.False, "«Решить позже» closes the summary; the files wait in «Нужна проверка»");
+        }
+        finally { window.Close(); }
     }
 
     private (ImportStatusStripViewModel Strip, ImportSheetViewModel Sheet) Strips()

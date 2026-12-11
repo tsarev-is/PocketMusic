@@ -57,7 +57,7 @@ public sealed class ReplacementTargetTests
                 Assert.That(runner.GetPending(connection).Select(m => (m.Version, m.Name)), Is.EqualTo(new[]
                 {
                     (30, "download_target"), (31, "download_artwork"), (32, "recheck_youtube_album_artwork"), (33, "repair_collection_path_case"),
-                    (34, "telegram_source"), (35, "library_health"),
+                    (34, "telegram_source"), (35, "library_health"), (36, "library_health_replace"),
                 }));
                 await runner.ApplyAsync(connection, CancellationToken.None);
 

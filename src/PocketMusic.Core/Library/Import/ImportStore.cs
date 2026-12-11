@@ -344,6 +344,47 @@ public sealed class ImportStore
     }
 
     /// <summary>
+    /// A held file the copy check found to be another recording goes back to the queue, to be published as a new track.
+    /// </summary>
+    /// <param name="itemId">
+    /// The item.
+    /// </param>
+    /// <param name="stagingPath">
+    /// Where the held file is.
+    /// </param>
+    /// <returns>
+    /// A task that completes after the commit.
+    /// </returns>
+    public async Task RequeueHeldAsync(long itemId, string stagingPath)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        await _writer.ExecuteAsync(c => Requeue(c, itemId, stagingPath)).ConfigureAwait(false);
+        RaiseChanged();
+    }
+
+    /// <summary>
+    /// Puts a held file back in the queue inside the caller's transaction, so that its release and its return commit together.
+    /// </summary>
+    /// <param name="c">
+    /// The open transaction of the writer.
+    /// </param>
+    /// <param name="itemId">
+    /// The item.
+    /// </param>
+    /// <param name="stagingPath">
+    /// Where the held file is.
+    /// </param>
+    internal static void Requeue(SqliteConnection c, long itemId, string stagingPath)
+    {
+        c.Execute("UPDATE import_item SET state = 'staged', reason = NULL, detail = NULL, staging_path = @p WHERE id = @id",
+            ("@p", stagingPath), ("@id", itemId));
+        if (c.Scalar<long?>("SELECT batch_id FROM import_item WHERE id = @id", ("@id", itemId)) is { } batch)
+        {
+            Recount(c, batch);
+        }
+    }
+
+    /// <summary>
     /// Records what an item is.
     /// </summary>
     /// <param name="itemId">

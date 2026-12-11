@@ -361,7 +361,7 @@ public sealed class DownloadsView : Grid
             Description = expired ? FileSwapTexts.ReviewExpired
                 : review.Status is { Reason: FileSwapService.Changed, TrackPosition: { } position }
                 ? FileSwapTexts.Cancelled(position)
-                : ReviewConflict(review) ?? RuPlural.Track.Count(review.Candidates.Count),
+                : FileSwapTexts.Reason(review) ?? RuPlural.Track.Count(review.Candidates.Count),
         };
         row.SetAction(expired
             ? Ui.Button(Strings.LibActionHide, () => _ = _model.DismissSwapReviewAsync(review), "text")
@@ -369,12 +369,11 @@ public sealed class DownloadsView : Grid
         return row;
     }
 
-    private static string? ReviewConflict(FileSwapReview review) => review.Status.Reason switch
-    {
-        FileSwapService.RecordingConflict => FileSwapTexts.RecordingConflict,
-        FileSwapService.IsrcConflict => FileSwapTexts.IsrcConflict,
-        _ => null,
-    };
+    // The copy «Послушать новую» plays: the one the check doubted, or the only one.
+    private static FileSwapCandidate? ListenCandidate(FileSwapReview review) =>
+        (review.Candidates.FirstOrDefault(c => c.Decision?.Decision == PocketMusic.Core.Analysis.CopyDecision.NeedsReview)
+            ?? (review.Candidates.Count == 1 ? review.Candidates[0] : null)) is { StagingPath.Length: > 0 } candidate && File.Exists(candidate.StagingPath)
+            ? candidate : null;
 
     // «Открыть» of a candidate that waits for review: «Нужна проверка» is at the top of the list, and its row's sheet opens.
     private void OpenRequestedReview(FileSwapReview review)
@@ -388,10 +387,17 @@ public sealed class DownloadsView : Grid
         if (this.FindAncestorOfType<SheetHost>() is not { } host) return;
         var messages = Ui.Service<SnackbarQueue>();
         var actions = new StackPanel { Spacing = 8 };
-        if (ReviewConflict(review) is { } conflict)
+        if (FileSwapTexts.Reason(review) is { } conflict)
             actions.Children.Add(Ui.Text(conflict, "Body", 2));
-        var replace = review.Kind != FileSwapKind.Import && review.Status.VerifierVersion is not null && review.Status.Reason is null
-            ? FileSwapTexts.Replace : FileSwapTexts.ReplaceAnyway;
+        if (Ui.Service<IStagedCopyPreview>() is { } preview && ListenCandidate(review) is { } listen)
+        {
+            var play = Ui.Button(FileSwapTexts.ListenNew, () => preview.Play(listen.StagingPath, review.Title), "secondary");
+            play.Name = "ListenNew";
+            actions.Children.Add(play);
+        }
+        // A copy the check doubted («нужна проверка»), of «Найти копию лучше» or of an import, is replaced only «всё равно».
+        var replace = review.Kind is not (FileSwapKind.Import or FileSwapKind.Manual) && review.Status.VerifierVersion is not null
+            && review.Status.Reason is null ? FileSwapTexts.Replace : FileSwapTexts.ReplaceAnyway;
         actions.Children.Add(Ui.Button(replace, () => _ = ApplyAsync(asNew: false), "secondary"));
         if (review.Kind == FileSwapKind.Import)
             actions.Children.Add(Ui.Button(FileSwapTexts.AddAsNew, () => _ = ApplyAsync(asNew: true), "secondary"));
@@ -409,6 +415,8 @@ public sealed class DownloadsView : Grid
                 FileSwapService.Changed when result.TrackPosition is { } position => FileSwapTexts.Cancelled(position),
                 "review_expired" => FileSwapTexts.ReviewExpired,
                 _ when result.AddedAsNew => FileSwapTexts.TracksAdded,
+                _ when result.Switched && review.Candidates.Count == 1 => HealthTexts.CopyReplaced,
+                _ when result.Switched && review.Kind == FileSwapKind.Manual => HealthTexts.AlbumReplaced,
                 _ when result.Switched => FileSwapTexts.CopiesReplaced,
                 _ => Strings.SettingsFailed,
             };

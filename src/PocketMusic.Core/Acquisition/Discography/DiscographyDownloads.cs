@@ -60,7 +60,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
     }
 
     public async Task<IReadOnlyDictionary<string, PreparedAlbum>> PrepareBatchAsync(string artist,
-        IReadOnlyList<(DiscographyEdition Edition, string ReleaseTitle)> selections, CancellationToken token)
+        IReadOnlyList<(DiscographyEdition Edition, string ReleaseTitle)> selections, CancellationToken token, bool owned = false)
     {
         var albums = new Dictionary<string, PreparedAlbum>(StringComparer.Ordinal);
         foreach (var (edition, _) in selections.DistinctBy(s => s.Edition.Id))
@@ -78,7 +78,9 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             albums[edition.Id] = albums[edition.Id] with { Candidates = own };
         }
 
-        var missing = selections.Where(s => s.Edition.Source != SourceIds.Bandcamp && !IsSoundCloud(s.Edition) && !albums[s.Edition.Id].Presence.Complete).ToList();
+        // «Найти копию лучше» of an album looks for copies of an album the library has whole.
+        var missing = selections.Where(s => s.Edition.Source != SourceIds.Bandcamp && !IsSoundCloud(s.Edition)
+            && (owned || !albums[s.Edition.Id].Presence.Complete)).ToList();
         if (missing.Count == 0)
             return albums;
 
@@ -316,10 +318,14 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
     /// <param name="cover">
     /// The cover the album page shows, published with the track.
     /// </param>
+    /// <param name="from">
+    /// The copy of the album the track is taken from («Дополнить альбом»: the folder or the release the album came from).
+    /// </param>
     /// <returns>
     /// The queue job ID, or null when the source or recording is unavailable.
     /// </returns>
-    public async Task<long?> StartTrackAsync(DiscographyEdition edition, int position, TargetDecision? found = null, string? cover = null)
+    public async Task<long?> StartTrackAsync(DiscographyEdition edition, int position, TargetDecision? found = null, string? cover = null,
+        AlbumCandidate? from = null)
     {
         var track = edition.Tracks.Single(t => t.Position == position);
         if (track.StreamAvailable == false || track.SoundCloudCopy is { Restriction: not SourceRestriction.None } || !SourceEnabled(edition.Source))
@@ -333,6 +339,23 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             return (cache, reference);
         }).ConfigureAwait(false);
         var compact = edition with { Tracks = [], CachedCover = pageCover };
+        if (from is not null && from.Matches.ContainsKey(position))
+        {
+            // The track of the album's own copy, as the album download would take it.
+            var album = Request(new PreparedAlbum(edition, new EditionPresence(new Dictionary<int, OwnedTrack>(), edition.Tracks.Count), [from]), false);
+            if (album.Children?.FirstOrDefault(child => child.Item.Discography?.Position == position) is { Item.SourceId: not null } child)
+            {
+                var taken = child.Item with
+                {
+                    Discography = new(Edition: compact, Position: position, Track: track),
+                    Artwork = DownloadArtwork.Combine(EditionArtwork(edition), child.Item.Artwork),
+                    Cover = reference,
+                    Link = (child.Item.Link ?? new(LinkType.Track)) with { AlbumArtist = edition.Artist, Year = edition.Year, TrackNumber = track.Number },
+                };
+                return await downloads.EnqueueAsync(new(DownloadKind.Track, taken, WifiOnly: downloads.WifiOnlyFor(taken.Source))).ConfigureAwait(false);
+            }
+        }
+
         var copy = EditionTrackCopies.Direct(edition, track);
         if (copy is null)
         {

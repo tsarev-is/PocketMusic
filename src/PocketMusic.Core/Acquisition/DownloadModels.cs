@@ -343,6 +343,18 @@ public enum DownloadReason
     /// staging, and only «Повторить» checks it again.
     /// </summary>
     CheckInterrupted,
+
+    /// <summary>
+    /// «Качество не подтвердилось»: the downloaded copy of «Найти копию лучше» does not give the gain the source declared; nothing is
+    /// replaced, and the candidate is refused.
+    /// </summary>
+    QualityNotConfirmed,
+
+    /// <summary>
+    /// «Ждёт остальные треки альбома»: the track of an album replaced whole is in staging, and the album goes to the copy check only
+    /// when all its tracks are there.
+    /// </summary>
+    AlbumWaiting,
 }
 
 /// <summary>

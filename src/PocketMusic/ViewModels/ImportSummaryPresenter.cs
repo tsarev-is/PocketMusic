@@ -1,5 +1,6 @@
 using PocketMusic.Core.Library.Import;
 using PocketMusic.DesignSystem;
+using PocketMusic.Resources;
 using PocketMusic.Texts;
 
 namespace PocketMusic.ViewModels;
@@ -14,9 +15,14 @@ public sealed class ImportSummaryPresenter : IDisposable
     private readonly SnackbarQueue _snackbars;
     private readonly ImportSheetViewModel _sheet;
     private readonly IImportNavigator _navigator;
+    private readonly PocketMusic.Core.Library.Health.ImportHold? _hold;
+    private readonly PocketMusic.Shell.SheetPresenter? _sheets;
 
-    public ImportSummaryPresenter(ImportService import, SnackbarQueue snackbars, ImportSheetViewModel sheet, IImportNavigator navigator)
+    public ImportSummaryPresenter(ImportService import, SnackbarQueue snackbars, ImportSheetViewModel sheet, IImportNavigator navigator,
+        PocketMusic.Core.Library.Health.ImportHold? hold = null, PocketMusic.Shell.SheetPresenter? sheets = null)
     {
+        _hold = hold;
+        _sheets = sheets;
         _import = import;
         _snackbars = snackbars;
         _sheet = sheet;
@@ -77,9 +83,82 @@ public sealed class ImportSummaryPresenter : IDisposable
 
     private void OnBatchFinished(object? sender, ImportSummary summary)
     {
+        if (summary.Held > 0 && _hold is not null)
+        {
+            UiThread.Post(() => ShowHeld(summary));
+            return;
+        }
+
         if (Message(summary) is { } message)
         {
             _snackbars.Show(message);
         }
+    }
+
+    /// <summary>
+    /// The summary of a batch with better copies: the sheet with the choice; without a shell, the snackbar of what was added.
+    /// </summary>
+    /// <param name="summary">
+    /// What the batch did.
+    /// </param>
+    internal void ShowHeld(ImportSummary summary)
+    {
+        var added = summary.Added + summary.Failed + summary.Skipped > 0 ? ImportTexts.Summary(summary.Added, summary.Failed, summary.Skipped) : null;
+        PocketMusic.DesignSystem.Controls.BottomSheet? sheet = null;
+        sheet = PocketMusic.Health.ImportHoldSheet.Create(summary.Held, added, () => Choose(true), () => Choose(false), Close);
+        if (_sheets?.Show(sheet) != true)
+        {
+            _snackbars.Show(new SnackbarMessage(HealthTexts.BetterCopiesFound(summary.Held)));
+        }
+
+        void Close()
+        {
+            if (_sheets?.Host is { } host && host.Current == sheet)
+            {
+                host.TryCloseTop();
+            }
+        }
+
+        void Choose(bool replace)
+        {
+            Close();
+            _ = Task.Run(async () =>
+            {
+                SnackbarMessage message;
+                try
+                {
+                    var result = await _hold!.ChooseAsync(summary.BatchId, replace).ConfigureAwait(false);
+                    var text = result.Failed > 0 ? HealthTexts.Failed
+                        : !replace ? FileSwapTexts.TracksAdded
+                        : result.Replaced == 1 ? HealthTexts.CopyReplaced : FileSwapTexts.CopiesReplaced;
+                    message = new SnackbarMessage(text, result.Swaps.Count > 0 ? new ChoiceUndo(this, result.Swaps) : null);
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    message = new SnackbarMessage(HealthTexts.Failed);
+                }
+
+                UiThread.Post(() => _snackbars.Show(message));
+            });
+        }
+    }
+
+    // «Отменить» of «Заменить копиями лучше»: the previous files come back.
+    private sealed class ChoiceUndo(ImportSummaryPresenter presenter, IReadOnlyList<long> swaps) : IUndoableOperation
+    {
+        public void Undo() => _ = Task.Run(async () =>
+        {
+            var undone = false;
+            try
+            {
+                undone = await presenter._hold!.UndoAsync(swaps).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                undone = false;
+            }
+
+            UiThread.Post(() => presenter._snackbars.Show(new SnackbarMessage(undone ? Strings.SettingsRestored : HealthTexts.Failed)));
+        });
     }
 }

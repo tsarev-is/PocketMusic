@@ -1341,4 +1341,125 @@ public sealed class DiscographyViewTests
         view.WaitFor(() => view.HasText("найдено 2 копии"));
         Assert.That(rig.Metadata.Network.Requests, Is.Empty);
     }
+
+    [AvaloniaTest]
+    public async Task CompletingAnAlbumOfUnknownEditionAsksForTheEdition_AndAKnownEditionOpensAtOnce()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var original = Edition(3, id: "original");
+        var deluxe = Edition(5, id: "deluxe", title: "OK Computer (Deluxe)") with { Date = "2009-03-24" };
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/release-group"), JsonSerializer.Serialize(new
+        {
+            release_group_count = 1,
+            release_groups = new[] { new { id = original.GroupId, title = original.Title, primary_type = "Album", first_release_date = original.Date } },
+        }).Replace('_', '-'));
+        rig.Metadata.Network.Json(u => u.AbsolutePath == "/ws/2/release", JsonSerializer.Serialize(new
+        {
+            releases = new[] { original, deluxe }.Select(e => new { id = e.Id, title = e.Title, date = e.Date, status = "Official", media = new[] { new
+            {
+                tracks = e.Tracks.Select(t => new { position = t.Number, title = t.Title, length = t.DurationMs, recording = new { id = t.RecordingMbid } }),
+            } } }),
+        }));
+        await rig.SeedAlbumAsync(original, 2);
+        DiscographyAlbumRef Completing(string? releaseMbid) =>
+            new(new(original.Artist), new(original.GroupId, original.Title, ReleaseTypes.Album), original.ArtistMbid)
+            {
+                Completion = new PocketMusic.Core.Library.Health.AlbumCompletionTarget(1, original.Title, original.Artist, 1, original.ArtistMbid,
+                    original.GroupId, releaseMbid, "local_scan", "mp3"),
+            };
+
+        await using (var view = new Screen(rig))
+        {
+            view.Shell.Navigator.Open(Completing(null));
+            view.WaitFor(() => view.HasText("Выберите издание"));
+            Assert.That(view.HasText("OK Computer (Deluxe) · 2009-03-24"), Is.True, "every edition is offered");
+        }
+
+        await using (var view = new Screen(rig))
+        {
+            view.Shell.Navigator.Open(Completing("deluxe"));
+            view.WaitFor(() => view.Controls<TrackRow>().Any(r => r.Name == "EditionTrack.5"));
+            Assert.That(view.HasText("Выберите издание"), Is.False, "the edition of the library's album opens without the question");
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task CompletingAnAlbumOfUnknownEditionHoldsTheTracksUntilTheOwnerChoosesEvenTheOnlyEdition()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var original = Edition(3, id: "original");
+        RouteEditions(rig, original);
+        await rig.SeedAlbumAsync(original, 2);
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(Completing(original, null));
+
+        // The only edition MusicBrainz lists may still not be the album's: it is asked, and nothing counts before the answer.
+        view.WaitFor(() => view.HasText("Выберите издание"));
+        Assert.That(view.Controls<TrackRow>().Any(r => r.Name?.StartsWith("EditionTrack.", StringComparison.Ordinal) == true), Is.False);
+        view.Click("Назад");
+        view.WaitFor(() => view.HasText("Какое издание у вашего альбома?"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(view.Controls<TrackRow>().Any(r => r.Name?.StartsWith("EditionTrack.", StringComparison.Ordinal) == true), Is.False,
+                "dismissing the question leaves no tracklist to act on");
+            Assert.That(view.Controls<Button>().Any(b => b.Name == "DownloadAlbum"), Is.False);
+        });
+
+        Press(view, "Выбрать издание");
+        view.WaitFor(() => view.HasText("Выберите издание"));
+        view.Shell.Click(view.Sheet!.GetVisualDescendants().OfType<Button>().First(b => b.GetVisualDescendants().OfType<TextBlock>()
+            .Any(t => t.Text?.StartsWith(original.Title + " · ", StringComparison.Ordinal) == true)));
+        view.WaitFor(() => view.Controls<TrackRow>().Any(r => r.Name == "EditionTrack.3"));
+        var missing = view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack.3");
+        Assert.Multiple(() =>
+        {
+            Assert.That(missing.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "TrackRowInlineAction" && b.IsEffectivelyVisible
+                && AutomationProperties.GetName(b) == "Скачать, " + original.Tracks[2].Title), Is.True, "the missing track has «Скачать» on its row");
+            Assert.That(view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack.1").GetVisualDescendants().OfType<Button>()
+                .Any(b => b.Name == "TrackRowInlineAction" && b.IsEffectivelyVisible), Is.False, "a track of the library has none");
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task CompletingWhileMusicBrainzDoesNotAnswerSaysSoAndRetries()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var original = Edition(3, id: "original");
+        rig.Metadata.Network.Status(u => u.AbsolutePath == "/ws/2/release", HttpStatusCode.ServiceUnavailable);
+        await rig.SeedAlbumAsync(original, 2);
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(Completing(original, original.Id));
+
+        view.WaitFor(() => view.HasText("MusicBrainz недоступен"));
+        Assert.That(view.HasButton("Повторить"), Is.True);
+
+        RouteEditions(rig, original);
+        Press(view, "Повторить");
+        view.WaitFor(() => view.Controls<TrackRow>().Any(r => r.Name == "EditionTrack.3"));
+        Assert.That(view.HasText("MusicBrainz недоступен"), Is.False);
+    }
+
+    // A button of a notice runs its command; a raised click does not reach it.
+    private static void Press(Screen view, string label)
+    {
+        var button = view.Controls<Button>().Single(b => AutomationProperties.GetName(b) == label && b.IsEffectivelyVisible);
+        button.Command!.Execute(button.CommandParameter);
+        view.Shell.Pump();
+    }
+
+    private static DiscographyAlbumRef Completing(DiscographyEdition edition, string? releaseMbid) =>
+        new(new(edition.Artist), new(edition.GroupId, edition.Title, ReleaseTypes.Album), edition.ArtistMbid)
+        {
+            Completion = new PocketMusic.Core.Library.Health.AlbumCompletionTarget(1, edition.Title, edition.Artist, 1, edition.ArtistMbid,
+                edition.GroupId, releaseMbid, "local_scan", "mp3"),
+        };
+
+    private static void RouteEditions(DiscographyRig rig, params DiscographyEdition[] editions) =>
+        rig.Metadata.Network.Json(u => u.AbsolutePath == "/ws/2/release", JsonSerializer.Serialize(new
+        {
+            releases = editions.Select(e => new { id = e.Id, title = e.Title, date = e.Date, status = "Official", media = new[] { new
+            {
+                tracks = e.Tracks.Select(t => new { position = t.Number, title = t.Title, length = t.DurationMs, recording = new { id = t.RecordingMbid } }),
+            } } }),
+        }));
 }

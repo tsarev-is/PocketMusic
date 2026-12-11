@@ -42,6 +42,7 @@ public static class HealthTexts
         Hide = "Не показывать",
         FindCopy = "Найти копию",
         FindLyrics = "Найти тексты",
+        FixTags = "Исправить теги",
         Enable = "Включить",
         Undo = "Отменить";
 
@@ -59,6 +60,9 @@ public static class HealthTexts
         HiddenFromReport = "Скрыто из отчёта",
         MovedToTrash = "Перемещено в корзину",
         CheckQueued = "Файл будет проверен снова",
+        AlbumIncomplete = "В библиотеке не все треки этого издания. Сначала дополните альбом",
+        NotDecodable = "Файл не декодируется",
+        Rechecking = "Проверяется",
         Failed = "Не получилось. Попробуйте ещё раз",
         CategoryClean = "Проблем в этой категории нет",
         LyricsUnchecked = "Тексты этих треков ещё не искали";
@@ -87,7 +91,15 @@ public static class HealthTexts
         ToWishlist = "В желаемое",
         NoNetwork = "Нет сети. Проверьте подключение и повторите",
         DownloadAndReplace = "Скачать и заменить",
-        YouRejected = "Вы отклонили";
+        YouRejected = "Вы отклонили",
+        ReplaceQueued = "Добавлено в загрузки. Файл заменится после проверки",
+        ReplaceAlreadyQueued = "Эта копия уже в загрузках",
+        ReplaceChanged = "Файл трека изменился. Откройте поиск снова",
+        ReplaceNoAccess = "Нет доступа к файлу трека",
+        CopyReplaced = "Копия заменена",
+        AlbumReplaced = "Альбом заменён",
+        AlbumNotInCatalog = "Альбом не найден в каталоге исполнителя",
+        CatalogUnavailable = "Каталог не ответил. Проверьте подключение и повторите";
 
     /// <summary>
     /// «Отклонённые (1)».
@@ -99,6 +111,50 @@ public static class HealthTexts
     /// The row.
     /// </returns>
     internal static string RejectedRow(int count) => $"Отклонённые ({RuNumber.Format(count)})";
+
+    /// <summary>
+    /// The hint of the summary of an import that found better copies.
+    /// </summary>
+    internal const string HeldHint = "Эти файлы лучше треков, которые уже есть. Пока вы не решите, они ждут в разделе «Нужна проверка»";
+
+    /// <summary>
+    /// «Найдены копии лучше для 10 треков».
+    /// </summary>
+    /// <param name="count">
+    /// The files that wait.
+    /// </param>
+    /// <returns>
+    /// The title.
+    /// </returns>
+    internal static string BetterCopiesFound(int count) =>
+        $"Найдены копии лучше для {RuNumber.Format(count)} " + (count % 10 == 1 && count % 100 != 11 ? "трека" : "треков");
+
+    /// <summary>
+    /// «Заменить копиями лучше (10)».
+    /// </summary>
+    /// <param name="count">
+    /// The files that wait.
+    /// </param>
+    /// <returns>
+    /// The label.
+    /// </returns>
+    internal static string ReplaceWithBetter(int count) => $"Заменить копиями лучше ({RuNumber.Format(count)})";
+
+    /// <summary>
+    /// The summary of «Дополнить альбом».
+    /// </summary>
+    /// <param name="present">
+    /// Tracks of the edition in the library now.
+    /// </param>
+    /// <param name="total">
+    /// Tracks of the edition.
+    /// </param>
+    /// <returns>
+    /// «Альбом дополнен: 10 из 10», or «Не найдено 1 трек».
+    /// </returns>
+    internal static string Completed(int present, int total) => present >= total
+        ? $"Альбом дополнен: {RuNumber.Format(present)} из {RuNumber.Format(total)}"
+        : "Не найдено " + RuPlural.Track.Count(total - present);
 
     /// <summary>
     /// The tag editors.
@@ -143,6 +199,7 @@ public static class HealthTexts
     internal static string Hint(HealthCategory category) => category switch
     {
         HealthCategory.NoTags => "Нет названия или исполнителя",
+        HealthCategory.LegacyTags => "Другие плееры могут показать названия нечитаемыми",
         HealthCategory.NoCover => "Альбомы без картинки",
         HealthCategory.Duplicates => "Одна запись в нескольких файлах",
         HealthCategory.Broken => "Файлы не читаются",
@@ -164,6 +221,7 @@ public static class HealthTexts
     internal static string Name(HealthCategory category) => category switch
     {
         HealthCategory.NoTags => "Без тегов",
+        HealthCategory.LegacyTags => "Теги в старой кодировке",
         HealthCategory.NoCover => "Без обложки",
         HealthCategory.Duplicates => "Возможные дубликаты",
         HealthCategory.Broken => "Битые файлы",
@@ -315,6 +373,23 @@ public static class HealthTexts
         var text = $"Найдено {noun.Count(found)}";
         return missing == 0 ? text : $"{text} · {RuNumber.Format(missing)} не найдено";
     }
+
+    /// <summary>
+    /// The snackbar of «Исправить теги»: «Теги исправлены: 3» or «Теги исправлены: 2 · 1 не удалось».
+    /// </summary>
+    /// <param name="fixedCount">
+    /// Files whose tags were written in Unicode.
+    /// </param>
+    /// <param name="failed">
+    /// Files left as they were.
+    /// </param>
+    /// <returns>
+    /// The snackbar.
+    /// </returns>
+    internal static string TagsFixed(int fixedCount, int failed) => fixedCount == 0
+        ? "Не удалось исправить теги. Если трек играет, попробуйте позже"
+        : failed == 0 ? $"Теги исправлены: {RuNumber.Format(fixedCount)}"
+        : $"Теги исправлены: {RuNumber.Format(fixedCount)} · {RuNumber.Format(failed)} не удалось";
 
     /// <summary>
     /// «Перемещено в корзину: 1».

@@ -18,8 +18,18 @@ namespace PocketMusic.Core.Acquisition;
 public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapService swaps, IPublishFileSystem files,
     IAudioAnalyzer decoder, DownloadJobStore jobs, IDownloadFiles stagingFiles, IAppDirectories directories,
     IStorageAccess storage, TagReader tags, LibraryEvents events, IMediaIndexNotifier media, CollectionScanGate scanGate,
-    ILogger<DownloadFileReplacement> logger)
+    ILogger<DownloadFileReplacement> logger, IReplacementCandidates? candidates = null)
 {
+    /// <summary>
+    /// The code of a candidate whose downloaded copy did not confirm the declared quality.
+    /// </summary>
+    internal const string QualityNotConfirmed = "quality_not_confirmed";
+
+    /// <summary>
+    /// The code of a track of an album replaced whole that waits in staging for the other tracks.
+    /// </summary>
+    internal const string AlbumWaiting = "album_waiting";
+
     private int _listening;
 
     /// <summary>
@@ -135,6 +145,17 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
     {
         switch (result.Outcome)
         {
+            case PublishOutcome.AwaitingReview when result.ErrorCode == AlbumWaiting:
+                // The album took the staged file over: the track waits for the others of its album, the job is done downloading.
+                await jobs.ApplyAsync(job.Id, DownloadTrigger.ReplacementSettled, DownloadReason.AlbumWaiting,
+                    j => j with { StagedFile = null, Speed = null, ErrorDetail = null }).ConfigureAwait(false);
+                return true;
+            case PublishOutcome.Rejected when result.ErrorCode == QualityNotConfirmed:
+                var removed = DeleteStaging(job);
+                await jobs.ApplyAsync(job.Id, DownloadTrigger.ReplacementSettled, DownloadReason.QualityNotConfirmed,
+                    j => j with { Speed = null, ErrorDetail = null, StagedFile = removed ? null : j.StagedFile ?? StagingOf(j) }).ConfigureAwait(false);
+                logger.LogInformation("Replacement candidate {Job} did not confirm its quality; nothing is replaced.", job.Id);
+                return true;
             case PublishOutcome.AwaitingReview:
                 // The journal owns the staged file now: it stays in staging until the owner decides in «Нужна проверка».
                 await jobs.ApplyAsync(job.Id, DownloadTrigger.ReplacementSettled, DownloadReason.AwaitingReview,
@@ -155,6 +176,18 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
                         StagedFile = deleted ? null : j.StagedFile ?? StagingOf(j),
                     }).ConfigureAwait(false);
                 logger.LogInformation("Replacement candidate {Job} is another recording; nothing is replaced.", job.Id);
+                if (candidates is not null)
+                {
+                    try
+                    {
+                        await candidates.RejectedAsync(job, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (exception is not OutOfMemoryException)
+                    {
+                        logger.LogWarning(exception, "Could not remember the refusal of replacement candidate {Job}.", job.Id);
+                    }
+                }
+
                 return true;
             default:
                 return false;
@@ -309,7 +342,21 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
                 ? new(PublishOutcome.Duplicate, TargetPath: null, TrackId: replacement.TrackId)
                 : Failed(PublishCodes.SourceChanged);
         }
-        var request = new FileSwapRequest(replacement.SwapKind, [new(replacement.TrackId, replacement.Expected, staged)])
+        switch (candidates is null ? CandidateGate.Go : await candidates.BeforeSwapAsync(job, staged, token).ConfigureAwait(false))
+        {
+            case CandidateGate.NotConfirmed:
+                return new(PublishOutcome.Rejected, ErrorCode: QualityNotConfirmed, TrackId: replacement.TrackId);
+            case CandidateGate.Held:
+                return new(PublishOutcome.AwaitingReview, ErrorCode: AlbumWaiting, TrackId: replacement.TrackId);
+        }
+
+        var candidate = new FileSwapCandidate(replacement.TrackId, replacement.Expected, staged);
+        if (candidates is not null)
+        {
+            candidate = await candidates.DescribeAsync(job, candidate, token).ConfigureAwait(false);
+        }
+
+        var request = new FileSwapRequest(replacement.SwapKind, [candidate])
         {
             DownloadJobId = job.Id,
         };

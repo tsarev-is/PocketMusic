@@ -17,7 +17,28 @@ namespace PocketMusic.Core.Library.Health;
 /// <param name="Version">
 /// The version of the recording the source names («live», «remix»), or <see langword="null"/> when it names none.
 /// </param>
-public sealed record CopyCandidate(CandidateRef Ref, string Source, QualityFacts Quality, string? Version = null);
+public sealed record CopyCandidate(CandidateRef Ref, string Source, QualityFacts Quality, string? Version = null)
+{
+    /// <summary>
+    /// The tracks of an album the copy has, «12/12», or <see langword="null"/> for the copy of one track.
+    /// </summary>
+    public string? Coverage { get; init; }
+
+    /// <summary>
+    /// The MusicBrainz recording the source names for the copy, passed to the copy check as a fact of the source.
+    /// </summary>
+    public string? RecordingMbid { get; init; }
+
+    /// <summary>
+    /// The title of the copy as the source shows it, with the version it names («(Remastered 2011)»), for the copy check.
+    /// </summary>
+    public string? SourceTitle { get; init; }
+
+    /// <summary>
+    /// The album of the copy as the source shows it, for the copy check.
+    /// </summary>
+    public string? SourceAlbum { get; init; }
+}
 
 /// <summary>
 /// One row of the sheet.
@@ -98,7 +119,7 @@ public sealed record BetterCopyChoices(BetterCopyState State, IReadOnlyList<Copy
     /// </returns>
     public static BetterCopyChoices Choose(QualityFacts current, string? currentVersion, IEnumerable<CopyCandidate> candidates, IReadOnlySet<string> rejected)
     {
-        var same = candidates.Where(candidate => !OtherVersion(currentVersion, candidate.Version)).ToList();
+        var same = candidates.Where(candidate => SameVersion(currentVersion, candidate.Version)).ToList();
         var weighed = same.Select(candidate => new CopyChoice(candidate, Replacement.Decide(current, candidate.Quality))).ToList();
         var refused = weighed.Where(choice => rejected.Contains(choice.Candidate.Ref.Key)).ToList();
         var open = weighed.Where(choice => !rejected.Contains(choice.Candidate.Ref.Key)).ToList();
@@ -116,7 +137,18 @@ public sealed record BetterCopyChoices(BetterCopyState State, IReadOnlyList<Copy
             : new BetterCopyChoices(BetterCopyState.Offered, offered, others, refused);
     }
 
-    private static bool OtherVersion(string? current, string? candidate) =>
-        current is not null and not "unknown" && candidate is not null and not "unknown"
-        && !string.Equals(current, candidate, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Whether a candidate can be the recording of the track: a live, a remix or another version of the song never is.
+    /// </summary>
+    /// <param name="current">
+    /// The version of the track.
+    /// </param>
+    /// <param name="candidate">
+    /// The version of the candidate.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> when the versions are known and differ.
+    /// </returns>
+    internal static bool SameVersion(string? current, string? candidate) =>
+        current is null or "unknown" || candidate is null or "unknown" || string.Equals(current, candidate, StringComparison.OrdinalIgnoreCase);
 }

@@ -16,7 +16,13 @@ using PocketMusic.Shell;
 
 namespace PocketMusic.Discography;
 
-internal sealed record ConfirmationAlbum(CatalogRelease Release, DiscographyEdition? Edition, bool MissingSingles, PreparedAlbum? Prepared = null, bool Failed = false);
+internal sealed record ConfirmationAlbum(CatalogRelease Release, DiscographyEdition? Edition, bool MissingSingles, PreparedAlbum? Prepared = null, bool Failed = false)
+{
+    /// <summary>
+    /// The album «Дополнить альбом» completes: its copy, source and audio profile go first among the copies.
+    /// </summary>
+    internal PocketMusic.Core.Library.Health.AlbumCompletionTarget? Prefer { get; init; }
+}
 
 internal sealed class DiscographyConfirmationModel(DiscographyArtist artist, string? mbid, IReadOnlyList<ConfirmationAlbum> rows,
     DiscographyCatalog catalog, DiscographyDownloads downloads, bool albumOnly, ILogger<DiscographyConfirmationModel> logger) : ObservableObject
@@ -74,7 +80,12 @@ internal sealed class DiscographyConfirmationModel(DiscographyArtist artist, str
                     batch.Select(i => (_rows[i].Edition!, _rows[i].Release.Title)).ToList(), token);
                 token.ThrowIfCancellationRequested();
                 foreach (var i in batch)
-                    _rows[i] = _rows[i] with { Prepared = ready[_rows[i].Edition!.Id] };
+                {
+                    var prepared = ready[_rows[i].Edition!.Id];
+                    if (_rows[i].Prefer is { } prefer)
+                        prepared = prepared with { Candidates = PocketMusic.Core.Library.Health.AlbumCompletion.Prefer(prepared.Candidates, prefer), Selected = 0 };
+                    _rows[i] = _rows[i] with { Prepared = prepared };
+                }
             }
             catch (Exception ex) when (DiscographyViewModel.IsReadFailure(ex))
             {

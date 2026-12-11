@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
 
@@ -101,26 +102,25 @@ public static class DuplicateFinder
         rows.Sort((x, y) => x.DurationMs.CompareTo(y.DurationMs));
         var parent = Enumerable.Range(0, rows.Count).ToArray();
         var members = Enumerable.Range(0, rows.Count).ToDictionary(i => i, i => new List<int> { i });
-        var decoded = new uint[]?[rows.Count];
         var linked = new bool[rows.Count];
 
         // Two copies that may never be one group: two known editions, a pair the owner separated, or one track.
         bool Apart(Candidate a, Candidate b) =>
             a.Copy.TrackId == b.Copy.TrackId
             || (a.ReleaseMbid is not null && b.ReleaseMbid is not null && !string.Equals(a.ReleaseMbid, b.ReleaseMbid, StringComparison.OrdinalIgnoreCase))
-            || dismissed.Contains(PairKey(a.Copy, b.Copy)) || dismissed.Contains(FilePairKey(a.Copy, b.Copy));
+            || (dismissed.Count > 0 && (dismissed.Contains(PairKey(a.Copy, b.Copy)) || dismissed.Contains(FilePairKey(a.Copy, b.Copy))));
+
+        // The fingerprints are compared first, on every core: the comparisons are the cost of the report (5 000 files make about
+        // 275 000 pairs within the window). The groups are then built in the order of the durations, as one pass would build them.
+        var decoded = new uint[rows.Count][];
+        Parallel.For(0, rows.Count, i => decoded[i] = ChromaprintCodec.Decode(rows[i].Fingerprint) ?? []);
+        var similar = new List<int>?[rows.Count];
+        Parallel.For(0, rows.Count, i => similar[i] = SimilarAfter(rows, decoded, i, Apart));
 
         for (var i = 0; i < rows.Count; i++)
         {
-            for (var j = i + 1; j < rows.Count && rows[j].DurationMs - rows[i].DurationMs <= DurationWindowMs; j++)
+            foreach (var j in similar[i] ?? [])
             {
-                var a = rows[i];
-                var b = rows[j];
-                if (Apart(a, b) || (a.Copy.Sha256 is not null && a.Copy.Sha256 == b.Copy.Sha256))
-                {
-                    continue;
-                }
-
                 var ra = Find(parent, i);
                 var rb = Find(parent, j);
                 if (ra == rb)
@@ -134,16 +134,12 @@ public static class DuplicateFinder
                     continue;
                 }
 
-                if (Similarity(a, b, () => decoded[i] ??= ChromaprintCodec.Decode(a.Fingerprint) ?? [],
-                    () => decoded[j] ??= ChromaprintCodec.Decode(b.Fingerprint) ?? []) >= DuplicateSimilarity)
-                {
-                    var root = Math.Min(ra, rb);
-                    var other = Math.Max(ra, rb);
-                    parent[other] = root;
-                    members[root].AddRange(members[other]);
-                    members.Remove(other);
-                    linked[i] = linked[j] = true;
-                }
+                var root = Math.Min(ra, rb);
+                var other = Math.Max(ra, rb);
+                parent[other] = root;
+                members[root].AddRange(members[other]);
+                members.Remove(other);
+                linked[i] = linked[j] = true;
             }
         }
 
@@ -157,15 +153,41 @@ public static class DuplicateFinder
             .ToList();
     }
 
-    // The comparisons of files whose fingerprints did not change are kept for the next read of the report.
+    /// <summary>
+    /// The later rows within the duration window whose fingerprints reach the bar against the row <paramref name="i"/>. Compiled optimized
+    /// at once: the report runs it a few times per process, too few for the tiered compilation to catch up.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static List<int>? SimilarAfter(List<Candidate> rows, uint[][] decoded, int i, Func<Candidate, Candidate, bool> apart)
+    {
+        List<int>? similar = null;
+        var a = rows[i];
+        for (var j = i + 1; j < rows.Count && rows[j].DurationMs - a.DurationMs <= DurationWindowMs; j++)
+        {
+            var b = rows[j];
+            if (apart(a, b) || (a.Copy.Sha256 is not null && a.Copy.Sha256 == b.Copy.Sha256))
+            {
+                continue;
+            }
+
+            if (ChromaprintCodec.Reaches(decoded[i], decoded[j], DuplicateSimilarity)
+                && Similarity(a, b, decoded[i], decoded[j]) >= DuplicateSimilarity)
+            {
+                (similar ??= []).Add(j);
+            }
+        }
+
+        return similar;
+    }
+
+    // The full comparisons of files whose fingerprints did not change are kept for the next read of the report.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(long, int, long, int), double> Similarities = new();
     private const int MaxRemembered = 500_000;
 
-    private static double Similarity(Candidate a, Candidate b, Func<uint[]> decodeA, Func<uint[]> decodeB)
+    private static double Similarity(Candidate a, Candidate b, uint[] left, uint[] right)
     {
         var (first, second) = a.Copy.FileId <= b.Copy.FileId ? (a, b) : (b, a);
-        var key = (first.Copy.FileId, StringComparer.Ordinal.GetHashCode(first.Fingerprint), second.Copy.FileId,
-            StringComparer.Ordinal.GetHashCode(second.Fingerprint));
+        var key = (first.Copy.FileId, first.FingerprintHash, second.Copy.FileId, second.FingerprintHash);
         if (Similarities.TryGetValue(key, out var known))
         {
             return known;
@@ -176,7 +198,7 @@ public static class DuplicateFinder
             Similarities.Clear();
         }
 
-        var value = ChromaprintCodec.Similarity(decodeA(), decodeB());
+        var value = ChromaprintCodec.Similarity(left, right);
         Similarities[key] = value;
         return value;
     }
@@ -194,5 +216,8 @@ public static class DuplicateFinder
         return i;
     }
 
-    private sealed record Candidate(DuplicateCopy Copy, long DurationMs, string Fingerprint, string? ReleaseMbid);
+    private sealed record Candidate(DuplicateCopy Copy, long DurationMs, string Fingerprint, string? ReleaseMbid)
+    {
+        public int FingerprintHash { get; } = StringComparer.Ordinal.GetHashCode(Fingerprint);
+    }
 }

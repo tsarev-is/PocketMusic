@@ -202,13 +202,16 @@ public sealed class DownloadCoordinator
     /// <param name="token">
     /// Stops the wait for the database.
     /// </param>
+    /// <param name="created">
+    /// Runs in the transaction that creates the job (not for a job found unfinished), before the job can run.
+    /// </param>
     /// <returns>
     /// The job, or <see langword="null"/> when the track or its primary file changed since the decision: nothing is downloaded.
     /// </returns>
     public async Task<long?> EnqueueReplacementAsync(long trackId, FileSwapVersion expected, FileSwapKind kind, DownloadRequest request,
-        CancellationToken token = default)
+        CancellationToken token = default, Action<Microsoft.Data.Sqlite.SqliteConnection, long>? created = null)
     {
-        var queued = await _store.EnqueueReplacementAsync(trackId, expected, kind, WithPreferences(request), token).ConfigureAwait(false);
+        var queued = await _store.EnqueueReplacementAsync(trackId, expected, kind, WithPreferences(request), created, token).ConfigureAwait(false);
         if (queued is { Created: true })
             await ScheduleAsync().ConfigureAwait(false);
         return queued?.Id;
@@ -790,7 +793,7 @@ public sealed class DownloadCoordinator
         // Everything «Готово» shows, also a replacement candidate that stopped because its track changed. A candidate that waits
         // for review stays: its row leads to «Нужна проверка» and shows the owner's decision.
         await _store.RemoveAsync(jobs.Where(j => j.ParentId is null && DownloadActions.SectionOf(j) == DownloadSection.Done
-                && j.Reason != DownloadReason.AwaitingReview).Select(j => j.Id).ToList())
+                && j.Reason is not (DownloadReason.AwaitingReview or DownloadReason.AlbumWaiting)).Select(j => j.Id).ToList())
             .ConfigureAwait(false);
     }
 

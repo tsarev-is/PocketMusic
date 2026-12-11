@@ -25,7 +25,8 @@ public static class FileSwapTexts
         DecideLater = "Решить позже",
         ReviewExpired = "Срок решения истёк",
         TracksAdded = "Треки добавлены",
-        CopiesReplaced = "Копии заменены";
+        CopiesReplaced = "Копии заменены",
+        ListenNew = "Послушать новую";
 
     /// <summary>
     /// The actions of a previous copy in the trash.
@@ -77,5 +78,51 @@ public static class FileSwapTexts
         (FileSwapService.Removed, { } position) => $"Прежняя копия трека {position} уже удалена",
         (FileSwapService.Removed, null) => "Прежняя копия уже удалена",
         _ => Strings.SettingsFailed,
+    };
+    /// <summary>
+    /// Why a replacement waits in «Нужна проверка»: the conflict the journal names, or what the copy check found, with the track of an
+    /// album that needs the owner's look.
+    /// </summary>
+    /// <param name="review">
+    /// The waiting replacement.
+    /// </param>
+    /// <returns>
+    /// «Источник называет другую запись», «Трек 3: возможно, другое издание (ремастер)», or <see langword="null"/>.
+    /// </returns>
+    internal static string? Reason(FileSwapReview review)
+    {
+        if (review.Status.Reason == FileSwapService.RecordingConflict)
+            return RecordingConflict;
+        if (review.Status.Reason == FileSwapService.IsrcConflict)
+            return IsrcConflict;
+        if (review.Candidates.Select(c => c.Decision).OfType<CopyCheck>().FirstOrDefault(c => c.Decision == PocketMusic.Core.Analysis.CopyDecision.NeedsReview)
+            is not { } check)
+            return null;
+        var why = Check(check.Reason);
+        return review.Candidates.Count > 1 ? $"Трек {check.Position}: {char.ToLowerInvariant(why[0])}{why[1..]}" : why;
+    }
+
+    /// <summary>
+    /// What the copy check found.
+    /// </summary>
+    /// <param name="reason">
+    /// The reason of the check.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    internal static string Check(PocketMusic.Core.Analysis.CopyReason reason) => reason switch
+    {
+        PocketMusic.Core.Analysis.CopyReason.VersionLabels => "Возможно, другое издание (ремастер)",
+        PocketMusic.Core.Analysis.CopyReason.RecordingConflict => RecordingConflict,
+        PocketMusic.Core.Analysis.CopyReason.IsrcConflict => IsrcConflict,
+        PocketMusic.Core.Analysis.CopyReason.Duration => "Длительность отличается",
+        PocketMusic.Core.Analysis.CopyReason.Sound => "Звук отличается",
+        PocketMusic.Core.Analysis.CopyReason.ContentRating => "Возможно, другая версия текста",
+        PocketMusic.Core.Analysis.CopyReason.ChannelLayout => "Другое число каналов",
+        PocketMusic.Core.Analysis.CopyReason.ShortTrack => "Трек слишком короткий для сравнения",
+        PocketMusic.Core.Analysis.CopyReason.CandidateTranscode => "Возможно, новая копия перекодирована",
+        PocketMusic.Core.Analysis.CopyReason.Unavailable => "Копии не удалось сравнить",
+        _ => "Нет уверенности, что запись та же",
     };
 }

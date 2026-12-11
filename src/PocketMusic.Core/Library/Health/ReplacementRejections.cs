@@ -121,25 +121,52 @@ public sealed class ReplacementRejections(LibraryDbWriter writer, TimeProvider t
     /// <see langword="false"/> when that file is no longer known.
     /// </returns>
     public Task<bool> RecordAsync(CandidateRef candidate, long trackId, FileSwapVersion expected, RejectionReason reason, int? verifierVersion = null) =>
-        writer.ExecuteAsync(c =>
-        {
-            if (c.Scalar<long>("SELECT count(*) FROM file WHERE id = @f", ("@f", expected.FileId)) == 0)
-            {
-                return false;
-            }
+        writer.ExecuteAsync(c => Record(c, candidate, trackId, expected, reason, verifierVersion));
 
-            c.Execute(
-                """
-                INSERT INTO replacement_rejection (candidate_key, track_id, expected_file_id, reason, verifier_version, source_size, source_format, created_at)
-                VALUES (@key, @track, @file, @reason, @version, @size, @format, @now)
-                ON CONFLICT (candidate_key, track_id) DO UPDATE SET expected_file_id = excluded.expected_file_id, reason = excluded.reason,
-                    verifier_version = excluded.verifier_version, source_size = excluded.source_size, source_format = excluded.source_format,
-                    created_at = excluded.created_at
-                """,
-                ("@key", candidate.Key), ("@track", trackId), ("@file", expected.FileId), ("@reason", Name(reason)), ("@version", verifierVersion),
-                ("@size", candidate.Size), ("@format", candidate.Format), ("@now", time.GetUtcNow().ToUnixTimeMilliseconds()));
-            return true;
-        });
+    /// <summary>
+    /// Records a refusal inside the caller's transaction, so that it commits with the outcome it comes from (<see cref="RecordAsync"/>).
+    /// </summary>
+    /// <param name="c">
+    /// The open transaction of the writer.
+    /// </param>
+    /// <param name="candidate">
+    /// The candidate.
+    /// </param>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <param name="expected">
+    /// The version of the primary file the candidate was checked against.
+    /// </param>
+    /// <param name="reason">
+    /// Who refused it.
+    /// </param>
+    /// <param name="verifierVersion">
+    /// The version of the check.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> when that file is no longer known.
+    /// </returns>
+    internal bool Record(SqliteConnection c, CandidateRef candidate, long trackId, FileSwapVersion expected, RejectionReason reason,
+        int? verifierVersion = null)
+    {
+        if (c.Scalar<long>("SELECT count(*) FROM file WHERE id = @f", ("@f", expected.FileId)) == 0)
+        {
+            return false;
+        }
+
+        c.Execute(
+            """
+            INSERT INTO replacement_rejection (candidate_key, track_id, expected_file_id, reason, verifier_version, source_size, source_format, created_at)
+            VALUES (@key, @track, @file, @reason, @version, @size, @format, @now)
+            ON CONFLICT (candidate_key, track_id) DO UPDATE SET expected_file_id = excluded.expected_file_id, reason = excluded.reason,
+                verifier_version = excluded.verifier_version, source_size = excluded.source_size, source_format = excluded.source_format,
+                created_at = excluded.created_at
+            """,
+            ("@key", candidate.Key), ("@track", trackId), ("@file", expected.FileId), ("@reason", Name(reason)), ("@version", verifierVersion),
+            ("@size", candidate.Size), ("@format", candidate.Format), ("@now", time.GetUtcNow().ToUnixTimeMilliseconds()));
+        return true;
+    }
 
     /// <summary>
     /// Tells which candidates of a track stay refused; a refusal whose condition is gone is forgotten.

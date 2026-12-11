@@ -22,6 +22,9 @@ public sealed partial class DownloadJobStore
     /// <param name="request">
     /// The source of the candidate (a track request).
     /// </param>
+    /// <param name="created">
+    /// Runs in the transaction that creates the job, so that what the caller keeps about it is there before the job can run.
+    /// </param>
     /// <param name="token">
     /// Stops the wait for the writer.
     /// </param>
@@ -30,7 +33,7 @@ public sealed partial class DownloadJobStore
     /// the expected version.
     /// </returns>
     public async Task<(long Id, bool Created)?> EnqueueReplacementAsync(long trackId, FileSwapVersion expected, FileSwapKind kind,
-        DownloadRequest request, CancellationToken token = default)
+        DownloadRequest request, Action<SqliteConnection, long>? created = null, CancellationToken token = default)
     {
         // Repairs are queued by the damaged-file check. An upgrade needs the privacy grant the journal verifies at the switch;
         // quality upgrades queues it together with that grant.
@@ -61,7 +64,9 @@ public sealed partial class DownloadJobStore
                 """, r => (Title: r.GetString(0), Artist: r.GetStringOrNull(1), Album: r.GetStringOrNull(2)), ("@track", trackId)).Single();
             // The row names the track it is for: «Копия лучше для: <исполнитель> - <название>».
             var item = request.Item with { Title = names.Title, Artist = names.Artist ?? request.Item.Artist, Album = names.Album };
-            return (Insert(c, request with { Item = item }, null, replacement: target), true);
+            var id = Insert(c, request with { Item = item }, null, replacement: target);
+            created?.Invoke(c, id);
+            return (id, true);
         }, token).ConfigureAwait(false);
         if (result is { Created: true }) Changed?.Invoke();
         return result;
@@ -172,6 +177,57 @@ public sealed partial class DownloadJobStore
         }, token).ConfigureAwait(false);
         if (settled.Count > 0) Changed?.Invoke();
         return settled;
+    }
+
+    /// <summary>
+    /// Ends the tracks of an album replaced whole once the album is decided: a track that waits in staging («Ждёт остальные треки
+    /// альбома») shows the album's outcome, a track still downloading stops with it.
+    /// </summary>
+    /// <param name="ids">
+    /// The jobs of the album's tracks.
+    /// </param>
+    /// <param name="reason">
+    /// <see cref="DownloadReason.ReviewReplaced"/>, <see cref="DownloadReason.ReviewKept"/>, <see cref="DownloadReason.DifferentRecording"/>,
+    /// <see cref="DownloadReason.TargetChanged"/> or <see cref="DownloadReason.AwaitingReview"/> while the album waits in «Нужна проверка».
+    /// </param>
+    /// <returns>
+    /// A task that completes when the rows are updated.
+    /// </returns>
+    internal async Task SettleAlbumTracksAsync(IReadOnlyList<long> ids, DownloadReason reason)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        var changed = await _writer.ExecuteAsync(c =>
+        {
+            var any = false;
+            foreach (var id in ids)
+            {
+                if (Load(c, id) is not { } job)
+                {
+                    continue;
+                }
+
+                if (job is { State: DownloadState.Imported, Reason: DownloadReason.AlbumWaiting or DownloadReason.AwaitingReview })
+                {
+                    // A track of an album in «Нужна проверка» keeps «Ждёт остальные треки альбома»: the album's row is the one to open.
+                    var final = reason == DownloadReason.AwaitingReview ? DownloadReason.AlbumWaiting : reason;
+                    any |= final != job.Reason && ApplyCore(c, id, DownloadTrigger.Reviewed, final, j => j with { StagedFile = null, ErrorDetail = null })
+                        is { Accepted: true };
+                }
+                else if (!job.IsFinished && reason != DownloadReason.AwaitingReview)
+                {
+                    if (job.State is DownloadState.Publishing)
+                    {
+                        ApplyCore(c, id, DownloadTrigger.Recover, DownloadReason.None, null, quiet: true);
+                    }
+
+                    any |= ApplyCore(c, id, DownloadTrigger.Cancel, reason is DownloadReason.TargetChanged or DownloadReason.TargetRemoved
+                        ? reason : DownloadReason.TargetRevoked, j => j with { StagedFile = null, StagedFrom = null, Speed = null }) is { Accepted: true };
+                }
+            }
+
+            return any;
+        }).ConfigureAwait(false);
+        if (changed) Changed?.Invoke();
     }
 
     /// <summary>

@@ -62,13 +62,57 @@ public sealed class HealthViewTests
             {
                 Assert.That(names.Take(2), Is.EqualTo(new[] { "Без обложки, 1 альбом", "Битые файлы, 1 файл" }), "one phrase for TalkBack");
                 Assert.That(names.Skip(2), Has.All.Contains(", В порядке"));
-                Assert.That(names, Has.Count.EqualTo(8));
+                Assert.That(names, Has.Count.EqualTo(9));
                 Assert.That(VisibleText(view).Any(t => t.Text?.StartsWith("Анализ библиотеки", StringComparison.Ordinal) == true), Is.False,
                     "the analysis is complete");
             });
 
             Click((Button)Row(view, "Битые файлы").FocusTarget);
             Assert.That(fixture.Navigation.Opened, Is.EqualTo(new NavRef[] { new HealthCategoryRef(HealthCategory.Broken) }));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task TheFirstOpenOfTheProcessMovesNothing_WithProblemsOnTopAndTheAnalysisLine([Values(1, 2)] int font)
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var done = await library.TrackAsync("Done");
+        var broken = await library.TrackAsync("Broken");
+        await library.TrackAsync("Untagged", artist: null);
+        await library.TrackAsync("Pending");
+        await library.AnalysedAsync(done.File);
+        await library.AnalysedAsync(broken.File, state: "failed");
+        using var fixture = new Fixture(library) { Wait = "ждёт, пока телефон остынет" };
+
+        // No report was read in this process: the skeletons cannot take the order of the last one.
+        HealthReportView.ForgetLast();
+        var model = fixture.Report();
+        var pending = new TaskCompletionSource<HealthReport>();
+        model.ReadOverride = () => pending.Task;
+        var view = new HealthReportView(model);
+        var window = DesignTestApp.Show(view, font: font == 1 ? null : new DesignControlTests.Font(font));
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(150));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.EqualTo(9));
+            var skeletons = Places(view);
+
+            model.ReadOverride = null;
+            pending.SetResult(await new HealthQueries(library.Database).ReadReportAsync());
+            await fixture.SettleAsync();
+            window.UpdateLayout();
+            var rows = Places(view);
+            Assert.Multiple(() =>
+            {
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Анализ библиотеки: 2 из 4, ждёт, пока телефон остынет"));
+                Assert.That(rows.Select(r => r.Name), Is.Not.EqualTo(skeletons.Select(r => r.Name)), "the problems moved to the top: not the order of the skeletons");
+                Assert.That(rows.Select(r => r.Top), Is.EqualTo(skeletons.Select(r => r.Top)).Within(0.5), "no row moves after the count");
+                Assert.That(rows.Select(r => r.Height), Is.EqualTo(skeletons.Select(r => r.Height)).Within(0.5), "the rows keep their height");
+            });
         }
         finally { window.Close(); }
     }
@@ -128,7 +172,7 @@ public sealed class HealthViewTests
             Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.Zero, "nothing flashes before 150 ms");
             fixture.Clock.Advance(TimeSpan.FromMilliseconds(1));
             Dispatcher.UIThread.RunJobs();
-            Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.EqualTo(8), "the skeletons at 150 ms");
+            Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.EqualTo(9), "the skeletons at 150 ms");
             window.UpdateLayout();
             var skeletons = Places(view);
 
@@ -154,7 +198,7 @@ public sealed class HealthViewTests
             failing.ReadOverride = null;
             error.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Повторить").Command!.Execute(null);
             await fixture.SettleAsync();
-            Assert.That(Names(error).ToList(), Has.Count.EqualTo(8));
+            Assert.That(Names(error).ToList(), Has.Count.EqualTo(9));
         }
         finally { window.Close(); }
     }
@@ -245,6 +289,76 @@ public sealed class HealthViewTests
             fixture.Messages.Activate(fixture.Messages.Current!);
             await fixture.SettleAsync();
             Assert.That(Names(view).Count(name => name!.StartsWith("Artist - Song.ape", StringComparison.Ordinal)), Is.EqualTo(1));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task BrokenRowsSayWhy_AFileWithoutATrackIsSearchedForAndTrashed_AndARowBeingCheckedStays()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var path = AudioFiles.Copy("truncated.mp3", library.Lib("Folder", "Artist - Song.mp3"));
+        await library.ScanAsync();
+        var broken = await library.TrackAsync("Broken");
+        await library.AnalysedAsync(broken.File, state: "failed");
+        using var fixture = new Fixture(library);
+        var analysis = new PocketMusic.Core.Analysis.AnalysisStore(library.Writer, library.Time, library.Events);
+        var fixes = new HealthFixes(library.Writer, library.Commands, null, analysis, null, new Acquisition.FakeNetwork(), library.Time,
+            signals: fixture.Signals, scanner: library.Scanner, files: new PocketMusic.Core.Platform.LocalFileSystem(),
+            directories: new PocketMusic.Core.Platform.AppDirectories(Path.Combine(library.Root, "files"), Path.Combine(library.Root, "nobackup")));
+        var model = fixture.Category(HealthCategory.Broken, fixes: fixes);
+        var view = new HealthCategoryView(model);
+        var sheets = new SheetHost { Page = view };
+        var window = DesignTestApp.Show(sheets);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(Row(view, "Broken").Description, Does.Contain("Файл не декодируется"));
+                Assert.That(Row(view, "Artist - Song.mp3").Description, Does.Contain(path).And.Contain("Файл не декодируется"));
+            });
+
+            // «Проверить снова»: while the file waits for the analysis, its row stays and says so; it has no actions meanwhile.
+            Click(ButtonNamed(view, "Действия, Broken"));
+            Click(ButtonNamed(sheets, "Проверить снова"));
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(library.Read(c => c.Scalar<string>("SELECT state FROM file_analysis WHERE file_id = @f", ("@f", broken.File))),
+                    Is.EqualTo("pending"));
+                Assert.That(Row(view, "Broken").Description, Does.Contain("Проверяется").And.Not.Contain("Файл не декодируется"));
+            });
+
+            // The decoder fails on it again: the row is broken again, not checked.
+            await library.AnalysedAsync(broken.File, state: "failed");
+            fixture.Signals.Raise();
+            await fixture.SettleAsync();
+            Assert.That(Row(view, "Broken").Description, Does.Contain("Файл не декодируется").And.Not.Contain("Проверяется"));
+
+            // A file the scanner could not read has no track: «Найти копию» searches by its name, «В корзину» takes the file with «Отменить».
+            Click(ButtonNamed(view, "Действия, Artist - Song.mp3"));
+            Click(ButtonNamed(sheets, "Найти копию"));
+            Assert.That(fixture.Navigation.Calls, Is.EqualTo(new[] { "find:Artist Song" }));
+
+            Click(ButtonNamed(view, "Действия, Artist - Song.mp3"));
+            Click(ButtonNamed(sheets, "В корзину"));
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(fixture.Messages.Current?.Text, Is.EqualTo("Перемещено в корзину"));
+                Assert.That(File.Exists(path), Is.False);
+                Assert.That(Names(view).Count(name => name!.StartsWith("Artist - Song.mp3", StringComparison.Ordinal)), Is.Zero);
+            });
+
+            fixture.Messages.Activate(fixture.Messages.Current!);
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(File.Exists(path), Is.True, "«Отменить» puts the file back");
+                Assert.That(Names(view).Count(name => name!.StartsWith("Artist - Song.mp3", StringComparison.Ordinal)), Is.EqualTo(1),
+                    "the scanner reads it again and it is broken again");
+            });
         }
         finally { window.Close(); }
     }
@@ -382,6 +496,56 @@ public sealed class HealthViewTests
             await fixture.SettleAsync();
             Assert.That(await batch.ProgressAsync(HealthBatchKind.Lyrics), Is.EqualTo(new HealthBatchProgress(HealthBatchKind.Lyrics, 0, 2, 0, true)),
                 "the batch takes the tracks never looked up");
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task LegacyTags_AreCounted_AndFixTagsWritesThemWithUndo()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var path = library.Lib("Кино", "Группа крови", "01.mp3");
+        AudioFiles.Copy("cp1251-id3v23.mp3", path);
+        await library.ScanAsync();
+        var original = await File.ReadAllBytesAsync(path);
+        using var fixture = new Fixture(library);
+        var report = new HealthReportView(fixture.Report());
+        var window = DesignTestApp.Show(report);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(Row(report, "Теги в старой кодировке").Value, Is.EqualTo("1"));
+        }
+        finally { window.Close(); }
+
+        var files = new PocketMusic.Core.Platform.LocalFileSystem();
+        var fix = new LegacyTagsFix(library.Writer, files, library.Tags, new TagWriter(NullLogger<TagWriter>.Instance, files),
+            new PocketMusic.Core.Platform.AppDirectories(Path.Combine(library.Root, "files"), Path.Combine(library.Root, "no-backup")), library.Storage,
+            new FakePlaying(), library.MediaIndex, library.Events, library.Time, NullLogger<LegacyTagsFix>.Instance, library.ScanGate);
+        var view = new HealthCategoryView(fixture.Category(HealthCategory.LegacyTags, legacyTags: fix));
+        window = DesignTestApp.Show(new SheetHost { Page = view });
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Группа крови"));
+            Click(ButtonNamed(view, "Исправить теги"));
+            await fixture.SettleAsync();
+            await Assert.MultipleAsync(async () =>
+            {
+                Assert.That(fixture.Messages.Current?.Text, Is.EqualTo("Теги исправлены: 1"));
+                Assert.That(fixture.Messages.Current?.Operation, Is.Not.Null, "«Отменить»");
+                Assert.That(new ATL.Track(path).Artist, Is.EqualTo("Кино"));
+                Assert.That(await File.ReadAllBytesAsync(path), Is.Not.EqualTo(original));
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("В порядке"));
+            });
+
+            fixture.Messages.Activate(fixture.Messages.Current!);
+            await fixture.SettleAsync();
+            await Assert.MultipleAsync(async () =>
+            {
+                Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(original), "«Отменить» gives the tags back byte for byte");
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Группа крови"));
+            });
         }
         finally { window.Close(); }
     }
@@ -859,10 +1023,11 @@ public sealed class HealthViewTests
         public HealthReportViewModel Report() => _report = new HealthReportViewModel(new HealthQueries(library.Database), library.Events, Signals,
             Navigation, Messages, Clock, NullLogger<HealthReportViewModel>.Instance, this);
 
-        public HealthCategoryViewModel Category(HealthCategory category, HealthBatch? batch = null, ITrackEnrichment? enrichment = null)
+        public HealthCategoryViewModel Category(HealthCategory category, HealthBatch? batch = null, ITrackEnrichment? enrichment = null,
+            LegacyTagsFix? legacyTags = null, HealthFixes? fixes = null)
         {
             var services = new HealthServices(new HealthDismissals(library.Writer, library.Time, Signals),
-                new DuplicateMerger(library.Writer, library.Events, Signals, library.Time), null, batch, enrichment);
+                new DuplicateMerger(library.Writer, library.Events, Signals, library.Time), fixes, batch, enrichment, legacyTags);
             return _category = new HealthCategoryViewModel(new HealthQueries(library.Database), services, library.Events, Signals, Navigation, Messages,
                 Clock, NullLogger<HealthCategoryViewModel>.Instance) { Category = category };
         }

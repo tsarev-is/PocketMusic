@@ -29,7 +29,35 @@ public sealed record FileSwapCandidate(long TrackId, FileSwapVersion Expected, s
     /// Whether YouTube links the clip and album track.
     /// </summary>
     public bool YouTubeCounterpart { get; init; }
+
+    /// <summary>
+    /// What the copy check decided for this file of a saved review, when it compared it.
+    /// </summary>
+    public CopyCheck? Decision { get; init; }
+
+    /// <summary>
+    /// The download the staged file came from, when it is not the download of the whole request (a track of an album): the origin of the
+    /// new file in «О треке».
+    /// </summary>
+    internal long? SourceJobId { get; init; }
 }
+
+/// <summary>
+/// The decision of the copy check for one staged file of a replacement.
+/// </summary>
+/// <param name="TrackId">
+/// The track.
+/// </param>
+/// <param name="Position">
+/// The number of the file in its group (1 for a single track).
+/// </param>
+/// <param name="Decision">
+/// «та же версия», «нужна проверка» or «другая запись».
+/// </param>
+/// <param name="Reason">
+/// Why.
+/// </param>
+public sealed record CopyCheck(long TrackId, int Position, CopyDecision Decision, CopyReason Reason);
 
 /// <summary>
 /// A request to replace one track or a group in the supplied album order.

@@ -18,7 +18,13 @@ using PocketMusic.ViewModels;
 
 namespace PocketMusic.Discography;
 
-internal sealed record DiscographyAlbumRef(DiscographyArtist Artist, CatalogRelease Release, string? ArtistMbid) : NavRef;
+internal sealed record DiscographyAlbumRef(DiscographyArtist Artist, CatalogRelease Release, string? ArtistMbid) : NavRef
+{
+    /// <summary>
+    /// The album of the library «Дополнить альбом» opened the page for, or <see langword="null"/>.
+    /// </summary>
+    internal PocketMusic.Core.Library.Health.AlbumCompletionTarget? Completion { get; init; }
+}
 
 /// <summary>
 /// Connects the artist and album pages to the shared catalog and download services.

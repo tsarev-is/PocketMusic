@@ -146,6 +146,11 @@ public static class TableClasses
         ["duplicate_merge_move"] = TableClass.Excluded,
         ["health_batch_item"] = TableClass.Excluded,
         ["health_recognize"] = TableClass.Excluded,
+        // The downloads, album groups, held imports and tag backups of «Найти копию лучше» and «Исправить теги» are work of this phone.
+        ["better_copy_job"] = TableClass.Excluded,
+        ["album_replacement"] = TableClass.Excluded,
+        ["import_hold"] = TableClass.Excluded,
+        ["legacy_tags_fix"] = TableClass.Excluded,
         // The feed of the selected channels is a cache of this phone; the selection is in source_account.
         ["telegram_feed_item"] = TableClass.Excluded,
         ["telegram_feed_state"] = TableClass.Excluded,

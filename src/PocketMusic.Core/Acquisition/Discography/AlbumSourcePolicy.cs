@@ -88,7 +88,12 @@ public static class AlbumSourcePolicy
     /// The format, or <see langword="null"/> when it is not known.
     /// </returns>
     public static AudioFormat? FormatOf(AlbumCopy copy) =>
-        copy.Format ?? AlbumFormats.Uniform(copy) ?? (copy.Source == "YouTubeMusic" ? new AudioFormat("opus", 160) : null);
+        copy.Format ?? AlbumFormats.Uniform(copy) ?? (copy.Source == "YouTubeMusic" ? YouTubeMusicFormat : null);
+
+    /// <summary>
+    /// What a download from YouTube Music gives: its search results tell no format.
+    /// </summary>
+    public static AudioFormat YouTubeMusicFormat { get; } = new("opus", 160);
 
     /// <summary>
     /// Orders candidates by the priority. Inside one source the order stage 2 gave stays.

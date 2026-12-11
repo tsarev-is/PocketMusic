@@ -142,18 +142,19 @@ public sealed class HealthBatch : IDisposable
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
         await _writer.ExecuteAsync(c =>
         {
-            // A batch that finished earlier is forgotten, so that its counts start again.
+            // A batch that finished earlier leaves the counts, so that they start again; the outcome of each of its items stays («Сервис
+            // недоступен» of an album that is not asked again).
             if (c.Scalar<long>("SELECT count(*) FROM health_batch_item WHERE kind = @k AND state = 'pending'", ("@k", Name(kind))) == 0)
             {
-                c.Execute("DELETE FROM health_batch_item WHERE kind = @k", ("@k", Name(kind)));
+                c.Execute("UPDATE health_batch_item SET in_batch = 0 WHERE kind = @k", ("@k", Name(kind)));
             }
 
             foreach (var subject in subjects.Distinct())
             {
                 c.Execute(
                     """
-                    INSERT INTO health_batch_item (kind, subject_id, state, updated_at) VALUES (@k, @s, 'pending', @now)
-                    ON CONFLICT (kind, subject_id) DO UPDATE SET state = 'pending', updated_at = excluded.updated_at
+                    INSERT INTO health_batch_item (kind, subject_id, state, updated_at, in_batch) VALUES (@k, @s, 'pending', @now, 1)
+                    ON CONFLICT (kind, subject_id) DO UPDATE SET state = 'pending', updated_at = excluded.updated_at, in_batch = 1
                     """,
                     ("@k", Name(kind)), ("@s", subject), ("@now", now));
             }
@@ -185,7 +186,7 @@ public sealed class HealthBatch : IDisposable
         var row = c.Query(
             """
             SELECT count(*), count(CASE WHEN state <> 'pending' THEN 1 END), count(CASE WHEN state = 'found' THEN 1 END)
-            FROM health_batch_item WHERE kind = @k
+            FROM health_batch_item WHERE kind = @k AND in_batch = 1
             """, r => (Total: r.GetInt32(0), Done: r.GetInt32(1), Found: r.GetInt32(2)), ("@k", Name(kind))).Single();
         return row.Total == 0 ? null
             : new HealthBatchProgress(kind, row.Done, row.Total, row.Found, row.Done < row.Total && !_network.IsConnected);

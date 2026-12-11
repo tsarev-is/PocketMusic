@@ -208,6 +208,11 @@ public sealed record TagSnapshot
     public Lyrics.LyricsText? Lyrics { get; init; }
 
     /// <summary>
+    /// Whether single-byte fields of the tags held cp1251 text that the reader decoded («Теги в старой кодировке»): the file still has it.
+    /// </summary>
+    public bool LegacyEncoding { get; init; }
+
+    /// <summary>
     /// Gets whether the lyrics fields were looked at: only then the absence of <see cref="Lyrics"/> means the file has none.
     /// </summary>
     public bool LyricsRead { get; init; }

@@ -86,6 +86,15 @@ internal static class DiscographyText
     internal const string MusicBrainz = "MusicBrainz";
 
     /// <summary>
+    /// «Дополнить альбом» of an album whose edition is not known.
+    /// </summary>
+    internal const string WhichEdition = "Какое издание у вашего альбома?",
+        WhichEditionHint = "От издания зависит, каких треков не хватает",
+        ChooseEdition = "Выбрать издание",
+        EditionsUnavailableHint = "Издания альбома не загрузились. Попробуйте ещё раз",
+        Download = "Скачать";
+
+    /// <summary>
     /// «MusicBrainz выключен в настройках».
     /// </summary>
     internal const string MusicBrainzOff = MusicBrainz + " выключен в настройках";

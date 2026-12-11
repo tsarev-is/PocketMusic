@@ -47,7 +47,10 @@ public sealed class HealthFixes : IDisposable
     private readonly HealthSignals? _signals;
     private readonly ILogger<HealthFixes>? _logger;
     private readonly ILibraryScanner? _scanner;
+    private readonly IPublishFileSystem? _files;
+    private readonly IAppDirectories? _directories;
     private readonly SemaphoreSlim _followUp = new(1, 1);
+    private readonly HashSet<string> _trashed = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Creates the fixes.
@@ -85,10 +88,18 @@ public sealed class HealthFixes : IDisposable
     /// <param name="scanner">
     /// The scanner, which reads a file it could not read once more.
     /// </param>
+    /// <param name="files">
+    /// File operations of the collection: «В корзину» of a file the scanner could not read.
+    /// </param>
+    /// <param name="directories">
+    /// The private folders, where such a file waits for «Отменить».
+    /// </param>
     public HealthFixes(LibraryDbWriter writer, ILibraryCommands commands, ITrackEnrichment? enrichment, AnalysisStore? analysis,
         ExternalServices? services, INetworkStatus network, TimeProvider time, LibraryEvents? events = null, HealthSignals? signals = null,
-        ILogger<HealthFixes>? logger = null, ILibraryScanner? scanner = null)
+        ILogger<HealthFixes>? logger = null, ILibraryScanner? scanner = null, IPublishFileSystem? files = null, IAppDirectories? directories = null)
     {
+        _files = files;
+        _directories = directories;
         _logger = logger;
         _scanner = scanner;
         _writer = writer;
@@ -130,14 +141,17 @@ public sealed class HealthFixes : IDisposable
         {
             if (c.Scalar<long?>("SELECT file_id FROM track_file WHERE track_id = @t AND is_primary = 1", ("@t", trackId)) is not { } fileId)
             {
-                return ((long Id, bool AcoustId)?)null;
+                return ((long Id, IReadOnlyList<long>? AcoustId)?)null;
             }
 
             var fingerprint = viaAcoustId && c.Scalar<long>(
                 "SELECT count(*) FROM file_analysis WHERE file_id = @f AND fingerprint IS NOT NULL AND local_replacement = 0", ("@f", fileId)) > 0;
             if (fingerprint)
             {
+                // The request and the authorization of AcoustID commit together: a request without it would be taken for answered and
+                // start the search by tags before AcoustID, and an authorization without the request would never hand on to the search.
                 c.Execute("INSERT OR REPLACE INTO health_recognize (file_id, requested_at) VALUES (@f, @now)", ("@f", fileId), ("@now", now));
+                return (fileId, AnalysisStore.Authorize(c, fileId) ?? []);
             }
             else
             {
@@ -145,16 +159,16 @@ public sealed class HealthFixes : IDisposable
                     ("@f", fileId), ("@now", now));
             }
 
-            return (fileId, fingerprint);
+            return (fileId, null);
         }).ConfigureAwait(false);
         if (file is null)
         {
             return RecognizeResult.Disabled;
         }
 
-        if (file.Value.AcoustId)
+        if (file.Value.AcoustId is { } tracks)
         {
-            await _analysis!.RecognizeAsync(file.Value.Id).ConfigureAwait(false);
+            _analysis!.Announce(tracks);
         }
         else if (_enrichment is not null)
         {
@@ -262,6 +276,100 @@ public sealed class HealthFixes : IDisposable
     /// A task that completes when the file is queued.
     /// </returns>
     public Task CheckAgainAsync(long fileId) => _analysis?.CheckAgainAsync(fileId) ?? Task.CompletedTask;
+
+    /// <summary>
+    /// «В корзину» of a file the scanner could not read (it has no track): the file leaves the collection for a private folder, «Отменить»
+    /// puts it back, and it is deleted once «Отменить» is gone.
+    /// </summary>
+    /// <param name="path">
+    /// The file.
+    /// </param>
+    /// <returns>
+    /// «Отменить», or <see langword="null"/> when the file is gone or cannot be moved.
+    /// </returns>
+    public async Task<LibraryUndo?> TrashFileAsync(string path)
+    {
+        if (_files is null || _directories is null || !_files.FileExists(path))
+        {
+            return null;
+        }
+
+        var root = Path.Combine(_directories.NoBackupDirectory, "health-trash");
+        string folder;
+        lock (_trashed)
+        {
+            // A folder no «Отменить» waits for is left by an earlier process.
+            if (Directory.Exists(root))
+            {
+                foreach (var left in Directory.GetDirectories(root).Where(dir => !_trashed.Contains(dir)))
+                {
+                    DeleteFolder(left);
+                }
+            }
+
+            folder = Path.Combine(root, Guid.NewGuid().ToString("N"));
+            _trashed.Add(folder);
+        }
+
+        var kept = Path.Combine(folder, Path.GetFileName(path));
+        try
+        {
+            _files.CreateDirectory(folder);
+            _files.Copy(path, kept, null, CancellationToken.None);
+            if (_files.ComputeSha256(kept) != _files.ComputeSha256(path))
+            {
+                throw new IOException("The copy differs from the file.");
+            }
+
+            _files.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger?.LogInformation("A file the scanner could not read was not moved to the trash ({ErrorType}).", exception.GetType().Name);
+            Forget(folder);
+            return null;
+        }
+
+        await _writer.ExecuteAsync(c => c.Execute("DELETE FROM scan_skip WHERE path = @p", ("@p", path))).ConfigureAwait(false);
+        _signals?.Raise();
+        return new LibraryUndo(async () =>
+        {
+            try
+            {
+                _files.Copy(kept, path, null, CancellationToken.None);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _logger?.LogWarning(exception, "A file could not be put back from the trash.");
+                return;
+            }
+
+            Forget(folder);
+            await RescanAsync(path).ConfigureAwait(false);
+        }, () => Forget(folder));
+    }
+
+    private void Forget(string folder)
+    {
+        lock (_trashed)
+        {
+            _trashed.Remove(folder);
+        }
+
+        DeleteFolder(folder);
+    }
+
+    private void DeleteFolder(string folder)
+    {
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger?.LogDebug(exception, "A folder of the trash of the report could not be deleted.");
+        }
+    }
 
     /// <summary>
     /// «Проверить снова» of a file the scanner could not read (it has no track): the scanner forgets the failure and reads its folder again;

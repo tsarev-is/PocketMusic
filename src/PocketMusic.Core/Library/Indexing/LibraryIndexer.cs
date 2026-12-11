@@ -184,9 +184,9 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 INSERT INTO file (path, size, mtime, sha256, container, codec, bitrate, sample_rate, bit_depth, channels,
                     duration_ms, publish_state, rg_track_gain, rg_track_peak, rg_album_gain, rg_album_peak, artwork_id,
                     folder_artwork_id, tag_digest, tags_read_at, fact_album, fact_album_norm, fact_year, fact_disc, fact_track, fact_artist,
-                    fact_album_artist, fact_compilation, fact_release_mbid, facts_read_at, fact_title)
+                    fact_album_artist, fact_compilation, fact_release_mbid, facts_read_at, fact_title, fact_legacy_tags)
                 VALUES (@path, @size, @mtime, @sha, @container, @codec, @bitrate, @rate, @depth, @channels, @duration,
-                    'published', @tg, @tp, @ag, @ap, @art, @fart, @digest, @now, @fa, @fan, @fy, @fd, @ft, @far, @faa, @fc, @fm, @fat, @fti)
+                    'published', @tg, @tp, @ag, @ap, @art, @fart, @digest, @now, @fa, @fan, @fy, @fd, @ft, @far, @faa, @fc, @fm, @fat, @fti, @flt)
                 """,
                 [.. FileParameters(facts, tags, request.Sha256, artworkId, folderArtworkId, digest, now), .. tagFacts.Parameters(now)]);
             c.Execute(

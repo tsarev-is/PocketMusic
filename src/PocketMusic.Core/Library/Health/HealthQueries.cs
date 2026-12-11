@@ -71,6 +71,21 @@ public sealed class HealthQueries(LibraryDatabase database)
         database.ReadAsync<IReadOnlyList<HealthItem>>(c => Items(c, category), token);
 
     /// <summary>
+    /// Reads where the analysis of files is: «Проверить снова» waits while it is not done or failed.
+    /// </summary>
+    /// <param name="fileIds">
+    /// The files.
+    /// </param>
+    /// <returns>
+    /// The state of each file that has a row of the analysis.
+    /// </returns>
+    public Task<IReadOnlyDictionary<long, string>> ReadAnalysisStatesAsync(IReadOnlyList<long> fileIds) =>
+        database.ReadAsync<IReadOnlyDictionary<long, string>>(c => fileIds.Distinct()
+            .Select(id => (Id: id, State: c.Scalar<string?>("SELECT state FROM file_analysis WHERE file_id = @f", ("@f", id))))
+            .Where(row => row.State is not null)
+            .ToDictionary(row => row.Id, row => row.State!));
+
+    /// <summary>
     /// Reads the groups of possible duplicates.
     /// </summary>
     /// <param name="token">
@@ -115,6 +130,7 @@ public sealed class HealthQueries(LibraryDatabase database)
     internal static List<HealthItem> Items(SqliteConnection c, HealthCategory category) => category switch
     {
         HealthCategory.NoTags => NoTags(c),
+        HealthCategory.LegacyTags => LegacyTags(c),
         HealthCategory.NoCover => NoCover(c),
         HealthCategory.Broken => Broken(c),
         HealthCategory.Upscale => Upscale(c),
@@ -130,6 +146,7 @@ public sealed class HealthQueries(LibraryDatabase database)
     internal static int Count(SqliteConnection c, HealthCategory category) => category switch
     {
         HealthCategory.NoTags => CountOf(c, NoTagsSql),
+        HealthCategory.LegacyTags => CountOf(c, LegacyTagsSql),
         HealthCategory.NoCover => CountOf(c, NoCoverSql),
         HealthCategory.Broken => CountOf(c, BrokenSql) + CountOf(c, UnreadableSql),
         HealthCategory.NoLyrics => CountOf(c, NoLyricsSql),
@@ -207,6 +224,15 @@ public sealed class HealthQueries(LibraryDatabase database)
                 _ => HealthNote.None,
             },
         });
+
+    private static readonly string LegacyTagsSql = $"""
+        SELECT {TrackColumns} {TrackBase}
+          AND f.fact_legacy_tags = 1 AND f.publish_state = 'published'
+        """;
+
+    private static List<HealthItem> LegacyTags(SqliteConnection c) => c.Query(
+        LegacyTagsSql + " ORDER BY coalesce(t.title_override, rec.title) COLLATE NOCASE, t.id",
+        r => Track(r, HealthCategory.LegacyTags));
 
     private static readonly string NoCoverSql = $"""
         SELECT r.id, r.title, coalesce(ar.name, ''), b.state

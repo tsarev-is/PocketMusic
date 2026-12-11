@@ -11,6 +11,11 @@ public enum HealthCategory
     NoTags,
 
     /// <summary>
+    /// «Теги в старой кодировке»: tracks whose file keeps cp1251 text in single-byte tag fields (the index decodes it).
+    /// </summary>
+    LegacyTags,
+
+    /// <summary>
     /// «Без обложки»: albums and singles without an embedded or found cover.
     /// </summary>
     NoCover,
@@ -150,6 +155,11 @@ public enum HealthNote
     /// «Текста нет в LRCLIB».
     /// </summary>
     NotInLrclib,
+
+    /// <summary>
+    /// «Проверяется»: «Проверить снова» of a broken file has no outcome yet.
+    /// </summary>
+    Rechecking,
 }
 
 /// <summary>

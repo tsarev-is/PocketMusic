@@ -190,6 +190,65 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
     }
 
     /// <summary>
+    /// Writes text fields of an MP3 again, so that they are stored in a Unicode encoding of ID3v2 («Исправить теги» of «Теги в старой
+    /// кодировке»). An ID3v1 tag, which cannot hold Cyrillic, is removed once ID3v2 carries the fields.
+    /// </summary>
+    /// <param name="path">
+    /// The file; the caller works on a copy.
+    /// </param>
+    /// <param name="fields">
+    /// The text keyed by ID3v2.3 frame ID: <c>TIT2</c>, <c>TPE1</c>, <c>TALB</c>, <c>TPE2</c>, <c>TCON</c>.
+    /// </param>
+    /// <exception cref="TagsNotWritableException">
+    /// The file is not an MP3 or its tags cannot be written.
+    /// </exception>
+    public void WriteText(string path, IReadOnlyDictionary<string, string> fields)
+    {
+        try
+        {
+            using var stream = files.OpenWrite(path, truncate: false);
+            var sniff = ContainerSniffer.Sniff(stream);
+            if (sniff.Container != ContainerKind.Mp3)
+                throw new TagsNotWritableException("Only MP3 tags are written again in Unicode.");
+            stream.Position = 0;
+            var track = new Track(stream, sniff.MimeType);
+            foreach (var (frame, value) in fields)
+            {
+                switch (frame)
+                {
+                    case "TIT2": track.Title = value; break;
+                    case "TPE1": track.Artist = value; break;
+                    case "TALB": track.Album = value; break;
+                    case "TPE2": track.AlbumArtist = value; break;
+                    case "TCON": track.Genre = value; break;
+                }
+            }
+
+            if (!track.Save(ATL.AudioData.MetaDataIOFactory.TagType.ID3V2))
+            {
+                throw new IOException("The tag library refused to save the tags.");
+            }
+
+            stream.Position = 0;
+            if (!new Track(stream, sniff.MimeType).Remove(ATL.AudioData.MetaDataIOFactory.TagType.ID3V1))
+            {
+                throw new IOException("The tag library refused to remove the ID3v1 tag.");
+            }
+
+            stream.Flush(true);
+        }
+        catch (TagsNotWritableException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not (OutOfMemoryException or IOException or UnauthorizedAccessException or OperationCanceledException))
+        {
+            logger.LogInformation("Tags were not written again in Unicode ({ErrorType}).", exception.GetType().Name);
+            throw new TagsNotWritableException("The tags cannot be written.", exception);
+        }
+    }
+
+    /// <summary>
     /// The type of a saved picture from its name <c>&lt;sha&gt;.&lt;type&gt;.pic</c>.
     /// </summary>
     /// <param name="path">

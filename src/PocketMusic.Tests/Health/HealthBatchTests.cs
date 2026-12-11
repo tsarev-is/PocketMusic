@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Metadata.Lrclib;
 using PocketMusic.Core.Metadata.Outbound;
@@ -112,6 +113,32 @@ public sealed class HealthBatchTests
         {
             Assert.That(finder.Asked, Is.EqualTo(new[] { first, second }));
             Assert.That(progress!.Finished, Is.True, "nothing stays pending");
+        });
+    }
+
+    [Test]
+    public async Task RetryingOneOfTwoFailedItemsKeepsTheOutcomeOfTheOther()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var first = (await library.TrackAsync("First")).Track;
+        var second = (await library.TrackAsync("Second")).Track;
+        var finder = new FakeLyrics { [first] = LyricsFindResult.Unavailable, [second] = LyricsFindResult.Unavailable };
+        using var batch = new HealthBatch(library.Writer, null, finder, new FakeNetwork(), new HealthSignals(), library.Time,
+            NullLogger<HealthBatch>.Instance);
+        await batch.StartAsync(HealthBatchKind.Lyrics, [first, second]);
+        await batch.WhenIdleAsync();
+
+        finder[first] = LyricsFindResult.Found;
+        await batch.StartAsync(HealthBatchKind.Lyrics, [first]);
+        await batch.WhenIdleAsync();
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(library.Read(c => c.Query("SELECT subject_id, state FROM health_batch_item ORDER BY subject_id",
+                r => (r.GetInt64(0), r.GetString(1)))), Is.EqualTo(new[] { (first, "found"), (second, "failed") }),
+                "only the retried item starts again");
+            Assert.That(await batch.ProgressAsync(HealthBatchKind.Lyrics),
+                Is.EqualTo(new HealthBatchProgress(HealthBatchKind.Lyrics, 1, 1, 1, false)), "the counts are of the new batch");
         });
     }
 

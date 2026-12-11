@@ -54,6 +54,31 @@ internal sealed partial class DiscographyAlbumView
             { Status = status, CanQueue = owned };
         row.Opacity = owned ? 1 : 0.65;
         AutomationProperties.SetName(row, $"{track.Title} · {mark}");
+        // «Дополнить альбом»: a missing track that can be downloaded has «Скачать» on its row, not only in its menu.
+        row.SetInlineAction(CanDownload(edition, track, job) ? DiscographyText.Download : null, () => Run(() => DownloadTrackAsync(edition, track)));
+    }
+
+    private bool CanDownload(DiscographyEdition edition, DiscographyTrack track, DownloadJob? job) =>
+        _model.Target.Completion is not null && Owned(track) is null && _pages.Downloads.SourceEnabled(edition.Source)
+        && track.StreamAvailable != false && track.SoundCloudCopy is not { Restriction: not SourceRestriction.None }
+        && (job is null || job.IsFinished) && (KnownCopy(edition, track) is not null || EditionTrackCopies.CanFind(edition));
+
+    // «Скачать трек»: «Дополнить альбом» takes it from the copy the album came from (its Soulseek folder, its MP3 320) when that copy has it.
+    private async Task DownloadTrackAsync(DiscographyEdition edition, DiscographyTrack track)
+    {
+        var found = _model.Found.GetValueOrDefault((edition.Id, track.Position));
+        AlbumCandidate? from = null;
+        if (_model.Target.Completion is { } completion)
+        {
+            from = PocketMusic.Core.Library.Health.AlbumCompletion.TrackCopy(await _model.CompletionCopiesAsync(edition), completion, track.Position);
+        }
+
+        if (await _pages.Downloads.StartTrackAsync(edition, track.Position, found, _model.Cover, from) is { } id)
+        {
+            _pages.Message("Трек добавлен в загрузки", OnlineSearchTexts.Open, () => _pages.Shell?.SelectTab(TabId.Downloads));
+            _awaitingChoice = id;
+            await _model.RefreshJobAsync();
+        }
     }
 
     private void Activate(DiscographyEdition edition, DiscographyTrack track)
@@ -167,16 +192,7 @@ internal sealed partial class DiscographyAlbumView
         else if (enabled && job is { State: DownloadState.Failed } && DownloadActions.For(job).Contains(DownloadAction.Retry))
             Add(DiscographyText.Retry, Icons.Download, () => _pages.Queue.RetryAsync(job.Id));
         else if (enabled && (job is null || job.IsFinished) && (known is not null || EditionTrackCopies.CanFind(edition)))
-            Add("Скачать трек", Icons.Download, async () =>
-            {
-                var found = _model.Found.GetValueOrDefault((edition.Id, track.Position));
-                if (await _pages.Downloads.StartTrackAsync(edition, track.Position, found, _model.Cover) is { } id)
-                {
-                    _pages.Message("Трек добавлен в загрузки", OnlineSearchTexts.Open, () => _pages.Shell?.SelectTab(TabId.Downloads));
-                    _awaitingChoice = id;
-                    await _model.RefreshJobAsync();
-                }
-            });
+            Add("Скачать трек", Icons.Download, () => DownloadTrackAsync(edition, track));
         if (job is { State: DownloadState.WaitingForUser, Reason: DownloadReason.ChoiceRequired, CandidatesJson: not null } && enabled)
             actions.Add(new("Выбрать копию", Icons.LibraryMusic, () => { ShowChoice(host, job); return null; }));
         if (job is not null && DownloadStateMachine.IsUnfinished(job.State) && job.State != DownloadState.Publishing)

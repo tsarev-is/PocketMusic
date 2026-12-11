@@ -144,6 +144,11 @@ public static class ImportReasons
     public const string Lost = "lost";
 
     /// <summary>
+    /// The file is a better copy of a track of the library and waits for the owner's choice in «Нужна проверка».
+    /// </summary>
+    public const string HeldForReplacement = "held_for_replacement";
+
+    /// <summary>
     /// The archive cannot be read: «Архив повреждён».
     /// </summary>
     public const string ZipCorrupt = "zip_corrupt";

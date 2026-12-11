@@ -69,6 +69,29 @@ public sealed class DuplicateTests
     }
 
     [Test]
+    public async Task ACopyWhoseDifferencesFallOnEveryFewItemsIsStillAGroup()
+    {
+        // About 3 % of the items differ in every bit, evenly spaced: a full comparison sees 0.96, a comparison of every 29th item sees 0.
+        var a = ChromaprintCodec.Decode(HealthSupport.Fingerprint(3, length: 950))!;
+        var b = a.Select((item, i) => i % 29 == 0 ? ~item : item).ToArray();
+        var other = ChromaprintCodec.Decode(HealthSupport.Fingerprint(4, length: 950))!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(ChromaprintCodec.Similarity(a, b), Is.GreaterThan(0.95));
+            Assert.That(ChromaprintCodec.Reaches(a, b, DuplicateFinder.DuplicateSimilarity), Is.True, "the early exit never drops a pair above the bar");
+            Assert.That(ChromaprintCodec.Reaches(a, other, DuplicateFinder.DuplicateSimilarity), Is.False);
+            Assert.That(ChromaprintCodec.Reaches(a, b, ChromaprintCodec.Similarity(a, b)), Is.True, "exactly at the bar");
+        });
+
+        var first = await _library.TrackAsync("Song", album: "A");
+        var second = await _library.TrackAsync("Song", album: "B");
+        await _library.AnalysedAsync(first.File, fingerprint: ChromaprintCodec.Encode(a));
+        await _library.AnalysedAsync(second.File, fingerprint: ChromaprintCodec.Encode(b));
+
+        Assert.That(await _library.Queries().ReadDuplicatesAsync(), Has.Count.EqualTo(1));
+    }
+
+    [Test]
     public async Task DurationsFurtherApartThanTheWindowAreNotCompared()
     {
         var a = await _library.TrackAsync("Song", album: "A");

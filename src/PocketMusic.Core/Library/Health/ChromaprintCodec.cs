@@ -1,5 +1,8 @@
+using System.Buffers;
 using System.Buffers.Text;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace PocketMusic.Core.Library.Health;
 
@@ -118,6 +121,7 @@ public static class ChromaprintCodec
     /// <returns>
     /// A value from 0 to 1; 0 when the overlap is too short.
     /// </returns>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static double Similarity(uint[] a, uint[] b, int maxShift = 16, int minOverlap = 32)
     {
         var best = 0d;
@@ -131,10 +135,12 @@ public static class ChromaprintCodec
                 continue;
             }
 
+            var left = a.AsSpan(startA, length);
+            var right = b.AsSpan(startB, length);
             long differing = 0;
-            for (var i = 0; i < length; i++)
+            for (var i = 0; i < left.Length; i++)
             {
-                differing += BitOperations.PopCount(a[startA + i] ^ b[startB + i]);
+                differing += BitOperations.PopCount(left[i] ^ right[i]);
             }
 
             best = Math.Max(best, 1 - differing / (32d * length));
@@ -143,6 +149,77 @@ public static class ChromaprintCodec
         return best;
     }
 
+    /// <summary>
+    /// Whether two fingerprints reach <paramref name="minSimilarity"/> in <see cref="Similarity"/>, exactly, at a part of its cost: the
+    /// differing bits of a shift only grow along the overlap, so a shift is left as soon as they exceed what the bar allows for the whole
+    /// overlap. Different recordings differ in about half of the bits and are left after a few hundred items.
+    /// </summary>
+    /// <param name="a">
+    /// One fingerprint.
+    /// </param>
+    /// <param name="b">
+    /// The other.
+    /// </param>
+    /// <param name="minSimilarity">
+    /// The bar of <see cref="Similarity"/>.
+    /// </param>
+    /// <param name="maxShift">
+    /// The largest shift tried, in items.
+    /// </param>
+    /// <param name="minOverlap">
+    /// The smallest overlap that counts.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> exactly when <see cref="Similarity"/> of the pair is at least <paramref name="minSimilarity"/>.
+    /// </returns>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static bool Reaches(uint[] a, uint[] b, double minSimilarity, int maxShift = 16, int minOverlap = 32)
+    {
+        for (var shift = -maxShift; shift <= maxShift; shift++)
+        {
+            var startA = Math.Max(0, shift);
+            var startB = Math.Max(0, -shift);
+            var length = Math.Min(a.Length - startA, b.Length - startB);
+            if (length < minOverlap)
+            {
+                continue;
+            }
+
+            var left = a.AsSpan(startA, length);
+            var right = b.AsSpan(startB, length);
+
+            // The most differing bits the bar allows; one bit more keeps the rounding of the score on the safe side. Two items are
+            // compared at once.
+            var budget = (long)Math.Floor((1 - minSimilarity) * 32d * length) + 1;
+            var pairsLeft = MemoryMarshal.Cast<uint, ulong>(left);
+            var pairsRight = MemoryMarshal.Cast<uint, ulong>(right);
+            long differing = 0;
+            var i = 0;
+            for (; i < pairsLeft.Length && differing <= budget; i++)
+            {
+                differing += BitOperations.PopCount(pairsLeft[i] ^ pairsRight[i]);
+            }
+
+            if (i < pairsLeft.Length)
+            {
+                continue;
+            }
+
+            if ((length & 1) == 1)
+            {
+                differing += BitOperations.PopCount(left[length - 1] ^ right[length - 1]);
+            }
+
+            if (1 - differing / (32d * length) >= minSimilarity)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static uint[]? Decompress(byte[] input)
     {
         if (input.Length < 4)
@@ -151,67 +228,91 @@ public static class ChromaprintCodec
         }
 
         var count = (input[1] << 16) | (input[2] << 8) | input[3];
-        var reader = new BitReader(input, 4);
-        var bits = new List<int>();
-        var found = 0;
-        var exceptionalCount = 0;
-        while (found < count)
+        var data = input.AsSpan(4);
+        var totalBits = (long)data.Length * 8;
+        var values = ArrayPool<int>.Shared.Rent(Math.Max(1, (int)(totalBits / 3)));
+        try
         {
-            if (!reader.TryRead(3, out var value))
+            var used = 0;
+            var found = 0;
+            long bit = 0;
+            while (found < count)
             {
-                return null;
-            }
-
-            bits.Add(value);
-            if (value == 0)
-            {
-                found++;
-            }
-            else if (value == MaxNormalValue)
-            {
-                exceptionalCount++;
-            }
-        }
-
-        var exceptional = new BitReader(input, 4 + ((bits.Count * 3) + 7) / 8);
-        for (var i = 0; i < bits.Count; i++)
-        {
-            if (bits[i] == MaxNormalValue)
-            {
-                if (!exceptional.TryRead(5, out var extra))
+                if (bit + 3 > totalBits)
                 {
                     return null;
                 }
 
-                bits[i] += extra;
+                var value = ReadBits(data, bit, 3);
+                bit += 3;
+                values[used++] = value;
+                if (value == 0)
+                {
+                    found++;
+                }
             }
-        }
 
-        var output = new uint[count];
-        int index = 0, lastBit = 0;
-        uint current = 0;
-        foreach (var bit in bits)
+            var exceptional = (long)(((used * 3) + 7) / 8) * 8;
+            for (var i = 0; i < used; i++)
+            {
+                if (values[i] == MaxNormalValue)
+                {
+                    if (exceptional + 5 > totalBits)
+                    {
+                        return null;
+                    }
+
+                    values[i] += ReadBits(data, exceptional, 5);
+                    exceptional += 5;
+                }
+            }
+
+            var output = new uint[count];
+            int index = 0, lastBit = 0;
+            uint current = 0;
+            for (var i = 0; i < used; i++)
+            {
+                var step = values[i];
+                if (step == 0)
+                {
+                    output[index] = index > 0 ? current ^ output[index - 1] : current;
+                    current = 0;
+                    lastBit = 0;
+                    index++;
+                    continue;
+                }
+
+                var position = step + lastBit;
+                lastBit = position;
+                if (position > 32)
+                {
+                    return null;
+                }
+
+                current |= 1u << (position - 1);
+            }
+
+            return output;
+        }
+        finally
         {
-            if (bit == 0)
-            {
-                output[index] = index > 0 ? current ^ output[index - 1] : current;
-                current = 0;
-                lastBit = 0;
-                index++;
-                continue;
-            }
+            ArrayPool<int>.Shared.Return(values);
+        }
+    }
 
-            var position = bit + lastBit;
-            lastBit = position;
-            if (position > 32)
-            {
-                return null;
-            }
-
-            current |= 1u << (position - 1);
+    /// <summary>
+    /// Reads up to 8 bits, least significant first, starting at a bit of the data.
+    /// </summary>
+    private static int ReadBits(ReadOnlySpan<byte> data, long bit, int width)
+    {
+        var index = (int)(bit >> 3);
+        int word = data[index];
+        if (index + 1 < data.Length)
+        {
+            word |= data[index + 1] << 8;
         }
 
-        return output;
+        return (word >> (int)(bit & 7)) & ((1 << width) - 1);
     }
 
     private static IEnumerable<byte> Pack(IReadOnlyList<int> values, int width)
@@ -231,29 +332,5 @@ public static class ChromaprintCodec
         }
 
         return bytes;
-    }
-
-    private struct BitReader(byte[] data, int offset)
-    {
-        private long _bit = (long)offset * 8;
-
-        public bool TryRead(int width, out int value)
-        {
-            value = 0;
-            if (_bit + width > (long)data.Length * 8)
-            {
-                return false;
-            }
-
-            for (var i = 0; i < width; i++, _bit++)
-            {
-                if (((data[_bit / 8] >> (int)(_bit % 8)) & 1) != 0)
-                {
-                    value |= 1 << i;
-                }
-            }
-
-            return true;
-        }
     }
 }

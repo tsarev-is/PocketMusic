@@ -112,8 +112,9 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
             .SetMediaMetadata(metadata)!
             .Build()!;
         player.RepeatMode = BasePlayer.InterfaceConsts.RepeatModeOff;
-        if (PreviewStreamPolicy.IsBandcamp(item.StreamUrl))
+        if (PreviewStreamPolicy.IsBandcamp(item.StreamUrl) || item.StreamUrl.StartsWith("file:", StringComparison.Ordinal))
         {
+            // A copy in staging («Послушать новую» of «Нужна проверка») is a local file the default source reads.
             // Bandcamp: the reader of its client behind the outbound boundary, through the default source of the player.
             player.SetMediaItem(mediaItem, positionMs);
         }

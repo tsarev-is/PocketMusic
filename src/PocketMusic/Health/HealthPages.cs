@@ -1,5 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Analysis;
+using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Playback;
 using PocketMusic.Library;
 using PocketMusic.Player;
@@ -88,14 +91,7 @@ public sealed class HealthNavigation(IServiceProvider services) : IHealthNavigat
         ? await picker.PickImageBytesAsync(PocketMusic.Core.Metadata.Enrichment.OwnerTagEditor.MaxPictureBytes)
         : null;
 
-    private async Task FindBetterCopyAsync(long trackId)
-    {
-        // Until the sheet «Найти копию лучше» of the federated search is there, the search «Найти и скачать» opens with the track.
-        if (await services.GetRequiredService<PocketMusic.Core.Library.Health.HealthQueries>().SearchQueryAsync(trackId) is { Length: > 0 } query)
-        {
-            PocketMusic.ViewModels.UiThread.Run(() => FindCopy(query));
-        }
-    }
+    private Task FindBetterCopyAsync(long trackId) => services.GetRequiredService<BetterCopyFlow>().OpenAsync(trackId);
 }
 
 /// <summary>
@@ -219,4 +215,62 @@ public sealed class HealthTrackFileActions(IHealthNavigation navigation) : ITrac
 
     /// <inheritdoc />
     public void EditTags(long trackId) => navigation.Open(new TrackTagsRef(trackId));
+}
+
+/// <summary>
+/// «Найти копию лучше», «Дополнить альбом» and «Изменить теги» at the end of the menu of an album.
+/// </summary>
+public sealed class HealthAlbumFileActions(IHealthNavigation navigation, IServiceProvider services) : IAlbumFileActions
+{
+    /// <inheritdoc />
+    public void FindBetterCopy(long releaseId) => _ = services.GetRequiredService<BetterCopyFlow>().OpenAlbumAsync(releaseId);
+
+    /// <inheritdoc />
+    public void Complete(long releaseId) => _ = CompleteAsync(releaseId);
+
+    /// <inheritdoc />
+    public void EditTags(long releaseId) => navigation.Open(new AlbumTagsRef(releaseId));
+
+    // The page of the album in the discography, where the missing tracks of the edition are gray rows with «Скачать».
+    private async Task CompleteAsync(long releaseId)
+    {
+        var messages = services.GetService<PocketMusic.DesignSystem.SnackbarQueue>();
+        try
+        {
+            if (await services.GetRequiredService<AlbumCompletion>().ReadAsync(releaseId).ConfigureAwait(false) is not { } album)
+            {
+                PocketMusic.ViewModels.UiThread.Post(() => messages?.Show(new(HealthTexts.Failed)));
+                return;
+            }
+
+            var artist = new DiscographyArtist(album.Artist, album.ArtistId);
+            var mbid = album.ArtistMbid;
+            CatalogRelease? release = album.GroupMbid is { } group ? new CatalogRelease(group, album.Title, ReleaseTypes.Album) : null;
+            if (release is null)
+            {
+                var catalog = await services.GetRequiredService<DiscographyCatalog>()
+                    .OpenAsync(artist, new DiscographyOptions(album.ArtistMbid), false, CancellationToken.None).ConfigureAwait(false);
+                release = AlbumCompletion.Match(catalog.Releases, album.Title);
+                mbid ??= catalog.ArtistMbid;
+            }
+
+            PocketMusic.ViewModels.UiThread.Post(() =>
+            {
+                if (release is null)
+                {
+                    messages?.Show(new(HealthTexts.AlbumNotInCatalog));
+                    return;
+                }
+
+                navigation.Open(new PocketMusic.Discography.DiscographyAlbumRef(artist, release, mbid) { Completion = album });
+            });
+        }
+        catch (Exception exception) when (exception is IOException or HttpRequestException or System.Text.Json.JsonException
+            or TaskCanceledException or InvalidOperationException)
+        {
+            services.GetService<Microsoft.Extensions.Logging.ILogger<HealthAlbumFileActions>>()?.LogInformation(
+                "The album {Release} could not be found in the catalog ({Error}).", releaseId, exception.GetType().Name);
+            PocketMusic.ViewModels.UiThread.Post(() => messages?.Show(new(HealthTexts.CatalogUnavailable)));
+        }
+    }
 }

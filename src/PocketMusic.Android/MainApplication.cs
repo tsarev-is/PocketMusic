@@ -97,6 +97,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         Services.GetRequiredService<PlaybackSettingsBridge>();
         SettingsPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Health.HealthPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
+        Services.GetRequiredService<PocketMusic.Health.BetterCopyFlow>();
         PocketMusic.Imports.AccountTransferPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Imports.HistoryImportPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Search.NetworkPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
@@ -498,6 +499,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Playback.IPreviewPlayback>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
         services.AddSingleton<PocketMusic.Core.Preview.PreviewController>();
         services.AddSingleton<PocketMusic.Downloads.ICandidatePreview, PocketMusic.Downloads.CandidatePreview>();
+        services.AddSingleton<PocketMusic.Downloads.IStagedCopyPreview, PocketMusic.Downloads.StagedCopyPreview>();
         services.AddSingleton<PocketMusic.Search.NetworkSearchActions>();
 
         services.AddSingleton<SoulseekShares>();
@@ -579,15 +581,28 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Library.Health.HealthDismissals>();
         services.AddSingleton<PocketMusic.Core.Library.Health.DuplicateMerger>();
         services.AddSingleton<PocketMusic.Core.Library.Health.ReplacementRejections>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.BetterCopySearch>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.AlbumReplacement>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.AlbumBetterCopy>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.AlbumCompletion>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.ImportHold>();
+        services.AddSingleton<PocketMusic.Core.Library.Import.IImportCandidates>(sp => sp.GetRequiredService<PocketMusic.Core.Library.Health.ImportHold>());
+        services.AddSingleton<PocketMusic.Core.Library.Health.BetterCopyOutcomes>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.IReplacementCandidates>(sp =>
+            sp.GetRequiredService<PocketMusic.Core.Library.Health.BetterCopyOutcomes>());
         services.AddSingleton<PocketMusic.Core.Library.Health.HealthFixes>();
         services.AddSingleton<PocketMusic.Core.Library.Health.HealthBatch>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.LegacyTagsFix>();
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<PocketMusic.Core.Metadata.Enrichment.OwnerTagEditor>(sp,
             Path.Combine(context.NoBackupFilesDir!.AbsolutePath, "owner-covers")));
         services.AddSingleton(sp => new PocketMusic.Health.HealthServices(
             sp.GetRequiredService<PocketMusic.Core.Library.Health.HealthDismissals>(), sp.GetRequiredService<PocketMusic.Core.Library.Health.DuplicateMerger>(),
             sp.GetRequiredService<PocketMusic.Core.Library.Health.HealthFixes>(), sp.GetRequiredService<PocketMusic.Core.Library.Health.HealthBatch>(),
-            sp.GetService<PocketMusic.Core.Metadata.Enrichment.ITrackEnrichment>()));
+            sp.GetService<PocketMusic.Core.Metadata.Enrichment.ITrackEnrichment>(), sp.GetRequiredService<PocketMusic.Core.Library.Health.LegacyTagsFix>()));
         services.AddSingleton<PocketMusic.Health.IHealthNavigation, PocketMusic.Health.HealthNavigation>();
+        services.AddSingleton<PocketMusic.Shell.SheetPresenter>();
+        services.AddSingleton<PocketMusic.Health.BetterCopyFlow>();
+        services.AddSingleton<PocketMusic.Player.IAlbumFileActions, PocketMusic.Health.HealthAlbumFileActions>();
         services.AddSingleton<PocketMusic.Health.IAnalysisWait, PocketMusic.Health.AnalysisWaitReason>();
         services.AddSingleton<PocketMusic.Player.ITrackFileActions, PocketMusic.Health.HealthTrackFileActions>();
         services.AddTransient<PocketMusic.Health.HealthReportViewModel>();
@@ -715,6 +730,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             services.GetRequiredService<PocketMusic.Core.Library.Health.HealthBatch>().Resume();
             // «Распознать» asked before the unload: the tracks whose AcoustID answered go on to the search by tags.
             await services.GetRequiredService<PocketMusic.Core.Library.Health.HealthFixes>().FollowUpAsync().ConfigureAwait(false);
+            // «Исправить теги» killed in the middle: the file is indexed with its new tags, or left as it was, and the copies go.
+            await services.GetRequiredService<PocketMusic.Core.Library.Health.LegacyTagsFix>().RecoverAsync().ConfigureAwait(false);
             var maintenance = services.GetRequiredService<MaintenanceBatchScheduler>();
             var storage = services.GetRequiredService<IStorageAccess>();
             var hadAccess = storage.HasCollectionAccess;

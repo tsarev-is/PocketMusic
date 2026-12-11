@@ -88,6 +88,37 @@ public sealed class RecognizeTests
     }
 
     [Test]
+    public async Task NoCommitLeavesTheRequestWithoutTheAuthorizationOfAcoustId()
+    {
+        var asked = await TrackAsync("Asked", "AQAC");
+        Assert.That(_library.Read(c => c.Scalar<long>("SELECT lookup_requested FROM file_analysis WHERE file_id = @f", ("@f", asked.File))),
+            Is.Zero, "nothing asked AcoustID about the file yet");
+
+        // Every commit is a point where the process can die, and where FollowUpAsync can run: a request whose AcoustID lookup is not
+        // authorized there is taken for answered, and the search by tags would go out before AcoustID.
+        var orphans = new List<long>();
+        await using var watched = new LibraryDbWriter(_library.Database, NullLogger<LibraryDbWriter>.Instance,
+        [
+            c => orphans.AddRange(c.Query(
+                "SELECT h.file_id FROM health_recognize h JOIN file_analysis a ON a.file_id = h.file_id WHERE a.lookup_requested = 0",
+                r => r.GetInt64(0))),
+        ]);
+        await watched.MigrateAsync(new MigrationRunner());
+        using var fixes = new HealthFixes(watched, _library.Commands, _enrichment, _analysis, _services, _network, _library.Time, _library.Events);
+
+        await fixes.RecognizeAsync(asked.Track);
+        await fixes.FollowUpAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(orphans, Is.Empty);
+            Assert.That(_enrichment.Asked, Is.Empty, "the search by tags waits for AcoustID");
+            Assert.That(_library.Read(c => c.Scalar<long>("SELECT lookup_requested FROM file_analysis WHERE file_id = @f", ("@f", asked.File))),
+                Is.EqualTo(1));
+        });
+    }
+
+    [Test]
     public async Task AnUnrecognizedSoundGoesOnToTheSearchByTags()
     {
         var asked = await TrackAsync("Asked", "AQAC");

@@ -132,6 +132,12 @@ public sealed partial class FileSwapService
     /// </summary>
     public event Action<bool>? Comparing;
 
+    /// <summary>
+    /// Raised inside the transaction of «Оставить как есть» with the review group: what a caller records about the refusal commits with
+    /// it and is never lost to a kill after the commit.
+    /// </summary>
+    internal event Action<SqliteConnection, long>? Keeping;
+
     private bool HasAccess => _storage.HasCollectionAccess && _storage.IsMounted;
 
     /// <summary>
@@ -262,6 +268,8 @@ public sealed partial class FileSwapService
                     var child = Insert(c, parent, candidate.TrackId, index + 1, kind, state, created, candidate.Expected,
                         candidate.StagingPath, hash, operation: request.Operation, epoch: request.GrantEpoch,
                         job: request.DownloadJobId, expectedMtime: request.ExpectedMtime);
+                    if (candidate.SourceJobId is { } source)
+                        c.Execute("UPDATE file_swap SET source_job_id=@job WHERE id=@id", ("@job", source), ("@id", child));
                     if (index == 0) first = child;
                     var pair = verification?.Measurements;
                     if (verification is not null)
@@ -270,8 +278,10 @@ public sealed partial class FileSwapService
                         var band = pair is null ? null : pair.Alignment.CandidateBand.ForProfile(pair.Candidate.Profile, pair.Candidate.SampleRate);
                         c.Execute("""
                             UPDATE file_swap SET verifier_version=@version,alignment_ms=@offset,
-                                candidate_cutoff_hz=@cutoff,candidate_transcode_confidence=@confidence WHERE id=@id
+                                candidate_cutoff_hz=@cutoff,candidate_transcode_confidence=@confidence,
+                                copy_decision=@decision,copy_reason=@why WHERE id=@id
                             """, ("@version", verification.Verification.VerifierVersion),
+                            ("@decision", DecisionName(verification.Verification.Decision)), ("@why", ReasonName(verification.Verification.Reason)),
                             ("@offset", audio is { Coverage: >= 0.90, LongestGapSeconds: <= 3 } ? audio.OffsetMs : null),
                             ("@cutoff", band?.CutoffHz), ("@confidence", band?.ConfidenceName), ("@id", child));
                         if (pair is not null && CurrentStampMatches(c, prepared) && prepared.Current is { } current)
@@ -304,6 +314,50 @@ public sealed partial class FileSwapService
         return result;
     }
 
+    /// <summary>
+    /// Reads the decision of the copy check saved for a group or one of its members.
+    /// </summary>
+    /// <param name="id">
+    /// The row of the journal.
+    /// </param>
+    /// <param name="token">
+    /// Stops the read.
+    /// </param>
+    /// <returns>
+    /// The decision and its reason per position, in the order of the group.
+    /// </returns>
+    public async Task<IReadOnlyList<CopyCheck>> GetDecisionsAsync(long id, CancellationToken token = default)
+    {
+        await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        return await _writer.Database.ReadAsync<IReadOnlyList<CopyCheck>>(c => c.Query("""
+            SELECT id FROM file_swap WHERE id=@id AND track_id IS NOT NULL UNION ALL SELECT id FROM file_swap WHERE parent_id=@id
+            ORDER BY 1
+            """, r => r.GetInt64(0), ("@id", id)).Select(member => Decision(c, member)).OfType<CopyCheck>().ToArray(), token)
+            .ConfigureAwait(false);
+    }
+
+    private static CopyCheck? Decision(SqliteConnection c, long member) => c.Query(
+        "SELECT track_id, position, copy_decision, copy_reason FROM file_swap WHERE id=@id AND copy_decision IS NOT NULL",
+        r => new CopyCheck(r.GetInt64(0), r.IsDBNull(1) ? 1 : r.GetInt32(1), ParseDecision(r.GetString(2)),
+            Enum.TryParse<CopyReason>(r.GetStringOrNull(3), ignoreCase: true, out var why) ? why : CopyReason.None),
+        ("@id", member)).SingleOrDefault();
+
+    private static string DecisionName(CopyDecision decision) => decision switch
+    {
+        CopyDecision.SameVersion => "same_version",
+        CopyDecision.NeedsReview => "needs_review",
+        _ => "different_recording",
+    };
+
+    private static CopyDecision ParseDecision(string name) => name switch
+    {
+        "same_version" => CopyDecision.SameVersion,
+        "needs_review" => CopyDecision.NeedsReview,
+        _ => CopyDecision.DifferentRecording,
+    };
+
+    private static string ReasonName(CopyReason reason) => reason.ToString().ToLowerInvariant();
+
     private bool CurrentMatches(SqliteConnection c, PreparedCandidate prepared) =>
         CurrentStampMatches(c, prepared) && prepared.Current is { } file && Valid(file.Path, file.Sha!);
 
@@ -324,8 +378,11 @@ public sealed partial class FileSwapService
         var id = Insert(c, null, candidate.TrackId, position, request.Kind.ToString().ToLowerInvariant(), "cancelled",
             Now(), candidate.Expected, hash: prepared.Hash, operation: request.Operation, epoch: request.GrantEpoch,
             job: request.DownloadJobId);
-        c.Execute("UPDATE file_swap SET verifier_version=@version,error_code=@reason,error_position=@pos WHERE id=@id",
-            ("@version", version), ("@reason", DifferentRecording), ("@pos", position), ("@id", id));
+        c.Execute("""
+            UPDATE file_swap SET verifier_version=@version,error_code=@reason,error_position=@pos,copy_decision=@decision,copy_reason=@why
+            WHERE id=@id
+            """, ("@version", version), ("@reason", DifferentRecording), ("@pos", position), ("@id", id),
+            ("@decision", DecisionName(CopyDecision.DifferentRecording)), ("@why", ReasonName(prepared.Verification.Verification.Reason)));
         return Result(Root(c, id));
     }, token);
 
@@ -355,7 +412,10 @@ public sealed partial class FileSwapService
                     """, ("@album", row.TrackId is null), ("@track", members[0].TrackId)) ?? "";
                 return new FileSwapReview(row.Id, Enum.Parse<FileSwapKind>(row.Kind, ignoreCase: true), title,
                     Time(row.Created) + TrashPurger.RetentionPeriod, members.Select(member =>
-                        new FileSwapCandidate(member.TrackId!.Value, member.Expected!, member.Staging ?? "", true)).ToArray(), Result(row))
+                        new FileSwapCandidate(member.TrackId!.Value, member.Expected!, member.Staging ?? "", true)
+                        {
+                            Decision = Decision(c, member.Id),
+                        }).ToArray(), Result(row))
                 {
                     DownloadJobId = c.Scalar<long?>("SELECT download_job_id FROM file_swap WHERE id=@id", ("@id", row.Id)),
                 };
@@ -423,9 +483,14 @@ public sealed partial class FileSwapService
                 var row = Root(c, id);
                 if (row is not { State: "review", AsNew: false } || row.Kind == "import") return null;
                 SetGroup(c, id, "cancelled", Kept);
+                Keeping?.Invoke(c, row.Id);
                 return row;
             }, token).ConfigureAwait(false);
-            if (root is not null) await CleanStagingAsync(root, token).ConfigureAwait(false);
+            if (root is not null)
+            {
+                _crash.Reach("file-swap-kept");
+                await CleanStagingAsync(root, token).ConfigureAwait(false);
+            }
             return (await _writer.Database.ReadAsync(c => Result(Root(c, id)), token).ConfigureAwait(false), root is not null);
         }, token).ConfigureAwait(false);
         if (kept)
@@ -636,13 +701,7 @@ public sealed partial class FileSwapService
     private static CopyIdentity WithTags(CopyIdentity? identity, TagSnapshot tags)
     {
         identity ??= new();
-        var versions = RecordingMatcher.VersionOf(tags.Title) | RecordingMatcher.VersionOf(tags.Album);
-        // Keep the search vocabulary in one place. Edition decorations are evidence only for the master rule.
-        var labels = (CopyVersionLabels)(versions & (RecordingVersion.Live | RecordingVersion.Remix |
-            RecordingVersion.Cover | RecordingVersion.Instrumental | RecordingVersion.Remaster));
-        if (versions.HasFlag(RecordingVersion.Extended)) labels |= CopyVersionLabels.Extended;
-        if (versions.HasFlag(RecordingVersion.RadioEdit)) labels |= CopyVersionLabels.RadioEdit;
-        if (versions.HasFlag(RecordingVersion.Altered)) labels |= CopyVersionLabels.SpedUp;
+        var labels = LabelsOf(tags.Title, tags.Album);
         return identity with
         {
             Title = identity.Title ?? tags.Title,
@@ -658,6 +717,30 @@ public sealed partial class FileSwapService
                 ? RatingFromTagTitle(tags.Title) : identity.ContentRating,
             Labels = identity.Labels | labels,
         };
+    }
+
+    /// <summary>
+    /// The version labels a title and an album name carry, for the copy check: of the tags of a file, or of what the source showed.
+    /// </summary>
+    /// <param name="title">
+    /// The title.
+    /// </param>
+    /// <param name="album">
+    /// The album.
+    /// </param>
+    /// <returns>
+    /// The labels.
+    /// </returns>
+    internal static CopyVersionLabels LabelsOf(string? title, string? album)
+    {
+        var versions = RecordingMatcher.VersionOf(title) | RecordingMatcher.VersionOf(album);
+        // Keep the search vocabulary in one place. Edition decorations are evidence only for the master rule.
+        var labels = (CopyVersionLabels)(versions & (RecordingVersion.Live | RecordingVersion.Remix |
+            RecordingVersion.Cover | RecordingVersion.Instrumental | RecordingVersion.Remaster));
+        if (versions.HasFlag(RecordingVersion.Extended)) labels |= CopyVersionLabels.Extended;
+        if (versions.HasFlag(RecordingVersion.RadioEdit)) labels |= CopyVersionLabels.RadioEdit;
+        if (versions.HasFlag(RecordingVersion.Altered)) labels |= CopyVersionLabels.SpedUp;
+        return labels;
     }
 
     private static LyricsContentRating RatingFromTagTitle(string? title)

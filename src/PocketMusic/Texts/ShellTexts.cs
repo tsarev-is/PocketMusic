@@ -206,7 +206,7 @@ public static class ShellTexts
     /// <summary>
     /// «В плейлистах» of a track that is in none, and the actions under the sections of the sheet.
     /// </summary>
-    public const string NotInPlaylists = "Нет в плейлистах", FindBetterCopy = "Найти копию лучше", EditTags = "Изменить теги",
+    public const string NotInPlaylists = "Нет в плейлистах", FindBetterCopy = "Найти копию лучше", EditTags = "Изменить теги", CompleteAlbum = "Дополнить альбом",
         ActionNotAvailable = "Недоступно в этой версии";
 
     /// <summary>

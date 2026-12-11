@@ -63,6 +63,52 @@ public sealed class EditionTrackDownloadTests
     }
 
     [Test]
+    public async Task CompletingTakesTheAlbumsOwnSoulseekFolder_ForTheBatchAndForOneTrack()
+    {
+        await using var rig = new DiscographyRig(await Acquisition.DownloadHarness.CreateAsync());
+        var edition = SourceAlbum();
+        AlbumCandidate Folder(string peer, int kbps) => new(
+            new AlbumCopy(peer + "-folder", edition.Title, edition.Artist,
+                [new(1, peer + "-1", "Opening", 120000, 4_000_000), new(2, peer + "-2", "Finale", 120000, 4_000_000)], 1,
+                new AudioFormat("mp3", kbps), SourceIds.Soulseek, IsPlaylist: false) { Files = true },
+            new Dictionary<int, AlbumCopyTrack>
+            {
+                [1] = new(1, peer + "-1", "Opening", 120000, 4_000_000),
+                [2] = new(2, peer + "-2", "Finale", 120000, 4_000_000),
+            }, 2);
+        var other = Folder("other-peer", 128);
+        var own = Folder("own-peer", 320);
+        var sameProfile = Folder("third-peer", 320);
+        var album = new PocketMusic.Core.Library.Health.AlbumCompletionTarget(1, edition.Title, edition.Artist, 1, null, null, null, SourceIds.Soulseek, "mp3")
+        {
+            Copy = SourceIds.Soulseek + ":own-peer-folder",
+            BitrateKbps = 320,
+        };
+
+        // The sources gave the other peer's MP3 128 first: the album's own folder goes first, then MP3 320 of another peer.
+        var batch = PocketMusic.Core.Library.Health.AlbumCompletion.Prefer([other, sameProfile, own], album);
+        var lost = album with { Copy = null };
+        Assert.Multiple(() =>
+        {
+            Assert.That(batch.Select(c => c.Copy.Id), Is.EqualTo(new[] { "own-peer-folder", "third-peer-folder", "other-peer-folder" }));
+            Assert.That(PocketMusic.Core.Library.Health.AlbumCompletion.Prefer([other, sameProfile], lost).Select(c => c.Copy.Id),
+                Is.EqualTo(new[] { "third-peer-folder", "other-peer-folder" }), "without its folder, MP3 320 before MP3 128");
+            Assert.That(PocketMusic.Core.Library.Health.AlbumCompletion.TrackCopy([other], lost, 2), Is.Null,
+                "a copy of another kind is not taken for one track");
+        });
+
+        // «Скачать трек» of a missing track takes it from the album's own folder too.
+        var from = PocketMusic.Core.Library.Health.AlbumCompletion.TrackCopy([other, sameProfile, own], album, 2);
+        var id = (await rig.Downloads.StartTrackAsync(edition, 2, from: from))!.Value;
+        var job = await rig.Work.JobAsync(id);
+        Assert.Multiple(() =>
+        {
+            Assert.That((job.Source, job.SourceId), Is.EqualTo((SourceIds.Soulseek, "own-peer-2")));
+            Assert.That(job.Discography!.Position, Is.EqualTo(2));
+        });
+    }
+
+    [Test]
     public async Task SingleTrackRetainsTheEditionCoverUntilTheCollectionCoverIsPublished()
     {
         await using var rig = new DiscographyRig(await Acquisition.DownloadHarness.CreateAsync(), withCoverSources: true);

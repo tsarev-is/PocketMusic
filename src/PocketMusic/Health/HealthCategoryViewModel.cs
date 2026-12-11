@@ -30,8 +30,11 @@ namespace PocketMusic.Health;
 /// <param name="Enrichment">
 /// The MusicBrainz enrichment, whose outcomes («Не удалось распознать», «Нужна проверка») reach the open list.
 /// </param>
+/// <param name="LegacyTags">
+/// «Исправить теги» of «Теги в старой кодировке».
+/// </param>
 public sealed record HealthServices(HealthDismissals Dismissals, DuplicateMerger Merger, HealthFixes? Fixes = null, HealthBatch? Batch = null,
-    PocketMusic.Core.Metadata.Enrichment.ITrackEnrichment? Enrichment = null);
+    PocketMusic.Core.Metadata.Enrichment.ITrackEnrichment? Enrichment = null, LegacyTagsFix? LegacyTags = null);
 
 /// <summary>
 /// The list of one category with its actions. Every destructive action is undone from the snackbar.
@@ -40,6 +43,10 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
     IHealthNavigation navigation, SnackbarQueue messages, TimeProvider clock, ILogger<HealthCategoryViewModel> logger) : ObservableObject
 {
     private readonly SettingsRefreshDelay _refresh = new(clock);
+
+    // «Проверить снова» of «Повреждённые файлы»: the row stays with «Проверяется» until the check has an outcome; a file of the library
+    // while its analysis waits, a file the scanner could not read while the scan of its folder runs.
+    private readonly Dictionary<string, (HealthItem Item, Task? Scan)> _rechecking = [];
     private int _busy;
     private int _request;
     private bool _observing;
@@ -154,6 +161,10 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
         else
         {
             items = await queries.ReadItemsAsync(Category);
+            if (Category == HealthCategory.Broken)
+            {
+                items = await WithRecheckingAsync(items);
+            }
         }
 
         var kind = BatchKind;
@@ -363,13 +374,14 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
         if (item.FileId is { } file)
         {
             await fixes.CheckAgainAsync(file);
+            _rechecking[KeyOf(item)] = (item, null);
         }
         else if (item.Path is { } path)
         {
-            // A file the scanner could not read: the scanner reads its folder again.
-            messages.Show(new SnackbarMessage(HealthTexts.CheckQueued));
-            await fixes.RescanAsync(path);
-            return;
+            // A file the scanner could not read: the scanner reads its folder again; the row stays until the scan is over.
+            var scan = fixes.RescanAsync(path);
+            _rechecking[KeyOf(item)] = (item, scan);
+            _ = ScanOverAsync(scan);
         }
         else
         {
@@ -377,6 +389,28 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
         }
 
         messages.Show(new SnackbarMessage(HealthTexts.CheckQueued));
+        await LoadAsync();
+    });
+
+    /// <summary>
+    /// «В корзину» of a file the scanner could not read: it has no track, the file itself leaves the collection, with «Отменить».
+    /// </summary>
+    /// <param name="item">
+    /// The file.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the file is in the trash.
+    /// </returns>
+    public Task TrashFileAsync(HealthItem item) => RunAsync(async () =>
+    {
+        if (item.Path is not { } path || services.Fixes is not { } fixes)
+        {
+            return;
+        }
+
+        var undo = await fixes.TrashFileAsync(path);
+        messages.Show(undo is null ? new SnackbarMessage(HealthTexts.Failed) : new SnackbarMessage(HealthTexts.MovedToTrash, new UndoAction(undo, this)));
+        await LoadAsync();
     });
 
     /// <summary>
@@ -400,6 +434,35 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
 
         var undo = await services.Dismissals.HideAsync(kind, [key]);
         messages.Show(new SnackbarMessage(HealthTexts.HiddenFromReport, new UndoAction(undo, this)));
+        await LoadAsync();
+    });
+
+    /// <summary>
+    /// «Исправить теги»: the tags of the files are written in Unicode, «Отменить» gives the old bytes back.
+    /// </summary>
+    /// <param name="items">
+    /// The rows; the whole list when <see langword="null"/>.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the files are written.
+    /// </returns>
+    public Task FixTagsAsync(IReadOnlyList<HealthItem>? items = null) => RunAsync(async () =>
+    {
+        if (services.LegacyTags is not { } fix)
+        {
+            return;
+        }
+
+        var files = (items ?? Items).Where(item => item.FileId is not null).Select(item => item.FileId!.Value).ToList();
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var result = await fix.FixAsync(files);
+        messages.Show(result.Fixed > 0
+            ? new SnackbarMessage(HealthTexts.TagsFixed(result.Fixed, result.Failed), new UndoAction(result.Undo, this))
+            : new SnackbarMessage(HealthTexts.TagsFixed(0, result.Failed)));
         await LoadAsync();
     });
 
@@ -476,6 +539,55 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
     {
         var stem = Path.GetFileNameWithoutExtension(fileName);
         return Spaces().Replace(Separators().Replace(stem, " "), " ").Trim();
+    }
+
+    private static string KeyOf(HealthItem item) => item.FileId is { } file ? $"file:{file}" : $"path:{item.Path}";
+
+    private async Task ScanOverAsync(Task scan)
+    {
+        try
+        {
+            await scan;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning(exception, "The scan of «Проверить снова» failed.");
+        }
+
+        if (_observing)
+        {
+            await LoadAsync();
+        }
+    }
+
+    // The rows of «Проверить снова» that left the query while their check runs come back with «Проверяется»; a row the query shows again
+    // (the check failed again) or whose check is over leaves the list of checks.
+    private async Task<IReadOnlyList<HealthItem>> WithRecheckingAsync(IReadOnlyList<HealthItem> items)
+    {
+        if (_rechecking.Count == 0)
+        {
+            return items;
+        }
+
+        var shown = items.Select(KeyOf).ToHashSet();
+        var files = _rechecking.Values.Where(entry => entry.Item.FileId is not null).Select(entry => entry.Item.FileId!.Value).ToList();
+        var states = files.Count == 0 ? new Dictionary<long, string>() : await queries.ReadAnalysisStatesAsync(files);
+        var merged = items.ToList();
+        foreach (var (key, (item, scan)) in _rechecking.ToList())
+        {
+            var running = item.FileId is { } file
+                ? states.TryGetValue(file, out var state) && state == "pending"
+                : scan is { IsCompleted: false };
+            if (shown.Contains(key) || !running)
+            {
+                _rechecking.Remove(key);
+                continue;
+            }
+
+            merged.Add(item with { Note = HealthNote.Rechecking });
+        }
+
+        return merged;
     }
 
     private HealthBatchKind? BatchKind => Category switch

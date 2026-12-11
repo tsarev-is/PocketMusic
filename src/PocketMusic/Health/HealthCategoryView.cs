@@ -26,6 +26,7 @@ public sealed class HealthCategoryView : UserControl
         FindCovers,
         CoversDisabled,
         FindLyrics,
+        FixTags,
     }
 
     /// <summary>
@@ -87,6 +88,10 @@ public sealed class HealthCategoryView : UserControl
         else if (_model.Category == HealthCategory.NoLyrics)
         {
             next.Add(Header.FindLyrics);
+        }
+        else if (_model.Category == HealthCategory.LegacyTags && _model.Items.Count > 0)
+        {
+            next.Add(Header.FixTags);
         }
 
         next.AddRange(_model.Items);
@@ -154,6 +159,7 @@ public sealed class HealthCategoryView : UserControl
         Header.FindCovers => SettingsLayout.Button(HealthTexts.FindCovers, () => _ = _model.FindCoversAsync(), "secondary"),
         Header.CoversDisabled => CoversDisabled(),
         Header.FindLyrics => SettingsLayout.Button(HealthTexts.FindLyrics, () => _ = _model.FindLyricsAsync(), "secondary"),
+        Header.FixTags => SettingsLayout.Button(HealthTexts.FixTags, () => _ = _model.FixTagsAsync(), "secondary"),
         HealthBatchProgress progress => Progress(progress),
         UncheckedRow waiting => new EmptyState(Icons.Lyrics, HealthTexts.Unchecked(waiting.Count), HealthTexts.LyricsUnchecked),
         _ => new EmptyState(Icons.CheckCircle, HealthTexts.Ok, HealthTexts.CategoryClean),
@@ -210,6 +216,10 @@ public sealed class HealthCategoryView : UserControl
                 parts.Add(item.Subtitle);
                 parts.Add(HealthTexts.Reason(item));
                 break;
+            case HealthCategory.Broken:
+                parts.Add(item.Subtitle);
+                parts.Add(item.Note == HealthNote.Rechecking ? null : HealthTexts.NotDecodable);
+                break;
             default:
                 parts.Add(item.Subtitle);
                 break;
@@ -223,6 +233,7 @@ public sealed class HealthCategoryView : UserControl
             HealthNote.ServiceUnavailable => HealthTexts.ServiceUnavailable,
             HealthNote.NotInLrclib => HealthTexts.NotInLrclib,
             HealthNote.WaitingNetwork => HealthTexts.WaitingNetwork,
+            HealthNote.Rechecking => HealthTexts.Rechecking,
             _ => null,
         });
         return string.Join(" · ", parts.Where(part => !string.IsNullOrEmpty(part)));
@@ -279,9 +290,12 @@ public sealed class HealthCategoryView : UserControl
             [
                 Run(HealthTexts.ChooseCover, Icons.Album, () => _model.ChooseCover(item)),
             ],
+            HealthCategory.Broken when item.Note == HealthNote.Rechecking => [],
             HealthCategory.Broken when item.TrackId is null =>
             [
+                Run(HealthTexts.FindCopy, Icons.Search, () => _model.FindCopy(item)),
                 Run(HealthTexts.CheckAgain, Icons.Refresh, () => _ = _model.CheckAgainAsync(item)),
+                Run(HealthTexts.ToTrash, Icons.Delete, () => _ = _model.TrashFileAsync(item), destructive: true),
             ],
             HealthCategory.Broken =>
             [
@@ -302,6 +316,11 @@ public sealed class HealthCategoryView : UserControl
             [
                 Run(HealthTexts.FindCopy, Icons.Search, () => _model.FindCopy(item)),
                 Run(HealthTexts.Hide, Icons.Block, () => _ = _model.HideAsync(item)),
+            ],
+            HealthCategory.LegacyTags =>
+            [
+                Run(HealthTexts.FixTags, Icons.Refresh, () => _ = _model.FixTagsAsync([item])),
+                Run(HealthTexts.EditTags, Icons.Info, () => _model.EditTags(item)),
             ],
             HealthCategory.NoLyrics =>
             [

@@ -112,7 +112,13 @@ public sealed record ImportSummary(
     int Skipped,
     IReadOnlyList<long> TrackIds,
     IReadOnlyList<long> ReleaseIds,
-    bool OriginalsKept = false);
+    bool OriginalsKept = false)
+{
+    /// <summary>
+    /// The files that are better copies of tracks of the library and wait for the owner («Найдены копии лучше для 10 треков»).
+    /// </summary>
+    public int Held { get; init; }
+}
 
 /// <summary>
 /// The import queue: takes files from «Поделиться», «Добавить файлы» and the folders of the first-run step, recognises them, unpacks
@@ -126,6 +132,7 @@ public sealed class ImportService : IDisposable
     private static readonly string[] AudioExtensions = [".mp3", ".m4a", ".aac", ".flac", ".ogg", ".oga", ".opus", ".webm", ".mp4"];
 
     private readonly ImportStore _store;
+    private readonly IImportCandidates? _candidates;
     private readonly ImportIntake _intake;
     private readonly ImportTypeDetector _detector;
     private readonly ZipExtractor _zip;
@@ -203,8 +210,9 @@ public sealed class ImportService : IDisposable
         IStartupReconciliation reconciliation,
         IPublishFileSystem files,
         IAppDirectories directories,
-        ILogger<ImportService> logger, IPhoneMusic? phone = null, DeferredShares? deferredShares = null)
+        ILogger<ImportService> logger, IPhoneMusic? phone = null, DeferredShares? deferredShares = null, IImportCandidates? candidates = null)
     {
+        _candidates = candidates;
         _phone = phone;
         _deferredShares = deferredShares;
         _store = store;
@@ -821,6 +829,14 @@ public sealed class ImportService : IDisposable
             return;
         }
 
+        if (known is null && _candidates is not null && item.StagingPath is not null && batch.Origin is ImportOrigin.Share or ImportOrigin.Picker
+            && await _candidates.HoldAsync(item, cancellationToken).ConfigureAwait(false))
+        {
+            // A better copy of a track of the library: it waits for the owner's choice in its own staging and is not published.
+            await _store.SetStateAsync(item.Id, ImportItemState.Done, ImportReasons.HeldForReplacement, clearStaging: true).ConfigureAwait(false);
+            return;
+        }
+
         await _store.SetPublishingAsync(item.Id).ConfigureAwait(false);
         PublishResult result;
         if (known is { IsFailed: true })
@@ -1207,6 +1223,23 @@ public sealed class ImportService : IDisposable
                 continue;
             }
 
+            if (_candidates is not null)
+            {
+                // The held files go to the journal; one that is another recording is published as a new track before the summary. The
+                // release has already put it back in the queue; the requeue here is idempotent and tells the screens.
+                var released = await _candidates.SubmitAsync(batch.Id, _lifetime.Token).ConfigureAwait(false);
+                if (released.Count > 0)
+                {
+                    foreach (var (itemId, path) in released)
+                    {
+                        await _store.RequeueHeldAsync(itemId, path).ConfigureAwait(false);
+                    }
+
+                    Kick();
+                    continue;
+                }
+            }
+
             var items = await _store.GetItemsAsync(batch.Id).ConfigureAwait(false);
             if (batch.Origin == ImportOrigin.Picker) await CleanInboxAsync(items).ConfigureAwait(false);
             if (_phone is not null && batch.Origin == ImportOrigin.FirstRunMove)
@@ -1227,10 +1260,13 @@ public sealed class ImportService : IDisposable
                 items.Count(i => i.State == ImportItemState.Skipped),
                 counted.Where(i => i.State == ImportItemState.Done && i.TrackId is not null).Select(i => i.TrackId!.Value).Distinct().ToList(),
                 tracks.Where(t => counted.Any(i => i.State == ImportItemState.Done && i.TrackId == t.TrackId)).Select(t => t.ReleaseId).OfType<long>().Distinct().ToList(),
-                items.Any(i => i.Reason == ImportReasons.SourceNotRemoved || i.Detail == ImportReasons.SourceNotRemoved));
+                items.Any(i => i.Reason == ImportReasons.SourceNotRemoved || i.Detail == ImportReasons.SourceNotRemoved))
+            {
+                Held = _candidates is null ? 0 : await _candidates.WaitingAsync(batch.Id).ConfigureAwait(false),
+            };
             await _store.MarkSummarizedAsync(batch.Id).ConfigureAwait(false);
             TrimEmptyFolders(_intake.BatchFolder(batch.Id));
-            if (summary.Added + summary.AlreadyInLibrary + summary.Failed + summary.Skipped > 0)
+            if (summary.Added + summary.AlreadyInLibrary + summary.Failed + summary.Skipped + summary.Held > 0)
             {
                 BatchFinished?.Invoke(this, summary);
             }

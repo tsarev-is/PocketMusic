@@ -313,9 +313,19 @@ internal sealed class DownloadHarness : IAsyncDisposable
 
     public FileSwapService Swaps(ICrashPoint? crash = null) => Safety.Swaps(crash, verifier: SwapVerifier, audio: SwapAudio);
 
-    public DownloadFileReplacement RepairPublisher(ICrashPoint? crash = null, FileSwapService? swaps = null) => new(Library.Writer, swaps ?? Swaps(crash),
-        Safety.Files, RepairDecoder, Store, Files, Safety.Directories, Library.Storage, Library.Tags, Library.Events, Library.MediaIndex,
-        Library.ScanGate, Library.Log.For<DownloadFileReplacement>());
+    /// <summary>
+    /// The journal the executor replaces through, when a test listens to its events; otherwise each publisher has its own.
+    /// </summary>
+    public FileSwapService? SharedSwaps { get; set; }
+
+    /// <summary>
+    /// The candidates of «Найти копию лучше» the publisher asks before a swap.
+    /// </summary>
+    public IReplacementCandidates? Candidates { get; set; }
+
+    public DownloadFileReplacement RepairPublisher(ICrashPoint? crash = null, FileSwapService? swaps = null) => new(Library.Writer,
+        swaps ?? (crash is null ? SharedSwaps : null) ?? Swaps(crash), Safety.Files, RepairDecoder, Store, Files, Safety.Directories, Library.Storage,
+        Library.Tags, Library.Events, Library.MediaIndex, Library.ScanGate, Library.Log.For<DownloadFileReplacement>(), Candidates);
 
     private sealed class CompleteRepairDecoder : IAudioAnalyzer
     {

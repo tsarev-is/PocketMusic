@@ -18,6 +18,7 @@ using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Resources;
 using PocketMusic.Shell;
+using PocketMusic.Texts;
 using PocketMusic.ViewModels;
 using static PocketMusic.Core.Library.Ui.LibraryAction;
 
@@ -28,7 +29,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     IContinueProvider resume, ITrackInfoSource artwork, SnackbarQueue messages, LibraryEvents changes,
     IStorageAccess storage, IAppDirectories directories, IImagePicker picker, TimeProvider time, ILogger<LibraryActions> logger,
     IHaptics? haptics = null, IAccessibilityAnnouncer? speech = null, Core.Library.Data.LibraryDbWriter? writer = null, Core.Library.Artwork.ThumbnailCache? thumbnails = null,
-    IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null, Core.Metadata.CoverArt.CoverPolicy? covers = null) : ITrackMenuPresenter
+    IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null, Core.Metadata.CoverArt.CoverPolicy? covers = null,
+    IAlbumFileActions? albumFiles = null) : ITrackMenuPresenter
 {
     internal IPublishFileSystem Files { get; } = files ?? new LocalFileSystem();
     internal LibraryMosaicCache? Mosaics { get; } = thumbnails == null ? null : new(thumbnails);
@@ -183,6 +185,16 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                     Run(() => ShowAlbumDetailsAsync(albumHost, row, details));
                     return null;
                 })]);
+        }
+        if (row.Kind == Section.Albums && albumFiles is not null)
+        {
+            var release = row.Id;
+            items.Add(
+            [
+                new MenuAction(ShellTexts.FindBetterCopy, Icons.Search, () => { albumFiles.FindBetterCopy(release); return null; }),
+                new MenuAction(ShellTexts.CompleteAlbum, Icons.Download, () => { albumFiles.Complete(release); return null; }),
+                new MenuAction(ShellTexts.EditTags, Icons.ChevronRight, () => { albumFiles.EditTags(release); return null; }),
+            ]);
         }
         if (extra?.Count > 0) items.Insert(0, extra);
         // An artist has no photo in the library: its sheet shows the artist picture, as its row does.

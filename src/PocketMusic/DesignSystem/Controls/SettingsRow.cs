@@ -208,6 +208,31 @@ public sealed class SettingsRow : Grid
         ArrangeValue(GetValue(FontScaleProperty));
     }
 
+    /// <summary>
+    /// Keeps the room of the longest texts the row can show. Rows given the same texts have one height whatever each shows, so that a
+    /// list whose rows change places or texts (skeletons replaced by counts) does not move.
+    /// </summary>
+    /// <param name="labels">
+    /// The labels the row can show.
+    /// </param>
+    /// <param name="descriptions">
+    /// The second lines the row can show.
+    /// </param>
+    /// <param name="values">
+    /// The values the row can show.
+    /// </param>
+    public void ReserveRoom(IReadOnlyList<string> labels, IReadOnlyList<string> descriptions, IReadOnlyList<string> values)
+    {
+        _labels.Children.Clear();
+        _label.VerticalAlignment = VerticalAlignment.Top;
+        _description.VerticalAlignment = VerticalAlignment.Top;
+        _labels.Children.Add(new TextRoom(_label, labels));
+        _labels.Children.Add(new TextRoom(_description, descriptions));
+        _valueSlot.Children.Remove(_value);
+        _valueSlot.Children.Insert(0, new TextRoom(_value, values));
+        ArrangeValue(GetValue(FontScaleProperty));
+    }
+
     private void ArrangeValue(double scale)
     {
         var stacked = (PlaceValueBelowLabel || scale >= 1.5) && _trailing == _valueSlot;

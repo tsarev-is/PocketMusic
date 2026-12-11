@@ -124,6 +124,7 @@ public sealed class TrackRow : TemplatedControl
     }
 
     private Button? handle;
+    private Button? inline;
     private IDisposable? titleBrush;
     private bool? activeTitle;
 
@@ -210,8 +211,38 @@ public sealed class TrackRow : TemplatedControl
     {
         protected override IReadOnlyList<AutomationPeer> GetChildrenCore() => !row.ShowActions ? [] : row.handle is { IsVisible: true }
             ? [CreatePeerForElement(row.play), CreatePeerForElement(row.handle), CreatePeerForElement(row.more)]
-            : [CreatePeerForElement(row.play), CreatePeerForElement(row.more)];
+            : row.inline is { IsVisible: true }
+                ? [CreatePeerForElement(row.play), CreatePeerForElement(row.inline), CreatePeerForElement(row.more)]
+                : [CreatePeerForElement(row.play), CreatePeerForElement(row.more)];
         internal void Refresh() => InvalidateChildren();
+    }
+
+    /// <summary>
+    /// Shows an action of its own beside the menu («Скачать» of a missing track), or hides it.
+    /// </summary>
+    /// <param name="label">
+    /// The label, or <see langword="null"/> to hide the action.
+    /// </param>
+    /// <param name="action">
+    /// What the action does.
+    /// </param>
+    public void SetInlineAction(string? label, Action? action)
+    {
+        if (label is null || action is null)
+        {
+            if (inline is not null) inline.IsVisible = false;
+            (ControlAutomationPeer.FromElement(this) as RowPeer)?.Refresh();
+            return;
+        }
+
+        if (inline is not null) layout.Children.Remove(inline);
+        inline = Ui.Button(label, action);
+        inline.Name = "TrackRowInlineAction";
+        inline.RenderTransform = translate;
+        AutomationProperties.SetName(inline, $"{label}, {Model.Title}");
+        layout.Place(inline, 5);
+        Grid.SetRowSpan(inline, 4);
+        (ControlAutomationPeer.FromElement(this) as RowPeer)?.Refresh();
     }
 
     internal void WrapTitle()

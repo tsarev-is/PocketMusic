@@ -1,6 +1,8 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
+using Avalonia.VisualTree;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Search.Matching;
 using PocketMusic.DesignSystem.Controls;
@@ -133,6 +135,79 @@ public sealed class BetterCopyTests
             Assert.That(VisibleText(nothing).Select(t => t.Text), Does.Contain("Лучшей копии не найдено"));
             Click(ButtonNamed(nothing, "В желаемое"));
             Assert.That((retried, wished), Is.EqualTo((1, 1)));
+        }
+        finally { window.Close(); }
+    }
+    [AvaloniaTest]
+    public void AnAlbumThatIsNotTheWholeEditionIsCompletedFirst()
+    {
+        var empty = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), null, [], None);
+        var sheet = BetterCopySheet.Create(new BetterCopyView("Группа крови", empty) { Note = "В библиотеке не все треки этого издания. Сначала дополните альбом" },
+            _ => { }, () => { }, () => { });
+        var window = DesignTestApp.Show(new StackPanel { Children = { sheet } });
+        try
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(VisibleText(sheet).Select(t => t.Text), Does.Contain("В библиотеке не все треки этого издания. Сначала дополните альбом")
+                    .And.No.Contain("Лучшей копии не найдено"));
+                Assert.That(sheet.Footer!.IsVisible, Is.False, "nothing to put into «Желаемое»");
+            });
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void ALateAnswerAddsItsRowAtTheEnd_AndKeepsTheRowsShown()
+    {
+        var current = new QualityFacts("mp3", 128);
+        var first = BetterCopyChoices.Choose(current, null, [Candidate("Telegram", "m", "mp3", 320)], None);
+        var later = BetterCopyChoices.Choose(current, null, [Candidate("Telegram", "m", "mp3", 320), Candidate("Soulseek", "s", "mp3", 320)], None);
+        var sheet = BetterCopySheet.Create(new BetterCopyView("Song", first, Searching: true), _ => { }, () => { }, () => { });
+        var body = (BetterCopyBody)sheet.Body.Content!;
+        var window = DesignTestApp.Show(new StackPanel { Children = { sheet } });
+        try
+        {
+            var shown = Row(sheet, "Telegram · MP3 320, качество выше: MP3 320 вместо 128");
+            body.Update(new BetterCopyView("Song", later));
+            var rows = Visible<SettingsRow>(sheet).Select(row => AutomationProperties.GetName(row.FocusTarget)).ToList();
+            Assert.Multiple(() =>
+            {
+                Assert.That(rows, Is.EqualTo(new[]
+                {
+                    "Telegram · MP3 320, качество выше: MP3 320 вместо 128", "Soulseek · MP3 320, качество выше: MP3 320 вместо 128",
+                }));
+                Assert.That(Row(sheet, "Telegram · MP3 320, качество выше: MP3 320 вместо 128"), Is.SameAs(shown), "the row and its focus stay");
+                Assert.That(VisibleText(sheet).Select(t => t.Text), Does.Not.Contain("Ищем ещё"), "the sources answered");
+            });
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void AtTwiceTheFontTheWishlistStaysInTheFixedFooterUnderALongList()
+    {
+        var refused = Enumerable.Range(0, 12).Select(i => Candidate("Soulseek", "s" + i, "mp3", 96)).ToList();
+        var choices = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), null, refused, refused.Select(c => c.Ref.Key).ToHashSet());
+        var wished = 0;
+        var sheet = BetterCopySheet.Create(new BetterCopyView("Song", choices), _ => { }, () => wished++, () => { });
+        var host = new SheetHost { Page = new Border() };
+        var window = DesignTestApp.Show(host, font: new DesignControlTests.Font(2));
+        try
+        {
+            host.Show(sheet);
+            Click((Button)Row(sheet, "Отклонённые (12)").FocusTarget);
+            window.UpdateLayout();
+            var wish = ButtonNamed(sheet, "В желаемое");
+            var bottom = wish.TranslatePoint(new Point(0, wish.Bounds.Height), window)!.Value.Y;
+            Assert.Multiple(() =>
+            {
+                Assert.That(sheet.Footer!.IsVisualAncestorOf(wish), Is.True, "in the fixed footer, not in the scrolling body");
+                Assert.That(sheet.Body.Extent.Height, Is.GreaterThan(sheet.Body.Viewport.Height), "the list scrolls");
+                Assert.That(bottom, Is.LessThanOrEqualTo(window.Bounds.Height), "the action is on screen");
+            });
+            Click(wish);
+            Assert.That(wished, Is.EqualTo(1));
         }
         finally { window.Close(); }
     }

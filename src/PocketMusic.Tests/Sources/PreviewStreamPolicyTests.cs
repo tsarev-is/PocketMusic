@@ -120,4 +120,18 @@ public sealed class PreviewStreamPolicyTests
 
         Assert.ThrowsAsync<HttpRequestException>(async () => await _resolver.ResolveAsync(Copy(), CancellationToken.None));
     }
+    [Test]
+    public void OnlyACopyInStagingPlaysAsALocalPreview()
+    {
+        var staging = Path.Combine(Path.GetTempPath(), "pm-staging");
+        Assert.Multiple(() =>
+        {
+            Assert.That(PreviewStreamPolicy.IsStagedCopy(new Uri(Path.Combine(staging, "download", "7", "a.webm")).AbsoluteUri, staging), Is.True);
+            Assert.That(PreviewStreamPolicy.IsStagedCopy(new Uri(Path.Combine(staging, "..", "library.db")).AbsoluteUri, staging), Is.False,
+                "a path that leaves staging");
+            Assert.That(PreviewStreamPolicy.IsStagedCopy(new Uri(staging + "-other/a.webm").AbsoluteUri, staging), Is.False, "a sibling folder");
+            Assert.That(PreviewStreamPolicy.IsStagedCopy("https://evil.example/a.webm", staging), Is.False);
+            Assert.That(PreviewStreamPolicy.IsAllowed(new Uri(Path.Combine(staging, "a.webm")).AbsoluteUri), Is.False, "the network rule is unchanged");
+        });
+    }
 }

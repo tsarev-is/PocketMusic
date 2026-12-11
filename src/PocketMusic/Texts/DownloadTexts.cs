@@ -342,7 +342,8 @@ public static class DownloadTexts
         DownloadState.Cancelled when job is { IsReplacement: true, Reason: not DownloadReason.None } => Reason(job.Reason),
         DownloadState.Imported when job.Reason == DownloadReason.AwaitingReview => AwaitingReview(job.ErrorDetail),
         DownloadState.Imported when job.Reason is DownloadReason.AlreadyThisCopy or DownloadReason.DifferentRecording
-            or DownloadReason.ReviewReplaced or DownloadReason.ReviewKept => Reason(job.Reason),
+            or DownloadReason.ReviewReplaced or DownloadReason.ReviewKept or DownloadReason.QualityNotConfirmed
+            or DownloadReason.AlbumWaiting => Reason(job.Reason),
         DownloadState.Failed when job.ErrorDetail == "album_format_mismatch" => "Формат трека отличается от формата альбома",
         _ when job is { Kind: DownloadKind.Discography, Discography: not null, State: DownloadState.Failed or DownloadState.Imported }
             && progress is { } result => $"Скачано {result.AlbumsDone} из {result.Albums}" +
@@ -461,6 +462,8 @@ public static class DownloadTexts
         DownloadReason.DifferentRecording => "Другая запись, замены нет",
         DownloadReason.ReviewReplaced => "Заменено",
         DownloadReason.ReviewKept => "Оставлен прежний файл",
+        DownloadReason.QualityNotConfirmed => "Качество не подтвердилось",
+        DownloadReason.AlbumWaiting => "Ждёт остальные треки альбома",
         DownloadReason.FormatUnsupported => "Ссылка распознана, но этот формат не скачивается",
         DownloadReason.Other => "Не удалось скачать. Попробуйте ещё раз.",
         _ => "",
@@ -579,7 +582,8 @@ public static class DownloadTexts
         return after.State switch
         {
             // A replacement candidate that ended without a switch says how, not «готово».
-            DownloadState.Imported when after.Reason is DownloadReason.AwaitingReview or DownloadReason.DifferentRecording =>
+            DownloadState.Imported when after.Reason is DownloadReason.AwaitingReview or DownloadReason.DifferentRecording
+                or DownloadReason.QualityNotConfirmed or DownloadReason.AlbumWaiting =>
                 "„" + after.Title + "“: " + Status(after),
             DownloadState.Imported => "„" + after.Title + "“: готово",
             DownloadState.Failed => "„" + after.Title + "“: ошибка. " + Reason(after.Reason, after.Source),

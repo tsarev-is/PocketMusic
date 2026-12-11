@@ -215,7 +215,8 @@ public static class DownloadActions
         DownloadReason.NoMatchingCopy => DownloadAction.AddToWishlist,
         DownloadReason.AlreadyInCollection or DownloadReason.AlreadyThisCopy or DownloadReason.TargetChanged => DownloadAction.Open,
         DownloadReason.AwaitingReview => DownloadAction.OpenReview,
-        DownloadReason.DifferentRecording or DownloadReason.ReviewReplaced or DownloadReason.ReviewKept => DownloadAction.Open,
+        DownloadReason.DifferentRecording or DownloadReason.ReviewReplaced or DownloadReason.ReviewKept
+            or DownloadReason.QualityNotConfirmed or DownloadReason.AlbumWaiting => DownloadAction.Open,
         DownloadReason.TargetRemoved or DownloadReason.TargetRevoked => DownloadAction.Remove,
         DownloadReason.Live => DownloadAction.RetryLater,
         DownloadReason.SourceDisabled => DownloadAction.EnableSource,
@@ -383,7 +384,7 @@ public static class DownloadActions
             .Select(j => (Job: j, Section: SectionOf(j)))
             .Where(x => x.Section is not null)
             // A candidate that waits for review stays listed until the owner decides, however long that takes.
-            .Where(x => x.Section != DownloadSection.Done || x.Job.Reason == DownloadReason.AwaitingReview
+            .Where(x => x.Section != DownloadSection.Done || x.Job.Reason is DownloadReason.AwaitingReview or DownloadReason.AlbumWaiting
                 || now - (x.Job.FinishedAt ?? x.Job.UpdatedAt) <= DoneWindow)
             .GroupBy(x => x.Section!.Value)
             .OrderBy(g => g.Key)
