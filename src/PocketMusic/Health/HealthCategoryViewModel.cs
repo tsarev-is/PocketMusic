@@ -77,6 +77,11 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
     public HealthBatchProgress? Batch { get; private set; }
 
     /// <summary>
+    /// How far «Исправить теги» is, while it runs.
+    /// </summary>
+    public (int Done, int Total)? TagsFix { get; private set; }
+
+    /// <summary>
     /// «Нет текста»: tracks whose lyrics were never looked for; with no row yet the list says so instead of «В порядке».
     /// </summary>
     public int UncheckedLyrics { get; private set; }
@@ -453,13 +458,25 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
             return;
         }
 
-        var files = (items ?? Items).Where(item => item.FileId is not null).Select(item => item.FileId!.Value).ToList();
-        if (files.Count == 0)
+        var files = (items ?? Items).Where(item => item.FileId is not null).Select(item => item.FileId!.Value).Distinct().ToList();
+        if (files.Count == 0 || TagsFix is not null)
         {
+            // A second press while the files are written would only queue them again.
             return;
         }
 
-        var result = await fix.FixAsync(files);
+        // A list of hundreds of files takes minutes on a phone: the button gives way to how far the files are.
+        SetTagsFix((0, files.Count));
+        LegacyTagsResult result;
+        try
+        {
+            result = await fix.FixAsync(files, progress: new Progress<int>(done => SetTagsFix(TagsFix is null ? null : (done, files.Count))));
+        }
+        finally
+        {
+            SetTagsFix(null);
+        }
+
         messages.Show(result.Fixed > 0
             ? new SnackbarMessage(HealthTexts.TagsFixed(result.Fixed, result.Failed), new UndoAction(result.Undo, this))
             : new SnackbarMessage(HealthTexts.TagsFixed(0, result.Failed)));
@@ -655,6 +672,12 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
                 Interlocked.Decrement(ref _busy);
             }
         });
+    }
+
+    private void SetTagsFix((int Done, int Total)? value)
+    {
+        TagsFix = value;
+        OnPropertyChanged(nameof(TagsFix));
     }
 
     private async Task RunAsync(Func<Task> action)

@@ -119,6 +119,42 @@ public sealed class BetterCopyReplaceTests
         });
     }
 
+    [Test]
+    public async Task ACopyTheAppClosedOnWhileMeasuringItWaitsForRetry_AndIsNotRefused()
+    {
+        // On the emulator a kill while the copy of «Нам с тобой» was measured left it held back; the next start read that as «measured
+        // nothing» and refused the copy for good as «Качество не подтвердилось».
+        var held = true;
+        await using var rig = await Rig.CreateAsync(verify: false, measure: new Effective(_ => held
+            ? throw new InvalidDataException("The file is held back after a crash.", new DecodeInterruptedException("staged"))
+            : 82));
+        var track = await rig.PublishAsync("Кукушка");
+        rig.SetDeclared(track, "mp3", 64);
+        var version = await rig.VersionAsync(track);
+
+        var job = await rig.DownloadAsync(track, version, Opus80);
+
+        var waiting = await rig.H.JobAsync(job);
+        Assert.Multiple(() =>
+        {
+            Assert.That((waiting.State, waiting.Reason), Is.EqualTo((DownloadState.Failed, DownloadReason.CheckInterrupted)));
+            Assert.That(DownloadActions.For(waiting)[0], Is.EqualTo(DownloadAction.Retry));
+            Assert.That(waiting.StagedFile is { } staged && File.Exists(staged), Is.True, "the copy stays for «Повторить»");
+            Assert.That(rig.Rejection(track), Is.Null, "the candidate is not refused");
+            Assert.That(rig.PrimaryFile(track), Is.EqualTo(version.FileId));
+        });
+
+        held = false;
+        await rig.H.Coordinator.RetryAsync(job);
+        await rig.H.RunAsync();
+        Assert.Multiple(async () =>
+        {
+            Assert.That((await rig.H.JobAsync(job)).State, Is.EqualTo(DownloadState.Imported));
+            Assert.That(rig.PrimaryFile(track), Is.Not.EqualTo(version.FileId), "«Повторить» measures it again and replaces the file");
+            Assert.That(rig.H.Engine.Units, Has.Count.EqualTo(1), "nothing is downloaded again");
+        });
+    }
+
     // The decoder of the outcomes: the effective bitrate of each file it measures, by the order of the calls.
     private sealed class Effective(Func<int, int?> kbps) : IAudioAnalyzer
     {

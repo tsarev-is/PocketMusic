@@ -65,9 +65,9 @@ internal static class BetterCopySheet
     {
         var body = new BetterCopyBody(replace, wishlist, retry);
         body.Update(state);
-        var title = SettingsLayout.Heading(HealthTexts.BetterCopy);
-        AutomationProperties.SetName(title, $"{HealthTexts.BetterCopy}, {state.Title}");
-        return new BottomSheet(new StackPanel { Children = { title, SettingsLayout.Text(state.Title, "Subhead") } }, body, body.Footer);
+        var title = new SheetTitle(SettingsLayout.Text(HealthTexts.BetterCopy, "Title1"), SettingsLayout.Text(state.Title, "Subhead"),
+            $"{HealthTexts.BetterCopy}, {state.Title}");
+        return new BottomSheet(title, body, body.Footer);
     }
 }
 
@@ -159,7 +159,10 @@ internal sealed class BetterCopyBody : StackPanel
             return;
         }
 
-        if (state.Searching && state.Sources.Count > 0)
+        // A source that could not answer is named also once the search is over: «Лучшей копии не найдено» alone would claim it had none.
+        var failed = state.Sources.Any(source => source.Status == SourceStatus.Failed);
+        var allFailed = state.Sources.Count > 0 && state.Sources.All(source => source.Status == SourceStatus.Failed);
+        if (state.Sources.Count > 0 && (state.Searching || failed))
         {
             var line = SettingsLayout.Text(string.Join(" · ", state.Sources.Select(OnlineSearchTexts.StatusLine)), "Caption");
             _sources.Children.Add(line);
@@ -171,6 +174,10 @@ internal sealed class BetterCopyBody : StackPanel
             case BetterCopyState.AlreadyGood:
                 _status.Children.Add(SettingsLayout.Text(HealthTexts.AlreadyGood));
                 Folded(HealthTexts.ShowOthers, choices.Others, null);
+                break;
+            case BetterCopyState.NoneBetter when !state.Searching && allFailed:
+                _status.Children.Add(SettingsLayout.Text(OnlineSearchTexts.SourcesDidNotRespond));
+                ShowFooter(HealthTexts.Retry, _retry);
                 break;
             case BetterCopyState.NoneBetter when !state.Searching:
                 _status.Children.Add(SettingsLayout.Text(HealthTexts.NoneBetter));
@@ -216,7 +223,10 @@ internal sealed class BetterCopyBody : StackPanel
     {
         var label = $"{choice.Candidate.Source} · {choice.Candidate.Quality.Caption}"
             + (choice.Candidate.Coverage is { } coverage ? " · " + coverage : "");
-        var row = new SettingsRow(label) { Description = string.IsNullOrEmpty(reason) ? null : reason };
+        // Two copies of one source and quality differ by the release they come from: without it the rows read the same.
+        var parts = new[] { reason, choice.Candidate.SourceAlbum is { Length: > 0 } album ? HealthTexts.FromAlbum(album) : null }
+            .Where(part => !string.IsNullOrEmpty(part)).ToList();
+        var row = new SettingsRow(label) { Description = parts.Count == 0 ? null : string.Join(" · ", parts) };
         row.SetAction(SettingsLayout.TextAction(HealthTexts.DownloadAndReplace, () => _replace(choice)));
         AutomationProperties.SetName(row.Children[^1], $"{HealthTexts.DownloadAndReplace}, {label}");
         return row;

@@ -164,12 +164,22 @@ public sealed class TagEditorView : UserControl
         _cover.Text = _model.CoverChosen ? HealthTexts.CoverChosen : string.Empty;
         _cover.IsVisible = _model.CoverChosen;
         _save.IsEnabled = _model.CanSave;
+        var label = _model.Saving ? HealthTexts.Saving : HealthTexts.Save;
+        if (_save.Content is TextBlock text)
+        {
+            text.Text = label;
+        }
+
+        AutomationProperties.SetName(_save, label);
+
+        // While the files are written there is nothing left to drop: «назад» leaves the page, and the save ends with its snackbar.
+        var asks = _model.HasChanges && !_model.Saving;
         var shell = this.FindAncestorOfType<ShellView>()?.DataContext as ShellViewModel;
-        if (_model.HasChanges && _mode is null && shell is not null)
+        if (asks && _mode is null && shell is not null)
         {
             _mode = shell.Modes.Enter(ConfirmLeave);
         }
-        else if (!_model.HasChanges && _mode is not null)
+        else if (!asks && _mode is not null)
         {
             _mode.Dispose();
             _mode = null;

@@ -134,6 +134,28 @@ public sealed class LibraryEditTests
     }
 
     [Test]
+    public async Task RecentlyPlayedArtistsAndPlaylistsCountTheirAlbumsAndTracks()
+    {
+        // On the emulator the shelf of recently played said «Кино, 0 альбомов · 0 треков» for an artist with three tracks.
+        var playlist = await playlists.CreateAsync("Вечер", [1, 2]);
+        await lib.Writer.ExecuteAsync(c => c.Execute($"""
+            INSERT INTO play_event(track_id,recording_id,session_id,started_at_utc,tz_offset_min,surface_type,surface_id,initiated_by,route,counted,ended_at_utc,last_checkpoint_at_utc)
+            VALUES(1,1,'1',1,0,'artist','1','user','speaker',1,5,5),(2,2,'2',2,0,'playlist','{playlist}','user','speaker',1,8,8);
+            """));
+        var c = new LibraryCatalogue(lib.Database);
+        var artist = (await c.List(new(Section.Artists, new(ListSort.Name), Artist: 1)).GetPageAsync(0)).Single();
+
+        var history = await c.List(new(Section.History, new(ListSort.LastPlayed))).GetPageAsync(0);
+
+        Assert.That(artist.Tracks, Is.GreaterThan(0));
+        Assert.That(history.Select(r => (r.Kind, r.Title, r.Albums, r.Tracks)), Is.EqualTo(new[]
+        {
+            (Section.Playlists, "Вечер", 0, 2),
+            (Section.Artists, artist.Title, artist.Albums, artist.Tracks),
+        }));
+    }
+
+    [Test]
     public void SelectionKeepsOnlyExceptionsForSelectAllAndSupportsRanges()
     {
         var selection = new LibrarySelection();

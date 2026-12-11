@@ -27,8 +27,11 @@ public static class Typography
     {
         foreach (var (name, size, line) in Styles)
         {
-            resources["FontSize." + name] = font.ToDip(size);
-            resources["LineHeight." + name] = font.ToDip(line);
+            // The line keeps its ratio to the text, as a native TextView does: the non-linear scale grows 30 sp less than 24 sp, and a line
+            // scaled on its own clips the descenders of large headings.
+            var dip = font.ToDip(size);
+            resources["FontSize." + name] = dip;
+            resources["LineHeight." + name] = dip * line / size;
         }
         resources["Size.TrackRow"] = Math.Max(64, font.ToDip(20) + font.ToDip(18) + 16);
         resources["Font.Scale"] = font.Scale;

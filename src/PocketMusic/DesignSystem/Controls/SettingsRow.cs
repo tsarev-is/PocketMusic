@@ -268,6 +268,8 @@ public sealed class SettingsRow : Grid
         SetRow(_action, stackAction ? 1 : 0);
     }
 
+    protected override AutomationPeer OnCreateAutomationPeer() => new RowPeer(this);
+
     private void UpdateName() => AutomationProperties.SetName(_content,
         string.Join(", ", new[] { _label.Text, _kind, _current, _detail, _rowActionLabel?.Text }.Where(part => !string.IsNullOrEmpty(part))));
 
@@ -276,6 +278,16 @@ public sealed class SettingsRow : Grid
         var text = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         text.Classes.Add("Text" + style);
         return text;
+    }
+
+    /// <summary>
+    /// The row reads as its surface and its own action: with an action the texts stand beside the surface, and are read in its name.
+    /// </summary>
+    private sealed class RowPeer(SettingsRow row) : ControlAutomationPeer(row)
+    {
+        protected override IReadOnlyList<AutomationPeer> GetChildrenCore() => row._action is null
+            ? [CreatePeerForElement(row._content)]
+            : [CreatePeerForElement(row._content), CreatePeerForElement(row._action)];
     }
 
     private sealed class RowInfo : Border

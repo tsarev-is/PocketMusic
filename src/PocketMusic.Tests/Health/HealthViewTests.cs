@@ -65,6 +65,7 @@ public sealed class HealthViewTests
                 Assert.That(names, Has.Count.EqualTo(9));
                 Assert.That(VisibleText(view).Any(t => t.Text?.StartsWith("Анализ библиотеки", StringComparison.Ordinal) == true), Is.False,
                     "the analysis is complete");
+                Assert.That(AnalysisLine(view).Text, Is.Empty, "the place of the line has no text: TalkBack would stop on it and say «Space»");
             });
 
             Click((Button)Row(view, "Битые файлы").FocusTarget);
@@ -72,6 +73,9 @@ public sealed class HealthViewTests
         }
         finally { window.Close(); }
     }
+
+    private static TextBlock AnalysisLine(Control view) =>
+        view.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "HealthAnalysisLine");
 
     [AvaloniaTest]
     public async Task TheFirstOpenOfTheProcessMovesNothing_WithProblemsOnTopAndTheAnalysisLine([Values(1, 2)] int font)
@@ -99,6 +103,7 @@ public sealed class HealthViewTests
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
             Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.EqualTo(9));
+            Assert.That(AnalysisLine(view).Text, Is.Empty, "the kept place of the line is silent");
             var skeletons = Places(view);
 
             model.ReadOverride = null;
@@ -204,6 +209,46 @@ public sealed class HealthViewTests
     }
 
     [AvaloniaTest]
+    public async Task TheSkeletonsStayUntilTheRowsTakeTheirPlace()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        await library.TrackAsync("Song");
+        using var fixture = new Fixture(library);
+        var model = fixture.Report();
+        var pending = new TaskCompletionSource<HealthReport>();
+        model.ReadOverride = () => pending.Task;
+        var view = new HealthReportView(model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(150));
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(model.ShowSkeleton, Is.True);
+
+            // On the emulator the page stood empty for about 150 ms: the skeletons went as soon as the counts came, before the rows.
+            var blank = new List<string>();
+            model.PropertyChanged += (_, e) =>
+            {
+                if (model.State == HealthReportState.Loading && !model.ShowSkeleton)
+                {
+                    blank.Add(e.PropertyName ?? string.Empty);
+                }
+            };
+            model.ReadOverride = null;
+            pending.SetResult(await new HealthQueries(library.Database).ReadReportAsync());
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(blank, Is.Empty, "the page never stands empty between the skeletons and the rows");
+                Assert.That(model.State, Is.EqualTo(HealthReportState.Data));
+                Assert.That(model.ShowSkeleton, Is.False);
+            });
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public async Task ACleanLibraryHasOneLineAndNoButtons()
     {
         await using var library = await TempLibrary.CreateAsync();
@@ -272,7 +317,7 @@ public sealed class HealthViewTests
         {
             await fixture.SettleAsync();
             var row = Row(view, "Artist - Song.ape");
-            Assert.That(row.Description, Does.Contain("WMA").And.Contain(library.LibraryRoot));
+            Assert.That(row.Description, Is.EqualTo("Music/\u2060PocketMusic/Library · WMA · 6,8 КБ"), "the folder from the collection, not the storage root");
             Click(ButtonNamed(view, "Действия, Artist - Song.ape"));
             Click(ButtonNamed(sheets, "Найти копию"));
             Assert.That(fixture.Navigation.Calls, Is.EqualTo(new[] { "find:Artist Song" }));
@@ -291,6 +336,24 @@ public sealed class HealthViewTests
             Assert.That(Names(view).Count(name => name!.StartsWith("Artist - Song.ape", StringComparison.Ordinal)), Is.EqualTo(1));
         }
         finally { window.Close(); }
+    }
+
+    [TestCase("/storage/emulated/0/Music/PocketMusic/Inbox/PM/pcm 10.wav", "Music/⁠PocketMusic/Inbox/PM")]
+    [TestCase("/storage/emulated/0/Music/PocketMusic/song.ape", "Music/⁠PocketMusic")]
+    [TestCase("/storage/emulated/0/Music/PocketMusicOld/song.ape", "/storage/emulated/0/Music/PocketMusicOld")]
+    [TestCase("/tmp/root/Library/song.ape", "/tmp/root/Library")]
+    public void AFileWithoutATrackShowsItsFolderFromTheCollection(string path, string folder)
+    {
+        // On the emulator the rows showed «/storage/emulated/0/Music/PocketMusic/Inbox/…/pcm 10.wav» under the name «pcm 10.wav».
+        Assert.That(HealthCategoryView.Folder(path), Is.EqualTo(folder));
+    }
+
+    [TestCase("/storage/emulated/0/Music/PocketMusic/Library/PM/Set 012/copy 2 - Snow ocean.m4a", "Music/⁠PocketMusic/Library/PM/Set 012/copy 2 - Snow ocean.m4a")]
+    [TestCase("/storage/emulated/0/Download/song.mp3", "/storage/emulated/0/Download/song.mp3")]
+    public void ACopyOfADuplicateShowsItsPathFromTheCollection(string path, string shown)
+    {
+        // On the emulator «Возможно, это одно и то же» showed «/storage/emulated/0/Music/PocketMusic/…» under each copy.
+        Assert.That(HealthCategoryView.InCollection(path), Is.EqualTo(shown));
     }
 
     [AvaloniaTest]
@@ -316,7 +379,7 @@ public sealed class HealthViewTests
             Assert.Multiple(() =>
             {
                 Assert.That(Row(view, "Broken").Description, Does.Contain("Файл не декодируется"));
-                Assert.That(Row(view, "Artist - Song.mp3").Description, Does.Contain(path).And.Contain("Файл не декодируется"));
+                Assert.That(Row(view, "Artist - Song.mp3").Description, Is.EqualTo("Music/\u2060PocketMusic/Library/Folder · Файл не декодируется"));
             });
 
             // «Проверить снова»: while the file waits for the analysis, its row stays and says so; it has no actions meanwhile.
@@ -406,9 +469,9 @@ public sealed class HealthViewTests
             Assert.Multiple(() =>
             {
                 Assert.That(AutomationProperties.GetName(copies[0].FocusTarget),
-                    Does.StartWith($"MP3 320, Оставить эту, выбрана основной, High · коллекция · {library.Lib("High")}"));
+                    Does.StartWith("MP3 320, Оставить эту, выбрана основной, High · коллекция · Music/\u2060PocketMusic/Library/High/"));
                 Assert.That(AutomationProperties.GetName(copies[1].FocusTarget),
-                    Does.StartWith($"MP3 128, Оставить эту, не выбрана, Low · коллекция · {library.Lib("Low")}"));
+                    Does.StartWith("MP3 128, Оставить эту, не выбрана, Low · коллекция · Music/\u2060PocketMusic/Library/Low/"));
                 Assert.That(ButtonNamed(sheets, "Послушать, MP3 128"), Is.Not.Null, "«Послушать» is an element of its own");
             });
 
@@ -548,6 +611,86 @@ public sealed class HealthViewTests
             });
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task FixTags_ShowsHowFarItIsInPlaceOfTheButton_AndASecondPressWaitsForNothing()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        AudioFiles.Copy("cp1251-id3v23.mp3", library.Lib("Кино", "Группа крови", "01.mp3"));
+        AudioFiles.Copy("cp1251-id3v1.mp3", library.Lib("Аквариум", "Десять стрел", "01.mp3"));
+        await library.ScanAsync();
+        using var fixture = new Fixture(library);
+
+        // The second file waits inside its replace: on the emulator 150 files took about nine minutes, with the button still there.
+        var files = new HeldReplace(2);
+        var fix = new LegacyTagsFix(library.Writer, files, library.Tags, new TagWriter(NullLogger<TagWriter>.Instance, files),
+            new PocketMusic.Core.Platform.AppDirectories(Path.Combine(library.Root, "files"), Path.Combine(library.Root, "no-backup")), library.Storage,
+            new FakePlaying(), library.MediaIndex, library.Events, library.Time, NullLogger<LegacyTagsFix>.Instance, library.ScanGate);
+        var model = fixture.Category(HealthCategory.LegacyTags, legacyTags: fix);
+        var view = new HealthCategoryView(model);
+        var window = DesignTestApp.Show(new SheetHost { Page = view });
+        try
+        {
+            await fixture.SettleAsync();
+            Click(ButtonNamed(view, "Исправить теги"));
+            var running = Task.Run(() => files.Reached.Wait(TimeSpan.FromSeconds(10)));
+            while (!running.IsCompleted)
+            {
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(10);
+            }
+
+            Assert.That(await running, Is.True, "the second file is being written");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Multiple(() =>
+            {
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Исправляем теги: 1 из 2"));
+                Assert.That(view.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == "Исправить теги"), Is.False,
+                    "no button to press twice while the files are written");
+            });
+
+            // A row's own «Исправить теги» in the meantime is not queued behind the run.
+            var second = model.FixTagsAsync([model.Items[0]]);
+            Assert.That(second.IsCompleted, Is.True);
+
+            files.Release.Set();
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(fixture.Messages.Current?.Text, Is.EqualTo("Теги исправлены: 2"));
+                Assert.That(model.TagsFix, Is.Null);
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("В порядке"));
+            });
+        }
+        finally
+        {
+            files.Release.Set();
+            window.Close();
+        }
+    }
+
+    /// <summary>
+    /// Holds the replace of the n-th file until released.
+    /// </summary>
+    private sealed class HeldReplace(int held) : PocketMusic.Core.Platform.LocalFileSystem
+    {
+        private int _count;
+
+        public ManualResetEventSlim Reached { get; } = new();
+
+        public ManualResetEventSlim Release { get; } = new();
+
+        public override void Replace(string from, string to, string verifiedHash, string originalHash)
+        {
+            if (Interlocked.Increment(ref _count) == held)
+            {
+                Reached.Set();
+                Release.Wait(TimeSpan.FromSeconds(30));
+            }
+
+            base.Replace(from, to, verifiedHash, originalHash);
+        }
     }
 
     [AvaloniaTest]
@@ -861,6 +1004,75 @@ public sealed class HealthViewTests
         Click(ButtonNamed(shell.Window, "Не сохранять"));
         shell.Pump();
         Assert.That(shell.Shell.SelectedTab.Stack.Top, Is.Not.SameAs(page), "«Не сохранять» leaves the editor");
+    }
+
+    [AvaloniaTest]
+    public async Task BackWhileTheFilesAreWrittenLeavesWithoutAskingAndTheSaveGoesOn()
+    {
+        // On the emulator a cover for an album of 10 files took two minutes; «назад» meanwhile asked «Не сохранять изменения?», though
+        // the files were already being written and nothing could be dropped.
+        await using var rig = await MetadataRig.CreateAsync();
+        var (fileId, trackId, _) = await rig.ImportAsync("Song", "Artist", album: "Album");
+        await using var shell = PocketMusic.Tests.Shell.ShellHarness.Create(tracks: 0);
+        using var messages = new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout());
+        var editor = new OwnerTagEditor(rig.Library.Writer, rig.Rewriter, rig.Library.Tags, rig.Files, rig.Library.Storage,
+            Path.Combine(rig.Library.Root, "covers"), rig.Library.Time, NullLogger<OwnerTagEditor>.Instance);
+        var model = new TagEditorViewModel(editor, new RecordingNavigation(), messages, NullLogger<TagEditorViewModel>.Instance);
+        await model.OpenTrackAsync(trackId);
+        var page = new ShellPage(model, m => new TagEditorView((TagEditorViewModel)m));
+        shell.Shell.Show(page);
+        shell.Pump();
+        var view = (TagEditorView)page.View!;
+        view.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "TagFieldArtist").Text = "Other";
+        shell.Pump();
+        using var reached = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var blocked = false;
+        rig.Files.HashHook = _ =>
+        {
+            // The file is held where the save writes it, off the UI thread, so the page can be used meanwhile.
+            if (!reached.IsSet && !Dispatcher.UIThread.CheckAccess())
+            {
+                blocked = true;
+                reached.Set();
+                release.Wait(TimeSpan.FromSeconds(10));
+            }
+        };
+
+        var saving = model.SaveAsync();
+        for (var i = 0; i < 200 && !reached.IsSet; i++)
+        {
+            shell.Pump();
+            await Task.Delay(25);
+        }
+
+        Assert.That(blocked, Is.True, "the save writes a file off the UI thread");
+        shell.Pump();
+        var save = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "TagEditorSave");
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.Saving, Is.True);
+            Assert.That(AutomationProperties.GetName(save), Is.EqualTo("Сохраняем…"));
+            Assert.That(save.IsEnabled, Is.False);
+        });
+
+        shell.Shell.HandleBack();
+        shell.Pump();
+        Assert.Multiple(() =>
+        {
+            Assert.That(VisibleText(shell.Window).Select(t => t.Text), Does.Not.Contain("Не сохранять изменения?"));
+            Assert.That(shell.Shell.SelectedTab.Stack.Top, Is.Not.SameAs(page), "«назад» leaves the editor");
+        });
+
+        release.Set();
+        var outcome = await saving;
+        shell.Pump();
+        Assert.Multiple(() =>
+        {
+            Assert.That(outcome!.Result, Is.EqualTo(OwnerTagResult.Saved), "the save goes on");
+            Assert.That(rig.TagsOf(rig.Library.Read(c => c.Scalar<string>("SELECT path FROM file WHERE id = @f", ("@f", fileId)))!).Artists,
+                Is.EqualTo(new[] { "Other" }));
+        });
     }
 
     [AvaloniaTest]

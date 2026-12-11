@@ -330,7 +330,7 @@ public static class Replacement
             // A file without a target (Vorbis) is not known to be below it: a candidate that reaches the target is offered, not applied.
             return state == TargetState.NoTarget
                 ? new(ReplacementOutcome.ManualOnly, QualityHigher, state)
-                : new(ReplacementOutcome.Gain, QualityHigher + ": " + candidate.Caption + " вместо " + Bitrate(current), state);
+                : new(ReplacementOutcome.Gain, QualityHigher + ": " + candidate.Caption + " вместо " + Bitrate(current, candidate), state);
         }
 
         return state == TargetState.Below && QualityTarget.Share(candidate) > QualityTarget.Share(current)
@@ -380,6 +380,8 @@ public static class Replacement
         return new(after, rejected, rejected ? NotConfirmed : "");
     }
 
-    private static string Bitrate(QualityFacts facts) =>
-        facts.Kbps is { } kbps ? Math.Round(kbps).ToString(CultureInfo.InvariantCulture) : facts.Caption;
+    // «MP3 320 вместо 128» within one codec; across codecs the current one is named: «Opus 160 вместо MP3 128», not «вместо 128».
+    private static string Bitrate(QualityFacts facts, QualityFacts candidate) =>
+        facts.Kbps is { } kbps && facts.CanonicalCodec == candidate.CanonicalCodec
+            ? Math.Round(kbps).ToString(CultureInfo.InvariantCulture) : facts.Caption;
 }

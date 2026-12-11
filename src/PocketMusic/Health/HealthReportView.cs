@@ -108,17 +108,11 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
     internal static IReadOnlyList<HealthCategory> LastOrder { get; private set; } = Enum.GetValues<HealthCategory>();
 
     /// <summary>
-    /// The analysis line of the last report read (in this process): the skeletons keep a place of its size.
-    /// </summary>
-    internal static string? LastAnalysisLine { get; private set; }
-
-    /// <summary>
     /// Forgets the report read in this process, as at the first open after a start (tests of the cold report).
     /// </summary>
     internal static void ForgetLast()
     {
         LastOrder = Enum.GetValues<HealthCategory>();
-        LastAnalysisLine = null;
     }
 
     /// <summary>
@@ -266,7 +260,9 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
         {
             var report = await new DelayedLoading(clock).RunAsync(ReadOverride?.Invoke() ?? queries.ReadReportAsync(), show =>
             {
-                if (request != _request || Report is not null)
+                // The skeletons stay until the rows take their place (the end of this read): the progress of the batches is read after the
+                // counts, and the page would stand empty in between.
+                if (!show || request != _request || Report is not null)
                 {
                     return;
                 }
@@ -295,7 +291,6 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
             _batches = batches;
             Failed = false;
             LastOrder = Rows.Select(row => row.Count.Category).ToList();
-            LastAnalysisLine = AnalysisLine;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -473,7 +468,7 @@ public sealed class HealthReportView : UserControl
                 if (_model.ShowSkeleton)
                 {
                     // The place of the analysis line is kept, and the rows stand in the order of the last report: nothing moves after the count.
-                    SetAnalysisLine(null, HealthReportViewModel.LastAnalysisLine);
+                    SetAnalysisLine(null);
                     children.Add(_analysisRoom);
                     foreach (var category in HealthReportViewModel.LastOrder)
                     {
@@ -541,9 +536,12 @@ public sealed class HealthReportView : UserControl
     /// <summary>
     /// The line «Анализ библиотеки: …» keeps its place when it is gone, so that the rows under it never move; an empty line is silent.
     /// </summary>
-    private void SetAnalysisLine(string? line, string? reserve = null)
+    /// <remarks>
+    /// The room holds the place: a hidden line keeps no text, as TalkBack reads a text the bridge exposes even when it is raw.
+    /// </remarks>
+    private void SetAnalysisLine(string? line)
     {
-        _analysis.Text = line ?? reserve ?? " ";
+        _analysis.Text = line ?? string.Empty;
         _analysis.Opacity = line is null ? 0 : 1;
         AutomationProperties.SetName(_analysis, line ?? string.Empty);
         AutomationProperties.SetAccessibilityView(_analysis, line is null ? AccessibilityView.Raw : AccessibilityView.Content);

@@ -2,6 +2,10 @@
     <Style Selector="TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
     </Style>
+    <!-- Typed text follows the system font size like the body text around it. -->
+    <Style Selector="TextBox">
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Body}" />
+    </Style>
     <Style Selector="TextBlock.TextDisplay">
         <Setter Property="FontSize" Value="{DynamicResource FontSize.Display}" />
         <Setter Property="LineHeight" Value="{DynamicResource LineHeight.Display}" />

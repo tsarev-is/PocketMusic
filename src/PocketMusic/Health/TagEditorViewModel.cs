@@ -110,6 +110,11 @@ public sealed class TagEditorViewModel(OwnerTagEditor editor, IHealthNavigation 
     public bool HasChanges => _cover is not null || Fields.Any(tag => Value(tag).Trim() != _original.GetValueOrDefault(tag, string.Empty).Trim());
 
     /// <summary>
+    /// The files are being written: «назад» leaves the page and the save goes on.
+    /// </summary>
+    public bool Saving => _saving;
+
+    /// <summary>
     /// Whether «Сохранить» is available.
     /// </summary>
     public bool CanSave => Loaded && !_saving && HasChanges && Fields.All(tag => Error(tag) is null);
@@ -265,6 +270,7 @@ public sealed class TagEditorViewModel(OwnerTagEditor editor, IHealthNavigation 
         }
 
         _saving = true;
+        OnPropertyChanged(nameof(Saving));
         OnPropertyChanged(nameof(CanSave));
         try
         {
@@ -317,6 +323,7 @@ public sealed class TagEditorViewModel(OwnerTagEditor editor, IHealthNavigation 
         finally
         {
             _saving = false;
+            OnPropertyChanged(nameof(Saving));
             OnPropertyChanged(nameof(CanSave));
             OnPropertyChanged(nameof(HasChanges));
         }

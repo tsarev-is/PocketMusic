@@ -188,6 +188,16 @@ public sealed class QualityAndOfficialityTests
     }
 
     [Test]
+    public void AnotherCodecNamesTheCurrentOneInTheReason()
+    {
+        // On the emulator «Кукушка» (MP3 128) read «качество выше: Opus 160 вместо 128».
+        var decision = Replacement.Decide(Q("mp3", 128), Q("opus", 160));
+
+        Assert.That(decision.Outcome, Is.EqualTo(ReplacementOutcome.Gain));
+        Assert.That(decision.Reason, Is.EqualTo("качество выше: Opus 160 вместо MP3 128"));
+    }
+
+    [Test]
     public void Opus132AgainstMp3320IsATie()
     {
         Assert.That(Replacement.Decide(Q("opus", 132), Q("mp3", 320)).Outcome, Is.EqualTo(ReplacementOutcome.Tie));

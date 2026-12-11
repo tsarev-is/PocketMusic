@@ -119,7 +119,18 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
         }
 
         // Every file is measured, a track of an album too: a copy whose quality cannot be measured is not confirmed either.
-        var measured = Measure(staged, token);
+        QualityFacts? measured;
+        try
+        {
+            measured = Measure(staged, token);
+        }
+        catch (InvalidDataException exception) when (DecodeInterruptedException.Is(exception))
+        {
+            // The process ended while it measured this copy: not measured is not «Качество не подтвердилось». The copy waits for «Повторить».
+            _logger.LogWarning("Better copy {Job} is held back: the app closed while it was measured.", job.Id);
+            return CandidateGate.Interrupted;
+        }
+
         if (measured is not null && !Replacement.Confirm(current.Quality, row.Declared, measured).Rejected)
         {
             return row.Album is { } album
@@ -189,8 +200,8 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
                 : read.DurationMs is > 0 and var duration ? new FileInfo(path).Length * 8.0 / duration : null;
             return kbps is null ? null : new QualityFacts(sniff.Codec, kbps) { Evidence = QualityEvidence.Measured };
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException
-            or InvalidOperationException)
+        catch (Exception exception) when ((exception is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException
+            or InvalidOperationException) && !DecodeInterruptedException.Is(exception))
         {
             _logger.LogWarning(exception, "Could not read the quality of a downloaded copy.");
             return null;

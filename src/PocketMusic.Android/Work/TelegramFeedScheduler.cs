@@ -13,7 +13,7 @@ namespace PocketMusic.Android.Work;
 /// </summary>
 internal static class TelegramFeedScheduler
 {
-    internal const int JobId = 7003;
+    internal const int JobId = 7004;
 
     /// <summary>
     /// Schedules the job while the owner wants the background refresh, and cancels it otherwise.

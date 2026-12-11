@@ -35,6 +35,11 @@ public sealed class HealthCategoryView : UserControl
     private sealed record UncheckedRow(int Count);
 
     /// <summary>
+    /// «Исправляем теги: N из M» in place of the button while the files are written.
+    /// </summary>
+    private sealed record TagsFixRow(int Done, int Total);
+
+    /// <summary>
     /// Creates the list.
     /// </summary>
     /// <param name="model">
@@ -88,6 +93,10 @@ public sealed class HealthCategoryView : UserControl
         else if (_model.Category == HealthCategory.NoLyrics)
         {
             next.Add(Header.FindLyrics);
+        }
+        else if (_model.Category == HealthCategory.LegacyTags && _model.TagsFix is { } fix)
+        {
+            next.Add(new TagsFixRow(fix.Done, fix.Total));
         }
         else if (_model.Category == HealthCategory.LegacyTags && _model.Items.Count > 0)
         {
@@ -161,6 +170,7 @@ public sealed class HealthCategoryView : UserControl
         Header.FindLyrics => SettingsLayout.Button(HealthTexts.FindLyrics, () => _ = _model.FindLyricsAsync(), "secondary"),
         Header.FixTags => SettingsLayout.Button(HealthTexts.FixTags, () => _ = _model.FixTagsAsync(), "secondary"),
         HealthBatchProgress progress => Progress(progress),
+        TagsFixRow fix => ProgressLine(HealthTexts.TagsFixing(fix.Done, fix.Total)),
         UncheckedRow waiting => new EmptyState(Icons.Lyrics, HealthTexts.Unchecked(waiting.Count), HealthTexts.LyricsUnchecked),
         _ => new EmptyState(Icons.CheckCircle, HealthTexts.Ok, HealthTexts.CategoryClean),
     };
@@ -175,6 +185,11 @@ public sealed class HealthCategoryView : UserControl
     private static Control Progress(HealthBatchProgress batch)
     {
         var text = batch.WaitingNetwork ? HealthTexts.WaitingNetwork : HealthTexts.BatchProgress(batch.Kind, batch.Done, batch.Total);
+        return ProgressLine(text);
+    }
+
+    private static Control ProgressLine(string text)
+    {
         var label = SettingsLayout.Text(text, "Subhead");
         label.Name = "HealthBatchProgress";
         AutomationProperties.SetName(label, text);
@@ -198,13 +213,45 @@ public sealed class HealthCategoryView : UserControl
         return row;
     }
 
+    /// <summary>
+    /// The folder of a file without a track as the owner knows it: from <c>Music/PocketMusic</c>, not from the root of the storage.
+    /// </summary>
+    /// <param name="path">
+    /// The absolute path of the file.
+    /// </param>
+    /// <returns>
+    /// The folder from <c>Music/PocketMusic</c>, or the whole folder when the file lies elsewhere.
+    /// </returns>
+    internal static string Folder(string path) => InCollection(Path.GetDirectoryName(path) ?? path);
+
+    /// <summary>
+    /// A path as the owner knows it: from <c>Music/PocketMusic</c>, not from the root of the storage.
+    /// </summary>
+    /// <param name="path">
+    /// The absolute path of a file or a folder.
+    /// </param>
+    /// <returns>
+    /// The path from <c>Music/PocketMusic</c>, or the whole path when it lies elsewhere.
+    /// </returns>
+    internal static string InCollection(string path)
+    {
+        const string collection = "/Music/PocketMusic";
+        var start = path.IndexOf(collection + "/", StringComparison.Ordinal);
+        if (start < 0 && path.EndsWith(collection, StringComparison.Ordinal))
+        {
+            start = path.Length - collection.Length;
+        }
+
+        return start < 0 ? path : SettingsText.CollectionFolder + path[(start + collection.Length)..];
+    }
+
     private static string Describe(HealthItem item)
     {
         var parts = new List<string?>();
         switch (item.Category)
         {
             case HealthCategory.Unsupported:
-                parts.Add(item.Path);
+                parts.Add(item.Path is { } path ? Folder(path) : null);
                 parts.Add(item.Format);
                 parts.Add(item.Size is { } size ? SettingsText.Size(size) : null);
                 break;
@@ -217,7 +264,7 @@ public sealed class HealthCategoryView : UserControl
                 parts.Add(HealthTexts.Reason(item));
                 break;
             case HealthCategory.Broken:
-                parts.Add(item.Subtitle);
+                parts.Add(item.TrackId is null && item.Path is { } unreadable ? Folder(unreadable) : item.Subtitle);
                 parts.Add(item.Note == HealthNote.Rechecking ? null : HealthTexts.NotDecodable);
                 break;
             default:

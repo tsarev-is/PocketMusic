@@ -53,7 +53,7 @@ internal static class Ui
 
     internal static Button Button(string label, Action click, string style = "text")
     {
-        var button = new Button { Content = label };
+        var button = new LabelButton { Content = label };
         button.Classes.Add(style);
         button.Click += (_, _) => click();
         return button;

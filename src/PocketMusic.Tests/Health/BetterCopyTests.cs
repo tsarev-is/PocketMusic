@@ -1,10 +1,13 @@
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Search.Matching;
+using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Sources;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Health;
 using static PocketMusic.Tests.Settings.SettingsViewTests;
@@ -105,8 +108,11 @@ public sealed class BetterCopyTests
         {
             host.Show(sheet);
             var rows = Visible<SettingsRow>(sheet).Select(row => AutomationProperties.GetName(row.FocusTarget)).ToList();
+            var heading = ControlAutomationPeer.CreatePeerForElement(sheet.Header);
             Assert.Multiple(() =>
             {
+                // The sheet focuses its header when it opens: the emulator's TalkBack stopped there on a silent title-and-line pair.
+                Assert.That((heading.GetName(), heading.GetHeadingLevel(), heading.GetChildren().Count), Is.EqualTo(("Найти копию лучше, Song", 1, 0)));
                 Assert.That(rows, Is.EqualTo(new[] { "Telegram · MP3 192, лучше, но ниже цели", "Отклонённые (1)" }));
                 Assert.That(VisibleText(sheet).Select(t => t.Text), Does.Contain("Ищем ещё"));
             });
@@ -180,6 +186,60 @@ public sealed class BetterCopyTests
                 Assert.That(Row(sheet, "Telegram · MP3 320, качество выше: MP3 320 вместо 128"), Is.SameAs(shown), "the row and its focus stay");
                 Assert.That(VisibleText(sheet).Select(t => t.Text), Does.Not.Contain("Ищем ещё"), "the sources answered");
             });
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void SourcesThatCouldNotAnswerAreNotReportedAsNoBetterCopy()
+    {
+        // On the emulator YouTube Music failed eight lookups and the sheet said «Лучшей копии не найдено» with «В желаемое».
+        var none = BetterCopyChoices.Choose(new QualityFacts("mp3", 96), null, [], None);
+        Assert.That(none.State, Is.EqualTo(BetterCopyState.NoneBetter));
+        var failed = new SourceState("YouTube Music", SourceStatus.Failed, SourceFailure.NoAnswer, 0);
+        var retried = 0;
+        var sheet = BetterCopySheet.Create(new BetterCopyView("Нам с тобой", none) { Sources = [failed] }, _ => { }, () => { }, () => retried++);
+        var window = DesignTestApp.Show(new StackPanel { Children = { sheet } });
+        try
+        {
+            var texts = VisibleText(sheet).Select(t => t.Text).ToList();
+            Assert.Multiple(() =>
+            {
+                Assert.That(texts, Does.Contain("Источники не ответили").And.Contain("YouTube Music · не ответил"));
+                Assert.That(texts, Does.Not.Contain("Лучшей копии не найдено").And.No.Contain("В желаемое"));
+            });
+            Click(ButtonNamed(sheet, "Повторить"));
+            Assert.That(retried, Is.EqualTo(1), "«Повторить» searches again");
+
+            // One source answered with nothing, another failed: no better copy among the answers, and the failed one is named.
+            var answered = new SourceState("Bandcamp", SourceStatus.Done, null, 0);
+            sheet.GetVisualDescendants().OfType<BetterCopyBody>().Single().Update(new BetterCopyView("Нам с тобой", none) { Sources = [answered, failed] });
+            texts = VisibleText(sheet).Select(t => t.Text).ToList();
+            Assert.That(texts, Does.Contain("Лучшей копии не найдено"));
+            Assert.That(texts.Any(text => text?.Contains("YouTube Music · не ответил") == true), Is.True);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void TwoCopiesOfOneSourceAndQualitySayWhichReleaseTheyComeFrom()
+    {
+        // On the emulator «Кукушка» showed two rows «YouTube Music · Opus 160» with the same reason and nothing else.
+        var current = new QualityFacts("mp3", 128);
+        var choices = BetterCopyChoices.Choose(current, null,
+        [
+            Candidate("YouTube Music", "a", "opus", 160) with { SourceAlbum = "Чёрный альбом" },
+            Candidate("YouTube Music", "b", "opus", 160) with { SourceAlbum = "Легенда" },
+        ], None);
+        var sheet = BetterCopySheet.Create(new BetterCopyView("Кукушка", choices), _ => { }, () => { }, () => { });
+        var window = DesignTestApp.Show(new StackPanel { Children = { sheet } });
+        try
+        {
+            Assert.That(Visible<SettingsRow>(sheet).Select(row => AutomationProperties.GetName(row.FocusTarget)), Is.EqualTo(new[]
+            {
+                "YouTube Music · Opus 160, качество выше: Opus 160 вместо MP3 128 · альбом «Чёрный альбом»",
+                "YouTube Music · Opus 160, качество выше: Opus 160 вместо MP3 128 · альбом «Легенда»",
+            }));
         }
         finally { window.Close(); }
     }

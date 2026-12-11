@@ -38,7 +38,7 @@ internal static class DuplicateGroupSheet
             var quality = HealthTexts.Quality(copy);
             var row = new SettingsRow(quality, HealthTexts.KeepThis, () => Select(copy), HealthTexts.KeptOn, HealthTexts.KeptOff)
             {
-                Description = string.Join(" · ", new[] { copy.Album, HealthTexts.Source(copy.Source), copy.Path }.Where(part => !string.IsNullOrEmpty(part))),
+                Description = string.Join(" · ", new[] { copy.Album, HealthTexts.Source(copy.Source), HealthCategoryView.InCollection(copy.Path) }.Where(part => !string.IsNullOrEmpty(part))),
                 Name = "DuplicateCopy" + copy.TrackId,
             };
             row.SetAction(Ui.IconButton(Icons.PlayArrow, $"{HealthTexts.Listen}, {quality}", () => model.Listen(copy)));
@@ -63,10 +63,9 @@ internal static class DuplicateGroupSheet
             }
         });
         separate.Name = "DuplicateSeparate";
-        var title = SettingsLayout.Heading(HealthTexts.GroupTitle);
-        AutomationProperties.SetName(title, $"{HealthTexts.GroupTitle}, {kept.Title}, {kept.Artist}");
-        return new BottomSheet(new StackPanel { Children = { title, SettingsLayout.Text($"{kept.Title} · {kept.Artist}", "Subhead") } },
-            body, new StackPanel { Children = { done, separate } });
+        var title = new SheetTitle(SettingsLayout.Text(HealthTexts.GroupTitle, "Title1"), SettingsLayout.Text($"{kept.Title} · {kept.Artist}", "Subhead"),
+            $"{HealthTexts.GroupTitle}, {kept.Title}, {kept.Artist}");
+        return new BottomSheet(title, body, new StackPanel { Children = { done, separate } });
 
         void Select(DuplicateCopy chosen)
         {

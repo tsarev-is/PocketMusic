@@ -94,10 +94,13 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
     /// <param name="token">
     /// Gives up between files.
     /// </param>
+    /// <param name="progress">
+    /// Told how many files are behind after each file.
+    /// </param>
     /// <returns>
     /// What became of the files, with «Отменить».
     /// </returns>
-    public async Task<LegacyTagsResult> FixAsync(IReadOnlyList<long> fileIds, CancellationToken token = default)
+    public async Task<LegacyTagsResult> FixAsync(IReadOnlyList<long> fileIds, CancellationToken token = default, IProgress<int>? progress = null)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
         var done = new List<long>();
@@ -106,6 +109,7 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
         {
             await SettleAllAsync(token).ConfigureAwait(false);
             await PruneAsync(token).ConfigureAwait(false);
+            var behind = 0;
             foreach (var fileId in fileIds.Distinct())
             {
                 token.ThrowIfCancellationRequested();
@@ -118,6 +122,8 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
                         failed++;
                         break;
                 }
+
+                progress?.Report(++behind);
             }
         }
         finally

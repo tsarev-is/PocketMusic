@@ -19,6 +19,12 @@ public enum CandidateGate
     /// The candidate is a track of an album replaced whole: its file waits in staging for the other tracks («Ждёт остальные треки альбома»).
     /// </summary>
     Held,
+
+    /// <summary>
+    /// The process ended while the downloaded copy was measured: the copy stays in staging, nothing is refused, and only «Повторить»
+    /// measures it again.
+    /// </summary>
+    Interrupted,
 }
 
 /// <summary>

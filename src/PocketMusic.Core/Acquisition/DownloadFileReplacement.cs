@@ -348,6 +348,8 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
                 return new(PublishOutcome.Rejected, ErrorCode: QualityNotConfirmed, TrackId: replacement.TrackId);
             case CandidateGate.Held:
                 return new(PublishOutcome.AwaitingReview, ErrorCode: AlbumWaiting, TrackId: replacement.TrackId);
+            case CandidateGate.Interrupted:
+                return Failed(PublishCodes.Interrupted);
         }
 
         var candidate = new FileSwapCandidate(replacement.TrackId, replacement.Expected, staged);

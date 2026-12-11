@@ -113,10 +113,60 @@ public sealed class DesignControlTests
             Assert.That(times.Select(t => t.DesiredSize.Width).Distinct().Count(), Is.EqualTo(1));
             Typography.Apply(window.Resources, new Font(2));
             window.UpdateLayout();
-            Assert.That((body.FontSize, body.LineHeight), Is.EqualTo((27, 32)));
+            Assert.That((body.FontSize, body.LineHeight), Is.EqualTo((27, 36)));
             Assert.That(AdaptiveGrid.Columns(360, 1.3), Is.EqualTo(2));
             Assert.That(AdaptiveGrid.Columns(360, 1.5), Is.EqualTo(1));
             Assert.That(AdaptiveGrid.Columns(720, 1), Is.GreaterThan(2));
+        }
+        finally { window.Close(); }
+    }
+
+    /// <summary>
+    /// The non-linear scale of Android 14 at 200 %: large sizes grow less than small ones.
+    /// </summary>
+    private sealed record AndroidFont200 : IFontScale
+    {
+        private static readonly (float Sp, float Dp)[] Table = [(8, 16), (10, 20), (12, 24), (14, 26), (18, 30), (20, 34), (24, 36), (30, 38), (100, 100)];
+
+        public double Scale => 2;
+
+        public double ToDip(float sp)
+        {
+            var upper = Array.FindIndex(Table, point => point.Sp >= sp);
+            if (upper <= 0) return upper == 0 ? Table[0].Dp * sp / Table[0].Sp : sp;
+            var (fromSp, fromDp) = Table[upper - 1];
+            var (toSp, toDp) = Table[upper];
+            return fromDp + (sp - fromSp) * (toDp - fromDp) / (toSp - fromSp);
+        }
+    }
+
+    [AvaloniaTest]
+    public void AHeadingKeepsItsLineSpacingAtTheLargestSystemFont()
+    {
+        var title = Ui.Text("Найти копию лучше", "Title1");
+        var display = Ui.Text("Возможные дубликаты", "Display");
+        var window = DesignTestApp.Show(new StackPanel { Children = { title, display } }, font: new AndroidFont200());
+        try
+        {
+            Assert.That(title.FontSize, Is.EqualTo(36));
+            Assert.That(title.LineHeight / title.FontSize, Is.EqualTo(30 / 24d).Within(1e-9), "Title1 line is 30/24 of its text, as at 100 %");
+            Assert.That(display.LineHeight / display.FontSize, Is.EqualTo(38 / 32d).Within(1e-9));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void TypedTextGrowsWithTheSystemFontSizeLikeTheLabelAboveIt()
+    {
+        var label = Ui.Text("Название");
+        var box = new TextBox { Text = "broken 02" };
+        var window = DesignTestApp.Show(new StackPanel { Children = { label, box } }, font: new Font(1));
+        try
+        {
+            Assert.That(box.FontSize, Is.EqualTo(label.FontSize));
+            Typography.Apply(window.Resources, new Font(2));
+            window.UpdateLayout();
+            Assert.That((box.FontSize, label.FontSize), Is.EqualTo((27, 27)));
         }
         finally { window.Close(); }
     }
@@ -408,6 +458,37 @@ public sealed class DesignControlTests
             });
             AssertItemFeedback(window, track, track.GetVisualDescendants().OfType<ItemSurface>().Single());
             AssertItemFeedback(window, health, health.FocusTarget);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void ARowWithItsOwnActionIsTwoStopsForTheScreenReader([Values(1, 2)] double scale)
+    {
+        var row = new SettingsRow("ogg-flac 20.oga", activate: () => { }) { Description = "Music/PocketMusic/Inbox · Ogg FLAC · 1,8 КБ" };
+        row.SetAction(Ui.IconButton(Icons.MoreVert, "Действия, ogg-flac 20.oga", () => { }));
+        var window = DesignTestApp.Show(row, font: new Font(scale));
+        try
+        {
+            static IEnumerable<AutomationPeer> Tree(AutomationPeer peer) => peer.GetChildren().SelectMany(child => Tree(child).Prepend(child));
+            var named = Tree(ControlAutomationPeer.CreatePeerForElement(row)).Select(peer => peer.GetName()).Where(name => name.Any(char.IsLetterOrDigit));
+            Assert.That(named, Is.EqualTo(new[] { "ogg-flac 20.oga, Music/PocketMusic/Inbox · Ogg FLAC · 1,8 КБ", "Действия, ogg-flac 20.oga" }),
+                "the row and its action, not again the title and the second line on their own");
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void ATextButtonSaysItsLabelOnce([Values("text", "primary", "secondary")] string style)
+    {
+        var button = PocketMusic.Settings.SettingsLayout.Button("Готово", () => { }, style);
+        var window = DesignTestApp.Show(button);
+        try
+        {
+            static IEnumerable<AutomationPeer> Tree(AutomationPeer peer) => peer.GetChildren().SelectMany(child => Tree(child).Prepend(child));
+            var peer = ControlAutomationPeer.CreatePeerForElement(button);
+            var names = Tree(peer).Prepend(peer).Select(node => node.GetName()).Where(name => name.Length > 0);
+            Assert.That(names, Is.EqualTo(new[] { "Готово" }), "TalkBack read «Готово. Button. Готово»");
         }
         finally { window.Close(); }
     }

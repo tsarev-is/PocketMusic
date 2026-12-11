@@ -173,6 +173,7 @@ public static class HealthTexts
         PickCover = "Выбрать картинку",
         CoverChosen = "Новая обложка выбрана",
         Save = "Сохранить",
+        Saving = "Сохраняем…",
         TitleRequired = "Укажите название",
         YearInvalid = "Год: четыре цифры",
         NumberInvalid = "Номер: целое число больше нуля",
@@ -373,6 +374,31 @@ public static class HealthTexts
         var text = $"Найдено {noun.Count(found)}";
         return missing == 0 ? text : $"{text} · {RuNumber.Format(missing)} не найдено";
     }
+
+    /// <summary>
+    /// «альбом «Чёрный альбом»»: the release a copy of a source comes from.
+    /// </summary>
+    /// <param name="album">
+    /// The album as the source names it.
+    /// </param>
+    /// <returns>
+    /// The part of the row.
+    /// </returns>
+    internal static string FromAlbum(string album) => $"альбом «{album}»";
+
+    /// <summary>
+    /// «Исправляем теги: 12 из 150».
+    /// </summary>
+    /// <param name="done">
+    /// The files behind.
+    /// </param>
+    /// <param name="total">
+    /// The files of the press.
+    /// </param>
+    /// <returns>
+    /// The line.
+    /// </returns>
+    internal static string TagsFixing(int done, int total) => $"Исправляем теги: {RuNumber.Format(done)} из {RuNumber.Format(total)}";
 
     /// <summary>
     /// The snackbar of «Исправить теги»: «Теги исправлены: 3» or «Теги исправлены: 2 · 1 не удалось».
