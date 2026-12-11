@@ -224,6 +224,10 @@ public enum EngineError
     /// The Soulseek connection broke during the operation.
     /// </summary>
     SoulseekConnectionLost,
+    /// <summary>
+    /// Every format with audio is a «stable volume» (<c>-drc</c>) one; there is no regular audio.
+    /// </summary>
+    DrcOnly,
 }
 
 /// <summary>
@@ -239,12 +243,13 @@ public static class YtDlpProtocol
 
     private const string Done = "PMDONE";
 
-    // A repair downloads only the source format of the damaged copy; without a recorded format, the same codec in WebM.
+    // A repair downloads only the source format of the damaged copy; without a recorded format, the same codec in WebM. A copy
+    // an earlier version took from a «stable volume» stream is repaired from the regular stream of the same codec and bitrate.
     private static string RepairFormat(DownloadJob job)
     {
         var codec = job.RepairCodec == "vorbis" ? "vorbis" : "opus";
         var profile = $"[acodec={codec}][ext=webm]";
-        return job.RepairTarget?.Format is { } original ? original + profile : "bestaudio" + profile;
+        return job.RepairTarget?.RegularFormat is { } original ? original + profile : "bestaudio" + profile;
     }
 
     /// <summary>
@@ -262,15 +267,17 @@ public static class YtDlpProtocol
     public static IReadOnlyList<string> Arguments(DownloadUnit unit, string stagingRoot)
     {
         var profile = unit.Owner.Discography?.Profile ?? DefaultFormat;
-        var format = unit.Owner.RepairFileId is not null
+        // The last step for every selector, whatever its origin (the bands, a codec retry, a profile saved in a job before this
+        // version, a repair): each alternative leaves out the «stable volume» (-drc) formats of YouTube.
+        var format = AudioProfile.WithoutDrc(unit.Owner.RepairFileId is not null
             ? RepairFormat(unit.Owner)
-            : AudioProfile.ForCodec(unit.Owner.Discography?.Format, profile) ?? profile;
+            : AudioProfile.ForCodec(unit.Owner.Discography?.Format, profile) ?? profile);
         var args = new List<string>
         {
             "--newline", "--progress", "--color", "never", "--continue", "--no-overwrites", "--no-mtime",
             "-f", format, "-S", "abr", "--no-simulate",
             "--match-filter", "!is_live & live_status!=?is_upcoming",
-            "--print", "pre_process:PMCHECK\t{\"id\":%(id)j,\"live_status\":%(live_status|null)j,\"formats\":%(formats.:.{acodec,vcodec}|[])j}",
+            "--print", "pre_process:PMCHECK\t{\"id\":%(id)j,\"live_status\":%(live_status|null)j,\"formats\":%(formats.:.{format_id,acodec,vcodec}|[])j}",
             "--print", "before_dl:PMMETA\t%(.{id,playlist_index,title,track,artist,creators,album,album_artist,track_number,release_year,channel,channel_is_verified,uploader,ext,format_id,filesize,filesize_approx,duration,abr,tbr,acodec,webpage_url,url})j",
             "--print", "after_move:" + Done + "\t%(playlist_index|0)d\t%(id)s\t%(format_id)s\t%(filepath)s",
             "--progress-template", "download:PMTRANSFER\t%(info.playlist_index|0)d\t%(info.id)s\t%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j",

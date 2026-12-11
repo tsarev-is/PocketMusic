@@ -43,3 +43,14 @@ Saved answers of LRCLIB (`/api/get`: synced, plain only, instrumental, not found
 master) and of the MusicBrainz recording lookup with relations (with a work, without a work, without relations). The lyrics
 in them are invented lines, not the text of a real song. `LrclibClientTests`, `LyricsEnrichmentTests` and `CreditsTests`
 read them; no test goes to the network.
+
+## `youtube-formats/`
+
+Format lists of YouTube videos in the shape the download process prints them (`PMCHECK`: `id`, `live_status`, and per format
+`format_id`, `acodec`, `vcodec`, plus `abr` and `ext` for the selector test). They follow the itag layout yt-dlp reports for
+YouTube Music tracks (storyboards, video-only streams, the muxed `18`, the audio streams `139`, `249`, `250`, `140`, `251`) and
+the «stable volume» twins with the same codec and bitrate and `-drc` in `format_id` (yt-dlp issues 11145 and 14499, seen
+10.12.2026). `regular.json` has no `-drc` stream, `mixed.json` has each audio stream with its `-drc` twin, `drc-only.json` has
+audio only in `-drc` streams (no muxed format either), `drc-with-muxed.json` has `-drc` audio-only streams next to the regular
+muxed `18`, and `no-audio.json` has no audio at all. The lists were written from those reports, not captured
+from a live video; when yt-dlp is updated, a captured list replaces them if the marking changed. `LinkFormatTests` reads them.

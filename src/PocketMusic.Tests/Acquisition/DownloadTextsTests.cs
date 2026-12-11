@@ -28,6 +28,11 @@ public sealed class DownloadTextsTests
     [TestCase(DownloadReason.NoMatchingCopy, DownloadAction.AddToWishlist)]
     [TestCase(DownloadReason.AlreadyInCollection, DownloadAction.Open)]
     [TestCase(DownloadReason.Other, DownloadAction.Retry)]
+    [TestCase(DownloadReason.DrcOnly, DownloadAction.OtherSource)]
+    [TestCase(DownloadReason.AlreadyThisCopy, DownloadAction.Open)]
+    [TestCase(DownloadReason.TargetChanged, DownloadAction.Open)]
+    [TestCase(DownloadReason.TargetRemoved, DownloadAction.Remove)]
+    [TestCase(DownloadReason.TargetRevoked, DownloadAction.Remove)]
     public void EveryReason_HasItsAction(DownloadReason reason, DownloadAction action)
     {
         Assert.Multiple(() =>

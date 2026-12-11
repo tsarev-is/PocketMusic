@@ -28,7 +28,8 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 WHERE tf.track_id=download_job.track_id AND tf.is_primary=1)
         END
         """;
-    private const string Columns = BaseColumns + ", discography_json" + RepairCodecColumn;
+    private const string TargetColumns = ", CASE WHEN target_kind='replacement' THEN target_track_id END, expected_file_id, expected_sha256, swap_kind";
+    private const string Columns = BaseColumns + ", discography_json" + RepairCodecColumn + TargetColumns;
 
     private readonly Library.Ui.PlaylistService? _playlists;
     private readonly LibraryDbWriter _writer;
@@ -113,7 +114,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         {
             if (receivingLink && ImportedItem(c, request) is { } track) return (null, false, track);
             var existing = c.Scalar<long?>(
-                "SELECT id FROM download_job WHERE parent_id IS NULL AND target_ref IN (@t,@alias) AND (kind = @k OR (@k = 'link' AND link_json IS NOT NULL)) AND state NOT IN ('imported', 'failed', 'cancelled') ORDER BY id LIMIT 1",
+                "SELECT id FROM download_job WHERE parent_id IS NULL AND target_kind = 'new_track' AND target_ref IN (@t,@alias) AND (kind = @k OR (@k = 'link' AND link_json IS NOT NULL)) AND state NOT IN ('imported', 'failed', 'cancelled') ORDER BY id LIMIT 1",
                 ("@t", request.Item.TargetRef), ("@alias", request.Item is { Link.Type: LinkType.Playlist, Source: "YouTube" or "YouTubeMusic", SourceId: { } list }
                     ? "YouTubeMusic:" + list : request.Item.TargetRef), ("@k", KindName(request.Kind)));
             var root = existing ?? Insert(c, request, null);
@@ -213,7 +214,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 '$.edition.tracks', json('[]'),
                 '$.listedCandidates', coalesce(json_array_length(discography_json, '$.candidates'), 0))
             END
-        """ + RepairCodecColumn;
+        """ + RepairCodecColumn + TargetColumns;
 
     /// <summary>
     /// Reads job progress without materializing album track lists and candidate maps.
@@ -643,11 +644,11 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         c.Scalar<string>("SELECT coalesce(t.title_override,r.title) FROM track t JOIN recording r ON r.id=t.recording_id WHERE t.id=@id", ("@id", track));
 
     private long Insert(SqliteConnection c, DownloadRequest request, long? parentId, Discography.DiscographyEdition? parentEdition = null,
-        DownloadRepairTarget? repair = null, long? repairTrackId = null)
+        DownloadRepairTarget? repair = null, DownloadReplacement? replacement = null)
     {
         var item = request.Item;
         var now = Now;
-        var importedTrack = repair is null ? ImportedItem(c, request, parentEdition) : null;
+        var importedTrack = repair is null && replacement is null ? ImportedItem(c, request, parentEdition) : null;
         var title = importedTrack is { } existing ? ImportedTitle(c, existing) ?? item.Title : item.Title;
         var reason = importedTrack is null ? item.InitialReason : DownloadReason.AlreadyInCollection;
         if (reason == DownloadReason.AlreadyInCollection && importedTrack is null)
@@ -663,19 +664,24 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             """
             INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, reason,
                 wifi_only, expected_duration_ms, expected_size, quality, track_id, stage_times, created_at, updated_at, finished_at, link_json,
-                candidates_json, discography_json, target_recording_mbid)
+                candidates_json, discography_json, target_recording_mbid, target_kind, target_track_id, expected_file_id, expected_sha256,
+                swap_kind)
             VALUES (@parent, @kind, @target, @source, @sid, @url, @index, @title, @artist, @album, @state, @reason, @wifi, @duration,
-                @size, @quality, @track, @stages, @now, @now, @finished, @link, @candidates, @discography, @mbid)
+                @size, @quality, @track, @stages, @now, @now, @finished, @link, @candidates, @discography, @mbid, @target_kind,
+                @target_track, @expected_file, @expected_sha, @swap_kind)
             """,
             ("@parent", parentId), ("@kind", KindName(importedTrack.HasValue ? DownloadKind.Track : request.Kind)), ("@target", repair?.ToString() ?? item.TargetRef), ("@source", item.Source),
             ("@sid", item.SourceId), ("@url", item.Url), ("@index", item.Index), ("@title", title), ("@artist", item.Artist),
             ("@album", item.Album), ("@state", StateName(state)),
             ("@reason", reason == DownloadReason.None ? null : Snake(reason.ToString())),
             ("@wifi", request.WifiOnly), ("@duration", item.ExpectedDurationMs), ("@size", item.ExpectedSize), ("@quality", item.Quality),
-            ("@track", importedTrack ?? repairTrackId), ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(state)] = now }, DownloadJson.Default.DictionaryStringInt64)),
+            ("@track", importedTrack ?? replacement?.TrackId), ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(state)] = now }, DownloadJson.Default.DictionaryStringInt64)),
             ("@now", now), ("@finished", state is DownloadState.Imported or DownloadState.Failed ? now : null), ("@link", LinkJson(item.Link)),
             ("@candidates", request.Candidates is { Count: > 0 } offered ? DownloadCandidates.Write(offered) : null),
-            ("@mbid", item.TargetRecordingMbid ?? item.Discography?.TrackDetails?.RecordingMbid), ("@discography", DiscographyJsonOf(item.Discography)));
+            ("@mbid", item.TargetRecordingMbid ?? item.Discography?.TrackDetails?.RecordingMbid), ("@discography", DiscographyJsonOf(item.Discography)),
+            ("@target_kind", replacement is null ? "new_track" : "replacement"), ("@target_track", replacement?.TrackId),
+            ("@expected_file", replacement?.Expected.FileId), ("@expected_sha", replacement?.Expected.Sha256),
+            ("@swap_kind", replacement is null ? null : DownloadReplacement.KindName(replacement.SwapKind)));
         SaveCover(c, id, item.Cover);
         if (parentId is { } parent && importedTrack is { } track && item.Index is { } index)
             IncludeInPlaylist(c, parent, index, track);
@@ -727,14 +733,16 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             """
             INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, wifi_only,
                 candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, stage_times, created_at, updated_at,
-                link_json, discography_json, track_id, target_recording_mbid)
+                link_json, discography_json, track_id, target_recording_mbid, target_kind, target_track_id, expected_file_id,
+                expected_sha256, swap_kind)
             SELECT parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, 'queued', wifi_only,
                 candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, @stages, @now, @now,
-                link_json, discography_json, @track, target_recording_mbid
+                link_json, discography_json, @track, target_recording_mbid, target_kind, target_track_id, expected_file_id,
+                expected_sha256, swap_kind
             FROM download_job WHERE id = @id
             """,
             ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(DownloadState.Queued)] = now }, DownloadJson.Default.DictionaryStringInt64)),
-            ("@now", now), ("@track", cancelled.RepairFileId is not null ? cancelled.TrackId : null), ("@id", cancelled.Id));
+            ("@now", now), ("@track", cancelled.Replacement?.TrackId), ("@id", cancelled.Id));
     }
 
     private DownloadTransition? ApplyCore(SqliteConnection c, long id, DownloadTrigger trigger, DownloadReason reason,
@@ -777,7 +785,8 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 resetIndexRetry: trigger is DownloadTrigger.Retry or DownloadTrigger.RetryChild or DownloadTrigger.Chosen),
         });
         Save(c, next);
-        if (next.State == DownloadState.Cancelled && next.RepairFileId is not null)
+        // A candidate that ends without its file never leaves a journal row the startup reconciliation could still switch.
+        if (next.State is DownloadState.Cancelled or DownloadState.Failed && next.IsReplacement)
             FileSwapService.CancelRepair(c, next.Id);
         if (next.State == DownloadState.Imported && next.TrackId is { } track)
         {
@@ -979,6 +988,10 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             Superseded = r.GetBoolean(37),
             Discography = ReadDiscography(r.GetStringOrNull(40)),
             RepairCodec = r.GetStringOrNull(41),
+            Replacement = r.GetInt64OrNull(42) is { } target && r.GetInt64OrNull(43) is { } expected && r.GetStringOrNull(44) is { } sha
+                && r.GetStringOrNull(45) is { } swap
+                ? new DownloadReplacement(target, new FileSwapVersion(expected, sha), DownloadReplacement.ParseKind(swap))
+                : null,
             Link = r.GetStringOrNull(38) is { } json ? JsonSerializer.Deserialize(json, DownloadJson.Default.LinkMetadata) : null,
         };
     }

@@ -289,6 +289,26 @@ public enum DownloadReason
     /// The active connection broke while resolving or transferring the file.
     /// </summary>
     ConnectionLost,
+    /// <summary>
+    /// Every audio format of the video is a «stable volume» (<c>-drc</c>) one: «Нет обычного аудиопотока».
+    /// </summary>
+    DrcOnly,
+    /// <summary>
+    /// A replacement candidate whose track changed its primary file before the switch: «Файл трека изменился».
+    /// </summary>
+    TargetChanged,
+    /// <summary>
+    /// A replacement candidate whose track went to the trash or was deleted: «Трек удалён».
+    /// </summary>
+    TargetRemoved,
+    /// <summary>
+    /// The owner or the feature that asked for a replacement candidate withdrew it: «Замена отозвана».
+    /// </summary>
+    TargetRevoked,
+    /// <summary>
+    /// A replacement candidate has the same bytes as the track's primary file: «Уже эта копия».
+    /// </summary>
+    AlreadyThisCopy,
 }
 
 /// <summary>
@@ -708,6 +728,18 @@ public sealed record DownloadJob
 
     internal DownloadRepairTarget? RepairTarget => DownloadRepairTarget.Parse(TargetRef);
     internal string? RepairCodec { get; init; }
+
+    /// <summary>
+    /// Gets the existing track this job downloads a replacement candidate for, or <see langword="null"/> for a job that adds a
+    /// new track.
+    /// </summary>
+    public DownloadReplacement? Replacement { get; init; }
+
+    /// <summary>
+    /// Gets whether the job downloads a replacement candidate: its file goes to the logical replacement journal, never to a new
+    /// track.
+    /// </summary>
+    public bool IsReplacement => Replacement is not null;
 
     /// <summary>
     /// Gets the chosen copy.

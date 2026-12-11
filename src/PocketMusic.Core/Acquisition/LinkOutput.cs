@@ -112,12 +112,30 @@ internal static class LinkOutput
         return Sources.SoundCloud.SoundCloudOfficiality.Label(Sources.SoundCloud.SoundCloudOfficiality.Of(account, artists));
     }
 
+    /// <summary>
+    /// Why no audio format of the video can be taken, from the format list the process printed (<c>PMCHECK</c>), or
+    /// <see langword="null"/> when a regular audio-only stream exists.
+    /// </summary>
+    /// <param name="e">
+    /// The printed object: <c>id</c>, <c>live_status</c> and <c>formats</c> with <c>format_id</c>, <c>acodec</c>, <c>vcodec</c>.
+    /// </param>
+    /// <returns>
+    /// <see cref="EngineError.Live"/>, <see cref="EngineError.NoAudio"/> (no audio at all), <see cref="EngineError.DrcOnly"/>
+    /// (every format with audio is <c>-drc</c>), <see cref="EngineError.MuxedOnly"/> (regular audio only inside video), or
+    /// <see langword="null"/>.
+    /// </returns>
     public static EngineError? FormatProblem(JsonElement e)
     {
         if (e.Text("live_status") is "is_live" or "is_upcoming") return EngineError.Live;
         if (!e.TryGetProperty("formats", out var formats) || formats.ValueKind != JsonValueKind.Array) return null;
         var streams = formats.EnumerateArray().Where(f => f.Text("acodec") is not (null or "none")).ToList();
         if (streams.Count == 0) return EngineError.NoAudio;
-        return streams.All(f => f.Text("vcodec") != "none") ? EngineError.MuxedOnly : null;
+        // Every format with audio, inside a video too, is a «stable volume» one: there is no regular audio at all.
+        if (streams.All(IsDrc)) return EngineError.DrcOnly;
+        // Regular audio only inside a video stays the previous error, whatever -drc audio-only streams exist.
+        return streams.Where(f => !IsDrc(f)).All(f => f.Text("vcodec") != "none") ? EngineError.MuxedOnly : null;
+
+        // An older print has no format_id: without it nothing is known to be -drc, and the error stays the previous one.
+        static bool IsDrc(JsonElement f) => f.Text("format_id")?.Contains("-drc", StringComparison.OrdinalIgnoreCase) == true;
     }
 }

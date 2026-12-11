@@ -238,6 +238,28 @@ public static class DownloadTexts
     };
 
     /// <summary>
+    /// The first line of a row: the job's title; a replacement candidate names the track it is for,
+    /// «Копия лучше для: Кино - Кукушка».
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string RowTitle(DownloadJob job) => IsBetterCopy(job)
+        ? BetterCopyFor + (job.Artist is { Length: > 0 } artist ? artist + " - " : "") + job.Title
+        : job.Title;
+
+    /// <summary>
+    /// The caption of a replacement candidate row, before the track.
+    /// </summary>
+    public const string BetterCopyFor = "Копия лучше для: ";
+
+    // A repair downloads the same copy again and keeps its own caption «Исправление файла».
+    private static bool IsBetterCopy(DownloadJob job) => job is { IsReplacement: true, RepairFileId: null };
+
+    /// <summary>
     /// The second line of a row: source and quality, «YouTube Music · Opus 160».
     /// </summary>
     /// <param name="job">
@@ -306,8 +328,10 @@ public static class DownloadTexts
             => "Нужен ваш выбор · пир недоступен",
         DownloadState.Queued when job.Source == SourceIds.Soulseek && job.StopKind == StopKind.None => "Ждёт очереди",
         DownloadState.Failed when job is { RepairFileId: not null, Reason: DownloadReason.Unavailable } => "Источник недоступен",
-        DownloadState.Failed when job is { RepairFileId: not null, ErrorDetail: "source_changed" } => "Файл изменился в коллекции",
-        DownloadState.Publishing when job.RepairFileId is not null => "Заменяем файл",
+        DownloadState.Failed when job is { IsReplacement: true, ErrorDetail: "source_changed" } => Reason(DownloadReason.TargetChanged),
+        DownloadState.Publishing when job.IsReplacement => "Заменяем файл",
+        DownloadState.Cancelled when job is { IsReplacement: true, Reason: not DownloadReason.None } => Reason(job.Reason),
+        DownloadState.Imported when job.Reason == DownloadReason.AlreadyThisCopy => Reason(job.Reason),
         DownloadState.Failed when job.ErrorDetail == "album_format_mismatch" => "Формат трека отличается от формата альбома",
         _ when job is { Kind: DownloadKind.Discography, Discography: not null, State: DownloadState.Failed or DownloadState.Imported }
             && progress is { } result => $"Скачано {result.AlbumsDone} из {result.Albums}" +
@@ -395,6 +419,11 @@ public static class DownloadTexts
         DownloadReason.Live => "Ссылка распознана, но это идущая трансляция",
         DownloadReason.NoAudio => "Ссылка распознана, но аудио по ней нет",
         DownloadReason.MuxedOnly => "Ссылка распознана, но отдельной аудиодорожки нет",
+        DownloadReason.DrcOnly => "Нет обычного аудиопотока",
+        DownloadReason.TargetChanged => "Файл трека изменился",
+        DownloadReason.TargetRemoved => "Трек удалён",
+        DownloadReason.TargetRevoked => "Замена отозвана",
+        DownloadReason.AlreadyThisCopy => "Уже эта копия",
         DownloadReason.FormatUnsupported => "Ссылка распознана, но этот формат не скачивается",
         DownloadReason.Other => "Не удалось скачать. Попробуйте ещё раз.",
         _ => "",
@@ -543,7 +572,10 @@ public static class DownloadTexts
         var status = job.Reason == DownloadReason.PeerQueued ? "в очереди у пира"
             : job.State == DownloadState.Downloading && job.Reason == DownloadReason.None && progress is null
                 ? "скачивается" : Status(job, progress).TrimEnd('.');
-        return (job.RepairFileId is not null ? "Исправление файла, " : "") + kind + " „" + job.Title + "“, " + status;
+        var prefix = job.RepairFileId is not null ? "Исправление файла, "
+            : IsBetterCopy(job) ? BetterCopyFor + (job.Artist is { Length: > 0 } artist ? artist + " - " : "") + job.Title + ", "
+            : "";
+        return prefix + kind + " „" + job.Title + "“, " + status;
     }
 
     /// <summary>

@@ -216,8 +216,12 @@ public sealed partial class FileSwapService
                 || row.Verification?.Verification.Decision == CopyDecision.NeedsReview) ? "review" : "pending";
             var reason = candidates.Any(row => row.Verification?.Verification.Reason == CopyReason.IsrcConflict) ? IsrcConflict
                 : candidates.Any(row => row.Verification?.Verification.Reason == CopyReason.RecordingConflict) ? RecordingConflict : null;
-            var (id, measurements) = await _writer.ExecuteAsync(c =>
+            _crash.Reach("file-swap-recording");
+            var recorded = await _writer.ExecuteAsync<(long Id, Dictionary<long, StagedMeasurements> Measured)?>(c =>
             {
+                // A download candidate is taken only while its job is still alive: a cancellation or a withdrawal committed
+                // after the publisher read the job wins here, in the same writer as the job's own transaction.
+                if (!JobAlive(c, request)) return null;
                 var kind = request.Kind.ToString().ToLowerInvariant();
                 var created = Now();
                 long? parent = candidates.Count == 1 ? null : Insert(c, null, null, null, kind, state, created,
@@ -265,9 +269,10 @@ public sealed partial class FileSwapService
                 if (state == "review") SetGroup(c, parent ?? first, state, reason);
                 return (parent ?? first, measured);
             }, token).ConfigureAwait(false);
+            if (recorded is not { } entry) return new(0, "cancelled", JobCancelled);
             _crash.Reach("file-swap-recorded");
             if (state == "review") ReviewsChanged?.Invoke();
-            return await ContinueAsync(id, token, measurements).ConfigureAwait(false);
+            return await ContinueAsync(entry.Id, token, entry.Measured).ConfigureAwait(false);
         }, token).ConfigureAwait(false);
         if (request.DownloadJobId is not null && result is { Id: > 0, State: "pending", Reason: null })
             return await ResumeRepairAsync(result.Id, token).ConfigureAwait(false);
@@ -285,6 +290,7 @@ public sealed partial class FileSwapService
     private Task<FileSwapResult> RecordRejectionAsync(FileSwapRequest request, PreparedCandidate prepared, int position,
         CancellationToken token) => _writer.ExecuteAsync(c =>
     {
+        if (!JobAlive(c, request)) return new FileSwapResult(0, "cancelled", JobCancelled, position);
         if (!CurrentStampMatches(c, prepared)) return new FileSwapResult(0, "cancelled", Changed, position);
         var candidate = prepared.Candidate;
         var version = prepared.Verification!.Verification.VerifierVersion;
@@ -295,6 +301,12 @@ public sealed partial class FileSwapService
             ("@version", version), ("@reason", DifferentRecording), ("@pos", position), ("@id", id));
         return Result(Root(c, id));
     }, token);
+
+    private static bool JobAlive(SqliteConnection c, FileSwapRequest request) =>
+        request.DownloadJobId is not { } job || c.Scalar<long>("""
+            SELECT EXISTS(SELECT 1 FROM download_job WHERE id=@job AND superseded=0
+                AND state NOT IN ('cancelled','failed','imported'))
+            """, ("@job", job)) != 0;
 
     /// <summary>
     /// Lists saved staging groups that still await the owner's decision.

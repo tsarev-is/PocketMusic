@@ -11,8 +11,9 @@ using PocketMusic.Core.Platform;
 namespace PocketMusic.Core.Acquisition;
 
 /// <summary>
-/// Verifies staged repairs and resumes their logical replacements using the durable download job ID. A repair an earlier
-/// version already installed in place under the old name is finished in place.
+/// Hands verified replacement candidates (repairs, manual and upgrade copies) from staging to the logical replacement journal
+/// and resumes them using the durable download job ID. A repair an earlier version already installed in place under the old
+/// name is finished in place. A candidate never becomes a new track.
 /// </summary>
 public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapService swaps, IPublishFileSystem files,
     IAudioAnalyzer decoder, DownloadJobStore jobs, IDownloadFiles stagingFiles, IAppDirectories directories,
@@ -24,17 +25,40 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
         foreach (var job in await jobs.GetAllAsync().ConfigureAwait(false))
         {
             token.ThrowIfCancellationRequested();
-            if (job is not { RepairFileId: not null, State: DownloadState.Publishing, StagedFile: { } staged })
+            if (job is not { IsReplacement: true, State: DownloadState.Publishing, StagedFile: { } staged })
                 continue;
             try
             {
-                if (!files.FileExists(staged) && await swaps.FindRepairAsync(job.Id, token).ConfigureAwait(false) is null)
+                var journalled = await swaps.FindRepairAsync(job.Id, token).ConfigureAwait(false) is not null;
+                if (!files.FileExists(staged) && !journalled)
                     continue;
+                // A candidate the journal has not taken is checked against its track first: a stale one leaves staging.
+                if (!journalled && DownloadJobStore.ReasonOf(await jobs.GetTargetStateAsync(job, token).ConfigureAwait(false)) is
+                        var stale and not DownloadReason.None
+                    && await jobs.CancelReplacementAsync(job.Id, stale).ConfigureAwait(false) is not null)
+                {
+                    stagingFiles.DeleteTree(job.StagingPath ?? DownloadStaging.Of(directories.StagingDirectory, job.Id));
+                    continue;
+                }
                 var result = await PublishAsync(job, staged, token).ConfigureAwait(false);
-                if (result.IsSuccess)
+                if (result.Outcome == PublishOutcome.Duplicate)
+                {
+                    await jobs.ApplyAsync(job.Id, DownloadTrigger.AlreadyImported, DownloadReason.AlreadyThisCopy,
+                        j => j with { StagedFile = null, Speed = null }).ConfigureAwait(false);
+                    stagingFiles.DeleteTree(job.StagingPath ?? DownloadStaging.Of(directories.StagingDirectory, job.Id));
+                }
+                else if (result.IsSuccess)
                 {
                     await jobs.ApplyAsync(job.Id, DownloadTrigger.Published,
                         update: j => j with { TrackId = result.TrackId, StagedFile = null, Speed = null }).ConfigureAwait(false);
+                    stagingFiles.DeleteTree(job.StagingPath ?? DownloadStaging.Of(directories.StagingDirectory, job.Id));
+                }
+                else if (result.ErrorCode == PublishCodes.SourceChanged
+                    && await jobs.CancelReplacementAsync(job.Id, await StaleReasonAsync(job, token).ConfigureAwait(false), check: false)
+                        .ConfigureAwait(false) is not null)
+                {
+                    // The track changed before the switch (the journal refused the version, or it changed before the journal took
+                    // the candidate): the candidate stops as stale, not as a failed download.
                     stagingFiles.DeleteTree(job.StagingPath ?? DownloadStaging.Of(directories.StagingDirectory, job.Id));
                 }
                 else if (result.ErrorCode is PublishCodes.Unsupported or PublishCodes.SourceChanged or PublishCodes.Lost)
@@ -53,15 +77,38 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
     internal async Task<bool> HasJournalAsync(long id, CancellationToken token) =>
         await swaps.FindRepairAsync(id, token).ConfigureAwait(false) is not null;
 
+    // A journal row that may still switch the file: the job must not record a final failure while it exists.
+    internal async Task<bool> HasLiveJournalAsync(long id, CancellationToken token = default) =>
+        await swaps.FindRepairAsync(id, token).ConfigureAwait(false) is { State: "review" or "pending" or "switched" or "retired" };
+
+    // Reads (and, when the scanner cleared it, restores) the digest of the track's primary file.
+    internal Task<FileSwapVersion?> ReadVersionAsync(long track, CancellationToken token = default) => swaps.GetVersionAsync(track, token);
+
+    private async Task<DownloadReason> StaleReasonAsync(DownloadJob job, CancellationToken token) =>
+        await jobs.GetTargetStateAsync(job, token).ConfigureAwait(false) == ReplacementTargetState.Removed
+            ? DownloadReason.TargetRemoved : DownloadReason.TargetChanged;
+
+    /// <summary>
+    /// Hands a verified candidate to the journal, or resumes the journal row the job already has.
+    /// </summary>
+    /// <returns>
+    /// <see cref="PublishOutcome.Published"/> once the track's primary file is switched, <see cref="PublishOutcome.Duplicate"/>
+    /// when the candidate already is that file («Уже эта копия»), otherwise a failure with the journal's code.
+    /// </returns>
     internal async Task<PublishResult> PublishAsync(DownloadJob job, string staged, CancellationToken token = default)
     {
-        if (job.RepairTarget is not { } target || job.TrackId is not { } track)
+        if (job.Replacement is not { } replacement)
             return Failed(PublishCodes.SourceChanged);
+        var track = replacement.TrackId;
         if (!storage.HasCollectionAccess || !storage.IsMounted)
             return Failed(FileSwapService.Access);
 
         if (await swaps.FindRepairAsync(job.Id, token).ConfigureAwait(false) is { } existing)
             return await ResultAsync(await swaps.ResumeRepairAsync(existing.Id, token).ConfigureAwait(false), track, token).ConfigureAwait(false);
+        if (replacement.SwapKind != FileSwapKind.Repair)
+            return await PublishCandidateAsync(job, replacement, staged, token).ConfigureAwait(false);
+        if (job.RepairTarget is not { } target)
+            return Failed(PublishCodes.SourceChanged);
         if (await FinishInPlaceAsync(job, target, staged, token).ConfigureAwait(false) is { } installed)
             return installed;
 
@@ -91,7 +138,7 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
                     """, ("@id", target.FileId)), token).ConfigureAwait(false);
             }
             // The structure check needs the source's duration; without it the copy is not switched.
-            if (expected is not > 0 || target.Format is { } format && job.FormatId != format)
+            if (expected is not > 0 || target.RegularFormat is { } format && job.FormatId != format)
                 return Failed(PublishCodes.Unsupported);
             decoded = await Task.Run(() => decoder.Analyze(staged, token), token).ConfigureAwait(false);
             if (decoded.DurationMs <= 0 || Math.Abs((double)decoded.DurationMs - expected.Value) > 2000
@@ -113,6 +160,52 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
             RepairMeasurements = decoded,
         };
         return await ResultAsync(await swaps.ReplaceAsync(request, token).ConfigureAwait(false), track, token).ConfigureAwait(false);
+    }
+
+    // A manual or upgrade candidate was checked like any download (FinishAsync). Equal bytes are not a replacement; a changed
+    // primary file is caught here without staging a journal row, and finally in the journal's switch transaction.
+    private async Task<PublishResult> PublishCandidateAsync(DownloadJob job, DownloadReplacement replacement, string staged,
+        CancellationToken token)
+    {
+        if (!files.FileExists(staged)) return Failed(PublishCodes.Lost);
+        var hash = files.ComputeSha256(staged);
+        var current = await swaps.GetVersionAsync(replacement.TrackId, token).ConfigureAwait(false);
+        if (current is null)
+            return Failed(storage.HasCollectionAccess && storage.IsMounted ? PublishCodes.SourceChanged : FileSwapService.Access);
+        // The expected version first: a candidate for a file that changed is stale, whatever its bytes.
+        if (current != replacement.Expected)
+            return Failed(PublishCodes.SourceChanged);
+        if (current.Sha256 == hash)
+        {
+            // The indexed digest says the candidate is the track's file. The bytes on disk decide: an edit in place may not
+            // have reached the index yet.
+            return await PrimaryBytesAsync(replacement.TrackId, current.FileId, token).ConfigureAwait(false) == hash
+                ? new(PublishOutcome.Duplicate, TargetPath: null, TrackId: replacement.TrackId)
+                : Failed(PublishCodes.SourceChanged);
+        }
+        var request = new FileSwapRequest(replacement.SwapKind, [new(replacement.TrackId, replacement.Expected, staged)])
+        {
+            DownloadJobId = job.Id,
+        };
+        return await ResultAsync(await swaps.ReplaceAsync(request, token).ConfigureAwait(false), replacement.TrackId, token)
+            .ConfigureAwait(false);
+    }
+
+    // The digest of the primary file's bytes, read while the track still has that primary file with its indexed stamp; null
+    // when the file, its stamp or the track's primary file changed meanwhile.
+    private async Task<string?> PrimaryBytesAsync(long track, long fileId, CancellationToken token)
+    {
+        var primary = await writer.Database.ReadAsync(c => c.Query("""
+            SELECT f.path,f.size,f.mtime FROM track_file tf JOIN file f ON f.id=tf.file_id
+            WHERE tf.track_id=@track AND tf.is_primary=1 AND f.id=@file AND f.publish_state='published'
+            """, r => (Path: r.GetString(0), Stamp: new FileStamp(r.GetInt64(1), r.GetInt64(2))), ("@track", track), ("@file", fileId))
+            .SingleOrDefault(), token).ConfigureAwait(false);
+        if (primary.Path is null || files.GetStamp(primary.Path) != primary.Stamp) return null;
+        var sha = files.ComputeSha256(primary.Path);
+        if (files.GetStamp(primary.Path) != primary.Stamp) return null;
+        var still = await writer.Database.ReadAsync(c => c.Scalar<long?>(
+            "SELECT file_id FROM track_file WHERE track_id=@track AND is_primary=1", ("@track", track)), token).ConfigureAwait(false);
+        return still == fileId ? sha : null;
     }
 
     private async Task<PublishResult> ResultAsync(FileSwapResult result, long track, CancellationToken token)

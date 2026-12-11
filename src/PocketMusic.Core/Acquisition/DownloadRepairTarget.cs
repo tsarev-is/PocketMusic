@@ -31,6 +31,16 @@ internal readonly record struct DownloadRepairTarget(long FileId, string Origina
     }
 
     /// <summary>
+    /// The format the repair downloads and accepts: a copy an earlier version took from a «stable volume» (<c>-drc</c>) stream is
+    /// repaired from the regular stream of the same codec and bitrate.
+    /// </summary>
+    internal string? RegularFormat => Format is { } format && format.EndsWith(DrcSuffix, StringComparison.OrdinalIgnoreCase)
+        ? format[..^DrcSuffix.Length]
+        : Format;
+
+    private const string DrcSuffix = "-drc";
+
+    /// <summary>
     /// The reference without the format, shared by every repair of the same bytes.
     /// </summary>
     internal string Bytes => string.Create(CultureInfo.InvariantCulture, $"{Prefix}{FileId}:{OriginalSha256}");

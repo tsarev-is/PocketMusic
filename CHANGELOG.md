@@ -21,10 +21,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Discography of artists without MusicBrainz from several catalogs, album candidates from every source, and «Приоритет источников для альбомов» in «Источники».
 - Placeholder pictures for albums without a cover, artists without a picture and playlists without a cover, also in Now Playing and on the lock screen.
 - Replacing a track's file with another copy keeps the track, its history and ♥; a whole album switches at once or not at all, copies waiting for a decision appear under «Нужна проверка», and the previous copy stays in the trash for 30 days with «Вернуть прежний».
+- A download can fetch a better copy for a track already in the library: the row reads «Копия лучше для: …», the copy replaces the track's file through the replacement journal instead of adding a track, ends «Уже эта копия» when the bytes are the same, stops without contacting the source when the track's file changed or the track was removed, and continues after a restart from the checked file.
 - Track details show measured bitrate. Copy verification compares complete files on the phone and keeps replacement candidates in «Нужна проверка» pending calibration. A replacement recalculates loudness and keeps synced lyrics aligned to the playing file.
 
 ### Fixed
 
+- Never download YouTube «stable volume» (`-drc`) formats, also for downloads queued before the update and for repairs; a video with only such audio ends «Нет обычного аудиопотока».
 - Preserve seek indexes in downloaded WebM audio and repair older damaged copies from their recorded source while keeping the library track.
 - Keep the saved queue position when a damaged WebM cannot play, and retain source album years for new WebM downloads.
 - Swipe down to collapse Now Playing or dismiss a player sheet whose content is at the top.

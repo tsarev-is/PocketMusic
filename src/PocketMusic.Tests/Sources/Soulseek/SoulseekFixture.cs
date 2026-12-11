@@ -138,7 +138,8 @@ internal sealed class SoulseekFixture : IAsyncDisposable
         var covers = new AlbumCoverPublisher(Library.Writer, Downloads.Safety.Files, Library.Thumbnails, Library.Events,
             Library.Log.For<AlbumCoverPublisher>(), Downloads.Safety.Directories, Library.Tags);
         Runner = new DownloadRunner(Downloads.Store, engine, Downloads.Verifier, Downloads.Publishing, Library.Storage, Network, Downloads.Files,
-            Downloads.Safety.Directories, Library.Log.For<DownloadRunner>(), DownloadHarness.Fast, folderCovers: covers);
+            Downloads.Safety.Directories, Library.Log.For<DownloadRunner>(), DownloadHarness.Fast, folderCovers: covers,
+            replacement: Downloads.RepairPublisher());
         Coordinator = new DownloadCoordinator(Downloads.Store, Runner, Downloads.Work, Network, Library.Storage, Downloads.Files,
             Downloads.Safety.Directories, Downloads.Settings, Library.Log.For<DownloadCoordinator>(), soulseek: Session);
     }

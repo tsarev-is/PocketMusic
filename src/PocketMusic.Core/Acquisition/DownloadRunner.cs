@@ -293,7 +293,7 @@ public sealed class DownloadRunner
     /// </returns>
     public async Task RecoverAsync(DownloadJob job, DownloadTrigger trigger, CancellationToken cancellationToken = default)
     {
-        if (job is { RepairFileId: not null, State: DownloadState.Publishing } && _startupGate is not null)
+        if (job is { IsReplacement: true, State: DownloadState.Publishing } && _startupGate is not null)
         {
             if (!_storage.HasCollectionAccess || !_storage.IsMounted)
             {
@@ -306,10 +306,17 @@ public sealed class DownloadRunner
         }
 
         job = await CompleteMoveAsync(job).ConfigureAwait(false);
-        if (job is { RepairFileId: not null, State: DownloadState.Publishing, StagedFile: not null }
-            && _replacement is not null && await _replacement.HasJournalAsync(job.Id, cancellationToken).ConfigureAwait(false))
+        if (job.IsReplacement && _replacement is not null && await _replacement.HasJournalAsync(job.Id, cancellationToken).ConfigureAwait(false))
         {
-            await PublishAsync(job.Id).ConfigureAwait(false);
+            // The journal holds the candidate: it decides, also about a stale target.
+            if (job is { State: DownloadState.Publishing, StagedFile: not null })
+            {
+                await PublishAsync(job.Id).ConfigureAwait(false);
+                return;
+            }
+        }
+        else if (job.IsReplacement && await CancelStaleAsync(job).ConfigureAwait(false))
+        {
             return;
         }
         if (job.StagedFile is { } staged && job.State is DownloadState.Verifying or DownloadState.Publishing)
@@ -344,7 +351,7 @@ public sealed class DownloadRunner
             }
         }
 
-        if (job.RepairFileId is null && job.StagedFile is { } file && !_files.FileExists(file) && job.ProvenanceId is { } provenance
+        if (!job.IsReplacement && job.StagedFile is { } file && !_files.FileExists(file) && job.ProvenanceId is { } provenance
             && await _store.FindImportedTrackAsync(provenance).ConfigureAwait(false) is { } track)
         {
             await _store.ApplyAsync(job.Id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = track, StagedFile = null }).ConfigureAwait(false);
@@ -687,7 +694,13 @@ public sealed class DownloadRunner
                 continue;
             }
 
-            var existing = track.RepairFileId is not null ? null
+            // A replacement candidate whose track changed or left the library stops here, before any request to the source.
+            if (track.IsReplacement && await CancelStaleAsync(track).ConfigureAwait(false))
+            {
+                continue;
+            }
+
+            var existing = track.IsReplacement ? null
                 : track.Discography is not null ? await _store.FindEditionTrackAsync(track).ConfigureAwait(false)
                 : track.ProvenanceId is { } provenance ? await _store.FindImportedTrackAsync(provenance).ConfigureAwait(false) : null;
             if (track.StagedFile is null && existing.HasValue)
@@ -813,10 +826,12 @@ public sealed class DownloadRunner
                             SourceId = started.SourceId ?? j.SourceId,
                             // A discography job and a copy that the app matched keep their known title, artist and album:
                             // the title of the video («… (Official Video) [4K Remaster]») never reaches the tags or the file name.
-                            Title = j.Discography is not null || j.Link is { Matched: true } ? j.Title : started.Title ?? j.Title,
-                            Artist = j.Discography is not null ? j.Artist
+                            // A replacement candidate keeps the names of the track it is for («Копия лучше для: …»).
+                            Title = j.Discography is not null || j.IsReplacement || j.Link is { Matched: true } ? j.Title : started.Title ?? j.Title,
+                            Artist = j.Discography is not null || j.IsReplacement ? j.Artist
                                 : j.Link is { Matched: true } ? j.Artist ?? started.Artist : started.Artist ?? j.Artist,
-                            Album = j.Link is { Matched: true } ? j.Album ?? started.Album
+                            Album = j.IsReplacement ? j.Album
+                                : j.Link is { Matched: true } ? j.Album ?? started.Album
                                 : j.Link?.AlbumArtist is not null ? j.Album ?? started.Album : started.Album ?? j.Album,
                             Url = j.Source == SourceIds.Bandcamp ? started.Url ?? j.Url : j.Url ?? started.Url,
                             Link = j.Link is not null && started.Metadata is { } metadata ? metadata with
@@ -899,7 +914,7 @@ public sealed class DownloadRunner
                         {
                             results[target.Id] = (failed.Error, failed.Code);
                             // A source that read the item before it refused it names it: the job of a link shows the track, not the address.
-                            if (failed.Title is { Length: > 0 } title && target.Discography is null)
+                            if (failed.Title is { Length: > 0 } title && target.Discography is null && !target.IsReplacement)
                             {
                                 await _store.UpdateAsync(target.Id, j => j with { Title = title, Artist = failed.Artist ?? j.Artist, Url = j.Url ?? failed.Url },
                                     notify: false).ConfigureAwait(false);
@@ -1066,6 +1081,7 @@ public sealed class DownloadRunner
                     EngineError.Unsupported => DownloadReason.Unsupported,
                     EngineError.NoAudio => DownloadReason.NoAudio,
                     EngineError.MuxedOnly => DownloadReason.MuxedOnly,
+                    EngineError.DrcOnly => DownloadReason.DrcOnly,
                     EngineError.Live => DownloadReason.Live,
                     EngineError.FormatUnsupported => DownloadReason.FormatUnsupported,
                     EngineError.Protected => DownloadReason.Protected,
@@ -1151,7 +1167,7 @@ public sealed class DownloadRunner
             await _store.ApplyAsync(id, DownloadTrigger.Downloaded).ConfigureAwait(false);
         }
 
-        if (job.RepairFileId is not null && _replacement is not null
+        if (job.IsReplacement && _replacement is not null
             && await _replacement.HasJournalAsync(id, token).ConfigureAwait(false))
         {
             if (job.State == DownloadState.Publishing ||
@@ -1209,6 +1225,12 @@ public sealed class DownloadRunner
             return;
         }
 
+        // A replacement candidate is checked against its track once more before it is handed on: a stale one leaves staging.
+        if (job.IsReplacement && await CancelStaleAsync(job).ConfigureAwait(false))
+        {
+            return;
+        }
+
         // The commit point: once publishing, the file goes into the collection; a pause or a cancel that came first wins here.
         if (await _store.ApplyAsync(id, DownloadTrigger.Verified).ConfigureAwait(false) is not { Accepted: true })
         {
@@ -1216,6 +1238,51 @@ public sealed class DownloadRunner
         }
 
         await PublishAsync(id).ConfigureAwait(false);
+    }
+
+    // The check of a replacement target before any request to the source and before the candidate is handed on. It reads the
+    // index only; when the scanner cleared the digest of a manual candidate's file, the bytes are read once to restore it. A stale
+    // candidate is cancelled with the reason the owner sees and its staging is deleted. Returns true when the job must not go on.
+    private async Task<bool> CancelStaleAsync(DownloadJob job, bool journalRejected = false)
+    {
+        var state = await _store.GetTargetStateAsync(job).ConfigureAwait(false);
+        var confirmed = journalRejected;
+        if (state == ReplacementTargetState.Unverified && _replacement is not null)
+        {
+            if (!_storage.HasCollectionAccess || !_storage.IsMounted)
+            {
+                await _store.ApplyAsync(job.Id, DownloadTrigger.WaitForUser, DownloadReason.FileAccessRequired).ConfigureAwait(false);
+                return true;
+            }
+
+            // Hashing records the digest only while the same file and stamp apply; otherwise the file changed.
+            if (await _replacement.ReadVersionAsync(job.Replacement!.TrackId).ConfigureAwait(false) is null)
+            {
+                // The file no longer has the indexed stamp: the index cannot show the change yet, the read did.
+                state = ReplacementTargetState.Changed;
+                confirmed = true;
+            }
+            else
+            {
+                state = await _store.GetTargetStateAsync(job).ConfigureAwait(false);
+            }
+        }
+
+        if (state == ReplacementTargetState.Current && !journalRejected)
+        {
+            return false;
+        }
+
+        // The journal compares the bytes in its own transaction: when it refused a stale version the index may not show it yet.
+        var reason = state == ReplacementTargetState.Removed ? DownloadReason.TargetRemoved : DownloadReason.TargetChanged;
+        if (await _store.CancelReplacementAsync(job.Id, reason, check: !confirmed).ConfigureAwait(false) is not { } cancelled)
+        {
+            return false;
+        }
+
+        _logger.LogInformation("Replacement candidate {Job} stopped: its track {State}.", job.Id, state);
+        DeleteQuietly(TrackFolderOf(cancelled));
+        return true;
     }
 
     private bool CheckStagedContainer(string staged, bool repair, CancellationToken token)
@@ -1238,11 +1305,18 @@ public sealed class DownloadRunner
         }
 
         var folder = TrackFolderOf(job);
-        if (job.RepairFileId is not null)
+        if (job.IsReplacement)
         {
             var repair = await (_replacement ?? throw new InvalidOperationException("Download replacement is unavailable."))
                 .PublishAsync(job, staged).ConfigureAwait(false);
-            if (repair.IsSuccess)
+            if (repair.Outcome == PublishOutcome.Duplicate)
+            {
+                // The candidate is the track's file already: nothing to replace, «Уже эта копия».
+                await _store.ApplyAsync(id, DownloadTrigger.AlreadyImported, DownloadReason.AlreadyThisCopy,
+                    j => j with { StagedFile = null, Speed = null }).ConfigureAwait(false);
+                DeleteQuietly(folder);
+            }
+            else if (repair.IsSuccess)
             {
                 await _store.ApplyAsync(id, DownloadTrigger.Published,
                     update: j => j with { TrackId = repair.TrackId, StagedFile = null, Speed = null }).ConfigureAwait(false);
@@ -1251,6 +1325,22 @@ public sealed class DownloadRunner
             else if (repair.ErrorCode == FileSwapService.Access)
             {
                 await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.FileAccessRequired).ConfigureAwait(false);
+            }
+            else if (repair.ErrorCode == PublishCodes.SourceChanged && await CancelStaleAsync(job, journalRejected: true).ConfigureAwait(false))
+            {
+                // The track changed before the journal took the candidate or the journal refused the stale version: «Файл трека изменился».
+            }
+            else if (repair.ErrorCode == FileSwapService.JobCancelled)
+            {
+                // The owner cancelled or withdrew the candidate before the journal took it; the job already says so.
+                DeleteQuietly(folder);
+            }
+            else if (repair.ErrorCode is PublishCodes.IoError && _replacement is not null
+                && await _replacement.HasLiveJournalAsync(id).ConfigureAwait(false))
+            {
+                // The journal still holds the candidate and finishes it: the job stays publishing, and the next start of the
+                // executor (or the startup reconciliation) records what the journal did. A failure here could later be contradicted.
+                _logger.LogWarning("Replacement candidate {Job} waits for its journal after an I/O error.", id);
             }
             else if (repair.ErrorCode == PublishCodes.NoSpace)
             {

@@ -110,63 +110,65 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
         await using var enumerator = lines.GetAsyncEnumerator(cancellationToken);
         ItemFailed? lastError = null;
         var problems = new Dictionary<string, EngineError>();
+        // stdout and stderr are read independently (Android): a format error may come before the format list that explains it.
+        // Such an error is held and classified once both streams have drained.
+        var deferred = new List<ItemFailed>();
         var completed = false;
+        var ended = false;
+        ExtractorProcessException? processFailure = null;
         while (true)
         {
-            EngineEvent? item;
+            EngineEvent? item = null;
             try
             {
                 if (!await enumerator.MoveNextAsync().ConfigureAwait(false))
                 {
-                    if (!completed && lastError is null)
-                        lastError = new(EngineError.Unavailable, "no_output");
-                    await RecordAsync(lastError?.Error, lastError?.Code).ConfigureAwait(false);
-                    if (!completed && lastError is not null)
-                        throw new EngineFailedException(lastError.Error, lastError.Code);
-                    break;
-                }
-
-                var line = enumerator.Current;
-                var output = line.Text;
-                if (line.Stream == ExtractorStream.Stdout && (listing && output.StartsWith('{') || output.StartsWith("PMPLAYLIST\t", StringComparison.Ordinal)))
-                    item = LinkOutput.Collection(listing ? output : output[11..], owner, edition);
-                else if (line.Stream == ExtractorStream.Stdout && output.StartsWith("PMCHECK\t", StringComparison.Ordinal))
-                {
-                    EngineEvent? diagnostic = null;
-                    using var doc = System.Text.Json.JsonDocument.Parse(output[8..]);
-                    var key = doc.RootElement.Text("id") ?? "";
-                    if (LinkOutput.FormatProblem(doc.RootElement) is { } problem)
-                    {
-                        problems[key] = problem;
-                        if (problem == EngineError.Live)
-                        {
-                            lastError = new(problem, doc.RootElement.Text("live_status")!) { SourceId = key };
-                            diagnostic = lastError;
-                        }
-                    }
-                    item = diagnostic;
+                    ended = true;
                 }
                 else
-                    item = YtDlpProtocol.Parse(output, line.Stream == ExtractorStream.Stderr, owner);
-                if (line.Stream == ExtractorStream.Stderr && output.Contains("no impersonate target", StringComparison.OrdinalIgnoreCase))
-                    lastError = new(EngineError.Unsupported, "impersonation");
-                if (item is ItemFailed failed)
                 {
-                    if (lastError?.Code == "impersonation") failed = failed with { Error = EngineError.Unsupported, Code = "impersonation" };
-                    if (failed.Error == EngineError.FormatUnsupported && problems.TryGetValue(failed.SourceId ?? (problems.Count == 1 ? problems.Keys.First() : ""), out var problem))
-                        failed = failed with { Error = problem };
-                    lastError = failed;
-                    item = failed;
+                    var line = enumerator.Current;
+                    var output = line.Text;
+                    if (line.Stream == ExtractorStream.Stdout && (listing && output.StartsWith('{') || output.StartsWith("PMPLAYLIST\t", StringComparison.Ordinal)))
+                        item = LinkOutput.Collection(listing ? output : output[11..], owner, edition);
+                    else if (line.Stream == ExtractorStream.Stdout && output.StartsWith("PMCHECK\t", StringComparison.Ordinal))
+                    {
+                        EngineEvent? diagnostic = null;
+                        using var doc = System.Text.Json.JsonDocument.Parse(output[8..]);
+                        var key = doc.RootElement.Text("id") ?? "";
+                        if (LinkOutput.FormatProblem(doc.RootElement) is { } problem)
+                        {
+                            problems[key] = problem;
+                            if (problem == EngineError.Live)
+                            {
+                                lastError = new(problem, doc.RootElement.Text("live_status")!) { SourceId = key };
+                                diagnostic = lastError;
+                            }
+                        }
+                        item = diagnostic;
+                    }
+                    else
+                        item = YtDlpProtocol.Parse(output, line.Stream == ExtractorStream.Stderr, owner);
+                    if (line.Stream == ExtractorStream.Stderr && output.Contains("no impersonate target", StringComparison.OrdinalIgnoreCase))
+                        lastError = new(EngineError.Unsupported, "impersonation");
+                    if (item is ItemFailed failed)
+                    {
+                        if (lastError?.Code == "impersonation") failed = failed with { Error = EngineError.Unsupported, Code = "impersonation" };
+                        failed = Settle(failed);
+                        lastError = failed;
+                        item = failed;
+                        if (failed.Error == EngineError.FormatUnsupported)
+                        {
+                            deferred.Add(failed);
+                            item = null;
+                        }
+                    }
+                    completed |= item is ItemFinished or LinkCollection;
                 }
-                completed |= item is ItemFinished or LinkCollection;
             }
             catch (ExtractorProcessException exception)
             {
-                var error = lastError?.Error ?? EngineError.Unavailable;
-                var code = lastError?.Code ?? "exit_" + exception.ExitCode;
-                await RecordAsync(error, code).ConfigureAwait(false);
-                logger.LogInformation("Download process ended with {ExitCode} ({Code}).", exception.ExitCode, code.Split('\n')[0]);
-                throw new EngineFailedException(error, code);
+                processFailure = exception;
             }
             catch (OutboundWifiRequiredException)
             {
@@ -181,6 +183,33 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
                 throw new EngineFailedException(EngineError.Blocked, "outbound_blocked");
             }
 
+            if (ended || processFailure is not null)
+            {
+                foreach (var held in deferred)
+                {
+                    var settled = Settle(held);
+                    if (ReferenceEquals(lastError, held)) lastError = settled;
+                    yield return settled;
+                }
+                if (lastError is not null) lastError = Settle(lastError);
+
+                if (processFailure is not null)
+                {
+                    var error = lastError?.Error ?? EngineError.Unavailable;
+                    var code = lastError?.Code ?? "exit_" + processFailure.ExitCode;
+                    await RecordAsync(error, code).ConfigureAwait(false);
+                    logger.LogInformation("Download process ended with {ExitCode} ({Code}).", processFailure.ExitCode, code.Split('\n')[0]);
+                    throw new EngineFailedException(error, code);
+                }
+
+                if (!completed && lastError is null)
+                    lastError = new(EngineError.Unavailable, "no_output");
+                await RecordAsync(lastError?.Error, lastError?.Code).ConfigureAwait(false);
+                if (!completed && lastError is not null)
+                    throw new EngineFailedException(lastError.Error, lastError.Code);
+                break;
+            }
+
             if (item is not null)
             {
                 // Some generic extractors return full video entries even in flat mode. Stop the
@@ -193,6 +222,12 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
                 yield return item;
             }
         }
+
+        ItemFailed Settle(ItemFailed failed) =>
+            failed.Error == EngineError.FormatUnsupported
+                && problems.TryGetValue(failed.SourceId ?? (problems.Count == 1 ? problems.Keys.First() : ""), out var problem)
+                ? failed with { Error = problem }
+                : failed;
 
         async Task RecordAsync(EngineError? error, string? code)
         {

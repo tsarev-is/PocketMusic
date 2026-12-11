@@ -1,5 +1,6 @@
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Sources;
@@ -240,6 +241,52 @@ public sealed class SoulseekDownloadTests
         Assert.That(job.Reason, Is.EqualTo(DownloadReason.ChoiceRequired));
         Assert.That(DownloadActions.For(job), Does.Contain(DownloadAction.AddToWishlist).And.Contain(DownloadAction.ChooseVersion));
         Assert.That(fixture.Session.SharingActive, Is.False);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AReplacementCandidateFromAPeerGoesToTheJournalAndNeverAddsATrack(bool trashedFirst)
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.BuildRunner();
+        var h = fixture.Downloads;
+        var target = await ReplacementTargetTests.PublishAsync(h, "Title");
+        var version = await ReplacementTargetTests.Version(h, target);
+        var track = await File.ReadAllBytesAsync(AudioFiles.Tagged(Path.Combine(fixture.Library.Root, "better.mp3"), "Title", "Artist", "Album"));
+        var hit = SoulseekFixture.Hit(size: track.Length);
+        fixture.Wire.Download = async (_, path, _, _, token) => await File.WriteAllBytesAsync(path, track, token);
+        h.Verifier.Probe = _ => new(true, 60_000);
+        var id = (await fixture.Coordinator.EnqueueReplacementAsync(target, version, FileSwapKind.Manual, Request(hit)))!.Value;
+        if (trashedFirst)
+            await fixture.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET state='trashed' WHERE id=@t", ("@t", target)));
+
+        await fixture.Runner.RunAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+        var job = await h.JobAsync(id);
+        var primary = fixture.Library.Read(c => c.Scalar<string>($"""
+            SELECT f.sha256 FROM track_file tf JOIN file f ON f.id=tf.file_id WHERE tf.track_id={target} AND tf.is_primary=1
+            """));
+        Assert.Multiple(() =>
+        {
+            Assert.That(h.Safety.TrackCount(), Is.EqualTo(1), "a peer's candidate never becomes a new track");
+            Assert.That(h.Publishing.Requests, Is.Empty);
+            if (trashedFirst)
+            {
+                Assert.That((job.State, job.Reason), Is.EqualTo((DownloadState.Cancelled, DownloadReason.TargetRemoved)));
+                Assert.That(fixture.Wire.Transfers, Is.Empty, "no request to the peer");
+                Assert.That(primary, Is.EqualTo(version.Sha256));
+            }
+            else
+            {
+                Assert.That(job.State, Is.EqualTo(DownloadState.Imported));
+                Assert.That(job.TrackId, Is.EqualTo(target));
+                Assert.That(fixture.Wire.Transfers, Has.Count.EqualTo(1));
+                Assert.That(primary, Is.EqualTo(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(track))));
+                Assert.That(fixture.Library.Count($"SELECT count(*) FROM file_swap WHERE download_job_id={id} AND kind='manual' AND state='done'"),
+                    Is.EqualTo(1));
+            }
+        });
     }
 
     private static DownloadRequest Request(SoulseekHit hit) =>

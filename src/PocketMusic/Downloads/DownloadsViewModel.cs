@@ -392,7 +392,9 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     /// </returns>
     public async Task TouchAsync(DownloadRowModel row)
     {
-        if (row.Job.State == DownloadState.Imported)
+        // A candidate that stopped because its track changed still opens that track, like a finished row.
+        if (row.Job.State == DownloadState.Imported
+            || row.Job is { State: DownloadState.Cancelled, IsReplacement: true } && row.Actions.Contains(DownloadAction.Open))
         {
             if (row.Job.OtherRecording && row.Job.TrackId is { } track && _details != null)
             {
@@ -644,14 +646,14 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
             return;
         }
         var tracks = (job.IsWorkItem ? new List<DownloadJob> { job } : Descendants(job).Where(j => j.Kind == DownloadKind.Track).ToList())
-            .Select(j => j.TrackId).OfType<long>().Distinct().ToList();
+            .Select(j => j.Replacement?.TrackId ?? j.TrackId).OfType<long>().Distinct().ToList();
         if (tracks.Count == 0)
         {
             return;
         }
 
         var release = await _coordinator.Store.ReleaseOfAsync(tracks[0]).ConfigureAwait(true);
-        // A track opens its album at that track; an album opens its album.
+        // A track opens its album at that track; an album opens its album. A replacement candidate opens the track it is for.
         var album = release is { } releaseId ? new AlbumRef(releaseId, job.IsWorkItem ? tracks[0] : null) : null;
         if (album is null || !_navigator.Open(album))
         {
@@ -873,7 +875,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     private void ScheduleExpiry(IReadOnlyList<DownloadJob> jobs, DateTimeOffset now)
     {
         // «Готово» keeps a job for 7 days: the list is read again when the next one leaves, also without any change of the jobs.
-        var next = jobs.Where(j => j.ParentId is null && j.State == DownloadState.Imported)
+        var next = jobs.Where(j => j.ParentId is null && DownloadActions.SectionOf(j) == DownloadSection.Done)
             .Select(j => (j.FinishedAt ?? j.UpdatedAt) + DownloadActions.DoneWindow)
             .Where(t => t > now)
             .DefaultIfEmpty(DateTimeOffset.MaxValue)
@@ -1080,7 +1082,7 @@ public sealed partial class DownloadRowModel : ObservableObject
     /// <summary>
     /// Gets the title.
     /// </summary>
-    public string Title => Job.Title;
+    public string Title => DownloadTexts.RowTitle(Job);
 
     /// <summary>
     /// Gets the screen.

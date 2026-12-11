@@ -177,7 +177,7 @@ public static class DownloadActions
     public static bool IsFinalReason(DownloadReason reason) => reason is DownloadReason.Protected or DownloadReason.Private or
         DownloadReason.AgeRestricted or DownloadReason.Unsupported or DownloadReason.FormatUnsupported or DownloadReason.Bandcamp or
         DownloadReason.Channel or DownloadReason.EmptyPlaylist or DownloadReason.NoAudio or DownloadReason.MuxedOnly or
-        DownloadReason.SubscriptionOnly or DownloadReason.RegionRestricted or DownloadReason.PurchaseRequired;
+        DownloadReason.SubscriptionOnly or DownloadReason.RegionRestricted or DownloadReason.PurchaseRequired or DownloadReason.DrcOnly;
 
     /// <summary>
     /// The main action of a reason.
@@ -198,7 +198,8 @@ public static class DownloadActions
         DownloadReason.ChoiceRequired => DownloadAction.ChooseVersion,
         DownloadReason.ScheduleRefused => DownloadAction.StartAgain,
         DownloadReason.Blocked => DownloadAction.Retry,
-        DownloadReason.Unavailable or DownloadReason.SubscriptionOnly or DownloadReason.RegionRestricted or DownloadReason.PeerUnavailable => DownloadAction.OtherSource,
+        DownloadReason.Unavailable or DownloadReason.SubscriptionOnly or DownloadReason.RegionRestricted or DownloadReason.PeerUnavailable
+            or DownloadReason.DrcOnly => DownloadAction.OtherSource,
         DownloadReason.PeerQueued => DownloadAction.Pause,
         DownloadReason.ConnectionLost => DownloadAction.Retry,
         DownloadReason.Protected => DownloadAction.Remove,
@@ -207,7 +208,8 @@ public static class DownloadActions
         DownloadReason.PartialAlbum => DownloadAction.RetryAlbum,
         DownloadReason.Lost => DownloadAction.DownloadAgain,
         DownloadReason.NoMatchingCopy => DownloadAction.AddToWishlist,
-        DownloadReason.AlreadyInCollection => DownloadAction.Open,
+        DownloadReason.AlreadyInCollection or DownloadReason.AlreadyThisCopy or DownloadReason.TargetChanged => DownloadAction.Open,
+        DownloadReason.TargetRemoved or DownloadReason.TargetRevoked => DownloadAction.Remove,
         DownloadReason.Live => DownloadAction.RetryLater,
         DownloadReason.SourceDisabled => DownloadAction.EnableSource,
         DownloadReason.Channel => DownloadAction.FindArtist,
@@ -264,6 +266,9 @@ public static class DownloadActions
                 // Past the commit point: the file goes into the collection whatever the owner does now.
                 return actions;
             case DownloadState.Cancelled:
+                // A candidate cancelled because its track changed still leads to that track.
+                if (job is { IsReplacement: true, Reason: DownloadReason.TargetChanged })
+                    actions.Add(DownloadAction.Open);
                 return actions;
             case DownloadState.Paused:
                 actions.Add(DownloadAction.Resume);
@@ -280,7 +285,8 @@ public static class DownloadActions
                     ? hasRetryableTracks ? DownloadAction.RetryAlbum : DownloadAction.Remove
                     : ForReason(job.Reason) ?? DownloadAction.Retry;
                 actions.Add(main);
-                if (job.Reason is DownloadReason.Unavailable or DownloadReason.SubscriptionOnly or DownloadReason.RegionRestricted)
+                if (job.Reason is DownloadReason.Unavailable or DownloadReason.SubscriptionOnly or DownloadReason.RegionRestricted
+                    or DownloadReason.DrcOnly)
                 {
                     actions.Add(DownloadAction.Remove);
                 }
@@ -330,7 +336,7 @@ public static class DownloadActions
         return job.State switch
         {
             DownloadState.Imported => DownloadSection.Done,
-            DownloadState.Cancelled => null,
+            DownloadState.Cancelled => IsListedCancel(job) ? DownloadSection.Done : null,
             DownloadState.Failed => DownloadSection.Errors,
             DownloadState.WaitingForUser when job.Reason is DownloadReason.LowSpace => DownloadSection.Waiting,
             DownloadState.WaitingForUser => DownloadSection.NeedsAction,
@@ -339,6 +345,11 @@ public static class DownloadActions
             _ => DownloadSection.Waiting,
         };
     }
+
+    // The owner did not cancel these: the replacement candidate stopped because its track changed or left the library, and the
+    // row says so under «Готово».
+    private static bool IsListedCancel(DownloadJob job) =>
+        job is { IsReplacement: true, Reason: DownloadReason.TargetChanged or DownloadReason.TargetRemoved };
 
     /// <summary>
     /// Groups the top-level jobs into the sections of «Загрузки», in order: «Нужно ваше действие», «Ошибки», «Активные»,

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Sources;
 
@@ -67,7 +68,8 @@ public sealed partial class DownloadJobStore
             // The original format is part of the durable reference: a failed attempt clears the job's format ID, the profile stays.
             var format = source.Format is { } original && DownloadRepairTarget.IsFormat(original) ? original : null;
             var job = Insert(c, withPreferences(new DownloadRequest(DownloadKind.Track, item, WifiOnly: source.WifiOnly)), null,
-                repair: target with { Format = format }, repairTrackId: source.TrackId);
+                repair: target with { Format = format },
+                replacement: new(source.TrackId, new(fileId, originalHash), FileSwapKind.Repair));
             if (format is not null)
                 c.Execute("UPDATE download_job SET format_id=@format WHERE id=@id", ("@format", format), ("@id", job));
             return true;

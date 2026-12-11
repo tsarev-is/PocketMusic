@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.Soulseek;
 
@@ -173,6 +174,64 @@ public sealed class DownloadCoordinator
     {
         if (await _store.EnqueueRepairAsync(fileId, path, originalHash, WithPreferences, token).ConfigureAwait(false))
             await ScheduleAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Queues a replacement candidate for an existing track («Найти копию лучше», a manual or background upgrade). The job
+    /// downloads into staging, checks the file and hands it to the logical replacement journal; the track is never duplicated.
+    /// </summary>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <param name="expected">
+    /// The version of its primary file the decision was made against.
+    /// </param>
+    /// <param name="kind">
+    /// <see cref="FileSwapKind.Manual"/>; upgrade candidates arrive with their privacy grant in quality upgrades.
+    /// </param>
+    /// <param name="request">
+    /// The source of the candidate.
+    /// </param>
+    /// <param name="token">
+    /// Stops the wait for the database.
+    /// </param>
+    /// <returns>
+    /// The job, or <see langword="null"/> when the track or its primary file changed since the decision: nothing is downloaded.
+    /// </returns>
+    public async Task<long?> EnqueueReplacementAsync(long trackId, FileSwapVersion expected, FileSwapKind kind, DownloadRequest request,
+        CancellationToken token = default)
+    {
+        var queued = await _store.EnqueueReplacementAsync(trackId, expected, kind, WithPreferences(request), token).ConfigureAwait(false);
+        if (queued is { Created: true })
+            await ScheduleAsync().ConfigureAwait(false);
+        return queued?.Id;
+    }
+
+    /// <summary>
+    /// Withdraws the unfinished replacement candidates of a track («Замена отозвана»). A candidate the journal already holds is
+    /// settled by the journal; every other one stops without further requests and its staging is deleted.
+    /// </summary>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <param name="token">
+    /// Stops the wait for the database.
+    /// </param>
+    /// <returns>
+    /// The number of cancelled candidates.
+    /// </returns>
+    public async Task<int> RevokeReplacementsAsync(long trackId, CancellationToken token = default)
+    {
+        var cancelled = new List<DownloadJob>();
+        foreach (var id in await _store.ReplacementsOfAsync(trackId, token).ConfigureAwait(false))
+        {
+            if (await _store.CancelReplacementAsync(id, DownloadReason.TargetRevoked, check: false).ConfigureAwait(false) is { } job)
+                cancelled.Add(job);
+        }
+        await _runner.ReleaseAsync(cancelled.Select(j => j.Id).ToList()).ConfigureAwait(false);
+        foreach (var job in cancelled)
+            DeleteQuietly(job.StagingPath ?? DownloadStaging.Of(_directories.StagingDirectory, job.Id));
+        return cancelled.Count;
     }
 
     private DownloadRequest WithPreferences(DownloadRequest request)
@@ -670,7 +729,8 @@ public sealed class DownloadCoordinator
     public async Task ClearDoneAsync()
     {
         var jobs = await _store.GetAllAsync().ConfigureAwait(false);
-        await _store.RemoveAsync(jobs.Where(j => j.ParentId is null && j.State == DownloadState.Imported).Select(j => j.Id).ToList())
+        // Everything «Готово» shows, also a replacement candidate that stopped because its track changed.
+        await _store.RemoveAsync(jobs.Where(j => j.ParentId is null && DownloadActions.SectionOf(j) == DownloadSection.Done).Select(j => j.Id).ToList())
             .ConfigureAwait(false);
     }
 
@@ -726,6 +786,23 @@ public sealed class DownloadCoordinator
         }
     }
 
+    // A replacement candidate that waits (paused, for the network, for the owner) is checked at the start too: once its track
+    // changed or left the library, it stops and its staged bytes go, without a request to the source. A job in a working state
+    // is checked by its recovery; a candidate whose target is current keeps its state.
+    private async Task CancelStaleReplacementsAsync()
+    {
+        var cancelled = new List<DownloadJob>();
+        foreach (var job in (await _store.GetAllAsync().ConfigureAwait(false))
+            .Where(j => j.IsReplacement && !j.IsFinished && !DownloadStateMachine.IsActive(j.State)))
+        {
+            var reason = DownloadJobStore.ReasonOf(await _store.GetTargetStateAsync(job).ConfigureAwait(false));
+            if (reason != DownloadReason.None && await _store.CancelReplacementAsync(job.Id, reason).ConfigureAwait(false) is { } stopped)
+                cancelled.Add(stopped);
+        }
+        foreach (var job in cancelled)
+            DeleteQuietly(job.StagingPath ?? DownloadStaging.Of(_directories.StagingDirectory, job.Id));
+    }
+
     private async Task ReconcileOnceAsync()
     {
         if (_runner.IsRunning)
@@ -733,6 +810,7 @@ public sealed class DownloadCoordinator
             return;
         }
 
+        await CancelStaleReplacementsAsync().ConfigureAwait(false);
         var pending = _work.IsDownloadJobPending;
         var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => j.IsWorkItem).ToList();
         var working = jobs.Where(j => DownloadStateMachine.IsActive(j.State)).ToList();

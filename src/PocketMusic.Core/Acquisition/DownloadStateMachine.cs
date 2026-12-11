@@ -134,9 +134,11 @@ public static class DownloadStateMachine
         {
             DownloadTrigger.NeedsChoice => DownloadReason.ChoiceRequired,
             DownloadTrigger.ScheduleRefused => DownloadReason.ScheduleRefused,
-            DownloadTrigger.AlreadyImported => DownloadReason.AlreadyInCollection,
+            // A replacement candidate that already is the track's file ends «Уже эта копия».
+            DownloadTrigger.AlreadyImported => reason == DownloadReason.AlreadyThisCopy ? reason : DownloadReason.AlreadyInCollection,
             DownloadTrigger.WaitForNetwork => reason == DownloadReason.WifiRequired ? DownloadReason.WifiRequired : DownloadReason.NoNetwork,
-            DownloadTrigger.WaitForUser or DownloadTrigger.Fail or DownloadTrigger.TransferCondition => reason,
+            // A cancel keeps the reason it was given: a replacement candidate says why it stopped («Файл трека изменился»).
+            DownloadTrigger.WaitForUser or DownloadTrigger.Fail or DownloadTrigger.TransferCondition or DownloadTrigger.Cancel => reason,
             _ => DownloadReason.None,
         };
     }

@@ -321,6 +321,14 @@ public sealed class DownloadRepairTests
         await Batches(h).RunAsync(h.WebmCheck(), default);
         var job = (await h.Store.GetAllAsync()).Single();
         var staged = AudioFiles.Copy(DownloadContainerTests.CuedWebm, Path.Combine(h.StagingOf(job.Id), "repair.webm"));
+        // The journal takes a candidate only from a live job: the job is past its check, as the executor hands it over.
+        if (job.State == DownloadState.Failed)
+            await h.Store.ApplyAsync(job.Id, DownloadTrigger.Retry);
+        await h.Store.ApplyAsync(job.Id, DownloadTrigger.Start);
+        await h.Store.ApplyAsync(job.Id, DownloadTrigger.Downloaded, update: j => j with { StagedFile = staged });
+        await h.Store.ApplyAsync(job.Id, DownloadTrigger.Verified);
+        job = await h.JobAsync(job.Id);
+        Assert.That(job.State, Is.EqualTo(DownloadState.Publishing));
         var listing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseListing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var copied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -651,14 +659,15 @@ public sealed class DownloadRepairTests
         Assert.That(completed.TrackId, Is.EqualTo(published.TrackId));
         Assert.That(h.Engine.Units.Single().Owner.SourceId, Is.EqualTo(queued.SourceId));
         Assert.That(YtDlpProtocol.Arguments(h.Engine.Units.Single(), h.Safety.Directories.StagingDirectory),
-            Does.Contain("bestaudio[acodec=opus][ext=webm]"));
+            Does.Contain("bestaudio[acodec=opus][ext=webm][format_id!*=-drc]"));
         var recorded = queued.RepairTarget!.Value with { Format = "250-drc" };
         var alternateProfile = h.Engine.Units.Single() with
         {
             Owner = queued with { RepairCodec = "vorbis", FormatId = null, TargetRef = recorded.ToString() },
         };
         Assert.That(YtDlpProtocol.Arguments(alternateProfile, h.Safety.Directories.StagingDirectory),
-            Does.Contain("250-drc[acodec=vorbis][ext=webm]"), "the recorded profile survives a cleared format ID, without a fallback");
+            Does.Contain("250[acodec=vorbis][ext=webm][format_id!*=-drc]"),
+            "the recorded profile survives a cleared format ID, without a fallback; a -drc copy is repaired from the regular stream");
         Assert.That(h.Library.Count($"SELECT count(*) FROM file_swap WHERE download_job_id={queued.Id} AND kind='repair' AND state='done'"),
             Is.EqualTo(1));
         Assert.That(File.Exists(published.TargetPath), Is.False);
@@ -681,19 +690,22 @@ public sealed class DownloadRepairTests
         Assert.That(h.Library.Count("SELECT count(*) FROM file_swap"), Is.EqualTo(accepted ? 1 : 0));
     }
 
-    [TestCase("251", true)]
-    [TestCase("250", false)]
-    [TestCase(null, false)]
-    public async Task RepairAcceptsOnlyTheOriginalSourceFormat(string? downloaded, bool accepted)
+    [TestCase("251", "251", true)]
+    [TestCase("251", "250", false)]
+    [TestCase("251", null, false)]
+    [TestCase("251-drc", "251", true)]
+    [TestCase("251-drc", "251-drc", false)]
+    public async Task RepairAcceptsOnlyTheOriginalSourceFormat(string recorded, string? downloaded, bool accepted)
     {
         await using var h = await DownloadHarness.CreateAsync();
         var published = await PublishAsync(h, "profile", damaged: true);
         await Batches(h).RunAsync(h.WebmCheck(), default);
         var queued = (await h.Store.GetAllAsync()).Single();
-        var target = queued.RepairTarget!.Value with { Format = "251" };
+        // A copy an earlier version took from 251-drc is repaired from the regular 251: selection and check agree.
+        var target = queued.RepairTarget!.Value with { Format = recorded };
         var job = queued with { TargetRef = target.ToString(), FormatId = downloaded, ExpectedDurationMs = 4000 };
         Assert.That(YtDlpProtocol.Arguments(new DownloadUnit(job, [job]), h.Safety.Directories.StagingDirectory),
-            Does.Contain("251[acodec=opus][ext=webm]"));
+            Does.Contain("251[acodec=opus][ext=webm][format_id!*=-drc]"));
         var staged = AudioFiles.Copy(DownloadContainerTests.CuedWebm, Path.Combine(h.StagingOf(job.Id), "repair.webm"));
         h.RepairDecoder = new RepairDecode(4000, fail: false);
 

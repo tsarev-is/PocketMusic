@@ -335,6 +335,49 @@ public sealed class DownloadsViewTests
     }
 
     [AvaloniaTest]
+    public async Task ReplacementCandidateRow_NamesItsTrack_AndOpenLeadsToThatTrack()
+    {
+        await using var s = Screen.Create();
+        const long track = 701, file = 702, release = 703;
+        const string title = "Кукушка", artist = "Кино";
+        var sha = new string('c', 64);
+        await s.Shell.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO artist(id,name,name_norm,sort_name) VALUES(704,'Кино','кино','Кино');
+            INSERT INTO release(id,title,title_norm,album_artist_id,created_at) VALUES(703,'Группа крови','группа крови',704,1);
+            INSERT INTO recording(id,title) VALUES(705,'Кукушка');
+            INSERT INTO recording_artist(recording_id,artist_id) VALUES(705,704);
+            INSERT INTO track(id,recording_id,release_id,title_norm,added_at) VALUES(701,705,703,'кукушка',1);
+            INSERT INTO file(id,path,size,mtime,container,codec,tags_read_at,sha256) VALUES(702,'/music/kukushka.mp3',4000,1,'mp3','mp3',1,@sha);
+            INSERT INTO track_file(track_id,file_id,is_primary) VALUES(701,702,1);
+            """, ("@sha", sha)));
+        var queued = await s.Store.EnqueueReplacementAsync(track, new FileSwapVersion(file, sha), FileSwapKind.Manual, Track("better", "Другая копия"));
+        var id = queued!.Value.Id;
+        await s.Store.ApplyAsync(id, DownloadTrigger.Start);
+        await s.Store.ApplyAsync(id, DownloadTrigger.Downloaded, update: j => j with { StagedFile = "/staging/better.webm" });
+        await s.Store.ApplyAsync(id, DownloadTrigger.Verified);
+        await s.Store.ApplyAsync(id, DownloadTrigger.Published, update: j => j with { StagedFile = null, Quality = "Opus 160" });
+        s.Open();
+        await s.RefreshAsync();
+
+        var row = s.Shell.Get<Control>("DownloadRow." + id);
+        var texts = row.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+        var open = s.Shell.Get<Control>("DownloadAction.Open." + id);
+        Assert.Multiple(() =>
+        {
+            Assert.That(texts, Does.Contain($"Копия лучше для: {artist} - {title}"));
+            Assert.That(texts, Does.Contain("YouTube Music · Opus 160"));
+            Assert.That(texts.Any(t => t is not null && (t.Contains('—') || t.Contains('✓') || t.Contains('→'))), Is.False);
+            Assert.That(open.IsEffectivelyVisible, Is.True);
+        });
+
+        // «Открыть» belongs to the row: a press anywhere on it opens.
+        s.Shell.Click("DownloadRowSurface." + id);
+        s.Settle();
+
+        Assert.That(s.Shell.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new AlbumRef(release, track)), "the existing track, not a new one");
+    }
+
+    [AvaloniaTest]
     public async Task Album_OpensAndClosesItsTracks()
     {
         await using var s = Screen.Create();
