@@ -26,8 +26,28 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     ILogger<SettingsViewModel> logger, Core.Acquisition.DownloadCoordinator? downloads = null, Core.Sources.YouTube.YouTubeHealth? health = null,
     Core.Sources.Bandcamp.BandcampClient? bandcamp = null, Core.Preview.PreviewController? preview = null, INetworkStatus? network = null,
     Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null,
-    CoverPolicy? covers = null, ExternalServices? externalServices = null, Core.Sources.SoundCloud.SoundCloudHealth? soundCloud = null) : ObservableObject
+    CoverPolicy? covers = null, ExternalServices? externalServices = null, Core.Sources.SoundCloud.SoundCloudHealth? soundCloud = null,
+    IAppSettings? appSettings = null) : ObservableObject
 {
+    /// <summary>
+    /// «Приоритет источников для альбомов»: «официальные» or «качество».
+    /// </summary>
+    public Core.Acquisition.Discography.AlbumSourcePriority AlbumPriority => Core.Acquisition.Discography.AlbumSourcePolicy.Read(appSettings);
+
+    /// <summary>
+    /// Changes «Приоритет источников для альбомов»; the next choices of the source of an album follow it, a download that runs does not.
+    /// </summary>
+    /// <param name="priority">
+    /// The priority.
+    /// </param>
+    public void SetAlbumPriority(Core.Acquisition.Discography.AlbumSourcePriority priority)
+    {
+        if (appSettings is null || priority == AlbumPriority)
+            return;
+        Core.Acquisition.Discography.AlbumSourcePolicy.Write(appSettings, priority);
+        OnPropertyChanged(nameof(AlbumPriority));
+    }
+
     /// <summary>
     /// Whether SoundCloud is switched on.
     /// </summary>
@@ -182,7 +202,7 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
             return;
         var enabled = !BandcampEnabled;
         await downloads.SetBandcampAsync(enabled).ConfigureAwait(true);
-        if (!enabled && preview is { } activePreview && (activePreview.Current?.Raw.Source == SourceIds.Bandcamp ||
+        if (!enabled && preview is { } activePreview && (activePreview.Playing?.Raw.Source == SourceIds.Bandcamp ||
             activePreview.PendingRef?.StartsWith(SourceIds.Bandcamp + ":", StringComparison.Ordinal) == true))
             await activePreview.CloseAsync().ConfigureAwait(true);
     }

@@ -32,8 +32,8 @@ public sealed class DiscographyPages(IServiceProvider services)
     internal DiscographyDownloads Downloads => services.GetRequiredService<DiscographyDownloads>();
     internal DownloadJobStore Jobs => services.GetRequiredService<DownloadJobStore>();
 
-    internal DiscographyViewModel Artist(DiscographyArtist artist) => new(artist, Store, Catalog, Downloads, Jobs, Logger<DiscographyViewModel>(),
-        services.GetService<Core.Platform.INetworkStatus>());
+    internal DiscographyViewModel Artist(DiscographyArtist artist, string? mbid = null) => new(artist, Store, Catalog, Downloads, Jobs, Logger<DiscographyViewModel>(),
+        services.GetService<Core.Platform.INetworkStatus>(), mbid);
 
     internal void OpenSource(string? url)
     {
@@ -54,7 +54,8 @@ public sealed class DiscographyPages(IServiceProvider services)
     internal void Register(PageRegistry pages)
     {
         pages.Register<DiscographyAlbumRef>(target => target, context => Album((DiscographyAlbumRef)context));
-        pages.Register<NetworkArtistRef>(target => Artist(new(target.Name, NetworkId: target.BrowseId, NetworkImage: target.Thumbnail, Source: target.Source)), context => ArtistPage((DiscographyViewModel)context));
+        pages.Register<NetworkArtistRef>(target => Artist(new(target.Name, NetworkId: target.BrowseId, NetworkImage: target.Thumbnail, Source: target.Source), target.Mbid),
+            context => ArtistPage((DiscographyViewModel)context));
         pages.Register<NetworkAlbumRef>(target => new DiscographyAlbumRef(new(target.Artist ?? ""),
             target.Source == SourceIds.Bandcamp
                 ? new CatalogRelease(Core.Sources.Bandcamp.BandcampDiscography.Key("a", target.BrowseId), target.Title, ReleaseTypes.None)

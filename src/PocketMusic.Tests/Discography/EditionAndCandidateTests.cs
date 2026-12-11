@@ -210,6 +210,19 @@ public sealed class EditionAndCandidateTests
     }
 
     [Test]
+    public void TrackOfACandidateOfAnotherSourceIsNeverGivenAYouTubeAddress()
+    {
+        var edition = Edition(count: 3);
+        var folder = Copy(edition, "peer") with { Source = "Soulseek", IsPlaylist = false };
+        var candidate = DiscographyMatching.Rank(edition, [folder]).Single();
+
+        var request = DiscographyDownloads.Request(new(edition, new(new Dictionary<int, OwnedTrack>(), 3), [candidate]), false);
+
+        Assert.That(request.Children!.Select(c => c.Item.Source), Is.All.EqualTo("Soulseek"));
+        Assert.That(request.Children!.Select(c => c.Item.Url), Is.All.Null, "a source without a downloader gets no address of another source");
+    }
+
+    [Test]
     public void MatchingTheOriginalTracklistIgnoresBonusTracksAndPrefersTheClosestRepeatedTitle()
     {
         var edition = Edition(count: 10);

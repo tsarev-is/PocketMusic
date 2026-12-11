@@ -12,6 +12,11 @@ public sealed record SoulseekPeer(string Name, bool FreeSlot, int QueueLength, i
 {
     internal double Availability => (FreeSlot ? 0.5 : 0) +
         0.5 / (1 + Math.Max(0, QueueLength) + 1 - Math.Atan(Math.Max(0, Speed) / 100_000d) / Math.PI);
+
+    /// <summary>
+    /// Gets the slot, the queue and the speed in KB/s, as the federated search weighs and shows the availability of every copy.
+    /// </summary>
+    public PeerState State => new(FreeSlot, QueueLength, Speed / 1024d);
 }
 public sealed record SoulseekHit(SoulseekPeer Peer, SoulseekFile File);
 public sealed record SoulseekTrack(string Folder, string Extension, string Title, string? Artist, string? Album,

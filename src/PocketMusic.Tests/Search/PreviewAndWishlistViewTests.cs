@@ -48,6 +48,56 @@ public sealed class PreviewAndWishlistViewTests
         Assert.That(shell.Session.IsPreview, Is.True);
     }
 
+    private sealed class EnginePreview(PlaybackCoordinator engine) : IPreviewPlayback
+    {
+        public Task StartPreview(PreviewItem item)
+        {
+            engine.StartPreview(item);
+            return Task.CompletedTask;
+        }
+
+        public Task ReplacePreviewStream(PreviewItem item) => Task.CompletedTask;
+
+        public Task EndPreview(bool restore = true)
+        {
+            engine.EndPreview();
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class StreamResolver : Core.Preview.IPreviewStreamResolver
+    {
+        public Task<PreviewItem> ResolveAsync(Core.Search.Online.NormalizedCopy copy, CancellationToken token) =>
+            Task.FromResult(new PreviewItem(copy.Ref, "https://stream.example/a", new Dictionary<string, string>(), copy.Title, copy.Artists.FirstOrDefault(),
+                copy.Raw.DurationMs));
+    }
+
+    [AvaloniaTest]
+    public async Task MiniPlayer_FragmentOfAnotherCopyOfTheCardNamesItsSource()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+        using var controller = new Core.Preview.PreviewController(shell.Playback, new EnginePreview(shell.Playback.Engine), new StreamResolver(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Core.Preview.PreviewController>.Instance);
+        using var model = new MiniPlayerViewModel(shell.Session, shell.Playback.Clock, preview: controller);
+        var view = new MiniPlayerView(model);
+        var window = new Window { Width = 360, Height = 120, Content = view };
+        window.Show();
+        var shown = Core.Search.Online.ResultNormalizer.Normalize(new Core.Sources.RawResult(Core.Sources.RawKind.Track, "Soulseek", "peer|Creep.mp3", "", [], null,
+            239_000, 0.5) { FilePath = @"Radiohead\Pablo Honey\02 - Creep.mp3" });
+        var fragment = Core.Search.Online.ResultNormalizer.Normalize(Raws.Track("vid00000003", "Creep", "Radiohead", officiality: 0.2));
+
+        await controller.StartAsync(fragment, shown);
+        shell.Pump();
+
+        var badge = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "MiniPreview");
+        Assert.That(badge.IsEffectivelyVisible, Is.True);
+        Assert.That(badge.Text, Is.EqualTo("ПРЕВЬЮ · YouTube Music"));
+        Assert.That(model.AccessibleName, Does.StartWith("превью · youtube music: "));
+        Assert.That(controller.Current?.Ref, Is.EqualTo(shown.Ref), "«Скачать» takes the copy the card shows");
+        window.Close();
+    }
+
     [AvaloniaTest]
     public async Task MiniPlayer_AfterThePreviewTheOwnersTrackIsBackWithoutTheBadge()
     {

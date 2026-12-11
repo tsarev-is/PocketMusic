@@ -37,7 +37,7 @@ internal sealed class DiscographyRig : IAsyncDisposable
         Catalog = new(Store, Metadata.Client, Metadata.Covers, YouTube, youTubeAlbums, Metadata.Cache, work.Library.Log.For<DiscographyCatalog>(), _artistPage, bandcamp);
         work.BuildRunner(trackSearch: Search);
         Downloads = new(Store, Catalog, YouTube, Search, work.Coordinator, work.Files, work.Library.Storage,
-            work.Safety.Directories, work.Library.Log.For<DiscographyDownloads>(), Metadata.YouTubeCovers);
+            work.Safety.Directories, work.Library.Log.For<DiscographyDownloads>(), Metadata.YouTubeCovers, bandcamp: bandcamp);
         Wishlist = new(work.Library.Writer, work.Library.Time);
         WishlistDownloads = new(Wishlist, Search, work.Coordinator, Metadata.Cache, Downloads,
             new CollectionMatcher(work.Library.Database, new AlbumTotals()), youTubeAlbums);
@@ -54,7 +54,16 @@ internal sealed class DiscographyRig : IAsyncDisposable
     {
         Catalog = new(Store, Metadata.Client, Metadata.Covers, YouTube, _albums, Metadata.Cache, Work.Library.Log.For<DiscographyCatalog>(), _artistPage, _bandcamp, soundCloud);
         Downloads = new(Store, Catalog, YouTube, Search, Work.Coordinator, Work.Files, Work.Library.Storage,
-            Work.Safety.Directories, Work.Library.Log.For<DiscographyDownloads>(), Metadata.YouTubeCovers);
+            Work.Safety.Directories, Work.Library.Log.For<DiscographyDownloads>(), Metadata.YouTubeCovers, bandcamp: _bandcamp);
+    }
+
+    /// <summary>
+    /// Gives the downloads the settings where «Приоритет источников для альбомов» is read.
+    /// </summary>
+    internal void UseSettings(IAppSettings settings)
+    {
+        Downloads = new(Store, Catalog, YouTube, Search, Work.Coordinator, Work.Files, Work.Library.Storage,
+            Work.Safety.Directories, Work.Library.Log.For<DiscographyDownloads>(), Metadata.YouTubeCovers, settings, _bandcamp);
     }
 
     internal DownloadHarness Work { get; }

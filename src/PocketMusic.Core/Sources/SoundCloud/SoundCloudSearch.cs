@@ -57,6 +57,11 @@ public sealed class SoundCloudSearch(SoundCloudClient client, ExternalServices s
     public bool CanPreview => true;
 
     /// <summary>
+    /// SoundCloud asks for the Latin spelling of a Cyrillic query itself (tracks and accounts only).
+    /// </summary>
+    public bool PlansOwnVariants => true;
+
+    /// <summary>
     /// The variants of a query: the query, and for a Cyrillic one also its Latin spelling.
     /// </summary>
     /// <param name="query">

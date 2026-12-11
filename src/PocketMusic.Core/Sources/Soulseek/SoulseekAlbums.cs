@@ -51,7 +51,7 @@ internal static class SoulseekAlbums
             return null;
 
         var copy = new AlbumCopy(SoulseekReference.Id(new(peer, new(SoulseekPaths.ReleaseFolder(tracks[0].File.Path), 0))), edition.Title, edition.Artist,
-            matches.Values.ToArray(), 0.5, new(format, bitrates.Count == 1 ? bitrates.Single() : null), SourceIds.Soulseek,
+            matches.Values.ToArray(), Officiality.TaggedFile, new(format, bitrates.Count == 1 ? bitrates.Single() : null), SourceIds.Soulseek,
             Availability: peer.Availability,
             IsPlaylist: false) { Peer = peer };
         return new(copy, matches, edition.Tracks.Count, durationsMatched);

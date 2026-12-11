@@ -1,4 +1,5 @@
 using PocketMusic.Core.Search.Matching;
+using PocketMusic.Core.Search.Text;
 using PocketMusic.Core.Sources;
 
 namespace PocketMusic.Core.Search.Online;
@@ -17,13 +18,21 @@ public sealed class OnlineResultsBuilder
         public NormalizedCopy Primary { get; set; } = first;
         public bool Frozen { get; set; }
         public bool HasBetter { get; set; }
+        public BetterCopyReason Reason { get; set; }
+    }
+
+    private sealed class Group(RawResult first)
+    {
+        public RawResult First { get; } = first;
+        public List<RawResult> Sources { get; } = [first];
+        public IReadOnlyList<ArtistIdentityChoice>? Choices { get; set; }
     }
 
     private readonly long _sequence;
     private readonly string _query;
     private readonly List<Cluster> _clusters = [];
-    private readonly List<RawResult> _albums = [];
-    private readonly List<RawResult> _artists = [];
+    private readonly List<Group> _albums = [];
+    private readonly List<Group> _artists = [];
     private readonly Dictionary<string, SourceState> _sources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OwnedMark> _owned = new(StringComparer.Ordinal);
     private bool _published;
@@ -80,20 +89,46 @@ public sealed class OnlineResultsBuilder
     /// <returns>
     /// The key of the card the result went to, or <see langword="null"/> when it was already there.
     /// </returns>
-    public string? Add(RawResult raw, string? mbid = null)
+    public string? Add(RawResult raw, string? mbid = null) => Add(raw, mbid, null);
+
+    /// <summary>
+    /// Adds one result with what a remembered MusicBrainz answer tells about its recording.
+    /// </summary>
+    /// <param name="raw">
+    /// The result.
+    /// </param>
+    /// <param name="mbid">
+    /// The MBID of the recording, if a remembered answer names it.
+    /// </param>
+    /// <param name="canonicalMs">
+    /// The duration of the recording in MusicBrainz, if known: a copy more than 15 % off is marked «длительность отличается» and is not
+    /// taken into a card by the MBID.
+    /// </param>
+    /// <returns>
+    /// The key of the card the result went to, or <see langword="null"/> when it was already there.
+    /// </returns>
+    public string? Add(RawResult raw, string? mbid, long? canonicalMs)
     {
         switch (raw.Kind)
         {
             case RawKind.Artist:
-                return _artists.Any(a => a.Ref == raw.Ref) ? null : Remember(_artists, raw);
+                return AddArtist(raw);
             case RawKind.Album:
-                return _albums.Any(a => a.Ref == raw.Ref) ? null : Remember(_albums, raw);
+                return AddAlbum(raw);
         }
 
         if (_clusters.Any(c => c.Copies.Any(x => x.Ref == raw.Ref)))
             return null;
-        var copy = ResultNormalizer.Normalize(raw) with { Mbid = mbid };
-        var cluster = _clusters.FirstOrDefault(c => RecordingClusterer.SameRecording(c.Primary, copy));
+        var copy = ResultNormalizer.Normalize(raw) with { Mbid = mbid, CanonicalDurationMs = canonicalMs };
+        if (copy.DurationDiffers)
+            copy = copy with { Mbid = null };
+        // Around the recording of MusicBrainz when one is known; otherwise greedily, to the card whose copy is closest by stage 1.
+        var cluster = (copy.Mbid is not null ? _clusters.FirstOrDefault(c => c.Copies.Any(x => x.Mbid == copy.Mbid && x.Version == copy.Version)) : null)
+            // A copy joins a card only when it is the same recording as every copy of the card, not only its face: a chain of close
+            // durations does not drift into another recording.
+            ?? _clusters.Where(c => c.Copies.All(x => RecordingClusterer.SameRecording(x, copy)))
+                .Select(c => (Cluster: c, Identity: RecordingClusterer.Identity(c.Primary, copy)))
+                .OrderByDescending(x => x.Identity).Select(x => x.Cluster).FirstOrDefault();
         if (cluster is null)
         {
             cluster = new Cluster("c" + _next++, copy);
@@ -108,18 +143,94 @@ public sealed class OnlineResultsBuilder
             if (better)
                 cluster.Primary = copy;
         }
-        else if (cluster.Primary.Raw.Restriction != SourceRestriction.None && copy.Raw.Restriction == SourceRestriction.None)
+        else if (CopyRanking.Unavailable(cluster.Primary.Raw) && !CopyRanking.Unavailable(copy.Raw))
         {
             // A shown card whose copy cannot be had without an account takes the first copy that can: the card keeps its place and
             // its identity, and «Скачать» and «Послушать фрагмент» act on a copy that works.
             cluster.Primary = copy;
         }
-        else if (better)
+        else if (better && CopyRanking.ReasonOf(CopyRanking.Of(copy.Raw), CopyRanking.Of(cluster.Primary.Raw)) is var reason and not BetterCopyReason.None)
         {
+            // The label names why by what the sources declared; officiality wins over quality when a later copy is both.
             cluster.HasBetter = true;
+            if (cluster.Reason != BetterCopyReason.Officiality)
+                cluster.Reason = reason;
         }
 
         return cluster.Id;
+    }
+
+    /// <summary>
+    /// Splits an artist whose name has several artists in MusicBrainz into rows with a disambiguation each.
+    /// </summary>
+    /// <param name="name">
+    /// The name as a source gave it.
+    /// </param>
+    /// <param name="choices">
+    /// The artists of MusicBrainz with that name; fewer than two leave one row.
+    /// </param>
+    public void SetArtistChoices(string name, IReadOnlyList<ArtistIdentityChoice> choices)
+    {
+        foreach (var group in _artists.Where(g => SameName(g.First.Title, name)))
+            group.Choices = choices.Count > 1 ? choices : null;
+    }
+
+    private string? AddArtist(RawResult raw)
+    {
+        if (_artists.Any(g => g.Sources.Any(a => a.Ref == raw.Ref)))
+            return null;
+        // One artist is one row, whatever sources found it; a label stays apart from an artist of the same name.
+        if (_artists.FirstOrDefault(g => g.First.IsLabel == raw.IsLabel && g.Sources.All(a => a.Source != raw.Source) && SameName(g.First.Title, raw.Title)) is { } group)
+        {
+            group.Sources.Add(raw);
+            return group.First.Ref;
+        }
+
+        _artists.Add(new Group(raw));
+        return raw.Ref;
+    }
+
+    private string? AddAlbum(RawResult raw)
+    {
+        if (_albums.Any(g => g.Sources.Any(a => a.Ref == raw.Ref)))
+            return null;
+        // One edition is one card with every source that has it: the same artist, the same title, and a year at most one apart.
+        if (_albums.FirstOrDefault(g => SameEdition(g.First, raw)) is { } group)
+        {
+            group.Sources.Add(raw);
+            return group.First.Ref;
+        }
+
+        _albums.Add(new Group(raw));
+        return raw.Ref;
+    }
+
+    private static bool SameEdition(RawResult a, RawResult b)
+    {
+        // Two releases of one site with the same title are two editions; two folders of peers are copies of one.
+        if (a.Source == b.Source && (a.FilePath is null || b.FilePath is null))
+            return false;
+        if (TextNormalizer.Normalize(a.Title) != TextNormalizer.Normalize(b.Title))
+            return false;
+        if (a.Year is { } first && b.Year is { } second && Math.Abs(first - second) > 1)
+            return false;
+        return a.Artists.Count == 0 || b.Artists.Count == 0 || a.Artists.Any(x => b.Artists.Any(y => SameName(x, y)));
+    }
+
+    private static bool SameName(string a, string b)
+    {
+        var left = TextNormalizer.Normalize(a);
+        if (left.Length == 0)
+            return false;
+        return left == TextNormalizer.Normalize(b) || TranslitKey.Compute(a) is { Length: > 0 } key && key == TranslitKey.Compute(b);
+    }
+
+    private static int? TotalOf(Group group)
+    {
+        // The edition has as many tracks as its official release says. Without an official release nothing tells how many tracks the
+        // edition has: a folder of 11 files is not «11/11».
+        var official = group.Sources.Where(s => s.Officiality >= Officiality.Release && s.TrackCount is > 0).Select(s => s.TrackCount!.Value).ToList();
+        return official.Count > 0 ? official.Max() : null;
     }
 
     /// <summary>
@@ -155,19 +266,38 @@ public sealed class OnlineResultsBuilder
             c.Primary,
             c.Copies.Where(x => x != c.Primary).OrderBy(x => CopyRanking.Of(x.Raw), CopyRanking.Instance).ToList(),
             c.HasBetter,
-            _owned.GetValueOrDefault(c.Id, OwnedMark.None))).ToList();
+            _owned.GetValueOrDefault(c.Id, OwnedMark.None)) { BetterReason = c.Reason }).ToList();
+        var artists = new List<ArtistCard>();
+        foreach (var group in _artists)
+        {
+            var card = new ArtistCard(group.First, _owned.GetValueOrDefault(group.First.Ref, OwnedMark.None)) { Others = group.Sources.Skip(1).ToList() };
+            if (group.Choices is { } choices)
+                artists.AddRange(choices.Select(choice => card with { Mbid = choice.Mbid, Detail = choice.Detail }));
+            else
+                artists.Add(card);
+        }
+
         return new OnlineResults(
             _sequence,
             _query,
-            _artists.Select(a => new ArtistCard(a, _owned.GetValueOrDefault(a.Ref, OwnedMark.None))).ToList(),
-            _albums.Select(a => new AlbumCard(a, _owned.GetValueOrDefault(a.Ref, OwnedMark.None))).ToList(),
+            artists,
+            _albums.Select(a => new AlbumCard(a.First, _owned.GetValueOrDefault(a.First.Ref, OwnedMark.None))
+            {
+                Sources = a.Sources.Count > 1 ? a.Sources.ToList() : [],
+                Total = TotalOf(a),
+            }).ToList(),
             cards,
             _sources.Values.OrderBy(s => s.Name, StringComparer.Ordinal).ToList());
     }
-
-    private static string Remember(List<RawResult> list, RawResult raw)
-    {
-        list.Add(raw);
-        return raw.Ref;
-    }
 }
+
+/// <summary>
+/// One of several artists of MusicBrainz with the same name.
+/// </summary>
+/// <param name="Mbid">
+/// The MBID.
+/// </param>
+/// <param name="Detail">
+/// The disambiguation the row shows: the type, the country and the years.
+/// </param>
+public sealed record ArtistIdentityChoice(string Mbid, string Detail);

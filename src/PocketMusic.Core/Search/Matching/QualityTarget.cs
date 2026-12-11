@@ -1,0 +1,385 @@
+using System.Globalization;
+
+namespace PocketMusic.Core.Search.Matching;
+
+/// <summary>
+/// What is known about the quality of a file or of a copy: what a source declares before the download, or what the analysis of the file
+/// measured after it.
+/// </summary>
+/// <param name="Codec">
+/// The codec: <c>mp3</c>, <c>aac</c>, <c>opus</c>, <c>flac</c>, <c>alac</c>, <c>wav</c>, <c>vorbis</c> or another name.
+/// </param>
+/// <param name="Kbps">
+/// The effective bitrate in kbit/s, or <see langword="null"/> while it is not measured.
+/// </param>
+public sealed record QualityFacts(string Codec, double? Kbps)
+{
+    /// <summary>
+    /// Where the facts come from: the analysis of the file, the declaration of a source, or nothing yet (the file waits for its analysis).
+    /// </summary>
+    public QualityEvidence Evidence { get; init; } = QualityEvidence.Measured;
+
+    /// <summary>
+    /// Whether the file is MP3 V0 with the header of the encoder.
+    /// </summary>
+    public bool V0 { get; init; }
+
+    /// <summary>
+    /// Whether the analysis confirmed that a lossless file was made from a lossy one.
+    /// </summary>
+    public bool TranscodeConfirmed { get; init; }
+
+    /// <summary>
+    /// Whether the file is the sound of a video clip (not the album track).
+    /// </summary>
+    public bool FromClip { get; init; }
+
+    /// <summary>
+    /// Whether the copy is the album track linked to the clip of the current file.
+    /// </summary>
+    public bool LinkedAlbumTrack { get; init; }
+
+    /// <summary>
+    /// The officiality of the copy, which only settles ties between candidates with one outcome.
+    /// </summary>
+    public double Officiality { get; init; }
+
+    /// <summary>
+    /// The size of the copy in bytes, when known.
+    /// </summary>
+    public long? SizeBytes { get; init; }
+
+    /// <summary>
+    /// The codec in a canonical spelling.
+    /// </summary>
+    public string CanonicalCodec => Codec.Trim().ToLowerInvariant() switch
+    {
+        "m4a" or "mp4a" or "mp4a.40.2" or "aac" => "aac",
+        "alac" or "wav" or "aiff" or "ape" or "wv" or "wavpack" or "flac" => "lossless",
+        "ogg" or "vorbis" => "vorbis",
+        var other => other,
+    };
+
+    /// <summary>
+    /// Whether the codec is lossless.
+    /// </summary>
+    public bool Lossless => CanonicalCodec == "lossless";
+
+    /// <summary>
+    /// The short caption of the quality: «MP3 320», «Opus 132», «FLAC».
+    /// </summary>
+    public string Caption => CanonicalCodec switch
+    {
+        "lossless" => Codec.Trim().ToUpperInvariant() is "LOSSLESS" ? "FLAC" : Codec.Trim().ToUpperInvariant(),
+        _ when V0 => "MP3 V0",
+        var codec => (codec == "opus" ? "Opus" : codec.ToUpperInvariant()) + (Kbps is { } kbps ? " " + Math.Round(kbps).ToString(CultureInfo.InvariantCulture) : ""),
+    };
+}
+
+/// <summary>
+/// Whether a file reaches the target of quality.
+/// </summary>
+public enum TargetState
+{
+    /// <summary>
+    /// The bitrate is not measured yet: «не определено». No gain is counted and nothing is searched.
+    /// </summary>
+    Undetermined,
+
+    /// <summary>
+    /// The codec has no target (Vorbis and the others).
+    /// </summary>
+    NoTarget,
+
+    /// <summary>
+    /// Below the target.
+    /// </summary>
+    Below,
+
+    /// <summary>
+    /// The target is reached.
+    /// </summary>
+    Reached,
+}
+
+/// <summary>
+/// Where the facts of quality come from.
+/// </summary>
+public enum QualityEvidence
+{
+    /// <summary>
+    /// The analysis of the file measured them.
+    /// </summary>
+    Measured,
+
+    /// <summary>
+    /// A source declared them before the download (a candidate).
+    /// </summary>
+    Declared,
+
+    /// <summary>
+    /// The file has not been analysed yet: its state is «не определено», whatever its codec.
+    /// </summary>
+    NotAnalyzed,
+}
+
+/// <summary>
+/// The one definition of the target of quality (design-study s05, 10.12.2026): Opus from 128, MP3 and AAC from 256 kbit/s, MP3 V0,
+/// FLAC and other lossless without a confirmed transcode. A value from 98 % of the threshold counts as reached. The report, the manual
+/// replacement and the upgrades refer to this table.
+/// </summary>
+public static class QualityTarget
+{
+    /// <summary>
+    /// The share of the threshold that counts as reached.
+    /// </summary>
+    public const double Tolerance = 0.98;
+
+    /// <summary>
+    /// Gets the threshold of a lossy codec.
+    /// </summary>
+    /// <param name="codec">
+    /// The canonical codec.
+    /// </param>
+    /// <returns>
+    /// The bitrate in kbit/s, or <see langword="null"/> when the codec has no target.
+    /// </returns>
+    public static double? Threshold(string codec) => codec switch
+    {
+        "opus" => 128,
+        "mp3" or "aac" => 256,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Tells whether a file reaches the target.
+    /// </summary>
+    /// <param name="facts">
+    /// The quality of the file.
+    /// </param>
+    /// <returns>
+    /// The state.
+    /// </returns>
+    public static TargetState Of(QualityFacts facts)
+    {
+        // Until the analysis ran nothing is known, not even of a FLAC or of a V0.
+        if (facts.Evidence == QualityEvidence.NotAnalyzed)
+            return TargetState.Undetermined;
+        if (facts.Lossless)
+            return facts.TranscodeConfirmed ? TargetState.Below : TargetState.Reached;
+        var codec = facts.CanonicalCodec;
+        if (codec == "mp3" && facts.V0)
+            return TargetState.Reached;
+        if (Threshold(codec) is not { } threshold)
+            return TargetState.NoTarget;
+        if (facts.Kbps is not { } kbps)
+            return TargetState.Undetermined;
+        return kbps >= threshold * Tolerance ? TargetState.Reached : TargetState.Below;
+    }
+
+    /// <summary>
+    /// Gets the share of the target a lossy file has, to compare two files below it.
+    /// </summary>
+    /// <param name="facts">
+    /// The quality.
+    /// </param>
+    /// <returns>
+    /// The bitrate divided by the threshold of its codec; 0 when it is not known.
+    /// </returns>
+    public static double Share(QualityFacts facts) =>
+        Threshold(facts.CanonicalCodec) is { } threshold && facts.Kbps is { } kbps ? kbps / threshold : 0;
+}
+
+/// <summary>
+/// The outcome of the decision about a replacement.
+/// </summary>
+public enum ReplacementOutcome
+{
+    /// <summary>
+    /// «нет выигрыша».
+    /// </summary>
+    NoGain = 0,
+
+    /// <summary>
+    /// «ничья»: both reach the target.
+    /// </summary>
+    Tie = 1,
+
+    /// <summary>
+    /// «только вручную»: a gain below the target, or a lossless candidate.
+    /// </summary>
+    ManualOnly = 2,
+
+    /// <summary>
+    /// «выигрыш»: the file is below the target and the lossy candidate reaches it.
+    /// </summary>
+    Gain = 3,
+
+    /// <summary>
+    /// «исправление источника»: the file is the sound of a clip and the linked album track is known.
+    /// </summary>
+    SourceFix = 4,
+}
+
+/// <summary>
+/// One decision about a candidate.
+/// </summary>
+/// <param name="Outcome">
+/// The outcome.
+/// </param>
+/// <param name="Reason">
+/// What the owner reads: «качество выше: MP3 320 вместо 128», «лучше, но ниже цели», «больше места», or an empty string.
+/// </param>
+/// <param name="Target">
+/// The state of the current file against the target.
+/// </param>
+public sealed record ReplacementDecision(ReplacementOutcome Outcome, string Reason, TargetState Target)
+{
+    /// <summary>
+    /// Whether the replacement may be applied without the owner: only a gain and a fix of the source.
+    /// </summary>
+    public bool Automatic => Outcome is ReplacementOutcome.Gain or ReplacementOutcome.SourceFix;
+}
+
+/// <summary>
+/// The verdict after the downloaded file was checked.
+/// </summary>
+/// <param name="Decision">
+/// The decision over the measured file.
+/// </param>
+/// <param name="Rejected">
+/// Whether the candidate is refused: its outcome is worse than the declared one.
+/// </param>
+/// <param name="Reason">
+/// «Качество не подтвердилось» for a refused candidate, otherwise an empty string.
+/// </param>
+public sealed record ReplacementCheck(ReplacementDecision Decision, bool Rejected, string Reason);
+
+/// <summary>
+/// The decision about a replacement (design-study s05, 10.12.2026), apart from the order of the search: the outcome comes from the target
+/// of quality; officiality only settles ties between candidates with the same outcome. Only a gain and a fix of the source apply without
+/// the owner; «только вручную» is shown in the sheet «Найти копию лучше» and applied only by the owner's press.
+/// </summary>
+public static class Replacement
+{
+    /// <summary>
+    /// «качество выше».
+    /// </summary>
+    public const string QualityHigher = "качество выше";
+
+    /// <summary>
+    /// The reason of a gain below the target.
+    /// </summary>
+    public const string BelowTarget = "лучше, но ниже цели";
+
+    /// <summary>
+    /// The reason of a lossless candidate.
+    /// </summary>
+    public const string MoreSpace = "больше места";
+
+    /// <summary>
+    /// The reason of a fix of the source.
+    /// </summary>
+    public const string AlbumInsteadOfClip = "альбомная версия вместо звука из клипа";
+
+    /// <summary>
+    /// The reason of a candidate refused after the check.
+    /// </summary>
+    public const string NotConfirmed = "Качество не подтвердилось";
+
+    /// <summary>
+    /// Decides about one candidate.
+    /// </summary>
+    /// <param name="current">
+    /// The quality of the current file.
+    /// </param>
+    /// <param name="candidate">
+    /// The quality of the candidate: declared by the source, or measured after the download.
+    /// </param>
+    /// <returns>
+    /// The decision.
+    /// </returns>
+    public static ReplacementDecision Decide(QualityFacts current, QualityFacts candidate)
+    {
+        var state = QualityTarget.Of(current);
+        // Before the analysis of the current file nothing is weighed and nothing is asked: not even the album track of a clip.
+        if (state is TargetState.Undetermined)
+            return new(ReplacementOutcome.NoGain, "", state);
+        var offered = QualityTarget.Of(candidate);
+        // A FLAC is never applied by itself: it takes more space, so it is offered by hand, whatever the current file and its source.
+        if (candidate.Lossless)
+        {
+            return offered == TargetState.Reached && !(current.Lossless && state == TargetState.Reached)
+                ? new(ReplacementOutcome.ManualOnly, current.FromClip && candidate.LinkedAlbumTrack ? AlbumInsteadOfClip + ", " + MoreSpace : MoreSpace, state)
+                : new(ReplacementOutcome.NoGain, "", state);
+        }
+
+        // The sound of a clip gives way to the linked album track at any bitrate.
+        if (current.FromClip && candidate.LinkedAlbumTrack)
+            return new(ReplacementOutcome.SourceFix, AlbumInsteadOfClip, state);
+        if (offered is TargetState.Undetermined or TargetState.NoTarget)
+            return new(ReplacementOutcome.NoGain, "", state);
+        if (state == TargetState.Reached)
+        {
+            // A file that reaches the target is not replaced by another lossy one: two that reach it are a tie.
+            return new(!current.Lossless && offered == TargetState.Reached ? ReplacementOutcome.Tie : ReplacementOutcome.NoGain, "", state);
+        }
+
+        if (offered == TargetState.Reached)
+        {
+            // A file without a target (Vorbis) is not known to be below it: a candidate that reaches the target is offered, not applied.
+            return state == TargetState.NoTarget
+                ? new(ReplacementOutcome.ManualOnly, QualityHigher, state)
+                : new(ReplacementOutcome.Gain, QualityHigher + ": " + candidate.Caption + " вместо " + Bitrate(current), state);
+        }
+
+        return state == TargetState.Below && QualityTarget.Share(candidate) > QualityTarget.Share(current)
+            ? new(ReplacementOutcome.ManualOnly, BelowTarget, state)
+            : new(ReplacementOutcome.NoGain, "", state);
+    }
+
+    /// <summary>
+    /// Orders candidates for one file: the outcome first, then officiality, which only settles ties.
+    /// </summary>
+    /// <param name="current">
+    /// The quality of the current file.
+    /// </param>
+    /// <param name="candidates">
+    /// The candidates.
+    /// </param>
+    /// <returns>
+    /// The candidates with their decisions, the best first.
+    /// </returns>
+    public static IReadOnlyList<(QualityFacts Candidate, ReplacementDecision Decision)> Rank(QualityFacts current, IEnumerable<QualityFacts> candidates) =>
+        candidates.Select(c => (Candidate: c, Decision: Decide(current, c)))
+            .OrderByDescending(x => x.Decision.Outcome)
+            .ThenByDescending(x => x.Candidate.Officiality)
+            .ToList();
+
+    /// <summary>
+    /// Decides again over the downloaded file: a candidate whose outcome became worse than the declared one is refused with
+    /// «Качество не подтвердилось» and does not go to «Нужна проверка».
+    /// </summary>
+    /// <param name="current">
+    /// The quality of the current file.
+    /// </param>
+    /// <param name="declared">
+    /// The quality the source declared.
+    /// </param>
+    /// <param name="measured">
+    /// The quality the analysis measured in the downloaded file.
+    /// </param>
+    /// <returns>
+    /// The verdict.
+    /// </returns>
+    public static ReplacementCheck Confirm(QualityFacts current, QualityFacts declared, QualityFacts measured)
+    {
+        var before = Decide(current, declared);
+        var after = Decide(current, measured with { LinkedAlbumTrack = declared.LinkedAlbumTrack, Officiality = declared.Officiality });
+        var rejected = after.Outcome < before.Outcome;
+        return new(after, rejected, rejected ? NotConfirmed : "");
+    }
+
+    private static string Bitrate(QualityFacts facts) =>
+        facts.Kbps is { } kbps ? Math.Round(kbps).ToString(CultureInfo.InvariantCulture) : facts.Caption;
+}

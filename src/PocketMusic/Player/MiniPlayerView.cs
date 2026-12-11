@@ -368,6 +368,7 @@ public sealed class MiniPlayerView : Border
     private void ShowPreview(bool preview)
     {
         _badge.IsVisible = preview;
+        _badge.Text = _model.PreviewLabel;
         _close.IsVisible = preview;
         if (_next is { } next)
         {

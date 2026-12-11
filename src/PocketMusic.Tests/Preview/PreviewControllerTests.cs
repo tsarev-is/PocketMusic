@@ -4,6 +4,7 @@ using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Preview;
 using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Sources;
 using PocketMusic.Tests.Search;
 using PocketMusic.Tests.Shell;
 
@@ -44,6 +45,32 @@ public sealed class PreviewControllerTests
         Assert.That(_preview.Calls, Is.EqualTo(new[] { "Start:YouTubeMusic:vid00000001" }));
         Assert.That(_controller.PendingRef, Is.Null);
         Assert.That(_unavailable, Is.Zero);
+    }
+
+    [Test]
+    public async Task FragmentOfAnotherCopyPlaysItButDownloadStaysWithTheShownCopy()
+    {
+        var shown = ResultNormalizer.Normalize(new RawResult(RawKind.Track, "Soulseek", "peer|Creep.mp3", "", [], null, 239_000, 0.5)
+            { FilePath = @"Radiohead\Pablo Honey\02 - Creep.mp3" });
+        var fragment = Copy("vid00000003");
+
+        await _controller.StartAsync(fragment, shown);
+
+        Assert.That(_preview.Calls, Is.EqualTo(new[] { "Start:YouTubeMusic:vid00000003" }));
+        Assert.That(_controller.Playing?.Ref, Is.EqualTo(fragment.Ref));
+        Assert.That(_controller.Current?.Ref, Is.EqualTo(shown.Ref), "«Скачать» of the mini player downloads the copy of the card");
+        Assert.That(_controller.OtherCopySource, Is.EqualTo("YouTubeMusic"));
+        Assert.That(PocketMusic.Search.OnlineSearchTexts.PreviewLabel(_controller.OtherCopySource), Is.EqualTo("ПРЕВЬЮ · YouTube Music"));
+    }
+
+    [Test]
+    public async Task FragmentOfTheShownCopyHasNoOtherSource()
+    {
+        await _controller.StartAsync(Copy());
+
+        Assert.That(_controller.OtherCopySource, Is.Null);
+        Assert.That(_controller.Current?.Ref, Is.EqualTo(Copy().Ref));
+        Assert.That(PocketMusic.Search.OnlineSearchTexts.PreviewLabel(null), Is.EqualTo("ПРЕВЬЮ"));
     }
 
     [Test]

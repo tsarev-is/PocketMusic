@@ -209,6 +209,9 @@ public sealed class SoulseekDownloadTests
 
         var run = fixture.Runner.RunAsync();
         await DownloadHarness.WaitUntilAsync(() => fixture.Wire.Transfers.Count == 3, "three peer transfers");
+        // The runner marks a job as downloading right after its transfer starts: wait for the marks, not only for the transfers.
+        await DownloadHarness.WaitUntilAsync(() => fixture.Downloads.Store.GetAllAsync().GetAwaiter().GetResult()
+            .Count(job => job.State == DownloadState.Downloading) == 3, "three downloading jobs");
         var jobs = await fixture.Downloads.Store.GetAllAsync();
         Assert.That(jobs.Count(job => job.State == DownloadState.Downloading), Is.EqualTo(3));
         Assert.That(jobs.Count(job => job.State == DownloadState.Queued), Is.EqualTo(2));

@@ -150,7 +150,7 @@ public sealed class BandcampClientTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(last.Sources.Single(s => s.Name == "Bandcamp"), Is.EqualTo(new SourceState("Bandcamp", expected, failure, 0)));
+            Assert.That(last.Sources.Single(s => s.Name == "Bandcamp"), Is.EqualTo(new SourceState("Bandcamp", expected, failure, 0) { Id = SourceIds.Bandcamp }));
             Assert.That(last.Tracks.Single().Primary.Title, Is.EqualTo("Other result"));
             Assert.That(client.Failure, Is.EqualTo(failure));
         });

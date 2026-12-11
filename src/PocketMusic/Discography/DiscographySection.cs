@@ -203,11 +203,14 @@ internal sealed class DiscographySection : StackPanel
             return;
         }
         if (catalog.YouTube)
-            Children.Add(Ui.Text(catalog.Releases.All(r => r.Source != SourceIds.Bandcamp)
-                ? "Каталог по YouTube Music, может быть неполным"
-                : catalog.Releases.All(r => r.Source == SourceIds.Bandcamp)
-                    ? "Каталог Bandcamp"
-                    : "Каталоги Bandcamp и YouTube Music", "Subhead"));
+            Children.Add(Ui.Text(DiscographyText.CatalogLine(catalog), "Subhead"));
+        // A catalog that did not answer is named: the page shows the part the others gave.
+        foreach (var failed in catalog.FailedSources)
+        {
+            var partial = Ui.Paragraph(DiscographyText.PartialCatalog(failed), "Subhead");
+            partial.Name = "DiscographyPartial";
+            Children.Add(partial);
+        }
         if (catalog.Total > catalog.Releases.Count)
         {
             var count = $"Загружено {catalog.Releases.Count} из {catalog.Total}";
@@ -245,8 +248,7 @@ internal sealed class DiscographySection : StackPanel
 
         if (catalog.YouTube || catalog.Source == SourceIds.Bandcamp)
         {
-            var mixed = catalog.Releases.Any(r => r.Source == SourceIds.Bandcamp) &&
-                catalog.Releases.Any(r => r.Source != SourceIds.Bandcamp);
+            var mixed = catalog.Releases.SelectMany(DiscographyText.SourcesOf).Distinct().Count() > 1;
             AddCards(_model.Shown, showSource: mixed);
             return;
         }
@@ -339,8 +341,20 @@ internal sealed class DiscographySection : StackPanel
                 Spacing = 4, Margin = new Thickness(0, 4),
                 Children = { new Grid { Children = { _cover.Art, _progress } }, Ui.Text(row.Release.Title, "Headline", 2) },
             };
+            // A release of several catalogs names every source; one that matches another catalog only without the note of its edition says
+            // so and is not taken for one release.
             if (showSource)
-                content.Children.Add(Ui.Text(row.Release.Source == SourceIds.Bandcamp ? SourceIds.Bandcamp : "YouTube Music", "Caption"));
+            {
+                var sources = Ui.Text(DiscographyText.Sources(row.Release), "Caption", 2);
+                sources.Name = "DiscographySources";
+                content.Children.Add(sources);
+            }
+            if (row.Release.CheckEdition)
+            {
+                var check = Ui.Text(DiscographyText.Review, "Caption");
+                check.Name = "DiscographyCheckEdition";
+                content.Children.Add(check);
+            }
             if (row.Release.Artist is { } artist)
                 content.Children.Add(Ui.Text(artist, "Subhead", 2));
             if (row.Release.Date is { Length: >= 4 } date)
@@ -378,7 +392,11 @@ internal sealed class DiscographySection : StackPanel
             _progress.IsVisible = row.Job?.State == DownloadState.Downloading;
             _progress.Set(row.Job is { Discography.EstimatedBytes: > 0 } running
                 ? (double)running.BytesDone / running.Discography.EstimatedBytes : 0);
-            AutomationProperties.SetName(_open, string.Join(" · ", new[] { row.Release.Title, mark, selected ? "Выбрано" : "" }.Where(s => s.Length > 0)));
+            AutomationProperties.SetName(_open, string.Join(" · ", new[]
+            {
+                row.Release.Title, row.Release.KnownSources.Count > 1 ? DiscographyText.Sources(row.Release) : "",
+                row.Release.CheckEdition && mark != DiscographyText.Review ? DiscographyText.Review : "", mark, selected ? "Выбрано" : "",
+            }.Where(s => s.Length > 0)));
             var canRetry = !_section._model.Selecting && row.Job is { State: DownloadState.Failed, Discography.Handled: false };
             _wish.IsVisible = canRetry && row.Job?.Reason == DownloadReason.NoMatchingCopy;
             _missing.IsVisible = canRetry && !_wish.IsVisible && row.Presence?.Tracks.Count is > 0;

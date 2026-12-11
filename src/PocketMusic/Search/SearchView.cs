@@ -212,7 +212,7 @@ public sealed partial class SearchView : Grid
         ShowChip(_model.Chip);
         ShowMode();
         _chipStrip.IsVisible = _model.InOnline
-            ? _model.OnlineState == OnlineScreenState.Results
+            ? _model.OnlineState is OnlineScreenState.Results or OnlineScreenState.FilteredOut
             : _model.State is not (SearchScreenState.Recent or SearchScreenState.Link);
         if (property is nameof(SearchViewModel.ScrollOffset))
         {

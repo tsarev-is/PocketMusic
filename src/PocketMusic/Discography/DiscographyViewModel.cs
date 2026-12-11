@@ -21,7 +21,8 @@ internal sealed record DiscographyRow(CatalogRelease Release, DiscographyEdition
 }
 
 internal sealed class DiscographyViewModel(DiscographyArtist artist, DiscographyStore store, DiscographyCatalog catalog,
-    DiscographyDownloads downloads, DownloadJobStore jobs, ILogger<DiscographyViewModel> logger, INetworkStatus? network = null) : ObservableObject
+    DiscographyDownloads downloads, DownloadJobStore jobs, ILogger<DiscographyViewModel> logger, INetworkStatus? network = null, string? presetMbid = null)
+    : ObservableObject
 {
     private CancellationTokenSource? _load;
     private CancellationTokenSource? _page;
@@ -99,6 +100,12 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
         try
         {
             Options = await store.OptionsAsync(artist);
+            // A row of one of several artists with this name in MusicBrainz opens the catalog of that artist.
+            if (presetMbid is not null && Options.ArtistMbid != presetMbid)
+            {
+                Options = Options with { ArtistMbid = presetMbid, UseYouTube = false };
+                await store.SaveOptionsAsync(artist, Options);
+            }
             if (ArtistPicture is null && artist.NetworkImage is not null)
                 _ = LoadArtistPictureAsync(null, _page?.Token ?? token);
             if (NetworkPage is null && await catalog.ArtistPageAsync(artist, token) is { } network)

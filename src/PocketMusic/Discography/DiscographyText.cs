@@ -51,14 +51,117 @@ internal static class DiscographyText
         _ => "",
     };
 
+    /// <summary>
+    /// Gets the line under the title of a catalog without MusicBrainz: which catalogs it is made of.
+    /// </summary>
+    /// <param name="catalog">
+    /// The catalog.
+    /// </param>
+    /// <returns>
+    /// «Каталог по YouTube Music, может быть неполным», «Каталог Bandcamp», «Каталоги YouTube Music, Bandcamp и SoundCloud».
+    /// </returns>
+    internal static string CatalogLine(ArtistCatalog catalog)
+    {
+        var sources = catalog.Releases.SelectMany(SourcesOf).Distinct().ToList();
+        if (sources.Count <= 1)
+            return sources.FirstOrDefault() is { } only && only != "YouTubeMusic" ? "Каталог " + SourceName(only) : "Каталог по YouTube Music, может быть неполным";
+        var names = sources.Select(SourceName).ToList();
+        return "Каталоги " + string.Join(", ", names.Take(names.Count - 1)) + " и " + names[^1];
+    }
+
+    /// <summary>
+    /// Gets the note of a catalog that did not answer.
+    /// </summary>
+    /// <param name="source">
+    /// The ID of the source.
+    /// </param>
+    /// <returns>
+    /// «Bandcamp недоступен, показана часть каталога».
+    /// </returns>
+    internal static string PartialCatalog(string source) => SourceName(source) + " недоступен, показана часть каталога";
+
+    /// <summary>
+    /// Gets the sources of a release.
+    /// </summary>
+    /// <param name="release">
+    /// The release.
+    /// </param>
+    /// <returns>
+    /// The IDs of its sources; the source of the release when the list is empty.
+    /// </returns>
+    internal static IReadOnlyList<string> SourcesOf(CatalogRelease release) =>
+        release.KnownSources.Count > 0 ? release.KnownSources : [release.Source ?? "YouTubeMusic"];
+
+    /// <summary>
+    /// Gets the line of the sources of a release: «YouTube Music, Bandcamp».
+    /// </summary>
+    /// <param name="release">
+    /// The release.
+    /// </param>
+    /// <returns>
+    /// The names of its sources.
+    /// </returns>
+    internal static string Sources(CatalogRelease release) => string.Join(", ", SourcesOf(release).Select(SourceName));
+
+    /// <summary>
+    /// Gets the line of an album task that ended without every track: «Скачано 6 из 12 · не найдено 6».
+    /// </summary>
+    /// <param name="result">
+    /// The end of the task.
+    /// </param>
+    /// <returns>
+    /// The line.
+    /// </returns>
+    internal static string AlbumTaskSummary(AlbumTaskResult result) =>
+        $"Скачано {result.Published.Count} из {result.Total} · не найдено {result.Missing}";
+
+    /// <summary>
+    /// «Повторить альбом».
+    /// </summary>
+    internal const string RetryAlbum = "Повторить альбом";
+
+    /// <summary>
+    /// «В желаемое».
+    /// </summary>
+    internal const string ToWishlist = "В желаемое";
+
+    /// <summary>
+    /// «Освободить место».
+    /// </summary>
+    internal const string FreeSpace = "Освободить место";
+
+    /// <summary>
+    /// The title of the list of the candidates of an album.
+    /// </summary>
+    internal const string CandidatesTitle = "Источники альбома";
+
+    /// <summary>
+    /// Gets the line of a candidate in the list: the source, the format, the size, the tracks and durations that agree and, for a peer, its
+    /// queue and speed.
+    /// </summary>
+    /// <param name="facts">
+    /// The facts of the candidate.
+    /// </param>
+    /// <returns>
+    /// «Soulseek · MP3 320 · 98 МБ · треки 11/12 · длительности 11/11 · очередь 3 · скорость 450 КБ/с».
+    /// </returns>
+    internal static string CandidateLine(AlbumCandidateFacts facts) => string.Join(" · ", new[]
+    {
+        SourceName(facts.Source), facts.Format, facts.SizeBytes > 0 ? RuSize.Format(facts.SizeBytes) : "",
+        $"треки {facts.Matched}/{facts.Total}", $"длительности {facts.DurationsMatched}/{facts.Matched}",
+        facts.Peer is { } peer ? peer.FreeSlot ? OnlineSearchTexts.FreeSlot : OnlineSearchTexts.Queue(peer.QueueLength) : "",
+        facts.Peer is { } speed ? OnlineSearchTexts.Speed(speed.SpeedKBps) : "",
+    }.Where(p => p.Length > 0));
+
     internal static string Source(AlbumCandidate candidate) =>
         $"{SourceName(candidate.Copy.Source)} · {Format(candidate)} · {candidate.Matches.Count}/{candidate.Total}";
 
-    private static string SourceName(string source) => source == "YouTubeMusic" ? OnlineSearchTexts.SourceName : source;
+    internal static string SourceName(string source) => source == "YouTubeMusic" ? OnlineSearchTexts.SourceName : source;
 
-    private static string Format(AlbumCandidate candidate) => candidate.Copy.Source == SourceIds.Bandcamp ? "MP3 128" :
-        candidate.Copy.Format is { } format
-            ? (format.BitrateKbps is { } rate ? $"{Codec(candidate, format)} {rate}" : Codec(candidate, format))
+    internal static string Format(AlbumCandidate candidate) => candidate.Copy.Source == SourceIds.Bandcamp ? "MP3 128" :
+        candidate.Format is { } format
+            ? OnlineSearchTexts.QualityCaption(format) is { Length: > 0 } caption ? caption
+                : format.BitrateKbps is { } rate ? $"{Codec(candidate, format)} {rate}" : Codec(candidate, format)
             : DiscographyMatching.NominalFormat;
 
     private static string Codec(AlbumCandidate candidate, Core.Sources.AudioFormat format) =>

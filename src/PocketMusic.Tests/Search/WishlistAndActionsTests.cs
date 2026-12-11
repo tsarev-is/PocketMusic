@@ -114,6 +114,28 @@ public sealed class WishlistAndActionsTests
     }
 
     [Test]
+    public async Task Download_OfAShownSoulseekCopyAfterAFragmentOfYouTubeMusicIsNotSentToYouTube()
+    {
+        var hit = Sources.Soulseek.SoulseekFixture.Hit(path: @"Music\Radiohead\Pablo Honey\02 - Creep.mp3");
+        var shown = ResultNormalizer.Normalize(Core.Sources.Soulseek.SoulseekSearch.ToRaw(hit, true));
+        var fragment = ResultNormalizer.Normalize(Raws.Track("vid00000003", "Creep", "Radiohead", durationMs: 239_000, officiality: 0.2));
+        var card = new TrackCard("c1", shown, [fragment], true, new OwnedMark(OwnedState.No));
+        Assert.That(_actions.PreviewCopyOf(card)?.Ref, Is.EqualTo(fragment.Ref), "the fragment is of YouTube Music");
+        Assert.That(NetworkSearchActions.CanDownload(shown), Is.True, "a file of a peer is downloaded by Soulseek itself");
+
+        // «Скачать» of the mini player downloads the copy the card shows (MiniPlayer_FragmentOfAnotherCopyOfTheCardNamesItsSource); this
+        // harness has no Soulseek session, so the source is off and nothing goes to another downloader.
+        await _actions.DownloadAsync(shown);
+
+        Assert.That(await _harness.Store.GetAllAsync(), Is.Empty, "a copy of Soulseek never goes through the YouTube downloader");
+        Assert.That(_messages.Current!.Text, Is.EqualTo(OnlineSearchTexts.SourceOff));
+        var withoutPeer = ResultNormalizer.Normalize(new Core.Sources.RawResult(Core.Sources.RawKind.Track, "Soulseek", "peer|Creep.mp3", "", [], null,
+            239_000, 0.5) { FilePath = @"Radiohead\Pablo Honey\02 - Creep.mp3" });
+        Assert.That(NetworkSearchActions.CanDownload(withoutPeer), Is.False, "without the hit of its peer a file cannot be asked for");
+        Assert.That(NetworkSearchActions.CanDownload(fragment), Is.True);
+    }
+
+    [Test]
     public async Task Download_WithTheSourceSwitchedOffEnqueuesNothingAndSaysWhy()
     {
         await _harness.Coordinator.SetYouTubeAsync(false);

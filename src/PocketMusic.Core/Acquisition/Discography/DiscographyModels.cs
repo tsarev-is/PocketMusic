@@ -44,13 +44,45 @@ public sealed record CatalogRelease(string Id, string Title, ReleaseTypes Types,
     public string? SourceType { get; init; }
     public string? Artist { get; init; }
     public string? ArtworkUrl { get; init; }
+
+    /// <summary>
+    /// The sources that know this release, the source of the card first; empty for a release of MusicBrainz.
+    /// </summary>
+    public IReadOnlyList<string> KnownSources { get; init; } = [];
+
+    /// <summary>
+    /// The same release in the other sources, for the editions when the source of the card gives none.
+    /// </summary>
+    public IReadOnlyList<CatalogRelease> Alternates { get; init; } = [];
+
+    /// <summary>
+    /// Whether the title of another catalog matches only without «Deluxe» or «Remastered»: «Проверьте издание».
+    /// </summary>
+    public bool CheckEdition { get; init; }
+
+    /// <summary>
+    /// The number of tracks, when the catalog tells it.
+    /// </summary>
+    public int? TrackCount { get; init; }
+
+    /// <summary>
+    /// The year, when the date tells it.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? Year => Date is { Length: >= 4 } && int.TryParse(Date.AsSpan(0, 4), out var year) ? year : null;
 }
 
 public sealed record DiscographyOptions(string? ArtistMbid = null, bool ByName = false, bool IncludeUnofficial = false,
     ReleaseTypes Types = ReleaseTypes.Album | ReleaseTypes.Ep, bool UseYouTube = false);
 
 public sealed record ArtistCatalog(string? ArtistMbid, IReadOnlyList<CatalogRelease> Releases, int Total,
-    IReadOnlyList<ArtistChoice> Choices, bool YouTube = false, bool Capped = false, string? Source = null);
+    IReadOnlyList<ArtistChoice> Choices, bool YouTube = false, bool Capped = false, string? Source = null)
+{
+    /// <summary>
+    /// The catalogs that did not answer: the page shows the part of the catalog the others gave.
+    /// </summary>
+    public IReadOnlyList<string> FailedSources { get; init; } = [];
+}
 
 public sealed record DiscographyTrack(int Position, int Disc, int Number, string Title, long? DurationMs,
     string? RecordingMbid = null, string? VideoId = null, string? Artist = null, string? ArtistMbid = null, long? RecordingDurationMs = null, IReadOnlyList<long>? RelatedDurationsMs = null)
@@ -95,6 +127,12 @@ public sealed record DiscographyEdition(string Id, string GroupId, string Title,
     /// The YouTube Music album page corresponding to a release opened by playlist ID.
     /// </summary>
     public string? BrowseId { get; init; }
+
+    /// <summary>
+    /// The copies of the same release in the other catalogs that know it (a release of Bandcamp and SoundCloud), candidates of the album.
+    /// </summary>
+    public IReadOnlyList<AlbumCopy> OtherCopies { get; init; } = [];
+
     internal string PositionKey(int position) => $"edition:{Source}:{PlaylistId ?? Id}:{position}";
     internal string? SourceEdition => IsMusicBrainz ? null : Source + ":" + (PlaylistId ?? Id);
     internal string? PreviousSourceEdition => BrowseId is not null ? Source + ":" + BrowseId :
@@ -112,19 +150,63 @@ public sealed record EditionPresence(IReadOnlyDictionary<int, OwnedTrack> Tracks
     public string? Format => Complete && Tracks.Values.Select(t => t.Format).Distinct().Count() == 1 ? Tracks.Values.First().Format : null;
 }
 
-public sealed record AlbumCopyTrack(int Index, string Id, string Title, long? DurationMs, long? Size = null, string? Url = null);
+public sealed record AlbumCopyTrack(int Index, string Id, string Title, long? DurationMs, long? Size = null, string? Url = null)
+{
+    /// <summary>
+    /// The format of the file, when the source tells it (a file of a Soulseek folder).
+    /// </summary>
+    public AudioFormat? Format { get; init; }
+}
 
 public sealed record AlbumCopy(string Id, string Title, string Artist, IReadOnlyList<AlbumCopyTrack> Tracks, double Officiality,
     AudioFormat? Format = null, string Source = "YouTubeMusic", double Availability = 1, bool IsPlaylist = true)
 {
     public string? Url => IsPlaylist ? "https://music.youtube.com/playlist?list=" + Uri.EscapeDataString(Id) : null;
+
+    /// <summary>
+    /// The peer of a Soulseek folder: its name, slot, queue and speed.
+    /// </summary>
     public Sources.Soulseek.SoulseekPeer? Peer { get; init; }
+
+    /// <summary>
+    /// Whether the tracks may lack a duration (the files of a peer or a channel): a track without one is matched by its name.
+    /// </summary>
+    public bool Files { get; init; }
+
+    /// <summary>
+    /// The page of the release on its source and the IDs its downloader needs (the band and the album of Bandcamp).
+    /// </summary>
+    public AlbumCopyPage? Page { get; init; }
 }
+
+/// <summary>
+/// The page of an album copy on its source.
+/// </summary>
+/// <param name="Url">
+/// The address of the release page.
+/// </param>
+/// <param name="PageId">
+/// The ID of the account or band that published it.
+/// </param>
+/// <param name="ReleaseId">
+/// The ID of the release.
+/// </param>
+public sealed record AlbumCopyPage(string? Url, string? PageId, string? ReleaseId);
 
 public sealed record AlbumCandidate(AlbumCopy Copy, IReadOnlyDictionary<int, AlbumCopyTrack> Matches, int Total, int DurationsMatched = 0)
 {
     public long Estimate(IEnumerable<int> positions) => positions.Distinct().Where(Matches.ContainsKey)
-        .Sum(p => Matches[p].Size ?? DiscographyMatching.TrackEstimate(Matches[p].DurationMs, Copy.Format?.BitrateKbps ?? 160));
+        .Sum(p => Matches[p].Size ?? DiscographyMatching.TrackEstimate(Matches[p].DurationMs, Copy.Format?.BitrateKbps ?? AlbumSourcePolicy.FormatOf(Copy)?.BitrateKbps ?? 160));
+
+    /// <summary>
+    /// The size of the matched files: what the files tell, or an estimate by the duration and the bitrate.
+    /// </summary>
+    public long Size => Estimate(Matches.Keys);
+
+    /// <summary>
+    /// The format of the candidate: the format of the copy, of its files, or Opus 160 of YouTube Music.
+    /// </summary>
+    public AudioFormat? Format => AlbumSourcePolicy.FormatOf(Copy);
 }
 
 public sealed record PreparedAlbum(DiscographyEdition Edition, EditionPresence Presence, IReadOnlyList<AlbumCandidate> Candidates,
@@ -221,11 +303,33 @@ public static partial class DiscographyMatching
         return new(tracks, edition.Tracks.Count, review);
     }
 
-    public static IReadOnlyList<AlbumCandidate> Rank(DiscographyEdition edition, IEnumerable<AlbumCopy> copies)
+    public static IReadOnlyList<AlbumCandidate> Rank(DiscographyEdition edition, IEnumerable<AlbumCopy> copies) =>
+        Rank(edition, copies, AlbumSourcePriority.Official);
+
+    /// <summary>
+    /// Finds the candidates of an album among copies of every source: a copy that covers 90 % of the edition or more, whose matched
+    /// durations agree, whose files have one format and whose tracks are of the version of the edition.
+    /// </summary>
+    /// <param name="edition">
+    /// The edition.
+    /// </param>
+    /// <param name="copies">
+    /// The copies: albums of YouTube Music, pages of Bandcamp, folders of Soulseek, playlists of SoundCloud, posts of Telegram.
+    /// </param>
+    /// <param name="priority">
+    /// «Приоритет источников для альбомов», read when the source is chosen.
+    /// </param>
+    /// <returns>
+    /// The candidates, the one to choose first.
+    /// </returns>
+    public static IReadOnlyList<AlbumCandidate> Rank(DiscographyEdition edition, IEnumerable<AlbumCopy> copies, AlbumSourcePriority priority)
     {
         var results = new List<AlbumCandidate>();
         foreach (var copy in copies)
         {
+            // A folder with FLAC and MP3 is not an album: the album would come out of two formats.
+            if (AlbumFormats.Mixed(copy))
+                continue;
             var matches = new Dictionary<int, AlbumCopyTrack>();
             var used = new HashSet<int>();
             var durations = 0;
@@ -235,7 +339,8 @@ public static partial class DiscographyMatching
                 var query = new MatchQuery(target.Title, [wanted], target.DurationMs);
                 var options = copy.Tracks.Where(t => !used.Contains(t.Index) &&
                     (MatchesDuration(target, t.DurationMs) ||
-                     target.DurationMs is null && target.VideoId == t.Id)).ToList();
+                     target.DurationMs is null && target.VideoId == t.Id ||
+                     copy.Files && t.DurationMs is null)).ToList();
                 var match = options.FirstOrDefault(t => target.VideoId == t.Id);
                 if (match is null)
                 {
@@ -244,8 +349,8 @@ public static partial class DiscographyMatching
                         var separator = t.Title.IndexOf(" - ", StringComparison.Ordinal);
                         var credited = copy.IsPlaylist && separator > 0 && AlbumKey(t.Title[..separator]) == AlbumKey(copy.Artist);
                         var normalized = ResultNormalizer.Normalize(new(RawKind.Track, copy.Source, t.Id, t.Title, [copy.Artist], null,
-                            t.DurationMs, copy.Officiality) { ArtistIsChannel = credited });
-                        var duration = DurationMatches(target.DurationMs, t.DurationMs) ? t.DurationMs
+                            t.DurationMs, copy.Officiality) { ArtistIsChannel = credited, FilePath = copy.Files ? t.Title : null });
+                        var duration = t.DurationMs is null ? null : DurationMatches(target.DurationMs, t.DurationMs) ? t.DurationMs
                             : target.DurationMs; // The recording duration already matched in the eligibility check.
                         return new MatchCandidate<AlbumCopyTrack>(t, normalized.Title, normalized.Artists, duration);
                     }).ToList();
@@ -282,8 +387,19 @@ public static partial class DiscographyMatching
                 .OrderBy(c => new CopyRank(c.Copy.Officiality, c.Copy.Format, c.Copy.Availability), CopyRanking.Instance));
             ranked.AddRange(slots.Select(c => c.Copy.Format is null ? c : known.Dequeue()));
         }
-        return ranked;
+        return AlbumSourcePolicy.Apply(ranked, priority);
     }
+
+    /// <summary>
+    /// Gets the key of a title for one release across catalogs: the normalized letters and digits, with «Deluxe» and «Remastered» kept.
+    /// </summary>
+    /// <param name="text">
+    /// The title.
+    /// </param>
+    /// <returns>
+    /// The key.
+    /// </returns>
+    public static string ExactKey(string? text) => TrackKey(text);
 
     private static bool MatchesDuration(DiscographyTrack track, long? duration) =>
         DurationMatches(track.DurationMs, duration) || DurationMatches(track.RecordingDurationMs, duration) ||

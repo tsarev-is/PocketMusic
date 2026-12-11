@@ -58,6 +58,48 @@ public sealed class BandcampDiscography(BandcampClient client)
     }
 
     /// <summary>
+    /// Finds the albums of Bandcamp with the artist and the title of an edition of another catalog, as candidates of that album.
+    /// </summary>
+    /// <param name="edition">
+    /// The edition of MusicBrainz or YouTube Music.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the lookup.
+    /// </param>
+    /// <returns>
+    /// The albums with the tracks Bandcamp gives to listen; empty when the source is off or has nothing of the same name.
+    /// </returns>
+    internal async Task<IReadOnlyList<AlbumCopy>> AlbumCopiesAsync(DiscographyEdition edition, CancellationToken token)
+    {
+        if (!client.IsEnabled)
+            return [];
+        var artist = NameNormalizer.Normalize(edition.Artist);
+        var title = NameNormalizer.Normalize(edition.Title);
+        var results = await client.SearchResultsAsync(edition.Artist + " " + edition.Title, OutboundIntent.ArtistDiscography, token, "a")
+            .ConfigureAwait(false);
+        var copies = new List<AlbumCopy>();
+        foreach (var album in results.Where(r => r is { Kind: RawKind.Album, ArtistId: not null } && NameNormalizer.Normalize(r.Title) == title &&
+                     r.Artists.Any(a => NameNormalizer.Normalize(a) == artist)).DistinctBy(r => r.Id).Take(MaxAlbumCopies))
+        {
+            var release = await client.ReleaseAsync(album.ArtistId!, album.AlbumId ?? album.Id, "a", OutboundIntent.ArtistDiscography, token)
+                .ConfigureAwait(false);
+            var tracks = release?.Tracks.Select((t, i) => (Track: t, Index: i + 1)).Where(x => x.Track.Available)
+                .Select(x => new AlbumCopyTrack(x.Index, x.Track.Id, x.Track.Title, x.Track.DurationMs) { Url = x.Track.Url ?? release.Url, Format = BandcampClient.Mp3 })
+                .ToList();
+            if (release is null || tracks is not { Count: > 0 })
+                continue;
+            copies.Add(new AlbumCopy(Key("a", release.Id), release.Title, release.Artist, tracks, 1, BandcampClient.Mp3, SourceIds.Bandcamp, IsPlaylist: false)
+            {
+                Page = new(release.Url, release.BandId, release.Id),
+            });
+        }
+        return copies;
+    }
+
+    // Two albums of one name at most: a release and its deluxe edition; more would be another artist's.
+    private const int MaxAlbumCopies = 2;
+
+    /// <summary>
     /// Gives an album or single a unique catalog key.
     /// </summary>
     public static string Key(string type, string id) => SourceIds.Bandcamp + ":" + type + ":" + id;
@@ -68,7 +110,7 @@ public sealed class BandcampDiscography(BandcampClient client)
             .Select(t => new AlbumCopyTrack(t.Position, t.VideoId!, t.Title, t.DurationMs)).ToList();
         return tracks.Count == 0 ? [] : [new(new AlbumCopy(edition.Id, edition.Title, edition.Artist, tracks, 1,
             BandcampClient.Mp3, SourceIds.Bandcamp, IsPlaylist: false),
-            tracks.ToDictionary(t => t.Index), edition.Tracks.Count)];
+            tracks.ToDictionary(t => t.Index), edition.Tracks.Count, tracks.Count(t => t.DurationMs is not null))];
     }
 
     internal static DownloadRequest Download(PreparedAlbum album, bool wifiOnly)

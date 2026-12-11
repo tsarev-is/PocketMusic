@@ -58,6 +58,9 @@ public sealed class SearchHost : ISearchHost
     public void Open(NavRef target) => _actions.Open(target);
 
     /// <inheritdoc />
+    public bool CanOpen(NavRef target) => _actions.CanOpen(target);
+
+    /// <inheritdoc />
     public async Task PlayAsync(NavRef target, string title)
     {
         // «Играть» of a page plays what the page shows: artists and folders as a whole, albums and playlists with the sort and the

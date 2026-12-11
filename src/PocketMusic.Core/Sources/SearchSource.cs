@@ -159,11 +159,46 @@ public sealed record RawResult(
     public Soulseek.SoulseekResult? Soulseek { get; init; }
 
     /// <summary>
+    /// The size of the file in bytes, when the source tells it (Soulseek, Telegram).
+    /// </summary>
+    public long? SizeBytes { get; init; }
+
+    /// <summary>
+    /// The path of the file at the source: the folders and the file name of a Soulseek share, the file name of a Telegram document;
+    /// the artist and the album may be only there.
+    /// </summary>
+    public string? FilePath { get; init; }
+
+    /// <summary>
+    /// Whether the tags of a file name the artist and the title (Soulseek, Telegram): such a copy stands above a reupload.
+    /// </summary>
+    public bool FullTags { get; init; }
+
+    /// <summary>
+    /// The state of the peer that shares the copy (Soulseek), or <see langword="null"/> for a source without queues.
+    /// </summary>
+    public PeerState? Peer { get; init; }
+
+    /// <summary>
     /// The reference that identifies the copy: <c>Source:Id</c>.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public string Ref => Source + ":" + Id;
 }
+
+/// <summary>
+/// How available the peer of a Soulseek copy is.
+/// </summary>
+/// <param name="FreeSlot">
+/// Whether the peer has a free upload slot now.
+/// </param>
+/// <param name="QueueLength">
+/// The number of downloads waiting at the peer.
+/// </param>
+/// <param name="SpeedKBps">
+/// The upload speed the peer reports, in KB/s.
+/// </param>
+public sealed record PeerState(bool FreeSlot, int QueueLength, double SpeedKBps);
 
 /// <summary>
 /// Why a copy of a source is not available without an account.
@@ -221,7 +256,20 @@ public enum SourceFailure
     /// The site changed so that the adapter cannot start (the key of the web API is not on the page): «недоступен».
     /// </summary>
     SiteChanged,
+
+    /// <summary>
+    /// The account of the source needs the owner to sign in again (the Telegram session ended): «нужен вход».
+    /// </summary>
+    SignInRequired,
+
+    /// <summary>
+    /// The Soulseek server does not search by a phrase of the query: «Soulseek не ищет по этому запросу».
+    /// </summary>
     ExcludedPhrase,
+
+    /// <summary>
+    /// The connection to the server of the source broke during the search.
+    /// </summary>
     ConnectionLost,
 }
 
@@ -309,4 +357,30 @@ public interface ISearchSource
     /// A task that completes when the source is ready, or when it could not be prepared (the search then says why).
     /// </returns>
     Task PrepareAsync(OutboundIntent intent, CancellationToken token) => Task.CompletedTask;
+
+    /// <summary>
+    /// How the source wants its query: as the owner typed it, or as key words (Soulseek: no punctuation, no short words).
+    /// </summary>
+    SourceQueryStyle QueryStyle => SourceQueryStyle.Text;
+
+    /// <summary>
+    /// Whether the source sends its own Latin variant of a Cyrillic query (SoundCloud); the search then gives it only the owner's text.
+    /// </summary>
+    bool PlansOwnVariants => false;
+}
+
+/// <summary>
+/// How a source wants its query.
+/// </summary>
+public enum SourceQueryStyle
+{
+    /// <summary>
+    /// The text as the owner typed it.
+    /// </summary>
+    Text,
+
+    /// <summary>
+    /// Key words only: no punctuation, no words shorter than 3 letters (numbers stay), no stop words.
+    /// </summary>
+    Keywords,
 }

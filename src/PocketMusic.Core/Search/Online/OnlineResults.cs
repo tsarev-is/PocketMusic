@@ -69,6 +69,17 @@ public sealed record OwnedMark(OwnedState State, long? TrackId = null, int Have 
 public sealed record TrackCard(string ClusterId, NormalizedCopy Primary, IReadOnlyList<NormalizedCopy> Alternatives, bool HasBetterCopy, OwnedMark Owned)
 {
     /// <summary>
+    /// Why the better copy is better: «официальнее» or «качество выше».
+    /// </summary>
+    public BetterCopyReason BetterReason { get; init; }
+
+    /// <summary>
+    /// Every copy of the card: the primary first, then the others.
+    /// </summary>
+    [JsonIgnore]
+    public IEnumerable<NormalizedCopy> Copies => Alternatives.Prepend(Primary);
+
+    /// <summary>
     /// The version of the recording.
     /// </summary>
     [JsonIgnore]
@@ -96,7 +107,31 @@ public sealed record TrackCard(string ClusterId, NormalizedCopy Primary, IReadOn
 /// <param name="Owned">
 /// The mark: «есть», «7 из 10» or none.
 /// </param>
-public sealed record AlbumCard(RawResult Raw, OwnedMark Owned);
+public sealed record AlbumCard(RawResult Raw, OwnedMark Owned)
+{
+    /// <summary>
+    /// Every source of the edition with what it has, the first shown first: «Soulseek · FLAC · 12/12». Empty for a card of one source
+    /// read from an older session.
+    /// </summary>
+    public IReadOnlyList<RawResult> Sources { get; init; } = [];
+
+    /// <summary>
+    /// The number of tracks of the edition, when a source tells it.
+    /// </summary>
+    public int? Total { get; init; }
+
+    /// <summary>
+    /// The sources of the card; the result itself when the list is empty.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<RawResult> AllSources => Sources.Count > 0 ? Sources : [Raw];
+
+    /// <summary>
+    /// Whether at least one source has every track of the edition.
+    /// </summary>
+    [JsonIgnore]
+    public bool Complete => Total is > 0 && AllSources.Any(s => s.TrackCount >= Total);
+}
 
 /// <summary>
 /// A card of an artist.
@@ -107,7 +142,35 @@ public sealed record AlbumCard(RawResult Raw, OwnedMark Owned);
 /// <param name="Owned">
 /// «в коллекции» or none.
 /// </param>
-public sealed record ArtistCard(RawResult Raw, OwnedMark Owned);
+public sealed record ArtistCard(RawResult Raw, OwnedMark Owned)
+{
+    /// <summary>
+    /// The same artist in the other sources.
+    /// </summary>
+    public IReadOnlyList<RawResult> Others { get; init; } = [];
+
+    /// <summary>
+    /// The MBID of the artist, when the name has several artists in MusicBrainz and this row is one of them.
+    /// </summary>
+    public string? Mbid { get; init; }
+
+    /// <summary>
+    /// The disambiguation of the row («группа, Великобритания, 1985»), when the name has several artists in MusicBrainz.
+    /// </summary>
+    public string? Detail { get; init; }
+
+    /// <summary>
+    /// The key of the row: the reference, and the MBID of a disambiguated row.
+    /// </summary>
+    [JsonIgnore]
+    public string Key => Mbid is null ? Raw.Ref : Raw.Ref + "#" + Mbid;
+
+    /// <summary>
+    /// Every source of the row.
+    /// </summary>
+    [JsonIgnore]
+    public IEnumerable<RawResult> AllSources => Others.Prepend(Raw);
+}
 
 /// <summary>
 /// How one source stands in a search.
@@ -145,7 +208,25 @@ public enum SourceStatus
 /// <param name="Found">
 /// The number of results it gave.
 /// </param>
-public sealed record SourceState(string Name, SourceStatus Status, SourceFailure? Failure, int Found);
+public sealed record SourceState(string Name, SourceStatus Status, SourceFailure? Failure, int Found)
+{
+    /// <summary>
+    /// The ID of the source in references (<c>Soulseek</c>), or <see langword="null"/> in a session saved before it was kept.
+    /// </summary>
+    public string? Id { get; init; }
+
+    /// <summary>
+    /// Whether the source answered and found nothing: «ничего не найдено».
+    /// </summary>
+    [JsonIgnore]
+    public bool Empty => Status == SourceStatus.Done && Found == 0;
+
+    /// <summary>
+    /// Whether the account of the source needs the owner to sign in: «нужен вход».
+    /// </summary>
+    [JsonIgnore]
+    public bool NeedsSignIn => Status == SourceStatus.Failed && Failure == SourceFailure.SignInRequired;
+}
 
 /// <summary>
 /// An immutable picture of the results of one search. A snapshot never reorders cards that an earlier snapshot showed.
@@ -204,6 +285,12 @@ public sealed record OnlineResults(
     /// </summary>
     [JsonIgnore]
     public bool AllFailed => !HasCards && Sources.Count > 0 && Sources.All(s => s.Status == SourceStatus.Failed);
+
+    /// <summary>
+    /// The number of cards: what «Поиск завершён: найдено N» counts.
+    /// </summary>
+    [JsonIgnore]
+    public int CardCount => Artists.Count + Albums.Count + Tracks.Count;
 
     /// <summary>
     /// Gets the same results with no source still searching: how saved results are shown after the app was closed.

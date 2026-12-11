@@ -146,11 +146,27 @@ public sealed class MatchingAndRankingTests
     }
 
     [Test]
-    public void Ranking_TreatsAnUnknownFormatAsEqualToAnyOther()
+    public void Ranking_PutsAnUnknownFormatAfterAKnownOneSoTheOrderStaysTransitive()
     {
         var known = new CopyRank(0.8, new AudioFormat("opus", 160), Popularity: 5);
         var unknown = new CopyRank(0.8, null, Popularity: 9);
+        var bothUnknown = new CopyRank(0.8, null, Popularity: 5);
 
-        Assert.That(Compare(known, unknown), Is.EqualTo(1), "popularity decides, quality is not compared");
+        Assert.That(Compare(known, unknown), Is.EqualTo(-1), "a known format is not outranked by views");
+        Assert.That(Compare(unknown, bothUnknown), Is.EqualTo(-1), "between unknown formats popularity decides");
+    }
+
+    [Test]
+    public void Ranking_HasNoCycleBetweenKnownAndUnknownFormats()
+    {
+        var opus = new CopyRank(0.8, new AudioFormat("opus", 160), Popularity: 1);
+        var unknown = new CopyRank(0.8, null, Popularity: 5);
+        var lossy = new CopyRank(0.8, new AudioFormat("mp3", 128), Popularity: 9);
+        var sorted = new[] { lossy, unknown, opus }.Order(Comparer<CopyRank>.Create(Compare)).ToList();
+
+        Assert.That(sorted, Is.EqualTo(new[] { opus, lossy, unknown }));
+        Assert.That(Compare(opus, lossy), Is.EqualTo(-1));
+        Assert.That(Compare(lossy, unknown), Is.EqualTo(-1));
+        Assert.That(Compare(opus, unknown), Is.EqualTo(-1));
     }
 }

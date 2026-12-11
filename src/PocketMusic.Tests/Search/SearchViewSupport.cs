@@ -40,6 +40,13 @@ internal sealed class TestSearchHost(ShellHarness harness) : ISearchHost
         harness.Navigator.Open(target);
     }
 
+    /// <summary>
+    /// Gets or sets the screens the host says it has no page for.
+    /// </summary>
+    public HashSet<Type> Missing { get; } = [];
+
+    public bool CanOpen(NavRef target) => !Missing.Contains(target.GetType());
+
     public Task PlayAsync(NavRef target, string title)
     {
         Played.Add((target, title));
@@ -169,7 +176,7 @@ internal sealed record SearchRig(ShellHarness Harness, SearchViewModel Model, Te
     public static SearchRig Start(bool golden = true, double scale = 1, bool speech = true, Action<TempLibrary>? arrange = null, Downloads.ILinkIntake? links = null,
         Action<ShellHarness, TabRootRegistry>? configureRoots = null, Func<TempLibrary, OnlineSearch>? online = null,
         PocketMusic.Core.Platform.IAppSettings? settings = null, Func<TempLibrary, SearchSessionStore>? session = null,
-        Func<ShellHarness, NetworkSearchActions>? network = null)
+        Func<ShellHarness, NetworkSearchActions>? network = null, PocketMusic.Core.Platform.IAccessibilityAnnouncer? announcer = null)
     {
         SearchViewModel? model = null;
         TestSearchHost? host = null;
@@ -189,7 +196,7 @@ internal sealed record SearchRig(ShellHarness Harness, SearchViewModel Model, Te
             history = new SearchHistory(h.Library.Writer, h.Library.Database, h.Library.Time);
             search = new ControlledSearch(h.Library.Database, index);
             model = new SearchViewModel(search, history, host, h.Playback, index, h.Playback.Clock, speech ? voice : null, links: links,
-                online: online?.Invoke(h.Library), settings: settings, session: session?.Invoke(h.Library), network: network?.Invoke(h));
+                online: online?.Invoke(h.Library), settings: settings, session: session?.Invoke(h.Library), network: network?.Invoke(h), announcer: announcer);
             SearchPages.Root(roots, model);
             configureRoots?.Invoke(h, roots);
         });

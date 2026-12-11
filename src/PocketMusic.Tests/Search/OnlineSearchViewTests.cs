@@ -159,7 +159,8 @@ public sealed class OnlineSearchViewTests
         Assert.That(s.Source.Calls, Is.Empty);
 
         await s.Model.SubmitAsync();
-        Assert.That(s.Source.Calls, Has.Count.EqualTo(1));
+        Assert.That(s.Source.Calls.Select(c => c.Query), Is.EquivalentTo(new[] { "Земфира", PocketMusic.Core.Search.Text.TranslitKey.Romanize("Земфира") }),
+            "one search: the text and its Latin spelling");
     }
 
     [AvaloniaTest]
@@ -460,7 +461,7 @@ public sealed class OnlineSearchViewTests
     }
 
     [AvaloniaTest]
-    public async Task NothingFoundAnywhere_ShowsTheCountOfEverySource()
+    public async Task NothingFoundAnywhere_SaysSoForEverySource()
     {
         var soundCloud = new FakeSource { Id = "SoundCloud", DisplayName = "SoundCloud" };
         await using var s = new Setup(extra: soundCloud);
@@ -469,8 +470,8 @@ public sealed class OnlineSearchViewTests
         s.Until(() => s.Model.OnlineState == OnlineScreenState.NothingFound);
 
         Assert.That(s.HasText(OnlineSearchTexts.NothingFoundTitle), Is.True);
-        Assert.That(s.HasText("YouTube Music · 0"), Is.True);
-        Assert.That(s.HasText("SoundCloud · 0"), Is.True);
+        Assert.That(s.HasText("YouTube Music · ничего не найдено"), Is.True);
+        Assert.That(s.HasText("SoundCloud · ничего не найдено"), Is.True);
     }
 
     [AvaloniaTest]
@@ -493,7 +494,7 @@ public sealed class OnlineSearchViewTests
     }
 
     [AvaloniaTest]
-    public async Task BandcampBadgesAndSourceNamesDistinguishTheSameAlbumArtistAndLabels()
+    public async Task TheSameAlbumAndArtistOfTwoSourcesAreOneCardThatNamesBothAndLabelsStaySeparate()
     {
         var bandcamp = new FakeSource
         {
@@ -508,21 +509,16 @@ public sealed class OnlineSearchViewTests
         await using var s = new Setup(src => src.Results = Found, extra: bandcamp);
         await s.Model.SubmitAsyncWith("radiohead");
         s.Until(() => s.Model.Online?.Sources.All(source => source.Status == SourceStatus.Done) == true);
-        var tiles = s.View.GetVisualDescendants().OfType<PocketMusic.DesignSystem.Controls.AlbumCard>().ToArray();
-        Assert.That(tiles.Select(AutomationProperties.GetName), Is.EquivalentTo(new[]
-        {
-            SearchTexts.SpeakAlbum("OK Computer", "Radiohead") + ", Bandcamp",
-            SearchTexts.SpeakAlbum("OK Computer", "Radiohead") + ", YouTube Music",
-        }));
-        var tile = tiles.Single(card => AutomationProperties.GetName(card)!.EndsWith("Bandcamp", StringComparison.Ordinal));
+        var tile = s.View.GetVisualDescendants().OfType<PocketMusic.DesignSystem.Controls.AlbumCard>().Single();
+        Assert.That(AutomationProperties.GetName(tile), Is.EqualTo(SearchTexts.SpeakAlbum("OK Computer", "Radiohead") + ", YouTube Music; Bandcamp"));
         Assert.That(tile.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == SourceIds.Bandcamp), Is.True);
 
         await s.Model.SelectChipAsync(PocketMusic.Core.Search.SearchChip.Artists);
         s.Rig.Harness.Pump();
         var names = s.View.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)
             .Select(AutomationProperties.GetName).ToArray();
-        Assert.That(names, Does.Contain(SearchTexts.SpeakArtist("Radiohead") + ", Bandcamp"));
-        Assert.That(names, Does.Contain(SearchTexts.SpeakArtist("Radiohead") + ", YouTube Music"));
+        Assert.That(names, Does.Contain(SearchTexts.SpeakArtist("Radiohead") + ", YouTube Music, Bandcamp"));
+        Assert.That(names.Count(n => n?.StartsWith(SearchTexts.SpeakArtist("Radiohead"), StringComparison.Ordinal) == true), Is.EqualTo(1));
         Assert.That(names, Does.Contain("Лейбл Example Label, Bandcamp"));
     }
 

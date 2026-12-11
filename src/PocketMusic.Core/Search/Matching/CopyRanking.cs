@@ -88,6 +88,27 @@ public static class QualityProfile
 }
 
 /// <summary>
+/// Why a copy that came after the card was shown is better: the label «Есть копия лучше» names it.
+/// </summary>
+public enum BetterCopyReason
+{
+    /// <summary>
+    /// Not better in a way the label names.
+    /// </summary>
+    None,
+
+    /// <summary>
+    /// «официальнее».
+    /// </summary>
+    Officiality,
+
+    /// <summary>
+    /// «качество выше».
+    /// </summary>
+    Quality,
+}
+
+/// <summary>
 /// What stage 2 compares in one copy of a recording.
 /// </summary>
 /// <param name="Officiality">
@@ -109,7 +130,7 @@ public sealed record CopyRank(double Officiality, AudioFormat? Format = null, do
 
 /// <summary>
 /// Stage 2 of the matching: which copy of one confirmed recording is better. The order is lexicographic: officiality, the quality group
-/// (only when both copies tell their format), the score <c>Q</c>, availability, and last the popularity.
+/// (an unknown format last), the score <c>Q</c> (when both tell their format), availability, and last the popularity.
 /// </summary>
 public sealed class CopyRanking : IComparer<CopyRank>
 {
@@ -139,11 +160,12 @@ public sealed class CopyRanking : IComparer<CopyRank>
         var byOfficiality = y.Officiality.CompareTo(x.Officiality);
         if (byOfficiality != 0)
             return byOfficiality;
+        // One order for every pair, so that it never runs in a circle: an unknown format is a group of its own after the known ones.
+        var byGroup = QualityProfile.GroupOf(x.Format).CompareTo(QualityProfile.GroupOf(y.Format));
+        if (byGroup != 0)
+            return byGroup;
         if (x.Format is not null && y.Format is not null)
         {
-            var byGroup = QualityProfile.GroupOf(x.Format).CompareTo(QualityProfile.GroupOf(y.Format));
-            if (byGroup != 0)
-                return byGroup;
             var byScore = QualityProfile.Score(y.Format).CompareTo(QualityProfile.Score(x.Format));
             if (byScore != 0)
                 return byScore;
@@ -151,6 +173,33 @@ public sealed class CopyRanking : IComparer<CopyRank>
 
         var byAvailability = y.Availability.CompareTo(x.Availability);
         return byAvailability != 0 ? byAvailability : y.Popularity.CompareTo(x.Popularity);
+    }
+
+    /// <summary>
+    /// Tells why a copy that came later is better than the copy a card shows, from what the sources declared.
+    /// </summary>
+    /// <param name="better">
+    /// The copy that came later and ranks higher.
+    /// </param>
+    /// <param name="shown">
+    /// The copy the card shows.
+    /// </param>
+    /// <returns>
+    /// <see cref="BetterCopyReason.Officiality"/> when it is more official, <see cref="BetterCopyReason.Quality"/> when it is higher in the
+    /// quality profile, otherwise <see cref="BetterCopyReason.None"/> (only more available or more popular: no mark).
+    /// </returns>
+    public static BetterCopyReason ReasonOf(CopyRank better, CopyRank shown)
+    {
+        if (shown.Restricted && !better.Restricted)
+            return BetterCopyReason.None;
+        if (better.Officiality > shown.Officiality)
+            return BetterCopyReason.Officiality;
+        if (better.Officiality < shown.Officiality || better.Format is null || shown.Format is null)
+            return BetterCopyReason.None;
+        var byGroup = QualityProfile.GroupOf(better.Format).CompareTo(QualityProfile.GroupOf(shown.Format));
+        if (byGroup != 0)
+            return byGroup < 0 ? BetterCopyReason.Quality : BetterCopyReason.None;
+        return QualityProfile.Score(better.Format) > QualityProfile.Score(shown.Format) ? BetterCopyReason.Quality : BetterCopyReason.None;
     }
 
     /// <summary>
@@ -162,5 +211,18 @@ public sealed class CopyRanking : IComparer<CopyRank>
     /// <returns>
     /// The rank.
     /// </returns>
-    public static CopyRank Of(RawResult raw) => new(raw.Officiality, raw.Format, raw.Soulseek?.Hit.Peer.Availability ?? 1, raw.Popularity ?? 0, raw.Restriction != SourceRestriction.None);
+    public static CopyRank Of(RawResult raw) =>
+        new(raw.Officiality, raw.Format, CopyAvailability.Of(raw), raw.Popularity ?? 0, Unavailable(raw));
+
+    /// <summary>
+    /// Tells whether a copy cannot be had as it is: a snippet of a subscription, a block of the region, or a release whose page offers no
+    /// stream (a Bandcamp track only for buyers).
+    /// </summary>
+    /// <param name="raw">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when it is never the best copy of a card.
+    /// </returns>
+    public static bool Unavailable(RawResult raw) => raw.Restriction != SourceRestriction.None || raw.StreamAvailable == false;
 }

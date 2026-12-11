@@ -133,10 +133,14 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     /// <param name="network">
     /// Download, preview and wishlist actions of the found copies.
     /// </param>
+    /// <param name="announcer">
+    /// Says the end of a network search to TalkBack once.
+    /// </param>
     public SearchViewModel(
         SearchService service, SearchHistory history, ISearchHost host, IPlaybackService playback, ISearchIndexStatus index,
         TimeProvider clock, ISpeechInput? speech = null, ILogger<SearchViewModel>? logger = null, ILinkIntake? links = null,
-        OnlineSearch? online = null, IAppSettings? settings = null, SearchSessionStore? session = null, NetworkSearchActions? network = null)
+        OnlineSearch? online = null, IAppSettings? settings = null, SearchSessionStore? session = null, NetworkSearchActions? network = null,
+        IAccessibilityAnnouncer? announcer = null)
     {
         _links = links;
         _service = service;
@@ -152,7 +156,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         _index.Changed += OnIndexChanged;
         _history.Changed += OnHistoryChanged;
         _host.LibraryChanged += OnLibraryChanged;
-        InitializeOnline(online, settings, session, network);
+        InitializeOnline(online, settings, session, network, announcer);
     }
 
     /// <summary>

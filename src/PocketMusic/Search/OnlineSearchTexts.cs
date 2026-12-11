@@ -213,7 +213,7 @@ public static class OnlineSearchTexts
     /// <summary>
     /// The status of a source that is still answering, in the line of the sources.
     /// </summary>
-    public const string StatusSearching = "ищем…";
+    public const string StatusSearching = "ищет";
 
     /// <summary>
     /// The status of a source that the network blocks, in the line of the sources.
@@ -305,6 +305,17 @@ public static class OnlineSearchTexts
     /// The snackbar when the track is already in the collection.
     /// </summary>
     public const string AlreadyOwned = "Этот трек уже в коллекции";
+
+    /// <summary>
+    /// The snackbar when the app cannot download from the source of the copy yet.
+    /// </summary>
+    /// <param name="source">
+    /// The source.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string NoDownloader(string source) => $"Скачивание из {source} пока недоступно. Выберите другую копию";
 
     /// <summary>
     /// The snackbar when the source is off.
@@ -518,17 +529,21 @@ public static class OnlineSearchTexts
     /// </returns>
     public static string StatusLine(SourceState state)
     {
+        // A query the Soulseek server does not search by says so as a whole line; Soulseek collects for minutes, so while it searches its
+        // line says that more may come.
         if (state.Failure == SourceFailure.ExcludedPhrase)
-            return "Soulseek не ищет по этому запросу";
+            return SoulseekExcluded;
 
-        return $"{state.Name} · " + (state.Status switch
+        return $"{state.Name} · " + state.Status switch
         {
-            SourceStatus.Searching when state.Name == SourceIds.Soulseek => "Ищем ещё",
+            SourceStatus.Searching when state.Id == SourceIds.Soulseek => SearchingMore,
             SourceStatus.Searching => StatusSearching,
+            SourceStatus.Done when state.Found == 0 => StatusNothing,
             SourceStatus.Failed => state.Failure switch
             {
-                SourceFailure.ConnectionLost => "Соединение потеряно",
                 SourceFailure.Disabled => StatusDisabled,
+                SourceFailure.SignInRequired => StatusSignIn,
+                SourceFailure.ConnectionLost => StatusConnectionLost,
                 SourceFailure.Unreachable when state.Name == SourceIds.Bandcamp => "не ответил",
                 SourceFailure.Broken when state.Name == SourceIds.Bandcamp => StatusUnreachable,
                 SourceFailure.Broken => StatusBroken,
@@ -536,10 +551,19 @@ public static class OnlineSearchTexts
                 SourceFailure.NoAnswer => StatusNoAnswer,
                 _ => StatusUnreachable,
             },
-            _ when state.Name == SourceIds.Soulseek && state.Found == 0 => "Ничего не найдено",
             _ => state.Found.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        });
+        };
     }
+
+    /// <summary>
+    /// The line of Soulseek when its server does not search by a phrase of the query.
+    /// </summary>
+    public const string SoulseekExcluded = "Soulseek не ищет по этому запросу";
+
+    /// <summary>
+    /// The state of a source whose connection broke during the search.
+    /// </summary>
+    public const string StatusConnectionLost = "соединение потеряно";
 
     /// <summary>
     /// Gets the title of the screen when a search found nothing because a source failed: the source by its name.
@@ -552,9 +576,10 @@ public static class OnlineSearchTexts
     /// </returns>
     public static string FailureTitle(SourceState state) => state.Failure switch
     {
-        SourceFailure.ExcludedPhrase => "Soulseek не ищет по этому запросу",
-        SourceFailure.ConnectionLost => "Соединение потеряно",
+        SourceFailure.ExcludedPhrase => SoulseekExcluded,
+        SourceFailure.ConnectionLost => $"{state.Name}: соединение потеряно",
         SourceFailure.Disabled => $"{state.Name} выключен в настройках",
+        SourceFailure.SignInRequired => $"{state.Name}: нужен вход",
         SourceFailure.Broken => $"{state.Name} ответил непонятно",
         SourceFailure.SiteChanged => $"{state.Name} изменил сайт",
         SourceFailure.NoAnswer => $"{state.Name} не ответил",
@@ -591,6 +616,7 @@ public static class OnlineSearchTexts
             SourceFailure.ExcludedPhrase => "Soulseek не ищет по этому запросу",
             SourceFailure.ConnectionLost => "Соединение потеряно",
             SourceFailure.Disabled => $"{state.Name} выключен в настройках",
+            SourceFailure.SignInRequired => $"{state.Name}: нужен вход. Войдите в настройках источников",
             SourceFailure.Broken => $"{state.Name} ответил непонятно",
             SourceFailure.SiteChanged => $"{state.Name} изменил сайт. Попробуйте позже или обновите приложение",
             SourceFailure.Blocked => $"{state.Name} недоступен из текущей сети. Попробуйте позже или выберите другой источник",
@@ -666,8 +692,10 @@ public static class OnlineSearchTexts
             parts.Add(Owned);
         if (!card.DurationChecked)
             parts.Add(DurationUnchecked);
+        if (card.Primary.DurationDiffers)
+            parts.Add(DurationDiffers);
         if (card.HasBetterCopy)
-            parts.Add(BetterCopy);
+            parts.Add(BetterCopyLabel(card.BetterReason));
         if (card.Alternatives.Count > 0)
             parts.Add(CopiesCaption(card.Alternatives.Count));
         return string.Join(", ", parts.Where(p => p.Length > 0));
@@ -705,6 +733,211 @@ public static class OnlineSearchTexts
         var duration = copy.Raw.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms).ToString(ms >= 3_600_000 ? @"h\:mm\:ss" : @"m\:ss") : DurationUnchecked;
         return $"{copy.Title} · {string.Join(", ", copy.Artists)} · {duration} · {OfficialityCaption(copy.Raw.Officiality)}";
     }
+
+    /// <summary>
+    /// Gets the facts of a copy in «Другие копии»: the source, the format, the size, the duration and, for a peer, its slot or queue.
+    /// </summary>
+    /// <param name="copy">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// «Soulseek · MP3 320 · 8,1 МБ · 3:45 · свободный слот».
+    /// </returns>
+    public static string CopyFacts(NormalizedCopy copy)
+    {
+        var duration = copy.Raw.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms).ToString(ms >= 3_600_000 ? @"h\:mm\:ss" : @"m\:ss") : DurationUnchecked;
+        var peer = copy.Raw.Peer is { } state ? state.FreeSlot ? FreeSlot : Queue(state.QueueLength) : "";
+        return string.Join(" · ", new[]
+        {
+            SourceLabel(copy.Raw.Source), QualityCaption(copy.Raw.Format), copy.Raw.SizeBytes is { } size ? Core.Text.RuSize.Format(size) : "", duration, peer,
+            copy.DurationDiffers ? DurationDiffers : "",
+        }.Where(p => p.Length > 0));
+    }
+
+    /// <summary>
+    /// Gets the place of a download in the queue of a peer: «очередь 40».
+    /// </summary>
+    /// <param name="length">
+    /// The number of downloads that wait at the peer.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string Queue(int length) => "очередь " + length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Gets the speed of a peer: «скорость 450 КБ/с».
+    /// </summary>
+    /// <param name="kbps">
+    /// The speed in KB/s.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string Speed(double kbps) => "скорость " + Math.Round(kbps).ToString(System.Globalization.CultureInfo.InvariantCulture) + " КБ/с";
+
+    /// <summary>
+    /// Gets the label «Есть копия лучше» with its reason.
+    /// </summary>
+    /// <param name="reason">
+    /// Why the copy is better.
+    /// </param>
+    /// <returns>
+    /// «Есть копия лучше: официальнее», «Есть копия лучше: качество выше».
+    /// </returns>
+    public static string BetterCopyLabel(Core.Search.Matching.BetterCopyReason reason) => reason switch
+    {
+        Core.Search.Matching.BetterCopyReason.Officiality => BetterCopy + ": " + MoreOfficial,
+        Core.Search.Matching.BetterCopyReason.Quality => BetterCopy + ": " + HigherQuality,
+        _ => BetterCopy,
+    };
+
+    /// <summary>
+    /// Gets the badge of the mini player in a preview.
+    /// </summary>
+    /// <param name="otherSource">
+    /// The source of the fragment when it is of another copy than the one the card shows, or <see langword="null"/>.
+    /// </param>
+    /// <returns>
+    /// «ПРЕВЬЮ» or «ПРЕВЬЮ · YouTube Music».
+    /// </returns>
+    public static string PreviewLabel(string? otherSource) => otherSource is null ? PreviewBadge : PreviewBadge + " · " + SourceLabel(otherSource);
+
+    /// <summary>
+    /// Gets the phrase TalkBack says once when every source answered.
+    /// </summary>
+    /// <param name="count">
+    /// The number of cards.
+    /// </param>
+    /// <returns>
+    /// «Поиск завершён: найдено 12».
+    /// </returns>
+    public static string SearchDone(int count) => "Поиск завершён: найдено " + count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Gets the line of one source of an album: «Soulseek · FLAC · 12/12».
+    /// </summary>
+    /// <param name="source">
+    /// The result of the source.
+    /// </param>
+    /// <param name="total">
+    /// The number of tracks of the edition, when known.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string AlbumSourceLine(RawResult source, int? total) => string.Join(" · ", new[]
+    {
+        SourceLabel(source.Source), QualityCaption(source.Format),
+        source.TrackCount is { } have && total is > 0 ? have.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + total.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "",
+    }.Where(p => p.Length > 0));
+
+    /// <summary>
+    /// Gets what a source that failed says when the owner presses it: what happened and what to do.
+    /// </summary>
+    /// <param name="state">
+    /// The state of the source.
+    /// </param>
+    /// <returns>
+    /// «Bandcamp не ответил. Попробуйте позже или выберите другой источник».
+    /// </returns>
+    public static string SourceReason(SourceState state) => state.Failure switch
+    {
+        SourceFailure.SignInRequired => $"Сессия {state.Name} завершена. Войдите снова, чтобы искать в нём",
+        SourceFailure.ExcludedPhrase => "Сервер Soulseek не ищет по фразе из этого запроса. Измените запрос",
+        SourceFailure.ConnectionLost => $"Соединение с {state.Name} потеряно. Попробуйте позже",
+        SourceFailure.Disabled => $"{state.Name} выключен в настройках",
+        SourceFailure.Broken => $"{state.Name} ответил непонятно. Попробуйте позже или обновите приложение",
+        SourceFailure.SiteChanged => $"{state.Name} изменил сайт. Попробуйте позже или обновите приложение",
+        SourceFailure.Blocked => $"{state.Name} недоступен из текущей сети. Попробуйте позже или выберите другой источник",
+        _ => $"{state.Name} не ответил. Попробуйте позже или выберите другой источник",
+    };
+
+    /// <summary>
+    /// «ничего не найдено».
+    /// </summary>
+    public const string StatusNothing = "ничего не найдено";
+
+    /// <summary>
+    /// «нужен вход».
+    /// </summary>
+    public const string StatusSignIn = "нужен вход";
+
+    /// <summary>
+    /// «Войти».
+    /// </summary>
+    public const string SignIn = "Войти";
+
+    /// <summary>
+    /// «официальнее».
+    /// </summary>
+    public const string MoreOfficial = "официальнее";
+
+    /// <summary>
+    /// «качество выше».
+    /// </summary>
+    public const string HigherQuality = "качество выше";
+
+    /// <summary>
+    /// «свободный слот».
+    /// </summary>
+    public const string FreeSlot = "свободный слот";
+
+    /// <summary>
+    /// «длительность отличается».
+    /// </summary>
+    public const string DurationDiffers = "длительность отличается";
+
+    /// <summary>
+    /// The chip of the source.
+    /// </summary>
+    public const string FilterSource = "Источник";
+
+    /// <summary>
+    /// The chip of the format.
+    /// </summary>
+    public const string FilterFormat = "Формат";
+
+    /// <summary>
+    /// The chip of full albums.
+    /// </summary>
+    public const string FilterFullAlbum = "Только полный альбом";
+
+    /// <summary>
+    /// The chip that clears the filters.
+    /// </summary>
+    public const string FilterReset = "Сбросить";
+
+    /// <summary>
+    /// The option that clears the filter of the source.
+    /// </summary>
+    public const string AnySource = "Все источники";
+
+    /// <summary>
+    /// The option that clears the filter of the format.
+    /// </summary>
+    public const string AnyFormat = "Любой формат";
+
+    /// <summary>
+    /// The state when the filters hide every card.
+    /// </summary>
+    public const string FilteredOut = "Под фильтры ничего не подходит";
+
+    /// <summary>
+    /// The hint of the state when the filters hide every card.
+    /// </summary>
+    public const string FilteredOutText = "Сбросьте фильтры или выберите другие";
+
+    /// <summary>
+    /// The title of the sheet of the sources of an album.
+    /// </summary>
+    public const string AlbumSourcesTitle = "Источники альбома";
+
+    /// <summary>
+    /// The name of the line of the sources for TalkBack.
+    /// </summary>
+    public const string SourcesStatusName = "Состояние источников";
+
 
     /// <summary>
     /// Gets the title of the mini-player in preview.

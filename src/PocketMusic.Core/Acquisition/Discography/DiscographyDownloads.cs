@@ -39,8 +39,12 @@ public sealed record DiscographyJob(DiscographyEdition? Edition = null, int? Pos
 /// Prepares explicit album selections, and records the confirmed edition, budget and candidate list in the download tree.
 /// </summary>
 public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCatalog catalog, YouTubeDiscography youtube, YouTubeMusicSearch search,
-    DownloadCoordinator downloads, IDownloadFiles files, IStorageAccess storage, IAppDirectories directories, ILogger<DiscographyDownloads> logger, YouTubeCoverSource? coverSource = null, SoulseekSearch? soulseek = null)
+    DownloadCoordinator downloads, IDownloadFiles files, IStorageAccess storage, IAppDirectories directories, ILogger<DiscographyDownloads> logger, YouTubeCoverSource? coverSource = null,
+    IAppSettings? settings = null, BandcampDiscography? bandcamp = null, SoulseekSearch? soulseek = null)
 {
+    // «Приоритет источников для альбомов» is read when the source of an album is chosen; a download that runs keeps its candidate.
+    private AlbumSourcePriority Priority => AlbumSourcePolicy.Read(settings);
+
     public long FreeSpace => Math.Min(files.FreeSpace(directories.StagingDirectory), files.FreeSpace(storage.CollectionRoot));
 
     public static long BudgetFor(long estimate) => estimate + (estimate + 9) / 10;
@@ -63,13 +67,14 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         {
             token.ThrowIfCancellationRequested();
             albums[edition.Id] = new(edition, await PresenceAsync(edition).ConfigureAwait(false),
-                edition.Source == SourceIds.Bandcamp ? BandcampDiscography.Candidates(edition) : []);
+                edition.Source == SourceIds.Bandcamp ? WithOwnCopies(edition, BandcampDiscography.Candidates(edition)) : []);
         }
 
-        // A release of SoundCloud is its own copy: its tracks name their IDs; no other source is searched for it, as for Bandcamp.
+        // A release of SoundCloud is its own copy: its tracks name their IDs; no other source is searched for it, as for Bandcamp. The copies
+        // of the other catalogs of the release are its candidates too, in the order of «Приоритет источников для альбомов».
         foreach (var (edition, _) in selections.Where(s => IsSoundCloud(s.Edition) && !albums[s.Edition.Id].Presence.Complete).DistinctBy(s => s.Edition.Id))
         {
-            var own = RankWithOpenedAlbum(edition, []);
+            var own = WithOwnCopies(edition, RankWithOpenedAlbum(edition, []));
             albums[edition.Id] = albums[edition.Id] with { Candidates = own };
         }
 
@@ -90,13 +95,14 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             }
         }
 
+        var others = await OtherSourceCopiesAsync(missing.Select(s => s.Edition), token).ConfigureAwait(false);
         try
         {
             var copies = await youtube.CopiesAsync(missing, ChannelAsync, token).ConfigureAwait(false);
             foreach (var (edition, _) in missing)
             {
                 var result = copies.GetValueOrDefault(edition.Id);
-                var candidates = RankWithOpenedAlbum(edition, result?.Copies ?? []);
+                var candidates = WithOtherSources(edition, RankWithOpenedAlbum(edition, result?.Copies ?? []), others);
                 albums[edition.Id] = albums[edition.Id] with { Candidates = candidates, SearchFailed = candidates.Count == 0 && result?.SearchFailed == true };
             }
         }
@@ -105,7 +111,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             logger.LogInformation("Album copies could not be inspected ({Error}).", ex.GetType().Name);
             foreach (var (edition, _) in missing)
             {
-                var direct = RankWithOpenedAlbum(edition, []);
+                var direct = WithOtherSources(edition, RankWithOpenedAlbum(edition, []), others);
                 albums[edition.Id] = albums[edition.Id] with { Candidates = direct, SearchFailed = direct.Count == 0 };
             }
         }
@@ -131,14 +137,54 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             catch (OperationCanceledException) when (timeout.IsCancellationRequested && !token.IsCancellationRequested)
             {
             }
+            // The folders of peers (≥ 90 % of the tracklist in one format) join the other candidates and «Приоритет источников для
+            // альбомов» orders them all: after the official albums for «официальные», by format for «качество»; among folders the most
+            // available peer comes first.
             foreach (var (id, found) in results.Where(pair => pair.Value.Count > 0))
             {
                 var prepared = albums[id];
-                var candidates = prepared.Candidates.Concat(found.OrderByDescending(c => c.Copy.Availability)).ToArray();
+                var candidates = AlbumSourcePolicy.Apply(prepared.Candidates.Concat(found.OrderByDescending(c => c.Copy.Availability)), Priority);
                 albums[id] = prepared with { Candidates = candidates, SearchFailed = false };
             }
         }
         return albums;
+    }
+
+    // The albums of the other sources that can download a whole album (Bandcamp) join the candidates of YouTube Music, and «Приоритет
+    // источников для альбомов» orders them all; a source that fails or is off adds nothing.
+    private async Task<IReadOnlyDictionary<string, IReadOnlyList<AlbumCopy>>> OtherSourceCopiesAsync(IEnumerable<DiscographyEdition> editions,
+        CancellationToken token)
+    {
+        var found = new Dictionary<string, IReadOnlyList<AlbumCopy>>(StringComparer.Ordinal);
+        if (bandcamp is null || !SourceEnabled(SourceIds.Bandcamp))
+            return found;
+        foreach (var edition in editions.DistinctBy(e => e.Id))
+        {
+            try
+            {
+                found[edition.Id] = await bandcamp.AlbumCopiesAsync(edition, token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsSourceFailure(ex))
+            {
+                logger.LogInformation("Album copies of Bandcamp could not be inspected ({Error}).", ex.GetType().Name);
+            }
+        }
+        return found;
+    }
+
+    private IReadOnlyList<AlbumCandidate> WithOtherSources(DiscographyEdition edition, IReadOnlyList<AlbumCandidate> candidates,
+        IReadOnlyDictionary<string, IReadOnlyList<AlbumCopy>> others) =>
+        WithOwnCopies(edition, others.GetValueOrDefault(edition.Id) is { Count: > 0 } more
+            ? DiscographyMatching.Rank(edition, candidates.Select(c => c.Copy).Concat(more), Priority)
+            : candidates);
+
+    // The copies the other catalogs of the release gave join the candidates; all are ordered by the priority the owner chose.
+    private IReadOnlyList<AlbumCandidate> WithOwnCopies(DiscographyEdition edition, IReadOnlyList<AlbumCandidate> candidates)
+    {
+        var known = candidates.Select(c => (c.Copy.Source, c.Copy.Id)).ToHashSet();
+        var others = edition.OtherCopies.Where(c => !known.Contains((c.Source, c.Id))).ToList();
+        return others.Count == 0 ? candidates
+            : AlbumSourcePolicy.Apply(candidates.Concat(DiscographyMatching.Rank(edition, others, Priority)), Priority);
     }
 
     public async Task<PreparedAlbum> PrepareAsync(DiscographyEdition edition, bool missingSingles, CancellationToken token)
@@ -316,21 +362,22 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             Candidates: chosen?.Candidates)).ConfigureAwait(false);
     }
 
-    private static IReadOnlyList<AlbumCandidate> RankWithOpenedAlbum(DiscographyEdition edition, IEnumerable<AlbumCopy> copies)
+    private IReadOnlyList<AlbumCandidate> RankWithOpenedAlbum(DiscographyEdition edition, IEnumerable<AlbumCopy> copies)
     {
-        var ranked = DiscographyMatching.Rank(edition, copies);
+        var ranked = DiscographyMatching.Rank(edition, copies, Priority);
         if (ranked.Count > 0 || edition.IsMusicBrainz)
             return ranked;
         // An explicitly opened YouTube Music album also names the original recordings itself.
         // Some album browse pages expose those recordings without a public playlist ID.
+        // A track of SoundCloud tells the format of its stream, so the priority «качество» can weigh the release.
         var tracks = edition.Tracks.Where(t => !string.IsNullOrWhiteSpace(t.VideoId))
-            .Select(t => new AlbumCopyTrack(t.Position, t.VideoId!, t.Title, t.DurationMs)).ToList();
+            .Select(t => new AlbumCopyTrack(t.Position, t.VideoId!, t.Title, t.DurationMs) { Format = t.SoundCloudCopy?.Format }).ToList();
         var own = new AlbumCopy(edition.Id, edition.Title, edition.Artist, tracks, 1, Source: edition.Source, IsPlaylist: false);
         // A release of SoundCloud is the copy of itself, whatever part of it can be had: each track that can is its own match, and
         // the others keep the reason of SoundCloud.
         if (IsSoundCloud(edition))
             return tracks.Count == 0 ? [] : [new AlbumCandidate(own, tracks.ToDictionary(t => t.Index), edition.Tracks.Count, tracks.Count)];
-        return DiscographyMatching.Rank(edition, [own]);
+        return DiscographyMatching.Rank(edition, [own], Priority);
     }
 
     private static bool IsSoundCloud(DiscographyEdition edition) => edition.Source == Sources.SoundCloud.SoundCloudParser.SourceName;
@@ -399,7 +446,8 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
 
     internal static DownloadRequest Request(PreparedAlbum album, bool wifiOnly, YouTubeCoverSource? coverSource = null)
     {
-        if (album.Edition.Source == SourceIds.Bandcamp)
+        // A release of Bandcamp goes its own way while its own page is the chosen copy; a copy of another catalog of it goes the common way.
+        if (album.Edition.Source == SourceIds.Bandcamp && album.Candidate?.Copy.Source is null or SourceIds.Bandcamp)
             return BandcampDiscography.Download(album, wifiOnly);
 
         var edition = album.Edition;
@@ -418,15 +466,14 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             var present = album.Presence.Tracks.GetValueOrDefault(track.Position);
             var source = match is null ? single?.Item.Source ?? edition.Source : copy!.Copy.Source;
             var id = match?.Id ?? single?.Item.SourceId;
-            var url = match is null ? single?.Item.Url
-                : source == SourceIds.Soulseek ? match.Url
-                : source == Sources.SoundCloud.SoundCloudParser.SourceName ? Sources.SoundCloud.SoundCloudSource.TrackAddress + Uri.EscapeDataString(match.Id)
-                : "https://music.youtube.com/watch?v=" + Uri.EscapeDataString(match.Id);
+            var url = match is null ? single?.Item.Url : TrackUrl(copy!.Copy, match);
+            var bandcamp = match is not null && source == SourceIds.Bandcamp;
             var child = new DownloadItem(source, id, url, track.Title, track.Artist ?? edition.Artist, edition.Title,
                 copy?.Copy.IsPlaylist == true ? match?.Index : null, match?.DurationMs ?? track.DurationMs,
                 match?.Size ?? (match is not null ? DiscographyMatching.TrackEstimate(match.DurationMs, copy?.Copy.Format?.BitrateKbps ?? 160) : single?.Item.ExpectedSize),
-                Quality: copy?.Copy.Format is { } format && source == SourceIds.Soulseek
-                    ? format.Codec.ToUpperInvariant() + (format.BitrateKbps is { } rate ? $" {rate}" : "") : single?.Item.Quality)
+                Quality: bandcamp ? "MP3 128"
+                    : copy?.Copy.Format is { } format && source == SourceIds.Soulseek ? format.Codec.ToUpperInvariant() + (format.BitrateKbps is { } rate ? $" {rate}" : "")
+                    : single?.Item.Quality)
             {
                 InitialReason = present is not null ? DownloadReason.AlreadyInCollection :
                     id is not null || single?.Candidates is { Count: > 0 } ? DownloadReason.None :
@@ -436,7 +483,10 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
                     album.SearchFailed ? DownloadReason.Other : DownloadReason.NoMatchingCopy,
                 ExistingTrackId = present?.Id,
                 Discography = new(Position: track.Position, Track: track),
-                Link = new(LinkType.Track, edition.Artist, edition.Year, track.Number),
+                Link = bandcamp
+                    ? new(LinkType.Track, edition.Artist, edition.Year, track.Number, "music_track", Container: "mp3", Bitrate: 128,
+                        BandId: copy!.Copy.Page?.PageId, ReleaseId: copy.Copy.Page?.ReleaseId, SourcePage: BandcampAddresses.HomePage(copy.Copy.Page?.Url))
+                    : new(LinkType.Track, edition.Artist, edition.Year, track.Number),
             };
             return new DownloadRequest(DownloadKind.Track, child, WifiOnly: wifiOnly, Candidates: single?.Candidates);
         }).ToList();
@@ -454,6 +504,15 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             Cover = reference,
         }, tracks, wifiOnly);
     }
+
+    // The address a track of a candidate is downloaded from: its own page, or the address its source builds from the ID; a source without
+    // either gets no address rather than another source's.
+    private static string? TrackUrl(AlbumCopy copy, AlbumCopyTrack match) => match.Url ?? copy.Source switch
+    {
+        Sources.SoundCloud.SoundCloudParser.SourceName => Sources.SoundCloud.SoundCloudSource.TrackAddress + Uri.EscapeDataString(match.Id),
+        InnerTubeSearchParser.SourceName => "https://music.youtube.com/watch?v=" + Uri.EscapeDataString(match.Id),
+        _ => null,
+    };
 
     private static DownloadCoverReference? CaptureCover(DiscographyEdition edition, IReadOnlyList<AlbumCopyTrack> map, YouTubeCoverSource? source)
     {

@@ -51,31 +51,74 @@ public static class RecordingClusterer
             return false;
         if (a.Mbid is not null && b.Mbid is not null)
             return a.Mbid == b.Mbid;
-        if (RecordingMatcher.TitleSimilarity(a.Title, b.Title) < TitleThreshold)
+        // A copy whose duration differs from the canonical one by more than 15 % is not taken as the same version without the owner.
+        if (a.DurationDiffers || b.DurationDiffers)
             return false;
-        var artistsKnown = a.Artists.Count > 0 && b.Artists.Count > 0;
-        if (artistsKnown)
-        {
-            if (RecordingMatcher.ArtistSimilarity(a.Artists, b.Artists) < ArtistThreshold)
-                return false;
-        }
-        else if (RecordingMatcher.TitleSimilarity(a.Title, b.Title) < 0.97)
-        {
+        // A title alone never joins two copies: both must name an artist (in a tag, a file name or a folder).
+        if (a.AllArtistNames.Count == 0 || b.AllArtistNames.Count == 0)
             return false;
-        }
-
-        var durationsKnown = a.Raw.DurationMs is not null && b.Raw.DurationMs is not null;
-        if (durationsKnown)
+        if (RecordingMatcher.TitleSimilarity(a.Title, b.Title) < TitleThreshold || ArtistSimilarity(a, b) < ArtistThreshold)
+            return false;
+        if (a.Raw.DurationMs is { } first && b.Raw.DurationMs is { } second)
         {
             // The official video of the artist differs from the release audio by an intro; an upload of somebody else by more.
             var officialPair = a.Raw.Officiality != b.Raw.Officiality && Math.Min(a.Raw.Officiality, b.Raw.Officiality) >= 0.8;
             var tolerance = officialPair ? OfficialVideoToleranceMs
                 : a.Raw.ArtistIsChannel || b.Raw.ArtistIsChannel ? VideoToleranceMs : AudioToleranceMs;
-            if (Math.Abs(a.Raw.DurationMs!.Value - b.Raw.DurationMs!.Value) > tolerance)
+            if (Math.Abs(first - second) > tolerance)
                 return false;
         }
 
-        // A title alone is not enough to merge two copies: the artist or the duration must agree too.
-        return artistsKnown || durationsKnown;
+        // Stage 1 decides every pair without an MBID: the identity reaches 0.85 (an allowed intro of a video is not counted against it).
+        return Identity(a, b) >= RecordingMatcher.AcceptThreshold;
+    }
+
+    /// <summary>
+    /// Gets the identity of two copies by stage 1: <c>0.40·J(title) + 0.35·J(artist) + 0.25·T(Δ)</c>, or
+    /// <c>0.55·J(title) + 0.45·J(artist)</c> when a duration is not known. <c>J(artist)</c> is the best over the tags, the folders and the
+    /// file names of both copies.
+    /// </summary>
+    /// <param name="a">
+    /// A copy.
+    /// </param>
+    /// <param name="b">
+    /// Another copy.
+    /// </param>
+    /// <returns>
+    /// The identity, 0 to 1.
+    /// </returns>
+    public static double Identity(NormalizedCopy a, NormalizedCopy b)
+    {
+        var title = RecordingMatcher.TitleSimilarity(a.Title, b.Title);
+        var artist = a.AllArtistNames.Count > 0 && b.AllArtistNames.Count > 0 ? ArtistSimilarity(a, b) : 0;
+        if (a.Raw.DurationMs is not { } first || b.Raw.DurationMs is not { } second)
+            return 0.55 * title + 0.45 * artist;
+        var officialPair = a.Raw.Officiality != b.Raw.Officiality && Math.Min(a.Raw.Officiality, b.Raw.Officiality) >= 0.8;
+        var allowance = officialPair ? OfficialVideoToleranceMs - AudioToleranceMs
+            : a.Raw.ArtistIsChannel || b.Raw.ArtistIsChannel ? VideoToleranceMs - AudioToleranceMs : 0;
+        var delta = Math.Max(0, Math.Abs(first - second) - allowance) / 1000.0 / RecordingMatcher.SigmaSeconds;
+        return 0.40 * title + 0.35 * artist + 0.25 * Math.Exp(-delta * delta);
+    }
+
+    /// <summary>
+    /// Compares the artists of two copies: the best pair over every name each copy gives (tag, folder, file name).
+    /// </summary>
+    /// <param name="a">
+    /// A copy.
+    /// </param>
+    /// <param name="b">
+    /// Another copy.
+    /// </param>
+    /// <returns>
+    /// The similarity, 0 to 1.
+    /// </returns>
+    public static double ArtistSimilarity(NormalizedCopy a, NormalizedCopy b)
+    {
+        var best = RecordingMatcher.ArtistSimilarity(a.Artists.Count > 0 ? a.Artists : a.AllArtistNames, b.Artists.Count > 0 ? b.Artists : b.AllArtistNames);
+        if (a.ArtistFields.Count == 0 && b.ArtistFields.Count == 0)
+            return best;
+        foreach (var name in a.AllArtistNames)
+            best = Math.Max(best, RecordingMatcher.ArtistSimilarity([name], b.AllArtistNames));
+        return best;
     }
 }

@@ -23,6 +23,17 @@ public interface ISearchHost
     void Open(NavRef target);
 
     /// <summary>
+    /// Whether a screen can open: the app has a page for it.
+    /// </summary>
+    /// <param name="target">
+    /// The screen.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when <see cref="Open"/> shows a page for it.
+    /// </returns>
+    bool CanOpen(NavRef target) => true;
+
+    /// <summary>
     /// Plays an artist, album, playlist or folder as «Играть» on its page does.
     /// </summary>
     /// <param name="target">

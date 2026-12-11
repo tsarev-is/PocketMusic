@@ -24,6 +24,19 @@ internal sealed class FakeSource : ISearchSource
 
     public bool CanPreview { get; init; } = true;
 
+    public SourceQueryStyle QueryStyle { get; init; } = SourceQueryStyle.Text;
+
+    public bool PlansOwnVariants { get; init; }
+
+    public TimeSpan? SearchTimeout { get; init; }
+
+    /// <summary>
+    /// What the source does before its first query (a key of its web API), or <see langword="null"/>.
+    /// </summary>
+    public Func<CancellationToken, Task>? Prepare { get; init; }
+
+    public Task PrepareAsync(OutboundIntent intent, CancellationToken token) => Prepare?.Invoke(token) ?? Task.CompletedTask;
+
     public List<(string Query, OutboundOperation Operation)> Calls { get; } = [];
 
     public Func<string, IReadOnlyList<RawResult>> Results { get; set; } = _ => [];
@@ -110,9 +123,9 @@ internal static class OnlineRig
         Create(library, [source], network, tuning, artwork);
 
     public static OnlineSearch Create(TempLibrary library, IEnumerable<ISearchSource> sources, FakeNetwork? network = null, OnlineSearchTuning? tuning = null,
-        IArtworkSource? artwork = null) =>
+        IArtworkSource? artwork = null, IArtistAliases? aliases = null) =>
         new(sources, new CollectionMatcher(library.Database, new AlbumTotals()), network, library.Time, NullLogger<OnlineSearch>.Instance, null,
-            tuning ?? new OnlineSearchTuning(TimeSpan.FromSeconds(5)), artwork);
+            tuning ?? new OnlineSearchTuning(TimeSpan.FromSeconds(5)), artwork, aliases);
 
     /// <summary>
     /// Runs one search to its end and returns the last snapshot.

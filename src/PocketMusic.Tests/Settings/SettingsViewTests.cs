@@ -98,6 +98,33 @@ public sealed class SettingsViewTests
     }
 
     [AvaloniaTest]
+    public async Task AlbumSourcePriorityIsChosenInTheSourcesGroup()
+    {
+        await using var h = await Acquisition.DownloadHarness.CreateAsync();
+        await using var shell = ShellHarness.Create();
+        var preferences = new MemorySettings();
+        using var settings = new SettingsViewFixture(shell.Navigator, downloads: h.Coordinator, appSettings: preferences);
+        using var services = Register(shell, settings, new RecordingLibraryCommands());
+        shell.Click("SettingsButton");
+        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var row = Row(page, "Приоритет источников для альбомов");
+
+        Assert.That(row.Value, Is.EqualTo("официальные"));
+        Assert.That(row.Name, Is.EqualTo("AlbumSourcePriority"));
+        var button = (Button)row.FocusTarget;
+        button.BringIntoView();
+        shell.Pump();
+        shell.Click(button);
+        var options = Visible<RadioButton>(shell.View.Sheets).Select(AutomationProperties.GetName).ToList();
+        Assert.That(options, Is.EqualTo(new[] { "официальные", "качество" }));
+        Click(Visible<RadioButton>(shell.View.Sheets).Single(option => AutomationProperties.GetName(option) == "качество"));
+
+        Assert.That(Row(page, "Приоритет источников для альбомов").Value, Is.EqualTo("качество"));
+        Assert.That(Core.Acquisition.Discography.AlbumSourcePolicy.Read(preferences), Is.EqualTo(Core.Acquisition.Discography.AlbumSourcePriority.Quality));
+        Assert.That(shell.View.Sheets.IsOpen, Is.False);
+    }
+
+    [AvaloniaTest]
     public async Task ASourceSwitchedOnInDownloads_IsOnInTheOpenSettings()
     {
         await using var h = await Acquisition.DownloadHarness.CreateAsync();

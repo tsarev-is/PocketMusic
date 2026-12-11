@@ -63,6 +63,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     internal ShellViewModel? Shell => navigator.Host as ShellViewModel;
     internal SheetHost? Sheets => (Shell?.Surface as ShellView)?.Sheets;
     internal void Open(NavRef target) => navigator.Open(target);
+
+    internal bool CanOpen(NavRef target) => navigator.CanOpen(target);
     internal void Announce(string message) => speech?.Announce(message);
     internal event Action? Changed;
     internal void Refresh() => Changed?.Invoke();

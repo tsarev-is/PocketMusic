@@ -1,10 +1,10 @@
-using PocketMusic.Core.Sources;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Sources;
 using PocketMusic.DesignSystem.Controls;
 
 namespace PocketMusic.Search;
@@ -73,7 +73,7 @@ public sealed class NetworkTrackRow : Grid
         titleLine.Place(title, 0);
         titleLine.Place(labels, 1);
         var artist = card.Primary.Artists.Count > 0 ? string.Join(", ", card.Primary.Artists) : "";
-        var line = string.Join(" · ", new[] { artist, card.Primary.Raw.Album ?? "", card.Primary.Raw.Source == SourceIds.Bandcamp ? SourceIds.Bandcamp : "" }.Where(p => p.Length > 0));
+        var line = string.Join(" · ", new[] { artist, card.Primary.Raw.Album ?? "" }.Where(p => p.Length > 0));
 
         // The officiality is a compact label at the head of the second line: on a narrow screen it would take the place of the title.
         var sourceLine = new Grid { ColumnDefinitions = new("Auto,*") };
@@ -84,22 +84,21 @@ public sealed class NetworkTrackRow : Grid
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { titleLine, sourceLine } };
         var duration = card.Primary.Raw.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms).ToString(ms >= 3_600_000 ? @"h\:mm\:ss" : @"m\:ss") : "";
 
-        // The marks of the card share one line, which is there only when there is a mark.
+        // The marks of the card share one line, headed by the source of the copy the card shows: it is always there and the marks after it
+        // give way first.
         var marks = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        // A copy of another source than YouTube Music says where it is from.
-        if (card.Primary.Raw.Source == "SoundCloud")
-            marks.Children.Add(Badge(OnlineSearchTexts.SourceNameOf(card.Primary.Raw.Source)));
+        var source = Ui.Text(OnlineSearchTexts.SourceNameOf(card.Primary.Raw.Source), "Caption");
+        source.Name = "NetworkTrackSource";
+        marks.Children.Add(source);
+        // A file of a peer also tells its format, size and peer, and whether its size or its tags are doubtful.
         if (card.Primary.Raw.Soulseek is { } soulseek)
         {
-            marks.Children.Add(Badge("Soulseek"));
             var parsed = Core.Sources.Soulseek.SoulseekPaths.Parse(soulseek.Hit.File);
             texts.Children.Add(Ui.Paragraph(SoulseekResultDetails.Info(soulseek), "Caption"));
             if (parsed.Suspicious)
                 texts.Children.Add(Ui.Paragraph("Подозрительный размер", "Caption"));
             if (!parsed.Recognized)
                 texts.Children.Add(Ui.Paragraph("Теги не распознаны", "Caption"));
-            if (!card.DurationChecked)
-                texts.Children.Add(Ui.Paragraph(OnlineSearchTexts.DurationUnchecked, "Caption"));
         }
         if (OnlineSearchTexts.RestrictionText(card.Primary.Raw.Restriction) is { } restriction)
             marks.Children.Add(Ui.Text(restriction, "Caption"));
@@ -110,11 +109,17 @@ public sealed class NetworkTrackRow : Grid
         if (card.Alternatives.Count > 0)
             marks.Children.Add(Ui.Text(OnlineSearchTexts.CopiesCaption(card.Alternatives.Count), "Caption"));
         if (card.HasBetterCopy)
-            marks.Children.Add(Ui.Text(OnlineSearchTexts.BetterCopy, "Caption"));
-        marks.IsVisible = marks.Children.Count > 0;
+        {
+            // The label names why by what the sources declared and promises no replacement.
+            var better = Ui.Text(OnlineSearchTexts.BetterCopyLabel(card.BetterReason), "Caption");
+            better.Name = "BetterCopy";
+            marks.Children.Add(better);
+        }
         texts.Children.Add(marks);
-        if (!card.DurationChecked && card.Primary.Raw.Soulseek is null)
+        if (!card.DurationChecked)
             texts.Children.Add(Ui.Paragraph(OnlineSearchTexts.DurationUnchecked, "Caption"));
+        if (card.Primary.DurationDiffers)
+            texts.Children.Add(Ui.Paragraph(OnlineSearchTexts.DurationDiffers, "Caption"));
         texts.Children.Add(_status);
         _status.IsVisible = false;
 

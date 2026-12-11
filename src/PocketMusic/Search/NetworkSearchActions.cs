@@ -162,7 +162,22 @@ public sealed class NetworkSearchActions : IDisposable
     /// <returns>
     /// <see langword="false"/> for a snippet of a subscription, a copy closed for the region, or a copy whose source said it has no stream.
     /// </returns>
-    public static bool CanDownload(NormalizedCopy copy) => copy.Raw.Restriction == Core.Sources.SourceRestriction.None && copy.Raw.StreamAvailable != false;
+    public static bool CanDownload(NormalizedCopy copy) =>
+        HasDownloader(copy.Raw.Source) && (copy.Raw.Source != SourceIds.Soulseek || copy.Raw.Soulseek is not null) &&
+        copy.Raw.Restriction == Core.Sources.SourceRestriction.None && copy.Raw.StreamAvailable != false;
+
+    /// <summary>
+    /// Whether the app has a downloader for the source; a copy of a source without one (Telegram) is never sent to another source.
+    /// </summary>
+    /// <param name="source">
+    /// The source of the copy.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> for YouTube Music, SoundCloud, Bandcamp and Soulseek.
+    /// </returns>
+    public static bool HasDownloader(string source) =>
+        source is Core.Sources.YouTube.InnerTubeSearchParser.SourceName or Core.Sources.SoundCloud.SoundCloudParser.SourceName or SourceIds.Bandcamp
+            or SourceIds.Soulseek;
 
     /// <summary>
     /// Downloads an album or a playlist of SoundCloud by its address, through the shared pipeline of links: the same choice of the stream,
@@ -277,11 +292,18 @@ public sealed class NetworkSearchActions : IDisposable
     /// </returns>
     public async Task DownloadAsync(NormalizedCopy copy, IEnumerable<NormalizedCopy>? alternatives = null)
     {
-        var soundCloud = copy.Raw.Source == Core.Sources.SoundCloud.SoundCloudParser.SourceName;
+        var source = copy.Raw.Source;
+        if (!HasDownloader(source))
+        {
+            _messages.Show(new SnackbarMessage(OnlineSearchTexts.NoDownloader(OnlineSearchTexts.SourceNameOf(source))));
+            return;
+        }
+
         if (!CanDownload(copy))
             return;
 
-        if (!_downloads.SourceEnabled(copy.Raw.Source))
+        var soundCloud = source == Core.Sources.SoundCloud.SoundCloudParser.SourceName;
+        if (!_downloads.SourceEnabled(source))
         {
             _messages.Show(new SnackbarMessage(OnlineSearchTexts.SourceOff));
             return;
@@ -314,6 +336,49 @@ public sealed class NetworkSearchActions : IDisposable
     /// A task that completes when the preview started or gave up.
     /// </returns>
     public Task PreviewAsync(NormalizedCopy copy, CancellationToken token = default) => CanPreview(copy) ? _preview.StartAsync(copy, token) : Task.CompletedTask;
+
+    /// <summary>
+    /// Gets the copy whose fragment «Послушать фрагмент» of a card plays: the copy the card shows, or the best other copy of the card with a
+    /// fragment when it has none (Soulseek, Telegram).
+    /// </summary>
+    /// <param name="card">
+    /// The card.
+    /// </param>
+    /// <param name="shown">
+    /// The copy the owner acts on, or <see langword="null"/> for the copy the card shows.
+    /// </param>
+    /// <returns>
+    /// The copy, or <see langword="null"/> when no copy of the card has a fragment: the item is hidden.
+    /// </returns>
+    public NormalizedCopy? PreviewCopyOf(TrackCard card, NormalizedCopy? shown = null)
+    {
+        var copy = shown ?? card.Primary;
+        if (CanPreview(copy))
+            return copy;
+        return ReferenceEquals(copy, card.Primary) ? PreviewChoice.CopyFor(card, CanPreview) : null;
+    }
+
+    /// <summary>
+    /// Plays the fragment of a card: of the copy it shows, or of another copy of it; «Скачать» of the mini player still downloads the copy
+    /// the card shows.
+    /// </summary>
+    /// <param name="card">
+    /// The card.
+    /// </param>
+    /// <param name="shown">
+    /// The copy the owner acts on, or <see langword="null"/> for the copy the card shows.
+    /// </param>
+    /// <param name="token">
+    /// Cancels stream resolution before preview playback starts.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the preview started or gave up.
+    /// </returns>
+    public Task PreviewCardAsync(TrackCard card, NormalizedCopy? shown = null, CancellationToken token = default)
+    {
+        var target = shown ?? card.Primary;
+        return PreviewCopyOf(card, shown) is { } copy ? _preview.StartAsync(copy, ReferenceEquals(copy, target) ? null : target, token) : Task.CompletedTask;
+    }
 
     internal void OpenSource(string? url)
     {

@@ -12,6 +12,11 @@ internal static class SettingsText
 
     private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
 
+    internal const string AlbumPriority = "Приоритет источников для альбомов";
+
+    internal static string AlbumPriorityLabel(Core.Acquisition.Discography.AlbumSourcePriority priority) =>
+        priority == Core.Acquisition.Discography.AlbumSourcePriority.Quality ? "качество" : "официальные";
+
     internal static string Size(long bytes) => RuSize.Format(bytes, preciseGigabytes: true);
     internal static string Usage(long bytes, long tracks) => $"{Size(bytes)} · {RuPlural.Track.Count(tracks)}";
 

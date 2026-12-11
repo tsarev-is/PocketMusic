@@ -223,6 +223,24 @@ public sealed class MusicBrainzClient
     }
 
     /// <summary>
+    /// Gets the artists of a remembered search by name, without asking the network.
+    /// </summary>
+    /// <param name="name">
+    /// The name.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The artists of the remembered answer; <see langword="null"/> when this search was never made.
+    /// </returns>
+    public async Task<IReadOnlyList<MbArtist>?> TryGetRememberedArtistsAsync(string name, CancellationToken cancellationToken = default)
+    {
+        var stored = await _cache.TryGetAsync(Provider, "artist-search:" + NameNormalizer.Normalize(name), cancellationToken).ConfigureAwait(false);
+        return stored is { } answer ? MusicBrainzParser.ParseArtistSearch(answer.Payload) : null;
+    }
+
+    /// <summary>
     /// Lists all the release groups of an artist, page by page (100 per request).
     /// </summary>
     /// <param name="artistMbid">

@@ -88,43 +88,57 @@ public sealed partial class DownloadJobStore
                 album.ParentId is { } parent && Load(c, parent)?.State == DownloadState.Cancelled)
                 return false;
             var rows = Children(c, id);
+            // Every position the album did not get goes to the candidates that are left, also one the current candidate never had
+            // («Нет подходящей копии»): eleven tracks of one copy and the twelfth of another make the whole album.
             var missing = rows.Where(r => r.State == DownloadState.Failed).Select(r => r.Discography?.Position).OfType<int>().ToHashSet();
-            if (missing.Count == 0 || !rows.Any(r => r.State == DownloadState.Failed && r.Reason != DownloadReason.NoMatchingCopy))
+            if (missing.Count == 0)
                 return false;
 
+            // An album that started from the folder of a peer goes on only with a copy of the same codec and quality group: its files stay
+            // of one format.
             var current = candidates[plan.CandidateIndex].Copy;
-            var next = Enumerable.Range(plan.CandidateIndex + 1, candidates.Count - plan.CandidateIndex - 1)
-                .FirstOrDefault(i => candidates[i].Matches.Keys.Any(missing.Contains) &&
+            var open = Enumerable.Range(plan.CandidateIndex + 1, Math.Max(0, candidates.Count - plan.CandidateIndex - 1))
+                .Where(i => candidates[i].Matches.Keys.Any(missing.Contains) &&
                     (current.Source != Sources.SourceIds.Soulseek || candidates[i].Copy.Format is { } nextFormat &&
-                        current.Format?.Codec == nextFormat.Codec && QualityProfile.GroupOf(current.Format) == QualityProfile.GroupOf(nextFormat)), -1);
-            if (next < 0)
+                        current.Format?.Codec == nextFormat.Codec && QualityProfile.GroupOf(current.Format) == QualityProfile.GroupOf(nextFormat)))
+                .ToList();
+            if (open.Count == 0)
                 return false;
 
             var found = new Dictionary<int, OwnedTrack>();
             foreach (var row in rows.Where(r => r.State == DownloadState.Imported && r.TrackId.HasValue && r.Discography?.Position is not null))
                 found[row.Discography!.Position!.Value] = new(row.TrackId!.Value, row.Title, row.ExpectedDurationMs, null, row.Quality, row.ProvenanceId);
-            var prepared = new PreparedAlbum(edition, new(found, edition.Tracks.Count), candidates, Selected: next);
             var finishedBytes = rows.Where(r => r.State == DownloadState.Imported && r.Reason != DownloadReason.AlreadyInCollection)
                 .Sum(r => Math.Max(r.BytesDone, r.ExpectedSize ?? 0));
-            var expected = finishedBytes + prepared.Estimate;
             var root = album.ParentId is { } rootId ? Load(c, rootId) : album;
             var otherBytes = root is { Kind: DownloadKind.Discography }
                 ? Children(c, root.Id).Where(j => j.Id != id).Sum(j => j.Discography?.EstimatedBytes ?? 0) : 0;
-            var known = candidates[next].Copy.Format;
-            if (expected + otherBytes > root?.Discography?.Budget ||
-                known is not null && QualityProfile.GroupOf(known) > QualityGroup.Flac ||
-                known is not null && plan.Format is { } format && !string.Equals(known.Codec, format, StringComparison.OrdinalIgnoreCase))
+
+            // The candidates are tried as AlbumTask tries them: the same format first; the first one that fits the space and the profile
+            // is taken, and only when none does the album waits for the owner at the first of them.
+            int? held = null;
+            foreach (var next in AlbumTask.SameFormatFirst(open, i => candidates[i], candidates.ElementAtOrDefault(plan.CandidateIndex)))
             {
-                HoldCandidate(c, album, plan with { CandidateIndex = next });
-            }
-            else
-            {
+                var prepared = new PreparedAlbum(edition, new(found, edition.Tracks.Count), candidates, Selected: next);
+                var expected = finishedBytes + prepared.Estimate;
+                var known = candidates[next].Copy.Format;
+                if (expected + otherBytes > root?.Discography?.Budget ||
+                    known is not null && QualityProfile.GroupOf(known) > QualityGroup.Flac ||
+                    known is not null && plan.Format is { } format && !string.Equals(known.Codec, format, StringComparison.OrdinalIgnoreCase))
+                {
+                    held ??= next;
+                    continue;
+                }
+
                 var request = DiscographyDownloads.Request(prepared, album.WifiOnly);
                 ReplaceAlbum(c, album, request with
                 {
                     Item = request.Item with { Discography = request.Item.Discography! with { AutomaticCandidate = true } },
                 }, expected);
+                return true;
             }
+
+            HoldCandidate(c, album, plan with { CandidateIndex = held!.Value });
             return true;
         }).ConfigureAwait(false);
         if (changed)

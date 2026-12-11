@@ -34,7 +34,7 @@ public sealed class OnlineRowViewTests
         private readonly ServiceProvider _snackbarServices;
 
         public Scene(DownloadHarness downloads, Action<TempLibrary>? arrange = null, string sourceId = "YouTubeMusic",
-            IPreviewStreamResolver? resolver = null, ISourceLinkLauncher? browser = null)
+            IPreviewStreamResolver? resolver = null, ISourceLinkLauncher? browser = null, FakeSource? extra = null)
         {
             Downloads = downloads;
             Source = new FakeSource
@@ -55,12 +55,13 @@ public sealed class OnlineRowViewTests
             Settings = new MemorySettings();
             Settings.Set(SearchViewModel.ModeKey, "FindAndDownload");
             // Set below, once the shell exists.
-            Rig = SearchRig.Start(golden: false, arrange: arrange, online: library => OnlineRig.Create(library, Source), settings: Settings,
+            ISearchSource[] sources = extra is null ? [Source] : [Source, extra];
+            Rig = SearchRig.Start(golden: false, arrange: arrange, online: library => OnlineRig.Create(library, sources), settings: Settings,
                 network: h =>
                 {
                     Preview = new PreviewController(h.Playback, _previewPlayback, resolver ?? new Resolver(), NullLogger<PreviewController>.Instance);
                     Wishlist = new WishlistStore(h.Library.Writer, h.Library.Time);
-                    return Actions = new NetworkSearchActions(downloads.Coordinator, Preview, Wishlist, OnlineRig.Create(h.Library, Source), h.Snackbars,
+                    return Actions = new NetworkSearchActions(downloads.Coordinator, Preview, Wishlist, OnlineRig.Create(h.Library, sources), h.Snackbars,
                         _actionServices, h.Library.Time);
                 });
             // The sheets of the screen take the snackbars from the services of the app.
@@ -534,5 +535,77 @@ public sealed class OnlineRowViewTests
 
         Assert.That(scene.Rig.Host.Opened.OfType<NetworkArtistRef>().Single(), Is.EqualTo(new NetworkArtistRef(
             "UCradiohead", "Radiohead", "https://yt3.googleusercontent.com/UCradiohead=w120-h120-l90-rj")));
+    }
+
+    private static FakeSource Soulseek(params RawResult[] results) => new()
+    {
+        Id = "Soulseek", DisplayName = "Soulseek", CanPreview = false, Results = _ => results,
+    };
+
+    private static RawResult SoulseekCreep(double officiality = 0.5) =>
+        new(RawKind.Track, "Soulseek", "peer|Creep.mp3", "", [], null, 239_000, officiality)
+        {
+            FilePath = @"Music\Radiohead\Pablo Honey\02 - Creep.mp3", Format = new AudioFormat("mp3", 320), SizeBytes = 9_600_000,
+            Peer = new PeerState(true, 0, 800), FullTags = true,
+        };
+
+    private static async Task SearchUntilAsync(Scene scene, Func<bool> ready)
+    {
+        await scene.Rig.Model.SetQueryAsync("radiohead creep", SearchInput.Pasted);
+        await scene.Rig.Model.SubmitAsync();
+        scene.Until(ready);
+    }
+
+    [AvaloniaTest]
+    public async Task OtherCopiesShowSourceFormatSizeDurationAndTheSlotOfThePeer()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads, extra: Soulseek(SoulseekCreep()));
+        await SearchUntilAsync(scene, () => scene.Rig.Model.Online is { Searching: false } && scene.Row("vid00000001") is not null);
+        var card = scene.Row("vid00000001")!.Card;
+        var file = card.Alternatives.Single(c => c.Raw.Source == "Soulseek");
+
+        scene.OpenMenu("vid00000001");
+        scene.Choose($"{OnlineSearchTexts.OtherCopiesTitle} (2)");
+        scene.Until(() => scene.Rig.Harness.Window.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "CopyOption" && b.IsEffectivelyVisible));
+        var options = scene.Rig.Harness.Window.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "CopyOption" && b.IsEffectivelyVisible).ToList();
+        var facts = OnlineSearchTexts.CopyFacts(file);
+
+        Assert.That(facts, Does.StartWith("Soulseek · MP3 320 · "));
+        Assert.That(facts, Does.Contain("3:59"));
+        Assert.That(facts, Does.EndWith(OnlineSearchTexts.FreeSlot));
+        Assert.That(facts, Does.Contain(PocketMusic.Core.Text.RuSize.Format(9_600_000)));
+        Assert.That(options.Select(AutomationProperties.GetName), Has.Some.EndsWith(". " + facts));
+        Assert.That(options.All(o => o.HorizontalAlignment == Avalonia.Layout.HorizontalAlignment.Stretch), Is.True, "the whole row is pressed");
+    }
+
+    [AvaloniaTest]
+    public async Task FragmentOfACardOfSoulseekPlaysItsCopyOfYouTubeMusic()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads, extra: Soulseek(SoulseekCreep()));
+        scene.Source.Results = _ => [Raws.Track("vid00000003", "Creep", "Radiohead", durationMs: 239_000, officiality: 0.2)];
+        await SearchUntilAsync(scene, () => scene.Rig.Model.Online is { Searching: false, HasCards: true } && scene.Row("peer|Creep.mp3") is not null);
+
+        scene.OpenMenu("peer|Creep.mp3");
+        scene.Choose(OnlineSearchTexts.Preview);
+        scene.Until(() => scene.PreviewCalls.Count == 1);
+
+        Assert.That(scene.PreviewCalls, Is.EqualTo(new[] { "Start:YouTubeMusic:vid00000003" }));
+    }
+
+    [AvaloniaTest]
+    public async Task CardWithoutACopyThatHasAFragmentOffersNoFragment()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads, extra: Soulseek(SoulseekCreep()));
+        scene.Source.Results = _ => [];
+        await SearchUntilAsync(scene, () => scene.Rig.Model.Online is { Searching: false, HasCards: true } && scene.Row("peer|Creep.mp3") is not null);
+
+        scene.OpenMenu("peer|Creep.mp3");
+        scene.Until(() => scene.MenuButton(OnlineSearchTexts.AddToWishlist) is not null);
+
+        Assert.That(scene.MenuButton(OnlineSearchTexts.Preview), Is.Null);
+        Assert.That(scene.MenuButton(OnlineSearchTexts.Download), Is.Null, "the app has no downloader of Soulseek yet");
     }
 }

@@ -96,8 +96,9 @@ public sealed partial class SearchView
                 waiting.Margin = new Thickness(16, 16, 16, 4);
                 AutomationProperties.SetLiveSetting(waiting, AutomationLiveSetting.Polite);
                 _content.Children.Add(waiting);
-                if (_model.Online is { } collecting && collecting.Sources.Any(s => s.Name == SourceIds.Soulseek))
-                    _content.Children.Add(OnlineStatusRow(collecting.Sources));
+                // Before the first card the owner already sees which source still searches, which found nothing and which failed.
+                if (_model.Online is { Sources.Count: > 0 } asked)
+                    _content.Children.Add(OnlineStatusRow(asked.Sources));
                 for (var i = 0; i < 6; i++)
                 {
                     _content.Children.Add(SkeletonRow());
@@ -123,8 +124,15 @@ public sealed partial class SearchView
                     OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
                 AddSourcesSummary();
                 break;
+            case OnlineScreenState.FilteredOut:
+                // The filters hide every card that came: the chips stay, so the owner sees what is chosen, and «Сбросить» clears them.
+                _content.Children.Add(OnlineStatusRow(_model.Online!.Sources));
+                _content.Children.Add(OnlineFilters(_model.Online!));
+                _content.Children.Add(Notice("OnlineFilteredOut", Icons.FilterList, OnlineSearchTexts.FilteredOut, OnlineSearchTexts.FilteredOutText,
+                    OnlineSearchTexts.FilterReset, _model.ResetFilter));
+                break;
             default:
-                BuildOnlineResults(_model.Online!);
+                BuildOnlineResults(_model.Shown!);
                 break;
         }
 
@@ -254,11 +262,18 @@ public sealed partial class SearchView
             desired.Add(Keep(used, "status", status, () => OnlineStatusRow(results.Sources)));
         }
 
+        // The filters of what came: «Источник», «Формат», «Только полный альбом» and «Сбросить» when something is chosen.
+        if (_model.Online is { } all0)
+        {
+            var filters = FiltersVersion(all0);
+            desired.Add(Keep(used, "filters", filters, () => OnlineFilters(all0)));
+        }
+
         if ((all || chip == SearchChip.Artists) && results.Artists.Count > 0)
         {
             var shown = all ? results.Artists.Take(OnlineArtistsInAll).ToList() : results.Artists;
             desired.Add(OnlineSection(OnlineSearchTexts.Artists, shown.Select(card =>
-                Keep(used, "artist:" + card.Raw.Ref, $"{card.Raw.Title}|{card.Owned.State}", () => OnlineArtistRow(card))),
+                Keep(used, "artist:" + card.Key, $"{card.Raw.Title}|{card.Owned.State}|{card.Others.Count}|{card.Detail}", () => OnlineArtistRow(card))),
                 SearchChip.Artists, all && results.Artists.Count > shown.Count));
         }
 
@@ -281,6 +296,18 @@ public sealed partial class SearchView
             var shown = all ? results.Tracks.Take(OnlineTracksInAll).ToList() : results.Tracks;
             desired.Add(OnlineSection(OnlineSearchTexts.Tracks, OnlineTrackRows(used, shown),
                 SearchChip.Tracks, all && results.Tracks.Count > shown.Count));
+        }
+
+        // While a source still answers (the window of Soulseek), the end of the list says so.
+        if (results.Searching)
+        {
+            desired.Add(Keep(used, "more", OnlineSearchTexts.SearchingMore, () =>
+            {
+                var more = Ui.Text(OnlineSearchTexts.SearchingMore, "Subhead");
+                more.Name = "OnlineSearchingMore";
+                more.Margin = new Thickness(16, 0);
+                return more;
+            }));
         }
 
         // Why a source did not answer while the others did.
@@ -338,33 +365,171 @@ public sealed partial class SearchView
         return row;
     }
 
+    // Every source of the search with its state; a source that failed or needs a sign-in is a block the whole of which is pressed: it tells
+    // the reason and what to do, or leads to «Войти». The line is not a live region: TalkBack hears the end of the search once.
     private Control OnlineStatusRow(IReadOnlyList<SourceState> sources)
     {
         var row = new WrapPanel { Margin = new Thickness(16, 0), Name = "OnlineSourceStatus" };
+        AutomationProperties.SetName(row, OnlineSearchTexts.SourcesStatusName);
         foreach (var source in sources)
         {
             var glyph = source.Status switch
             {
                 SourceStatus.Searching => Icons.Search,
+                SourceStatus.Failed when source.NeedsSignIn => Icons.Person,
                 SourceStatus.Failed => Icons.CloudOff,
+                _ when source.Empty => Icons.Search,
                 _ => Icons.CheckCircle,
             };
             var icon = new PmIcon { Text = glyph, FontSize = 16 };
             icon.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-            var item = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 6, Margin = new Thickness(0, 0, 12, 4) };
+            var text = OnlineSearchTexts.StatusLine(source);
+            var item = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 6 };
             item.Place(icon, 0);
-            var status = Ui.Paragraph(OnlineSearchTexts.StatusLine(source), "Subhead");
-            if (source.Failure == SourceFailure.ExcludedPhrase)
-                item.Place(new StackPanel { Children = { status, Ui.Button("Подробности", ShowSoulseekSearchDetails) } }, 1);
-            else
-                item.Place(status, 1);
-            row.Children.Add(item);
+            item.Place(Ui.Paragraph(text, "Subhead"), 1);
+            AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+            if (source.Status != SourceStatus.Failed || source.Failure == SourceFailure.Disabled)
+            {
+                item.Margin = new Thickness(0, 0, 12, 4);
+                item.Name = "OnlineSourceItem";
+                AutomationProperties.SetName(item, text);
+                row.Children.Add(item);
+                continue;
+            }
+
+            var state = source;
+            var press = new Button
+            {
+                Name = "OnlineSourceItem",
+                Content = item,
+                Padding = new Thickness(6, 4),
+                Margin = new Thickness(-6, 0, 6, 0),
+                MinHeight = 48,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                VerticalContentAlignment = VerticalAlignment.Center,
+            };
+            press.Classes.AddRange(["text", "flat"]);
+            AutomationProperties.SetName(press, text + ". " + OnlineSearchTexts.SourceReason(state));
+            press.Click += (_, _) => ShowSourceState(state);
+            row.Children.Add(press);
         }
 
-        AutomationProperties.SetLiveSetting(row, AutomationLiveSetting.Polite);
         return row;
     }
 
+    // A source that failed tells why and what to do; a source that needs a sign-in leads to «Войти».
+    private void ShowSourceState(SourceState state)
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host)
+        {
+            return;
+        }
+
+        var text = Ui.Paragraph(OnlineSearchTexts.SourceReason(state), "Body");
+        text.Name = "OnlineSourceReason";
+        var body = new StackPanel { Spacing = 16, Children = { text } };
+        // «Войти» is offered only when the source has a sign-in page; without one the reason alone says what is needed.
+        var signInPage = new SourceSignInRef(state.Id ?? state.Name);
+        if (state.NeedsSignIn && _model.Host.CanOpen(signInPage))
+        {
+            var signIn = Ui.Button(OnlineSearchTexts.SignIn, () =>
+            {
+                host.TryCloseTop();
+                _model.Host.Open(signInPage);
+            }, "primary");
+            signIn.Name = "OnlineSourceSignIn";
+            signIn.HorizontalAlignment = HorizontalAlignment.Stretch;
+            AutomationProperties.SetName(signIn, OnlineSearchTexts.SignIn);
+            body.Children.Add(signIn);
+        }
+
+        var heading = Ui.Text(state.Name, "Title2");
+        heading.Name = "OnlineSourceSheetTitle";
+        host.Show(new BottomSheet(heading, body));
+    }
+
+    private Chip[]? _filterChips;
+
+    private string FiltersVersion(OnlineResults results) =>
+        $"{_model.Filter}|{string.Join(',', ResultFilter.SourcesOf(results))}|{string.Join(',', ResultFilter.FormatsOf(results))}|{results.Albums.Any(a => a.Total is > 0)}";
+
+    // The chips of the filters: a press on «Источник» or «Формат» opens the list of what the results have; «Только полный альбом» toggles;
+    // «Сбросить» is there only when something is chosen. Nothing is sent.
+    private Control OnlineFilters(OnlineResults results)
+    {
+        var filter = _model.Filter;
+        var source = new Chip(OnlineSearchTexts.FilterSource) { Name = "FilterSource" };
+        var format = new Chip(OnlineSearchTexts.FilterFormat) { Name = "FilterFormat" };
+        var full = new Chip(OnlineSearchTexts.FilterFullAlbum, filter.FullAlbumOnly) { Name = "FilterFullAlbum" };
+        var reset = new Chip(OnlineSearchTexts.FilterReset) { Name = "FilterReset", IsVisible = filter.Active };
+        Dropdown(source, filter.Source is { } chosen ? OnlineSearchTexts.FilterSource + ": " + _model.SourceName(chosen) : OnlineSearchTexts.FilterSource,
+            filter.Source is not null);
+        Dropdown(format, filter.Format is { } family ? OnlineSearchTexts.FilterFormat + ": " + family : OnlineSearchTexts.FilterFormat, filter.Format is not null);
+        source.SelectionChanged += _ =>
+        {
+            Dropdown(source, filter.Source is { } current ? OnlineSearchTexts.FilterSource + ": " + _model.SourceName(current) : OnlineSearchTexts.FilterSource,
+                filter.Source is not null);
+            ShowFilterChoices(OnlineSearchTexts.FilterSource, OnlineSearchTexts.AnySource,
+                ResultFilter.SourcesOf(results).Select(id => (id, _model.SourceName(id))).ToList(), filter.Source,
+                id => _model.SetFilter(_model.Filter with { Source = id }));
+        };
+        format.SelectionChanged += _ =>
+        {
+            Dropdown(format, filter.Format is { } current ? OnlineSearchTexts.FilterFormat + ": " + current : OnlineSearchTexts.FilterFormat, filter.Format is not null);
+            ShowFilterChoices(OnlineSearchTexts.FilterFormat, OnlineSearchTexts.AnyFormat,
+                ResultFilter.FormatsOf(results).Select(f => (f, f)).ToList(), filter.Format,
+                f => _model.SetFilter(_model.Filter with { Format = f }));
+        };
+        full.SelectionChanged += selected => _model.SetFilter(_model.Filter with { FullAlbumOnly = selected });
+        reset.SelectionChanged += _ => _model.ResetFilter();
+        _filterChips = [source, format, full, reset];
+        return new ChipStrip(_filterChips) { Name = "OnlineFilters", Margin = new Thickness(16, 0) };
+    }
+
+    // A chip that opens a list: its label and the sign of the list, an icon (the text has no arrow).
+    private static void Dropdown(Chip chip, string label, bool selected)
+    {
+        chip.SetSelected(selected);
+        var icon = new PmIcon { Text = Icons.ExpandMore, FontSize = 18, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+        chip.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            Children = { new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center }, icon },
+        };
+        AutomationProperties.SetName(chip, selected ? string.Format(PocketMusic.Resources.Strings.ActionState, label, PocketMusic.Resources.Strings.Selected) : label);
+    }
+
+    private void ShowFilterChoices(string title, string any, IReadOnlyList<(string Value, string Label)> options, string? current, Action<string?> choose)
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host || Ui.Service<SnackbarQueue>() is not { } messages)
+        {
+            return;
+        }
+
+        var actions = new List<MenuAction>
+        {
+            new(any, current is null ? Icons.Check : Icons.FilterList, () =>
+            {
+                choose(null);
+                return null;
+            }),
+        };
+        foreach (var (value, label) in options)
+        {
+            var chosen = value;
+            actions.Add(new MenuAction(label, current == value ? Icons.Check : Icons.FilterList, () =>
+            {
+                choose(chosen);
+                return null;
+            }));
+        }
+
+        host.Show(ActionMenu.Create(title, "", null, [actions], host, messages));
+    }
+
+    // The sheet of «Подробности» when the Soulseek server excluded a phrase of the query.
     private void ShowSoulseekSearchDetails()
     {
         if (this.FindAncestorOfType<SheetHost>() is { } host)
@@ -393,13 +558,18 @@ public sealed partial class SearchView
     }
 
     private static string AlbumVersion(OnlineAlbumCard card) =>
-        $"{card.Raw.Title}|{card.Owned.State}|{card.Owned.Have}|{card.Owned.Total}|{card.Raw.ThumbnailUrl}";
+        $"{card.Raw.Title}|{card.Owned.State}|{card.Owned.Have}|{card.Owned.Total}|{card.Raw.ThumbnailUrl}|{AlbumSources(card)}";
+
+    // An edition of several sources lists each with what it has: «Bandcamp · 12/12; Soulseek · FLAC · 12/12».
+    private static string AlbumSources(OnlineAlbumCard card) => card.Sources.Count > 1
+        ? string.Join("; ", card.Sources.Select(s => OnlineSearchTexts.AlbumSourceLine(s, card.Total)))
+        : "";
 
     private Control OnlineAlbumTile(OnlineAlbumCard card)
     {
         var raw = card.Raw;
         var tile = new PocketMusic.DesignSystem.Controls.AlbumCard(raw.Title, AlbumLine(card), DateTimeOffset.MinValue, TimeProvider.System);
-        if (raw.Source == SourceIds.Bandcamp)
+        if (card.AllSources.Any(source => source.Source == SourceIds.Bandcamp))
             tile.AddBadge(SourceIds.Bandcamp);
         AutomationProperties.SetName(tile, AlbumPhrase(card));
         tile.Cover.Fallback = ArtworkPlaceholders.ForNetworkRelease(raw.Artists.FirstOrDefault(), raw.Title, raw.ReleaseType);
@@ -431,13 +601,18 @@ public sealed partial class SearchView
     // A release of SoundCloud says where it is from on the card (a Bandcamp card has its badge; the spoken phrase names every source).
     private static string AlbumSource(OnlineAlbumCard card) => card.Raw.Source == "SoundCloud" ? OnlineSearchTexts.SourceNameOf(card.Raw.Source) : "";
 
-    private static string AlbumLine(OnlineAlbumCard card) => string.Join(" · ",
-        new[] { card.Raw.Artists.FirstOrDefault() ?? "", OnlineSearchTexts.ReleaseKind(card.Raw.ReleaseType), card.Raw.Year?.ToString() ?? "", AlbumSource(card),
-            OnlineSearchTexts.OwnedLine(card.Owned) }
-            .Where(p => p.Length > 0));
+    private static string AlbumLine(OnlineAlbumCard card)
+    {
+        var line = string.Join(" · ",
+            new[] { card.Raw.Artists.FirstOrDefault() ?? "", OnlineSearchTexts.ReleaseKind(card.Raw.ReleaseType), card.Raw.Year?.ToString() ?? "",
+                    card.Sources.Count > 1 ? "" : AlbumSource(card), OnlineSearchTexts.OwnedLine(card.Owned) }
+                .Where(p => p.Length > 0));
+        return AlbumSources(card) is { Length: > 0 } sources ? line + "\n" + sources : line;
+    }
 
     private static string AlbumPhrase(OnlineAlbumCard card) =>
-        SearchTexts.SpeakAlbum(card.Raw.Title, card.Raw.Artists.FirstOrDefault() ?? "") + ", " + OnlineSearchTexts.SourceLabel(card.Raw.Source)
+        SearchTexts.SpeakAlbum(card.Raw.Title, card.Raw.Artists.FirstOrDefault() ?? "") + ", "
+            + (card.Sources.Count > 1 ? AlbumSources(card) : OnlineSearchTexts.SourceLabel(card.Raw.Source))
             + (card.Owned.State == OwnedState.No ? "" : ", " + OnlineSearchTexts.OwnedLine(card.Owned));
 
     // Covers of the network load while the row is on screen, from the memory of the screen or through the search that was started;
@@ -452,6 +627,8 @@ public sealed partial class SearchView
         Bitmap? bitmap = null;
         CancellationTokenSource? cancellation = null;
         var version = 0;
+        // A row built for a filter takes its picture only from the memory: a filter sends nothing to the network.
+        var cacheOnly = _model.Filter.Active;
 
         async Task Load()
         {
@@ -462,7 +639,7 @@ public sealed partial class SearchView
             Bitmap? image = null;
             try
             {
-                if (await _model.LoadArtworkAsync(url, (int)Math.Ceiling(sizeDp * scale), mine.Token) is { } bytes)
+                if (await _model.LoadArtworkAsync(url, (int)Math.Ceiling(sizeDp * scale), mine.Token, cacheOnly) is { } bytes)
                 {
                     image = await Task.Run(() => Decode(bytes, trimPadding), mine.Token);
                 }
@@ -482,15 +659,46 @@ public sealed partial class SearchView
             set(image);
         }
 
-        visual.AttachedToVisualTree += (_, _) => Run(Load);
+        // A row far below the screen asks for its picture only when it comes within a screen of the viewport: a long list of tracks does
+        // not load every cover at once.
+        var attached = false;
+        var asked = false;
+        visual.AttachedToVisualTree += (_, _) =>
+        {
+            attached = true;
+            asked = false;
+        };
+        visual.EffectiveViewportChanged += (_, e) =>
+        {
+            if (!attached || asked || !NearViewport(e.EffectiveViewport, visual.Bounds.Size))
+            {
+                return;
+            }
+
+            asked = true;
+            Run(Load);
+        };
         visual.DetachedFromVisualTree += (_, _) =>
         {
+            attached = false;
             version++;
             cancellation?.Cancel();
             set(null);
             bitmap?.Dispose();
             bitmap = null;
         };
+    }
+
+    // Whether a control is in its viewport or within one more viewport of it.
+    private static bool NearViewport(Rect viewport, Size size)
+    {
+        if (viewport.Width <= 0 && viewport.Height <= 0)
+        {
+            return false;
+        }
+
+        var near = viewport.Inflate(new Thickness(viewport.Width, viewport.Height));
+        return near.Intersects(new Rect(new Point(0, 0), size)) || size == default && near.Contains(new Point(0, 0));
     }
 
     // The bytes come from a server: a picture that cannot be read leaves the placeholder.
@@ -508,7 +716,7 @@ public sealed partial class SearchView
     }
 
     private static string TrackVersion(TrackCard card) =>
-        $"{card.Primary.Ref}|{string.Join(',', card.Alternatives.Select(a => a.Ref))}|{card.HasBetterCopy}|{card.Owned.State}|{card.Owned.TrackId}|{card.Primary.Raw.DurationMs}|{card.Primary.Title}";
+        $"{card.Primary.Ref}|{string.Join(',', card.Alternatives.Select(a => a.Ref))}|{card.HasBetterCopy}|{card.BetterReason}|{card.Owned.State}|{card.Owned.TrackId}|{card.Primary.Raw.DurationMs}|{card.Primary.Title}";
 
     private Control Keep(HashSet<string> used, string key, string version, Func<Control> make)
     {
@@ -591,17 +799,28 @@ public sealed partial class SearchView
     }
 
     // More results arrived while the owner looks at the list: the rows that were shown stay where they were, whatever came above them.
+    // At the top of the list the list stays at its top: what came is put in its place and the line of the sources stays in full view.
     private void UpdateOnlineInPlace()
     {
+        if (_scroll.Offset.Y < 1)
+        {
+            BuildOnlineResults(_model.Shown!);
+            _scroll.Offset = new Vector(_scroll.Offset.X, 0);
+            return;
+        }
+
         var anchor = OnlineAnchor();
-        BuildOnlineResults(_model.Online!);
+        // A card that changed (a new copy, «Есть копия лучше») is a new control under the same key: the anchor follows the key.
+        var anchorKey = anchor is { } a ? _onlineRows.FirstOrDefault(r => ReferenceEquals(r.Value.Control, a.Row)).Key : null;
+        BuildOnlineResults(_model.Shown!);
         if (anchor is not { } kept)
         {
             return;
         }
 
+        var row = anchorKey is not null && _onlineRows.TryGetValue(anchorKey, out var current) ? current.Control : kept.Row;
         _scroll.UpdateLayout();
-        if (kept.Row.TranslatePoint(default, _scroll) is { } now && Math.Abs(now.Y - kept.Top) > 0.5)
+        if (row.TranslatePoint(default, _scroll) is { } now && Math.Abs(now.Y - kept.Top) > 0.5)
         {
             _scroll.Offset = new Vector(0, Math.Max(0, _scroll.Offset.Y + now.Y - kept.Top));
         }
@@ -610,7 +829,10 @@ public sealed partial class SearchView
     private Control OnlineArtistRow(OnlineArtistCard card)
     {
         var raw = card.Raw;
-        var source = OnlineSearchTexts.SourceLabel(raw.Source);
+        // One artist of several sources is one row that names them; one of several artists of MusicBrainz with the name says which.
+        var source = string.Join(", ", card.AllSources.Select(r => OnlineSearchTexts.SourceLabel(r.Source)).Distinct());
+        if (card.Detail is { Length: > 0 } detail)
+            source = detail + " · " + source;
         var mark = raw.IsLabel ? $"Лейбл · {source}" : source;
         var phrase = (raw.IsLabel ? $"Лейбл {raw.Title}" : SearchTexts.SpeakArtist(raw.Title)) + ", " + source;
         if (card.Owned.State != OwnedState.No)
@@ -618,10 +840,14 @@ public sealed partial class SearchView
             mark += " · " + OnlineSearchTexts.OwnedArtist;
             phrase += ", " + OnlineSearchTexts.OwnedArtist;
         }
-        // A SoundCloud account opens its own page; the artists of the other sources open the page of the network artist.
-        return ObjectRow(raw.Title, mark, phrase, null, true, () => _model.Host.Open(raw.Source == "SoundCloud"
+        // An account found only in SoundCloud opens its own page; any other row opens the common discography of every catalog that knows the
+        // artist, anchored on its YouTube Music copy, else its Bandcamp page, whichever source answered first.
+        var anchor = card.AllSources.FirstOrDefault(r => r.Source == "YouTubeMusic") ?? card.AllSources.FirstOrDefault(r => r.Source == SourceIds.Bandcamp)
+            ?? raw;
+        var soundCloudOnly = card.Mbid is null && card.AllSources.All(r => r.Source == "SoundCloud");
+        return ObjectRow(raw.Title, mark, phrase, null, true, () => _model.Host.Open(soundCloudOnly
             ? new SoundCloudAccountRef(raw.Id, raw.Title, raw.ThumbnailUrl)
-            : new NetworkArtistRef(raw.Id, raw.Title, raw.ThumbnailUrl, raw.Source)), networkCover: raw.ThumbnailUrl,
+            : new NetworkArtistRef(anchor.Id, raw.Title, anchor.ThumbnailUrl ?? raw.ThumbnailUrl, anchor.Source, card.Mbid)), networkCover: raw.ThumbnailUrl,
             fallback: PlaceholderArt.Artist);
     }
 
@@ -696,11 +922,12 @@ public sealed partial class SearchView
                 network?.OpenSource(copy.Raw.ReleaseUrl ?? copy.Raw.Url);
                 return null;
             }, copy.Raw.StreamAvailable == false && copy.Raw.Url is not null),
+            // Without a fragment of its own (Soulseek, Telegram) the card plays the fragment of another copy of it, and says its source.
             new(OnlineSearchTexts.Preview, Icons.PlayArrow, () =>
             {
-                Run(() => network!.PreviewAsync(copy));
+                Run(() => network!.PreviewCardAsync(card, copy));
                 return null;
-            }, network is not null && network.CanPreview(copy)),
+            }, network is not null && network.PreviewCopyOf(card, copy) is not null),
             new(OnlineSearchTexts.AddToWishlist, Icons.Favorite, () =>
             {
                 Run(() => network!.AddToWishlistAsync(copy));
@@ -776,13 +1003,18 @@ public sealed partial class SearchView
         {
             var item = copy;
             var text = OnlineSearchTexts.CopyLine(item);
+            // The title line and the facts of the copy: the source, the format, the size, the duration, the slot or queue of a peer.
+            var facts = OnlineSearchTexts.CopyFacts(item);
+            var lines = new StackPanel { Children = { Ui.Text(text, "Body", 2), Ui.Text(facts, "Caption", 2) } };
             var option = new Button
             {
-                Content = Ui.Text(text, "Body", 2),
+                Name = "CopyOption",
+                Content = lines,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 MinHeight = 56,
             };
+            text = text + ". " + facts;
             option.Classes.Add("row");
             AutomationProperties.SetName(option, text);
             option.Click += (_, _) =>

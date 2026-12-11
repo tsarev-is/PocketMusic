@@ -271,10 +271,19 @@ internal static class DiscographyConfirmation
                     Ui.Text($"Длительности совпали · {candidate.DurationsMatched}/{candidate.Total}", "Subhead"),
                 },
             };
+            // A folder of a peer also tells its slot or queue and its speed.
             if (candidate.Copy.Peer is { } peer)
-                content.Children.Add(Ui.Text(SoulseekResultDetails.Peer(peer), "Subhead"));
-            var button = new Button { Content = content, HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 48 };
+            {
+                var state = peer.State;
+                var line = Ui.Text(string.Join(" · ", state.FreeSlot ? OnlineSearchTexts.FreeSlot : OnlineSearchTexts.Queue(state.QueueLength),
+                    OnlineSearchTexts.Speed(state.SpeedKBps)), "Subhead");
+                line.Name = "AlbumCandidatePeer";
+                content.Children.Add(line);
+            }
+
+            // The whole row is pressed, in the shared row style.
+            var button = new Button { Name = "AlbumCandidate", Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 48 };
+            AutomationProperties.SetName(button, candidate.Copy.Title + ". " + DiscographyText.CandidateLine(AlbumCandidateFacts.Of(candidate, candidate.Copy.Source)));
             button.Classes.Add("row");
             button.Click += (_, _) =>
             {

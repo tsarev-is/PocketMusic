@@ -74,6 +74,7 @@ public sealed class PreviewController : IDisposable
     private CancellationTokenSource? _resolving;
     private NormalizedCopy? _resolvingCopy;
     private readonly Dictionary<string, NormalizedCopy> _copies = [];
+    private readonly Dictionary<string, NormalizedCopy> _targets = [];
     private readonly Queue<string> _order = new();
     private int _session;
     private int _retriedSession = -1;
@@ -102,9 +103,22 @@ public sealed class PreviewController : IDisposable
     public string? PendingRef { get; private set; }
 
     /// <summary>
-    /// The copy that plays as a preview now (for «Скачать» in the mini player), or <see langword="null"/>.
+    /// The copy that «Скачать» of the mini player downloads while a preview plays: the copy the card shows, even when the fragment is of
+    /// another copy of the card; <see langword="null"/> without a preview.
     /// </summary>
-    public NormalizedCopy? Current => _playback.State.Preview is { } preview && _copies.TryGetValue(preview.Ref, out var copy) ? copy : null;
+    public NormalizedCopy? Current => Playing is { } playing ? _targets.GetValueOrDefault(playing.Ref, playing) : null;
+
+    /// <summary>
+    /// The copy whose fragment plays now, or <see langword="null"/>.
+    /// </summary>
+    public NormalizedCopy? Playing => _playback.State.Preview is { } preview && _copies.TryGetValue(preview.Ref, out var copy) ? copy : null;
+
+    /// <summary>
+    /// The source of the fragment when it is of another copy than the one the card shows (the mini player says «ПРЕВЬЮ · YouTube Music»),
+    /// otherwise <see langword="null"/>.
+    /// </summary>
+    public string? OtherCopySource => Playing is { } playing && _targets.TryGetValue(playing.Ref, out var target) && target.Ref != playing.Ref
+        ? playing.Raw.Source : null;
 
     /// <summary>
     /// Raised when <see cref="PendingRef"/> changes.
@@ -133,7 +147,24 @@ public sealed class PreviewController : IDisposable
     /// <returns>
     /// A task that completes when the preview was started or gave up.
     /// </returns>
-    public async Task StartAsync(NormalizedCopy copy, CancellationToken token = default)
+    public Task StartAsync(NormalizedCopy copy, CancellationToken token = default) => StartAsync(copy, null, token);
+
+    /// <summary>
+    /// Resolves the stream of a copy of a card and starts the preview; «Скачать» of the mini player then acts on the copy the card shows.
+    /// </summary>
+    /// <param name="copy">
+    /// The copy whose fragment plays: the copy of the card, or another copy of it with a fragment.
+    /// </param>
+    /// <param name="shown">
+    /// The copy the card shows, or <see langword="null"/> when it is <paramref name="copy"/>.
+    /// </param>
+    /// <param name="token">
+    /// Cancels stream resolution before preview playback starts.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the preview was started or gave up.
+    /// </returns>
+    public async Task StartAsync(NormalizedCopy copy, NormalizedCopy? shown, CancellationToken token = default)
     {
         _resolving?.Cancel();
         using var source = _resolving = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -145,6 +176,7 @@ public sealed class PreviewController : IDisposable
             if (source.IsCancellationRequested)
                 return;
             Remember(copy);
+            _targets[copy.Ref] = shown ?? copy;
             _session++;
             await _preview.StartPreview(item).ConfigureAwait(true);
         }
@@ -200,7 +232,7 @@ public sealed class PreviewController : IDisposable
             return;
         if (_resolvingCopy is { } waiting && ProviderOf(waiting) == e.Provider)
             _resolving?.Cancel();
-        if (Current is { } playing && ProviderOf(playing) == e.Provider)
+        if (Playing is { } playing && ProviderOf(playing) == e.Provider)
         {
             _logger.LogInformation("PREVIEW-OFF The source of the preview was switched off; the preview stops.");
             _ = CloseAsync();
@@ -232,7 +264,7 @@ public sealed class PreviewController : IDisposable
                 _ = RenewAsync();
                 break;
             case PlaybackMessageKind.PreviewRestricted:
-                BandcampRestricted?.Invoke(Current?.Raw.ReleaseUrl ?? Current?.Raw.Url);
+                BandcampRestricted?.Invoke(Playing?.Raw.ReleaseUrl ?? Playing?.Raw.Url);
                 break;
             case PlaybackMessageKind.PreviewFailed:
                 Unavailable?.Invoke();
@@ -248,7 +280,11 @@ public sealed class PreviewController : IDisposable
         else
             _copies[copy.Ref] = copy;
         while (_order.Count > 8)
-            _copies.Remove(_order.Dequeue());
+        {
+            var old = _order.Dequeue();
+            _copies.Remove(old);
+            _targets.Remove(old);
+        }
     }
 
     private async Task RenewAsync()

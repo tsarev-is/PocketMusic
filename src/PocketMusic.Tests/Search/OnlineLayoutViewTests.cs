@@ -110,6 +110,25 @@ public sealed class OnlineLayoutViewTests
     }
 
     [AvaloniaTest]
+    public async Task LongListOfTracksLoadsTheCoversOnlyNearTheScreen()
+    {
+        var tracks = Enumerable.Range(1, 80).Select(i => Raws.Track($"vid{i:D8}", "Song " + i, "Radiohead", durationMs: 100_000 + i * 10_000)).ToList();
+        await using var s = new Scene(src => src.Results = _ => tracks);
+        await s.SearchAsync();
+        await s.Model.SelectChipAsync(SearchChip.Tracks);
+        s.Until(() => s.Section(OnlineSearchTexts.Tracks)!.Children.OfType<NetworkTrackRow>().Count() == tracks.Count);
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(50));
+        s.Rig.Harness.Pump();
+
+        var last = tracks[^1].ThumbnailUrl!;
+        Assert.That(s.Artwork.Calls.Select(c => c.Url).Distinct().Count(), Is.LessThan(tracks.Count), "the rows far below wait");
+        Assert.That(s.Artwork.Calls.Select(c => c.Url), Does.Not.Contain(last));
+
+        s.View.Scroller.Offset = new Vector(0, s.View.Scroller.Extent.Height);
+        s.Until(() => s.Artwork.Calls.Any(c => c.Url == last));
+    }
+
+    [AvaloniaTest]
     public async Task All_AlbumsAreAShelfThatScrollsSidewaysAndTheChipAlbumsIsAList()
     {
         await using var s = new Scene(src => src.Results = Many);

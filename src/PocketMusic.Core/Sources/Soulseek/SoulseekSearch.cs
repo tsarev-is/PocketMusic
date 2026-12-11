@@ -21,6 +21,11 @@ public sealed class SoulseekSearch(SoulseekSession session, TimeProvider clock) 
     public bool CanPreview => false;
     public TimeSpan? SearchTimeout => TimeSpan.FromMinutes(3);
 
+    /// <summary>
+    /// Soulseek plans its own variants of the query: its transliterations and the phrases its server excludes.
+    /// </summary>
+    public bool PlansOwnVariants => true;
+
     public async IAsyncEnumerable<RawResult> SearchAsync(string query, OutboundIntent intent, [EnumeratorCancellation] CancellationToken token)
     {
         if (intent.Operation is not (OutboundOperation.SourceSearch or OutboundOperation.CopyLookup or OutboundOperation.ArtistCatalog))
@@ -29,17 +34,23 @@ public sealed class SoulseekSearch(SoulseekSession session, TimeProvider clock) 
             yield return ToRaw(hit.Hit, hit.PhrasesReceived);
     }
 
-    private static RawResult ToRaw(SoulseekHit hit, bool phrasesReceived)
+    // A file of a peer is a copy like any other of the federated search: its path, size and peer feed the shared cleaning, clustering and
+    // ranking, and a file is never official (a tagged file is 0,5, another one is a reupload).
+    internal static RawResult ToRaw(SoulseekHit hit, bool phrasesReceived)
     {
         var parsed = SoulseekPaths.Parse(hit.File);
         return new(RawKind.Track, SourceIds.Soulseek, SoulseekReference.Id(hit), parsed.Title,
-            parsed.Artist is { } artist ? [artist] : [], parsed.Album, parsed.DurationMs, parsed.Recognized ? 0.5 : 0.2)
+            parsed.Artist is { } artist ? [artist] : [], parsed.Album, parsed.DurationMs, Officiality.OfFile(parsed.Recognized))
         {
             AlbumId = SoulseekReference.Id(hit with { File = new(SoulseekPaths.ReleaseFolder(hit.File.Path), 0) }),
             Format = new(parsed.Extension, parsed.Bitrate),
             Year = parsed.Year,
             Url = SoulseekReference.Address(hit),
             Soulseek = new(hit, phrasesReceived),
+            FilePath = hit.File.Path,
+            SizeBytes = hit.File.Size,
+            FullTags = parsed.Recognized,
+            Peer = hit.Peer.State,
         };
     }
 

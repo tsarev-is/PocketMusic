@@ -231,6 +231,57 @@ public sealed class DiscographyDownloadsTests
     }
 
     [Test]
+    public async Task TrackTheFirstCandidateNeverHadIsTakenFromTheNextOne()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Work.Verifier.Probe = _ => new MediaProbe(true, 120_000);
+        var edition = BatchEdition("eleven-and-one", 12);
+        var eleven = DiscographyMatching.Rank(edition, [Copy(edition, "eleven", edition.Tracks.Take(11))]).Single();
+        var whole = DiscographyMatching.Rank(edition, [Copy(edition, "whole", officiality: 0.9)]).Single();
+        var ready = new PreparedAlbum(edition, new(new Dictionary<int, OwnedTrack>(), edition.Tracks.Count), [eleven, whole]);
+        rig.Work.Engine.Scripts.Enqueue((unit, path, token) => Preferred(unit, path, token));
+        rig.Work.Engine.Scripts.Enqueue((unit, path, token) => Preferred(unit, path, token));
+        var id = await rig.Downloads.StartAsync(new(edition.Artist), null, [ready], false, true);
+
+        await rig.Work.RunAsync();
+
+        var album = await rig.Work.JobAsync(id!.Value);
+        Assert.Multiple(() =>
+        {
+            Assert.That(album.Discography!.CandidateIndex, Is.EqualTo(1), "«Нет подходящей копии» of the twelfth track moves the album on");
+            Assert.That(rig.Work.Engine.Units.Select(u => u.Owner.Url), Is.EqualTo(new[] { eleven.Copy.Url, whole.Copy.Url }));
+            Assert.That(rig.Work.Engine.Units[1].Tracks, Has.Count.EqualTo(1), "the eleven finished tracks are not downloaded again");
+            Assert.That(album.State, Is.EqualTo(DownloadState.Imported));
+        });
+        Assert.That((await rig.Downloads.PresenceAsync(edition)).Complete, Is.True);
+    }
+
+    [Test]
+    public async Task UnsuitableNextCandidateIsPassedOverForASuitableOneAfterIt()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Work.Verifier.Probe = _ => new MediaProbe(true, 120_000);
+        var edition = BatchEdition("passes-over");
+        var first = DiscographyMatching.Rank(edition, [Copy(edition, "first")]).Single();
+        var poor = DiscographyMatching.Rank(edition, [Copy(edition, "poor", format: new("mp3", 128), officiality: 0.9)]).Single();
+        var third = DiscographyMatching.Rank(edition, [Copy(edition, "third", officiality: 0.8)]).Single();
+        var ready = new PreparedAlbum(edition, new(new Dictionary<int, OwnedTrack>(), edition.Tracks.Count), [first, poor, third]);
+        rig.Work.Engine.Scripts.Enqueue((unit, _, token) => Unavailable(unit, token));
+        rig.Work.Engine.Scripts.Enqueue((unit, path, token) => Preferred(unit, path, token));
+        var id = await rig.Downloads.StartAsync(new(edition.Artist), null, [ready], false, true);
+
+        await rig.Work.RunAsync();
+
+        var album = await rig.Work.JobAsync(id!.Value);
+        Assert.Multiple(() =>
+        {
+            Assert.That(album.Discography!.CandidateIndex, Is.EqualTo(2), "MP3 128 is not taken without the owner, the next candidate is");
+            Assert.That(rig.Work.Engine.Units.Select(u => u.Owner.Url), Is.EqualTo(new[] { first.Copy.Url, third.Copy.Url }));
+            Assert.That(album.State, Is.EqualTo(DownloadState.Imported));
+        });
+    }
+
+    [Test]
     public async Task ElevenTracksArePartialAndTheStoredEditionGoesIntoTheLibrary()
     {
         await using var rig = await DiscographyRig.CreateAsync();

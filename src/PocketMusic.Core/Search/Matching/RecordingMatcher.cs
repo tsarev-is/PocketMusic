@@ -359,16 +359,16 @@ public static partial class RecordingMatcher
 
     private static readonly (Regex Pattern, RecordingVersion Flag)[] Marks =
     [
-        (new Regex(@"\b(live|concert|unplugged|вживую)\b|\bконцерт", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Live),
+        (new Regex(@"\b(live|concert|unplugged|вживую|живьем|живьём)\b|\bконцерт|живой звук|живое выступление", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Live),
         (new Regex(@"\b(remix|rmx|mix by)\b|ремикс", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Remix),
         (new Regex(@"\b(cover)\b|кавер", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Cover),
         (new Regex(@"\b(instrumental)\b|инструментал|\bминус\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Instrumental),
         (new Regex(@"\b(karaoke)\b|караоке", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Karaoke),
-        (new Regex(@"\b(sped up|speed up|slowed|nightcore|8d)\b|\breverb\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Altered),
+        (new Regex(@"\b(sped up|speed up|slowed|nightcore|8d)\b|\breverb\b|ускорен|замедлен", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Altered),
         (new Regex(@"\b(acoustic)\b|акустик|акустич", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Acoustic),
         (new Regex(@"\b(remaster|remastered)\b|ремастер", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Remaster),
         (new Regex(@"\b(extended|extended mix)\b|расширенн", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Extended),
-        (new Regex(@"\bradio (edit|version|mix)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.RadioEdit),
+        (new Regex(@"\bradio (edit|version|mix)\b|радио ?верси", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.RadioEdit),
     ];
 
     [GeneratedRegex(@"\s*[\(\[]?\s*\b(?:feat|ft|featuring)\b\.?\s[^\)\]]*[\)\]]?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

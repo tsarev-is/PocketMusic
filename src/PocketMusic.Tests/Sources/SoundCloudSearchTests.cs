@@ -191,7 +191,7 @@ public sealed class SoundCloudSearchTests
     }
 
     [Test]
-    public async Task AnEmptyAnswer_IsZeroInTheLineAndTheOtherSourcesShowTheirResults()
+    public async Task AnEmptyAnswer_IsNothingFoundInTheLineAndTheOtherSourcesShowTheirResults()
     {
         _rig.EmptySearch();
         var youtube = new FakeSource { Results = _ => [Raws.Track("vid00000001", "Archangel", "Burial")] };
@@ -201,7 +201,7 @@ public sealed class SoundCloudSearchTests
 
         var soundCloud = results.Sources.Single(s => s.Name == "SoundCloud");
         Assert.That((soundCloud.Status, soundCloud.Found), Is.EqualTo((SourceStatus.Done, 0)));
-        Assert.That(PocketMusic.Search.OnlineSearchTexts.StatusLine(soundCloud), Is.EqualTo("SoundCloud · 0"));
+        Assert.That(PocketMusic.Search.OnlineSearchTexts.StatusLine(soundCloud), Is.EqualTo("SoundCloud · ничего не найдено"));
         Assert.That(results.Tracks, Has.Count.EqualTo(1));
     }
 

@@ -43,6 +43,35 @@ public interface IRecordingIdentity
     /// The MBID, or <see langword="null"/>.
     /// </returns>
     Task<string?> MbidOfAsync(NormalizedCopy copy, CancellationToken token);
+
+    /// <summary>
+    /// Looks up the canonical duration of the recording in what the app remembers, to mark a copy «длительность отличается».
+    /// </summary>
+    /// <param name="copy">
+    /// The recording.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the look-up.
+    /// </param>
+    /// <returns>
+    /// The duration in milliseconds, or <see langword="null"/>.
+    /// </returns>
+    Task<long?> CanonicalLengthAsync(NormalizedCopy copy, CancellationToken token) => Task.FromResult<long?>(null);
+
+    /// <summary>
+    /// Looks up the artists of MusicBrainz with a name in what the app remembers.
+    /// </summary>
+    /// <param name="name">
+    /// The name.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the look-up.
+    /// </param>
+    /// <returns>
+    /// The artists with exactly this name and their disambiguation; empty when none or one is known.
+    /// </returns>
+    Task<IReadOnlyList<ArtistIdentityChoice>> ArtistChoicesAsync(string name, CancellationToken token) =>
+        Task.FromResult<IReadOnlyList<ArtistIdentityChoice>>([]);
 }
 
 /// <summary>
@@ -73,6 +102,9 @@ public interface IRecordingIdentity
 /// <param name="artwork">
 /// The pictures of the results, or <see langword="null"/> when the rows keep their placeholders.
 /// </param>
+/// <param name="aliases">
+/// The names of the artists the phone knows, for the variant of a Cyrillic query with the Latin name; <see langword="null"/> sends none.
+/// </param>
 public sealed class OnlineSearch(
     IEnumerable<ISearchSource> sources,
     CollectionMatcher collection,
@@ -81,17 +113,34 @@ public sealed class OnlineSearch(
     ILogger<OnlineSearch> logger,
     IRecordingIdentity? identity = null,
     OnlineSearchTuning? tuning = null,
-    IArtworkSource? artwork = null)
+    IArtworkSource? artwork = null,
+    IArtistAliases? aliases = null)
 {
     private readonly List<ISearchSource> _sources = sources.ToList();
     private readonly OnlineSearchTuning _tuning = tuning ?? OnlineSearchTuning.Default;
     private long _sequence;
 
-    private abstract record Signal(ISearchSource Source);
+    private abstract record Signal(long Query, ISearchSource Source);
 
-    private sealed record Found(ISearchSource Source, RawResult Result) : Signal(Source);
+    private sealed record Found(long Query, ISearchSource Source, RawResult Result) : Signal(Query, Source);
 
-    private sealed record Finished(ISearchSource Source, SourceFailure? Failure) : Signal(Source);
+    private sealed record Finished(long Query, ISearchSource Source, SourceFailure? Failure) : Signal(Query, Source);
+
+    /// <summary>
+    /// The sources of the search, in their order.
+    /// </summary>
+    public IReadOnlyList<ISearchSource> Sources => _sources;
+
+    /// <summary>
+    /// Gets the name a source is shown under.
+    /// </summary>
+    /// <param name="sourceId">
+    /// The ID of the source in references.
+    /// </param>
+    /// <returns>
+    /// «YouTube Music», or the ID when the source is not known.
+    /// </returns>
+    public string DisplayNameOf(string sourceId) => _sources.FirstOrDefault(s => s.Id == sourceId)?.DisplayName ?? sourceId;
 
     /// <summary>
     /// Whether the phone has a network now: without it the search is not sent.
@@ -153,7 +202,8 @@ public sealed class OnlineSearch(
     public async IAsyncEnumerable<OnlineResults> SearchAsync(string query, OutboundIntent intent, [EnumeratorCancellation] CancellationToken token)
     {
         intent.OwnerCancellation = token;
-        var builder = new OnlineResultsBuilder(Interlocked.Increment(ref _sequence), query);
+        var sequence = Interlocked.Increment(ref _sequence);
+        var builder = new OnlineResultsBuilder(sequence, query);
         var found = new Dictionary<string, int>(StringComparer.Ordinal);
         var running = 0;
         var channel = Channel.CreateUnbounded<Signal>();
@@ -163,17 +213,22 @@ public sealed class OnlineSearch(
         foreach (var source in _sources.Where(s => s.IsEnabled || !anyEnabled && s.Provider is not (OutboundProvider.Bandcamp or OutboundProvider.Soulseek)))
         {
             builder.SetSource(source.IsEnabled
-                ? new SourceState(source.DisplayName, SourceStatus.Searching, null, 0)
-                : new SourceState(source.DisplayName, SourceStatus.Failed, SourceFailure.Disabled, 0));
+                ? new SourceState(source.DisplayName, SourceStatus.Searching, null, 0) { Id = source.Id }
+                : new SourceState(source.DisplayName, SourceStatus.Failed, SourceFailure.Disabled, 0) { Id = source.Id });
         }
 
         yield return builder.Publish();
 
+        // The Latin name of the artist of a Cyrillic query comes from the names the phone knows; they are read once for the search.
+        var names = aliases is not null && Text.TranslitKey.HasCyrillic(query)
+            ? await SafeAsync(() => aliases.LoadAsync(token), ArtistNames.None).ConfigureAwait(false)
+            : null;
         var pumps = new List<Task>();
         foreach (var source in _sources.Where(s => s.IsEnabled))
         {
             running++;
-            pumps.Add(Pump(source, query, intent, channel.Writer, token));
+            var variants = SourceQueryPlanner.Variants(query, source.QueryStyle, source.PlansOwnVariants, names);
+            pumps.Add(Pump(sequence, source, variants, intent, channel.Writer, token));
         }
 
         // The first cards wait a moment for the other answers of the sources, so that the order of the first portion is over all of them.
@@ -205,17 +260,22 @@ public sealed class OnlineSearch(
                 batch.Add(more);
             foreach (var signal in batch)
             {
+                // An answer of an earlier search never reaches the results of this one.
+                if (signal.Query != sequence)
+                    continue;
                 switch (signal)
                 {
                     case Found result:
-                        await AddAsync(builder, result.Result, token).ConfigureAwait(false);
-                        found[result.Source.DisplayName] = found.GetValueOrDefault(result.Source.DisplayName) + 1;
-                        builder.SetSource(new SourceState(result.Source.DisplayName, SourceStatus.Searching, null, found[result.Source.DisplayName]));
+                        // A result that another variant of the query already gave is not counted twice.
+                        if (await AddAsync(builder, result.Result, token).ConfigureAwait(false))
+                            found[result.Source.DisplayName] = found.GetValueOrDefault(result.Source.DisplayName) + 1;
+                        builder.SetSource(new SourceState(result.Source.DisplayName, SourceStatus.Searching, null, found.GetValueOrDefault(result.Source.DisplayName))
+                            { Id = result.Source.Id });
                         break;
                     case Finished done:
                         running--;
                         builder.SetSource(new SourceState(done.Source.DisplayName, done.Failure is null ? SourceStatus.Done : SourceStatus.Failed, done.Failure,
-                            found.GetValueOrDefault(done.Source.DisplayName)));
+                            found.GetValueOrDefault(done.Source.DisplayName)) { Id = done.Source.Id });
                         break;
                 }
             }
@@ -234,19 +294,26 @@ public sealed class OnlineSearch(
         await Task.WhenAll(pumps).ConfigureAwait(false);
     }
 
-    private async Task AddAsync(OnlineResultsBuilder builder, RawResult raw, CancellationToken token)
+    private async Task<bool> AddAsync(OnlineResultsBuilder builder, RawResult raw, CancellationToken token)
     {
         string? mbid = null;
+        long? canonical = null;
         NormalizedCopy? copy = null;
         if (raw.Kind == RawKind.Track)
         {
             copy = ResultNormalizer.Normalize(raw);
             if (identity is not null)
+            {
                 mbid = await SafeAsync<string?>(() => identity.MbidOfAsync(copy, token), null).ConfigureAwait(false);
+                canonical = await SafeAsync(() => identity.CanonicalLengthAsync(copy, token), (long?)null).ConfigureAwait(false);
+            }
         }
 
-        if (builder.Add(raw, mbid) is not { } key)
-            return;
+        if (builder.Add(raw, mbid, canonical) is not { } key)
+            return false;
+        if (raw.Kind == RawKind.Artist && identity is not null &&
+            await SafeAsync(() => identity.ArtistChoicesAsync(raw.Title, token), []).ConfigureAwait(false) is { Count: > 1 } choices)
+            builder.SetArtistChoices(raw.Title, choices);
         var mark = raw.Kind switch
         {
             RawKind.Track => await SafeAsync(() => collection.TrackAsync(copy! with { Mbid = mbid }, token), OwnedMark.None).ConfigureAwait(false),
@@ -255,6 +322,7 @@ public sealed class OnlineSearch(
         };
         if (mark.State != OwnedState.No)
             builder.SetOwned(key, mark);
+        return true;
     }
 
     private async Task<T> SafeAsync<T>(Func<Task<T>> work, T fallback)
@@ -270,29 +338,16 @@ public sealed class OnlineSearch(
         }
     }
 
-    private async Task Pump(ISearchSource source, string query, OutboundIntent intent, ChannelWriter<Signal> writer, CancellationToken token)
+    private async Task Pump(long sequence, ISearchSource source, IReadOnlyList<string> variants, OutboundIntent intent, ChannelWriter<Signal> writer,
+        CancellationToken token)
     {
-        SourceFailure? failure = null;
-        // What the source needs once (a key of its web API) is not counted in the time of its answer.
-        try
-        {
-            await source.PrepareAsync(intent, token).ConfigureAwait(false);
-        }
-        catch (Exception) when (token.IsCancellationRequested)
-        {
-            return;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogInformation("SRCH-SOURCE The source {Source} could not prepare ({Error}).", source.DisplayName, ex.GetType().Name);
-        }
-
+        // The time of the source counts from its start, its preparation (a key of its web API) included; the variants of the query
+        // share it. Every source that was started ends with a state, whatever its preparation threw.
         using var limit = new CancellationTokenSource(source.SearchTimeout ?? _tuning.SourceTimeout, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, limit.Token);
         try
         {
-            await foreach (var result in source.SearchAsync(query, intent, linked.Token).ConfigureAwait(false))
-                await writer.WriteAsync(new Found(source, result), token).ConfigureAwait(false);
+            await source.PrepareAsync(intent, linked.Token).ConfigureAwait(false);
         }
         catch (Exception) when (token.IsCancellationRequested)
         {
@@ -300,19 +355,48 @@ public sealed class OnlineSearch(
         }
         catch (OperationCanceledException)
         {
-            failure = SourceFailure.Unreachable;
+            logger.LogInformation("SRCH-SOURCE The source {Source} did not prepare in its time.", source.DisplayName);
+            await writer.WriteAsync(new Finished(sequence, source, SourceFailure.Unreachable), CancellationToken.None).ConfigureAwait(false);
+            return;
+        }
+        catch (Exception ex)
+        {
+            logger.LogInformation("SRCH-SOURCE The source {Source} could not prepare ({Error}).", source.DisplayName, ex.GetType().Name);
+        }
+
+        var failures = await Task.WhenAll(variants.Select(v => VariantAsync(sequence, source, v, intent, writer, linked.Token, token))).ConfigureAwait(false);
+        if (token.IsCancellationRequested)
+            return;
+        // The source failed when its main query failed; a variant that failed alone only gives fewer results.
+        var failure = failures.Length > 0 ? failures[0] : null;
+        await writer.WriteAsync(new Finished(sequence, source, failure), CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task<SourceFailure?> VariantAsync(long sequence, ISearchSource source, string query, OutboundIntent intent, ChannelWriter<Signal> writer,
+        CancellationToken limited, CancellationToken token)
+    {
+        try
+        {
+            await foreach (var result in source.SearchAsync(query, intent, limited).ConfigureAwait(false))
+                await writer.WriteAsync(new Found(sequence, source, result), token).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (OperationCanceledException)
+        {
+            return SourceFailure.Unreachable;
         }
         catch (SourceSearchException ex)
         {
-            failure = ex.Failure;
+            return ex.Failure;
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "SRCH-SOURCE The source {Source} failed in a way the adapter did not name.", source.DisplayName);
-            failure = SourceFailure.Broken;
+            return SourceFailure.Broken;
         }
-
-        if (!token.IsCancellationRequested)
-            await writer.WriteAsync(new Finished(source, failure), CancellationToken.None).ConfigureAwait(false);
     }
 }

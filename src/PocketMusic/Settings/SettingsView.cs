@@ -178,7 +178,18 @@ public sealed class SettingsView : UserControl
         });
         bandcampWifi.Name = "BandcampWifiOnly";
         RefreshBandcamp();
-        var sources = Group(Strings.SettingsSources, youtube, soundCloud, soundCloudWifi, bandcamp, bandcampWifi, Link(SourceIds.Soulseek, new SettingsSoulseekRef()), update, Link(Strings.ExtractorTitle, new SettingsExtractorRef()));
+        SettingsRow albumPriority = null!;
+        albumPriority = Row(SettingsText.AlbumPriority, Strings.SettingsChoice, () => OpenChoice(albumPriority, SettingsText.AlbumPriority, model.AlbumPriority,
+            SettingsText.AlbumPriorityLabel, [Core.Acquisition.Discography.AlbumSourcePriority.Official, Core.Acquisition.Discography.AlbumSourcePriority.Quality],
+            priority =>
+            {
+                model.SetAlbumPriority(priority);
+                albumPriority.Value = SettingsText.AlbumPriorityLabel(model.AlbumPriority);
+                return Task.CompletedTask;
+            }), SettingsText.AlbumPriorityLabel(model.AlbumPriority));
+        albumPriority.Name = "AlbumSourcePriority";
+        var sources = Group(Strings.SettingsSources, youtube, soundCloud, soundCloudWifi, bandcamp, bandcampWifi, Link(SourceIds.Soulseek, new SettingsSoulseekRef()),
+            albumPriority, update, Link(Strings.ExtractorTitle, new SettingsExtractorRef()));
         async Task RefreshSource()
         {
             var health = await model.YouTubeHealthAsync();

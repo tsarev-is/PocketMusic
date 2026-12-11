@@ -90,6 +90,11 @@ public enum OnlineScreenState
     /// The answer could not be read.
     /// </summary>
     Broken,
+
+    /// <summary>
+    /// Cards came, but the chosen filters hide every one: «Под фильтры ничего не подходит».
+    /// </summary>
+    FilteredOut,
 }
 
 public sealed partial class SearchViewModel
@@ -116,6 +121,9 @@ public sealed partial class SearchViewModel
     private bool _saveScheduled;
     private CancellationTokenSource? _debounce;
     private CancellationTokenSource? _onlineCancellation;
+    private ResultFilter _filter = ResultFilter.None;
+    private IAccessibilityAnnouncer? _announcer;
+    private long _announced;
 
     /// <summary>
     /// The download, preview and wishlist actions of the found copies.
@@ -147,6 +155,47 @@ public sealed partial class SearchViewModel
     public OnlineResults? Online => _online;
 
     /// <summary>
+    /// The filters of the results: «Источник», «Формат», «Только полный альбом».
+    /// </summary>
+    public ResultFilter Filter => _filter;
+
+    /// <summary>
+    /// The results the filters leave; the results themselves without a filter.
+    /// </summary>
+    public OnlineResults? Shown => _online is { } results ? _filter.Apply(results) : null;
+
+    /// <summary>
+    /// Applies filters to the results that came: nothing is sent.
+    /// </summary>
+    /// <param name="filter">
+    /// The filters.
+    /// </param>
+    public void SetFilter(ResultFilter filter)
+    {
+        if (filter == _filter)
+            return;
+        _filter = filter;
+        ScrollOffset = 0;
+        NotifyOnline();
+    }
+
+    /// <summary>
+    /// «Сбросить»: the filters are cleared.
+    /// </summary>
+    public void ResetFilter() => SetFilter(ResultFilter.None);
+
+    /// <summary>
+    /// Gets the name a source is shown under.
+    /// </summary>
+    /// <param name="sourceId">
+    /// The ID of the source.
+    /// </param>
+    /// <returns>
+    /// «YouTube Music».
+    /// </returns>
+    public string SourceName(string sourceId) => _onlineSearch?.DisplayNameOf(sourceId) ?? sourceId;
+
+    /// <summary>
     /// What the mode «Найти и скачать» shows.
     /// </summary>
     public OnlineScreenState OnlineState
@@ -165,7 +214,7 @@ public sealed partial class SearchViewModel
 
             if (results.HasCards)
             {
-                return OnlineScreenState.Results;
+                return _filter.Active && !_filter.Apply(results).HasCards ? OnlineScreenState.FilteredOut : OnlineScreenState.Results;
             }
 
             if (results.Searching)
@@ -292,8 +341,10 @@ public sealed partial class SearchViewModel
     /// </returns>
     public Task FindOnlineAsync(SearchTrigger trigger) => RunOnlineAsync(Query.Trim(), OutboundIntent.Search(true, trigger, Query));
 
-    internal void InitializeOnline(OnlineSearch? online, IAppSettings? settings, SearchSessionStore? session, NetworkSearchActions? network)
+    internal void InitializeOnline(OnlineSearch? online, IAppSettings? settings, SearchSessionStore? session, NetworkSearchActions? network,
+        IAccessibilityAnnouncer? announcer = null)
     {
+        _announcer = announcer;
         _onlineSearch = online;
         _settings = settings;
         _session = session;
@@ -397,11 +448,14 @@ public sealed partial class SearchViewModel
     /// <param name="token">
     /// Cancels the load: the row leaves the screen.
     /// </param>
+    /// <param name="cacheOnly">
+    /// Whether only a picture in the memory is taken (a row built for a filter): nothing goes to the network.
+    /// </param>
     /// <returns>
     /// The encoded picture, or <see langword="null"/> when there is none.
     /// </returns>
-    public Task<byte[]?> LoadArtworkAsync(string url, int sizePx, CancellationToken token) =>
-        _onlineSearch is { } search ? search.ArtworkAsync(_artworkIntent, url, sizePx, token) : Task.FromResult<byte[]?>(null);
+    public Task<byte[]?> LoadArtworkAsync(string url, int sizePx, CancellationToken token, bool cacheOnly = false) =>
+        _onlineSearch is { } search ? search.ArtworkAsync(cacheOnly ? null : _artworkIntent, url, sizePx, token) : Task.FromResult<byte[]?>(null);
 
     private async Task RunOnlineAsync(string query, OutboundIntent? intent)
     {
@@ -426,6 +480,8 @@ public sealed partial class SearchViewModel
         _artworkIntent = intent;
         var cancellation = _onlineCancellation = new CancellationTokenSource();
         _online = null;
+        // The filters belong to the results of one search.
+        _filter = ResultFilter.None;
         NotifyOnline();
         try
         {
@@ -439,6 +495,12 @@ public sealed partial class SearchViewModel
                 _online = snapshot;
                 NotifyOnline();
                 SaveSession();
+                // TalkBack hears the end of the search once, not every card that came.
+                if (snapshot.Sources.Count > 0 && !snapshot.Searching && _announced != snapshot.Sequence)
+                {
+                    _announced = snapshot.Sequence;
+                    _announcer?.Announce(OnlineSearchTexts.SearchDone(snapshot.CardCount));
+                }
             }
         }
         catch (OperationCanceledException)
@@ -454,6 +516,7 @@ public sealed partial class SearchViewModel
     private void NotifyOnline()
     {
         OnPropertyChanged(nameof(Online));
+        OnPropertyChanged(nameof(Filter));
         OnPropertyChanged(nameof(OnlineState));
         OnPropertyChanged(nameof(Link));
     }
