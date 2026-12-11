@@ -65,7 +65,7 @@ rustup target list --installed
 
 Android builds need the Rust targets `aarch64-linux-android` and `x86_64-linux-android` for arm64 and emulator packages respectively. Release defaults to arm64. The build checks each native LOAD segment for 16 KB alignment. A Debug solution build without cargo-ndk builds the desktop projects and compiles the Android C# sources. APK packaging requires the native toolchain. Direct Android builds require cargo-ndk.
 
-Desktop tests use a decoder test double. On Linux, run the native measurement tests as well by building the host library from the repository root.
+Desktop tests use a decoder test double. The generated codec fixtures use FFmpeg, ffprobe and LAME. On Linux, run the native measurement tests as well by building the host library from the repository root.
 
 ```bash
 export CARGO_TARGET_DIR="$PWD/src/obj/pmaudio-host"
@@ -322,11 +322,15 @@ mirrors them as pending, done, partial, failed).
 
 ## Audio analysis
 
-After publication, the Android decoder reads each supported file once. The library stores integrated loudness, true peak, gated R128 block counts, a frequency-band observation and a Chromaprint fingerprint for files with measurable gated loudness and at least five seconds of decoded audio. Tagged ReplayGain takes precedence at playback. Calculated gain targets −18 LUFS and takes effect the next time the track starts. Album gain and peak are shared by all tracks of the edition once every active track has a result. Changing membership reuses stored histograms.
+After publication, the Android decoder reads each supported file once. The library stores integrated loudness, true peak, gated R128 block counts, a frequency-band observation and a Chromaprint fingerprint for files with measurable gated loudness and at least five seconds of decoded audio. Ordinary files use tagged ReplayGain when available. Calculated gain targets −18 LUFS and takes effect the next time the track starts. Album gain and peak are shared by all tracks of the edition once every active track has a result. Changing membership reuses stored histograms.
 
 Audio decoding waits for the collection folder grant and startup file recovery, while AcoustID can look up stored fingerprints once the database and network are available. New imports can be analyzed on battery. Collection analysis defaults to charging only under «Настройки → Качество и место». Each portion processes up to 25 files or four minutes. Work pauses between files on heat and during playback when recent analysis times exceed the 3.5 s p95 budget. Track details show the outcome and let the owner repeat the analysis.
 
 AcoustID lookup has its own service switch and network job. Downloads and non-local imports are eligible for automatic identification after analysis. Local scans and the existing collection at upgrade wait for «Распознать». A mismatch on a completed download opens track details for review. Fingerprint-based identification updates the catalogue and leaves file tags intact.
+
+Track details use the effective bitrate measured from audio packets and decoded duration. The nominal codec profile is stored separately.
+
+Copy verification compares complete local files in three active-audio windows. Replacement fingerprints stay on the phone. The replacement is measured in staging, and the switch saves the new loudness, recomputes album gain, and assigns the lyric offset to the new file. The player follows the offset of the file that is playing. Candidates that qualify for replacement require owner confirmation while the calibration gate is closed.
 
 The device decoder matrix includes HE-AAC with an early output-format change and a deliberately truncated stream.
 

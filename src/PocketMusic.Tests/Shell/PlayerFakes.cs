@@ -169,9 +169,11 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback
         public IReadOnlyDictionary<long, PlaybackTrack> GetTracks(IReadOnlyList<long> trackIds) =>
             trackIds.Distinct().ToDictionary(id => id, Track);
 
-        public PlaybackTrack Track(long id) => new(id, $"Трек {id}", id.ToString(), ReleaseId: Releases.GetValueOrDefault(id, 7),
+        public Dictionary<long, (string Path, long OffsetMs)> FileVersions { get; } = [];
+
+        public PlaybackTrack Track(long id) => new(id, $"Трек {id}", FileVersions.TryGetValue(id, out var file) ? file.Path : id.ToString(), ReleaseId: Releases.GetValueOrDefault(id, 7),
             Artist: "Исполнитель", Album: "Альбом", ArtworkHash: WithArtwork ? "art" + id : null, DurationMs: 240_000)
-            { IsDownloadedWebm = DownloadedWebm.Contains(id) };
+            { IsDownloadedWebm = DownloadedWebm.Contains(id), LyricsOffsetMs = file.OffsetMs };
 
         public bool FileExists(string path) => !Missing.Contains(long.Parse(path));
 

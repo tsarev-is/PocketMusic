@@ -224,10 +224,12 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
         };
         var date = DateTimeOffset.FromUnixTimeMilliseconds(details.FetchedAt ?? details.AddedAt).ToLocalTime().ToString("d MMMM", Russian);
         // SoundCloud: «SoundCloud · <аккаунт> · дата · поток · AAC 160».
+        var quality = details.EffectiveBitrateKbps is { } effective
+            ? Core.Presentation.FormatLabel.Of(details.Codec, effective) : details.Quality;
         var parts = source == "SoundCloud"
             ? new[] { details.Account is { Length: > 0 } account ? DownloadTexts.SourceLabel(source) + " · " + account : DownloadTexts.SourceLabel(source), date,
-                details.Delivery == "stream" && details.Quality is { } stream ? DownloadTexts.Stream + " · " + stream : details.Quality, official }
-            : new[] { DownloadTexts.SourceLabel(source), date, details.Quality, official };
+                details.Delivery == "stream" && quality is { } stream ? DownloadTexts.Stream + " · " + stream : quality, official }
+            : new[] { DownloadTexts.SourceLabel(source), date, quality, official };
         var summary = string.Join(" · ", parts.OfType<string>());
         var link = Uri.TryCreate(details.OriginUrl, UriKind.Absolute, out var url) && url.Scheme is "http" or "https" ? url : null;
         return info with { Origin = summary, SourceUri = link, Provenance = ProvenanceLines(details, summary, link, received) };
@@ -246,7 +248,8 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
         }
 
         lines.Add(new(ShellTexts.ReceivedLabel, received.ToString("d MMMM yyyy", Russian)));
-        lines.Add(new(ShellTexts.OriginalFormatLabel, string.IsNullOrWhiteSpace(details.Quality) ? PocketMusic.Core.Presentation.FormatLabel.Of(details.Codec, details.BitrateKbps) : details.Quality));
+        lines.Add(new(ShellTexts.OriginalFormatLabel, details.EffectiveBitrateKbps is not null || string.IsNullOrWhiteSpace(details.Quality)
+            ? PocketMusic.Core.Presentation.FormatLabel.Of(details.Codec, details.BitrateKbps) : details.Quality));
 
         // The marks of the check from the analysis of the audio analyzer: what AcoustID said about the recording, and a spectrum cut
         // that suggests a lossy source. A file nobody analysed says so instead of showing nothing.

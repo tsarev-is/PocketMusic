@@ -11,4 +11,9 @@ public sealed record PlaybackTrack(long TrackId, string Title, string? Path,
     /// Gets whether the file is a downloaded WebM that can be replaced by download repair.
     /// </summary>
     public bool IsDownloadedWebm { get; init; }
+
+    /// <summary>
+    /// Signed offset from recording lyrics to the timing of this playable file.
+    /// </summary>
+    public long LyricsOffsetMs { get; init; }
 }

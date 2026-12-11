@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Lyrics;
+using PocketMusic.Core.Library;
 using PocketMusic.Core.Metadata.Lrclib;
 using PocketMusic.Core.Playback;
 using PocketMusic.Player;
@@ -326,6 +327,34 @@ public sealed class LyricsScreenTests
 
         shell.Click("LyricsCancelSelection");
         Assert.That(lyrics.IsSelecting, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task AClipKeepsItsOwnHighlightUntilTheAlbumCopyPlays()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.Facts.Lyrics[1] = new LyricsText(null, Synced);
+        shell.Playback.Catalogue.FileVersions[1] = ("101", 4000);
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+        OpenFromButton(shell);
+        shell.Playback.Engine.SeekTo(11_000);
+        shell.Pump();
+        ShellHarness.PumpUntil(() => shell.NowPlaying.Lyrics!.CurrentIndex == 0);
+
+        shell.Playback.Catalogue.FileVersions[1] = ("102", 0);
+        shell.Playback.Engine.OnLibraryChange(new([1], LibraryChangeKind.Updated) { PrimaryFilesChanged = true });
+        shell.Pump();
+        Assert.That(shell.Playback.State.LyricsOffsetMs, Is.EqualTo(4000));
+        Assert.That(((TextBlock)shell.Get<Button>("LyricsLine0").Content!).Classes, Does.Contain("TextTitle2"));
+
+        shell.StartAlbum();
+        shell.Playback.Engine.SeekTo(11_000);
+        shell.Pump();
+        ShellHarness.PumpUntil(() => shell.NowPlaying.Lyrics!.CurrentIndex == 1);
+        Assert.That(((TextBlock)shell.Get<Button>("LyricsLine1").Content!).Classes, Does.Contain("TextTitle2"));
+        shell.NowPlaying.Lyrics!.Tap(1);
+        Assert.That(shell.Playback.PositionMs, Is.EqualTo(10_000));
     }
 
     [AvaloniaTest]

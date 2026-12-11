@@ -51,16 +51,48 @@ public sealed class AnalysisStore(LibraryDbWriter writer, TimeProvider time, Lib
 
     private List<long>? Complete(SqliteConnection c, long file, long generation, AudioMeasurements? result, string state, string? error)
     {
+        var committed = Save(c, file, generation, result, state, time.GetUtcNow().ToUnixTimeMilliseconds(), error);
+        return committed == 0 ? null : MeasurementTracks(c, file);
+    }
+
+    internal static int Save(SqliteConnection c, long file, long generation, AudioMeasurements? result,
+        string state, long now, string? error = null)
+    {
         int committed = c.Execute("""
             UPDATE file_analysis SET state=@state,analyzer_version=@version,decode_attempts=0,transient_failures=0,decode_after=0,loudness_lufs=@lufs,true_peak=@peak,
-                rg_track_gain_calc=@gain,r128_hist=@hist,fingerprint=@fp,fp_duration_ms=@duration,band_limit_hz=@band,
-                analyzed_at=@now,error_code=@error,retry_at=0
+                rg_track_gain_calc=@gain,r128_hist=@hist,fingerprint=CASE WHEN local_replacement=1 THEN NULL ELSE @fp END,
+                fp_duration_ms=@duration,band_limit_hz=@band,analyzed_at=@now,error_code=@error,retry_at=0
             WHERE file_id=@id AND generation=@generation AND state='pending' AND EXISTS(SELECT 1 FROM file WHERE id=@id AND publish_state='published')
             """, ("@state", state), ("@lufs", result?.LoudnessLufs), ("@peak", result?.TruePeak), ("@gain", result?.TrackGain),
                 ("@hist", result == null ? null : AlbumHistogram.Pack(result.Histogram)), ("@fp", result?.Fingerprint),
-                ("@duration", result?.DurationMs), ("@band", result?.BandLimitHz), ("@now", time.GetUtcNow().ToUnixTimeMilliseconds()),
+                ("@duration", result?.DurationMs), ("@band", result?.BandLimitHz), ("@now", now),
                 ("@error", error), ("@version", result?.AnalyzerVersion), ("@id", file), ("@generation", generation));
-        return committed == 0 ? null : MeasurementTracks(c, file);
+        if (committed != 0 && result?.Profile is { } profile) SaveProfile(c, file, profile);
+        return committed;
+    }
+
+    internal static void SaveProfile(SqliteConnection c, long file, AudioFileProfile profile)
+    {
+        c.Execute("""
+            UPDATE file_analysis SET effective_bitrate_kbps=@bitrate,nominal_codec=@codec,
+                nominal_bitrate_kbps=coalesce(@nominal,(SELECT bitrate FROM file WHERE id=@id)),bitrate_mode=CASE WHEN @mode<>'Constant' AND nominal_codec=@codec AND bitrate_mode='LameV0'
+                    THEN bitrate_mode ELSE @mode END WHERE file_id=@id
+            """, ("@bitrate", profile.EffectiveBitrateKbps), ("@codec", profile.Nominal.Codec),
+            ("@nominal", profile.Nominal.BitrateKbps), ("@mode", profile.Nominal.Mode.ToString()), ("@id", file));
+    }
+
+    internal static void SaveBand(SqliteConnection c, long file, BandObservation observation, int? referenceCutoffHz = null)
+    {
+        if (observation.CutoffHz is null) return;
+        c.Execute("""
+            UPDATE file_analysis SET transcode_cutoff_hz=@hz,transcode_confidence=@confidence,
+                transcode_reference_cutoff_hz=CASE
+                    WHEN @reference IS NOT NULL THEN @reference
+                    WHEN @confidence='high' AND transcode_cutoff_hz=@hz THEN transcode_reference_cutoff_hz
+                END
+            WHERE file_id=@id
+            """, ("@hz", observation.CutoffHz), ("@confidence", observation.ConfidenceName),
+            ("@reference", referenceCutoffHz), ("@id", file));
     }
 
     private static List<long> MeasurementTracks(SqliteConnection c, long file) => c.Query("""
@@ -112,7 +144,7 @@ public sealed class AnalysisStore(LibraryDbWriter writer, TimeProvider time, Lib
         var tracks = await writer.ExecuteAsync(c =>
         {
             var updated = c.Execute("""
-                UPDATE file_analysis SET lookup_requested=1,acoustid_state='none',retry_at=0,attempts=0 WHERE file_id=@id
+                UPDATE file_analysis SET lookup_requested=1,acoustid_state='none',retry_at=0,attempts=0 WHERE file_id=@id AND local_replacement=0
                 """, ("@id", file));
             return updated == 0 ? null : c.Query("SELECT track_id FROM track_file WHERE file_id=@id",
                 r => r.GetInt64(0), ("@id", file));

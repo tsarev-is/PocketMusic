@@ -12,11 +12,11 @@ internal sealed unsafe partial class NativeAnalyzer : SafeHandleZeroOrMinusOneIs
     private readonly int _rate;
     private long _frames;
 
-    internal NativeAnalyzer(int rate, int channels) : base(true)
+    internal NativeAnalyzer(int rate, int channels, bool compare = false) : base(true)
     {
         if (rate is < 8000 or > 384000 || channels is < 1 or > 8)
             throw new NotSupportedException("Unsupported PCM geometry.");
-        SetHandle(pm_analyzer_new((uint)rate, (uint)channels));
+        SetHandle(compare ? pm_comparison_new((uint)rate, (uint)channels) : pm_analyzer_new((uint)rate, (uint)channels));
         if (IsInvalid) throw new InvalidOperationException("The native analyzer could not start.");
         _channels = channels;
         _rate = rate;
@@ -31,6 +31,8 @@ internal sealed unsafe partial class NativeAnalyzer : SafeHandleZeroOrMinusOneIs
         _frames += frames;
     }
 
+    internal double DecodedMilliseconds => _frames * 1000d / _rate;
+
     internal AudioMeasurements Finish()
     {
         if (_frames == 0) throw new InvalidDataException("Empty PCM stream.");
@@ -41,9 +43,34 @@ internal sealed unsafe partial class NativeAnalyzer : SafeHandleZeroOrMinusOneIs
         return new(double.IsFinite(output.Lufs) ? output.Lufs : null, output.Peak,
             double.IsFinite(output.BandHz) ? (int)Math.Round(output.BandHz) : null,
             encoded.IsEmpty ? null : System.Buffers.Text.Base64Url.EncodeToString(encoded),
-            (long)Math.Round(_frames * 1000d / _rate),
-            new ReadOnlySpan<uint>(output.Histogram, AnalysisTuning.HistogramBins).ToArray()) { AnalyzerVersion = (int)output.Version };
+            (long)Math.Round(DecodedMilliseconds),
+            new ReadOnlySpan<uint>(output.Histogram, AnalysisTuning.HistogramBins).ToArray()) { AnalyzerVersion = (int)output.Version, Channels = _channels, SampleRate = _rate };
     }
+
+    internal static CopyAlignment Compare(NativeAnalyzer current, NativeAnalyzer candidate)
+    {
+        if (pm_compare(current, candidate, out var output) != 0)
+            throw new InvalidOperationException("Native comparison failed.");
+        static int? Shift(int value) => value == int.MinValue ? null : value;
+        static BandObservation Band(int hz, int confidence) => new(hz > 0 ? hz : null, (TranscodeConfidence)confidence);
+        return new(Shift(output.Start), Shift(output.Middle), Shift(output.End), Shift(output.OffsetMs),
+            output.Coverage, output.GapSeconds, output.StartCovered != 0, output.EndCovered != 0, output.Score,
+            output.ExtraActiveSeconds, Band(output.CurrentBand, output.CurrentConfidence),
+            Band(output.CandidateBand, output.CandidateConfidence));
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Comparison
+    {
+        public int Start, Middle, End, OffsetMs;
+        public double Coverage, GapSeconds, Score, ExtraActiveSeconds;
+        public int StartCovered, EndCovered, CurrentBand, CandidateBand, CurrentConfidence, CandidateConfidence;
+    }
+
+    [LibraryImport("pmaudio")]
+    private static partial nint pm_comparison_new(uint rate, uint channels);
+    [LibraryImport("pmaudio")]
+    private static partial int pm_compare(NativeAnalyzer current, NativeAnalyzer candidate, out Comparison output);
 
     protected override bool ReleaseHandle() => pm_free(handle) == 0;
 

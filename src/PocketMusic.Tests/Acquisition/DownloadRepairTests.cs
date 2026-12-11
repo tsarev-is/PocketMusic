@@ -624,7 +624,17 @@ public sealed class DownloadRepairTests
             DROP VIEW v_file_swap_scan_exclusion;
             DROP VIEW v_shareable_file;
             DROP TABLE file_swap;
-            DELETE FROM schema_migration WHERE name='file_swap';
+            DROP TABLE lyrics_offset;
+            DROP TRIGGER copy_measurement_stale;
+            ALTER TABLE file_analysis DROP COLUMN effective_bitrate_kbps;
+            ALTER TABLE file_analysis DROP COLUMN nominal_codec;
+            ALTER TABLE file_analysis DROP COLUMN nominal_bitrate_kbps;
+            ALTER TABLE file_analysis DROP COLUMN bitrate_mode;
+            ALTER TABLE file_analysis DROP COLUMN transcode_cutoff_hz;
+            ALTER TABLE file_analysis DROP COLUMN transcode_confidence;
+            ALTER TABLE file_analysis DROP COLUMN transcode_reference_cutoff_hz;
+            ALTER TABLE file_analysis DROP COLUMN local_replacement;
+            DELETE FROM schema_migration WHERE name IN ('file_swap','copy_verification');
             PRAGMA user_version=25;
             """));
         await Batches(h).RunAsync(h.WebmCheck(), default);

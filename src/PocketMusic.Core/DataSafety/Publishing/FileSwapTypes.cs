@@ -1,3 +1,5 @@
+using PocketMusic.Core.Analysis;
+
 namespace PocketMusic.Core.DataSafety.Publishing;
 
 /// <summary>
@@ -13,7 +15,21 @@ public sealed record FileSwapVersion(long FileId, string Sha256);
 /// <summary>
 /// A verified candidate in private staging. The journal owns the staged file once it accepts the request.
 /// </summary>
-public sealed record FileSwapCandidate(long TrackId, FileSwapVersion Expected, string StagingPath, bool NeedsReview = false);
+public sealed record FileSwapCandidate(long TrackId, FileSwapVersion Expected, string StagingPath, bool NeedsReview = false)
+{
+    /// <summary>
+    /// Trusted source facts for the installed copy.
+    /// </summary>
+    public CopyIdentity? CurrentIdentity { get; init; }
+    /// <summary>
+    /// Trusted source facts for the staged candidate.
+    /// </summary>
+    public CopyIdentity? CandidateIdentity { get; init; }
+    /// <summary>
+    /// Whether YouTube links the clip and album track.
+    /// </summary>
+    public bool YouTubeCounterpart { get; init; }
+}
 
 /// <summary>
 /// A request to replace one track or a group in the supplied album order.
@@ -23,6 +39,7 @@ public sealed record FileSwapRequest(FileSwapKind Kind, IReadOnlyList<FileSwapCa
 {
     internal long? DownloadJobId { get; init; }
     internal long? ExpectedMtime { get; init; }
+    internal AudioMeasurements? RepairMeasurements { get; init; }
 }
 
 /// <summary>
@@ -34,6 +51,11 @@ public sealed record FileSwapResult(long Id, string State, string? Reason = null
     /// Whether the primary file or files were switched successfully.
     /// </summary>
     public bool Switched => !AddedAsNew && State is ("switched" or "retired" or "done");
+
+    /// <summary>
+    /// Rule version used to assess the replacement, if it was compared.
+    /// </summary>
+    public int? VerifierVersion { get; init; }
 }
 
 /// <summary>

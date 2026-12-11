@@ -129,6 +129,16 @@ public sealed record TrackFileDetails(
     /// Observed upper frequency limit, in Hz.
     /// </summary>
     public int? BandLimitHz { get; init; }
+
+    /// <summary>
+    /// Bitrate from audio packets, when the file has been measured.
+    /// </summary>
+    public int? EffectiveBitrateKbps { get; init; }
+
+    /// <summary>
+    /// Whether a higher-band copy of the same version corroborates a high-confidence transcode observation.
+    /// </summary>
+    public bool ConfirmedTranscode { get; init; }
     /// <summary>
     /// Verification outcome for the selected file.
     /// </summary>
@@ -211,14 +221,16 @@ public sealed class ShellQueries(LibraryDatabase database)
             """
             SELECT t.id, f.path, f.size, t.added_at,
                 p.source,
-                f.container, f.codec, f.bitrate, f.sample_rate, f.bit_depth, f.channels, f.rg_track_gain, f.rg_album_gain, p.source_id, p.url, p.fetched_at,
+                f.container, f.codec, coalesce(a.effective_bitrate_kbps,f.bitrate), f.sample_rate, f.bit_depth, f.channels, f.rg_track_gain, f.rg_album_gain, p.source_id, p.url, p.fetched_at,
                 CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.quality') END,
                 p.officiality, p.original_codec, p.original_bitrate, f.id, a.state, a.rg_track_gain_calc,
                 rel.rg_album_gain_calc, a.band_limit_hz, CASE WHEN a.error_code IN ('invalid_request','application_key_unavailable') AND a.acoustid_state IN ('unrecognized','key_required') THEN a.error_code ELSE a.acoustid_state END, a.identity_by_fingerprint,
-                a.lookup_requested=0 AND a.fingerprint IS NOT NULL,
+                a.local_replacement=0 AND a.lookup_requested=0 AND a.fingerprint IS NOT NULL,
                 CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.sourcePage') END,
                 CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.account') END,
-                CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.delivery') END
+                CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.delivery') END,
+                a.effective_bitrate_kbps,
+                coalesce(a.transcode_confidence='high' AND a.transcode_reference_cutoff_hz-a.transcode_cutoff_hz>=2000,0)
             FROM track t
             JOIN track_file tf ON tf.track_id = t.id
             JOIN file f ON f.id = tf.file_id
@@ -243,7 +255,8 @@ public sealed class ShellQueries(LibraryDatabase database)
                 BandLimitHz = r.GetInt32OrNull(24), Verification = r.GetStringOrNull(25),
                 FingerprintIdentity = !r.IsDBNull(26) && r.GetBoolean(26), CanRecognize = !r.IsDBNull(27) && r.GetBoolean(27),
                 SourcePage = r.GetStringOrNull(28),
-                Account = r.GetStringOrNull(29), Delivery = r.GetStringOrNull(30),
+                Account = r.GetStringOrNull(29), Delivery = r.GetStringOrNull(30), EffectiveBitrateKbps = r.GetInt32OrNull(31),
+                ConfirmedTranscode = r.GetBoolean(32),
             },
             ("@t", trackId)).FirstOrDefault());
     }

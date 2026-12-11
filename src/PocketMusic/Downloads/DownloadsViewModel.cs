@@ -195,7 +195,11 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         _segment = settings.Get(SegmentKey) == nameof(DownloadSegment.Wishlist) ? DownloadSegment.Wishlist : DownloadSegment.Downloads;
         _wifiOnly = coordinator.WifiOnly;
         coordinator.Store.Changed += OnStoreChanged;
-        if (_swaps is not null) _swaps.ReviewsChanged += OnStoreChanged;
+        if (_swaps is not null)
+        {
+            _swaps.ReviewsChanged += OnStoreChanged;
+            _swaps.Comparing += OnComparing;
+        }
         DiscographyPages = discographyPages;
         AttachWishlist(wishlistStore, wishlistDownloads);
         _ = RefreshSafeAsync();
@@ -615,7 +619,11 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     public void Dispose()
     {
         _coordinator.Store.Changed -= OnStoreChanged;
-        if (_swaps is not null) _swaps.ReviewsChanged -= OnStoreChanged;
+        if (_swaps is not null)
+        {
+            _swaps.ReviewsChanged -= OnStoreChanged;
+            _swaps.Comparing -= OnComparing;
+        }
         if (_wishlistStore is not null)
             _wishlistStore.Changed -= OnWishlistChanged;
         if (_wishlistDownloads is not null)
@@ -709,6 +717,18 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         }
     }
 
+    private bool _comparing;
+    internal sealed record ComparingCopy
+    {
+        internal static ComparingCopy Instance { get; } = new();
+    }
+
+    private void OnComparing(bool comparing) => UiThread.Run(() =>
+    {
+        _comparing = comparing;
+        Apply(_snapshot.Values.ToArray());
+    });
+
     internal sealed record ReviewHeading
     {
         internal static ReviewHeading Instance { get; } = new();
@@ -770,6 +790,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         _snapshot = jobs.ToDictionary(j => j.Id);
         var children = jobs.Where(j => j.ParentId is not null).ToLookup(j => j.ParentId!.Value);
         var items = new List<object>();
+        if (_comparing) items.Add(ComparingCopy.Instance);
         if (_reviews.Count > 0)
         {
             items.Add(ReviewHeading.Instance);

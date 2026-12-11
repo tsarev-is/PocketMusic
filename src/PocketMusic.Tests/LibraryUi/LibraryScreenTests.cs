@@ -330,15 +330,34 @@ public sealed partial class LibraryScreenTests
         var shelf = Find<Shelf>(screen, _ => true)!;
         var cards = shelf.GetVisualDescendants().OfType<AlbumCard>().ToArray();
         Assert.That(cards, Has.Length.EqualTo(3));
-        var point = h.BoundsInWindow(cards[1]).Center;
-        h.Window.MouseDown(point, MouseButton.Left);
-        await h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET added_at=100 WHERE release_id=1"));
-        screen.RefreshCatalogue();
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(120));
-        Assert.That(shelf.GetVisualDescendants().OfType<AlbumCard>().ElementAt(1), Is.SameAs(cards[1]));
-        h.Window.MouseUp(point, MouseButton.Left);
-        h.Pump();
-        Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new AlbumRef(2)));
+        var originalServices = App.Services;
+        App.Services = new ShelfPressServices(originalServices);
+        try
+        {
+            var point = h.BoundsInWindow(cards[1]).Center;
+            h.Window.MouseDown(point, MouseButton.Left);
+            Assert.That(cards[1].IsPressed, Is.True);
+            await h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET added_at=100 WHERE release_id=1"));
+            screen.RefreshCatalogue();
+            ShellHarness.Wait(TimeSpan.FromMilliseconds(120));
+            Assert.That(shelf.GetVisualDescendants().OfType<AlbumCard>().ElementAt(1), Is.SameAs(cards[1]));
+            h.Window.MouseUp(point, MouseButton.Left);
+            ShellHarness.PumpUntil(() => h.Shell.SelectedTab.Stack.Top.Target is AlbumRef);
+            Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new AlbumRef(2)));
+        }
+        finally
+        {
+            App.Services = originalServices;
+        }
+    }
+
+    private sealed class ShelfPressServices(IServiceProvider? fallback) : IServiceProvider
+    {
+        // This gesture stays a click while the test waits for an asynchronous catalogue write.
+        private static readonly HostAppearance Host = new(_ => { }, _ => { }, () => null, () => TimeSpan.FromMinutes(1));
+
+        public object? GetService(Type serviceType) =>
+            serviceType == typeof(HostAppearance) ? Host : fallback?.GetService(serviceType);
     }
 
     [AvaloniaTest]

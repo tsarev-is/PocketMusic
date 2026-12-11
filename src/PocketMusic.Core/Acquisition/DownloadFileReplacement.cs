@@ -65,6 +65,7 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
         if (await FinishInPlaceAsync(job, target, staged, token).ConfigureAwait(false) is { } installed)
             return installed;
 
+        AudioMeasurements decoded;
         try
         {
             using (var stream = files.OpenRead(staged))
@@ -92,7 +93,7 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
             // The structure check needs the source's duration; without it the copy is not switched.
             if (expected is not > 0 || target.Format is { } format && job.FormatId != format)
                 return Failed(PublishCodes.Unsupported);
-            var decoded = await Task.Run(() => decoder.Analyze(staged, token), token).ConfigureAwait(false);
+            decoded = await Task.Run(() => decoder.Analyze(staged, token), token).ConfigureAwait(false);
             if (decoded.DurationMs <= 0 || Math.Abs((double)decoded.DurationMs - expected.Value) > 2000
                 || stamp is null || stamp != files.GetStamp(staged))
                 return Failed(PublishCodes.Unsupported);
@@ -109,6 +110,7 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
         {
             DownloadJobId = job.Id,
             ExpectedMtime = version.Value.Mtime,
+            RepairMeasurements = decoded,
         };
         return await ResultAsync(await swaps.ReplaceAsync(request, token).ConfigureAwait(false), track, token).ConfigureAwait(false);
     }

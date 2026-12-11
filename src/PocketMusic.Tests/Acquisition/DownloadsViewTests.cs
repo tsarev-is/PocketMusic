@@ -185,8 +185,9 @@ public sealed class DownloadsViewTests
         var expired = ReviewRow(s);
         Assert.That(expired.Description, Is.EqualTo("Срок решения истёк"));
 
+        Assert.That(expired.FocusTarget, Is.Not.InstanceOf<Button>());
         s.Shell.Click(expired.GetVisualDescendants().OfType<Button>().Single(b =>
-            (AutomationProperties.GetName(b) ?? b.Content as string ?? "").StartsWith("Скрыть", StringComparison.Ordinal)));
+            (AutomationProperties.GetName(b) ?? b.Content as string) == "Скрыть"));
         await s.RefreshAsync();
         Assert.That(Rows(s), Is.Empty);
 

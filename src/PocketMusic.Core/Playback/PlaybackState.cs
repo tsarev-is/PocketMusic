@@ -18,4 +18,9 @@ public sealed record PlaybackState(
     /// The preview that plays in place of the queue, or <see langword="null"/>. While it is set, <see cref="Queue"/> is the queue to restore.
     /// </summary>
     public PreviewInfo? Preview { get; init; }
+
+    /// <summary>
+    /// The signed lyric offset of the file currently held by the player.
+    /// </summary>
+    public long LyricsOffsetMs { get; init; }
 }

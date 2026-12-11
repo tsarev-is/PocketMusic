@@ -1,0 +1,126 @@
+using System.Runtime.InteropServices;
+using PocketMusic.Core.Analysis;
+
+namespace PocketMusic.Tests.Analysis;
+
+public sealed class GeneratedAudioTests
+{
+    [Test]
+    public void EffectiveBitrateIgnoresCoverAndHeadersAndV0RequiresAnEncoderPreset()
+    {
+        GeneratedAudio.Require("ffmpeg", "-version");
+        GeneratedAudio.Require("ffprobe", "-version");
+        GeneratedAudio.Require("lame", "--version");
+        using var samples = new GeneratedAudio();
+        var pcm = GeneratedAudio.Music(101, 12, rate: 48000);
+        var noise = new Random(197);
+        for (int i = 0; i < pcm.Length; i++) pcm[i] += (float)(noise.NextDouble() - 0.5) * 0.16f;
+        var wav = samples.Write("master.wav", pcm, 48000, 2);
+        var cbr = samples.PathFor("cbr.mp3");
+        var v0 = samples.PathFor("v0.mp3");
+        var noHeader = samples.PathFor("untagged-vbr.mp3");
+        GeneratedAudio.Run("lame", "--silent", "-b", "320", wav, cbr);
+        GeneratedAudio.Run("lame", "--silent", "-V0", wav, v0);
+        GeneratedAudio.Run("lame", "--silent", "-t", "-V0", wav, noHeader);
+        var aac = samples.Encode(wav, "aac.m4a", "-c:a", "aac", "-b:a", "128k");
+        var opus = samples.Encode(wav, "opus.webm", "-c:a", "libopus", "-vbr", "off", "-b:a", "160k");
+
+        // Insert an EBML attachment at the end of the Segment. Keep the WebM audio track and its packet sizes intact.
+        var cover = samples.PathFor("cover.png");
+        using (var image = File.Create(cover))
+        {
+            byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR42mP4DwABAQEAG7buVgAAAABJRU5ErkJggg==");
+            image.Write(png);
+            image.SetLength(2 * 1024 * 1024);
+        }
+        var webm = samples.PathFor("with-cover.webm");
+        AttachCover(opus, webm, File.ReadAllBytes(cover));
+
+        Assert.Multiple(() =>
+        {
+            var constant = Profile(cbr, "mp3", 320);
+            Assert.That(constant.EffectiveBitrateKbps, Is.EqualTo(320).Within(1));
+            Assert.That(constant.Nominal, Is.EqualTo(new NominalAudioProfile("mp3", 320, AudioBitrateMode.Constant)));
+            Assert.That(Profile(v0, "mp3", null).Nominal.Mode, Is.EqualTo(AudioBitrateMode.LameV0));
+            var variable = Profile(noHeader, "mp3", null);
+            Assert.That(variable.Nominal.Mode, Is.Not.EqualTo(AudioBitrateMode.LameV0));
+            Assert.That(variable.EffectiveBitrateKbps, Is.InRange(220, 320));
+            Assert.That(Profile(aac, "aac", 128).EffectiveBitrateKbps, Is.EqualTo(128).Within(6));
+            Assert.That(Profile(webm, "opus", 160).EffectiveBitrateKbps, Is.EqualTo(160).Within(1));
+            Assert.That(new FileInfo(webm).Length - new FileInfo(opus).Length, Is.GreaterThanOrEqualTo(2 * 1024 * 1024));
+        });
+    }
+
+    private static AudioFileProfile Profile(string path, string codec, int? bitrate)
+    {
+        var mode = AudioBitrateMode.Unknown;
+        if (codec == "mp3")
+        {
+            using var source = File.OpenRead(path);
+            mode = LameProfile.Read(source).Mode;
+        }
+        var decoded = GeneratedAudio.Decode(path, packetCount: true);
+        return AudioFileProfile.FromPackets(decoded.Bytes, decoded.Pcm.Length * 1000d / decoded.Channels / decoded.Rate,
+            new(codec, bitrate, mode));
+    }
+
+    private static void AttachCover(string input, string output, byte[] cover)
+    {
+        var webm = File.ReadAllBytes(input);
+        int segment = webm.AsSpan().IndexOf(new byte[] { 0x18, 0x53, 0x80, 0x67 });
+        // FFmpeg uses an eight-byte Segment length. Switch to unknown length for the appended element.
+        Assert.That(segment, Is.GreaterThan(0));
+        Assert.That(webm[segment + 4], Is.EqualTo(1));
+        webm.AsSpan(segment + 5, 7).Fill(255);
+        using var stream = File.Create(output);
+        stream.Write(webm);
+        var file = Element([0x61, 0xA7], [
+            .. Element([0x46, 0x6E], "cover.png"u8.ToArray()),
+            .. Element([0x46, 0x60], "image/png"u8.ToArray()),
+            .. Element([0x46, 0xAE], [1]),
+            .. Element([0x46, 0x5C], cover),
+        ]);
+        stream.Write(Element([0x19, 0x41, 0xA4, 0x69], file));
+
+        static byte[] Element(byte[] id, byte[] data) =>
+            [.. id, (byte)(0x10 | data.Length >> 24), (byte)(data.Length >> 16), (byte)(data.Length >> 8), (byte)data.Length, .. data];
+    }
+
+    [Test]
+    public void NativeMeasurementAlignsAacAndOpusAndComparesARealLowPassTranscode()
+    {
+        if (!NativeLibrary.TryLoad("libpmaudio.so", out var handle))
+        {
+            if (Environment.GetEnvironmentVariable("POCKETMUSIC_NATIVE_TESTS") == "1") Assert.Fail("Missing host libpmaudio.so.");
+            Assert.Ignore("The native sample check requires the host libpmaudio.so.");
+        }
+        NativeLibrary.Free(handle);
+        GeneratedAudio.Require("ffmpeg", "-version");
+        GeneratedAudio.Require("ffprobe", "-version");
+        using var files = new GeneratedAudio();
+        var audio = GeneratedAudio.Music(17, 66, 48000);
+        // Add deterministic broad-band material so the original has content above the MP3 encoder's low pass.
+        var noise = new Random(171);
+        for (int i = 0; i < audio.Length; i++) audio[i] += (float)(noise.NextDouble() - 0.5) * 0.11f;
+        var wav = files.Write("master.wav", audio, 48000, 2);
+        var aac = files.Encode(wav, "master.m4a", "-c:a", "aac", "-b:a", "128k");
+        var opus = files.Encode(wav, "master.opus", "-c:a", "libopus", "-b:a", "160k");
+        var mp3 = files.Encode(wav, "lossy.mp3", "-c:a", "libmp3lame", "-b:a", "128k");
+        var flac = files.Encode(mp3, "transcoded.flac", "-c:a", "flac");
+        var encoded = Compare(aac, opus);
+        Assert.That(encoded.WindowsAgree, Is.True);
+        Assert.That(encoded.Coverage, Is.AtLeast(0.95));
+        var band = Compare(flac, wav);
+        Assert.That(band.CandidateBand.CutoffHz - band.CurrentBand.CutoffHz, Is.GreaterThanOrEqualTo(2000));
+        Assert.That(band.CurrentBand.Confidence, Is.EqualTo(TranscodeConfidence.High));
+
+        static CopyAlignment Compare(string current, string candidate)
+        {
+            var a = GeneratedAudio.Decode(current);
+            var b = GeneratedAudio.Decode(candidate);
+            using var first = GeneratedAudio.Analyze(a.Pcm, a.Rate, a.Channels).Analyzer;
+            using var second = GeneratedAudio.Analyze(b.Pcm, b.Rate, b.Channels).Analyzer;
+            return NativeAnalyzer.Compare(first, second);
+        }
+    }
+}

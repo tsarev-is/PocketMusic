@@ -695,6 +695,7 @@ public sealed class PlaybackService : PlaybackLibraryService
                 : MediaTransitionReason.Auto;
             service.Post(() =>
             {
+                service._adapter.InvalidateLyricsOffset();
                 service._engine.OnMediaTransition(repeatedEntryId > 0 ? repeatedEntryId : null, mediaReason, outgoingPos);
                 service.SchedulePauseTimeout();
             });

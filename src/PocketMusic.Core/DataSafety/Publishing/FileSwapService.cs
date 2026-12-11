@@ -1,3 +1,5 @@
+using PocketMusic.Core.Analysis;
+using PocketMusic.Core.Search.Matching;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.DataSafety.Backup;
@@ -30,6 +32,8 @@ public sealed partial class FileSwapService
     private readonly ICrashPoint _crash;
     private readonly TimeProvider _clock;
     private readonly ILogger<FileSwapService> _log;
+    private readonly CopyVerifier? _verifier;
+    private readonly IAudioAnalyzer? _audio;
     private readonly SemaphoreSlim _work = new(1, 1);
 
     /// <summary>
@@ -50,7 +54,8 @@ public sealed partial class FileSwapService
     public FileSwapService(LibraryDbWriter writer, IPublishFileSystem files, IStorageAccess storage,
         IAppDirectories directories, TagReader tags, LibraryEvents events, IMediaIndexNotifier media, M3u8Exporter playlists,
         Publisher publisher, PlaybackFileLeases leases, CollectionScanGate scan, ICrashPoint crash, TimeProvider clock,
-        ILogger<FileSwapService> log, Metadata.Outbound.ExternalServices? grants = null)
+        ILogger<FileSwapService> log, Metadata.Outbound.ExternalServices? grants = null,
+        CopyVerifier? verifier = null, IAudioAnalyzer? audio = null)
     {
         _writer = writer;
         _files = files;
@@ -66,6 +71,8 @@ public sealed partial class FileSwapService
         _crash = crash;
         _clock = clock;
         _log = log;
+        _verifier = verifier;
+        _audio = audio;
         _leases.Released += OnLeaseReleased;
         // The event follows the committed revocation; its reviews are settled without waiting for another reconciliation.
         if (grants is not null)
@@ -84,6 +91,25 @@ public sealed partial class FileSwapService
     /// Raised when the saved replacement reviews change.
     /// </summary>
     public event Action? ReviewsChanged;
+
+    public const string RecordingConflict = "copy_recording_conflict";
+
+    /// <summary>
+    /// Trusted ISRCs disagree.
+    /// </summary>
+    public const string IsrcConflict = "copy_isrc_conflict";
+
+    /// <summary>
+    /// Copy verification rejected the audio or its version.
+    /// </summary>
+    public const string DifferentRecording = "copy_different_recording";
+
+    private int _comparing;
+
+    /// <summary>
+    /// Raised while a manual replacement is comparing its staged files.
+    /// </summary>
+    public event Action<bool>? Comparing;
 
     private bool HasAccess => _storage.HasCollectionAccess && _storage.IsMounted;
 
@@ -131,51 +157,144 @@ public sealed partial class FileSwapService
     /// <summary>
     /// Registers verified staging files, then attempts the whole replacement or leaves it in review.
     /// </summary>
-    public Task<FileSwapResult> ReplaceAsync(FileSwapRequest request, CancellationToken token = default) =>
-        RunAsync(async () =>
-        {
-            if (request.DownloadJobId is { } job && await FindRepairAsync(job, token).ConfigureAwait(false) is { } existing)
-                return await ContinueAsync(existing.Id, token).ConfigureAwait(false);
-            if (request.Candidates.Count == 0 || request.Candidates.Select(c => c.TrackId).Distinct().Count() != request.Candidates.Count
-                || request.Candidates.Select(c => c.StagingPath).Distinct(StringComparer.Ordinal).Count() != request.Candidates.Count
-                || (request.Operation is null) != (request.GrantEpoch is null)
-                || request.Kind == FileSwapKind.Upgrade && request.Operation is null)
-                throw new ArgumentException("Invalid logical replacement request.", nameof(request));
+    public async Task<FileSwapResult> ReplaceAsync(FileSwapRequest request, CancellationToken token = default)
+    {
+        await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        if (request.DownloadJobId is { } job && await FindRepairAsync(job, token).ConfigureAwait(false) is { } existing)
+            return await ResumeRepairAsync(existing.Id, token).ConfigureAwait(false);
+        if (request.Candidates.Count == 0 || request.Candidates.Select(c => c.TrackId).Distinct().Count() != request.Candidates.Count
+            || request.Candidates.Select(c => c.StagingPath).Distinct(StringComparer.Ordinal).Count() != request.Candidates.Count
+            || (request.Operation is null) != (request.GrantEpoch is null)
+            || request.Kind == FileSwapKind.Upgrade && request.Operation is null)
+            throw new ArgumentException("Invalid logical replacement request.", nameof(request));
 
-            var candidates = new List<(FileSwapCandidate Candidate, string Hash)>();
+        var candidates = new List<PreparedCandidate>();
+        var announce = _verifier is not null && request.Kind == FileSwapKind.Manual && HasAccess;
+        if (announce && Interlocked.Increment(ref _comparing) == 1) Comparing?.Invoke(true);
+        try
+        {
             foreach (var candidate in request.Candidates)
             {
                 if (!IsStaging(candidate.StagingPath))
                     throw new ArgumentException("Replacement candidates must be in private staging.", nameof(request));
-                if (_tags.Sniff(candidate.StagingPath).Status != SniffStatus.Supported)
+                var stamp = _files.GetStamp(candidate.StagingPath);
+                var sniff = _tags.Sniff(candidate.StagingPath);
+                if (sniff.Status != SniffStatus.Supported)
                     return new(0, "cancelled", PublishCodes.Unsupported, candidates.Count + 1);
-                candidates.Add((candidate, _files.ComputeSha256(candidate.StagingPath)));
+                var hash = _files.ComputeSha256(candidate.StagingPath);
+                var current = request.Kind != FileSwapKind.Repair && _verifier is not null && HasAccess
+                    ? await _writer.Database.ReadAsync(c => Primary(c, candidate.TrackId), token).ConfigureAwait(false) : null;
+                var verification = request.Kind == FileSwapKind.Repair || _verifier is null ? null
+                    : await VerifyCandidateAsync(candidate, current, sniff, token).ConfigureAwait(false);
+                candidates.Add(new(candidate, hash, stamp, current, verification));
+                if (verification?.Verification.Decision == CopyDecision.DifferentRecording) break;
             }
+        }
+        finally
+        {
+            if (announce && Interlocked.Decrement(ref _comparing) == 0) Comparing?.Invoke(false);
+        }
 
-            var state = candidates.Any(row => row.Candidate.NeedsReview) ? "review" : "pending";
-            var id = await _writer.ExecuteAsync(c =>
+        var result = await RunAsync(async () =>
+        {
+            if (request.DownloadJobId is { } download && await FindRepairAsync(download, token).ConfigureAwait(false) is { } running)
+                return running;
+            for (int index = 0; index < candidates.Count; index++)
+            {
+                var prepared = candidates[index];
+                var candidate = prepared.Candidate;
+                if (prepared.StagingStamp is null || _files.GetStamp(candidate.StagingPath) != prepared.StagingStamp
+                    || !Valid(candidate.StagingPath, prepared.Hash))
+                    return new(0, "cancelled", PublishCodes.SourceChanged, index + 1);
+                if (prepared.Verification is not null && prepared.Current is not null && !await _writer.Database.ReadAsync(c =>
+                    CurrentMatches(c, prepared), token).ConfigureAwait(false))
+                    return new(0, "cancelled", Changed, index + 1);
+                if (prepared.Verification?.Verification.Decision == CopyDecision.DifferentRecording)
+                    return await RecordRejectionAsync(request, prepared, index + 1, token).ConfigureAwait(false);
+            }
+            var state = candidates.Any(row => row.Candidate.NeedsReview
+                || row.Verification?.Verification.Decision == CopyDecision.NeedsReview) ? "review" : "pending";
+            var reason = candidates.Any(row => row.Verification?.Verification.Reason == CopyReason.IsrcConflict) ? IsrcConflict
+                : candidates.Any(row => row.Verification?.Verification.Reason == CopyReason.RecordingConflict) ? RecordingConflict : null;
+            var (id, measurements) = await _writer.ExecuteAsync(c =>
             {
                 var kind = request.Kind.ToString().ToLowerInvariant();
                 var created = Now();
                 long? parent = candidates.Count == 1 ? null : Insert(c, null, null, null, kind, state, created,
                     operation: request.Operation, epoch: request.GrantEpoch);
                 long first = 0;
+                var measured = new Dictionary<long, StagedMeasurements>();
                 for (var index = 0; index < candidates.Count; index++)
                 {
-                    var (candidate, hash) = candidates[index];
+                    var prepared = candidates[index];
+                    var (candidate, hash, _, _, verification) = prepared;
                     if (c.Scalar<long>("SELECT count(*) FROM file_swap WHERE staging_path=@p", ("@p", candidate.StagingPath)) != 0)
                         throw new InvalidOperationException("The staged file already belongs to a replacement.");
                     var child = Insert(c, parent, candidate.TrackId, index + 1, kind, state, created, candidate.Expected,
                         candidate.StagingPath, hash, operation: request.Operation, epoch: request.GrantEpoch,
                         job: request.DownloadJobId, expectedMtime: request.ExpectedMtime);
                     if (index == 0) first = child;
+                    var pair = verification?.Measurements;
+                    if (verification is not null)
+                    {
+                        var audio = pair?.Alignment;
+                        var band = pair is null ? null : pair.Alignment.CandidateBand.ForProfile(pair.Candidate.Profile, pair.Candidate.SampleRate);
+                        c.Execute("""
+                            UPDATE file_swap SET verifier_version=@version,alignment_ms=@offset,
+                                candidate_cutoff_hz=@cutoff,candidate_transcode_confidence=@confidence WHERE id=@id
+                            """, ("@version", verification.Verification.VerifierVersion),
+                            ("@offset", audio is { Coverage: >= 0.90, LongestGapSeconds: <= 3 } ? audio.OffsetMs : null),
+                            ("@cutoff", band?.CutoffHz), ("@confidence", band?.ConfidenceName), ("@id", child));
+                        if (pair is not null && CurrentStampMatches(c, prepared) && prepared.Current is { } current)
+                        {
+                            if (pair.Current.Profile is { } profile) AnalysisStore.SaveProfile(c, current.Id, profile);
+                            var observation = pair.Alignment.CurrentBand.ForProfile(pair.Current.Profile, pair.Current.SampleRate);
+                            var reference = band is not null && observation.BelowTarget(band, verification.Verification)
+                                ? band.CutoffHz : null;
+                            AnalysisStore.SaveBand(c, current.Id, observation, reference);
+                        }
+                    }
+                    if (pair is not null)
+                        measured.Add(child, new(pair.Candidate, pair.Alignment.CandidateBand.ForProfile(pair.Candidate.Profile, pair.Candidate.SampleRate)));
+                    else if (request.RepairMeasurements is { } repair && _audio is not null)
+                        measured.Add(child, new(repair, null));
                 }
-                return parent ?? first;
+                if (parent is { } group && candidates.Any(row => row.Verification is not null))
+                    c.Execute("UPDATE file_swap SET verifier_version=@version WHERE id=@id",
+                        ("@version", CopyVerdict.VerifierVersion), ("@id", group));
+                if (state == "review") SetGroup(c, parent ?? first, state, reason);
+                return (parent ?? first, measured);
             }, token).ConfigureAwait(false);
             _crash.Reach("file-swap-recorded");
             if (state == "review") ReviewsChanged?.Invoke();
-            return await ContinueAsync(id, token).ConfigureAwait(false);
-        }, token);
+            return await ContinueAsync(id, token, measurements).ConfigureAwait(false);
+        }, token).ConfigureAwait(false);
+        if (request.DownloadJobId is not null && result is { Id: > 0, State: "pending", Reason: null })
+            return await ResumeRepairAsync(result.Id, token).ConfigureAwait(false);
+        return result;
+    }
+
+    private bool CurrentMatches(SqliteConnection c, PreparedCandidate prepared) =>
+        CurrentStampMatches(c, prepared) && prepared.Current is { } file && Valid(file.Path, file.Sha!);
+
+    private bool CurrentStampMatches(SqliteConnection c, PreparedCandidate prepared) =>
+        HasAccess && prepared.Current is { } file && file.Id == prepared.Candidate.Expected.FileId
+        && file.Sha == prepared.Candidate.Expected.Sha256 && Primary(c, prepared.Candidate.TrackId) == file
+        && _files.GetStamp(file.Path) == file.Stamp;
+
+    private Task<FileSwapResult> RecordRejectionAsync(FileSwapRequest request, PreparedCandidate prepared, int position,
+        CancellationToken token) => _writer.ExecuteAsync(c =>
+    {
+        if (!CurrentStampMatches(c, prepared)) return new FileSwapResult(0, "cancelled", Changed, position);
+        var candidate = prepared.Candidate;
+        var version = prepared.Verification!.Verification.VerifierVersion;
+        // A terminal rejection records the expected and candidate hashes. The caller still owns the staging path.
+        var id = Insert(c, null, candidate.TrackId, position, request.Kind.ToString().ToLowerInvariant(), "cancelled",
+            Now(), candidate.Expected, hash: prepared.Hash, operation: request.Operation, epoch: request.GrantEpoch);
+        c.Execute("UPDATE file_swap SET verifier_version=@version,error_code=@reason,error_position=@pos WHERE id=@id",
+            ("@version", version), ("@reason", DifferentRecording), ("@pos", position), ("@id", id));
+        return Result(Root(c, id));
+    }, token);
 
     /// <summary>
     /// Lists saved staging groups that still await the owner's decision.
@@ -204,35 +323,41 @@ public sealed partial class FileSwapService
     /// <summary>
     /// Accepts the staged group. A returned import can be retried against versions the owner has reviewed again.
     /// </summary>
-    public Task<FileSwapResult> ApproveReviewAsync(long id, IReadOnlyDictionary<long, FileSwapVersion>? revised = null,
-        CancellationToken token = default) => RunAsync(async () =>
+    public async Task<FileSwapResult> ApproveReviewAsync(long id, IReadOnlyDictionary<long, FileSwapVersion>? revised = null,
+        CancellationToken token = default)
     {
+        await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
         if (!HasAccess) return new(id, "review", Access);
-        var original = await _writer.Database.ReadAsync(c => Root(c, id), token).ConfigureAwait(false);
-        if (original.State == "review" && Time(original.Created) + TrashPurger.RetentionPeriod <= _clock.GetUtcNow())
-            return await ContinueAsync(id, token).ConfigureAwait(false);
-        await _writer.ExecuteAsync(c =>
+        var measured = await MeasureStagedAsync(id, includeReview: true, token).ConfigureAwait(false);
+        return await RunAsync(async () =>
         {
-            var root = Root(c, id);
-            if (root.State != "review" || root.AsNew) return;
-            if (revised is not null)
+            if (!HasAccess) return new(id, "review", Access);
+            var original = await _writer.Database.ReadAsync(c => Root(c, id), token).ConfigureAwait(false);
+            if (original.State == "review" && Time(original.Created) + TrashPurger.RetentionPeriod <= _clock.GetUtcNow())
+                return await ContinueAsync(id, token, measured).ConfigureAwait(false);
+            await _writer.ExecuteAsync(c =>
             {
-                var members = Members(c, root);
-                if (root.Kind != "import" || root.Error != Changed || revised.Count != members.Count
-                    || members.Any(m => !revised.ContainsKey(m.TrackId!.Value)))
-                    throw new ArgumentException("Only a returned import accepts revised versions for all its tracks.", nameof(revised));
-                foreach (var member in members)
+                var root = Root(c, id);
+                if (root.State != "review" || root.AsNew) return;
+                if (revised is not null)
                 {
-                    var version = revised[member.TrackId!.Value];
-                    c.Execute("UPDATE file_swap SET expected_file_id=@file,expected_sha256=@sha WHERE id=@id",
-                        ("@file", version.FileId), ("@sha", version.Sha256), ("@id", member.Id));
+                    var members = Members(c, root);
+                    if (root.Kind != "import" || root.Error != Changed || revised.Count != members.Count
+                        || members.Any(m => !revised.ContainsKey(m.TrackId!.Value)))
+                        throw new ArgumentException("Only a returned import accepts revised versions for all its tracks.", nameof(revised));
+                    foreach (var member in members)
+                    {
+                        var version = revised[member.TrackId!.Value];
+                        c.Execute("UPDATE file_swap SET expected_file_id=@file,expected_sha256=@sha,alignment_ms=NULL WHERE id=@id",
+                            ("@file", version.FileId), ("@sha", version.Sha256), ("@id", member.Id));
+                    }
                 }
-            }
-            SetGroup(c, id, "pending");
+                SetGroup(c, id, "pending");
+            }, token).ConfigureAwait(false);
+            ReviewsChanged?.Invoke();
+            return await ContinueAsync(id, token, measured).ConfigureAwait(false);
         }, token).ConfigureAwait(false);
-        ReviewsChanged?.Invoke();
-        return await ContinueAsync(id, token).ConfigureAwait(false);
-    }, token);
+    }
 
     /// <summary>
     /// Publishes an import review as new library entries.
@@ -263,26 +388,25 @@ public sealed partial class FileSwapService
     /// <summary>
     /// Replays interrupted changes and expires unanswered reviews.
     /// </summary>
-    public Task ReconcileAsync(CancellationToken token = default) => RunAsync(async () =>
+    public async Task ReconcileAsync(CancellationToken token = default)
     {
-        await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
-        // Downloaded candidates are in the app's private staging: they expire, or go with a revoked grant, without collection access.
-        await SettlePrivateReviewsAsync(token).ConfigureAwait(false);
-        if (!HasAccess) return true;
-        var work = await _writer.Database.ReadAsync(c => Read(c, """
-            parent_id IS NULL AND (state IN ('review','pending','switched','retired')
-                OR EXISTS (SELECT 1 FROM file_swap member WHERE (member.id=file_swap.id OR member.parent_id=file_swap.id)
-                    AND (member.staging_path IS NOT NULL OR (member.state='cancelled' AND member.target_path IS NOT NULL)))
-                OR (state='cancelled' AND kind='import'))
-            """), token).ConfigureAwait(false);
-        foreach (var row in work)
+        var work = await RunAsync(async () =>
         {
-            token.ThrowIfCancellationRequested();
-            await ContinueAsync(row.Id, token).ConfigureAwait(false);
-        }
-        await RetireOrphansAsync(token).ConfigureAwait(false);
-        return true;
-    }, token);
+            // Private reviews can expire even without the collection folder.
+            await SettlePrivateReviewsAsync(token).ConfigureAwait(false);
+            if (!HasAccess) return [];
+            await RetireOrphansAsync(token).ConfigureAwait(false);
+            return await _writer.Database.ReadAsync(c => Read(c, """
+                parent_id IS NULL AND (state IN ('review','pending','switched','retired')
+                    OR EXISTS (SELECT 1 FROM file_swap member WHERE (member.id=file_swap.id OR member.parent_id=file_swap.id)
+                        AND (member.staging_path IS NOT NULL OR (member.state='cancelled' AND member.target_path IS NOT NULL)))
+                    OR (state='cancelled' AND kind='import' AND error_code IS NOT @rejected))
+                """, ("@rejected", DifferentRecording)), token).ConfigureAwait(false);
+        }, token).ConfigureAwait(false);
+        // Finalize already switched files before decoding interrupted staging work.
+        foreach (var row in work.OrderBy(row => row.State == "pending"))
+            await ResumeRepairAsync(row.Id, token).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Reads the durable outcome of a replacement, including expired and cancelled reviews.
@@ -301,8 +425,51 @@ public sealed partial class FileSwapService
     internal Task<FileSwapResult?> FindRepairAsync(long job, CancellationToken token = default) =>
         _writer.Database.ReadAsync(c => Read(c, "download_job_id=@job", ("@job", job)).Select(Result).SingleOrDefault(), token);
 
-    internal Task<FileSwapResult> ResumeRepairAsync(long id, CancellationToken token) =>
-        RunAsync(() => ContinueAsync(id, token), token);
+    internal async Task<FileSwapResult> ResumeRepairAsync(long id, CancellationToken token)
+    {
+        await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        var measured = await MeasureStagedAsync(id, includeReview: false, token).ConfigureAwait(false);
+        return await RunAsync(() => ContinueAsync(id, token, measured), token).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyDictionary<long, StagedMeasurements>> MeasureStagedAsync(long id, bool includeReview,
+        CancellationToken token)
+    {
+        var measured = new Dictionary<long, StagedMeasurements>();
+        if (_audio is null || !HasAccess) return measured;
+        var rows = await _writer.Database.ReadAsync(c =>
+        {
+            var root = Root(c, id);
+            return root.State == "pending" || includeReview && root is { State: "review", AsNew: false }
+                && _clock.GetUtcNow() < Time(root.Created) + TrashPurger.RetentionPeriod
+                ? Members(c, root).Where(row => row.UndoOf is null).ToArray() : [];
+        }, token).ConfigureAwait(false);
+        foreach (var row in rows)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                if (row.Staging is not { } path || !Valid(path, row.NewSha!))
+                {
+                    measured.Add(row.Id, new(null, null, PublishCodes.Lost));
+                    continue;
+                }
+                var audio = await Task.Run(() => _audio.Analyze(path, token), token).ConfigureAwait(false);
+                measured.Add(row.Id, Valid(path, row.NewSha!)
+                    ? new(audio, row.CandidateBand) : new(null, null, PublishCodes.Lost));
+            }
+            catch (Exception ex) when (ex is InvalidDataException or NotSupportedException)
+            {
+                _log.LogWarning("Staged copy {Swap} could not be decoded ({ErrorType}).", row.Id, ex.GetType().Name);
+                measured.Add(row.Id, new(null, null, PublishCodes.Unsupported));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AnalysisEnvironmentException or InvalidOperationException)
+            {
+                _log.LogWarning("Staged copy {Swap} could not be measured ({ErrorType}).", row.Id, ex.GetType().Name);
+            }
+        }
+        return measured;
+    }
 
     private async Task<T> RunAsync<T>(Func<Task<T>> work, CancellationToken token)
     {
@@ -347,6 +514,82 @@ public sealed partial class FileSwapService
         if (changed) ReviewsChanged?.Invoke();
     }
 
+    private async Task<CopyVerificationResult> VerifyCandidateAsync(FileSwapCandidate candidate, FileRow? current,
+        SniffResult sniff, CancellationToken token)
+    {
+        if (current is null || current.Id != candidate.Expected.FileId || current.Sha != candidate.Expected.Sha256
+            || _files.GetStamp(current.Path) != current.Stamp || !Valid(current.Path, candidate.Expected.Sha256))
+            return new(new(CopyDecision.NeedsReview, CopyReason.Unavailable), null);
+
+        var currentTags = _tags.Read(current.Path, _tags.Sniff(current.Path));
+        var candidateTags = _tags.Read(candidate.StagingPath, sniff);
+        var known = await _writer.Database.ReadAsync(c => c.Query("""
+            SELECT r.isrc, a.acoustid_recording_mbid, rg.mbid
+            FROM track t JOIN recording r ON r.id=t.recording_id
+            LEFT JOIN file_analysis a ON a.file_id=@file AND a.acoustid_state='confirmed'
+            LEFT JOIN release rel ON rel.id=t.release_id LEFT JOIN release_group rg ON rg.id=rel.release_group_id
+            WHERE t.id=@track
+            """, r => (Isrc: r.GetStringOrNull(0), RecordingId: r.GetStringOrNull(1), ReleaseGroup: r.GetStringOrNull(2)),
+            ("@file", current.Id), ("@track", candidate.TrackId)).SingleOrDefault(), token).ConfigureAwait(false);
+        var first = WithTags(candidate.CurrentIdentity, currentTags);
+        first = first with
+        {
+            Isrc = first.Isrc ?? known.Isrc,
+            IsrcFactsConflict = first.IsrcFactsConflict || CopyVerdict.IsrcsConflict(first.Isrc, known.Isrc),
+            RecordingId = first.ReliableRecordingId ? first.RecordingId : known.RecordingId ?? first.RecordingId,
+            ReliableRecordingId = first.ReliableRecordingId || known.RecordingId is not null,
+            RecordingFactsConflict = first.RecordingFactsConflict || first.ReliableRecordingId
+                && CopyVerdict.Conflicts(first.RecordingId, known.RecordingId),
+            ReleaseGroupId = first.ReleaseGroupId ?? known.ReleaseGroup,
+        };
+        var second = WithTags(candidate.CandidateIdentity, candidateTags);
+        var compared = await _verifier!.VerifyAsync(current.Path, candidate.StagingPath, first, second,
+            candidate.YouTubeCounterpart, token).ConfigureAwait(false);
+        return _files.GetStamp(current.Path) == current.Stamp ? compared
+            : new(new(CopyDecision.NeedsReview, CopyReason.Unavailable), null);
+    }
+
+    private static CopyIdentity WithTags(CopyIdentity? identity, TagSnapshot tags)
+    {
+        identity ??= new();
+        var versions = RecordingMatcher.VersionOf(tags.Title) | RecordingMatcher.VersionOf(tags.Album);
+        // Keep the search vocabulary in one place. Edition decorations are evidence only for the master rule.
+        var labels = (CopyVersionLabels)(versions & (RecordingVersion.Live | RecordingVersion.Remix |
+            RecordingVersion.Cover | RecordingVersion.Instrumental | RecordingVersion.Remaster));
+        if (versions.HasFlag(RecordingVersion.Extended)) labels |= CopyVersionLabels.Extended;
+        if (versions.HasFlag(RecordingVersion.RadioEdit)) labels |= CopyVersionLabels.RadioEdit;
+        if (versions.HasFlag(RecordingVersion.Altered)) labels |= CopyVersionLabels.SpedUp;
+        return identity with
+        {
+            Title = identity.Title ?? tags.Title,
+            RecordingId = tags.RecordingMbid ?? identity.RecordingId,
+            ReliableRecordingId = identity.ReliableRecordingId || tags.RecordingMbid is not null,
+            RecordingFactsConflict = identity.RecordingFactsConflict || identity.ReliableRecordingId
+                && CopyVerdict.Conflicts(identity.RecordingId, tags.RecordingMbid),
+            Isrc = tags.Isrc ?? identity.Isrc,
+            IsrcFactsConflict = identity.IsrcFactsConflict || CopyVerdict.IsrcsConflict(identity.Isrc, tags.Isrc),
+            ReleaseId = identity.ReleaseId ?? tags.ReleaseMbid,
+            ReleaseGroupId = identity.ReleaseGroupId ?? tags.ReleaseGroupMbid,
+            ContentRating = identity.ContentRating == LyricsContentRating.Unknown
+                ? RatingFromTagTitle(tags.Title) : identity.ContentRating,
+            Labels = identity.Labels | labels,
+        };
+    }
+
+    private static LyricsContentRating RatingFromTagTitle(string? title)
+    {
+        if (title is null) return LyricsContentRating.Unknown;
+        if (title.EndsWith("(Explicit)", StringComparison.OrdinalIgnoreCase) || title.EndsWith("[Explicit]", StringComparison.OrdinalIgnoreCase))
+            return LyricsContentRating.Explicit;
+        if (title.EndsWith("(Clean)", StringComparison.OrdinalIgnoreCase) || title.EndsWith("[Clean]", StringComparison.OrdinalIgnoreCase))
+            return LyricsContentRating.Clean;
+        return LyricsContentRating.Unknown;
+    }
+
+    private sealed record PreparedCandidate(FileSwapCandidate Candidate, string Hash, FileStamp? StagingStamp,
+        FileRow? Current, CopyVerificationResult? Verification);
+    private sealed record StagedMeasurements(AudioMeasurements? Audio, BandObservation? Band, string? Error = null);
+
     private long Now() => _clock.GetUtcNow().ToUnixTimeMilliseconds();
 
     private static DateTimeOffset Time(long timestamp) => DateTimeOffset.FromUnixTimeMilliseconds(timestamp);
@@ -362,7 +605,7 @@ public sealed partial class FileSwapService
         Path.Combine(_storage.CollectionRoot, ".trash", "file-swap", fileId.ToString(System.Globalization.CultureInfo.InvariantCulture), Path.GetFileName(path));
 
     private static FileSwapResult Result(Swap row) =>
-        new(row.Id, row.State, row.Error, row.ErrorPosition, AddedAsNew: row.AsNew && row.State == "done");
+        new(row.Id, row.State, row.Error, row.ErrorPosition, AddedAsNew: row.AsNew && row.State == "done") { VerifierVersion = row.VerifierVersion };
 
     private static FileRow? Primary(SqliteConnection c, long track) => c.Query("""
         SELECT f.id,f.path,f.sha256,f.size,f.mtime FROM track t
@@ -385,14 +628,15 @@ public sealed partial class FileSwapService
     private static List<Swap> Read(SqliteConnection c, string predicate, params (string, object?)[] parameters) => c.Query($"""
         SELECT id,parent_id,track_id,position,kind,state,expected_file_id,expected_sha256,expected_mtime,previous_path,
             trash_path,new_file_id,new_sha256,staging_path,target_path,undo_of,operation,grant_epoch,created_at,
-            retired_at,previous_removed,discard_previous,notified,review_as_new,imported,error_code,error_position,media_scanned,added_track_id,dismissed
+            retired_at,previous_removed,discard_previous,notified,review_as_new,imported,error_code,error_position,media_scanned,added_track_id,dismissed,alignment_ms,candidate_cutoff_hz,candidate_transcode_confidence,verifier_version
         FROM file_swap WHERE {predicate} ORDER BY position,id
         """, r => new Swap(r.GetInt64(0), r.GetInt64OrNull(1), r.GetInt64OrNull(2), r.IsDBNull(3) ? null : r.GetInt32(3),
             r.GetString(4), r.GetString(5), r.GetInt64OrNull(6) is { } file ? new(file, r.GetString(7)) : null,
             r.GetInt64OrNull(8), r.GetStringOrNull(9), r.GetStringOrNull(10), r.GetInt64OrNull(11), r.GetStringOrNull(12),
             r.GetStringOrNull(13), r.GetStringOrNull(14), r.GetInt64OrNull(15), r.GetStringOrNull(16), r.GetInt64OrNull(17),
             r.GetInt64(18), r.GetInt64OrNull(19), r.GetBoolean(20), r.GetBoolean(21), r.GetBoolean(22), r.GetBoolean(23),
-            r.GetBoolean(24), r.GetStringOrNull(25), r.IsDBNull(26) ? null : r.GetInt32(26), r.GetInt32(27), r.GetInt64OrNull(28), r.GetBoolean(29)), parameters);
+            r.GetBoolean(24), r.GetStringOrNull(25), r.IsDBNull(26) ? null : r.GetInt32(26), r.GetInt32(27), r.GetInt64OrNull(28), r.GetBoolean(29), r.GetInt64OrNull(30),
+            r.GetInt32OrNull(31) is { } hz ? new(hz, Enum.Parse<TranscodeConfidence>(r.GetString(32), ignoreCase: true)) : null, r.GetInt32OrNull(33)), parameters);
 
     private static long Insert(SqliteConnection c, long? parent, long? track, int? position, string kind, string state, long created,
         FileSwapVersion? expected = null, string? staging = null, string? hash = null, long? undo = null,
@@ -420,5 +664,5 @@ public sealed partial class FileSwapService
     private sealed record Swap(long Id, long? ParentId, long? TrackId, int? Position, string Kind, string State,
         FileSwapVersion? Expected, long? ExpectedMtime, string? PreviousPath, string? TrashPath, long? NewFile, string? NewSha,
         string? Staging, string? Target, long? UndoOf, string? Operation, long? Epoch, long Created, long? Retired,
-        bool Removed, bool Discard, bool Notified, bool AsNew, bool Imported, string? Error, int? ErrorPosition, int MediaScanned, long? AddedTrack, bool Dismissed);
+        bool Removed, bool Discard, bool Notified, bool AsNew, bool Imported, string? Error, int? ErrorPosition, int MediaScanned, long? AddedTrack, bool Dismissed, long? AlignmentMs, BandObservation? CandidateBand, int? VerifierVersion);
 }

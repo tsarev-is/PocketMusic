@@ -1,3 +1,5 @@
+mod comparison;
+
 use ebur128::{EbuR128, Mode};
 use rustfft::{num_complex::Complex32, Fft, FftPlanner};
 use rusty_chromaprint::{Configuration, FingerprintCompressor, Fingerprinter};
@@ -17,9 +19,12 @@ struct Spectrum {
     scratch: Vec<Complex32>,
     window: Vec<f32>,
     power: Vec<f64>,
+    local: Option<Vec<f64>>,
+    bands: Vec<comparison::Band>,
+    blocks: usize,
 }
 impl Spectrum {
-    fn new(rate: u32, channels: usize) -> Self {
+    fn new(rate: u32, channels: usize, compare: bool) -> Self {
         let fft = FftPlanner::new().plan_fft_forward(N);
         Self {
             channels,
@@ -32,6 +37,9 @@ impl Spectrum {
                 .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos())
                 .collect(),
             power: vec![0.; N / 2 + 1],
+            local: compare.then(|| vec![0.; N / 2 + 1]),
+            bands: Vec::new(),
+            blocks: 0,
         }
     }
     fn feed(&mut self, pcm: &[f32]) {
@@ -43,12 +51,32 @@ impl Spectrum {
             if self.at == N {
                 for b in &mut self.buf {
                     self.fft.process_with_scratch(b, &mut self.scratch);
-                    for (p, v) in self.power.iter_mut().zip(b) {
-                        *p += v.norm_sqr() as f64;
+                    for (i, v) in b.iter().take(N / 2 + 1).enumerate() {
+                        let power = v.norm_sqr() as f64;
+                        self.power[i] += power;
+                        if let Some(local) = &mut self.local {
+                            local[i] += power;
+                        }
                     }
                 }
                 self.at = 0;
+                self.blocks += 1;
+                if self.blocks % self.band_blocks() == 0 {
+                    self.finish_band();
+                }
             }
+        }
+    }
+    fn band_blocks(&self) -> usize {
+        (3 * self.rate as usize / N).max(1)
+    }
+    fn finish_band(&mut self) {
+        if let Some(power) = &mut self.local {
+            self.bands.push(comparison::Band::measure(
+                power,
+                self.rate as f64 / N as f64,
+            ));
+            power.fill(0.);
         }
     }
     fn limit(&self) -> f64 {
@@ -74,6 +102,7 @@ pub struct Analyzer {
     left: usize,
     scratch: Vec<i16>,
     done: bool,
+    timeline: Option<comparison::Timeline>,
 }
 #[repr(C)]
 pub struct Output {
@@ -87,6 +116,15 @@ pub struct Output {
 }
 #[no_mangle]
 pub extern "C" fn pm_analyzer_new(rate: u32, channels: u32) -> *mut Analyzer {
+    new_analyzer(rate, channels, false)
+}
+
+#[no_mangle]
+pub extern "C" fn pm_comparison_new(rate: u32, channels: u32) -> *mut Analyzer {
+    new_analyzer(rate, channels, true)
+}
+
+fn new_analyzer(rate: u32, channels: u32, compare: bool) -> *mut Analyzer {
     catch_unwind(|| {
         if !(8000..=384000).contains(&rate) || !(1..=8).contains(&channels) {
             return ptr::null_mut();
@@ -103,8 +141,13 @@ pub extern "C" fn pm_analyzer_new(rate: u32, channels: u32) -> *mut Analyzer {
             compressed: Vec::new(),
             meter,
             fp,
-            spectrum: Spectrum::new(rate, channels as usize),
-            left: 120 * rate as usize * channels as usize,
+            spectrum: Spectrum::new(rate, channels as usize, compare),
+            left: if compare {
+                usize::MAX
+            } else {
+                120 * rate as usize * channels as usize
+            },
+            timeline: compare.then(|| comparison::Timeline::new(rate, channels as usize)),
             scratch: Vec::new(),
             done: false,
         }))
@@ -140,6 +183,9 @@ pub unsafe extern "C" fn pm_feed(h: *mut Analyzer, pcm: *const f32, frames: usiz
             remaining = rest;
         }
         a.spectrum.feed(x);
+        if let Some(timeline) = &mut a.timeline {
+            timeline.feed(x);
+        }
         let n = a.left.min(x.len());
         if n > 0 {
             a.scratch.clear();
@@ -163,13 +209,20 @@ pub unsafe extern "C" fn pm_finish(h: *mut Analyzer, out: *mut Output) -> i32 {
         }
         a.done = true;
         a.fp.finish();
+        if a.spectrum.blocks % a.spectrum.band_blocks() != 0 {
+            a.spectrum.finish_band();
+        }
         let fp = a.fp.fingerprint();
         let peak = (0..a.spectrum.channels)
             .map(|c| a.meter.true_peak(c as u32).unwrap())
             .fold(0., f64::max);
         let lufs = a.meter.loudness_global().unwrap();
         // Short TEST2 streams can emit a few startup words; five seconds is our minimum for recognition.
-        if lufs.is_finite() && a.frames >= 5 * a.spectrum.rate as usize && !fp.is_empty() {
+        if a.timeline.is_none()
+            && lufs.is_finite()
+            && a.frames >= 5 * a.spectrum.rate as usize
+            && !fp.is_empty()
+        {
             a.compressed = FingerprintCompressor::from(&Configuration::preset_test2()).compress(fp);
         }
         *out = Output {

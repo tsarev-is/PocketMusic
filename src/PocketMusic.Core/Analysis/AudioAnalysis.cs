@@ -24,6 +24,19 @@ public sealed record AudioMeasurements(double? LoudnessLufs, double TruePeak, in
     /// Version of the measurement format returned by the analyzer.
     /// </summary>
     public int AnalyzerVersion { get; init; } = 1;
+
+    /// <summary>
+    /// Effective bitrate and the nominal encoder profile.
+    /// </summary>
+    public AudioFileProfile? Profile { get; init; }
+    /// <summary>
+    /// Sample rate of the decoded PCM in hertz.
+    /// </summary>
+    public int? SampleRate { get; init; }
+    /// <summary>
+    /// Channel count of the decoded PCM.
+    /// </summary>
+    public int? Channels { get; init; }
     /// <summary>
     /// Track gain in dB relative to the playback target, or null for silence.
     /// </summary>

@@ -31,14 +31,23 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
         return Read(connection =>
         {
             // Playback can read a release 0.3.0 catalogue before or just after the folder grant, while migration is pending.
-            var hasAnalysis = MigrationRunner.GetVersion(connection) >= 21;
-            var gain = hasAnalysis
+            var version = MigrationRunner.GetVersion(connection);
+            var hasAnalysis = version >= 21;
+            var gain = version >= 29
                 ? """
-                  coalesce(f.rg_track_gain,a.rg_track_gain_calc), coalesce(f.rg_track_peak,a.true_peak),
-                  coalesce(f.rg_album_gain,r.rg_album_gain_calc), coalesce(f.rg_album_peak,r.rg_album_peak_calc)
+                  CASE WHEN a.local_replacement=1 THEN a.rg_track_gain_calc ELSE coalesce(f.rg_track_gain,a.rg_track_gain_calc) END,
+                  CASE WHEN a.local_replacement=1 THEN a.true_peak ELSE coalesce(f.rg_track_peak,a.true_peak) END,
+                  CASE WHEN a.local_replacement=1 THEN r.rg_album_gain_calc ELSE coalesce(f.rg_album_gain,r.rg_album_gain_calc) END,
+                  CASE WHEN a.local_replacement=1 THEN r.rg_album_peak_calc ELSE coalesce(f.rg_album_peak,r.rg_album_peak_calc) END
                   """
-                : "f.rg_track_gain, f.rg_track_peak, f.rg_album_gain, f.rg_album_peak";
+                : hasAnalysis
+                    ? """
+                      coalesce(f.rg_track_gain,a.rg_track_gain_calc), coalesce(f.rg_track_peak,a.true_peak),
+                      coalesce(f.rg_album_gain,r.rg_album_gain_calc), coalesce(f.rg_album_peak,r.rg_album_peak_calc)
+                      """
+                    : "f.rg_track_gain, f.rg_track_peak, f.rg_album_gain, f.rg_album_peak";
             var analysisJoin = hasAnalysis ? "LEFT JOIN file_analysis a ON a.file_id=f.id AND a.state='done'" : "";
+            var lyricsOffset = version >= 29 ? "coalesce((SELECT lo.offset_ms FROM lyrics_offset lo WHERE lo.file_id=f.id),0)" : "0";
             return connection.Query($"""
             SELECT t.id, coalesce(t.title_override, rec.title), f.path, r.id,
                 (SELECT group_concat(name, ', ') FROM (
@@ -47,7 +56,8 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
                 r.title, art.sha256, coalesce(f.duration_ms, rec.duration_ms),
                 {gain}, t.recording_id,
                 f.container IS 'webm' AND EXISTS (
-                    SELECT 1 FROM provenance p WHERE p.file_id = f.id AND p.source = 'download')
+                    SELECT 1 FROM provenance p WHERE p.file_id = f.id AND p.source = 'download'),
+                {lyricsOffset}
             FROM track t
             JOIN recording rec ON rec.id = t.recording_id
             LEFT JOIN release r ON r.id = t.release_id
@@ -62,7 +72,7 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
                 reader.GetStringOrNull(5), reader.GetStringOrNull(6), reader.GetInt64OrNull(7),
                 new(reader.GetDoubleOrNull(8), reader.GetDoubleOrNull(9),
                     reader.GetDoubleOrNull(10), reader.GetDoubleOrNull(11)),
-                reader.GetInt64(12)) { IsDownloadedWebm = reader.GetBoolean(13) }, parameters)
+                reader.GetInt64(12)) { IsDownloadedWebm = reader.GetBoolean(13), LyricsOffsetMs = reader.GetInt64(14) }, parameters)
                 .ToDictionary(track => track.TrackId);
         });
     }

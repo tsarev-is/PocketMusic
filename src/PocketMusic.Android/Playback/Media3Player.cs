@@ -21,9 +21,30 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
     public bool IsPlaying => player.IsPlaying;
     public bool WantsPlayback => player.PlayWhenReady;
     public bool LoudnessAvailable => gain.IsAvailable;
+    private const string LyricsOffset = "pocketmusic.lyrics_offset_ms";
+    private int _lyricsIndex = -2;
+    private long? _lyricsOffset;
+
+    public long? CurrentLyricsOffsetMs
+    {
+        get
+        {
+            var index = CurrentIndex;
+            if (index == _lyricsIndex) return _lyricsOffset;
+            using var item = index < 0 ? null : player.CurrentMediaItem;
+            using var metadata = item?.MediaMetadata;
+            using var extras = metadata?.Extras;
+            _lyricsOffset = extras?.GetLong(LyricsOffset);
+            _lyricsIndex = index;
+            return _lyricsOffset;
+        }
+    }
+
+    internal void InvalidateLyricsOffset() => _lyricsIndex = -2;
 
     public void SetWindow(PlaybackWindow window, long positionMs)
     {
+        InvalidateLyricsOffset();
         if (window.Items.IsEmpty)
         {
             player.ClearMediaItems();
@@ -34,7 +55,11 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
         player.Prepare();
     }
 
-    public void AddItems(int index, IReadOnlyList<WindowItem> items) => PlaybackMediaItems.Insert(player, index, Items(items));
+    public void AddItems(int index, IReadOnlyList<WindowItem> items)
+    {
+        InvalidateLyricsOffset();
+        PlaybackMediaItems.Insert(player, index, Items(items));
+    }
 
     // The same media ID and URI: Media3 swaps the metadata of the item and keeps its stream and position.
     public void UpdateMetadata(int index, WindowItem item)
@@ -42,7 +67,12 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
         if (index >= 0 && index < player.MediaItemCount)
             player.ReplaceMediaItem(index, Item(item));
     }
-    public void RemoveItems(int start, int end) => player.RemoveMediaItems(start, end);
+
+    public void RemoveItems(int start, int end)
+    {
+        InvalidateLyricsOffset();
+        player.RemoveMediaItems(start, end);
+    }
     public void Seek(int index, long positionMs) => player.SeekTo(index, positionMs);
 
     public void Play()
@@ -68,6 +98,7 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
 
     public void PlayPreview(PreviewItem item, long positionMs)
     {
+        InvalidateLyricsOffset();
         using var metadata = new MediaMetadata.Builder()
             .SetTitle(item.Title)!
             .SetArtist(item.Artist)!
@@ -114,6 +145,7 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
         var track = item.Track;
         using var extras = new Bundle();
         extras.PutLong(ReplayGainAudioProcessor.Entry, item.Entry.EntryId);
+        extras.PutLong(LyricsOffset, track.LyricsOffsetMs);
         using var metadata = new MediaMetadata.Builder()
             .SetTitle(track.Title)!
             .SetArtist(track.Artist)!

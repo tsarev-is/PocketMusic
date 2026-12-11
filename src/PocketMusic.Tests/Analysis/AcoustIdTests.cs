@@ -159,6 +159,26 @@ public sealed class AcoustIdTests
     }
 
     [Test]
+    public async Task ReplacementCandidatesNeverReachAcoustIdEvenWithAnOwnerKey()
+    {
+        _services.SetEnabled(OutboundProvider.AcoustID, true);
+        await _account.SaveAsync("owner-key");
+        var candidate = await Add(1);
+        await _library.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE file_analysis SET local_replacement=1 WHERE file_id=@id
+            """, ("@id", candidate)));
+        await _analysis.RecognizeAsync(candidate);
+        await _work.RunAsync(default);
+        Assert.That(_lookup.Keys, Is.Empty);
+
+        var ordinary = await Add(2);
+        await _work.RunAsync(default);
+        Assert.That(_lookup.Keys, Is.EqualTo(new[] { "owner-key" }));
+        Assert.That(State(ordinary), Is.EqualTo("confirmed"));
+        Assert.That(State(candidate), Is.EqualTo("none"));
+    }
+
+    [Test]
     public async Task ConfirmedTargetUnknownFileAndConflictsPreserveTheirSeparateIdentities()
     {
         const string other = "06e0dea5-2521-4796-977c-d588501c658c";

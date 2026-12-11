@@ -116,6 +116,7 @@ public sealed class DownloadsView : Grid
                 DownloadSectionHeader header => SectionHeader(header),
                 DownloadRowModel row => new DownloadRowView(row),
                 DownloadsViewModel.ReviewHeading => ReviewHeader(),
+                DownloadsViewModel.ComparingCopy => new SettingsRow(FileSwapTexts.Comparing) { Margin = new Thickness(16, 0) },
                 FileSwapReview review => ReviewRow(review),
                 _ => new Control(),
             }, supportsRecycling: false),
@@ -378,7 +379,7 @@ public sealed class DownloadsView : Grid
             Description = expired ? FileSwapTexts.ReviewExpired
                 : review.Status is { Reason: FileSwapService.Changed, TrackPosition: { } position }
                 ? FileSwapTexts.Cancelled(position)
-                : RuPlural.Track.Count(review.Candidates.Count),
+                : ReviewConflict(review) ?? RuPlural.Track.Count(review.Candidates.Count),
         };
         row.SetAction(expired
             ? Ui.Button(Strings.LibActionHide, () => _ = _model.DismissSwapReviewAsync(review), "text")
@@ -386,14 +387,22 @@ public sealed class DownloadsView : Grid
         return row;
     }
 
+    private static string? ReviewConflict(FileSwapReview review) => review.Status.Reason switch
+    {
+        FileSwapService.RecordingConflict => FileSwapTexts.RecordingConflict,
+        FileSwapService.IsrcConflict => FileSwapTexts.IsrcConflict,
+        _ => null,
+    };
+
     private void OpenSwapReview(FileSwapReview review)
     {
         if (this.FindAncestorOfType<SheetHost>() is not { } host || Ui.Service<SnackbarQueue>() is not { } messages) return;
-        var actions = new StackPanel
-        {
-            Spacing = 8,
-            Children = { Ui.Button(FileSwapTexts.ReplaceAnyway, () => _ = ApplyAsync(asNew: false), "secondary") },
-        };
+        var actions = new StackPanel { Spacing = 8 };
+        if (ReviewConflict(review) is { } conflict)
+            actions.Children.Add(Ui.Text(conflict, "Body", 2));
+        var replace = review.Kind != FileSwapKind.Import && review.Status.VerifierVersion is not null && review.Status.Reason is null
+            ? FileSwapTexts.Replace : FileSwapTexts.ReplaceAnyway;
+        actions.Children.Add(Ui.Button(replace, () => _ = ApplyAsync(asNew: false), "secondary"));
         if (review.Kind == FileSwapKind.Import)
             actions.Children.Add(Ui.Button(FileSwapTexts.AddAsNew, () => _ = ApplyAsync(asNew: true), "secondary"));
         actions.Children.Add(Ui.Button(FileSwapTexts.DecideLater, () => host.TryCloseTop(), "text"));

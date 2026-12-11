@@ -28,6 +28,29 @@ namespace PocketMusic.Tests.Analysis;
 public sealed class AnalysisViewTests
 {
     [AvaloniaTest]
+    public async Task TrackSheetShowsMeasured128WhenTheFileDeclared320()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var indexed = await library.IndexAsync(library.Lib("track.mp3"), new TagSnapshot { Title = "Track", Bitrate = 320 });
+        var store = new AnalysisStore(library.Writer, library.Time, library.Events);
+        var measured = AnalysisWorkTests.Measure() with { Profile = new(128, new("mp3", 320)) };
+        await store.CompleteAsync(indexed.FileId, 0, measured, AnalysisState.Done, default);
+        await library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO provenance(file_id,source,fetched_at,original_format,original_bitrate,original_codec)
+            VALUES(@id,'download',1,'tag profile',320,'mp3')
+            """, ("@id", indexed.FileId)));
+        var details = await new ShellQueries(library.Database).GetTrackDetailsAsync(indexed.TrackId!.Value);
+        var sheet = PlayerSheets.About(TrackInfo.Build(details, null, LoudnessMode.Auto));
+        var window = DesignTestApp.Show(sheet);
+        try
+        {
+            var text = sheet.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text).ToArray();
+            Assert.That(text, Does.Contain("128 кбит/с").And.Not.Contain("320 кбит/с").And.Not.Contain("MP3 320"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public void TrackSheetShowsTheGainSourceAndAdvisoryObservation()
     {
         var file = new TrackFileDetails(1, "/Library/music.flac", 100, 1, "share", "flac", "flac", 800, 44100, 16, 2, null, null);

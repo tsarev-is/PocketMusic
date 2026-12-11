@@ -1,3 +1,4 @@
+using PocketMusic.Core.Analysis;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
@@ -11,7 +12,8 @@ namespace PocketMusic.Core.DataSafety.Publishing;
 
 public sealed partial class FileSwapService
 {
-    private async Task<FileSwapResult> ContinueAsync(long id, CancellationToken token)
+    private async Task<FileSwapResult> ContinueAsync(long id, CancellationToken token,
+        IReadOnlyDictionary<long, StagedMeasurements>? stagedMeasurements = null)
     {
         var root = await _writer.Database.ReadAsync(c => Root(c, id), token).ConfigureAwait(false);
         if (!HasAccess) return Result(root) with { Reason = Access };
@@ -30,6 +32,15 @@ public sealed partial class FileSwapService
                 _crash.Reach("file-swap-reserved");
 
                 var members = await _writer.Database.ReadAsync(c => Members(c, Root(c, id)), token).ConfigureAwait(false);
+                var measured = stagedMeasurements ?? new Dictionary<long, StagedMeasurements>();
+                foreach (var member in members)
+                {
+                    if (_audio is null || member.UndoOf is not null) continue;
+                    if (!measured.TryGetValue(member.Id, out var measurement))
+                        return Result(root) with { Reason = PublishCodes.IoError };
+                    if (measurement.Error is { } error)
+                        return await CancelPreparationAsync(member, error).ConfigureAwait(false);
+                }
                 var sources = await _writer.Database.ReadAsync(c => members.ToDictionary(row => row.Id,
                     row => row.Staging ?? ExistingCopy(c, row)), token).ConfigureAwait(false);
                 var remainingBytes = members.DistinctBy(row => row.Target).Where(row => !_files.FileExists(row.Target!))
@@ -43,18 +54,13 @@ public sealed partial class FileSwapService
                     EnsureAccess();
                     var staged = sources[member.Id];
                     if (!InstallCopy(staged, member.Target!, member.NewSha!))
-                    {
-                        EnsureAccess();
-                        await _writer.ExecuteAsync(c => SetGroup(c, id, "cancelled",
-                            member.UndoOf is null ? PublishCodes.Lost : Removed, member.Position), token).ConfigureAwait(false);
-                        return await FinishPendingAsync(root, token).ConfigureAwait(false);
-                    }
+                        return await CancelPreparationAsync(member, member.UndoOf is null ? PublishCodes.Lost : Removed).ConfigureAwait(false);
                 }
                 _crash.Reach("file-swap-pending");
                 // The bytes are hashed and the tags read before the transaction; inside it only their stamps are compared.
                 var inspected = await InspectAsync(id, token).ConfigureAwait(false);
                 // Once all final paths exist, the only commit point is one writer transaction for the entire group.
-                var switched = await _scan.RunAsync(() => _writer.ExecuteAsync(c => Switch(c, Root(c, id), inspected, token)), token)
+                var switched = await _scan.RunAsync(() => _writer.ExecuteAsync(c => Switch(c, Root(c, id), inspected, measured, token)), token)
                     .ConfigureAwait(false);
                 _crash.Reach(switched ? "file-swap-switched" : "file-swap-cancelled");
                 return await FinishPendingAsync(root, token).ConfigureAwait(false);
@@ -62,11 +68,18 @@ public sealed partial class FileSwapService
 
             return await FinishPendingAsync(root, token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or AnalysisEnvironmentException)
         {
             _log.LogWarning(ex, "File swap {Swap} will be retried.", id);
             var current = await _writer.Database.ReadAsync(c => Root(c, id), token).ConfigureAwait(false);
             return Result(current) with { Reason = HasAccess ? PublishCodes.IoError : Access };
+        }
+
+        async Task<FileSwapResult> CancelPreparationAsync(Swap member, string reason)
+        {
+            EnsureAccess();
+            await _writer.ExecuteAsync(c => SetGroup(c, id, "cancelled", reason, member.Position), token).ConfigureAwait(false);
+            return await FinishPendingAsync(root, token).ConfigureAwait(false);
         }
     }
 
@@ -206,7 +219,8 @@ public sealed partial class FileSwapService
         return result;
     }
 
-    private bool Switch(SqliteConnection c, Swap root, IReadOnlyDictionary<long, Inspection> inspected, CancellationToken token)
+    private bool Switch(SqliteConnection c, Swap root, IReadOnlyDictionary<long, Inspection> inspected,
+        IReadOnlyDictionary<long, StagedMeasurements> measured, CancellationToken token)
     {
         EnsureAccess();
         // A cancellation committed since the copies were installed (the download was cancelled) wins over the switch.
@@ -234,7 +248,7 @@ public sealed partial class FileSwapService
         {
             var facts = inspected[member.Id];
             var stamp = facts.TargetStamp!.Value;
-            var newFile = member.NewFile ?? IndexCandidate(c, member, facts, stamp);
+            var newFile = member.NewFile ?? IndexCandidate(c, member, facts, stamp, measured.GetValueOrDefault(member.Id));
             if (member.UndoOf is not null)
                 c.Execute("UPDATE file SET path=@path,size=@size,mtime=@mtime,publish_state='published',missing_since=NULL WHERE id=@id",
                     ("@path", member.Target), ("@size", stamp.Size), ("@mtime", stamp.MtimeMs), ("@id", newFile));
@@ -255,7 +269,7 @@ public sealed partial class FileSwapService
         return true;
     }
 
-    private long IndexCandidate(SqliteConnection c, Swap row, Inspection facts, FileStamp stamp)
+    private long IndexCandidate(SqliteConnection c, Swap row, Inspection facts, FileStamp stamp, StagedMeasurements? measured)
     {
         var path = row.Target!;
         var sniff = facts.Sniff ?? throw new IOException("The prepared audio was not read.");
@@ -288,6 +302,18 @@ public sealed partial class FileSwapService
             c.Execute("INSERT INTO provenance(file_id,source,fetched_at) VALUES (@id,@source,@now)",
                 ("@id", id), ("@source", row.Kind == "import" ? "share" : "download"), ("@now", Now()));
         }
+        if (row.Kind != "repair")
+            c.Execute("UPDATE file_analysis SET local_replacement=1,lookup_requested=0 WHERE file_id=@id", ("@id", id));
+        if (measured is { Audio: { } audio })
+        {
+            AnalysisStore.Save(c, id, 0, audio, AnalysisState.Done, Now());
+            if (measured.Band is { } band) AnalysisStore.SaveBand(c, id, band);
+        }
+
+        var previousOffset = c.Scalar<long?>("SELECT offset_ms FROM lyrics_offset WHERE file_id=@id", ("@id", oldId)) ?? 0;
+        c.Execute("INSERT INTO lyrics_offset(file_id,offset_ms) VALUES(@id,@offset)",
+            ("@id", id), ("@offset", checked(previousOffset + (row.AlignmentMs ?? 0))));
+
         // Keep the text attached to its recording even after the superseded source file is deleted.
         c.Execute("""
             UPDATE lyrics SET file_id=NULL WHERE file_id=@old AND recording_id=(SELECT recording_id FROM track WHERE id=@track);

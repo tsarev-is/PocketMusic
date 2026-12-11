@@ -14,7 +14,11 @@ public static class FileSwapTexts
     /// </summary>
     internal const string ReviewHeading = "Нужна проверка",
         Review = "Проверить",
+        Replace = "Заменить",
         ReplaceAnyway = "Заменить всё равно",
+        Comparing = "Сравниваем копии…",
+        RecordingConflict = "Источник называет другую запись",
+        IsrcConflict = "Коды ISRC различаются",
         AddAsNew = "Добавить как новые",
         DecideLater = "Решить позже",
         ReviewExpired = "Срок решения истёк",

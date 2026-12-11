@@ -13,13 +13,13 @@ public sealed class AcoustIdWork(LibraryDbWriter writer, IAcoustIdLookup client,
     ExternalServices services, IPlayingTracks playback, TimeProvider time, LibraryEvents events)
 {
     private const string Eligible = """
-        a.lookup_requested=1 AND a.state='done' AND a.fingerprint IS NOT NULL AND f.publish_state='published'
+        a.local_replacement=0 AND a.lookup_requested=1 AND a.state='done' AND a.fingerprint IS NOT NULL AND f.publish_state='published'
         AND a.acoustid_state IN ('none','deferred','disabled','key_required')
         """;
     private const string Waiting = """
         FROM file_analysis a JOIN file f ON f.id=a.file_id
         WHERE a.state='done' AND a.fingerprint IS NOT NULL AND f.publish_state='published'
-          AND a.lookup_requested=1 AND a.acoustid_state IN ('none','deferred')
+          AND a.local_replacement=0 AND a.lookup_requested=1 AND a.acoustid_state IN ('none','deferred')
           AND NOT EXISTS (SELECT 1 FROM track_file tf WHERE tf.file_id=f.id AND tf.track_id=@playing)
         """;
     private long? Playing => playback.PlayingTrackId;

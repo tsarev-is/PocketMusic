@@ -264,7 +264,7 @@ public sealed partial class LyricsViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Gets whether the track of the page is the one the player holds: only then the lines are highlighted and followed.
     /// </summary>
-    public bool IsCurrentTrack => TrackId is { } id && _session.Queue.Current?.TrackId == id;
+    public bool IsCurrentTrack => _session.State.Preview is null && TrackId is { } id && _session.Queue.Current?.TrackId == id;
 
     /// <summary>
     /// Gets whether the track of the page sounds right now; on pause the motion of the page stops.
@@ -348,7 +348,8 @@ public sealed partial class LyricsViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var position = (long)time.TotalMilliseconds;
+        var offset = IsCurrentTrack ? _session.State.LyricsOffsetMs : _track?.LyricsOffsetMs ?? 0;
+        var position = Math.Max(0, (long)time.TotalMilliseconds + offset);
         if (IsCurrentTrack)
         {
             _ = _session.Playback.SeekTo(position);
@@ -716,7 +717,7 @@ public sealed partial class LyricsViewModel : ObservableObject, IDisposable
     private void UpdateCurrent()
     {
         CurrentIndex = State == LyricsScreenState.Text && IsSynced && IsCurrentTrack
-            ? CurrentLine(TimeSpan.FromMilliseconds(_session.PositionMs))
+            ? CurrentLine(TimeSpan.FromMilliseconds(_session.PositionMs - _session.State.LyricsOffsetMs))
             : -1;
     }
 

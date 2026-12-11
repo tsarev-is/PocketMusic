@@ -219,13 +219,14 @@ internal sealed class DataSafetyFixture : IAsyncDisposable
     public M3u8Exporter Exporter() => new(Library.Database, Library.AppState, Files, Library.Log.For<M3u8Exporter>());
 
     public FileSwapService Swaps(ICrashPoint? crash = null, PlaybackFileLeases? leases = null,
-        Core.Metadata.Outbound.ExternalServices? grants = null)
+        Core.Metadata.Outbound.ExternalServices? grants = null, Core.Analysis.CopyVerifier? verifier = null,
+        Core.Analysis.IAudioAnalyzer? audio = null)
     {
         // The journal moves files only as the Android collection allows.
         Files.DocumentTree = Library.CollectionRoot;
         return new(Library.Writer, Files, Library.Storage, Directories, Library.Tags, Library.Events, Library.MediaIndex,
             Exporter(), Publisher, leases ?? new PlaybackFileLeases(), Library.ScanGate, crash ?? new NoCrashPoint(),
-            Library.Time, Library.Log.For<FileSwapService>(), grants);
+            Library.Time, Library.Log.For<FileSwapService>(), grants, verifier, audio);
     }
 
     public static async Task<DataSafetyFixture> CreateAsync()

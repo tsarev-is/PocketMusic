@@ -11,6 +11,10 @@ public interface IPlaybackPlayer
     bool IsPlaying { get; }
     bool WantsPlayback { get; }
     bool LoudnessAvailable { get; }
+    /// <summary>
+    /// The lyric offset on the active platform media item, when available.
+    /// </summary>
+    long? CurrentLyricsOffsetMs => null;
     void SetWindow(PlaybackWindow window, long positionMs);
     void AddItems(int index, IReadOnlyList<WindowItem> items);
     void RemoveItems(int start, int end);

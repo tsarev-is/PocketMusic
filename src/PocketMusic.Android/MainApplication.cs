@@ -122,7 +122,10 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<OutboundJournal>();
         services.AddSingleton(sp => new OutboundBoundary(sp.GetRequiredService<OutboundJournal>(), sp.GetRequiredService<ExternalServices>(),
             () => ExtractorUpdateScheduler.HasWifi(context), sp.GetRequiredService<ILogger<OutboundBoundary>>()));
-        services.AddSingleton<PocketMusic.Core.Analysis.IAudioAnalyzer, Analysis.MediaCodecDecoder>();
+        services.AddSingleton<Analysis.MediaCodecDecoder>();
+        services.AddSingleton<PocketMusic.Core.Analysis.IAudioAnalyzer>(s => s.GetRequiredService<Analysis.MediaCodecDecoder>());
+        services.AddSingleton<PocketMusic.Core.Analysis.ICopyAudioAnalyzer>(s => s.GetRequiredService<Analysis.MediaCodecDecoder>());
+        services.AddSingleton<PocketMusic.Core.Analysis.CopyVerifier>();
         services.AddSingleton<PocketMusic.Core.Analysis.IAnalysisConditions, Analysis.AnalysisConditions>();
         services.AddSingleton<PocketMusic.Core.Analysis.AnalysisPreferences>();
         services.AddSingleton<PocketMusic.Core.Analysis.AnalysisStore>();

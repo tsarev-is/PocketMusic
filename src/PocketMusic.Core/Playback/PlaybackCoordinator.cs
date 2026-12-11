@@ -1507,7 +1507,12 @@ public sealed partial class PlaybackCoordinator
         if (!_player.LoudnessAvailable && _loudnessMode != LoudnessMode.Off)
             info = new(LoudnessBasis.Unavailable);
         var state = new PlaybackState(_queue, _player.IsPlaying, PositionMs, _allMissing,
-            _issues, _sleep, _loudnessMode, info, _output, _undo?.Token) { Preview = _preview?.Info };
+            _issues, _sleep, _loudnessMode, info, _output, _undo?.Token)
+        {
+            Preview = _preview?.Info,
+            LyricsOffsetMs = _preview is null
+                ? _player.CurrentLyricsOffsetMs ?? CurrentPlayerItem()?.Track.LyricsOffsetMs ?? 0 : 0,
+        };
         if (State != state)
         {
             State = state;
