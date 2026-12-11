@@ -147,6 +147,7 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
     private readonly object _gate = new();
     private readonly HashSet<string> _running = [];
     private readonly HashSet<string> _again = [];
+    private readonly HashSet<string> _restart = [];
 
     /// <summary>
     /// The size of a portion.
@@ -190,15 +191,22 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
     /// <param name="work">
     /// The work.
     /// </param>
-    public void WorkAdded(IMaintenanceWork work)
+    public void WorkAdded(IMaintenanceWork work) => WorkAdded(work, restart: false);
+
+    internal void WorkAdded(IMaintenanceWork work, bool restart)
     {
         lock (_gate)
         {
+            if (restart)
+                ResetCursor(work.Name);
+
             if (_running.Contains(work.Name))
             {
                 // A run is going: it looks again before it ends, so that an item that arrives after its last empty read is not lost
                 // (a job that is running counts as pending for the system and would not be scheduled again).
                 _again.Add(work.Name);
+                if (restart)
+                    _restart.Add(work.Name);
             }
         }
 
@@ -270,7 +278,18 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
                     return MaintenanceOutcome.Deferred;
                 }
 
-                var cursor = CursorOf(work.Name);
+                bool restart;
+                long? cursor;
+                lock (_gate)
+                {
+                    restart = _restart.Remove(work.Name);
+                    cursor = CursorOf(work.Name);
+                }
+                if (restart)
+                {
+                    processed.Clear();
+                    await work.PrepareAsync(cancellationToken).ConfigureAwait(false);
+                }
                 var portion = await work.NextAsync(cursor, PortionSize, cancellationToken).ConfigureAwait(false);
                 if (portion.Count == 0 || portion.All(processed.Contains))
                 {
@@ -292,7 +311,12 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
                     await work.ProcessAsync(item, cancellationToken).ConfigureAwait(false);
                     processed.Add(item);
                     // The cursor moves after every item: a stop in the middle of a portion repeats nothing that was finished.
-                    settings.Set(Key(work.Name), item.ToString(CultureInfo.InvariantCulture));
+                    lock (_gate)
+                    {
+                        if (_restart.Contains(work.Name))
+                            break;
+                        settings.Set(Key(work.Name), item.ToString(CultureInfo.InvariantCulture));
+                    }
                 }
             }
         }
@@ -306,6 +330,7 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
             {
                 _running.Remove(work.Name);
                 _again.Remove(work.Name);
+                _restart.Remove(work.Name);
             }
         }
     }

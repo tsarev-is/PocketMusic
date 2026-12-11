@@ -49,5 +49,8 @@ internal interface IExtractorHost
     Task PreparePythonAsync(CancellationToken cancellationToken);
     Task CompileAsync(string versionDirectory, CancellationToken cancellationToken);
     Task<int> RunAsync(string versionDirectory, bool compiled, IReadOnlyList<string> args,
-        string stagingDir, Action<ExtractorLine> onLine, CancellationToken cancellationToken);
+        string stagingDir, Action<ExtractorLine> onLine, CancellationToken cancellationToken,
+        Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful);
 }
+
+internal enum ExtractorStopMode { Graceful, Immediate }

@@ -24,7 +24,7 @@ public sealed class OutboundTests
     public async Task SetUp()
     {
         _library = await TempLibrary.CreateAsync();
-        _services = new ExternalServices(new MemorySettings());
+        _services = new ExternalServices(new MemorySettings(), _library.Writer);
         _journal = new OutboundJournal(_library.Writer, _library.Time);
         var boundary = new OutboundBoundary(_journal, _services, () => true, _library.Log.For<OutboundBoundary>());
         _transport = new RecordingTransport();
@@ -178,6 +178,59 @@ public sealed class OutboundTests
         Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(request));
         Assert.That(_transport.Calls, Is.EqualTo(1));
         Assert.That((await _journal.ReadAsync()).Select(e => e.Blocked), Is.EqualTo(new[] { true }));
+    }
+
+    [Test]
+    public async Task AllowedCoverRedirectRechecksTheServiceAfterWaitingForTransport()
+    {
+        var intent = (await _services.StartCoverRequestAsync(false, default))!;
+        _transport.Redirect = new Uri("https://i.ytimg.com/cover.jpg");
+        var boundary = new OutboundBoundary(_journal, _services, () => true, _library.Log.For<OutboundBoundary>());
+        using var client = new OutboundHttpClientFactory(boundary).CreateClient(_transport, inner =>
+            new BeforeTransport(inner, request =>
+            {
+                if (request.RequestUri!.Host == "i.ytimg.com")
+                    _services.SetEnabled(OutboundProvider.YouTubeMusic, false);
+            }));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://lh3.googleusercontent.com/cover=w1200-h1200");
+        request.Options.Set(OutboundHttpClientFactory.Operation, intent);
+
+        Assert.ThrowsAsync<OutboundServiceDisabledException>(() => client.SendAsync(request));
+
+        Assert.That(_transport.Calls, Is.EqualTo(1));
+        Assert.That(_library.Count("SELECT attempts FROM outbound_log"), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task LosingWifiBeforeRedirectDispatchDiscardsTheUnsentHop()
+    {
+        var intent = (await _services.StartCoverRequestAsync(true, default))!;
+        _transport.Redirect = new Uri("https://i.ytimg.com/cover.jpg");
+        var wifi = true;
+        var boundary = new OutboundBoundary(_journal, _services, () => wifi, _library.Log.For<OutboundBoundary>());
+        using var client = new OutboundHttpClientFactory(boundary).CreateClient(_transport, inner =>
+            new BeforeTransport(inner, request =>
+            {
+                if (request.RequestUri!.Host == "i.ytimg.com")
+                    wifi = false;
+            }));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://lh3.googleusercontent.com/cover=w1200-h1200");
+        request.Options.Set(OutboundHttpClientFactory.Operation, intent);
+
+        Assert.ThrowsAsync<OutboundWifiRequiredException>(() => client.SendAsync(request));
+
+        Assert.That(_transport.Calls, Is.EqualTo(1));
+        Assert.That(_library.Count("SELECT attempts FROM outbound_log"), Is.EqualTo(1));
+        Assert.That((await _journal.ReadAsync()).Single().Ok, Is.True);
+    }
+
+    private sealed class BeforeTransport(HttpMessageHandler inner, Action<HttpRequestMessage> before) : DelegatingHandler(inner)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            before(request);
+            return base.SendAsync(request, cancellationToken);
+        }
     }
 
     [Test]

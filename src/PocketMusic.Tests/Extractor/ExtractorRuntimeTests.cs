@@ -28,6 +28,7 @@ public sealed class ExtractorRuntimeTests
     private string _versions = null!;
     private TempLibrary _library = null!;
     private OutboundBoundary _boundary = null!;
+    private ExternalServices _services = null!;
     private OutboundJournal _journal = null!;
     private HttpClient _http = null!;
     private FakeRelease _release = null!;
@@ -50,7 +51,8 @@ public sealed class ExtractorRuntimeTests
         _settings = new MemorySettings();
         _library = await TempLibrary.CreateAsync();
         _journal = new OutboundJournal(_library.Writer, _clock);
-        _boundary = new OutboundBoundary(_journal, new ExternalServices(_settings), () => _wifi, _library.Log.For<OutboundBoundary>());
+        _services = new ExternalServices(_settings, _library.Writer);
+        _boundary = new OutboundBoundary(_journal, _services, () => _wifi, _library.Log.For<OutboundBoundary>());
         _http = new OutboundHttpClientFactory(_boundary).CreateClient(_release);
         _wifi = true;
         _network = true;
@@ -68,6 +70,7 @@ public sealed class ExtractorRuntimeTests
     [TestCase(OutboundOperation.SourceSearch, OutboundProvider.SoundCloud)]
     [TestCase(OutboundOperation.ExtractorUpdate, OutboundProvider.YouTubeMusic)]
     [TestCase(OutboundOperation.FileEnrichment, OutboundProvider.MusicBrainz)]
+    [TestCase(OutboundOperation.CoverFromSources, OutboundProvider.YouTubeMusic)]
     [TestCase((OutboundOperation)97, OutboundProvider.ExtractorSite)]
     public async Task InvalidProcessLabelIsBlockedBeforePreparation(OutboundOperation operation, OutboundProvider provider)
     {
@@ -104,6 +107,8 @@ public sealed class ExtractorRuntimeTests
     {
         var intent = operation == OutboundOperation.ArtistCatalog ? OutboundIntent.ArtistDiscography : OutboundIntent.FindSelectedCopies;
         var runtime = CreateRuntime();
+        _host.Output = new(ExtractorStream.Stdout,
+            """{"webpage_url":"https://www.youtube.com/playlist?list=PL_valid","entries":[{"url":"lYBUbBu4W08"}]}""");
         async Task Run()
         {
             await foreach (var _ in runtime.RunAsync(intent, provider, ["--simulate"], _root, BundledId)) { }
@@ -129,6 +134,246 @@ public sealed class ExtractorRuntimeTests
         });
         Assert.That(await _journal.ReadAsync(), Is.Empty);
         Assert.That(_host.Runs, Is.Empty);
+    }
+
+    [TestCase(OutboundOperation.SourceSearch, "https://example.invalid/list", "lYBUbBu4W08")]
+    [TestCase(OutboundOperation.ArtistCatalog, SelfTestUrl, "https://example.invalid/item")]
+    [TestCase(OutboundOperation.Preview, SelfTestUrl, "https://example.invalid/stream")]
+    [TestCase(OutboundOperation.Download, "https://example.invalid/page", "https://r1.googlevideo.com/stream")]
+    public async Task SelectedOperationsRejectOffHostResults(OutboundOperation operation, string page, string stream)
+    {
+        var runtime = CreateRuntime();
+        _host.Output = new(ExtractorStream.Stdout, JsonSerializer.Serialize(new { webpage_url = page, url = stream }));
+        var intent = new OutboundIntent(operation);
+        var results = new List<ExtractorLine>();
+
+        Assert.ThrowsAsync<OutboundBlockedException>(async () =>
+        {
+            await foreach (var line in runtime.RunAsync(intent, OutboundProvider.YouTubeMusic, ["--simulate"], _root, BundledId))
+                results.Add(line);
+        });
+
+        Assert.That(results, Is.Empty);
+        Assert.That((await _journal.ReadAsync()).Single().Blocked, Is.True);
+        Assert.That(_library.Count("SELECT attempts FROM outbound_log"), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task AForeignTransferRedirectBlocksPublicationEvenWithAnAllowedReportedStream()
+    {
+        var runtime = CreateRuntime();
+        _host.OutputLines =
+        [
+            new(ExtractorStream.Stdout, ExtractorResultHosts.Redirect + "\"https://example.invalid/redirected-stream\""),
+            new(ExtractorStream.Stdout, ExtractorResultHosts.Route +
+                """{"webpage_url":"https://youtube.com/watch?v=lYBUbBu4W08","url":"https://r1.googlevideo.com/stream"}"""),
+            new(ExtractorStream.Stdout, "PMDONE\t0\tlYBUbBu4W08\t251\t/staging/file.webm"),
+        ];
+        var results = new List<ExtractorLine>();
+        Assert.ThrowsAsync<OutboundBlockedException>(async () =>
+        {
+            await foreach (var line in runtime.RunAsync(OutboundIntent.SelectedDownload(false), OutboundProvider.YouTubeMusic,
+                ["--no-simulate", "--", SelfTestUrl], _root, BundledId))
+                results.Add(line);
+        });
+
+        Assert.That(results, Is.Empty);
+        Assert.That((await _journal.ReadAsync()).Single().Blocked, Is.True);
+    }
+
+    [Test]
+    public async Task VerifiedSelectedDownloadRelaysCompletionWithoutItsPrivateRouteMarker()
+    {
+        var runtime = CreateRuntime();
+        const string done = "PMDONE\t0\tlYBUbBu4W08\t251\t/staging/file.webm";
+        _host.OutputLines =
+        [
+            new(ExtractorStream.Stdout, ExtractorResultHosts.Route +
+                """{"webpage_url":"https://youtube.com/watch?v=lYBUbBu4W08","url":"https://r1.googlevideo.com/stream"}"""),
+            new(ExtractorStream.Stdout, done),
+        ];
+        var result = new List<string>();
+        await foreach (var line in runtime.RunAsync(OutboundIntent.SelectedDownload(false), OutboundProvider.YouTubeMusic,
+            ["--no-simulate", "--", SelfTestUrl], _root, BundledId))
+            result.Add(line.Text);
+
+        Assert.That(result, Is.EqualTo(new[] { done }));
+        Assert.That(_host.Runs.Single().Args, Does.Contain("after_move:" + ExtractorResultHosts.Route + ExtractorResultHosts.AddressFields));
+        Assert.That((await _journal.ReadAsync()).Single().Ok, Is.True);
+    }
+
+    [Test]
+    public async Task TurningOffTheSharedYouTubeSwitchStopsAnAlreadyRunningSelectedProcess()
+    {
+        var runtime = CreateRuntime();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _host.RunHook = async (_, token) =>
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var running = RunAsync();
+        await started.Task.WaitAsync(timeout.Token);
+
+        _services.SetEnabled(OutboundProvider.YouTubeMusic, false);
+
+        Assert.ThrowsAsync<OutboundServiceDisabledException>(() => running.WaitAsync(TimeSpan.FromSeconds(1)));
+        Assert.That((await _journal.ReadAsync()).Single().Cancelled, Is.True);
+        Assert.That(_host.Runs.Single().StopMode, Is.EqualTo(ExtractorStopMode.Graceful));
+
+        async Task RunAsync()
+        {
+            await foreach (var _ in runtime.RunAsync(OutboundIntent.SelectedDownload(false), OutboundProvider.YouTube,
+                ["--no-simulate", "--", SelfTestUrl], _root, BundledId, timeout.Token)) { }
+        }
+    }
+
+    private const string CoverPage = "https://music.youtube.com/browse/MPREb_fixture";
+    private const string CoverStream = "https://lh3.googleusercontent.com/cover=w1200-h1200";
+
+    private static ExtractorLine GrantedOutput(string page = CoverPage, string stream = CoverStream) =>
+        new(ExtractorStream.Stdout, "PMGRANTED\t" + JsonSerializer.Serialize(new { webpage_url = page, url = stream }));
+
+    [Test]
+    public async Task GrantedDownloadRunsAsASeparateStepUsingTheResolvedStream()
+    {
+        var runtime = CreateRuntime();
+        var intent = (await _services.StartCoverRequestAsync(false, default))!;
+        _host.Output = GrantedOutput();
+        var resolved = await runtime.ResolveGrantedAsync(intent, OutboundProvider.YouTubeMusic, new(CoverPage), _root, BundledId, default);
+        _host.RunHook = (run, _) =>
+        {
+            File.WriteAllText(run.Args[run.Args.ToList().IndexOf("-o") + 1], "complete");
+            return Task.CompletedTask;
+        };
+
+        var path = await runtime.DownloadGrantedAsync(resolved, _root, default);
+
+        Assert.That(File.ReadAllText(path), Is.EqualTo("complete"));
+        Assert.That(_host.Runs.Select(run => run.Args[^1]), Is.EqualTo(new[] { CoverPage, CoverStream }));
+        Assert.That(_host.Runs[0].Args, Does.Contain("--simulate"));
+        Assert.That(_host.Runs[1].Args, Does.Contain("--no-simulate"));
+        Assert.That((await _journal.ReadAsync()).Single().Ok, Is.True);
+    }
+
+    [Test]
+    public async Task RevocationBetweenStepsPreventsDownloadEvenAfterReenable()
+    {
+        var runtime = CreateRuntime();
+        var intent = (await _services.StartCoverRequestAsync(false, default))!;
+        _host.Output = GrantedOutput();
+        var resolved = await runtime.ResolveGrantedAsync(intent, OutboundProvider.YouTubeMusic, new(CoverPage), _root, BundledId, default);
+
+        await _services.SetCoverFromSourcesAsync(false);
+        await _services.SetCoverFromSourcesAsync(true);
+
+        Assert.ThrowsAsync<OutboundServiceDisabledException>(() => runtime.DownloadGrantedAsync(resolved, _root, default));
+        Assert.That(_host.Runs, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task RevocationWhileTheHostPreparesPreventsLaunch()
+    {
+        var runtime = CreateRuntime();
+        var intent = (await _services.StartCoverRequestAsync(false, default))!;
+        _host.BeforeLaunch = () => _services.SetCoverFromSourcesAsync(false);
+
+        Assert.ThrowsAsync<OutboundServiceDisabledException>(() =>
+            runtime.ResolveGrantedAsync(intent, OutboundProvider.YouTubeMusic, new(CoverPage), _root, BundledId, default));
+
+        Assert.That(_host.Runs, Is.Empty);
+        Assert.That(await _journal.ReadAsync(), Is.Empty);
+    }
+
+    [Test]
+    public async Task RevocationWhileDownloadingCancelsTheProcessAndDeletesItsPartialFile()
+    {
+        var runtime = CreateRuntime();
+        var intent = (await _services.StartCoverRequestAsync(false, default))!;
+        _host.Output = GrantedOutput();
+        var resolved = await runtime.ResolveGrantedAsync(intent, OutboundProvider.YouTubeMusic, new(CoverPage), _root, BundledId, default);
+        var started = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _host.RunHook = async (run, token) =>
+        {
+            var partial = run.Args[run.Args.ToList().IndexOf("-o") + 1] + ".part";
+            File.WriteAllText(partial, "incomplete");
+            started.SetResult(partial);
+            try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+            finally { stopped.SetResult(); }
+        };
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var download = runtime.DownloadGrantedAsync(resolved, _root, timeout.Token);
+        var path = await started.Task.WaitAsync(timeout.Token);
+        Assert.That(File.Exists(path), Is.True);
+
+        await _services.SetCoverFromSourcesAsync(false);
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(1));
+
+        Assert.CatchAsync<OperationCanceledException>(() => download);
+        Assert.That(Directory.Exists(Path.GetDirectoryName(path)), Is.False);
+        Assert.That((await _journal.ReadAsync()).Single().Cancelled, Is.True);
+        Assert.That(_host.Runs.Last().StopMode, Is.EqualTo(ExtractorStopMode.Immediate));
+    }
+
+    [Test]
+    public async Task SystemCancellationOfGrantedProcessIsNotAnOwnerRevocation()
+    {
+        var runtime = CreateRuntime();
+        var intent = (await _services.StartCoverRequestAsync(false, default))!;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _host.RunHook = async (_, token) =>
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+        using var caller = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var running = runtime.ResolveGrantedAsync(intent, OutboundProvider.YouTubeMusic, new(CoverPage), _root, BundledId, caller.Token);
+        await started.Task.WaitAsync(caller.Token);
+
+        await caller.CancelAsync();
+
+        Assert.CatchAsync<OperationCanceledException>(() => running);
+        Assert.That((await _journal.ReadAsync()).Single().Cancelled, Is.False);
+    }
+
+    [TestCase("https://example.invalid/page", CoverStream)]
+    [TestCase(CoverPage, "https://lh3.googleusercontent.com.example.invalid/stream")]
+    public async Task ResolvedAddressesOutsideTheOperationAreBlocked(string reportedPage, string reportedStream)
+    {
+        var runtime = CreateRuntime();
+        var intent = (await _services.StartCoverRequestAsync(false, default))!;
+        _host.Output = GrantedOutput(reportedPage, reportedStream);
+
+        Assert.ThrowsAsync<OutboundBlockedException>(() =>
+            runtime.ResolveGrantedAsync(intent, OutboundProvider.YouTubeMusic, new(CoverPage), _root, BundledId, default));
+
+        Assert.That(_host.Runs, Has.Count.EqualTo(1));
+        Assert.That((await _journal.ReadAsync()).Single().Blocked, Is.True);
+    }
+
+    [Test]
+    public async Task DownloadFromAnUnregisteredResultHostIsDiscarded()
+    {
+        var runtime = CreateRuntime();
+        var intent = (await _services.StartCoverRequestAsync(false, default))!;
+        _host.Output = GrantedOutput();
+        var resolved = await runtime.ResolveGrantedAsync(intent, OutboundProvider.YouTubeMusic, new(CoverPage), _root, BundledId, default);
+        string? path = null;
+        _host.RunHook = (run, _) =>
+        {
+            path = run.Args[run.Args.ToList().IndexOf("-o") + 1];
+            File.WriteAllText(path, "downloaded after redirect");
+            _host.Output = GrantedOutput(stream: "https://example.invalid/stream");
+            return Task.CompletedTask;
+        };
+
+        Assert.ThrowsAsync<OutboundBlockedException>(() => runtime.DownloadGrantedAsync(resolved, _root, default));
+
+        Assert.That(path, Is.Not.Null);
+        Assert.That(File.Exists(path), Is.False);
+        Assert.That((await _journal.ReadAsync()).Single().Blocked, Is.True);
     }
 
     [Test]
@@ -305,7 +550,8 @@ public sealed class ExtractorRuntimeTests
             Assert.That(runtime.ActiveVersion.Id, Is.EqualTo(December));
             Assert.That(runtime.Status.Previous?.Id, Is.EqualTo(BundledId));
             Assert.That(_host.Runs[0].Args, Is.EqualTo(new[] { "--version" }));
-            Assert.That(_host.Runs[1].Args, Does.Contain("--simulate").And.Contain("--dump-single-json").And.Contain(SelfTestUrl));
+            Assert.That(_host.Runs[1].Args, Does.Contain("--simulate").And.Contain("--dump-single-json")
+                .And.Contain("bestaudio/best").And.Contain(SelfTestUrl));
             Assert.That(_host.Runs.All(run => !run.Compiled), Is.True);
             Assert.That(_release.Requests.Select(uri => uri.Segments[^1]), Is.EqualTo(new[]
             {
@@ -720,10 +966,38 @@ public sealed class ExtractorRuntimeTests
     }
 
     [Test]
+    public async Task RejectedTransferDoesNotLeaveBytesForARetry()
+    {
+        await using var h = await Acquisition.DownloadHarness.CreateAsync();
+        var engine = new YtDlpDownloadEngine(CreateRuntime(), _library.Log.For<YtDlpDownloadEngine>());
+        h.Runner = new DownloadRunner(h.Store, engine, h.Verifier, h.Publishing, h.Library.Storage, h.Network, h.Files,
+            h.Safety.Directories, h.Library.Log.For<DownloadRunner>(), Acquisition.DownloadHarness.Fast);
+        string? partial = null;
+        _host.RunHook = (run, _) =>
+        {
+            var folder = Path.GetDirectoryName(run.Args[run.Args.ToList().IndexOf("-o") + 1])!;
+            Directory.CreateDirectory(folder);
+            partial = Path.Combine(folder, "rejected.webm.part");
+            File.WriteAllText(partial, "unverified transfer");
+            return Task.CompletedTask;
+        };
+        _host.Output = new(ExtractorStream.Stdout, ExtractorResultHosts.Redirect + "\"https://example.invalid/audio\"");
+        var id = await h.Coordinator.EnqueueAsync(DownloadLinks.Parse(SelfTestUrl)!.Request(true));
+
+        await h.RunAsync();
+
+        Assert.That((await h.JobAsync(id)).Reason, Is.EqualTo(DownloadReason.Blocked));
+        Assert.That(h.Safety.LibraryFiles(), Is.Empty);
+        Assert.That(partial, Is.Not.Null);
+        Assert.That(File.Exists(partial), Is.False);
+    }
+
+    [Test]
     public async Task IndexedStartOnAnUnknownAddressRequestsFlatDiscovery()
     {
         var runtime = CreateRuntime();
-        _host.Output = new(ExtractorStream.Stdout, "PMMETA\t" + """{"id":"one","playlist_index":1}""");
+        _host.Output = new(ExtractorStream.Stdout, "PMMETA\t" +
+            """{"id":"one","playlist_index":1,"webpage_url":"https://example.test/one","url":"https://example.test/media"}""");
         var job = new DownloadJob { Kind = DownloadKind.Link, Link = new(LinkType.Unknown), Url = "https://example.test/list", Source = "example.test" };
         var engine = new YtDlpDownloadEngine(runtime, _library.Log.For<YtDlpDownloadEngine>());
         var events = new List<EngineEvent>();
@@ -848,8 +1122,10 @@ public sealed class ExtractorRuntimeTests
         public List<Run> Runs { get; } = [];
         public List<string> Compiled { get; } = [];
         public Func<Run, CancellationToken, Task>? RunHook { get; set; }
+        public Func<Task>? BeforeLaunch { get; set; }
         public string? Failure { get; set; }
         public ExtractorLine? Output { get; set; }
+        public IReadOnlyList<ExtractorLine>? OutputLines { get; set; }
         public int PythonPreparations { get; private set; }
 
         public Task PreparePythonAsync(CancellationToken cancellationToken)
@@ -870,9 +1146,14 @@ public sealed class ExtractorRuntimeTests
         }
 
         public async Task<int> RunAsync(string directory, bool compiled, IReadOnlyList<string> args, string stagingDir,
-            Action<ExtractorLine> onLine, CancellationToken cancellationToken)
+            Action<ExtractorLine> onLine, CancellationToken cancellationToken,
+            Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful)
         {
-            var run = new Run(compiled, args);
+            if (BeforeLaunch is not null)
+                await BeforeLaunch();
+            checkBeforeStart?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
+            var run = new Run(compiled, args, stopMode);
             Runs.Add(run);
             if (Failure == "cannot-spawn")
                 throw new IOException("Python could not start.");
@@ -897,6 +1178,12 @@ public sealed class ExtractorRuntimeTests
                 onLine(output);
                 return 0;
             }
+            if (OutputLines is { } lines)
+            {
+                foreach (var line in lines)
+                    onLine(line);
+                return 0;
+            }
 
             if (Failure == "impersonation")
             {
@@ -911,12 +1198,13 @@ public sealed class ExtractorRuntimeTests
                 return 1;
             }
 
-            onLine(new ExtractorLine(ExtractorStream.Stdout, Failure == "invalid-json" ? "{}" : """{"id":"lYBUbBu4W08"}"""));
+            onLine(new ExtractorLine(ExtractorStream.Stdout, Failure == "invalid-json" ? "{}" :
+                """{"id":"lYBUbBu4W08","webpage_url":"https://www.youtube.com/watch?v=lYBUbBu4W08","url":"https://r1.googlevideo.com/stream"}"""));
             return 0;
         }
     }
 
-    private sealed record Run(bool Compiled, IReadOnlyList<string> Args);
+    private sealed record Run(bool Compiled, IReadOnlyList<string> Args, ExtractorStopMode StopMode);
 
     private sealed class FakeRelease : HttpMessageHandler
     {

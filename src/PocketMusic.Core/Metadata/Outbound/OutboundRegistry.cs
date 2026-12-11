@@ -10,10 +10,14 @@ internal static class OutboundRegistry
             return null;
 
         var path = uri.AbsolutePath;
+        if (operation == OutboundOperation.CoverFromSources)
+            return (method == HttpMethod.Get && IsCoverImage(uri) ||
+                    !redirect && method == HttpMethod.Post && uri.IdnHost == "music.youtube.com" &&
+                    uri.Query.Length == 0 && uri.Fragment.Length == 0 && path is "/youtubei/v1/search" or "/youtubei/v1/browse")
+                ? OutboundProvider.YouTubeMusic : null;
+
         if (uri.IdnHost == "music.youtube.com" && method == HttpMethod.Post)
         {
-            if (operation == OutboundOperation.CoverFromSources && path is "/youtubei/v1/search" or "/youtubei/v1/browse")
-                return OutboundProvider.YouTubeMusic;
             if (path == "/youtubei/v1/browse" && operation == OutboundOperation.Download)
                 return OutboundProvider.YouTubeMusic;
             if (path == "/youtubei/v1/browse" && operation == OutboundOperation.CopyLookup)
@@ -51,9 +55,6 @@ internal static class OutboundRegistry
 
         if (SoundCloudProvider(operation, uri, redirect) is { } soundCloud)
             return soundCloud;
-        if (operation == OutboundOperation.CoverFromSources && path.Length > 1 && uri.Query.Length == 0 &&
-            uri.IdnHost.EndsWith(".googleusercontent.com", StringComparison.Ordinal))
-            return OutboundProvider.YouTubeMusic;
         if (!redirect && operation == OutboundOperation.AcoustIdLookup && uri.IdnHost == "api.acoustid.org" && path == "/v2/lookup")
             return OutboundProvider.AcoustID;
 
@@ -155,9 +156,43 @@ internal static class OutboundRegistry
 
     private static bool IsNumber(string text) => text.Length is > 0 and < 20 && text.All(char.IsAsciiDigit);
 
+    internal static bool IsCoverImage(Uri uri) => IsSecure(uri) &&
+        uri.AbsolutePath.Length > 1 && uri.Query.Length == 0 &&
+        (uri.IdnHost.EndsWith(".googleusercontent.com", StringComparison.Ordinal) ||
+         uri.IdnHost.EndsWith(".ytimg.com", StringComparison.Ordinal));
+
+    internal static bool AllowsProcessResult(OutboundOperation operation, OutboundProvider provider, Uri uri, bool stream,
+        IReadOnlySet<string>? selectedSites = null)
+    {
+        if (!uri.IsAbsoluteUri || uri.UserInfo.Length != 0 || !AllowsProcess(operation, provider))
+            return false;
+        if (provider == OutboundProvider.ExtractorSite)
+            return uri.Scheme is "http" or "https" && selectedSites?.Contains(uri.Authority) == true;
+        if (uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort)
+            return false;
+
+        var host = uri.IdnHost;
+        if (operation == OutboundOperation.CoverFromSources)
+            return IsCoverImage(uri) || !stream && IsSecure(uri) && host == "music.youtube.com" && uri.Query.Length == 0 &&
+                uri.AbsolutePath.Split('/') is ["", "browse", var id] && CoverArt.YouTubeCoverSource.IsAlbumId(id);
+        if (provider == OutboundProvider.SoundCloud)
+            return Playback.PreviewStreamPolicy.IsSoundCloudMedia(host) || !stream && (host == "soundcloud.com" ||
+                host.EndsWith(".soundcloud.com", StringComparison.Ordinal));
+        return stream
+            ? operation is OutboundOperation.Download or OutboundOperation.Preview or OutboundOperation.ExtractorUpdate or OutboundOperation.CopyLookup &&
+              host.EndsWith(".googlevideo.com", StringComparison.Ordinal)
+            : host is "youtube.com" or "youtu.be" || host.EndsWith(".youtube.com", StringComparison.Ordinal);
+    }
+
+    private static bool IsSecure(Uri uri) =>
+        uri.IsAbsoluteUri && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
+        uri.Fragment.Length == 0;
+
     internal static bool AllowsProcess(OutboundOperation operation, OutboundProvider provider) => operation switch
     {
         OutboundOperation.SourceSearch or OutboundOperation.CopyLookup => provider == OutboundProvider.YouTubeMusic,
+        OutboundOperation.CoverFromSources => provider == OutboundProvider.YouTubeMusic,
+        OutboundOperation.ExtractorUpdate => provider == OutboundProvider.YouTubeMusic,
         OutboundOperation.ArtistCatalog =>
             provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,
         OutboundOperation.Preview => provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,

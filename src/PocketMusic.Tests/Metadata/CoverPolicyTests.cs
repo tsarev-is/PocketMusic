@@ -274,6 +274,7 @@ public sealed class CoverPolicyTests
         await using var rig = await MetadataRig.CreateAsync(withSources: true);
         var album = await AlbumAsync(rig, mbid: null, group: null);
         var work = new CoverRefreshWork(rig.CoverPolicy, rig.Playing);
+        await work.PrepareAsync(default);
         Assert.That(await work.NextAsync(null, 50, default), Does.Contain(album));
 
         var track = Read(rig, album).Tracks.Single().Id;

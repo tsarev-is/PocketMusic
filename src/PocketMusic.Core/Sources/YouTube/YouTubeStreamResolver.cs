@@ -43,7 +43,7 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
     /// The arguments for yt-dlp.
     /// </returns>
     public static IReadOnlyList<string> Arguments(string url) =>
-        ["--no-playlist", "--no-warnings", "-f", FormatSelector, "--print", "%(.{url,http_headers})j", "--", url];
+        ["--no-playlist", "--no-warnings", "-f", FormatSelector, "--print", "%(.{webpage_url,url,http_headers})j", "--", url];
 
     /// <summary>
     /// Reads the line that yt-dlp printed.

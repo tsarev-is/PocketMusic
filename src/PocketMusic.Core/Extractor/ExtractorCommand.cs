@@ -3,19 +3,44 @@ namespace PocketMusic.Core.Extractor;
 internal sealed record ExtractorCommand(IReadOnlyList<string> Arguments, IReadOnlyDictionary<string, string> Environment)
 {
     // Put the trusted modules on sys.path explicitly. Staging may contain arbitrary user data.
-    private const string RunCompiled =
-        "import os, sys; os.getpgrp() != os.getpid() and os.setsid(); sys.path.insert(0, sys.argv.pop(1)); import yt_dlp; yt_dlp.main()";
-    private const string RunZipapp =
-        "import os, runpy, sys; os.getpgrp() != os.getpid() and os.setsid(); sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name='__main__')";
+    private const string Run = """
+        import json, os, sys
+        from urllib.parse import urlsplit
+
+        if os.getpgrp() != os.getpid():
+            os.setsid()
+        sys.path.insert(0, sys.argv.pop(1))
+        import yt_dlp
+        from yt_dlp.networking.exceptions import HTTPError
+
+        open_url = yt_dlp.YoutubeDL.urlopen
+
+        def report_redirect(start, response):
+            origin = urlsplit(start)
+            target = urlsplit(response.url)
+            if (origin.scheme, origin.netloc) != (target.scheme, target.netloc):
+                print('PMREDIRECT\t' + json.dumps(response.url), flush=True)
+
+        def observe_url(self, request):
+            start = request if isinstance(request, str) else getattr(request, 'url', None) or request.full_url
+            try:
+                response = open_url(self, request)
+            except HTTPError as error:
+                report_redirect(start, error.response)
+                raise
+            report_redirect(start, response)
+            return response
+
+        yt_dlp.YoutubeDL.urlopen = observe_url
+        yt_dlp.main()
+        """;
 
     public static ExtractorCommand Create(string nativeDirectory, string prefix, string home, string staging,
         string versionDirectory, bool compiled, IReadOnlyList<string> arguments)
     {
-        var python = compiled
-            ? new[] { "-P", "-s", "-c", RunCompiled, Path.Combine(versionDirectory, "modules") }
-            : ["-P", "-s", "-c", RunZipapp, Path.Combine(versionDirectory, "yt-dlp")];
+        var modules = Path.Combine(versionDirectory, compiled ? "modules" : "yt-dlp");
         return new ExtractorCommand(
-            [.. python,
+            ["-P", "-s", "-c", Run, modules,
                 "--ignore-config", "--no-plugin-dirs", "--no-js-runtimes",
                 "--js-runtimes", "quickjs:" + Path.Combine(nativeDirectory, "libqjs.so"),
                 "--no-remote-components", "--cache-dir", Path.Combine(home, "cache", "yt-dlp"),

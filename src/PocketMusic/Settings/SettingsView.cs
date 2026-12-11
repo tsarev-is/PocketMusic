@@ -31,7 +31,6 @@ public sealed class SettingsView : UserControl
     private readonly SettingsRow _folderAccess;
     private readonly SettingsRow _cache;
     private readonly SettingsRow _covers;
-    private readonly Button _refreshCovers;
     private readonly ProgressBar _coverProgress = new() { Maximum = 1 };
     private readonly SettingsRow _trash;
     private readonly SettingsRow _hidden;
@@ -74,12 +73,11 @@ public sealed class SettingsView : UserControl
         _cache = Row(Strings.SettingsCache, Strings.SettingsInfo);
         _clearCache = SettingsLayout.TextAction(Strings.SettingsClear, async () => await _model.ClearCacheAsync());
         _cache.SetAction(_clearCache);
-        _covers = Row(Strings.CoverStorageTitle, Strings.SettingsInfo);
+        _covers = new SettingsRow(Strings.CoverStorageTitle, activate: async () => await _model.RefreshCoversAsync());
         _covers.Name = "CoverStorageRow";
         _covers.PlaceValueBelowLabel = true;
-        _refreshCovers = SettingsLayout.TextAction(Strings.CoverStorageRefresh, async () => await _model.RefreshCoversAsync());
-        _refreshCovers.Name = "RefreshCovers";
-        _covers.SetAction(_refreshCovers);
+        _covers.SetRowActionLabel(Strings.CoverStorageRefresh);
+        _covers.FocusTarget.Name = "RefreshCovers";
         _coverProgress.Name = "CoverRefreshProgress";
         AutomationProperties.SetName(_coverProgress, Strings.CoverStorageRefresh);
         _trash = Link(Strings.SettingsTrash, new SettingsTrashRef());
@@ -325,7 +323,7 @@ public sealed class SettingsView : UserControl
         _covers.Description = _model.CoverProgress is { } progress
             ? string.Format(Strings.CoverStorageProgress, RuNumber.Format(progress.Done), RuNumber.Format(progress.Total))
             : !_model.CoverRefreshEnabled ? Strings.CoverStorageDisabled : !access ? Strings.SettingsNoAccess : null;
-        _refreshCovers.IsEnabled = _model.CanRefreshCovers;
+        _covers.FocusTarget.IsEnabled = _model.CanRefreshCovers;
         _coverProgress.IsVisible = _model.RefreshingCovers;
         _coverProgress.IsIndeterminate = _model.CoverProgress is null;
         _coverProgress.Value = _model.CoverProgress is { Total: > 0 } value ? (double)value.Done / value.Total : 0;

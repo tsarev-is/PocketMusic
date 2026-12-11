@@ -139,7 +139,11 @@ public sealed class AlbumCoverViewTests
     {
         await using var rig = await MetadataRig.CreateAsync(withSources: true);
         await CoverPolicyTests.AlbumAsync(rig, mbid: null, group: null);
+        var small = await CoverPolicyTests.AlbumAsync(rig, album: "Small");
+        CoverPolicyTests.Image(rig, $"/release/{CoverPolicyTests.Release}/front-500", CoverFixtures.Image(500));
+        await rig.CoverPolicy.RefreshAsync([small]);
         rig.Services.SetEnabled(OutboundProvider.CoverArtArchive, false);
+        rig.Network.Requests.Clear();
         using var settings = new SettingsViewFixture(covers: rig.CoverPolicy, externalServices: rig.Services);
         var view = new SettingsView(settings.Model);
         var window = DesignTestApp.Show(view);
@@ -147,26 +151,36 @@ public sealed class AlbumCoverViewTests
         rig.Network.Route(FakeWeb.Path("/youtubei/v1/search"), _ =>
         {
             allowResponse.Wait(TimeSpan.FromSeconds(5));
-            return FakeWeb.JsonAnswer("{\"tabbedSearchResultsRenderer\":{}}");
+            return FakeWeb.JsonAnswer(YouTubeCoverPolicyTests.Answer("search"));
         });
+        rig.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), YouTubeCoverPolicyTests.Answer("browse"));
+        CoverPolicyTests.Image(rig, "/album-art=w1200-h1200", CoverFixtures.Image(1200));
         try
         {
             var row = Find<SettingsRow>(view, "CoverStorageRow");
             var refresh = Find<Button>(view, "RefreshCovers");
             var progress = Find<ProgressBar>(view, "CoverRefreshProgress");
             ShellHarness.PumpUntil(() => row.Value is not null);
-            Assert.That(row.Value, Is.EqualTo("Без обложки: 1 · Маленьких: 0"));
+            Assert.That(row.Value, Is.EqualTo("Без обложки: 1 · Маленьких: 1"));
+            Assert.That(refresh, Is.SameAs(row.FocusTarget));
             Assert.That(refresh.IsEnabled, Is.True);
 
-            var started = settings.Model.RefreshCoversAsync();
+            refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ShellHarness.PumpUntil(() => progress.IsVisible);
             Assert.That(refresh.IsEnabled, Is.False);
+            Assert.That(refresh.Opacity, Is.EqualTo(1));
             allowResponse.Set();
-            await started;
+            ShellHarness.PumpUntil(() => row.Value == "Без обложки: 0 · Маленьких: 1");
+            Assert.That(progress.IsVisible, Is.False);
+            Assert.That(rig.Network.CoverArtCalls, Is.Zero);
+            Assert.That(refresh.IsEnabled, Is.True);
 
             await rig.Services.SetCoverFromSourcesAsync(false);
             ShellHarness.PumpUntil(() => !refresh.IsEnabled);
             Assert.That(row.Description, Is.EqualTo("Включите источники обложек в „Внешних сервисах“"));
+            Assert.That(refresh.Opacity, Is.EqualTo(1));
+            var label = row.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Classes.Contains("row-action-label"));
+            Assert.That(label.Opacity, Is.LessThan(1));
         }
         finally
         {

@@ -10,7 +10,7 @@ using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Extractor;
 
-internal sealed class ExtractorRuntime : IExtractorRuntime
+internal sealed partial class ExtractorRuntime : IExtractorRuntime
 {
     internal const string ChannelKey = "extractor.channel";
     internal const string AutomaticKey = ExternalServices.AutomaticUpdateKey;
@@ -156,28 +156,31 @@ internal sealed class ExtractorRuntime : IExtractorRuntime
         IReadOnlyList<string> args, string stagingDir, string version,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        if (operation is null || !OutboundRegistry.AllowsProcess(operation.Operation, provider))
+        if (operation is null || operation.Operation is OutboundOperation.CoverFromSources or OutboundOperation.ExtractorUpdate ||
+            !OutboundRegistry.AllowsProcess(operation.Operation, provider))
             throw await _boundary.BlockedAsync(operation, provider, cancellationToken).ConfigureAwait(false);
 
         _boundary.CheckPreferences(operation, provider);
         if (!Path.IsPathFullyQualified(stagingDir))
             throw new ArgumentException("Extraction staging must be an absolute path.", nameof(stagingDir));
 
-        await EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
-        await _stateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var serviceLifetime = _boundary.ServiceLifetime(provider);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, operation.OwnerCancellation, serviceLifetime);
         try
         {
-            if (!_store.Exists(version))
-                throw new FileNotFoundException("The selected extractor version is unavailable.", version);
-
-            _running[version] = _running.GetValueOrDefault(version) + 1;
+            await HoldVersionAsync(version, stop.Token).ConfigureAwait(false);
         }
-        finally
+        catch (OperationCanceledException) when (serviceLifetime.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            _stateGate.Release();
+            throw new OutboundServiceDisabledException();
         }
-
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var selectedSites = provider == OutboundProvider.ExtractorSite ? args.SkipWhile(arg => arg != "--").Skip(1)
+            .Select(arg => Uri.TryCreate(arg, UriKind.Absolute, out var address) ? address.Authority : null)
+            .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+        var resultHosts = new ExtractorResultHosts(operation.Operation, provider, selectedSites);
+        IReadOnlyList<string> command = args.Contains("--no-simulate")
+            ? ["--print", "after_move:" + ExtractorResultHosts.Route + ExtractorResultHosts.AddressFields, .. args] : args;
+        var verifiedDownload = false;
         var channel = Channel.CreateBounded<ExtractorLine>(new BoundedChannelOptions(128)
         {
             SingleReader = true,
@@ -188,11 +191,16 @@ internal sealed class ExtractorRuntime : IExtractorRuntime
             try
             {
                 var exit = await _boundary.SendAsync(operation, provider,
-                    () => _host.RunAsync(_store.DirectoryOf(version), true, args, stagingDir,
-                    line => channel.Writer.WriteAsync(line, stop.Token).AsTask().GetAwaiter().GetResult(), stop.Token), result => result == 0, stop.Token,
-                    ownerCancellation: cancellationToken).ConfigureAwait(false);
+                    () => _host.RunAsync(_store.DirectoryOf(version), true, command, stagingDir, RelayLine, stop.Token,
+                        () => _boundary.CheckPreferences(operation, provider)),
+                    result => result == 0, stop.Token,
+                    ownerCancellation: cancellationToken, serviceRevocation: serviceLifetime).ConfigureAwait(false);
                 stop.Token.ThrowIfCancellationRequested();
                 channel.Writer.TryComplete(exit == 0 ? null : new ExtractorProcessException(exit));
+            }
+            catch (OperationCanceledException) when (serviceLifetime.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                channel.Writer.TryComplete(new OutboundServiceDisabledException());
             }
             catch (Exception exception)
             {
@@ -209,18 +217,73 @@ internal sealed class ExtractorRuntime : IExtractorRuntime
         {
             await stop.CancelAsync().ConfigureAwait(false);
             await process.ConfigureAwait(false);
-            await _stateGate.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                if (--_running[version] == 0)
-                    _running.Remove(version);
+            await ReleaseVersionAsync(version).ConfigureAwait(false);
+        }
 
-                await CollectAsync().ConfigureAwait(false);
-            }
-            finally
+        void RelayLine(ExtractorLine line)
+        {
+            if (line.Stream == ExtractorStream.Stdout)
             {
-                _stateGate.Release();
+                var output = line.Text;
+                if (output.StartsWith(ExtractorResultHosts.Redirect, StringComparison.Ordinal))
+                {
+                    if (!resultHosts.AllowsRedirect(output[ExtractorResultHosts.Redirect.Length..]))
+                        throw new OutboundBlockedException();
+                    return;
+                }
+                if (output.StartsWith(ExtractorResultHosts.Route, StringComparison.Ordinal))
+                {
+                    if (resultHosts.ReadPair(output[ExtractorResultHosts.Route.Length..]) is null)
+                        throw new OutboundBlockedException();
+                    verifiedDownload = true;
+                    return;
+                }
+                if (output.StartsWith("PMDONE\t", StringComparison.Ordinal))
+                {
+                    if (!verifiedDownload)
+                        throw new OutboundBlockedException();
+                    verifiedDownload = false;
+                }
+                else if (output.StartsWith("PMMETA\t", StringComparison.Ordinal) && resultHosts.ReadPair(output[7..]) is null ||
+                         output.StartsWith("PMPLAYLIST\t", StringComparison.Ordinal) && !resultHosts.AllowsListing(output[11..]) ||
+                         output.StartsWith('{') && (operation.Operation == OutboundOperation.Preview
+                             ? resultHosts.ReadPair(output) is null : !resultHosts.AllowsListing(output)))
+                    throw new OutboundBlockedException();
             }
+            channel.Writer.WriteAsync(line, stop.Token).AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    private async Task HoldVersionAsync(string version, CancellationToken token)
+    {
+        await EnsureReadyAsync(token).ConfigureAwait(false);
+        await _stateGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (!_store.Exists(version))
+                throw new FileNotFoundException("The selected extractor version is unavailable.", version);
+
+            _running[version] = _running.GetValueOrDefault(version) + 1;
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+    }
+
+    private async Task ReleaseVersionAsync(string version)
+    {
+        await _stateGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (--_running[version] == 0)
+                _running.Remove(version);
+
+            await CollectAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _stateGate.Release();
         }
     }
 
@@ -565,7 +628,7 @@ internal sealed class ExtractorRuntime : IExtractorRuntime
 
     public void SetAutomaticUpdates(bool enabled) => ChangeStatus(current =>
     {
-        _settings.Set(AutomaticKey, enabled ? "on" : "off");
+        _boundary.SetAutomaticUpdates(enabled);
         return current with { AutomaticUpdates = enabled };
     });
 

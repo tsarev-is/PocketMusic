@@ -13,6 +13,8 @@ public sealed class ExternalServices
     private readonly LibraryDbWriter? writer;
     private readonly Task _initialization;
     private volatile bool _coverFromSourcesEnabled;
+    private readonly Lock _serviceChanges = new();
+    private readonly Dictionary<string, CancellationTokenSource> _serviceLifetimes = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Reads the cover permission after the library database is ready.
@@ -66,7 +68,7 @@ public sealed class ExternalServices
         {
             var changed = await writer.ExecuteAsync(c => c.Execute(
                 """
-                UPDATE operation_grant SET enabled = @enabled, grant_epoch = grant_epoch + CASE WHEN @enabled = 0 THEN 1 ELSE 0 END
+                UPDATE operation_grant SET enabled = @enabled, grant_epoch = grant_epoch + 1
                 WHERE operation = 'CoverFromSources' AND enabled <> @enabled
                 """, ("@enabled", enabled))).ConfigureAwait(false);
             if (changed == 0 && _coverFromSourcesEnabled == enabled)
@@ -118,7 +120,7 @@ public sealed class ExternalServices
     }
 
     private (long Epoch, bool Enabled) ReadCoverGrant() => writer?.Ready.IsCompletedSuccessfully == true
-        ? writer.Database.Read(ReadCoverGrant) : (0, writer is not null);
+        ? writer.Database.Read(ReadCoverGrant) : (0, false);
 
     private static (long Epoch, bool Enabled) ReadCoverGrant(SqliteConnection c) =>
         c.Query("SELECT grant_epoch, enabled FROM operation_grant WHERE operation = 'CoverFromSources'",
@@ -130,6 +132,26 @@ public sealed class ExternalServices
     /// Whether scheduled extractor checks are enabled.
     /// </summary>
     public bool AutomaticUpdates => settings.Get(AutomaticUpdateKey) != "off";
+
+    internal void SetAutomaticUpdates(bool enabled) => SetPreference(AutomaticUpdateKey, enabled);
+
+    internal CancellationToken ServiceLifetime(OutboundProvider provider) => Lifetime(Preference(provider));
+
+    internal CancellationToken AutomaticUpdatesLifetime => Lifetime(AutomaticUpdateKey);
+
+    private CancellationToken Lifetime(string? key)
+    {
+        if (key is null)
+            return default;
+        lock (_serviceChanges)
+        {
+            if (settings.Get(key) == "off")
+                return new CancellationToken(canceled: true);
+            if (!_serviceLifetimes.TryGetValue(key, out var lifetime))
+                _serviceLifetimes.Add(key, lifetime = new CancellationTokenSource());
+            return lifetime.Token;
+        }
+    }
 
     /// <summary>
     /// Returns the preference used by every operation that targets the provider.
@@ -148,12 +170,26 @@ public sealed class ExternalServices
     public void SetEnabled(OutboundProvider provider, bool enabled)
     {
         var key = Preference(provider) ?? throw new ArgumentOutOfRangeException(nameof(provider));
-        var was = IsEnabled(provider);
-        settings.Set(key, enabled ? "on" : "off");
-        if (was != enabled)
+        if (SetPreference(key, enabled))
         {
             Toggled?.Invoke(this, new ServiceToggledEventArgs(provider, enabled));
         }
+    }
+
+    private bool SetPreference(string key, bool enabled)
+    {
+        CancellationTokenSource? revoked = null;
+        bool changed;
+        lock (_serviceChanges)
+        {
+            changed = (settings.Get(key) != "off") != enabled;
+            settings.Set(key, enabled ? "on" : "off");
+            if (changed && !enabled)
+                _serviceLifetimes.Remove(key, out revoked);
+        }
+        using (revoked)
+            revoked?.Cancel();
+        return changed;
     }
 
     private static string? Preference(OutboundProvider provider) => provider switch

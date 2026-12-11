@@ -1,7 +1,7 @@
 namespace PocketMusic.Core.Metadata.Outbound;
 
 /// <summary>
-/// Purposes allowed to reach the network in M2.
+/// Purposes declared in the privacy allowlist, including operations declared in their own requirements.
 /// </summary>
 public enum OutboundOperation
 {
@@ -49,6 +49,7 @@ public enum OutboundOperation
     /// Find a cover for an album from its source.
     /// </summary>
     CoverFromSources,
+
     /// <summary>
     /// Sign in to the Soulseek server.
     /// </summary>

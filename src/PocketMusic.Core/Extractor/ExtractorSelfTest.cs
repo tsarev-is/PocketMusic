@@ -28,18 +28,33 @@ internal sealed class ExtractorSelfTest(
             if (update is null || !hasNetwork())
                 return Outcome.Deferred;
 
+            using var owner = CancellationTokenSource.CreateLinkedTokenSource(
+                boundary.ServiceLifetime(OutboundProvider.YouTubeMusic),
+                update.Automatic ? boundary.AutomaticUpdatesLifetime : default);
+            using var process = CancellationTokenSource.CreateLinkedTokenSource(token, owner.Token);
+            var resultHosts = new ExtractorResultHosts(update.Operation, OutboundProvider.YouTubeMusic);
             var resolved = false;
             var networkError = false;
             exitCode = await boundary.SendAsync(update, OutboundProvider.YouTubeMusic,
                 () => host.RunAsync(directory, compiled,
-                ["--simulate", "--dump-single-json", "--no-playlist", "--socket-timeout", "15", "--", url],
+                ["--simulate", "--dump-single-json", "--no-playlist", "--socket-timeout", "15", "-f", "bestaudio/best", "--", url],
                 staging, line =>
                 {
-                    if (line.Stream == ExtractorStream.Stdout)
-                        resolved |= IsResolvedVideo(line.Text);
+                    if (line.Stream == ExtractorStream.Stdout && line.Text.StartsWith(ExtractorResultHosts.Redirect, StringComparison.Ordinal))
+                    {
+                        if (!resultHosts.AllowsRedirect(line.Text[ExtractorResultHosts.Redirect.Length..]))
+                            throw new OutboundBlockedException();
+                    }
+                    else if (line.Stream == ExtractorStream.Stdout && IsResolvedVideo(line.Text))
+                    {
+                        if (resultHosts.ReadPair(line.Text) is null)
+                            throw new OutboundBlockedException();
+                        resolved = true;
+                    }
                     else
                         networkError |= IsNetworkError(line.Text);
-                }, token), exit => exit == 0 && resolved, token).ConfigureAwait(false);
+                }, process.Token, () => boundary.CheckPreferences(update, OutboundProvider.YouTubeMusic)),
+                exit => exit == 0 && resolved, process.Token, owner.Token).ConfigureAwait(false);
 
             if (exitCode == 0 && resolved)
                 return Outcome.Passed;
@@ -53,6 +68,10 @@ internal sealed class ExtractorSelfTest(
         catch (IOException)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            return Outcome.Failed;
+        }
+        catch (OutboundBlockedException)
+        {
             return Outcome.Failed;
         }
     }

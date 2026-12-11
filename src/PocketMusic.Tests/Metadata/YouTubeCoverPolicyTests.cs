@@ -2,10 +2,16 @@ using System.Net;
 using System.Text.Json;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.DataSafety;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Indexing;
+using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Metadata.CoverArt;
+using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Networking;
 using PocketMusic.Core.Sources.YouTube;
+using PocketMusic.ViewModels;
 
 namespace PocketMusic.Tests.Metadata;
 
@@ -17,7 +23,7 @@ public sealed class YouTubeCoverPolicyTests
     private const string SearchPath = "/youtubei/v1/search";
     private const string BrowsePath = "/youtubei/v1/browse";
 
-    private static string Answer(string name) =>
+    internal static string Answer(string name) =>
         File.ReadAllText(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "cover-sources", name + ".json"));
 
     private static void Configure(CoverFixturesRoutes routes)
@@ -158,17 +164,48 @@ public sealed class YouTubeCoverPolicyTests
     public async Task StaleGrantFailsAfterReenableAndAfterServiceRestart()
     {
         await using var rig = await MetadataRig.CreateAsync(withSources: true);
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE operation_grant SET grant_epoch=3 WHERE operation='CoverFromSources'"));
         var old = await rig.Services.StartCoverRequestAsync(false, default);
+        Assert.That(old!.GrantEpoch, Is.EqualTo(3));
+        long observedOnCancel = -1;
+        using var onCancel = old.OwnerCancellation.Register(() => observedOnCancel = rig.Library.Count(
+            "SELECT grant_epoch FROM operation_grant WHERE operation='CoverFromSources' AND enabled=0"));
+
         await rig.Services.SetCoverFromSourcesAsync(false);
         var restarted = new ExternalServices(rig.Settings, rig.Library.Writer);
         await restarted.CoverPermissionsReady;
         Assert.That(restarted.CoverFromSourcesEnabled, Is.False);
         await restarted.SetCoverFromSourcesAsync(true);
 
-        Assert.That(old!.OwnerCancellation.IsCancellationRequested, Is.True);
+        Assert.That(old.OwnerCancellation.IsCancellationRequested, Is.True);
+        Assert.That(observedOnCancel, Is.EqualTo(4));
         Assert.That(restarted.IsCurrentCoverGrant(old), Is.False);
         var current = await restarted.StartCoverRequestAsync(false, default);
+        Assert.That(current!.GrantEpoch, Is.EqualTo(5));
         Assert.That(restarted.IsCurrentCoverGrant(current!), Is.True);
+    }
+
+    [Test]
+    public async Task PersistedRevocationSurvivesProcessDeathBeforeCancellationAndStaysOutOfSnapshots()
+    {
+        await using var rig = await MetadataRig.CreateAsync(withSources: true);
+        var old = (await rig.Services.StartCoverRequestAsync(false, default))!;
+        // The committed half of the switch, with no opportunity for its in-memory cancellation.
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute(
+            "UPDATE operation_grant SET enabled=0, grant_epoch=grant_epoch+1 WHERE operation='CoverFromSources'"));
+        Assert.That(old.OwnerCancellation.IsCancellationRequested, Is.False);
+
+        var database = new LibraryDatabase(rig.Library.Database.Path);
+        await using var reopened = new LibraryDbWriter(database, rig.Library.Log.For<LibraryDbWriter>());
+        await reopened.MigrateAsync(new MigrationRunner());
+        var restarted = new ExternalServices(rig.Settings, reopened);
+        await restarted.CoverPermissionsReady;
+
+        Assert.That(restarted.CoverFromSourcesEnabled, Is.False);
+        Assert.That(restarted.IsCurrentCoverGrant(old), Is.False);
+        Assert.That(database.Read(c => c.Scalar<long>("SELECT grant_epoch FROM operation_grant")), Is.EqualTo(old.GrantEpoch + 1));
+        Assert.That(database.Read(TableClasses.FindUnclassified), Is.Empty);
+        Assert.That(TableClasses.Classify("operation_grant"), Is.EqualTo(TableClass.Excluded));
     }
 
     [Test]
@@ -204,7 +241,158 @@ public sealed class YouTubeCoverPolicyTests
 
         Assert.That(rig.Network.Requests, Has.Count.EqualTo(3));
         Assert.That((await rig.Journal.ReadAsync()).Single().Blocked, Is.True);
+        Assert.That(rig.Library.Log.Entries.Any(e => e.Message.Contains("OUT-001", StringComparison.Ordinal)), Is.True);
         Assert.That(rig.Library.Count("SELECT count(*) FROM cover_origin"), Is.Zero);
+    }
+
+    [Test]
+    public async Task ArchiveMissAllowsSourceLookupAndJournalUsesTheDisclosedOperationAndService()
+    {
+        await using var rig = await MetadataRig.CreateAsync(withSources: true);
+        Configure(new(rig));
+        rig.Services.SetEnabled(OutboundProvider.CoverArtArchive, true);
+        var id = await CoverPolicyTests.AlbumAsync(rig, group: null);
+
+        await rig.CoverPolicy.RefreshAsync([id]);
+
+        Assert.That(rig.Network.Requests.Select(r => r.Uri.AbsolutePath), Is.EqualTo(new[]
+        {
+            $"/release/{CoverPolicyTests.Release}/front-1200",
+            $"/release/{CoverPolicyTests.Release}/front-500",
+            $"/release/{CoverPolicyTests.Release}/front-250",
+            SearchPath, BrowsePath, "/album-art=w1200-h1200",
+        }));
+        var model = new OutboundLogViewModel(rig.Journal, rig.Library.Time, rig.Library.Log.For<OutboundLogViewModel>());
+        await model.RefreshCommand.ExecuteAsync(null);
+        var row = model.Rows.Single(entry => entry.Text == "Обложки из источников");
+        Assert.That(row.Detail, Does.StartWith("YouTube Music · "));
+        Assert.That(row.Detail, Does.Not.Contain("Artist Album"));
+        Assert.That((await rig.CoverPolicy.CountsAsync()).Missing, Is.Zero);
+    }
+
+    [Test]
+    public async Task AnExistingFolderCoverSkipsSourceLookupWithConsentEnabled()
+    {
+        await using var rig = await MetadataRig.CreateAsync(withSources: true);
+        Configure(new(rig));
+        var id = await CoverPolicyTests.AlbumAsync(rig, mbid: null, group: null);
+        var track = rig.Library.Read(c => CoverAlbum.Read(c, id))!.Tracks.Single();
+        var folder = Path.GetDirectoryName(track.Path)!;
+        var path = Path.Combine(folder, "cover.jpg");
+        var bytes = CoverFixtures.Image(300);
+        File.WriteAllBytes(path, bytes);
+        var hash = CoverImageFacts.ContentHash(bytes);
+        await rig.Library.Writer.ExecuteAsync(c => LibraryIndexer.AttachFolderArtwork(c, folder,
+            new FolderArtwork(path, new ArtworkFacts(hash, "image/jpeg", 300, 300))));
+
+        await rig.CoverPolicy.RefreshAsync([id]);
+
+        Assert.That(rig.Network.Requests, Is.Empty);
+        Assert.That(File.ReadAllBytes(path), Is.EqualTo(bytes));
+        Assert.That(rig.Library.Read(c => CoverAlbum.Read(c, id))!.Sha256, Is.EqualTo(hash));
+    }
+
+    [Test]
+    public async Task DisablingSourceRevokesTheRestOfTheBatchEvenAfterReenableAndKeepsSavedArt()
+    {
+        await using var rig = await MetadataRig.CreateAsync(withSources: true);
+        Configure(new(rig));
+        var first = await CoverPolicyTests.AlbumAsync(rig, mbid: null, group: null);
+        var second = await CoverPolicyTests.AlbumAsync(rig, album: "Second", mbid: null, group: null);
+        var progress = new InlineProgress<(int Done, int Total)>(value =>
+        {
+            if (value.Done != 1)
+                return;
+            rig.Services.SetCoverFromSourcesAsync(false).GetAwaiter().GetResult();
+            rig.Services.SetCoverFromSourcesAsync(true).GetAwaiter().GetResult();
+        });
+
+        await rig.CoverPolicy.RefreshAsync([first, second], progress);
+
+        Assert.That(rig.Network.Requests.Select(r => r.Uri.AbsolutePath),
+            Is.EqualTo(new[] { SearchPath, BrowsePath, "/album-art=w1200-h1200" }));
+        Assert.That(rig.Library.Read(c => c.Query("SELECT release_id FROM cover_origin", row => row.GetInt64(0))),
+            Is.EqualTo(new[] { first }));
+    }
+
+    [Test]
+    public async Task AQueuedMaintenancePortionUsesTheGrantItStartedWith()
+    {
+        await using var rig = await MetadataRig.CreateAsync(withSources: true);
+        Configure(new(rig));
+        var album = await CoverPolicyTests.AlbumAsync(rig, mbid: null, group: null);
+        var work = new CoverRefreshWork(rig.CoverPolicy, rig.Playing);
+        await work.PrepareAsync(default);
+        Assert.That(await work.NextAsync(null, 50, default), Does.Contain(album));
+
+        await rig.Services.SetCoverFromSourcesAsync(false);
+        await rig.Services.SetCoverFromSourcesAsync(true);
+        await work.ProcessAsync(album, default);
+        Assert.That(rig.Network.Requests, Is.Empty);
+
+        await work.PrepareAsync(default);
+        await work.ProcessAsync(album, default);
+        Assert.That(rig.Network.Requests, Has.Count.EqualTo(3));
+    }
+
+    [Test]
+    public async Task ReenablingSourceCoversRestartsMaintenanceWithAFreshGrant()
+    {
+        await using var rig = await MetadataRig.CreateAsync(withSources: true);
+        Configure(new(rig));
+        await CoverPolicyTests.AlbumAsync(rig, mbid: null, group: null);
+        var second = await CoverPolicyTests.AlbumAsync(rig, album: "Second", mbid: null, group: null);
+        var work = new CoverRefreshWork(rig.CoverPolicy, rig.Playing);
+        using var coordinator = new EnrichmentCoordinator(rig.Store, rig.Work, rig.Engine, rig.Rewriter, rig.Batches, rig.Services,
+            rig.Library.Events, rig.Playing, rig.Connectivity, rig.Library.Storage, rig.Library.Time,
+            rig.Library.Log.For<EnrichmentCoordinator>(), work);
+        await coordinator.StartAsync();
+        var firstRequests = 0;
+        rig.Network.Route(FakeWeb.Path(SearchPath), request =>
+        {
+            using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            if (body.RootElement.GetProperty("query").GetString() == "Artist Second")
+                return FakeWeb.JsonAnswer(Answer("search").Replace("\"Album\"", "\"Second\"", StringComparison.Ordinal));
+            if (++firstRequests == 1)
+            {
+                rig.Services.SetCoverFromSourcesAsync(false).GetAwaiter().GetResult();
+                rig.Services.SetCoverFromSourcesAsync(true).GetAwaiter().GetResult();
+            }
+            return FakeWeb.JsonAnswer("{\"tabbedSearchResultsRenderer\":{}}");
+        });
+        rig.Network.Json(FakeWeb.Path(BrowsePath), Answer("browse").Replace("\"Album\"", "\"Second\"", StringComparison.Ordinal));
+
+        Assert.That(await rig.Batches.RunAsync(work, default), Is.EqualTo(MaintenanceOutcome.Done));
+        Assert.That(firstRequests, Is.EqualTo(2));
+        Assert.That(rig.Library.Read(c => CoverAlbum.Read(c, second))!.Provider, Is.EqualTo("ytmusic"));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task SourceMissKeepsAnIdentifiedAlbumPendingWhenArchiveIsOff(bool identifiedEdition)
+    {
+        await using var rig = await MetadataRig.CreateAsync(withSources: true);
+        Configure(new(rig) { DifferentTrack = true });
+        var album = await CoverPolicyTests.AlbumAsync(rig, mbid: identifiedEdition ? CoverPolicyTests.Release : null);
+
+        Assert.That(await rig.CoverPolicy.RefreshOneAsync(album, OutboundIntent.AfterImport, default), Is.EqualTo(CoverRefreshResult.Disabled));
+        Assert.That(rig.Network.Requests.Select(r => r.Uri.AbsolutePath), Is.EqualTo(new[] { SearchPath, BrowsePath }));
+    }
+
+    [Test]
+    public async Task VideoThumbnailThatMeetsTheSizeFloorIsRejectedByTheSquareCheck()
+    {
+        await using var rig = await MetadataRig.CreateAsync(withSources: true);
+        Configure(new(rig));
+        const string thumbnail = "https://i.ytimg.com/vi/fixture/maxresdefault.jpg";
+        rig.Network.Json(FakeWeb.Path(BrowsePath), Answer("browse").Replace(SourceArt, thumbnail, StringComparison.Ordinal));
+        CoverPolicyTests.Image(rig, "/vi/fixture/maxresdefault.jpg", CoverFixtures.Image(1280, 720));
+        var album = await CoverPolicyTests.AlbumAsync(rig, mbid: null, group: null);
+
+        await rig.CoverPolicy.RefreshAsync([album]);
+
+        Assert.That(rig.Network.Requests.Any(request => request.Uri.AbsoluteUri == thumbnail), Is.True);
+        Assert.That(rig.Library.Read(c => CoverAlbum.Read(c, album))!.Sha256, Is.Null);
     }
 
     [Test]
@@ -213,11 +401,19 @@ public sealed class YouTubeCoverPolicyTests
         var op = OutboundOperation.CoverFromSources;
         var image = new Uri("https://lh3.googleusercontent.com/album-cover=w1200-h1200");
         Assert.That(OutboundRegistry.HttpProvider(op, image, HttpMethod.Get, true), Is.EqualTo(OutboundProvider.YouTubeMusic));
-        Assert.That(OutboundRegistry.HttpProvider(op, new Uri("https://i.ytimg.com/vi/fixture/sddefault.jpg"), HttpMethod.Get, true), Is.Null);
+        Assert.That(OutboundRegistry.HttpProvider(op, new Uri("https://i.ytimg.com/vi/fixture/sddefault.jpg"), HttpMethod.Get, true),
+            Is.EqualTo(OutboundProvider.YouTubeMusic));
         Assert.That(OutboundRegistry.HttpProvider(null, image, HttpMethod.Get, false), Is.Null);
+        Assert.That(OutboundRegistry.HttpProvider((OutboundOperation)97, image, HttpMethod.Get, false), Is.Null);
         Assert.That(OutboundRegistry.HttpProvider(op, new Uri("https://lh3.googleusercontent.com.example/cover"), HttpMethod.Get, true), Is.Null);
         Assert.That(OutboundRegistry.HttpProvider(op, new Uri("https://music.youtube.com/youtubei/v1/player"), HttpMethod.Post, false), Is.Null);
-        Assert.That(OutboundRegistry.AllowsProcess(op, OutboundProvider.YouTubeMusic), Is.False);
+        Assert.That(OutboundRegistry.AllowsProcess(op, OutboundProvider.YouTubeMusic), Is.True);
+        Assert.That(OutboundRegistry.AllowsProcess(op, OutboundProvider.YouTube), Is.False);
+    }
+
+    private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
     }
 
     private sealed class CoverFixturesRoutes(MetadataRig rig)

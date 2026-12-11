@@ -80,6 +80,9 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
         UPDATE outbound_log SET unsuccessful=unsuccessful-1, cancelled=cancelled+1, ok=0 WHERE id=@id
         """, ("@id", id)));
 
+    internal Task BlockAsync(string id) => writer.ExecuteAsync(c => c.Execute(
+        "UPDATE outbound_log SET blocked=1, ok=0 WHERE id=@id", ("@id", id)));
+
     /// <summary>
     /// Removes attempts older than thirty days.
     /// </summary>

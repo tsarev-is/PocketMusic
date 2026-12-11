@@ -33,6 +33,13 @@ public sealed class OutboundIntent
 
     internal Guid RunId { get; } = Guid.NewGuid();
 
+    internal OutboundIntent ForCoverAlbum() => new(Operation, WifiOnly)
+    {
+        GrantEpoch = GrantEpoch,
+        OwnerCancellation = OwnerCancellation,
+        MayDispatch = MayDispatch,
+    };
+
     /// <summary>
     /// Returns an intent for an explicit network search trigger, or null when the event should stay local.
     /// </summary>

@@ -54,7 +54,8 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
     /// <returns>
     /// The client.
     /// </returns>
-    public HttpClient CreateClient(Func<HttpMessageHandler, HttpMessageHandler> decorate) => CreateClient(decorate(Transport()));
+    public HttpClient CreateClient(Func<HttpMessageHandler, HttpMessageHandler> decorate) =>
+        CreateClient(Transport(), decorate);
 
     private static SocketsHttpHandler Transport() => new()
     {
@@ -64,11 +65,24 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
         UseCookies = false,
     };
 
-    internal HttpClient CreateClient(HttpMessageHandler transport)
+    internal HttpClient CreateClient(HttpMessageHandler transport, Func<HttpMessageHandler, HttpMessageHandler>? decorate = null)
     {
-        var client = new HttpClient(new AllowedRedirects(boundary, transport)) { Timeout = Timeout.InfiniteTimeSpan };
+        var dispatch = new GrantDispatch(boundary, transport);
+        var client = new HttpClient(new AllowedRedirects(boundary, decorate?.Invoke(dispatch) ?? dispatch)) { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("PocketMusic", "1"));
         return client;
+    }
+
+    private sealed class GrantDispatch(OutboundBoundary boundary, HttpMessageHandler transport) : DelegatingHandler(transport)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.Options.TryGetValue(Operation, out var intent) && intent.Operation == OutboundOperation.CoverFromSources)
+                boundary.CheckPreferences(intent, OutboundProvider.YouTubeMusic);
+
+            token.ThrowIfCancellationRequested();
+            return await base.SendAsync(request, token).ConfigureAwait(false);
+        }
     }
 
     private sealed class AllowedRedirects(OutboundBoundary boundary, HttpMessageHandler transport) : DelegatingHandler(transport)
@@ -80,6 +94,14 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
         {
             request.Options.TryGetValue(Operation, out var intent);
             request.Options.TryGetValue(OwnerCancellation, out var ownerCancellation);
+            using var grantCancellation = intent is { GrantEpoch: not null, OwnerCancellation.CanBeCanceled: true }
+                ? CancellationTokenSource.CreateLinkedTokenSource(token, intent.OwnerCancellation) : null;
+            if (grantCancellation is not null)
+            {
+                token = grantCancellation.Token;
+                ownerCancellation = intent!.OwnerCancellation;
+            }
+
             var uri = request.RequestUri!;
             OutboundProvider? origin = null;
             for (var hop = 0; ; hop++)
@@ -95,6 +117,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
                 using var redirected = hop == 0 ? null : new HttpRequestMessage(HttpMethod.Get, uri);
                 if (redirected is not null)
                 {
+                    redirected.Options.Set(Operation, intent);
                     // The agent the caller declared (the open databases ask for contact details) follows the redirect; no other header does.
                     if (request.Headers.UserAgent.Count > 0)
                         redirected.Headers.UserAgent.ParseAdd(request.Headers.UserAgent.ToString());

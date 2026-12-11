@@ -494,8 +494,7 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
     {
         if (!_playing.IsPlaying && _coverWork is not null && (_services.IsEnabled(OutboundProvider.CoverArtArchive) || _services.CoverFromSourcesEnabled))
         {
-            _batches.ResetCursor(_coverWork.Name);
-            _batches.WorkAdded(_coverWork);
+            _batches.WorkAdded(_coverWork, restart: true);
         }
     }
 

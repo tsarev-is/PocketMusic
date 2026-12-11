@@ -101,6 +101,7 @@ public sealed class CoverPolicy(LibraryDbWriter writer, CoverArtClient archive, 
     public async Task RefreshAsync(IEnumerable<long>? albums = null, IProgress<(int Done, int Total)>? progress = null,
         CancellationToken token = default)
     {
+        var sourceGrant = await StartSourceRefreshAsync(OutboundIntent.AfterImport, wifiOnly: false, token).ConfigureAwait(false);
         await writer.Ready.WaitAsync(token).ConfigureAwait(false);
         await PrepareRefreshAsync(token).ConfigureAwait(false);
         var ids = albums?.Distinct().ToList() ?? await RefreshableAsync(null, int.MaxValue, token).ConfigureAwait(false);
@@ -109,7 +110,7 @@ public sealed class CoverPolicy(LibraryDbWriter writer, CoverArtClient archive, 
         for (var i = 0; i < ids.Count; i++)
         {
             token.ThrowIfCancellationRequested();
-            await RefreshOneAsync(ids[i], OutboundIntent.AfterImport, token, discoverOtherEdition: true).ConfigureAwait(false);
+            await RefreshWithGrantAsync(ids[i], OutboundIntent.AfterImport, sourceGrant, token, discoverOtherEdition: true).ConfigureAwait(false);
             progress?.Report((i + 1, ids.Count));
         }
     }
@@ -132,8 +133,17 @@ public sealed class CoverPolicy(LibraryDbWriter writer, CoverArtClient archive, 
             await archive.FindFrontAsync(mbid, false, intent, token, aboveSize: SizeFloor(album)).ConfigureAwait(false);
     }
 
-    internal async Task<CoverRefreshResult> RefreshOneAsync(long releaseId, OutboundIntent intent, CancellationToken token,
-        bool wifiOnly = false, bool discoverOtherEdition = false)
+    internal async Task<CoverRefreshResult> RefreshOneAsync(long releaseId, OutboundIntent intent, CancellationToken token, bool wifiOnly = false)
+    {
+        var sourceGrant = await StartSourceRefreshAsync(intent, wifiOnly, token).ConfigureAwait(false);
+        return await RefreshWithGrantAsync(releaseId, intent, sourceGrant, token).ConfigureAwait(false);
+    }
+
+    internal Task<OutboundIntent?> StartSourceRefreshAsync(OutboundIntent intent, bool wifiOnly, CancellationToken token) =>
+        youtube is null ? Task.FromResult<OutboundIntent?>(null) : services.StartCoverRequestAsync(wifiOnly, token, intent.MayDispatch);
+
+    internal async Task<CoverRefreshResult> RefreshWithGrantAsync(long releaseId, OutboundIntent intent, OutboundIntent? sourceGrant,
+        CancellationToken token, bool discoverOtherEdition = false)
     {
         try
         {
@@ -159,11 +169,14 @@ public sealed class CoverPolicy(LibraryDbWriter writer, CoverArtClient archive, 
 
             if (album.Sha256 is null && youtube is not null)
             {
-                using var selection = await youtube.FindAsync(album, wifiOnly, token, intent.MayDispatch).ConfigureAwait(false);
+                using var selection = await youtube.FindAsync(album, sourceGrant?.ForCoverAlbum(), token).ConfigureAwait(false);
                 if (selection is not null)
                 {
                     if (await publisher.PublishManagedAsync(releaseId, selection.Source, null, token, grant: selection.Grant).ConfigureAwait(false))
+                    {
                         await youtube.ReleaseCompletedDownloadsAsync(releaseId).ConfigureAwait(false);
+                        return CoverRefreshResult.Applied;
+                    }
                     return CoverRefreshResult.Done;
                 }
             }
@@ -171,7 +184,7 @@ public sealed class CoverPolicy(LibraryDbWriter writer, CoverArtClient archive, 
             if (discoverOtherEdition && archiveEnabled && album.Sha256 is null && album.Mbid is not null && album.Group is { } groupId)
                 await archive.FindFrontAsync(groupId, true, intent, token).ConfigureAwait(false);
 
-            return !archiveEnabled && (id is not null || !services.CoverFromSourcesEnabled)
+            return !archiveEnabled && (id is not null || sourceGrant is null || sourceGrant.OwnerCancellation.IsCancellationRequested)
                 ? CoverRefreshResult.Disabled : CoverRefreshResult.Done;
         }
         catch (OutboundServiceDisabledException)

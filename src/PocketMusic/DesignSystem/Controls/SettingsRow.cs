@@ -36,6 +36,7 @@ public sealed class SettingsRow : Grid
     private string? _current;
     private string? _detail;
     private Control? _action;
+    private TextBlock? _rowActionLabel;
     private Control? _placeholder;
     private int _reservedLines;
     private bool _placeValueBelowLabel;
@@ -169,6 +170,24 @@ public sealed class SettingsRow : Grid
         ArrangeValue(GetValue(FontScaleProperty));
     }
 
+    /// <summary>
+    /// Labels the action of a pressable row within its shared press surface.
+    /// </summary>
+    public void SetRowActionLabel(string text)
+    {
+        if (_rowActionLabel is null)
+        {
+            _content.Classes.Add("row-action");
+            _rowActionLabel = MakeText("Subhead");
+            _rowActionLabel.Classes.Add("row-action-label");
+            _rowActionLabel.Role(TextBlock.ForegroundProperty, "Accent");
+            _layout.Children.Add(_rowActionLabel);
+        }
+        _rowActionLabel.Text = text;
+        ArrangeValue(GetValue(FontScaleProperty));
+        UpdateName();
+    }
+
     internal void OnHold(Action menu)
     {
         if (_content is MediaCard button) button.MenuRequested += menu;
@@ -197,7 +216,13 @@ public sealed class SettingsRow : Grid
         var hasTrailingValue = _trailing == _valueSlot && (_valueSlot.Children.Count > 1 || _value.IsVisible);
         var columns = hasTrailingValue ? "3*,2*" : "*,Auto";
         _layout.ColumnDefinitions = new(stacked ? "*" : columns);
-        _layout.RowDefinitions = new(stacked ? "Auto,Auto" : "Auto");
+        var rows = stacked ? "Auto,Auto" : "Auto";
+        _layout.RowDefinitions = new(_rowActionLabel is null ? rows : rows + ",Auto");
+        if (_rowActionLabel is not null)
+        {
+            SetRow(_rowActionLabel, stacked ? 2 : 1);
+            SetColumnSpan(_rowActionLabel, stacked ? 1 : 2);
+        }
         SetColumn(_trailing, stacked ? 0 : 1);
         SetRow(_trailing, stacked ? 1 : 0);
         _trailing.HorizontalAlignment = _trailing == _switch ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
@@ -221,7 +246,7 @@ public sealed class SettingsRow : Grid
     }
 
     private void UpdateName() => AutomationProperties.SetName(_content,
-        string.Join(", ", new[] { _label.Text, _kind, _current, _detail }.Where(part => !string.IsNullOrEmpty(part))));
+        string.Join(", ", new[] { _label.Text, _kind, _current, _detail, _rowActionLabel?.Text }.Where(part => !string.IsNullOrEmpty(part))));
 
     private static TextBlock MakeText(string style)
     {

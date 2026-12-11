@@ -26,7 +26,7 @@ internal sealed record CoverSelection(CoverSource Source, OutboundIntent? Grant 
 /// <summary>
 /// Carries album artwork from an explicit download and finds artwork for albums the archive could not cover.
 /// </summary>
-public sealed partial class YouTubeCoverSource(LibraryDbWriter writer, ExternalServices services, CoverArtClient cache,
+public sealed partial class YouTubeCoverSource(LibraryDbWriter writer, CoverArtClient cache,
     YouTubeMusicSearch search, YouTubeAlbums albums, YouTubeArtwork searchImages, IPublishFileSystem files,
     IAppDirectories directories, ILogger<YouTubeCoverSource> logger)
 {
@@ -81,14 +81,18 @@ public sealed partial class YouTubeCoverSource(LibraryDbWriter writer, ExternalS
         }
     }
 
-    internal async Task<CoverSelection?> FindAsync(CoverAlbum album, bool wifiOnly, CancellationToken token, Func<bool>? mayDispatch = null)
+    internal async Task<CoverSelection?> FindAsync(CoverAlbum album, OutboundIntent? intent, CancellationToken token)
     {
         var job = await FindDownloadAsync(album, token).ConfigureAwait(false);
         if (job is { Bytes: { } bytes } && CoverImageFacts.Read(bytes, 600) is { } pinned)
             return FromDownload(album.Id, job, bytes, pinned);
 
+        if (intent is null || intent.OwnerCancellation.IsCancellationRequested)
+            return null;
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, intent.OwnerCancellation);
         if (job is not null || album.Provider == "ytmusic")
-            return await FindOnNetworkAsync(album, job, wifiOnly, null, token, mayDispatch).ConfigureAwait(false);
+            return await FindOnNetworkAsync(album, job, intent, null, linked.Token).ConfigureAwait(false);
 
         // A changed track list can turn a previous miss into a match. Keep the identity local.
         var trackList = album.Tracks.DistinctBy(track => track.Id)
@@ -98,11 +102,11 @@ public sealed partial class YouTubeCoverSource(LibraryDbWriter writer, ExternalS
         var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(
             identity.Select(part => FormattableString.Invariant($"{part.Length}:{part}"))))));
         var slot = _lookups[(uint)StringComparer.Ordinal.GetHashCode(key) % _lookups.Length];
-        await slot.WaitAsync(token).ConfigureAwait(false);
+        await slot.WaitAsync(linked.Token).ConfigureAwait(false);
         try
         {
-            return await cache.IsYouTubeLookupMissingAsync(key, token).ConfigureAwait(false) ? null :
-                await FindOnNetworkAsync(album, null, wifiOnly, key, token, mayDispatch).ConfigureAwait(false);
+            return await cache.IsYouTubeLookupMissingAsync(key, linked.Token).ConfigureAwait(false) ? null :
+                await FindOnNetworkAsync(album, null, intent, key, linked.Token).ConfigureAwait(false);
         }
         finally
         {
@@ -111,39 +115,34 @@ public sealed partial class YouTubeCoverSource(LibraryDbWriter writer, ExternalS
     }
 
     private async Task<CoverSelection?> FindOnNetworkAsync(CoverAlbum album, DownloadCoverReference? job,
-        bool wifiOnly, string? lookupKey, CancellationToken token, Func<bool>? mayDispatch)
+        OutboundIntent intent, string? lookupKey, CancellationToken token)
     {
-        var intent = await services.StartCoverRequestAsync(wifiOnly, token, mayDispatch).ConfigureAwait(false);
-        if (intent is null)
-            return null;
-
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, intent.OwnerCancellation);
         try
         {
             if (job is { } source)
             {
-                var response = await FindForDownloadAsync(source, intent, linked.Token).ConfigureAwait(false);
+                var response = await FindForDownloadAsync(source, intent, token).ConfigureAwait(false);
                 return response is null ? null : new(response with { VerifiedReleaseId = album.Id }, intent);
             }
 
             // Only the artist and album title are sent. The comparison with the collection happens locally.
             if (album.Provider == "ytmusic" && album.Reference is { } id && IsAlbumId(id))
             {
-                var known = await albums.ReadAsync(id, intent, linked.Token).ConfigureAwait(false);
+                var known = await albums.ReadAsync(id, intent, token).ConfigureAwait(false);
                 if (known is null || !Matches(album, known))
                     return null;
-                var restored = await FetchAsync(id, known.CoverUrl, intent, linked.Token).ConfigureAwait(false);
+                var restored = await FetchAsync(id, known.CoverUrl, intent, token).ConfigureAwait(false);
                 return restored is null ? null : new(restored with { VerifiedReleaseId = album.Id }, intent);
             }
 
-            var results = await search.FindAlbumsAsync(album.Artist + " " + album.Title, intent, linked.Token).ConfigureAwait(false);
+            var results = await search.FindAlbumsAsync(album.Artist + " " + album.Title, intent, token).ConfigureAwait(false);
             var candidates = results.Where(r => IsAlbumId(r.Id) && Same(r.Title, album.Title) &&
                 r.Artists.Any(a => Same(a, album.Artist))).DistinctBy(r => r.Id).Take(5);
             (RawResult Result, AlbumEdition Edition)? match = null;
             var incomplete = false;
             foreach (var result in candidates)
             {
-                var edition = await albums.ReadAsync(result.Id, intent, linked.Token).ConfigureAwait(false);
+                var edition = await albums.ReadAsync(result.Id, intent, token).ConfigureAwait(false);
                 if (edition is null)
                 {
                     incomplete = true;
@@ -154,22 +153,18 @@ public sealed partial class YouTubeCoverSource(LibraryDbWriter writer, ExternalS
                 if (match is not null)
                 {
                     if (lookupKey is not null)
-                        await cache.RememberMissingYouTubeLookupAsync(lookupKey, linked.Token).ConfigureAwait(false);
+                        await cache.RememberMissingYouTubeLookupAsync(lookupKey, token).ConfigureAwait(false);
                     return null;
                 }
                 match = (result, edition);
             }
 
             var image = match is { } found
-                ? await FetchAsync(found.Result.Id, found.Edition.CoverUrl ?? found.Result.ThumbnailUrl, intent, linked.Token).ConfigureAwait(false)
+                ? await FetchAsync(found.Result.Id, found.Edition.CoverUrl ?? found.Result.ThumbnailUrl, intent, token).ConfigureAwait(false)
                 : null;
             if (image is null && lookupKey is not null && !incomplete)
-                await cache.RememberMissingYouTubeLookupAsync(lookupKey, linked.Token).ConfigureAwait(false);
+                await cache.RememberMissingYouTubeLookupAsync(lookupKey, token).ConfigureAwait(false);
             return image is null ? null : new(image with { VerifiedReleaseId = album.Id }, intent);
-        }
-        catch (OperationCanceledException) when (intent.OwnerCancellation.IsCancellationRequested && !token.IsCancellationRequested)
-        {
-            return null;
         }
         catch (Exception ex) when (ex is SourceSearchException or OutboundServiceDisabledException)
         {
@@ -291,8 +286,7 @@ public sealed partial class YouTubeCoverSource(LibraryDbWriter writer, ExternalS
         id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-');
 
     private static bool IsAlbumArtUrl(string? url) => Uri.TryCreate(url, UriKind.Absolute, out var address) &&
-        address.Scheme == "https" && address.Query.Length == 0 &&
-        address.IdnHost.EndsWith(".googleusercontent.com", StringComparison.Ordinal);
+        OutboundRegistry.IsCoverImage(address);
 
     internal static int? RequestedSize(string url) =>
         int.TryParse(Dimensions().Match(url).Groups[1].Value, out var size) ? size : null;

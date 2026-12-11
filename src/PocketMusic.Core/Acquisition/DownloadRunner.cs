@@ -1075,6 +1075,14 @@ public sealed class DownloadRunner
                     EngineError.ResponseBroken => DownloadReason.ResponseBroken,
                     _ => DownloadReason.ExtractorBroken,
                 };
+                if (error == EngineError.Blocked && code == "outbound_blocked")
+                {
+                    // A retry must fetch fresh bytes after the extractor reported an unapproved host.
+                    DeleteQuietly(TrackFolderOf(track));
+                    await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, final,
+                        job => detail(job) with { StagedFile = null, BytesDone = 0 }).ConfigureAwait(false);
+                    break;
+                }
                 await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, final, detail).ConfigureAwait(false);
                 if (final == DownloadReason.Protected)
                 {

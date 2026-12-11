@@ -14,7 +14,7 @@ Pocket Music plays the music you keep in the phone's own folder `Music/PocketMus
 - Downloads: tracks, albums, playlists and artist discographies from YouTube Music or a shared link, in the background, with pause, retry, Wi-Fi only and a notification; the bundled yt-dlp updates itself (see "Downloads" and "yt-dlp runtime").
 - To sign in to Soulseek, open «Настройки», then «Источники» and «Soulseek». Search peer folders, choose album copies against a MusicBrainz edition, and resume interrupted transfers in Downloads. Soulseek downloads wait for Wi-Fi by default. Collection sharing is off until confirmed and runs on Wi-Fi while the client is connected.
 - Metadata: MusicBrainz identification and Cover Art Archive covers for imported tracks (see "Metadata enrichment").
-- Privacy: every network request has a named purpose and goes into the 30-day journal «Что приложение отправляло» (see "Privacy and outbound requests").
+- Privacy: the 30-day journal «Что приложение отправляло» records outbound operations by purpose and service (see "Privacy and outbound requests").
 - Now Playing: cover, seek, sleep timer, sound output, track details; synced lyrics follow the current line (a tap seeks, up to five lines can be shared); the queue sheet shows the history and the upcoming tracks, reorders them and saves them as a playlist. Playback goes on in the background with a notification, headset and Bluetooth controls, volume leveling (ReplayGain) and a preamp.
 - Lyrics and credits: the text of a track comes from its tags or, for tracks imported after the install, from LRCLIB (never while music plays; the switch is in «Настройки → Приватность → Внешние сервисы»); «Текст» in a track menu opens it for any track; «О треке» shows the credits from MusicBrainz and the playlists of the track; the search finds lyric lines offline («В текстах») and plays from the found line.
 - Import: «Поделиться», «Добавить файлы», ZIP archives and the search for music elsewhere on the phone (see "Import").
@@ -117,6 +117,12 @@ Use the same intent and a registry provider when calling `IExtractorRuntime.RunA
 original Wi-Fi constraint. Consult `ExternalServices.IsEnabled` before scheduling work for a service. The transport
 checks that preference again before sending. The log providers redact diagnostic messages, and the settings
 archive also removes paths and channel names when the owner enables that option.
+
+Cover refreshes capture their permission number when the work starts. Switching off «Обложки из источников»
+commits a new number before cancelling queued and active requests. The HTTP boundary validates the permission,
+service and destination at each request and redirect. For grant-backed yt-dlp work, the runtime checks permission
+at the launch of each of the two processes, resolution and download. Revocation stops the process and discards
+partial files. The runtime validates the page and stream addresses reported by yt-dlp, which follows its own redirects.
 
 ## Install on a phone
 

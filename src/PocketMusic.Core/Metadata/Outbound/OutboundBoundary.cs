@@ -7,6 +7,12 @@ namespace PocketMusic.Core.Metadata.Outbound;
 /// </summary>
 public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices services, Func<bool> hasWifi, ILogger<OutboundBoundary> logger)
 {
+    internal CancellationToken ServiceLifetime(OutboundProvider provider) => services.ServiceLifetime(provider);
+
+    internal CancellationToken AutomaticUpdatesLifetime => services.AutomaticUpdatesLifetime;
+
+    internal void SetAutomaticUpdates(bool enabled) => services.SetAutomaticUpdates(enabled);
+
     internal async Task<OutboundBlockedException> BlockedAsync(OutboundIntent? intent, OutboundProvider? provider, CancellationToken token)
     {
         logger.LogWarning("{Code}: outbound operation blocked.", "OUT-001");
@@ -26,7 +32,7 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
 
     internal async Task<T> SendAsync<T>(OutboundIntent intent, OutboundProvider provider, Func<Task<T>> send,
         Func<T, bool> succeeded, CancellationToken token, CancellationToken ownerCancellation = default,
-        bool optional = false, bool completesRun = false)
+        bool optional = false, bool completesRun = false, CancellationToken serviceRevocation = default)
     {
         CheckPreferences(intent, provider);
         // Commit before dispatch so a killed process or failed transport still leaves an audit record.
@@ -47,16 +53,23 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
         {
             result = await send().ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is OutboundServiceDisabledException or PlaybackDeferredException)
+        catch (Exception exception) when (exception is OutboundServiceDisabledException or OutboundWifiRequiredException or PlaybackDeferredException)
         {
             // The service was switched off, or music started, while the request waited for its turn: nothing was sent, so nothing
             // is recorded.
-            await journal.DiscardAsync(id).ConfigureAwait(false);
+            await journal.DiscardAsync(id, optional).ConfigureAwait(false);
             throw;
         }
-        catch (OperationCanceledException) when (ownerCancellation.IsCancellationRequested)
+        catch (OperationCanceledException) when (ownerCancellation.IsCancellationRequested ||
+            intent.OwnerCancellation.IsCancellationRequested || serviceRevocation.IsCancellationRequested)
         {
             if (!optional) await journal.CancelAsync(id).ConfigureAwait(false);
+            throw;
+        }
+        catch (OutboundBlockedException)
+        {
+            logger.LogWarning("{Code}: outbound result blocked.", "OUT-001");
+            await journal.BlockAsync(id).ConfigureAwait(false);
             throw;
         }
 

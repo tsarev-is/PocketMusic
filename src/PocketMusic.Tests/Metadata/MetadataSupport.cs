@@ -324,7 +324,7 @@ internal sealed class MetadataRig : IAsyncDisposable
             var yt = new YouTubeMusicClient(clients, new YouTubeHealth(library.Writer, library.Time), _ => Network);
             SearchArt = new YouTubeArtwork(clients, library.Log.For<YouTubeArtwork>(), _ => Network);
             var search = new YouTubeMusicSearch(yt, null!, Services, library.Log.For<YouTubeMusicSearch>());
-            YouTubeCovers = new YouTubeCoverSource(library.Writer, Services, Covers, search,
+            YouTubeCovers = new YouTubeCoverSource(library.Writer, Covers, search,
                 new YouTubeAlbums(yt, library.Log.For<YouTubeAlbums>()), SearchArt, Files,
                 new AppDirectories(Path.Combine(library.Root, "files"), Path.Combine(library.Root, "no-backup")),
                 library.Log.For<YouTubeCoverSource>());
