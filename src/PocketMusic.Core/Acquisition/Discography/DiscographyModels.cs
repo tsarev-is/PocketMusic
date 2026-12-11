@@ -107,18 +107,19 @@ public sealed record EditionPresence(IReadOnlyDictionary<int, OwnedTrack> Tracks
     public string? Format => Complete && Tracks.Values.Select(t => t.Format).Distinct().Count() == 1 ? Tracks.Values.First().Format : null;
 }
 
-public sealed record AlbumCopyTrack(int Index, string Id, string Title, long? DurationMs);
+public sealed record AlbumCopyTrack(int Index, string Id, string Title, long? DurationMs, long? Size = null, string? Url = null);
 
 public sealed record AlbumCopy(string Id, string Title, string Artist, IReadOnlyList<AlbumCopyTrack> Tracks, double Officiality,
     AudioFormat? Format = null, string Source = "YouTubeMusic", double Availability = 1, bool IsPlaylist = true)
 {
     public string? Url => IsPlaylist ? "https://music.youtube.com/playlist?list=" + Uri.EscapeDataString(Id) : null;
+    public Sources.Soulseek.SoulseekPeer? Peer { get; init; }
 }
 
 public sealed record AlbumCandidate(AlbumCopy Copy, IReadOnlyDictionary<int, AlbumCopyTrack> Matches, int Total, int DurationsMatched = 0)
 {
     public long Estimate(IEnumerable<int> positions) => positions.Distinct().Where(Matches.ContainsKey)
-        .Sum(p => DiscographyMatching.TrackEstimate(Matches[p].DurationMs, Copy.Format?.BitrateKbps ?? 160));
+        .Sum(p => Matches[p].Size ?? DiscographyMatching.TrackEstimate(Matches[p].DurationMs, Copy.Format?.BitrateKbps ?? 160));
 }
 
 public sealed record PreparedAlbum(DiscographyEdition Edition, EditionPresence Presence, IReadOnlyList<AlbumCandidate> Candidates,

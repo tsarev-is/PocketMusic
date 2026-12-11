@@ -9,4 +9,8 @@ public static class SourceIds
     /// The Bandcamp source identifier.
     /// </summary>
     public const string Bandcamp = "Bandcamp";
+    /// <summary>
+    /// The Soulseek source identifier.
+    /// </summary>
+    public const string Soulseek = "Soulseek";
 }

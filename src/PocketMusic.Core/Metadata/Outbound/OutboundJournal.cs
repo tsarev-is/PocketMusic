@@ -17,13 +17,32 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
         await writer.Ready.WaitAsync(token).ConfigureAwait(false);
         return await writer.Database.ReadAsync(c => c.Query(
             "SELECT operation, provider, at, ok, blocked, cancelled>0 AND unsuccessful=0 AND blocked=0 FROM outbound_log WHERE at >= @cutoff ORDER BY at DESC, rowid DESC",
-            r => new OutboundEntry(Parse<OutboundOperation>(r.GetString(0)), Parse<OutboundProvider>(r.GetString(1)),
+            r => new OutboundEntry(ReadOperation(r.GetString(0)), Parse<OutboundProvider>(r.GetString(1)),
                 DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2)), r.GetBoolean(3), r.GetBoolean(4), r.GetBoolean(5)), ("@cutoff", Cutoff)), token)
             .ConfigureAwait(false);
     }
 
     private static T? Parse<T>(string text) where T : struct, Enum =>
         Enum.TryParse<T>(text, out var value) && Enum.IsDefined(value) ? value : null;
+
+    private static OutboundOperation? ReadOperation(string operation) => operation switch
+    {
+        "soulseek.login" => OutboundOperation.SoulseekLogin,
+        "soulseek.search" => OutboundOperation.SoulseekSearch,
+        "soulseek.download" => OutboundOperation.SoulseekDownload,
+        "soulseek.share" => OutboundOperation.SoulseekShare,
+        _ => Parse<OutboundOperation>(operation),
+    };
+
+    private static string OperationName(OutboundOperation? operation) => operation switch
+    {
+        OutboundOperation.SoulseekLogin => "soulseek.login",
+        OutboundOperation.SoulseekSearch => "soulseek.search",
+        OutboundOperation.SoulseekDownload => "soulseek.download",
+        OutboundOperation.SoulseekShare => "soulseek.share",
+        { } op when Enum.IsDefined(op) => op.ToString(),
+        _ => "Unknown",
+    };
 
     internal async Task<string> BeginAsync(OutboundIntent? intent, OutboundProvider? provider, bool blocked, CancellationToken token, bool optional = false)
     {
@@ -38,7 +57,7 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
             RETURNING id
             """,
             ("@id", Guid.NewGuid()), ("@run", intent?.RunId ?? Guid.NewGuid()),
-            ("@op", intent?.Operation is { } op && Enum.IsDefined(op) ? op.ToString() : "Unknown"),
+            ("@op", OperationName(intent?.Operation)),
             ("@provider", provider is { } p && Enum.IsDefined(p) ? p.ToString() : "Unknown"),
             ("@at", clock.GetUtcNow().ToUnixTimeMilliseconds()), ("@blocked", blocked), ("@essential", optional ? 0 : 1))!, token).ConfigureAwait(false);
     }

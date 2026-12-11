@@ -72,9 +72,21 @@ public sealed class NetworkTrackRow : Grid
         // A copy of another source than YouTube Music says where it is from.
         if (card.Primary.Raw.Source == "SoundCloud")
             marks.Children.Add(Badge(OnlineSearchTexts.SourceNameOf(card.Primary.Raw.Source)));
+        if (card.Primary.Raw.Soulseek is { } soulseek)
+        {
+            marks.Children.Add(Badge("Soulseek"));
+            var parsed = Core.Sources.Soulseek.SoulseekPaths.Parse(soulseek.Hit.File);
+            texts.Children.Add(Ui.Paragraph(SoulseekResultDetails.Info(soulseek), "Caption"));
+            if (parsed.Suspicious)
+                texts.Children.Add(Ui.Paragraph("Подозрительный размер", "Caption"));
+            if (!parsed.Recognized)
+                texts.Children.Add(Ui.Paragraph("Теги не распознаны", "Caption"));
+            if (!card.DurationChecked)
+                texts.Children.Add(Ui.Paragraph(OnlineSearchTexts.DurationUnchecked, "Caption"));
+        }
         if (OnlineSearchTexts.RestrictionText(card.Primary.Raw.Restriction) is { } restriction)
             marks.Children.Add(Ui.Text(restriction, "Caption"));
-        if (OnlineSearchTexts.QualityCaption(card.Primary.Raw.Format) is { Length: > 0 } quality)
+        if (card.Primary.Raw.Soulseek is null && OnlineSearchTexts.QualityCaption(card.Primary.Raw.Format) is { Length: > 0 } quality)
             marks.Children.Add(Ui.Text(quality, "Caption"));
         if (card.Owned.State != OwnedState.No)
             marks.Children.Add(Ui.Text(OnlineSearchTexts.Owned, "Caption"));
@@ -84,7 +96,7 @@ public sealed class NetworkTrackRow : Grid
             marks.Children.Add(Ui.Text(OnlineSearchTexts.BetterCopy, "Caption"));
         marks.IsVisible = marks.Children.Count > 0;
         texts.Children.Add(marks);
-        if (!card.DurationChecked)
+        if (!card.DurationChecked && card.Primary.Raw.Soulseek is null)
             texts.Children.Add(Ui.Paragraph(OnlineSearchTexts.DurationUnchecked, "Caption"));
         texts.Children.Add(_status);
         _status.IsVisible = false;

@@ -1,14 +1,16 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
-using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.CoverArt;
+using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
-using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Search.Matching;
+using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
-using PocketMusic.Core.Sources.YouTube;
 using PocketMusic.Core.Sources.Bandcamp;
+using PocketMusic.Core.Sources.Soulseek;
 using PocketMusic.Core.Sources.SoundCloud;
+using PocketMusic.Core.Sources.YouTube;
 
 namespace PocketMusic.Core.Acquisition.Discography;
 
@@ -37,7 +39,7 @@ public sealed record DiscographyJob(DiscographyEdition? Edition = null, int? Pos
 /// Prepares explicit album selections, and records the confirmed edition, budget and candidate list in the download tree.
 /// </summary>
 public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCatalog catalog, YouTubeDiscography youtube, YouTubeMusicSearch search,
-    DownloadCoordinator downloads, IDownloadFiles files, IStorageAccess storage, IAppDirectories directories, ILogger<DiscographyDownloads> logger, YouTubeCoverSource? coverSource = null)
+    DownloadCoordinator downloads, IDownloadFiles files, IStorageAccess storage, IAppDirectories directories, ILogger<DiscographyDownloads> logger, YouTubeCoverSource? coverSource = null, SoulseekSearch? soulseek = null)
 {
     public long FreeSpace => Math.Min(files.FreeSpace(directories.StagingDirectory), files.FreeSpace(storage.CollectionRoot));
 
@@ -107,6 +109,35 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
                 albums[edition.Id] = albums[edition.Id] with { Candidates = direct, SearchFailed = direct.Count == 0 };
             }
         }
+        if (soulseek?.IsEnabled == true)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(42), downloads.Store.Time);
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, token);
+            var results = new ConcurrentDictionary<string, IReadOnlyList<AlbumCandidate>>();
+            try
+            {
+                await Parallel.ForEachAsync(missing.DistinctBy(item => item.Edition.Id), LookupOptions(budget.Token), async (item, stop) =>
+                {
+                    try
+                    {
+                        results[item.Edition.Id] = await soulseek.AlbumsAsync(item.Edition, stop).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (IsSourceFailure(ex))
+                    {
+                        logger.LogInformation("Soulseek album copies could not be inspected ({ErrorType}).", ex.GetType().Name);
+                    }
+                }).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested && !token.IsCancellationRequested)
+            {
+            }
+            foreach (var (id, found) in results.Where(pair => pair.Value.Count > 0))
+            {
+                var prepared = albums[id];
+                var candidates = prepared.Candidates.Concat(found.OrderByDescending(c => c.Copy.Availability)).ToArray();
+                albums[id] = prepared with { Candidates = candidates, SearchFailed = false };
+            }
+        }
         return albums;
     }
 
@@ -116,25 +147,71 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             return (await PrepareBatchAsync(edition.Artist, [(edition, edition.Title)], token).ConfigureAwait(false))[edition.Id];
 
         var presence = await PresenceAsync(edition).ConfigureAwait(false);
-        var picks = new Dictionary<int, DownloadRequest>();
-        var searchFailed = false;
-        foreach (var track in edition.Tracks.Where(t => !presence.Tracks.ContainsKey(t.Position)))
+        var missing = edition.Tracks.Where(track => !presence.Tracks.ContainsKey(track.Position)).ToArray();
+        var picks = new ConcurrentDictionary<int, DownloadRequest>();
+        var searchFailed = 0;
+        var unresolved = missing.Where(track =>
+        {
+            if (EditionTrackCopies.Direct(edition, track) is not { } direct)
+                return true;
+            Save(track, NetworkDownloads.Track(direct));
+            return false;
+        }).ToArray();
+
+        await Parallel.ForEachAsync(unresolved, LookupOptions(token), async (track, stop) =>
         {
             try
             {
-                var request = EditionTrackCopies.Direct(edition, track) is { } direct ? NetworkDownloads.Track(direct)
-                    : await EditionTrackCopies.FindAsync(search, edition, track, token).ConfigureAwait(false);
-                if (request is not null)
-                    picks[track.Position] = request with { Item = request.Item with { ExpectedSize = DiscographyMatching.TrackEstimate(track.DurationMs) } };
+                if (await EditionTrackCopies.FindAsync(search, edition, track, stop).ConfigureAwait(false) is { } request)
+                    Save(track, request);
             }
             catch (Exception ex) when (IsSourceFailure(ex))
             {
-                searchFailed = true;
+                Interlocked.Exchange(ref searchFailed, 1);
                 logger.LogInformation("Track copies could not be found ({Error}).", ex.GetType().Name);
             }
+        }).ConfigureAwait(false);
+
+        if (soulseek?.IsEnabled == true && edition.IsMusicBrainz)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(32), downloads.Store.Time);
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, token);
+            try
+            {
+                await Parallel.ForEachAsync(unresolved.Where(track => !picks.ContainsKey(track.Position)), LookupOptions(budget.Token),
+                    async (track, stop) =>
+                    {
+                        try
+                        {
+                            var candidates = await soulseek.CopiesAsync(edition, track, stop).ConfigureAwait(false);
+                            if (candidates.FirstOrDefault() is { } first)
+                                Save(track, new(DownloadKind.Track, new DownloadItem(first.Source, DownloadCandidates.SourceIdOf(first), first.Url,
+                                    track.Title, track.Artist ?? edition.Artist, edition.Title, ExpectedDurationMs: track.DurationMs, Quality: first.Quality),
+                                    Candidates: candidates));
+                        }
+                        catch (Exception ex) when (IsSourceFailure(ex))
+                        {
+                            Interlocked.Exchange(ref searchFailed, 1);
+                            logger.LogInformation("Soulseek track copies could not be inspected ({ErrorType}).", ex.GetType().Name);
+                        }
+                    }).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested && !token.IsCancellationRequested)
+            {
+                Interlocked.Exchange(ref searchFailed, 1);
+            }
         }
-        return new(edition, presence, [], picks, SearchFailed: searchFailed);
+        return new(edition, presence, [], picks, SearchFailed: searchFailed != 0);
+
+        void Save(DiscographyTrack track, DownloadRequest request)
+        {
+            var size = SoulseekReference.Read(request.Item.Url)?.File.Size ?? DiscographyMatching.TrackEstimate(track.DurationMs);
+            picks[track.Position] = request with { Item = request.Item with { ExpectedSize = size } };
+        }
     }
+
+    private static ParallelOptions LookupOptions(CancellationToken token) =>
+        new() { CancellationToken = token, MaxDegreeOfParallelism = SoulseekDownload.MaxPeers };
 
     /// <summary>
     /// Reads the download preference for the source.
@@ -342,11 +419,14 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             var source = match is null ? single?.Item.Source ?? edition.Source : copy!.Copy.Source;
             var id = match?.Id ?? single?.Item.SourceId;
             var url = match is null ? single?.Item.Url
+                : source == SourceIds.Soulseek ? match.Url
                 : source == Sources.SoundCloud.SoundCloudParser.SourceName ? Sources.SoundCloud.SoundCloudSource.TrackAddress + Uri.EscapeDataString(match.Id)
                 : "https://music.youtube.com/watch?v=" + Uri.EscapeDataString(match.Id);
             var child = new DownloadItem(source, id, url, track.Title, track.Artist ?? edition.Artist, edition.Title,
                 copy?.Copy.IsPlaylist == true ? match?.Index : null, match?.DurationMs ?? track.DurationMs,
-                match is not null ? DiscographyMatching.TrackEstimate(match.DurationMs, copy?.Copy.Format?.BitrateKbps ?? 160) : single?.Item.ExpectedSize)
+                match?.Size ?? (match is not null ? DiscographyMatching.TrackEstimate(match.DurationMs, copy?.Copy.Format?.BitrateKbps ?? 160) : single?.Item.ExpectedSize),
+                Quality: copy?.Copy.Format is { } format && source == SourceIds.Soulseek
+                    ? format.Codec.ToUpperInvariant() + (format.BitrateKbps is { } rate ? $" {rate}" : "") : single?.Item.Quality)
             {
                 InitialReason = present is not null ? DownloadReason.AlreadyInCollection :
                     id is not null || single?.Candidates is { Count: > 0 } ? DownloadReason.None :

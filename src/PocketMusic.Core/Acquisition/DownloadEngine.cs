@@ -227,6 +227,7 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
             "YouTubeMusic" => OutboundProvider.YouTubeMusic,
             "SoundCloud" => OutboundProvider.SoundCloud,
             SourceIds.Bandcamp => OutboundProvider.Bandcamp,
+            SourceIds.Soulseek => OutboundProvider.Soulseek,
             _ => OutboundProvider.ExtractorSite,
         };
     }

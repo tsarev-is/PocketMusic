@@ -32,6 +32,7 @@
         <!-- Library: SQLite (pulls SQLitePCLRaw bundle_e_sqlite3 3.0.x; do not mix SQLitePCLRaw versions) and tags. -->
         <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
         <PackageVersion Include="z440.atl.core" Version="7.23.0" />
+        <PackageVersion Include="Soulseek" Version="10.0.2" />
     </ItemGroup>
 
     <ItemGroup>

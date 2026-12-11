@@ -49,4 +49,20 @@ public enum OutboundOperation
     /// Find a cover for an album from its source.
     /// </summary>
     CoverFromSources,
+    /// <summary>
+    /// Sign in to the Soulseek server.
+    /// </summary>
+    SoulseekLogin,
+    /// <summary>
+    /// Search Soulseek or inspect a peer folder.
+    /// </summary>
+    SoulseekSearch,
+    /// <summary>
+    /// Transfer a selected file from a Soulseek peer.
+    /// </summary>
+    SoulseekDownload,
+    /// <summary>
+    /// Start a sharing session on Soulseek.
+    /// </summary>
+    SoulseekShare,
 }

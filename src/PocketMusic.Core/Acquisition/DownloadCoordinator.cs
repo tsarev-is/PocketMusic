@@ -1,6 +1,7 @@
-using PocketMusic.Core.Sources;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.Soulseek;
 
 namespace PocketMusic.Core.Acquisition;
 
@@ -65,7 +66,7 @@ public sealed class DownloadCoordinator
     /// </param>
     public DownloadCoordinator(DownloadJobStore store, DownloadRunner runner, IBackgroundWork work, INetworkStatus network,
         IStorageAccess storage, IDownloadFiles files, IAppDirectories directories, IAppSettings settings, ILogger<DownloadCoordinator> logger,
-        Metadata.Outbound.ExternalServices? services = null)
+        Metadata.Outbound.ExternalServices? services = null, SoulseekSession? soulseek = null)
     {
         _store = store;
         _runner = runner;
@@ -76,6 +77,7 @@ public sealed class DownloadCoordinator
         _directories = directories;
         _settings = settings;
         _sources = services ?? new(settings);
+        _soulseek = soulseek;
         _logger = logger;
     }
 
@@ -95,6 +97,7 @@ public sealed class DownloadCoordinator
     public bool WifiOnly => _settings.Get(WifiOnlyKey) == "on";
 
     private readonly Metadata.Outbound.ExternalServices _sources;
+    private readonly SoulseekSession? _soulseek;
 
     /// <summary>
     /// Whether downloads from either YouTube host are enabled.
@@ -174,8 +177,16 @@ public sealed class DownloadCoordinator
 
     private DownloadRequest WithPreferences(DownloadRequest request)
     {
-        request = WithBandcampPreferences(request);
+        request = WithSoulseekPreferences(WithBandcampPreferences(request));
         return request with { WifiOnly = request.WifiOnly || request.Item.Discography is null && WifiOnlyFor(request.Item.Source) };
+    }
+
+    private DownloadRequest WithSoulseekPreferences(DownloadRequest request)
+    {
+        if (request.Children is { Count: > 0 } children)
+            request = request with { Children = children.Select(WithSoulseekPreferences).ToList() };
+        return request.Item.Source != SourceIds.Soulseek ? request :
+            request with { WifiOnly = request.WifiOnly || WifiOnlyFor(SourceIds.Soulseek) };
     }
 
     private DownloadRequest WithBandcampPreferences(DownloadRequest request)
@@ -485,7 +496,8 @@ public sealed class DownloadCoordinator
     /// The own setting of SoundCloud when it has one; for Bandcamp its «Только по Wi-Fi» or the setting of «Загрузки»; the setting of
     /// «Загрузки» otherwise.
     /// </returns>
-    public bool WifiOnlyFor(string? source) => source == SoundCloudSource && _settings.Get(SoundCloudWifiKey) is { } own and ("on" or "off")
+    public bool WifiOnlyFor(string? source) => source == SourceIds.Soulseek ? _soulseek?.Preferences.WifiOnly ?? true :
+        source == SoundCloudSource && _settings.Get(SoundCloudWifiKey) is { } own and ("on" or "off")
         ? own == "on"
         : WifiOnly || source == SourceIds.Bandcamp && BandcampWifiOnly;
 
@@ -515,9 +527,64 @@ public sealed class DownloadCoordinator
     /// </returns>
     public Task SetSoundCloudAsync(bool enabled) => SetSourceAsync(Metadata.Outbound.OutboundProvider.SoundCloud, enabled);
 
-    internal bool SourceEnabled(string? source) => source switch
+    /// <summary>
+    /// Switches Soulseek on or off and updates the queued jobs.
+    /// </summary>
+    /// <param name="enabled">
+    /// Whether the source is enabled.
+    /// </param>
+    public async Task SetSoulseekAsync(bool enabled)
+    {
+        if (_soulseek is null)
+            return;
+        await _soulseek.SetEnabledAsync(enabled).ConfigureAwait(false);
+        await RefreshSoulseekJobsAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Changes the network condition of unfinished Soulseek transfers.
+    /// </summary>
+    /// <param name="enabled">
+    /// Whether Soulseek downloads wait for Wi-Fi.
+    /// </param>
+    public async Task SetSoulseekWifiOnlyAsync(bool enabled)
+    {
+        if (_soulseek is null)
+            return;
+        await _soulseek.SetWifiOnlyAsync(enabled).ConfigureAwait(false);
+        await RefreshWifiAsync(j => j.Source == SourceIds.Soulseek).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reconciles pending Soulseek transfers with the current source and sign-in state.
+    /// </summary>
+    public async Task RefreshSoulseekJobsAsync()
+    {
+        if (_soulseek is null)
+            return;
+        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => j.IsWorkItem && j.Source == SourceIds.Soulseek
+            && j.StagedFile is null).ToList();
+        var waiting = !_soulseek.Preferences.Enabled ? DownloadReason.SourceDisabled :
+            !_soulseek.SignedIn ? DownloadReason.SignInRequired : DownloadReason.None;
+        if (waiting == DownloadReason.None)
+            await _store.ApplyManyAsync(jobs.Where(j => j.State == DownloadState.WaitingForUser &&
+                j.Reason is DownloadReason.SourceDisabled or DownloadReason.SignInRequired).Select(j => j.Id),
+                DownloadTrigger.Unblock).ConfigureAwait(false);
+        else
+        {
+            var stopped = await _store.ApplyManyAsync(jobs.Where(j => j.State is DownloadState.Queued or DownloadState.Resolving or
+                DownloadState.Downloading or DownloadState.WaitingForNetwork ||
+                j.State == DownloadState.WaitingForUser && j.Reason is DownloadReason.SourceDisabled or DownloadReason.SignInRequired)
+                .Select(j => j.Id), DownloadTrigger.WaitForUser, waiting).ConfigureAwait(false);
+            await _runner.ReleaseAsync(stopped.Select(j => j.Id).ToArray()).ConfigureAwait(false);
+        }
+        await ScheduleAsync().ConfigureAwait(false);
+    }
+
+    public bool SourceEnabled(string? source) => source switch
     {
         SoundCloudSource => SoundCloudEnabled,
+        SourceIds.Soulseek => _soulseek?.CanUse == true,
         SourceIds.Bandcamp => BandcampEnabled,
         _ => YouTubeEnabled,
     };

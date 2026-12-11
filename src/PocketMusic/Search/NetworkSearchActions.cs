@@ -275,13 +275,13 @@ public sealed class NetworkSearchActions : IDisposable
     /// <returns>
     /// A task that completes when the job is in the queue.
     /// </returns>
-    public async Task DownloadAsync(NormalizedCopy copy)
+    public async Task DownloadAsync(NormalizedCopy copy, IEnumerable<NormalizedCopy>? alternatives = null)
     {
         var soundCloud = copy.Raw.Source == Core.Sources.SoundCloud.SoundCloudParser.SourceName;
         if (!CanDownload(copy))
             return;
 
-        if (soundCloud ? !_downloads.SoundCloudEnabled : copy.Raw.Source == SourceIds.Bandcamp ? !_downloads.BandcampEnabled : !_downloads.YouTubeEnabled)
+        if (!_downloads.SourceEnabled(copy.Raw.Source))
         {
             _messages.Show(new SnackbarMessage(OnlineSearchTexts.SourceOff));
             return;
@@ -289,7 +289,9 @@ public sealed class NetworkSearchActions : IDisposable
 
         // The release audio of YouTube Music is looked for only for its own copies; a copy of SoundCloud or Bandcamp is downloaded as it was
         // shown.
-        var id = _trackDownloads is null || soundCloud || copy.Raw.Source == SourceIds.Bandcamp
+        var id = copy.Raw.Source == SourceIds.Soulseek
+            ? await _downloads.EnqueueAsync(NetworkDownloads.SoulseekTrack(copy, alternatives ?? [])).ConfigureAwait(true)
+            : _trackDownloads is null || soundCloud || copy.Raw.Source == SourceIds.Bandcamp
             ? await _downloads.EnqueueAsync(NetworkDownloads.Track(copy)).ConfigureAwait(true)
             : await _trackDownloads.DownloadAsync(copy).ConfigureAwait(true);
         _jobs[copy.Ref] = id;

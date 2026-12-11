@@ -156,6 +156,8 @@ public sealed record RawResult(
     /// </summary>
     public bool OriginalOnSite { get; init; }
 
+    public Soulseek.SoulseekResult? Soulseek { get; init; }
+
     /// <summary>
     /// The reference that identifies the copy: <c>Source:Id</c>.
     /// </summary>
@@ -219,6 +221,8 @@ public enum SourceFailure
     /// The site changed so that the adapter cannot start (the key of the web API is not on the page): «недоступен».
     /// </summary>
     SiteChanged,
+    ExcludedPhrase,
+    ConnectionLost,
 }
 
 /// <summary>
@@ -268,6 +272,11 @@ public interface ISearchSource
     /// Whether a copy of this source has a stream that can be previewed.
     /// </summary>
     bool CanPreview { get; }
+
+    /// <summary>
+    /// An optional source-specific search budget. A null value uses the shared default.
+    /// </summary>
+    TimeSpan? SearchTimeout => null;
 
     /// <summary>
     /// Searches the source; results come as the answers arrive.

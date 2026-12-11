@@ -447,6 +447,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                     // The source of this job, and only it: the other switches stay as the owner left them.
                     if (job.Source == "SoundCloud")
                         await _coordinator.SetSoundCloudAsync(true);
+                    else if (job.Source == SourceIds.Soulseek)
+                        await _coordinator.SetSoulseekAsync(true);
                     else if (job.Source == SourceIds.Bandcamp)
                         await _coordinator.SetBandcampAsync(true);
                     else
@@ -454,6 +456,10 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                     break;
                 case DownloadAction.FindArtist:
                     FindAndDownloadRequested?.Invoke(this, new ChannelLookupEventArgs(job.Artist));
+                    return;
+                case DownloadAction.ChooseVersion when job.Source == SourceIds.Soulseek &&
+                    job.Kind == DownloadKind.Track && DownloadCandidates.Read(job.CandidatesJson).Count == 0:
+                    FindMusic();
                     return;
                 case DownloadAction.ChooseVersion:
                     ChoiceRequested?.Invoke(row);
@@ -519,7 +525,9 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                     return;
                 case DownloadAction.SignIn:
                     // The sign-in of the source that asked for it; the jobs go on through DownloadCoordinator.SignedInAsync.
-                    if (job.Source is not { } source || !_navigator.Open(new SourceSignInRef(source)))
+                    if (job.Source == SourceIds.Soulseek)
+                        _navigator.Open(new SettingsSoulseekRef());
+                    else if (job.Source is not { } source || !_navigator.Open(new SourceSignInRef(source)))
                     {
                         _navigator.Open(new SettingsExternalServicesRef());
                     }

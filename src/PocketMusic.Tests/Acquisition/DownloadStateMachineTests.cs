@@ -18,6 +18,7 @@ public sealed class DownloadStateMachineTests
     [
         (Queued, Start, Resolving),
         (Resolving, Resolved, Downloading),
+        (Downloading, TransferCondition, Downloading), (Resolving, TransferCondition, Resolving),
         (Queued, NeedsChoice, WaitingForUser), (Resolving, NeedsChoice, WaitingForUser),
         (WaitingForUser, Chosen, Queued), (Failed, Chosen, Queued),
         (Resolving, Downloaded, Verifying), (Downloading, Downloaded, Verifying),

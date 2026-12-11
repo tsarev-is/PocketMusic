@@ -1,11 +1,13 @@
-using PocketMusic.Core.Sources;
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.Soulseek;
 
 namespace PocketMusic.Core.Acquisition;
 
@@ -61,6 +63,7 @@ public sealed class DownloadRunner
     private readonly IDownloadEnrichment? _enrichment;
     private readonly Sources.YouTube.YouTubeMusicSearch? _trackSearch;
     private readonly DiscographyCovers? _covers;
+    private readonly AlbumCoverPublisher? _folderCovers;
     private readonly TagWriter? _tags;
     private readonly DownloadFileReplacement? _replacement;
     private readonly DownloadJobStore _store;
@@ -127,10 +130,12 @@ public sealed class DownloadRunner
     public DownloadRunner(DownloadJobStore store, IDownloadEngine engine, IMediaVerifier verifier, IPublishRequests publish,
         IStorageAccess storage, INetworkStatus network, IDownloadFiles files, IAppDirectories directories, ILogger<DownloadRunner> logger,
         DownloadTuning? tuning = null, Func<CancellationToken, Task>? startupGate = null, IDownloadEnrichment? enrichment = null,
-        DiscographyCovers? covers = null, TagWriter? tags = null, DownloadFileReplacement? replacement = null, Sources.YouTube.YouTubeMusicSearch? trackSearch = null)
+        DiscographyCovers? covers = null, TagWriter? tags = null, DownloadFileReplacement? replacement = null, Sources.YouTube.YouTubeMusicSearch? trackSearch = null,
+        AlbumCoverPublisher? folderCovers = null)
     {
         _enrichment = enrichment;
         _covers = covers;
+        _folderCovers = folderCovers;
         _tags = tags;
         _replacement = replacement;
         _trackSearch = trackSearch;
@@ -451,10 +456,10 @@ public sealed class DownloadRunner
 
                 foreach (var unit in DownloadPlanner.Plan(jobs, busy))
                 {
-                    if (tasks.Count >= DownloadPlanner.MaxProcesses)
-                    {
-                        break;
-                    }
+                    var soulseek = unit.Owner.Source == SourceIds.Soulseek;
+                    var count = tasks.Values.Count(running => (running.Owner.Source == SourceIds.Soulseek) == soulseek);
+                    if (count >= (soulseek ? SoulseekDownload.MaxPeers : DownloadPlanner.MaxProcesses))
+                        continue;
 
                     var run = new UnitRun(executor);
                     _running[unit] = run;
@@ -632,6 +637,7 @@ public sealed class DownloadRunner
             // Wherever the stop came (pinning the version, the pause before a retry, the check of a staged file, the transfer),
             // the tracks of this process get their stop kind here, so none is left in a working state without an executor.
             await StoppedAsync(plan, run).ConfigureAwait(false);
+            await SaveSoulseekOffsetsAsync(plan).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -648,6 +654,26 @@ public sealed class DownloadRunner
         finally
         {
             run.Complete();
+        }
+    }
+
+    private async Task SaveSoulseekOffsetsAsync(DownloadUnit unit)
+    {
+        foreach (var track in unit.Tracks.Where(track => track.Source == SourceIds.Soulseek))
+        {
+            if (await _store.GetAsync(track.Id).ConfigureAwait(false) is not { StagedFile: null } job ||
+                DownloadStateMachine.IsTerminal(job.State) || SoulseekDownload.PartialPath(job) is not { } path || !_files.FileExists(path))
+                continue;
+            try
+            {
+                var bytes = _files.FileSize(path);
+                await _store.UpdateAsync(job.Id, current => current.Url == job.Url && !DownloadStateMachine.IsTerminal(current.State)
+                    ? current with { BytesDone = bytes } : current).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogDebug("The Soulseek partial size could not be read ({ErrorType}).", ex.GetType().Name);
+            }
         }
     }
 
@@ -671,7 +697,8 @@ public sealed class DownloadRunner
                 continue;
             }
 
-            if (track.StagedFile is null && track.CandidateRef is null && Candidates(track).Count > 0)
+            if (track.StagedFile is null && track.CandidateRef is null && Candidates(track).Count > 0 &&
+                (track.Source != SourceIds.Soulseek || track.Url is null))
             {
                 await _store.ApplyAsync(track.Id, DownloadTrigger.NeedsChoice).ConfigureAwait(false);
                 continue;
@@ -727,6 +754,7 @@ public sealed class DownloadRunner
         var lastSpaceCheck = _store.Time.GetUtcNow();
         var postProcessing = new List<Task>();
         var moved = new HashSet<long>();
+        var peerQueued = new HashSet<long>();
         EngineFailedException? processError = null;
         try
         {
@@ -812,7 +840,17 @@ public sealed class DownloadRunner
                             run.StopForSpace();
                         break;
 
+                    case ItemPeerQueued queued when track is not null:
+                        var position = queued.Position > 0 ? queued.Position.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+                        peerQueued.Add(track.Id);
+                        await _store.ApplyAsync(track.Id, DownloadTrigger.TransferCondition, DownloadReason.PeerQueued,
+                            j => j with { ErrorDetail = position, Speed = null }).ConfigureAwait(false);
+                        break;
+
                     case ItemProgress progress when track is not null:
+                        if (peerQueued.Remove(track.Id))
+                            await _store.ApplyAsync(track.Id, DownloadTrigger.TransferCondition, update: j => j with { ErrorDetail = null })
+                                .ConfigureAwait(false);
                         var now = _store.Time.GetUtcNow();
                         if (!lastWrite.TryGetValue(track.Id, out var written) || now - written >= _tuning.ProgressInterval
                             || progress.BytesTotal is { } total && progress.BytesDone >= total)
@@ -907,6 +945,8 @@ public sealed class DownloadRunner
     {
         if (unit.Owner.Source == SourceIds.Bandcamp)
             return "bandcamp-http";
+        if (unit.Owner.Source == SourceIds.Soulseek)
+            return "soulseek-10.0.2";
 
         // A job keeps the version of the extractor it started with, also after a pause or a new process (the extractor runtime:
         // a version activated later applies to jobs started after it). The planner puts only tracks of one version together.
@@ -965,6 +1005,21 @@ public sealed class DownloadRunner
         Func<DownloadJob, DownloadJob> detail = j => j with { ErrorDetail = code, Speed = null };
         switch (error)
         {
+            case EngineError.PeerUnavailable:
+                await NextSoulseekCopyAsync(track, DownloadReason.PeerUnavailable, code).ConfigureAwait(false);
+                break;
+            case EngineError.SoulseekConnectionLost:
+                if (NetworkPolicy.Blocker(track, _network) is var networkBlocker and not DownloadReason.None)
+                    await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForNetwork, networkBlocker, detail).ConfigureAwait(false);
+                else if (track.Attempt < _tuning.MaxAttempts)
+                {
+                    await _store.ApplyAsync(track.Id, DownloadTrigger.TransferCondition, DownloadReason.ConnectionLost, detail).ConfigureAwait(false);
+                    await Task.Delay(_tuning.RetryDelay * track.Attempt, _store.Time, token).ConfigureAwait(false);
+                    await _store.ApplyAsync(track.Id, DownloadTrigger.Recover, update: detail).ConfigureAwait(false);
+                }
+                else
+                    await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, DownloadReason.ConnectionLost, detail).ConfigureAwait(false);
+                break;
             case EngineError.Transient or EngineError.ExpiredLink or EngineError.Other:
                 if (error == EngineError.Transient && NetworkPolicy.Blocker(track, _network) is var blocker and not DownloadReason.None)
                 {
@@ -1027,6 +1082,29 @@ public sealed class DownloadRunner
                 }
 
                 break;
+        }
+    }
+
+    private async Task NextSoulseekCopyAsync(DownloadJob track, DownloadReason reason, string? code)
+    {
+        DeleteQuietly(TrackFolderOf(track));
+        var options = Candidates(track);
+        var next = options.SkipWhile(candidate => candidate.Url != track.Url).Skip(1).FirstOrDefault();
+        DownloadJob Reset(DownloadJob job) =>
+            job with { ErrorDetail = code, StagedFile = null, FormatId = null, BytesDone = 0, BytesTotal = null, Speed = null };
+        if (next is { Url: { } url })
+        {
+            await _store.ApplyAsync(track.Id, DownloadTrigger.Recover, update: j => Reset(j) with
+            {
+                Url = url, CandidateRef = url, SourceId = DownloadCandidates.SourceIdOf(next), Attempt = 0,
+            }).ConfigureAwait(false);
+        }
+        else
+        {
+            var singleton = track.Discography is null;
+            await _store.ApplyAsync(track.Id, singleton ? DownloadTrigger.WaitForUser : DownloadTrigger.Fail,
+                singleton ? DownloadReason.ChoiceRequired : reason,
+                Reset).ConfigureAwait(false);
         }
     }
 
@@ -1100,6 +1178,11 @@ public sealed class DownloadRunner
                 // published and its reason sends the owner to another source.
                 var snippet = job.Source == "SoundCloud" && FileVerification.IsSnippet(probe, job.ExpectedDurationMs);
                 _logger.LogInformation("Track {Job} did not pass the check ({Code}).", id, snippet ? "snippet" : verdict.Code);
+                if (job.Source == SourceIds.Soulseek)
+                {
+                    await NextSoulseekCopyAsync(job, DownloadReason.VerificationFailed, verdict.Code).ConfigureAwait(false);
+                    return;
+                }
                 DeleteQuietly(TrackFolderOf(job));
                 await _store.ApplyAsync(id, DownloadTrigger.Fail, snippet ? DownloadReason.SubscriptionOnly : DownloadReason.VerificationFailed,
                     j => j with { ErrorDetail = snippet ? "snippet" : verdict.Code, StagedFile = null, BytesDone = 0, FormatId = null }).ConfigureAwait(false);
@@ -1250,6 +1333,8 @@ public sealed class DownloadRunner
         switch (result.Outcome)
         {
             case PublishOutcome.Published or PublishOutcome.Duplicate:
+                if (job.Source == SourceIds.Soulseek && _folderCovers is not null && result.TrackId is { } trackId)
+                    await PublishSoulseekCoverAsync(folder, trackId).ConfigureAwait(false);
                 await _store.ApplyAsync(id, DownloadTrigger.Published, update: j => j with
                 {
                     TrackId = result.TrackId,
@@ -1280,6 +1365,22 @@ public sealed class DownloadRunner
                 await _store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Other,
                     j => j with { ErrorDetail = result.ErrorCode ?? result.Outcome.ToString() }).ConfigureAwait(false);
                 break;
+        }
+    }
+
+    private async Task PublishSoulseekCoverAsync(string folder, long trackId)
+    {
+        try
+        {
+            var covers = new[] { ".jpg", ".jpeg", ".png", ".webp" }
+                .Select(extension => new FileInfo(Path.Combine(folder, "soulseek-cover" + extension)))
+                .Where(file => file.Exists)
+                .Select(file => new CoverCandidate(file.Name, file.FullName, file.Length)).ToArray();
+            await _folderCovers!.PublishFolderAsync(covers, [trackId]).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.LogWarning("Could not publish the Soulseek artwork ({ErrorType}).", ex.GetType().Name);
         }
     }
 

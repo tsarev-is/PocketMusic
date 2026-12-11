@@ -198,7 +198,9 @@ public static class DownloadActions
         DownloadReason.ChoiceRequired => DownloadAction.ChooseVersion,
         DownloadReason.ScheduleRefused => DownloadAction.StartAgain,
         DownloadReason.Blocked => DownloadAction.Retry,
-        DownloadReason.Unavailable or DownloadReason.SubscriptionOnly or DownloadReason.RegionRestricted => DownloadAction.OtherSource,
+        DownloadReason.Unavailable or DownloadReason.SubscriptionOnly or DownloadReason.RegionRestricted or DownloadReason.PeerUnavailable => DownloadAction.OtherSource,
+        DownloadReason.PeerQueued => DownloadAction.Pause,
+        DownloadReason.ConnectionLost => DownloadAction.Retry,
         DownloadReason.Protected => DownloadAction.Remove,
         DownloadReason.ExtractorBroken => DownloadAction.UpdateExtractor,
         DownloadReason.VerificationFailed => DownloadAction.Retry,
@@ -230,6 +232,10 @@ public static class DownloadActions
     /// </returns>
     public static IReadOnlyList<DownloadAction> For(DownloadJob job, bool hasOtherCandidates = false, bool hasRetryableTracks = false, bool hasPartialEdition = false)
     {
+        if (job is { Source: Sources.SourceIds.Soulseek, State: DownloadState.WaitingForUser, Reason: DownloadReason.ChoiceRequired })
+            return job.ErrorDetail == "soulseek_peer_unavailable"
+                ? [DownloadAction.ChooseVersion, DownloadAction.OtherSource, DownloadAction.AddToWishlist, DownloadAction.Cancel, DownloadAction.Details]
+                : [DownloadAction.ChooseVersion, DownloadAction.AddToWishlist, DownloadAction.Cancel, DownloadAction.Details];
         if (job is { RepairFileId: not null, State: DownloadState.Failed,
             Reason: DownloadReason.Unavailable or DownloadReason.NoMatchingCopy })
             return [DownloadAction.FindAndDownload, DownloadAction.Remove, DownloadAction.Details];
@@ -300,10 +306,10 @@ public static class DownloadActions
                 return actions.Distinct().ToList();
         }
 
-        if (job.Reason != DownloadReason.None && ForReason(job.Reason) is { } action)
-        {
+        if (job is { Source: Sources.SourceIds.Soulseek, Reason: DownloadReason.WifiRequired })
+            actions.Add(DownloadAction.NetworkSettings);
+        else if (ForReason(job.Reason) is { } action && action != DownloadAction.Pause)
             actions.Add(action);
-        }
 
         actions.Add(DownloadAction.Pause);
         actions.Add(DownloadAction.Cancel);
@@ -328,6 +334,7 @@ public static class DownloadActions
             DownloadState.Failed => DownloadSection.Errors,
             DownloadState.WaitingForUser when job.Reason is DownloadReason.LowSpace => DownloadSection.Waiting,
             DownloadState.WaitingForUser => DownloadSection.NeedsAction,
+            DownloadState.Downloading when job.Reason == DownloadReason.PeerQueued => DownloadSection.Waiting,
             DownloadState.Resolving or DownloadState.Downloading or DownloadState.Verifying or DownloadState.Publishing => DownloadSection.Active,
             _ => DownloadSection.Waiting,
         };

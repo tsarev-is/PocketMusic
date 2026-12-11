@@ -1,0 +1,645 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Platform;
+
+namespace PocketMusic.Core.Sources.Soulseek;
+
+public sealed record SoulseekPreferences
+{
+    public string? Name { get; init; }
+    public bool Enabled { get; init; } = true;
+    public bool WifiOnly { get; init; } = true;
+    public bool Share { get; init; }
+    public bool ShareConfirmed { get; init; }
+    public int Slots { get; init; } = 2;
+    public int Speed { get; init; } = 500;
+}
+
+[JsonSerializable(typeof(SoulseekPreferences))]
+internal partial class SoulseekJson : JsonSerializerContext;
+
+public enum SoulseekAccountStatus { SignedOut, Idle, Connecting, Connected, ConnectionLost }
+public enum SoulseekSignIn { Connected, Created, WrongPassword, InvalidUsername, Unreachable }
+
+public sealed class SoulseekSession : IDisposable
+{
+    private static readonly TimeSpan IdleTime = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan LoginTime = TimeSpan.FromSeconds(10);
+    private readonly LibraryDbWriter _writer;
+    private readonly ISecretStore _secrets;
+    private readonly OutboundBoundary _boundary;
+    private readonly INetworkStatus _network;
+    private readonly IStorageAccess _storage;
+    private readonly LibraryEvents _library;
+    private readonly SoulseekShares _shares;
+    private readonly TimeProvider _clock;
+    private readonly ILogger<SoulseekSession> _logger;
+    private readonly Func<ISoulseekWire> _createWire;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly ITimer _idle;
+    private readonly ITimer _shareRefresh;
+    private readonly CancellationTokenSource _dispose = new();
+    private volatile SoulseekPreferences _preferences = new();
+    private volatile string? _reference;
+    private volatile ISoulseekWire? _wire;
+    private volatile SoulseekAccountStatus _status;
+    private volatile bool _foreground;
+    private int _operations;
+    private int _downloads;
+    private int _shareRevision;
+    private int _indexedRevision = -1;
+    private (int Directories, int Files, int Speed)? _advertisedShares;
+    private volatile bool _listenerUnavailable;
+    private bool _listening;
+    private bool _shareLogged;
+    private readonly Lock _reconnectLock = new();
+    private DateTimeOffset? _reconnectAt;
+    private int _reconnectAttempts;
+    private volatile TaskCompletionSource<IReadOnlyCollection<string>> _phrases = NewPhrases();
+
+    internal SoulseekSession(LibraryDbWriter writer, ISecretStore secrets, OutboundBoundary boundary, INetworkStatus network,
+        IStorageAccess storage, LibraryEvents library, SoulseekShares shares, TimeProvider clock, ILogger<SoulseekSession> logger,
+        Func<ISoulseekWire> createWire)
+    {
+        _writer = writer;
+        _secrets = secrets;
+        _boundary = boundary;
+        _network = network;
+        _storage = storage;
+        _library = library;
+        _shares = shares;
+        _clock = clock;
+        _logger = logger;
+        _createWire = createWire;
+        shares.TransferEnded += ArmIdle;
+        _idle = clock.CreateTimer(_ => Background(CheckIdleAsync()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _shareRefresh = clock.CreateTimer(_ => Background(RefreshAsync()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        Ready = LoadAsync();
+        network.Changed += OnConditionsChanged;
+        storage.Changed += OnConditionsChanged;
+        library.Changed += OnLibraryChanged;
+    }
+
+    public Task Ready { get; }
+    public SoulseekPreferences Preferences => _preferences;
+    public SoulseekAccountStatus Status => _status;
+    public bool SignedIn => _reference is not null;
+    public bool CanUse => _preferences.Enabled && SignedIn;
+    public bool SharingActive => _shares.Active;
+    public bool SharingUnavailable => _preferences.Share && _listenerUnavailable;
+    public event EventHandler? Changed;
+
+    private async Task LoadAsync()
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        var account = await _writer.Database.ReadAsync(c => c.Query(
+            "SELECT settings_json, secret_ref FROM source_account WHERE source='Soulseek'",
+            r => (Settings: r.GetString(0), Reference: r.IsDBNull(1) ? null : r.GetString(1))).SingleOrDefault()).ConfigureAwait(false);
+        if (account.Settings is not null)
+        {
+            try
+            {
+                var saved = JsonSerializer.Deserialize(account.Settings, SoulseekJson.Default.SoulseekPreferences) ?? new();
+                _preferences = saved with { Share = saved.Share && saved.ShareConfirmed, Slots = Math.Clamp(saved.Slots, 1, 5),
+                    Speed = saved.Speed == 0 ? 0 : Math.Max(100, saved.Speed) };
+            }
+            catch (JsonException)
+            {
+                _logger.LogWarning("Soulseek account settings could not be read.");
+            }
+        }
+        if (_preferences.Name is not null && _secrets.GetState(account.Reference) == SourceSignInState.Ready)
+            _reference = account.Reference;
+        SetStatus(SignedIn ? SoulseekAccountStatus.Idle : SoulseekAccountStatus.SignedOut);
+    }
+
+    public async Task<SoulseekSignIn> SignInAsync(string name, string password, CancellationToken token = default)
+    {
+        await Ready.WaitAsync(token).ConfigureAwait(false);
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (!_preferences.Enabled || string.IsNullOrWhiteSpace(name) || string.IsNullOrEmpty(password))
+                return SoulseekSignIn.Unreachable;
+            name = name.Trim();
+            Close();
+            var result = await LoginAsync(name, password, listen: false, token).ConfigureAwait(false);
+            if (!LoginSucceeded(result))
+                return result switch
+                {
+                    SoulseekLoginResult.WrongPassword => SoulseekSignIn.WrongPassword,
+                    SoulseekLoginResult.InvalidUsername => SoulseekSignIn.InvalidUsername,
+                    _ => SoulseekSignIn.Unreachable,
+                };
+
+            ResetReconnect();
+            var old = _reference;
+            string? saved = null;
+            try
+            {
+                saved = _secrets.Save(password);
+                await SaveAsync(_preferences with { Name = name }, saved, token).ConfigureAwait(false);
+            }
+            catch
+            {
+                Close();
+                if (saved is not null)
+                    _secrets.Remove(saved);
+                throw;
+            }
+
+            if (old is not null)
+                _secrets.Remove(old);
+            _shares.UserName = name;
+            SetStatus(SoulseekAccountStatus.Connected);
+            await SyncSharingAsync(token).ConfigureAwait(false);
+            ArmIdle();
+            return result == SoulseekLoginResult.Created ? SoulseekSignIn.Created : SoulseekSignIn.Connected;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task SignOutAsync(CancellationToken token = default)
+    {
+        await Ready.WaitAsync(token).ConfigureAwait(false);
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var old = _reference;
+            Close();
+            await SaveAsync(_preferences, null, token).ConfigureAwait(false);
+            if (old is not null)
+                _secrets.Remove(old);
+            SetStatus(SoulseekAccountStatus.SignedOut);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public Task SetEnabledAsync(bool enabled) => ChangeAsync(p => p with { Enabled = enabled });
+    public Task SetWifiOnlyAsync(bool wifiOnly) => ChangeAsync(p => p with { WifiOnly = wifiOnly });
+    public Task SetShareAsync(bool enabled, bool confirmed = false) => ChangeAsync(p =>
+        p with { Share = enabled && (confirmed || p.ShareConfirmed), ShareConfirmed = confirmed || p.ShareConfirmed }, startSharing: enabled);
+    public Task SetLimitsAsync(int slots, int speed) => ChangeAsync(p =>
+        p with { Slots = Math.Clamp(slots, 1, 5), Speed = speed == 0 ? 0 : Math.Max(100, speed) });
+
+    public async Task<SoulseekShareSummary> ShareSummaryAsync(CancellationToken token = default)
+    {
+        var index = await _shares.ReadAsync(token).ConfigureAwait(false);
+        return new(index.Count, index.Sum(file => file.Size));
+    }
+
+    public void SetForeground(bool visible)
+    {
+        _foreground = visible;
+        OnConditionsChanged(this, EventArgs.Empty);
+    }
+
+    public async Task RetryAsync(CancellationToken token = default)
+    {
+        using var use = Use(download: false);
+        ResetReconnect();
+        await ConnectAsync(token).ConfigureAwait(false);
+    }
+
+    private async Task ChangeAsync(Func<SoulseekPreferences, SoulseekPreferences> change, bool startSharing = false)
+    {
+        await Ready.ConfigureAwait(false);
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var next = change(_preferences);
+            if (next == _preferences)
+                return;
+            if (!next.Enabled || !next.Share)
+            {
+                _shares.Stop();
+                _listenerUnavailable = false;
+                _indexedRevision = -1;
+            }
+            await SaveAsync(next, _reference, _dispose.Token).ConfigureAwait(false);
+            if (!next.Enabled)
+            {
+                ResetReconnect();
+                Close();
+            }
+            else
+                await SyncSharingAsync(_dispose.Token).ConfigureAwait(false);
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        if (startSharing && MayShare)
+            await RefreshAsync(connectForShare: true).ConfigureAwait(false);
+    }
+
+    private async Task SaveAsync(SoulseekPreferences preferences, string? reference, CancellationToken token)
+    {
+        var json = JsonSerializer.Serialize(preferences, SoulseekJson.Default.SoulseekPreferences);
+        await _writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO source_account(source,settings_json,secret_ref) VALUES ('Soulseek',@settings,@ref)
+            ON CONFLICT(source) DO UPDATE SET settings_json=excluded.settings_json, secret_ref=excluded.secret_ref
+            """, ("@settings", json), ("@ref", reference)), token).ConfigureAwait(false);
+        _preferences = preferences;
+        _reference = reference;
+    }
+
+    private bool MayShare => CanUse && _preferences.Share && _network.IsUnmetered && _storage.HasCollectionAccess
+        && _storage.IsMounted && (_foreground || Volatile.Read(ref _downloads) > 0);
+
+    internal IDisposable Use(bool download)
+    {
+        Interlocked.Increment(ref _operations);
+        if (download)
+            Interlocked.Increment(ref _downloads);
+        return new Lease(this, download);
+    }
+
+    private void EndUse(bool download)
+    {
+        if (download && Interlocked.Decrement(ref _downloads) == 0 && !_foreground)
+            OnConditionsChanged(this, EventArgs.Empty);
+        if (Interlocked.Decrement(ref _operations) == 0)
+        {
+            ArmIdle();
+            if (MayShare && !SharingActive && !SharingUnavailable && _wire is { Connected: true })
+                Background(RefreshAsync());
+        }
+    }
+
+    internal async Task<ISoulseekWire> ConnectAsync(CancellationToken token)
+    {
+        await Ready.WaitAsync(token).ConfigureAwait(false);
+        while (true)
+        {
+            TimeSpan delay;
+            await _gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                if (!_preferences.Enabled || _reference is not { } reference || !_network.IsConnected)
+                    break;
+                if (_wire is { Connected: true } connected)
+                    return connected;
+
+                var retry = ReconnectDelay();
+                if (retry is null)
+                    break;
+                delay = retry.Value;
+                if (delay <= TimeSpan.Zero)
+                {
+                    if (_secrets.Read(reference) is not { } password)
+                    {
+                        _reference = null;
+                        SetStatus(SoulseekAccountStatus.SignedOut);
+                        break;
+                    }
+
+                    _shares.UserName = _preferences.Name!;
+                    var result = await LoginAsync(_preferences.Name!, password, MayShare, token).ConfigureAwait(false);
+                    if (LoginSucceeded(result) && _wire is { } wire)
+                    {
+                        ResetReconnect();
+                        await SyncSharingAsync(token).ConfigureAwait(false);
+                        ArmIdle();
+                        return wire;
+                    }
+                    if (result == SoulseekLoginResult.WrongPassword)
+                    {
+                        await SaveAsync(_preferences, null, token).ConfigureAwait(false);
+                        _secrets.Remove(reference);
+                        SetStatus(SoulseekAccountStatus.SignedOut);
+                        break;
+                    }
+                    if (!ScheduleReconnect())
+                        break;
+                    continue;
+                }
+            }
+            finally
+            {
+                _gate.Release();
+            }
+
+            await Task.Delay(delay, _clock, token).ConfigureAwait(false);
+        }
+
+        if (SignedIn && _preferences.Enabled)
+            SetStatus(SoulseekAccountStatus.ConnectionLost);
+        throw new SoulseekTransferException(SoulseekProblem.ConnectionLost);
+    }
+
+    private TimeSpan? ReconnectDelay()
+    {
+        lock (_reconnectLock)
+            return _reconnectAttempts >= 5 ? null : (_reconnectAt - _clock.GetUtcNow()) ?? TimeSpan.Zero;
+    }
+
+    private bool ScheduleReconnect()
+    {
+        lock (_reconnectLock)
+        {
+            if (_reconnectAt is null)
+                return false;
+            _reconnectAttempts++;
+            _reconnectAt = _clock.GetUtcNow() + TimeSpan.FromSeconds(Math.Min(60, 2 * (1 << _reconnectAttempts)));
+            return _reconnectAttempts < 5;
+        }
+    }
+
+    private void ResetReconnect()
+    {
+        lock (_reconnectLock)
+        {
+            _reconnectAt = null;
+            _reconnectAttempts = 0;
+        }
+    }
+
+    private async Task<SoulseekLoginResult> LoginAsync(string name, string password, bool listen, CancellationToken token)
+    {
+        SetStatus(SoulseekAccountStatus.Connecting);
+        var wire = Wire();
+        _listening = false;
+        _listenerUnavailable = false;
+        _advertisedShares = null;
+        _indexedRevision = -1;
+        _phrases = NewPhrases();
+        _shares.UpdatePhrases(null);
+        using var timeout = new CancellationTokenSource(LoginTime, _clock);
+        using var combined = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, token);
+        SoulseekLoginResult result;
+        try
+        {
+            result = await SendAsync(OutboundOperation.SoulseekLogin,
+                () => wire.LoginAsync(name, password, listen, combined.Token),
+                LoginSucceeded, combined.Token).ConfigureAwait(false);
+            if (LoginSucceeded(result))
+            {
+                _listenerUnavailable = result == SoulseekLoginResult.ConnectedWithoutListener;
+                _listening = listen && !_listenerUnavailable;
+                SetStatus(SoulseekAccountStatus.Connected);
+                return result;
+            }
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            result = SoulseekLoginResult.Unreachable;
+        }
+        catch
+        {
+            Close();
+            throw;
+        }
+        Close();
+        return result;
+    }
+
+    private static bool LoginSucceeded(SoulseekLoginResult result) =>
+        result is SoulseekLoginResult.Connected or SoulseekLoginResult.Created or SoulseekLoginResult.ConnectedWithoutListener;
+
+    internal Task<T> SendAsync<T>(OutboundOperation operation, Func<Task<T>> send, Func<T, bool> success, CancellationToken token,
+        bool wifiOnly = false) => _boundary.SendAsync(new OutboundIntent(operation, wifiOnly), OutboundProvider.Soulseek, send,
+            success, token, ownerCancellation: token);
+
+    internal async Task WaitForPhrasesAsync(CancellationToken token)
+    {
+        try
+        {
+            await _phrases.Task.WaitAsync(TimeSpan.FromSeconds(5), _clock, token).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+        }
+    }
+
+    internal bool PhrasesReceived => _phrases.Task.IsCompletedSuccessfully;
+
+    internal IReadOnlyCollection<string> LatestPhrases => _phrases.Task.IsCompletedSuccessfully ? _phrases.Task.Result : [];
+
+    private ISoulseekWire Wire()
+    {
+        if (_wire is { } wire)
+            return wire;
+        wire = _createWire();
+        wire.Phrases += (_, phrases) =>
+        {
+            _shares.UpdatePhrases(phrases);
+            var first = _phrases;
+            if (!first.TrySetResult(phrases))
+            {
+                var latest = NewPhrases();
+                latest.SetResult(phrases);
+                _phrases = latest;
+            }
+        };
+        wire.Disconnected += (_, _) =>
+        {
+            _shares.Stop();
+            if (_status == SoulseekAccountStatus.Connected)
+            {
+                lock (_reconnectLock)
+                {
+                    _reconnectAttempts = 0;
+                    _reconnectAt = _clock.GetUtcNow() + TimeSpan.FromSeconds(2);
+                }
+                SetStatus(SoulseekAccountStatus.ConnectionLost);
+            }
+        };
+        _wire = wire;
+        return wire;
+    }
+
+    private static TaskCompletionSource<IReadOnlyCollection<string>> NewPhrases() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private void OnConditionsChanged(object? sender, EventArgs args)
+    {
+        if (!MayShare)
+            _shares.Stop();
+        if (_wire is not null)
+            Background(RefreshAsync());
+    }
+
+    private void OnLibraryChanged(object? sender, LibraryChange args)
+    {
+        // A primary-file swap is a catalogue change even though the track remains active.
+        if (!_preferences.Share || _dispose.IsCancellationRequested ||
+            (!args.PrimaryFilesChanged && args.Kind is not (LibraryChangeKind.Added or LibraryChangeKind.Trashed or
+                LibraryChangeKind.Restored or LibraryChangeKind.Deleted or LibraryChangeKind.Missing)))
+            return;
+
+        Interlocked.Increment(ref _shareRevision);
+        if (MayShare && _wire is { Connected: true })
+            _shareRefresh.Change(TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
+    }
+
+    private async Task RefreshAsync(bool connectForShare = false)
+    {
+        await Ready.ConfigureAwait(false);
+        if (connectForShare && MayShare)
+        {
+            using var use = Use(download: false);
+            await ConnectAsync(_dispose.Token).ConfigureAwait(false);
+        }
+
+        await _gate.WaitAsync(_dispose.Token).ConfigureAwait(false);
+        try
+        {
+            await SyncSharingAsync(_dispose.Token).ConfigureAwait(false);
+            if (!_foreground && Volatile.Read(ref _operations) == 0)
+                Close();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private async Task SyncSharingAsync(CancellationToken token)
+    {
+        if (_wire is not { Connected: true } wire)
+            return;
+
+        if (!MayShare)
+        {
+            _shares.Stop();
+            if (_listening || _shareLogged)
+            {
+                _listening = false;
+                await wire.SetSharingAsync(false, 0, 0, int.MaxValue, token).ConfigureAwait(false);
+            }
+            _shareLogged = false;
+            _advertisedShares = null;
+            return;
+        }
+
+        // Soulseek.NET starts its listener on connect. Defer reconnect while another operation uses this session.
+        if (!_listening)
+        {
+            if (_listenerUnavailable || Volatile.Read(ref _operations) != 0 || _reference is not { } reference ||
+                _secrets.Read(reference) is not { } password)
+                return;
+
+            Close();
+            if (!LoginSucceeded(await LoginAsync(_preferences.Name!, password, listen: true, token).ConfigureAwait(false)) || !_listening)
+                return;
+        }
+
+        var revision = Volatile.Read(ref _shareRevision);
+        if (revision != _indexedRevision)
+        {
+            var files = await _shares.ReadAsync(token).ConfigureAwait(false);
+            if (!MayShare || revision != Volatile.Read(ref _shareRevision))
+                return;
+            _shares.UpdateIndex(files);
+            _indexedRevision = revision;
+        }
+        _shares.SetSlots(_preferences.Slots);
+        var counts = _shares.Counts();
+        var speed = _preferences.Speed == 0 ? int.MaxValue : _preferences.Speed;
+        var advertised = (counts.Directories, counts.Files, speed);
+        if (_advertisedShares == advertised)
+        {
+            _shares.Start(wire);
+            return;
+        }
+
+        async Task<bool> SendCounts()
+        {
+            await wire.SetSharingAsync(true, counts.Directories, counts.Files, speed, token).ConfigureAwait(false);
+            _advertisedShares = advertised;
+            if (MayShare)
+                _shares.Start(wire);
+            return true;
+        }
+
+        if (!_shareLogged)
+            _shareLogged = await SendAsync(OutboundOperation.SoulseekShare, SendCounts, success => success, token, wifiOnly: true).ConfigureAwait(false);
+        else
+            await SendCounts().ConfigureAwait(false);
+    }
+
+    private void ArmIdle()
+    {
+        if (!_dispose.IsCancellationRequested)
+            _idle.Change(IdleTime, Timeout.InfiniteTimeSpan);
+    }
+
+    private async Task CheckIdleAsync()
+    {
+        await _gate.WaitAsync(_dispose.Token).ConfigureAwait(false);
+        try
+        {
+            if (Volatile.Read(ref _operations) == 0 && _shares.UploadCount == 0)
+                Close();
+            else
+                ArmIdle();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Close()
+    {
+        _shares.Stop();
+        _listening = false;
+        _shareLogged = false;
+        SetStatus(SignedIn ? SoulseekAccountStatus.Idle : SoulseekAccountStatus.SignedOut);
+        _wire?.Disconnect();
+    }
+
+    private void SetStatus(SoulseekAccountStatus status)
+    {
+        _status = status;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private async void Background(Task task)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_dispose.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.LogInformation("Soulseek session update failed ({ErrorType}).", ex.GetType().Name);
+        }
+    }
+
+    public void Dispose()
+    {
+        _network.Changed -= OnConditionsChanged;
+        _storage.Changed -= OnConditionsChanged;
+        _library.Changed -= OnLibraryChanged;
+        _shares.TransferEnded -= ArmIdle;
+        _dispose.Cancel();
+        _idle.Dispose();
+        _shareRefresh.Dispose();
+        _shares.Stop();
+        _wire?.Dispose();
+    }
+
+    private sealed class Lease(SoulseekSession owner, bool download) : IDisposable
+    {
+        public void Dispose() => owner.EndUse(download);
+    }
+}

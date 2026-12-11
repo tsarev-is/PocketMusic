@@ -60,6 +60,7 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnResume();
         IsResumed = true;
+        MainApplication.Services.GetRequiredService<PocketMusic.Core.Sources.Soulseek.SoulseekSession>().SetForeground(true);
 
         // Refresh the collection grant when returning from the system picker or the background.
         MainApplication.Services.GetRequiredService<AndroidStorageAccess>().Refresh();
@@ -343,6 +344,7 @@ public class MainActivity : AvaloniaMainActivity
 
     protected override void OnStop()
     {
+        MainApplication.Services.GetRequiredService<PocketMusic.Core.Sources.Soulseek.SoulseekSession>().SetForeground(false);
         // Listening does not go on in the background.
         MainApplication.Services.GetService<PocketMusic.Android.Search.AndroidSpeechInput>()?.CancelAttempt();
         base.OnStop();

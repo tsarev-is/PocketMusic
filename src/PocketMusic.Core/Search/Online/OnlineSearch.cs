@@ -160,7 +160,7 @@ public sealed class OnlineSearch(
         // A source the owner switched off is not in the line of the sources while another one searches; when every source is off, the
         // line says so, without Bandcamp, which is never listed while it is off.
         var anyEnabled = _sources.Any(s => s.IsEnabled);
-        foreach (var source in _sources.Where(s => s.IsEnabled || !anyEnabled && s.Provider != OutboundProvider.Bandcamp))
+        foreach (var source in _sources.Where(s => s.IsEnabled || !anyEnabled && s.Provider is not (OutboundProvider.Bandcamp or OutboundProvider.Soulseek)))
         {
             builder.SetSource(source.IsEnabled
                 ? new SourceState(source.DisplayName, SourceStatus.Searching, null, 0)
@@ -287,7 +287,7 @@ public sealed class OnlineSearch(
             logger.LogInformation("SRCH-SOURCE The source {Source} could not prepare ({Error}).", source.DisplayName, ex.GetType().Name);
         }
 
-        using var limit = new CancellationTokenSource(_tuning.SourceTimeout, clock);
+        using var limit = new CancellationTokenSource(source.SearchTimeout ?? _tuning.SourceTimeout, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, limit.Token);
         try
         {

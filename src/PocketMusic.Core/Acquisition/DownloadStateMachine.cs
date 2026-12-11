@@ -136,7 +136,7 @@ public static class DownloadStateMachine
             DownloadTrigger.ScheduleRefused => DownloadReason.ScheduleRefused,
             DownloadTrigger.AlreadyImported => DownloadReason.AlreadyInCollection,
             DownloadTrigger.WaitForNetwork => reason == DownloadReason.WifiRequired ? DownloadReason.WifiRequired : DownloadReason.NoNetwork,
-            DownloadTrigger.WaitForUser or DownloadTrigger.Fail => reason,
+            DownloadTrigger.WaitForUser or DownloadTrigger.Fail or DownloadTrigger.TransferCondition => reason,
             _ => DownloadReason.None,
         };
     }
@@ -171,6 +171,8 @@ public static class DownloadStateMachine
         // The main path.
         Add(DownloadTrigger.Start, DownloadState.Resolving, DownloadState.Queued);
         Add(DownloadTrigger.Resolved, DownloadState.Downloading, DownloadState.Resolving);
+        Add(DownloadTrigger.TransferCondition, DownloadState.Downloading, DownloadState.Downloading);
+        Add(DownloadTrigger.TransferCondition, DownloadState.Resolving, DownloadState.Resolving);
         Add(DownloadTrigger.NeedsChoice, DownloadState.WaitingForUser, DownloadState.Queued, DownloadState.Resolving);
         // «Другой источник» of a failed track is a choice too.
         Add(DownloadTrigger.Chosen, DownloadState.Queued, DownloadState.WaitingForUser, DownloadState.Failed);

@@ -36,6 +36,18 @@ public sealed partial class DownloadJobStore
     internal Task<long?> FindEditionTrackAsync(DownloadJob job) => _writer.Database.ReadAsync(c =>
         job.Discography is { } track ? FindEditionTrack(c, track.TrackDetails, track.Edition ?? AlbumEdition(c, job.ParentId), job.ProvenanceId) : null);
 
+    internal Task<bool> HasPublishedCoverAsync(DownloadJob job, DiscographyEdition? edition, CancellationToken token) =>
+        _writer.Database.ReadAsync(c => c.Scalar<bool>("""
+            SELECT EXISTS (
+                SELECT 1 FROM release r JOIN artist a ON a.id=r.album_artist_id
+                WHERE r.artwork_id IS NOT NULL AND (
+                    (@edition IS NOT NULL AND r.mbid=@edition)
+                    OR (@edition IS NULL AND r.title_norm=@album AND a.name_norm=@artist)
+                ))
+            """, ("@edition", edition?.IsMusicBrainz == true ? edition.Id : null),
+            ("@album", Text.NameNormalizer.Normalize(job.Album)),
+            ("@artist", Text.NameNormalizer.Normalize(job.Link?.AlbumArtist ?? job.Artist))), token);
+
     internal Task<DiscographyEdition?> AlbumEditionAsync(DownloadJob job) =>
         job.Discography?.Edition is { } edition ? Task.FromResult<DiscographyEdition?>(edition)
             : _writer.Database.ReadAsync(c => AlbumEdition(c, job.ParentId));
@@ -72,6 +84,7 @@ public sealed partial class DownloadJobStore
         var changed = await _writer.ExecuteAsync(c =>
         {
             if (Load(c, id) is not { State: DownloadState.Failed, Discography: { Handled: false, Edition: { } edition, Candidates: { } candidates } plan } album ||
+                plan.CandidateIndex < 0 || plan.CandidateIndex >= candidates.Count ||
                 album.ParentId is { } parent && Load(c, parent)?.State == DownloadState.Cancelled)
                 return false;
             var rows = Children(c, id);
@@ -79,8 +92,11 @@ public sealed partial class DownloadJobStore
             if (missing.Count == 0 || !rows.Any(r => r.State == DownloadState.Failed && r.Reason != DownloadReason.NoMatchingCopy))
                 return false;
 
+            var current = candidates[plan.CandidateIndex].Copy;
             var next = Enumerable.Range(plan.CandidateIndex + 1, candidates.Count - plan.CandidateIndex - 1)
-                .FirstOrDefault(i => candidates[i].Matches.Keys.Any(missing.Contains), -1);
+                .FirstOrDefault(i => candidates[i].Matches.Keys.Any(missing.Contains) &&
+                    (current.Source != Sources.SourceIds.Soulseek || candidates[i].Copy.Format is { } nextFormat &&
+                        current.Format?.Codec == nextFormat.Codec && QualityProfile.GroupOf(current.Format) == QualityProfile.GroupOf(nextFormat)), -1);
             if (next < 0)
                 return false;
 

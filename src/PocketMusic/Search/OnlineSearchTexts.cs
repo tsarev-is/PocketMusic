@@ -516,21 +516,30 @@ public static class OnlineSearchTexts
     /// <returns>
     /// The text.
     /// </returns>
-    public static string StatusLine(SourceState state) => $"{state.Name} · " + state.Status switch
+    public static string StatusLine(SourceState state)
     {
-        SourceStatus.Searching => StatusSearching,
-        SourceStatus.Failed => state.Failure switch
+        if (state.Failure == SourceFailure.ExcludedPhrase)
+            return "Soulseek не ищет по этому запросу";
+
+        return $"{state.Name} · " + (state.Status switch
         {
-            SourceFailure.Disabled => StatusDisabled,
-            SourceFailure.Unreachable when state.Name == SourceIds.Bandcamp => "не ответил",
-            SourceFailure.Broken when state.Name == SourceIds.Bandcamp => StatusUnreachable,
-            SourceFailure.Broken => StatusBroken,
-            SourceFailure.Blocked => StatusBlocked,
-            SourceFailure.NoAnswer => StatusNoAnswer,
-            _ => StatusUnreachable,
-        },
-        _ => state.Found.ToString(System.Globalization.CultureInfo.InvariantCulture),
-    };
+            SourceStatus.Searching when state.Name == SourceIds.Soulseek => "Ищем ещё",
+            SourceStatus.Searching => StatusSearching,
+            SourceStatus.Failed => state.Failure switch
+            {
+                SourceFailure.ConnectionLost => "Соединение потеряно",
+                SourceFailure.Disabled => StatusDisabled,
+                SourceFailure.Unreachable when state.Name == SourceIds.Bandcamp => "не ответил",
+                SourceFailure.Broken when state.Name == SourceIds.Bandcamp => StatusUnreachable,
+                SourceFailure.Broken => StatusBroken,
+                SourceFailure.Blocked => StatusBlocked,
+                SourceFailure.NoAnswer => StatusNoAnswer,
+                _ => StatusUnreachable,
+            },
+            _ when state.Name == SourceIds.Soulseek && state.Found == 0 => "Ничего не найдено",
+            _ => state.Found.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        });
+    }
 
     /// <summary>
     /// Gets the title of the screen when a search found nothing because a source failed: the source by its name.
@@ -543,6 +552,8 @@ public static class OnlineSearchTexts
     /// </returns>
     public static string FailureTitle(SourceState state) => state.Failure switch
     {
+        SourceFailure.ExcludedPhrase => "Soulseek не ищет по этому запросу",
+        SourceFailure.ConnectionLost => "Соединение потеряно",
         SourceFailure.Disabled => $"{state.Name} выключен в настройках",
         SourceFailure.Broken => $"{state.Name} ответил непонятно",
         SourceFailure.SiteChanged => $"{state.Name} изменил сайт",
@@ -577,6 +588,8 @@ public static class OnlineSearchTexts
         SourceStatus.Failed => state.Failure switch
         {
             { } failure when state.Name == SourceIds.Bandcamp => BandcampFailure(failure),
+            SourceFailure.ExcludedPhrase => "Soulseek не ищет по этому запросу",
+            SourceFailure.ConnectionLost => "Соединение потеряно",
             SourceFailure.Disabled => $"{state.Name} выключен в настройках",
             SourceFailure.Broken => $"{state.Name} ответил непонятно",
             SourceFailure.SiteChanged => $"{state.Name} изменил сайт. Попробуйте позже или обновите приложение",
@@ -687,6 +700,8 @@ public static class OnlineSearchTexts
     /// </returns>
     public static string CopyLine(NormalizedCopy copy)
     {
+        if (copy.Raw.Soulseek is { } soulseek)
+            return $"{copy.Title} · {SoulseekResultDetails.Info(soulseek)}";
         var duration = copy.Raw.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms).ToString(ms >= 3_600_000 ? @"h\:mm\:ss" : @"m\:ss") : DurationUnchecked;
         return $"{copy.Title} · {string.Join(", ", copy.Artists)} · {duration} · {OfficialityCaption(copy.Raw.Officiality)}";
     }

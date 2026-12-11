@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources.Soulseek;
 using Android.Content;
 using Android.Runtime;
 using Avalonia;
@@ -430,6 +431,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             tags: sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.TagWriter>(),
             replacement: sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadFileReplacement>(),
             trackSearch: sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>(),
+            folderCovers: sp.GetRequiredService<AlbumCoverPublisher>(),
             startupGate: token => WaitForDownloadStartupAsync(sp, token)));
         services.AddSingleton<PocketMusic.Core.Acquisition.DownloadCoordinator>();
         services.AddSingleton<PocketMusic.Core.Acquisition.MaintenanceBatches>();
@@ -465,6 +467,17 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Preview.PreviewController>();
         services.AddSingleton<PocketMusic.Downloads.ICandidatePreview, PocketMusic.Downloads.CandidatePreview>();
         services.AddSingleton<PocketMusic.Search.NetworkSearchActions>();
+
+        services.AddSingleton<SoulseekShares>();
+        services.AddSingleton(sp => new SoulseekSession(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<ISecretStore>(),
+            sp.GetRequiredService<OutboundBoundary>(), sp.GetRequiredService<INetworkStatus>(), sp.GetRequiredService<IStorageAccess>(),
+            sp.GetRequiredService<LibraryEvents>(), sp.GetRequiredService<SoulseekShares>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<SoulseekSession>>(), () => new SoulseekWire(sp.GetRequiredService<SoulseekShares>(),
+                sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<SoulseekWire>>())));
+        services.AddSingleton<SoulseekSearch>();
+        services.AddSingleton<PocketMusic.Core.Sources.ISearchSource>(sp => sp.GetRequiredService<SoulseekSearch>());
+        services.AddSingleton<PocketMusic.Core.Sources.ISource, SoulseekDownload>();
+        services.AddTransient<SoulseekSettingsViewModel>();
 
         // SoundCloud: search, account catalog and preview through api-v2, downloads of streams through yt-dlp.
         services.AddSingleton<PocketMusic.Core.Sources.SoundCloud.SoundCloudHealth>();
@@ -615,6 +628,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
 
             var downloads = services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>();
             await downloads.ReconcileAtStartAsync().ConfigureAwait(false);
+            await services.GetRequiredService<SoulseekSession>().Ready.ConfigureAwait(false);
 
             // A returned network, a granted access or a freed volume lets waiting jobs go on without a touch.
             void Recheck(object? sender, EventArgs e) => _ = RecheckDownloadsAsync(services);

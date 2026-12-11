@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources.Soulseek;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Sources;
@@ -43,6 +44,17 @@ public static class NetworkDownloads
     public static DownloadRequest Track(NormalizedCopy copy)
     {
         var raw = copy.Raw;
+        if (raw.Soulseek is { } soulseek)
+        {
+            var parsed = SoulseekPaths.Parse(soulseek.Hit.File);
+            return new(DownloadKind.Track, new DownloadItem(raw.Source, raw.Id, raw.Url, copy.Title,
+                string.Join(", ", copy.Artists), parsed.Album, ExpectedDurationMs: parsed.DurationMs, ExpectedSize: soulseek.Hit.File.Size,
+                Quality: parsed.Quality)
+            {
+                TargetRecordingMbid = copy.Mbid,
+                Link = new(LinkType.Track, Year: parsed.Year, TrackNumber: parsed.Number, Matched: true),
+            });
+        }
         return new DownloadRequest(
             DownloadKind.Track,
             new DownloadItem(raw.Source, raw.Id, UrlOf(raw), copy.Title, copy.Artists.Count > 0 ? string.Join(", ", copy.Artists) : null, raw.Album,
@@ -101,6 +113,22 @@ public static class NetworkDownloads
             default:
                 return null;
         }
+    }
+
+    public static DownloadRequest SoulseekTrack(NormalizedCopy selected, IEnumerable<NormalizedCopy> alternatives)
+    {
+        if (selected.Raw.Soulseek is not { } target)
+            return Track(selected);
+        var profile = QualityProfile.GroupOf(selected.Raw.Format);
+        var codec = selected.Raw.Format?.Codec;
+        var others = alternatives
+            .Where(other => other.Version == selected.Version && other.Raw.Format?.Codec == codec &&
+                QualityProfile.GroupOf(other.Raw.Format) == profile)
+            .Select(other => other.Raw.Soulseek?.Hit).OfType<SoulseekHit>()
+            .Where(hit => SoulseekReference.Id(hit) != selected.Raw.Id);
+        var candidates = new[] { target.Hit }.Concat(SoulseekReference.Order(others))
+            .DistinctBy(SoulseekReference.Id).Select(hit => SoulseekSearch.Candidate(hit, selected.Raw.DurationMs)).ToArray();
+        return Track(selected) with { Candidates = candidates };
     }
 
     private static string WantedId(string title, string? artist, string? album, long? durationMs) =>

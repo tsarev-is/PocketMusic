@@ -277,6 +277,18 @@ public enum DownloadReason
     /// The source returned an unreadable API response.
     /// </summary>
     ResponseBroken,
+    /// <summary>
+    /// A peer accepted the request and queued the transfer.
+    /// </summary>
+    PeerQueued,
+    /// <summary>
+    /// The peer is offline or did not accept the transfer.
+    /// </summary>
+    PeerUnavailable,
+    /// <summary>
+    /// The active connection broke while resolving or transferring the file.
+    /// </summary>
+    ConnectionLost,
 }
 
 /// <summary>
@@ -393,6 +405,10 @@ public enum DownloadTrigger
     /// <c>schedule()</c> refused the download.
     /// </summary>
     ScheduleRefused,
+    /// <summary>
+    /// Updates the reason of an active transfer in place.
+    /// </summary>
+    TransferCondition,
 }
 
 /// <summary>

@@ -271,7 +271,10 @@ internal static class DiscographyConfirmation
                     Ui.Text($"Длительности совпали · {candidate.DurationsMatched}/{candidate.Total}", "Subhead"),
                 },
             };
-            var button = new Button { Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 48 };
+            if (candidate.Copy.Peer is { } peer)
+                content.Children.Add(Ui.Text(SoulseekResultDetails.Peer(peer), "Subhead"));
+            var button = new Button { Content = content, HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 48 };
             button.Classes.Add("row");
             button.Click += (_, _) =>
             {

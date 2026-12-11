@@ -47,6 +47,11 @@ public sealed record SettingsOutboundLogRef : NavRef;
 public sealed record SettingsStorageRef : NavRef;
 
 /// <summary>
+/// The Soulseek account and sharing settings.
+/// </summary>
+public sealed record SettingsSoulseekRef : NavRef;
+
+/// <summary>
 /// Registers the Settings routes in the app shell.
 /// </summary>
 public static class SettingsPages
@@ -70,6 +75,8 @@ public static class SettingsPages
             model => LicenseViews.Text((LicenseEntry)model), availableWithoutCollection: true);
         pages.Register<SettingsFolderSearchRef>(_ => services.GetRequiredService<FolderSearchViewModel>(),
             model => new FolderSearchView((FolderSearchViewModel)model), availableWithoutCollection: true);
+        pages.Register<SettingsSoulseekRef>(_ => services.GetRequiredService<SoulseekSettingsViewModel>(),
+            model => new SoulseekSettingsView((SoulseekSettingsViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsExtractorRef>(_ => services.GetRequiredService<ExtractorSettingsViewModel>(),
             model => new ExtractorSettingsView { DataContext = model }, availableWithoutCollection: true);
         pages.Register<SettingsExternalServicesRef>(_ => services.GetRequiredService<ExternalServicesViewModel>(),

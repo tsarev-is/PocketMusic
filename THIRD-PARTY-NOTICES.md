@@ -38,6 +38,13 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 The test samples `src/PocketMusic.Tests/Resources/Search/Stemming/*.tsv` are 1 000-word excerpts of the official Snowball vocabularies (`snowball-data`, BSD 3-Clause as above).
 
+## Soulseek.NET
+
+[Soulseek 10.0.2 on NuGet](https://www.nuget.org/packages/Soulseek/10.0.2) is licensed under GPL-3.0-only with additional terms.
+The full [license](src/PocketMusic/Assets/Licenses/Soulseek.txt) is bundled in the app.
+The package SHA-256 is `2571fa6f7cccd69678eedd9613deb877e06d1e41eb3961c467ea9f49d972d4c9`.
+PocketMusic uses protocol minor version `838172611`.
+
 ## Extractor runtime artifacts
 
 [The build lock](build/extractor.lock) records source URLs and SHA-256 pins for the two downloaded artifacts.

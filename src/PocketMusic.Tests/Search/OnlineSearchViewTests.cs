@@ -3,14 +3,18 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.Soulseek;
+using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Search;
 using PocketMusic.Tests.Acquisition;
 using PocketMusic.Tests.Shell;
+using PocketMusic.Tests.Sources.Soulseek;
 
 namespace PocketMusic.Tests.Search;
 
@@ -197,6 +201,40 @@ public sealed class OnlineSearchViewTests
 
         Assert.That(s.View.Field.Box.Text, Is.EqualTo("portishead "), "the trailing space survives");
         Assert.That(seen, Is.EqualTo(new[] { "portis", "portishead " }));
+    }
+
+    [AvaloniaTest]
+    public async Task SoulseekShowsCollectionStatusAndGroupsTracksByPeerFolder()
+    {
+        var first = SoulseekFixture.Hit(path: @"Music\Artist\Album\01. First.mp3");
+        var second = SoulseekFixture.Hit(path: @"Music\Artist\Album\02. Second.mp3");
+        var other = SoulseekFixture.Hit("other", path: @"Music\Artist\Album\03. Third.mp3");
+        RawResult Result(SoulseekHit hit, string title, long? duration) =>
+            new(RawKind.Track, SourceIds.Soulseek, SoulseekReference.Id(hit), title, ["Artist"], "Album", duration, 0.5)
+            {
+                AlbumId = SoulseekReference.Id(hit with { File = new(SoulseekPaths.ReleaseFolder(hit.File.Path), 0) }),
+                Soulseek = new(hit, true),
+            };
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var soulseek = new FakeSource
+        {
+            Id = SourceIds.Soulseek, DisplayName = SourceIds.Soulseek, Gate = gate,
+            Results = _ => [Result(first, "First", null), Result(second, "Second", 60_000), Result(other, "Third", 60_000)],
+        };
+        await using var s = new Setup(extra: soulseek);
+        await s.TypeAsync("artist", SearchInput.Pasted);
+        var searching = s.Model.SubmitAsync();
+        s.Until(() => s.HasText("Soulseek · Ищем ещё"));
+        gate.SetResult();
+        await searching;
+        s.Rig.Harness.Pump();
+
+        var groups = s.View.GetVisualDescendants().OfType<SettingsRow>().Where(row => row.Name == "SoulseekFolderGroup").ToArray();
+        Assert.That(groups, Has.Length.EqualTo(1));
+        Assert.That(groups[0].Description, Is.EqualTo("peer"));
+        Assert.That(s.HasText(OnlineSearchTexts.DurationUnchecked), Is.True);
+        ((Button)groups[0].FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.That(s.Rig.Host.Opened.OfType<SoulseekFolderRef>().Single().Hit.Peer.Name, Is.EqualTo("peer"));
     }
 
     // The empty collection and the modes

@@ -1,0 +1,252 @@
+using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.Soulseek;
+using PocketMusic.Tests.Acquisition;
+using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Metadata;
+
+namespace PocketMusic.Tests.Sources.Soulseek;
+
+public sealed class SoulseekDownloadTests
+{
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ResumesARealPartialAfterNetworkChangeAndPublishesTheAlbumCover(bool mobile)
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.BuildRunner();
+
+        var audioPath = AudioFiles.Tagged(Path.Combine(fixture.Library.Root, "recording.mp3"), "Title", "Artist", "Album");
+        var audio = await File.ReadAllBytesAsync(audioPath);
+        var cover = CoverFixtures.Image(650);
+        var hit = SoulseekFixture.Hit(size: audio.Length);
+        const string coverName = @"Music\Artist\2003 - Album [MP3 320]\cover.jpg";
+        fixture.Wire.Folder = (_, _, _) => Task.FromResult<IReadOnlyList<SoulseekFile>>([hit.File, new(coverName, cover.Length)]);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = audio.Length / 2;
+        fixture.Wire.Download = async (target, path, offset, progress, token) =>
+        {
+            if (target.File.Path == coverName)
+            {
+                await File.WriteAllBytesAsync(path, cover, token);
+                return;
+            }
+
+            await using var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write);
+            stream.Position = offset;
+            if (offset == 0)
+            {
+                progress(new(0, audio.Length, Queue: 14));
+                await stream.WriteAsync(audio.AsMemory(0, cut), token);
+                await stream.FlushAsync(token);
+                started.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }
+            else
+            {
+                await stream.WriteAsync(audio.AsMemory((int)offset), token);
+                progress(new(audio.Length, audio.Length, 100000));
+            }
+        };
+        fixture.Downloads.Verifier.Probe = _ => new(true, 60_000);
+
+        var id = await fixture.Coordinator.EnqueueAsync(Request(hit));
+        var run = fixture.Runner.RunAsync();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await WaitForReasonAsync(fixture, id, DownloadReason.PeerQueued);
+        var queued = await fixture.Downloads.JobAsync(id);
+        Assert.That(queued.ErrorDetail, Is.EqualTo("14"));
+        Assert.That(DownloadActions.SectionOf(queued), Is.EqualTo(DownloadSection.Waiting));
+
+        fixture.Network.IsConnected = mobile;
+        fixture.Network.IsUnmetered = false;
+        fixture.Network.Raise();
+        await fixture.Downloads.WaitForStateAsync(id, DownloadState.WaitingForNetwork);
+        Assert.That((await fixture.Downloads.JobAsync(id)).Reason, Is.EqualTo(mobile ? DownloadReason.WifiRequired : DownloadReason.NoNetwork));
+
+        fixture.Network.IsConnected = fixture.Network.IsUnmetered = true;
+        fixture.Network.Raise();
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        var job = await fixture.Downloads.JobAsync(id);
+        Assert.That(job.State, Is.EqualTo(DownloadState.Imported));
+        Assert.That(fixture.Wire.Transfers.Where(t => t.Path != coverName).Select(t => t.Offset), Is.EqualTo(new long[] { 0, cut }));
+        Assert.That(fixture.Library.Count("SELECT count(*) FROM release WHERE artwork_id IS NOT NULL"), Is.EqualTo(1));
+        Assert.That(fixture.Library.Read(c => c.Scalar<string>("SELECT url FROM provenance WHERE source='download'")), Is.EqualTo(SoulseekReference.Address(hit)));
+        Assert.That((await fixture.Journal.ReadAsync()).Any(entry => entry is { Operation: OutboundOperation.SoulseekDownload, Ok: true }), Is.True);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AlbumTriesItsFolderCoverOnceEvenIfThePeerQueuesIt(bool queued)
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        var first = SoulseekFixture.Hit(size: 2000);
+        var second = SoulseekFixture.Hit(path: first.File.Path.Replace("01. Artist - Title", "02. Artist - Another", StringComparison.Ordinal), size: 2000);
+        var coverPath = SoulseekPaths.ReleaseFolder(first.File.Path) + @"\cover.jpg";
+        var cover = CoverFixtures.Image(650);
+        var browses = 0;
+        fixture.Wire.Folder = (_, _, _) =>
+        {
+            browses++;
+            return Task.FromResult<IReadOnlyList<SoulseekFile>>([first.File, second.File, new(coverPath, cover.Length)]);
+        };
+        fixture.Wire.Download = async (target, path, _, progress, token) =>
+        {
+            if (target.File.Path != coverPath)
+                await File.WriteAllBytesAsync(path, new byte[(int)target.File.Size], token);
+            else if (!queued)
+            {
+                progress(new(0, target.File.Size, Queue: 0));
+                await File.WriteAllBytesAsync(path, cover, token);
+            }
+            else
+            {
+                progress(new(0, target.File.Size, Queue: 1));
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }
+        };
+        DownloadJob Track(long id, SoulseekHit hit) => new()
+        {
+            Id = id, Kind = DownloadKind.Track, Source = SourceIds.Soulseek, SourceId = SoulseekReference.Id(hit),
+            Url = SoulseekReference.Address(hit),
+        };
+        var unit = new DownloadUnit(new DownloadJob
+        {
+            Kind = DownloadKind.Album, Source = SourceIds.Soulseek, Discography = new(),
+        }, [Track(1, first), Track(2, second)]);
+        var download = new SoulseekDownload(fixture.Session, fixture.Network, fixture.Library.Time, fixture.Library.Log.For<SoulseekDownload>());
+        var staging = Path.Combine(fixture.Library.Root, "staging");
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var finished = new List<ItemFinished>();
+        await foreach (var item in download.RunAsync(unit, staging, "", limit.Token))
+            if (item is ItemFinished track)
+                finished.Add(track);
+
+        Assert.That(finished, Has.Count.EqualTo(2));
+        Assert.That(browses, Is.EqualTo(1));
+        Assert.That(fixture.Wire.Transfers.Count(transfer => transfer.Path == coverPath), Is.EqualTo(1));
+        Assert.That(Directory.EnumerateFiles(staging, "soulseek-cover.jpg", SearchOption.AllDirectories).Count(),
+            Is.EqualTo(queued ? 0 : 2));
+    }
+
+    [Test]
+    public async Task CancellationDiscardsPartialBytesAndSourceToggleAndSignOutBlockTransfers()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.BuildRunner();
+
+        var hit = SoulseekFixture.Hit();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Wire.Download = async (_, path, _, progress, token) =>
+        {
+            await File.WriteAllBytesAsync(path, new byte[123], token);
+            progress(new(123, hit.File.Size));
+            entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+        var id = await fixture.Coordinator.EnqueueAsync(Request(hit));
+        var run = fixture.Runner.RunAsync();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await fixture.Coordinator.SetSoulseekAsync(false);
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        var paused = await fixture.Downloads.JobAsync(id);
+        Assert.That(paused.Reason, Is.EqualTo(DownloadReason.SourceDisabled));
+        Assert.That(Directory.EnumerateFiles(paused.StagingPath!, "*.part").Single(), Does.EndWith(".mp3.part"));
+        Assert.That(fixture.Wire.Connected, Is.False);
+        await fixture.Coordinator.SetSoulseekAsync(true);
+        await fixture.Session.SignOutAsync();
+        await fixture.Coordinator.RefreshSoulseekJobsAsync();
+        Assert.That((await fixture.Downloads.JobAsync(id)).Reason, Is.EqualTo(DownloadReason.SignInRequired));
+
+        await fixture.Coordinator.CancelAsync(id);
+        Assert.That(Directory.Exists(paused.StagingPath), Is.False);
+        Assert.That(fixture.Library.Count("SELECT count(*) FROM file"), Is.Zero);
+    }
+
+    [Test]
+    public async Task RefusalAndFailedVerificationTrySuccessiveCopiesWithTheSameFormat()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.BuildRunner();
+
+        var track = await File.ReadAllBytesAsync(AudioFiles.Tagged(Path.Combine(fixture.Library.Root, "tagged.mp3"), "Title", "Artist", "Album"));
+        var candidates = new[] { "refused", "corrupt", "good" }.Select(peer => SoulseekFixture.Hit(peer, size: track.Length)).ToArray();
+        fixture.Wire.Download = async (target, path, _, _, token) =>
+        {
+            if (target.Peer.Name == "refused")
+                throw new SoulseekTransferException(SoulseekProblem.Rejected);
+            await File.WriteAllBytesAsync(path, target.Peer.Name == "good" ? track : new byte[track.Length], token);
+        };
+        fixture.Downloads.Verifier.Probe = path => File.ReadAllBytes(path).Any(b => b != 0) ? new(true, 60_000) : new(false, null);
+        var request = Request(candidates[0]) with { Candidates = candidates.Select(hit => SoulseekSearch.Candidate(hit, 60_000)).ToArray() };
+        var id = await fixture.Coordinator.EnqueueAsync(request);
+
+        await fixture.Runner.RunAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.That(fixture.Wire.Transfers.Select(transfer => transfer.Peer), Is.EqualTo(new[] { "refused", "corrupt", "good" }));
+        Assert.That(fixture.Wire.Transfers.Select(transfer => transfer.Offset), Is.All.Zero);
+        Assert.That((await fixture.Downloads.JobAsync(id)).State, Is.EqualTo(DownloadState.Imported));
+    }
+
+    [Test]
+    public async Task ThreePeersTransferAtOnceAndTheRestWaitForAQueueSlot()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.BuildRunner();
+
+        fixture.Wire.Download = async (_, _, _, _, token) => await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        var ids = new List<long>();
+        for (var peer = 0; peer < 5; peer++)
+            ids.Add(await fixture.Coordinator.EnqueueAsync(Request(SoulseekFixture.Hit($"peer-{peer}"))));
+
+        var run = fixture.Runner.RunAsync();
+        await DownloadHarness.WaitUntilAsync(() => fixture.Wire.Transfers.Count == 3, "three peer transfers");
+        var jobs = await fixture.Downloads.Store.GetAllAsync();
+        Assert.That(jobs.Count(job => job.State == DownloadState.Downloading), Is.EqualTo(3));
+        Assert.That(jobs.Count(job => job.State == DownloadState.Queued), Is.EqualTo(2));
+        await fixture.Coordinator.CancelAsync(ids[0]);
+        await DownloadHarness.WaitUntilAsync(() => fixture.Wire.Transfers.Count == 4, "one more peer transfer");
+        fixture.Runner.RequestStop(StopCause.System);
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Test]
+    public async Task MobileTransferWorksAfterTheOwnerTurnsOffWifiOnly()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.BuildRunner();
+        await fixture.Coordinator.SetSoulseekWifiOnlyAsync(false);
+        fixture.Network.IsUnmetered = false;
+        fixture.Network.Raise();
+        fixture.Wire.Download = (_, _, _, _, _) => throw new SoulseekTransferException(SoulseekProblem.PeerUnavailable);
+
+        var id = await fixture.Coordinator.EnqueueAsync(Request(SoulseekFixture.Hit()));
+        await fixture.Runner.RunAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        var job = await fixture.Downloads.JobAsync(id);
+        Assert.That(fixture.Wire.Transfers, Has.Count.EqualTo(1));
+        Assert.That(job.WifiOnly, Is.False);
+        Assert.That(job.Reason, Is.EqualTo(DownloadReason.ChoiceRequired));
+        Assert.That(DownloadActions.For(job), Does.Contain(DownloadAction.AddToWishlist).And.Contain(DownloadAction.ChooseVersion));
+        Assert.That(fixture.Session.SharingActive, Is.False);
+    }
+
+    private static DownloadRequest Request(SoulseekHit hit) =>
+        new(DownloadKind.Track, new DownloadItem(SourceIds.Soulseek, SoulseekReference.Id(hit), SoulseekReference.Address(hit),
+            "Title", "Artist", "Album", ExpectedSize: hit.File.Size) { Link = new(LinkType.Track, Matched: true) });
+
+    private static async Task WaitForReasonAsync(SoulseekFixture fixture, long id, DownloadReason reason)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while ((await fixture.Downloads.JobAsync(id)).Reason != reason)
+            await Task.Delay(10, timeout.Token);
+    }
+}

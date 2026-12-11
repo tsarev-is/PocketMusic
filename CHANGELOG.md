@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- Soulseek account settings, peer-folder search and MusicBrainz album matching, resumable downloads with peer status, and optional Wi-Fi collection sharing.
 - Tracks of an online album can be played and downloaded one by one.
 - Bandcamp search, artist and label discographies, previews and MP3 128 downloads, with browser links for free archives.
 - Bandcamp archive provenance and a format hint for ZIPs containing only unsupported audio.

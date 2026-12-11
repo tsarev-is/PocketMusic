@@ -1,4 +1,5 @@
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Sources;
 
 namespace PocketMusic.Tests.Acquisition;
 
@@ -235,6 +236,21 @@ public sealed class DownloadPlanningTests
             Assert.That(units.SelectMany(u => u.Tracks).Select(t => t.Id), Is.EquivalentTo(new long[] { 2, 12 }));
             Assert.That(whileBusy.SelectMany(u => u.Tracks).Select(t => t.Id), Is.EqualTo(new long[] { 12 }));
         });
+    }
+
+    [Test]
+    public void SoulseekFallbackUsesItsOwnEngineAlongsideTheExistingAlbumUnit()
+    {
+        var album = Album() with { Url = null, Source = "MusicBrainz", Discography = new() };
+        var first = Track(2, 1, 1) with { Source = "YouTubeMusic", Url = "https://music.youtube.com/watch?v=first" };
+        var second = Track(3, 1, 2) with { Source = SourceIds.Soulseek, Url = "slsk://peer/file" };
+        var third = Track(4, 1, 3) with { Source = "YouTube", Url = "https://youtube.com/watch?v=third" };
+
+        var units = DownloadPlanner.Plan([album, first, second, third]);
+
+        Assert.That(units.Select(unit => unit.Owner), Is.EqualTo(new[] { album, second }));
+        Assert.That(units[0].Tracks, Is.EqualTo(new[] { first, third }));
+        Assert.That(units[1].Tracks, Is.EqualTo(new[] { second }));
     }
 
     [Test]

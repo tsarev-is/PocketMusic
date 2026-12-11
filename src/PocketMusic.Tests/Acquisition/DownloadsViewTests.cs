@@ -107,6 +107,34 @@ public sealed class DownloadsViewTests
     private static DownloadRequest Track(string id, string title) => new(DownloadKind.Track, DownloadHarness.Item(id, title));
 
     [AvaloniaTest]
+    public async Task SoulseekQueuePositionAppearsInWaitingAndWifiAndPeerErrorsHaveActions()
+    {
+        await using var s = Screen.Create();
+        var hit = Sources.Soulseek.SoulseekFixture.Hit();
+        var (id, _) = await s.Store.EnqueueAsync(new DownloadRequest(DownloadKind.Track,
+            new DownloadItem("Soulseek", "fake", Core.Sources.Soulseek.SoulseekReference.Address(hit), "Title")));
+        await s.Store.ApplyAsync(id, DownloadTrigger.Start);
+        await s.Store.ApplyAsync(id, DownloadTrigger.Resolved);
+        await s.Store.ApplyAsync(id, DownloadTrigger.TransferCondition, DownloadReason.PeerQueued, j => j with { ErrorDetail = "14" });
+        s.Open();
+        await s.RefreshAsync();
+        Assert.That(s.Shell.View.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+            text.Text == "В очереди у пира · позиция 14"), Is.True);
+        var surface = s.Shell.Find<Control>("DownloadRowSurface." + id);
+        Assert.That(AutomationProperties.GetName(surface!), Does.Not.Contain("14"));
+        await s.Store.ApplyAsync(id, DownloadTrigger.TransferCondition, DownloadReason.ConnectionLost);
+        await s.RefreshAsync();
+        Assert.That(s.Shell.View.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+            text.Text == "Соединение потеряно"), Is.True);
+        await s.Store.ApplyAsync(id, DownloadTrigger.WaitForNetwork, DownloadReason.WifiRequired);
+        await s.RefreshAsync();
+        Assert.That(s.Shell.Find<Control>("DownloadAction.NetworkSettings." + id), Is.Not.Null);
+        await s.Store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.PeerUnavailable);
+        await s.RefreshAsync();
+        Assert.That(s.Shell.Find<Control>("DownloadAction.OtherSource." + id), Is.Not.Null);
+    }
+
+    [AvaloniaTest]
     public async Task DownloadsTab_IsLastAndBehavesLikeTheOthers()
     {
         await using var s = Screen.Create();

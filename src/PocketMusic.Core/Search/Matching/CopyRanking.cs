@@ -162,5 +162,5 @@ public sealed class CopyRanking : IComparer<CopyRank>
     /// <returns>
     /// The rank.
     /// </returns>
-    public static CopyRank Of(RawResult raw) => new(raw.Officiality, raw.Format, 1, raw.Popularity ?? 0, raw.Restriction != SourceRestriction.None);
+    public static CopyRank Of(RawResult raw) => new(raw.Officiality, raw.Format, raw.Soulseek?.Hit.Peer.Availability ?? 1, raw.Popularity ?? 0, raw.Restriction != SourceRestriction.None);
 }

@@ -1,0 +1,16 @@
+<linker>
+    <assembly fullname="Soulseek">
+        <attribute fullname="System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessageAttribute" assembly="System.Private.CoreLib">
+            <argument>Trimming</argument>
+            <argument>IL2026</argument>
+            <property name="Scope">module</property>
+            <property name="Justification">Soulseek Waiter uses the dynamic binder on TaskCompletionSource. Its members and the protocol types are rooted.</property>
+        </attribute>
+        <attribute fullname="System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessageAttribute" assembly="System.Private.CoreLib">
+            <argument>Trimming</argument>
+            <argument>IL2087</argument>
+            <property name="Scope">module</property>
+            <property name="Justification">Soulseek constructs its ConnectionException through Activator. All Soulseek constructors are rooted.</property>
+        </attribute>
+    </assembly>
+</linker>

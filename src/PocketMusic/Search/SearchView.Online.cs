@@ -10,6 +10,7 @@ using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.Soulseek;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Downloads;
@@ -94,6 +95,8 @@ public sealed partial class SearchView
                 waiting.Margin = new Thickness(16, 16, 16, 4);
                 AutomationProperties.SetLiveSetting(waiting, AutomationLiveSetting.Polite);
                 _content.Children.Add(waiting);
+                if (_model.Online is { } collecting && collecting.Sources.Any(s => s.Name == SourceIds.Soulseek))
+                    _content.Children.Add(OnlineStatusRow(collecting.Sources));
                 for (var i = 0; i < 6; i++)
                 {
                     _content.Children.Add(SkeletonRow());
@@ -176,6 +179,8 @@ public sealed partial class SearchView
             var line = Ui.Text(OnlineSearchTexts.StatusLine(source), "Subhead");
             line.HorizontalAlignment = HorizontalAlignment.Center;
             lines.Children.Add(line);
+            if (source.Failure == SourceFailure.ExcludedPhrase)
+                lines.Children.Add(Ui.Button("Подробности", ShowSoulseekSearchDetails));
         }
 
         lines.IsVisible = lines.Children.Count > 0;
@@ -273,8 +278,7 @@ public sealed partial class SearchView
         if ((all || chip == SearchChip.Tracks) && results.Tracks.Count > 0)
         {
             var shown = all ? results.Tracks.Take(OnlineTracksInAll).ToList() : results.Tracks;
-            desired.Add(OnlineSection(OnlineSearchTexts.Tracks, shown.Select(card =>
-                Keep(used, "track:" + card.ClusterId, TrackVersion(card), () => OnlineTrackRow(card))),
+            desired.Add(OnlineSection(OnlineSearchTexts.Tracks, OnlineTrackRows(used, shown),
                 SearchChip.Tracks, all && results.Tracks.Count > shown.Count));
         }
 
@@ -301,6 +305,31 @@ public sealed partial class SearchView
         _onlineResultsShown = true;
     }
 
+    private IEnumerable<Control> OnlineTrackRows(HashSet<string> used, IReadOnlyList<TrackCard> cards)
+    {
+        foreach (var group in cards.GroupBy(card => (Folder: card.Primary.Raw.Soulseek is null ? null : card.Primary.Raw.AlbumId,
+                     Track: card.Primary.Raw.Soulseek is not null && card.Primary.Raw.AlbumId is not null ? null : card.ClusterId)))
+        {
+            if (group.Key.Folder is { } folder && group.Skip(1).Any() &&
+                group.First().Primary.Raw is { Soulseek: { } source } raw)
+            {
+                var title = raw.Album ?? SoulseekPaths.Name(SoulseekPaths.ReleaseFolder(source.Hit.File.Path));
+                var hasTitle = !string.IsNullOrWhiteSpace(title);
+                yield return Keep(used, "peer-folder:" + folder, title, () => new SettingsRow(hasTitle ? title : "Папка пира",
+                    activate: () => _model.Host.Open(new SoulseekFolderRef(source.Hit)))
+                {
+                    Name = "SoulseekFolderGroup",
+                    Description = source.Hit.Peer.Name,
+                    Value = hasTitle ? "Папка пира" : null,
+                    Margin = new Thickness(16, 0),
+                });
+            }
+
+            foreach (var card in group)
+                yield return Keep(used, "track:" + card.ClusterId, TrackVersion(card), () => OnlineTrackRow(card));
+        }
+    }
+
     private Control OnlineTrackRow(TrackCard card)
     {
         var row = new NetworkTrackRow(card, _model.Network, ShowTrackActions, OnDownloadButton);
@@ -308,7 +337,7 @@ public sealed partial class SearchView
         return row;
     }
 
-    private static Control OnlineStatusRow(IReadOnlyList<SourceState> sources)
+    private Control OnlineStatusRow(IReadOnlyList<SourceState> sources)
     {
         var row = new WrapPanel { Margin = new Thickness(16, 0), Name = "OnlineSourceStatus" };
         foreach (var source in sources)
@@ -323,12 +352,23 @@ public sealed partial class SearchView
             icon.Role(TextBlock.ForegroundProperty, "Text.Secondary");
             var item = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 6, Margin = new Thickness(0, 0, 12, 4) };
             item.Place(icon, 0);
-            item.Place(Ui.Paragraph(OnlineSearchTexts.StatusLine(source), "Subhead"), 1);
+            var status = Ui.Paragraph(OnlineSearchTexts.StatusLine(source), "Subhead");
+            if (source.Failure == SourceFailure.ExcludedPhrase)
+                item.Place(new StackPanel { Children = { status, Ui.Button("Подробности", ShowSoulseekSearchDetails) } }, 1);
+            else
+                item.Place(status, 1);
             row.Children.Add(item);
         }
 
         AutomationProperties.SetLiveSetting(row, AutomationLiveSetting.Polite);
         return row;
+    }
+
+    private void ShowSoulseekSearchDetails()
+    {
+        if (this.FindAncestorOfType<SheetHost>() is { } host)
+            host.Show(new BottomSheet(Ui.Paragraph("Soulseek не ищет по этому запросу", "Title2"),
+                Ui.Paragraph("Сервер Soulseek исключил часть запроса. Измените запрос и попробуйте снова.", "Body")));
     }
 
     // The albums of «Всё» are a shelf; its cards are kept between snapshots, so the shelf does not jump back when more albums arrive.
@@ -600,7 +640,7 @@ public sealed partial class SearchView
         {
             case NetworkPhase.Idle when _model.Network is { } network:
                 var copy = card.Primary;
-                Run(() => network.DownloadAsync(copy));
+                Run(() => network.DownloadAsync(copy, card.Alternatives));
                 break;
             case NetworkPhase.Choice:
                 ShowChoice(card);
@@ -644,7 +684,7 @@ public sealed partial class SearchView
         {
             new(OnlineSearchTexts.Download, Icons.Download, () =>
             {
-                Run(() => network!.DownloadAsync(copy));
+                Run(() => network!.DownloadAsync(copy, card.Alternatives));
                 return null;
             }, network is not null && !owned && available),
             new(OnlineSearchTexts.OpenBandcamp, Icons.ChevronRight, () =>
@@ -690,12 +730,27 @@ public sealed partial class SearchView
                 return null;
             }, copy.Raw.ArtistId is null && !string.IsNullOrWhiteSpace(artist)),
         };
+        if (copy.Raw.Soulseek is { } soulseek)
+        {
+            actions.Add(new("Папка пира", Icons.LibraryMusic, () =>
+            {
+                _model.Host.Open(new SoulseekFolderRef(soulseek.Hit));
+                return null;
+            }));
+            actions.Add(new("Подробности", Icons.Info, () =>
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => SoulseekResultDetails.Show(host, soulseek));
+                return null;
+            }));
+        }
         host.Show(ActionMenu.Create(copy.Title, CopySubtitle(copy, artist), null, [actions], host, messages));
     }
 
     // The source and the artist (for Bandcamp, that a purchase is needed); for SoundCloud also why the copy cannot be had, or that the original of the uploader is on the site.
     private static string CopySubtitle(NormalizedCopy copy, string? artist)
     {
+        if (copy.Raw.Soulseek is { } soulseek)
+            return string.Join(" · ", new[] { SourceIds.Soulseek, artist, SoulseekResultDetails.Info(soulseek) }.OfType<string>());
         var line = string.Join(" · ", new[]
         {
             OnlineSearchTexts.SourceLabel(copy.Raw.Source), artist ?? "", copy.Raw.StreamAvailable == false ? OnlineSearchTexts.BandcampPurchase : "",

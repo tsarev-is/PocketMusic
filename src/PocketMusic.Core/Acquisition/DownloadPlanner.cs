@@ -1,3 +1,5 @@
+using PocketMusic.Core.Sources;
+
 namespace PocketMusic.Core.Acquisition;
 
 /// <summary>
@@ -151,6 +153,7 @@ public static class DownloadPlanner
                 && (parent.Kind is DownloadKind.Album or DownloadKind.Link && parent.Url is not null &&
                     track.ItemIndex is not null && track.CandidateRef is null ||
                     parent is { Kind: DownloadKind.Album, Discography: not null, Url: null } &&
+                    (track.Source == SourceIds.Soulseek) == (parent.Source == SourceIds.Soulseek) &&
                     track.SourceId is not null && track.Url is not null))
             {
                 if (!grouped.TryGetValue((parentId, track.EngineVersion), out var list))

@@ -54,4 +54,8 @@ public enum OutboundProvider
     /// AcoustID recording verification.
     /// </summary>
     AcoustID,
+    /// <summary>
+    /// The Soulseek server and its peers.
+    /// </summary>
+    Soulseek,
 }

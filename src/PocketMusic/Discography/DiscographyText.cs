@@ -58,6 +58,9 @@ internal static class DiscographyText
 
     private static string Format(AlbumCandidate candidate) => candidate.Copy.Source == SourceIds.Bandcamp ? "MP3 128" :
         candidate.Copy.Format is { } format
-            ? (format.BitrateKbps is { } rate ? $"{format.Codec} {rate}" : format.Codec)
+            ? (format.BitrateKbps is { } rate ? $"{Codec(candidate, format)} {rate}" : Codec(candidate, format))
             : DiscographyMatching.NominalFormat;
+
+    private static string Codec(AlbumCandidate candidate, Core.Sources.AudioFormat format) =>
+        candidate.Copy.Source == SourceIds.Soulseek ? format.Codec.ToUpperInvariant() : format.Codec;
 }

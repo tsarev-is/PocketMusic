@@ -58,6 +58,9 @@ public static class NetworkPages
     public static void Register(PageRegistry pages, IServiceProvider services)
     {
         services.GetRequiredService<PocketMusic.Discography.DiscographyPages>().Register(pages);
+        pages.Register<SoulseekFolderRef>(target => new SoulseekFolderViewModel(target.Hit,
+                services.GetRequiredService<Core.Sources.Soulseek.SoulseekSearch>(), services.GetRequiredService<NetworkSearchActions>()),
+            model => new SoulseekFolderView((SoulseekFolderViewModel)model));
         pages.Register<SoundCloudAccountRef>(target => new SoundCloudAccountViewModel(target,
                 services.GetRequiredService<Core.Sources.SoundCloud.SoundCloudCatalog>(), services.GetService<Core.Search.Online.CollectionMatcher>(),
                 services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SoundCloudAccountViewModel>>(), services.GetService<Core.Search.Online.AlbumTotals>()),

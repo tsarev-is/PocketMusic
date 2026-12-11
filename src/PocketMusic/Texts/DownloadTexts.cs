@@ -299,6 +299,12 @@ public static class DownloadTexts
     /// </returns>
     public static string Status(DownloadJob job, DownloadProgress? progress = null) => job.State switch
     {
+        _ when job.Reason == DownloadReason.ConnectionLost => "Соединение потеряно",
+        _ when job.Reason == DownloadReason.PeerQueued => int.TryParse(job.ErrorDetail, out var position)
+            ? $"В очереди у пира · позиция {position}" : "В очереди у пира",
+        _ when job.Source == SourceIds.Soulseek && job.Reason == DownloadReason.ChoiceRequired && job.ErrorDetail == "soulseek_peer_unavailable"
+            => "Нужен ваш выбор · пир недоступен",
+        DownloadState.Queued when job.Source == SourceIds.Soulseek && job.StopKind == StopKind.None => "Ждёт очереди",
         DownloadState.Failed when job is { RepairFileId: not null, Reason: DownloadReason.Unavailable } => "Источник недоступен",
         DownloadState.Failed when job is { RepairFileId: not null, ErrorDetail: "source_changed" } => "Файл изменился в коллекции",
         DownloadState.Publishing when job.RepairFileId is not null => "Заменяем файл",
@@ -311,7 +317,7 @@ public static class DownloadTexts
         _ when job is { Kind: DownloadKind.Album, Discography.Handled: true } => "Убрано из ошибок",
         _ when job is { Kind: DownloadKind.Album, Discography: not null, Reason: DownloadReason.NoMatchingCopy } => "Нет источника",
         _ when job is { Kind: DownloadKind.Album, Discography: not null, Reason: DownloadReason.PartialAlbum }
-            && progress is { } partial => $"{partial.Imported} из {partial.Total}",
+            && progress is { } partial => job.Source == SourceIds.Soulseek ? $"Скачано {partial.Imported} из {partial.Total}" : $"{partial.Imported} из {partial.Total}",
         DownloadState.Queued when job.StopKind == StopKind.SystemStopped => "Приостановлено системой, продолжится само",
         DownloadState.Queued or DownloadState.Downloading or DownloadState.Failed or DownloadState.Imported when job.Reason != DownloadReason.EmptyPlaylist && job.Link is { Available: int available, Total: int total } && available < total =>
             $"Частичный плейлист: {available} из {total} доступны",
@@ -351,11 +357,15 @@ public static class DownloadTexts
     public static string Reason(DownloadReason reason, string? source = null) => reason switch
     {
         DownloadReason.Unavailable or DownloadReason.Private when source == "SoundCloud" => SoundCloudRemoved,
+        DownloadReason.SourceDisabled when source == SourceIds.Soulseek => "Soulseek выключен",
+        DownloadReason.PeerQueued => "В очереди у пира",
+        DownloadReason.PeerUnavailable => "Пир недоступен",
+        DownloadReason.ConnectionLost => "Соединение потеряно",
         DownloadReason.SourceDisabled when source == "SoundCloud" => "Источник SoundCloud выключен",
         DownloadReason.SubscriptionOnly => "Только по подписке " + SourceLabel(source is null or "" ? "SoundCloud" : source),
         DownloadReason.RegionRestricted => "Недоступен в вашем регионе",
         DownloadReason.WifiRequired => "Ждёт Wi-Fi",
-        DownloadReason.NoNetwork when source == SourceIds.Bandcamp => "Ждёт сети",
+        DownloadReason.NoNetwork when source is SourceIds.Bandcamp or SourceIds.Soulseek => "Ждёт сети",
         DownloadReason.NoNetwork => "Нет сети",
         DownloadReason.LowSpace => "Мало места",
         DownloadReason.SignInRequired => "Нужен вход",
@@ -530,7 +540,9 @@ public static class DownloadTexts
             DownloadKind.Link => "Ссылка",
             _ => "Трек",
         };
-        var status = job.State == DownloadState.Downloading && progress is null ? "скачивается" : Status(job, progress).TrimEnd('.');
+        var status = job.Reason == DownloadReason.PeerQueued ? "в очереди у пира"
+            : job.State == DownloadState.Downloading && job.Reason == DownloadReason.None && progress is null
+                ? "скачивается" : Status(job, progress).TrimEnd('.');
         return (job.RepairFileId is not null ? "Исправление файла, " : "") + kind + " „" + job.Title + "“, " + status;
     }
 

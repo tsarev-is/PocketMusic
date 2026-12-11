@@ -78,6 +78,14 @@ public sealed record ItemStarted(string FormatId, string Extension, long? Size, 
 public sealed record ItemProgress(long BytesDone, long? BytesTotal, long? Speed, TimeSpan? Eta) : EngineEvent;
 
 /// <summary>
+/// The peer queued the transfer.
+/// </summary>
+/// <param name="Position">
+/// The position reported by the peer, or zero when it is unknown.
+/// </param>
+public sealed record ItemPeerQueued(int Position) : EngineEvent;
+
+/// <summary>
 /// An item is complete in staging.
 /// </summary>
 /// <param name="FilePath">
@@ -208,6 +216,14 @@ public enum EngineError
     /// A source's direct API response could not be read.
     /// </summary>
     ResponseBroken,
+    /// <summary>
+    /// The named peer is unavailable or refused the file.
+    /// </summary>
+    PeerUnavailable,
+    /// <summary>
+    /// The Soulseek connection broke during the operation.
+    /// </summary>
+    SoulseekConnectionLost,
 }
 
 /// <summary>
@@ -304,6 +320,8 @@ public static class YtDlpProtocol
     /// </returns>
     public static string TrackFolder(DownloadUnit unit, string stagingRoot, DownloadJob track)
     {
+        if (unit.IsSeparateAlbum && track.Source == Sources.SourceIds.Soulseek)
+            return Path.Combine(stagingRoot, track.Id.ToString(CultureInfo.InvariantCulture));
         if (unit.IsSeparateAlbum && track.SourceId is { } id)
             return Path.Combine(stagingRoot, id);
         return unit.IsPlaylist && track.ItemIndex is { } index

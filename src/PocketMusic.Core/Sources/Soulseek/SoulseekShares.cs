@@ -1,0 +1,235 @@
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Platform;
+using Soulseek;
+using PeerDirectory = Soulseek.Directory;
+using PeerFile = Soulseek.File;
+
+namespace PocketMusic.Core.Sources.Soulseek;
+
+public sealed record SoulseekShareSummary(int Files, long Bytes);
+
+internal sealed record SoulseekShareFile(string VirtualPath, string LocalPath, long Size, Func<Stream> Open);
+
+internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess storage, IPublishFileSystem files,
+    INetworkStatus network, ILogger<SoulseekShares> logger)
+{
+    private readonly object _sync = new();
+    private readonly List<Upload> _uploads = [];
+    private TaskCompletionSource _slotsChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private IReadOnlyDictionary<string, SoulseekShareFile> _index = new Dictionary<string, SoulseekShareFile>();
+    private IReadOnlyCollection<string>? _phrases;
+    private ISoulseekWire? _wire;
+    private CancellationTokenSource? _active;
+    private int _slots = 2;
+
+    internal event Action? TransferEnded;
+
+    internal int Slots => Volatile.Read(ref _slots);
+    internal bool Active => Volatile.Read(ref _active) is not null && Volatile.Read(ref _wire)?.Connected == true
+        && network.IsUnmetered && storage.HasCollectionAccess && storage.IsMounted;
+    internal bool FreeSlot => Active && QueueLength == 0 && ActiveUploads < Slots;
+    internal int ActiveUploads { get { lock (_sync) return _uploads.Count(u => u.Started); } }
+    internal int UploadCount { get { lock (_sync) return _uploads.Count; } }
+    internal int QueueLength { get { lock (_sync) return _uploads.Count(u => !u.Started); } }
+
+    internal async Task<IReadOnlyList<SoulseekShareFile>> ReadAsync(CancellationToken token)
+    {
+        if (!storage.HasCollectionAccess || !storage.IsMounted)
+            return [];
+        await writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        var root = CollectionPaths.Library(storage.CollectionRoot);
+        var rows = await new SharingIndex(writer.Database).ReadAsync(includeHidden: true, token).ConfigureAwait(false);
+        var index = new List<SoulseekShareFile>();
+        foreach (var row in rows)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!CollectionPaths.IsInLibrary(row.Path, root, checkLinks: true) || !files.FileExists(row.Path)
+                || new FileInfo(row.Path).LinkTarget is not null)
+                continue;
+            var path = "Library\\" + Path.GetRelativePath(root, row.Path).Replace(Path.DirectorySeparatorChar, '\\');
+            var localPath = row.Path;
+            index.Add(new(path, localPath, row.Size, () => files.OpenRead(localPath)));
+        }
+        return index;
+    }
+
+    internal void UpdateIndex(IReadOnlyList<SoulseekShareFile> index)
+    {
+        var next = index.ToDictionary(file => file.VirtualPath, StringComparer.Ordinal);
+        lock (_sync)
+        {
+            Volatile.Write(ref _index, next);
+            SignalSlots();
+        }
+    }
+
+    internal void UpdatePhrases(IReadOnlyCollection<string>? phrases) => Volatile.Write(ref _phrases, phrases);
+
+    internal static bool Excludes(IReadOnlyCollection<string> phrases, string text) =>
+        phrases.Any(phrase => !string.IsNullOrWhiteSpace(phrase) && text.Contains(phrase, StringComparison.OrdinalIgnoreCase));
+
+    internal void Start(ISoulseekWire wire)
+    {
+        lock (_sync)
+        {
+            _wire = wire;
+            _active ??= new();
+        }
+    }
+
+    internal void Stop()
+    {
+        CancellationTokenSource? stopped;
+        lock (_sync)
+        {
+            stopped = _active;
+            _active = null;
+            _wire = null;
+            _uploads.Clear();
+            SignalSlots();
+        }
+        if (stopped is null)
+            return;
+        _ = CancelAsync(stopped);
+    }
+
+    private static async Task CancelAsync(CancellationTokenSource stopped)
+    {
+        using (stopped)
+            await stopped.CancelAsync().ConfigureAwait(false);
+    }
+
+    internal void SetSlots(int slots)
+    {
+        lock (_sync)
+        {
+            _slots = slots;
+            SignalSlots();
+        }
+    }
+
+    internal (int Directories, int Files) Counts()
+    {
+        var index = Volatile.Read(ref _index);
+        return (index.Values.Select(file => SoulseekPaths.Folder(file.VirtualPath)).Distinct().Count(), index.Count);
+    }
+
+    internal IEnumerable<PeerDirectory> Browse(string? folder = null)
+    {
+        if (!Active)
+            return [];
+        return Volatile.Read(ref _index).Values
+            .GroupBy(file => SoulseekPaths.Folder(file.VirtualPath))
+            .Where(group => folder is null || folder == group.Key)
+            .Select(group => new PeerDirectory(group.Key, group.Select(file => ProtocolFile(file, fullPath: false))))
+            .ToArray();
+    }
+
+    internal SearchResponse? Search(int token, SearchQuery query)
+    {
+        if (!Active || Volatile.Read(ref _phrases) is not { } phrases)
+            return null;
+        var matching = Volatile.Read(ref _index).Values.Where(f =>
+            !Excludes(phrases, f.VirtualPath) &&
+            query.Terms.All(word => f.VirtualPath.Contains(word, StringComparison.OrdinalIgnoreCase)) &&
+            !query.Exclusions.Any(word => f.VirtualPath.Contains(word, StringComparison.OrdinalIgnoreCase)))
+            .Take(250).Select(f => ProtocolFile(f, fullPath: true)).ToArray();
+        return matching.Length == 0 || !Active || !ReferenceEquals(phrases, Volatile.Read(ref _phrases)) ? null : new SearchResponse(UserName, token, FreeSlot, 0, QueueLength, matching);
+    }
+
+    internal string UserName { get; set; } = "";
+
+    private static PeerFile ProtocolFile(SoulseekShareFile file, bool fullPath) =>
+        new(1, fullPath ? file.VirtualPath : SoulseekPaths.Name(file.VirtualPath), file.Size,
+            Path.GetExtension(file.VirtualPath).TrimStart('.'));
+
+    internal Task EnqueueAsync(ISoulseekWire wire, string peer, string path)
+    {
+        lock (_sync)
+        {
+            if (!Active || _active is null || wire != _wire ||
+                !Volatile.Read(ref _index).TryGetValue(path, out var file) || !files.FileExists(file.LocalPath))
+                return Task.FromException(new DownloadEnqueueException("File not shared"));
+
+            if (_uploads.Any(u => u.Peer == peer && u.Path == path))
+                return Task.CompletedTask;
+            if (_uploads.Count >= 1000)
+                return Task.FromException(new DownloadEnqueueException("Upload queue is full"));
+            var upload = new Upload(peer, path);
+            _uploads.Add(upload);
+            _ = TransferAsync(wire, upload, file, _active.Token);
+            return Task.CompletedTask;
+        }
+    }
+
+    internal int? Position(string peer, string path)
+    {
+        lock (_sync)
+        {
+            if (!Active)
+                return null;
+            var position = _uploads.Where(u => !u.Started).ToList().FindIndex(u => u.Peer == peer && u.Path == path);
+            return position < 0 ? null : position + 1;
+        }
+    }
+
+    private async Task TransferAsync(ISoulseekWire wire, Upload upload, SoulseekShareFile file, CancellationToken token)
+    {
+        try
+        {
+            await Task.Yield();
+            await wire.UploadAsync(upload.Peer, file, cancel => WaitForSlotAsync(upload, cancel), token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            logger.LogInformation("Soulseek upload ended ({ErrorType}).", ex.GetType().Name);
+        }
+        finally
+        {
+            lock (_sync)
+            {
+                _uploads.Remove(upload);
+                SignalSlots();
+            }
+            TransferEnded?.Invoke();
+        }
+    }
+
+    private async Task WaitForSlotAsync(Upload upload, CancellationToken token)
+    {
+        while (true)
+        {
+            Task wait;
+            lock (_sync)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!Active || !_uploads.Contains(upload) || !Volatile.Read(ref _index).ContainsKey(upload.Path))
+                    throw new DownloadEnqueueException("File not shared");
+                if (_uploads.Count(u => u.Started) < _slots && _uploads.FirstOrDefault(u => !u.Started) == upload)
+                {
+                    upload.Started = true;
+                    SignalSlots();
+                    return;
+                }
+                wait = _slotsChanged.Task;
+            }
+            await wait.WaitAsync(token).ConfigureAwait(false);
+        }
+    }
+
+    private void SignalSlots()
+    {
+        _slotsChanged.TrySetResult();
+        _slotsChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed record Upload(string Peer, string Path)
+    {
+        internal bool Started { get; set; }
+    }
+}

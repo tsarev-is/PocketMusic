@@ -178,7 +178,7 @@ public sealed class SettingsView : UserControl
         });
         bandcampWifi.Name = "BandcampWifiOnly";
         RefreshBandcamp();
-        var sources = Group(Strings.SettingsSources, youtube, soundCloud, soundCloudWifi, bandcamp, bandcampWifi, update, Link(Strings.ExtractorTitle, new SettingsExtractorRef()));
+        var sources = Group(Strings.SettingsSources, youtube, soundCloud, soundCloudWifi, bandcamp, bandcampWifi, Link(SourceIds.Soulseek, new SettingsSoulseekRef()), update, Link(Strings.ExtractorTitle, new SettingsExtractorRef()));
         async Task RefreshSource()
         {
             var health = await model.YouTubeHealthAsync();

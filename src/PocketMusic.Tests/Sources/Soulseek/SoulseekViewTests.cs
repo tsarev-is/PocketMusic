@@ -1,0 +1,126 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.NUnit;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using PocketMusic.Core.Sources.Soulseek;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Search;
+using PocketMusic.Settings;
+using PocketMusic.Tests.Acquisition;
+using PocketMusic.Tests.Shell;
+
+namespace PocketMusic.Tests.Sources.Soulseek;
+
+public sealed class SoulseekViewTests
+{
+    [AvaloniaTest]
+    public async Task RejectedPasswordKeepsTheEnteredNameAndShowsTheSignInError()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.Session.Ready;
+        fixture.Wire.LoginResult = SoulseekLoginResult.WrongPassword;
+        fixture.BuildRunner();
+
+        var page = new SoulseekSettingsView(new SoulseekSettingsViewModel(fixture.Session, fixture.Coordinator));
+        var window = DesignTestApp.Show(page);
+        try
+        {
+            var fields = page.GetVisualDescendants().OfType<TextBox>().ToList();
+            var name = fields.Single(field => field.Name == "SoulseekName");
+            name.Text = "fake-owner";
+            fields.Single(field => field.Name == "SoulseekPassword").Text = "fake-pass";
+            Click(page.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "SoulseekSignIn"));
+            await DownloadHarness.WaitUntilAsync(() => page.GetVisualDescendants().OfType<TextBlock>()
+                .Any(label => label.Text?.StartsWith("Неверный пароль Soulseek", StringComparison.Ordinal) == true), "login error");
+            Assert.That(name.Text, Is.EqualTo("fake-owner"));
+            Assert.That(fixture.Secrets.Values, Is.Empty);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task ShareRowStartsOffAndOnlyConfirmationChangesIt()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.BuildRunner();
+
+        var model = new SoulseekSettingsViewModel(fixture.Session, fixture.Coordinator);
+        var page = new SoulseekSettingsView(model);
+        var host = new SheetHost { Page = page };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            var row = page.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "SoulseekShare");
+            Assert.That(row.IsOn, Is.False);
+            Assert.That(AutomationProperties.GetName(row.FocusTarget), Does.Contain("Некоторые пиры не отдают файлы"));
+            Click((Button)row.FocusTarget);
+            Assert.That(host.IsOpen, Is.True);
+            Assert.That(row.IsOn, Is.False);
+            host.TryCloseTop();
+            Assert.That(row.IsOn, Is.False);
+            Assert.That(fixture.Session.Preferences.ShareConfirmed, Is.False);
+
+            Click((Button)row.FocusTarget);
+            var confirm = host.GetVisualDescendants().OfType<Button>().Last(b => b.Name == "SoulseekConfirmShare" && b.IsEffectivelyVisible);
+            await DownloadHarness.WaitUntilAsync(() => confirm.IsEnabled, "share summary");
+            Assert.That(host.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Name == "SoulseekShareSummary" &&
+                label.Text?.Contains("0 файлов", StringComparison.Ordinal) == true), Is.True);
+            Click(confirm);
+            await DownloadHarness.WaitUntilAsync(() => row.IsOn, "confirmed share switch");
+            Assert.That(fixture.Session.Preferences.ShareConfirmed, Is.True);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task PeerFolderShowsLoadingUnavailableAndEmptyStatesThenAudioRows()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        var result = new TaskCompletionSource<IReadOnlyList<SoulseekFile>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Wire.Folder = (_, _, token) => result.Task.WaitAsync(token);
+
+        var hit = SoulseekFixture.Hit();
+        using var token = new CancellationTokenSource();
+        var model = new SoulseekFolderViewModel(hit, fixture.Search, null!);
+        var view = new SoulseekFolderView(model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            Assert.That(Visible(view, "SoulseekFolderLoading"), Is.True);
+            result.SetException(new TimeoutException());
+            await DownloadHarness.WaitUntilAsync(() => Visible(view, "SoulseekFolderUnavailable"), "folder error");
+            Assert.That(view.GetVisualDescendants().OfType<Button>().Any(b => Equals(b.Content, "Повторить")), Is.True);
+
+            fixture.Wire.Folder = (_, _, _) => Task.FromResult<IReadOnlyList<SoulseekFile>>([new("image.jpg", 100)]);
+            await model.LoadAsync(token.Token);
+            Assert.That(Visible(view, "SoulseekFolderEmpty"), Is.True);
+            Assert.That(view.GetVisualDescendants().OfType<SettingsRow>(), Is.Empty);
+
+            fixture.Wire.Folder = (_, _, _) => Task.FromResult<IReadOnlyList<SoulseekFile>>([hit.File, new("cover.jpg", 100)]);
+            await model.LoadAsync(token.Token);
+            var rows = view.GetVisualDescendants().OfType<SettingsRow>().ToArray();
+            Assert.That(AutomationProperties.GetName(rows.Single(row => row.FocusTarget is Button).FocusTarget),
+                Does.Contain("1. Title").And.Contain("MP3 320"));
+            Assert.That(AutomationProperties.GetName(rows.Single(row => row.FocusTarget is not Button).FocusTarget),
+                Does.Contain("cover.jpg"));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static bool Visible(Control view, string name) =>
+        view.GetVisualDescendants().OfType<Control>().Any(control => control.Name == name && control.IsEffectivelyVisible);
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+}

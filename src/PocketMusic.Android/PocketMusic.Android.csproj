@@ -24,6 +24,13 @@
         <PocketMusicUploadKeyStore>$(HOME)/.android/pocketmusic-upload.keystore</PocketMusicUploadKeyStore>
     </PropertyGroup>
 
+    <ItemGroup Condition="'$(Configuration)' == 'Release'">
+        <!-- Soulseek.NET constructs protocol exceptions through reflection and resolves waits through the dynamic binder. -->
+        <TrimmerRootAssembly Include="Soulseek" RootMode="All" />
+        <TrimmerRootDescriptor Include="SoulseekLinker.xml" />
+        <_ILLinkSuppressions Include="$(MSBuildProjectDirectory)/SoulseekTrimAnnotations.xml" />
+    </ItemGroup>
+
     <PropertyGroup Condition="'$(Configuration)' == 'Release' And Exists('$(PocketMusicKeyStore)')">
         <AndroidKeyStore>true</AndroidKeyStore>
         <AndroidSigningKeyStore>$(PocketMusicKeyStore)</AndroidSigningKeyStore>
