@@ -11,6 +11,9 @@ internal static class DiscographyText
     internal const string Title = "Дискография";
     internal const string Retry = "Повторить";
     internal const string Review = "Проверьте издание";
+    internal const string StreamUnavailable = "Поток недоступен";
+    internal const string Owned = "есть";
+    internal const string Missing = "нет";
     internal const string NoSource = "Нет источника";
     internal const string FindCopies = "Найти копии";
     internal const string Estimates = "Формат и размер указаны приблизительно";

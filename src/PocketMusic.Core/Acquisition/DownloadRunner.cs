@@ -59,6 +59,7 @@ public sealed record DownloadTuning(TimeSpan ProgressInterval, TimeSpan SpaceChe
 public sealed class DownloadRunner
 {
     private readonly IDownloadEnrichment? _enrichment;
+    private readonly Sources.YouTube.YouTubeMusicSearch? _trackSearch;
     private readonly DiscographyCovers? _covers;
     private readonly TagWriter? _tags;
     private readonly DownloadFileReplacement? _replacement;
@@ -120,15 +121,19 @@ public sealed class DownloadRunner
     /// <param name="startupGate">
     /// Waits for the start of the library (the reconciliation of the publication journal) before staged files are published.
     /// </param>
+    /// <param name="trackSearch">
+    /// The recording lookup used by single-track edition downloads.
+    /// </param>
     public DownloadRunner(DownloadJobStore store, IDownloadEngine engine, IMediaVerifier verifier, IPublishRequests publish,
         IStorageAccess storage, INetworkStatus network, IDownloadFiles files, IAppDirectories directories, ILogger<DownloadRunner> logger,
         DownloadTuning? tuning = null, Func<CancellationToken, Task>? startupGate = null, IDownloadEnrichment? enrichment = null,
-        DiscographyCovers? covers = null, TagWriter? tags = null, DownloadFileReplacement? replacement = null)
+        DiscographyCovers? covers = null, TagWriter? tags = null, DownloadFileReplacement? replacement = null, Sources.YouTube.YouTubeMusicSearch? trackSearch = null)
     {
         _enrichment = enrichment;
         _covers = covers;
         _tags = tags;
         _replacement = replacement;
+        _trackSearch = trackSearch;
         _store = store;
         _engine = engine;
         _verifier = verifier;
@@ -561,6 +566,49 @@ public sealed class DownloadRunner
             }
 
             run.Token.ThrowIfCancellationRequested();
+            if (unit.Owner is { ParentId: null, Kind: DownloadKind.Track, SourceId: null, StagedFile: null,
+                Discography: { Edition: { } edition, Track: { } target } } pending)
+            {
+                if (_trackSearch is null || !_trackSearch.IsEnabled)
+                {
+                    await _store.ApplyAsync(pending.Id, DownloadTrigger.WaitForUser, DownloadReason.SourceDisabled).ConfigureAwait(false);
+                    return;
+                }
+                DownloadRequest? request;
+                try
+                {
+                    request = await EditionTrackCopies.FindAsync(_trackSearch, edition, target, run.Token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (DiscographyDownloads.IsSourceFailure(ex) ||
+                    ex is TimeoutException || ex is OperationCanceledException && !run.Token.IsCancellationRequested)
+                {
+                    run.Token.ThrowIfCancellationRequested();
+                    _logger.LogInformation("The selected recording lookup failed ({Error}).", ex.GetType().Name);
+                    if (NetworkPolicy.Blocker(pending, _network) is var blocker and not DownloadReason.None)
+                        await _store.ApplyAsync(pending.Id, DownloadTrigger.WaitForNetwork, blocker).ConfigureAwait(false);
+                    else if (ex is SourceSearchException { Failure: SourceFailure.Disabled } or Metadata.Outbound.OutboundServiceDisabledException)
+                        await _store.ApplyAsync(pending.Id, DownloadTrigger.WaitForUser, DownloadReason.SourceDisabled).ConfigureAwait(false);
+                    else
+                    {
+                        var reason = ex is SourceSearchException { Failure: SourceFailure.Broken }
+                            ? DownloadReason.ResponseBroken : DownloadReason.Blocked;
+                        await _store.ApplyAsync(pending.Id, DownloadTrigger.Fail, reason).ConfigureAwait(false);
+                    }
+                    return;
+                }
+                run.Token.ThrowIfCancellationRequested();
+                if (request is null)
+                    await _store.ApplyAsync(pending.Id, DownloadTrigger.Fail, DownloadReason.NoMatchingCopy).ConfigureAwait(false);
+                else if (request.Candidates is { Count: > 0 } choices)
+                    await _store.ApplyAsync(pending.Id, DownloadTrigger.NeedsChoice,
+                        update: j => j with { CandidatesJson = DownloadCandidates.Write(choices) }).ConfigureAwait(false);
+                else
+                    await _store.ApplyAsync(pending.Id, DownloadTrigger.Recover,
+                        update: j => j with { Source = request.Item.Source, SourceId = request.Item.SourceId, Url = request.Item.Url,
+                            Link = (j.Link ?? new(LinkType.Track)) with { Officiality = request.Item.Link?.Officiality, Matched = true } }).ConfigureAwait(false);
+                return;
+            }
+
             var staged = unit.Tracks.Where(t => t.StagedFile is not null).ToList();
             foreach (var track in staged)
             {
@@ -1144,6 +1192,8 @@ public sealed class DownloadRunner
     {
 
         var edition = job.Discography is null ? null : await _store.AlbumEditionAsync(job).ConfigureAwait(false);
+        if (edition is { CachedCover: null } && _covers?.Cached(edition) is { } path)
+            edition = edition with { CachedCover = path };
         var edit = DiscographyDownloads.Tags(job, edition);
         var source = staged;
         if (!DownloadStaging.IsReady(staged))

@@ -16,7 +16,7 @@ namespace PocketMusic.Tests.Shell;
 /// <summary>
 /// <see cref="IPlaybackService"/> over the real queue logic of the playback service, with a fake player; records commands.
 /// </summary>
-internal sealed class CoordinatorPlayback : IPlaybackService
+internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback
 {
     public CoordinatorPlayback(int trackCount = 0)
     {
@@ -108,6 +108,12 @@ internal sealed class CoordinatorPlayback : IPlaybackService
     public Task SeekTo(long positionMs) => Do($"SeekTo({positionMs})", () => Engine.SeekTo(positionMs));
 
     public Task Play() => Do("Play", Engine.Play);
+
+    public Task StartPreview(PreviewItem item) => Do("StartPreview", () => Engine.StartPreview(item));
+
+    public Task ReplacePreviewStream(PreviewItem item) => Do("ReplacePreviewStream", () => Engine.ReplacePreviewStream(item));
+
+    public Task EndPreview(bool restore = true) => Do("EndPreview", () => Engine.EndPreview(restore));
 
     public Task Pause() => Do("Pause", Engine.Pause);
 

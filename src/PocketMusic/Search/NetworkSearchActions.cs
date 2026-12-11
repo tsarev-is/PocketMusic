@@ -305,10 +305,13 @@ public sealed class NetworkSearchActions : IDisposable
     /// <param name="copy">
     /// The copy of the card at the moment of the tap.
     /// </param>
+    /// <param name="token">
+    /// Cancels stream resolution before preview playback starts.
+    /// </param>
     /// <returns>
     /// A task that completes when the preview started or gave up.
     /// </returns>
-    public Task PreviewAsync(NormalizedCopy copy) => CanPreview(copy) ? _preview.StartAsync(copy) : Task.CompletedTask;
+    public Task PreviewAsync(NormalizedCopy copy, CancellationToken token = default) => CanPreview(copy) ? _preview.StartAsync(copy, token) : Task.CompletedTask;
 
     internal void OpenBandcamp(string? url)
     {

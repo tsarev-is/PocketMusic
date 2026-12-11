@@ -127,13 +127,16 @@ public sealed class PreviewController : IDisposable
     /// <param name="copy">
     /// The copy that the card showed at the moment of the tap.
     /// </param>
+    /// <param name="token">
+    /// Cancels stream resolution before preview playback starts.
+    /// </param>
     /// <returns>
     /// A task that completes when the preview was started or gave up.
     /// </returns>
-    public async Task StartAsync(NormalizedCopy copy)
+    public async Task StartAsync(NormalizedCopy copy, CancellationToken token = default)
     {
         _resolving?.Cancel();
-        var source = _resolving = new CancellationTokenSource();
+        using var source = _resolving = CancellationTokenSource.CreateLinkedTokenSource(token);
         _resolvingCopy = copy;
         SetPending(copy.Ref);
         try
@@ -150,6 +153,7 @@ public sealed class PreviewController : IDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            if (source.IsCancellationRequested) return;
             _logger.LogWarning(ex, "PREVIEW-RESOLVE The stream of {Copy} could not be resolved.", copy.Ref);
             if (ex is BandcampPreviewRestrictedException)
                 BandcampRestricted?.Invoke(copy.Raw.ReleaseUrl ?? copy.Raw.Url);

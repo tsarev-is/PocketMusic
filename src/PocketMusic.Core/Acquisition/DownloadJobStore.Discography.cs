@@ -8,6 +8,31 @@ namespace PocketMusic.Core.Acquisition;
 
 public sealed partial class DownloadJobStore
 {
+    /// <summary>
+    /// Reads the album jobs and track jobs for the selected edition.
+    /// </summary>
+    /// <param name="edition">
+    /// The selected edition.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the queue read.
+    /// </param>
+    /// <returns>
+    /// The matching jobs in insertion order.
+    /// </returns>
+    public async Task<IReadOnlyList<DownloadJob>> GetEditionOverviewAsync(DiscographyEdition edition, CancellationToken token)
+    {
+        await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => c.Query($"""
+            WITH edition_jobs AS (
+                SELECT id FROM download_job WHERE superseded=0 AND
+                    coalesce(json_extract(discography_json,'$.edition.playlistId'),json_extract(discography_json,'$.edition.id')) IN (@key,@edition)
+                    AND coalesce(json_extract(discography_json,'$.edition.source'),'YouTubeMusic')=@source)
+            SELECT {OverviewColumns} FROM download_job WHERE superseded=0 AND
+                (id IN edition_jobs OR parent_id IN edition_jobs) ORDER BY id
+            """, Map, ("@key", edition.PlaylistId ?? edition.Id), ("@edition", edition.BrowseId ?? edition.Id), ("@source", edition.Source)), token).ConfigureAwait(false);
+    }
+
     internal Task<long?> FindEditionTrackAsync(DownloadJob job) => _writer.Database.ReadAsync(c =>
         job.Discography is { } track ? FindEditionTrack(c, track.TrackDetails, track.Edition ?? AlbumEdition(c, job.ParentId), job.ProvenanceId) : null);
 
@@ -28,14 +53,15 @@ public sealed partial class DownloadJobStore
             LEFT JOIN release al ON al.id=t.release_id LEFT JOIN release_group g ON g.id=al.release_group_id
             JOIN track_file tf ON tf.track_id=t.id JOIN file f ON f.id=tf.file_id
             WHERE t.state='active' AND f.publish_state='published'
-            AND ((@recording IS NOT NULL AND r.mbid=@recording)
+            AND (al.source_edition IN (@sourceEdition,@previousEdition) AND coalesce(t.disc_no,1)=@disc AND t.track_no=@number AND t.title_norm=@title
+                OR (al.source_edition IS NULL OR @group IS NOT NULL) AND ((@recording IS NOT NULL AND r.mbid=@recording)
                 OR (r.mbid IS NULL AND abs(coalesce(f.duration_ms,r.duration_ms)-@length)<=3000 AND t.title_norm=@title
                     AND (al.mbid=@edition OR g.mbid=@group OR al.mbid IN (SELECT value FROM json_each(@related))
                         OR @group IS NULL AND al.title_norm=@album
                         AND al.album_artist_id IN (SELECT id FROM artist WHERE name_norm=@artist)))
-                OR (@group IS NULL AND EXISTS (SELECT 1 FROM provenance p WHERE p.file_id=f.id AND p.source='download' AND p.source_id=@source)))
+                OR (@group IS NULL AND EXISTS (SELECT 1 FROM provenance p WHERE p.file_id=f.id AND p.source='download' AND p.source_id=@source))))
             ORDER BY (al.mbid=@edition) DESC, tf.is_primary DESC LIMIT 1
-            """, ("@edition", edition.Id), ("@group", edition.IsMusicBrainz ? edition.GroupId : null),
+            """, ("@previousEdition", edition.PreviousSourceEdition), ("@disc", target.Disc), ("@number", target.Number), ("@sourceEdition", edition.SourceEdition), ("@edition", edition.Id), ("@group", edition.IsMusicBrainz ? edition.GroupId : null),
             ("@recording", target.RecordingMbid), ("@length", target.DurationMs), ("@title", Text.NameNormalizer.Normalize(target.Title)),
             ("@related", edition.RelatedMbids is { Count: > 0 } related ? JsonSerializer.Serialize(related, DiscographyJson.Default.IReadOnlyListString) : null),
             ("@album", Text.NameNormalizer.Normalize(edition.Title)), ("@artist", Text.NameNormalizer.Normalize(edition.Artist)), ("@source", provenance));

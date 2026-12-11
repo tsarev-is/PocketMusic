@@ -165,10 +165,17 @@ public sealed class PublishJournal : IPathReservations
     /// <param name="existingPath">
     /// Path of that file.
     /// </param>
+    /// <param name="editionTags">
+    /// The edition metadata for the additional track linked to the file.
+    /// </param>
+    /// <param name="cover">
+    /// The cached edition cover to associate with the track.
+    /// </param>
     /// <returns>
     /// The published job; its staging and source are still to be cleaned.
     /// </returns>
-    public async Task<PublishJob> CreateDuplicateAsync(PublishRequest request, string sha256, long size, long? mtimeMs, long existingFileId, string existingPath)
+    public async Task<PublishJob> CreateDuplicateAsync(PublishRequest request, string sha256, long size, long? mtimeMs, long existingFileId, string existingPath,
+        Library.Tags.TagSnapshot? editionTags = null, Library.Indexing.FolderArtwork? cover = null)
     {
         await _writer.Ready.ConfigureAwait(false);
         var now = Now();
@@ -192,6 +199,13 @@ public sealed class PublishJournal : IPathReservations
                     ("@f", existingFileId), ("@sid", sourceId), ("@url", request.ProvenanceUrl), ("@now", now));
             }
 
+            if (editionTags is not null)
+            {
+                var track = Library.Indexing.LibraryIndexer.AttachEditionCopy(c, existingFileId, existingPath, editionTags, now);
+                Library.Indexing.LibraryIndexer.SetEditionCover(c, track, cover);
+                c.Execute("UPDATE publish_job SET edition_track_id=@track WHERE id=@id", ("@track", track), ("@id", id));
+                return Load(c, id)! with { EditionTrackId = track };
+            }
             return Load(c, id)!;
         }).ConfigureAwait(false);
     }

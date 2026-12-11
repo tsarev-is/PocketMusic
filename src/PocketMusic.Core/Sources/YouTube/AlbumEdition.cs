@@ -15,6 +15,8 @@ public sealed record EditionTrack(string? VideoId, long? DurationMs, string? Tit
 /// </summary>
 public sealed record AlbumEdition(string? Title, string? Artist, int? Year, IReadOnlyList<EditionTrack> Tracks)
 {
+    internal string? BrowseId { get; init; }
+    internal string? PlaylistId { get; init; }
     internal string? CoverUrl { get; init; }
 }
 
@@ -45,7 +47,7 @@ public sealed class YouTubeAlbums(YouTubeMusicClient client, ILogger<YouTubeAlbu
             if (browse.StartsWith("VL", StringComparison.Ordinal) && albumId.ValueKind == JsonValueKind.String)
             {
                 using var album = await Browse(albumId.GetString()!);
-                return Parse(album.RootElement);
+                return Parse(album.RootElement) with { BrowseId = albumId.GetString() };
             }
             return Parse(response.RootElement);
         }
@@ -80,7 +82,11 @@ public sealed class YouTubeAlbums(YouTubeMusicClient client, ILogger<YouTubeAlbu
             .SelectMany(t => t.EnumerateArray()).Select(t => t.Text("url"))
             .LastOrDefault(u => Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme == "https" &&
                 uri.IdnHost is "lh3.googleusercontent.com" or "yt3.googleusercontent.com" or "i.ytimg.com");
-        return new(title, artist, year, tracks) { CoverUrl = cover };
+        // The album's own rows identify the release playlist. Suggested editions elsewhere on the page have other IDs.
+        var playlists = Rows(root).SelectMany(row => Properties(row, "playlistId"))
+            .Where(p => p.ValueKind == JsonValueKind.String).Select(p => p.GetString()!)
+            .Where(id => id.StartsWith("OLAK5uy", StringComparison.Ordinal)).Distinct().Take(2).ToList();
+        return new(title, artist, year, tracks) { CoverUrl = cover, PlaylistId = playlists is [var playlist] ? playlist : null };
     }
 
     private static JsonElement Header(JsonElement root) =>

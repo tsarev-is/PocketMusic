@@ -57,6 +57,11 @@ public sealed record DiscographyTrack(int Position, int Disc, int Number, string
 {
     public string? SourceUrl { get; init; }
     public bool? StreamAvailable { get; init; }
+
+    /// <summary>
+    /// The public SoundCloud copy, including its access policy, uploader and available stream format.
+    /// </summary>
+    public RawResult? SoundCloudCopy { get; init; }
 }
 
 public sealed record DiscographyEdition(string Id, string GroupId, string Title, string Artist, string? Date,
@@ -73,11 +78,28 @@ public sealed record DiscographyEdition(string Id, string GroupId, string Title,
     public string? SourceUrl { get; init; }
     public bool FreeArchive { get; init; }
 
+    /// <summary>
+    /// The path of the cached edition cover available to a queued download.
+    /// </summary>
+    public string? CachedCover { get; init; }
+    /// <summary>
+    /// The release playlist ID shared by album search and artist discography.
+    /// </summary>
+    public string? PlaylistId { get; init; }
+    /// <summary>
+    /// The YouTube Music album page corresponding to a release opened by playlist ID.
+    /// </summary>
+    public string? BrowseId { get; init; }
+    internal string PositionKey(int position) => $"edition:{Source}:{PlaylistId ?? Id}:{position}";
+    internal string? SourceEdition => IsMusicBrainz ? null : Source + ":" + (PlaylistId ?? Id);
+    internal string? PreviousSourceEdition => BrowseId is not null ? Source + ":" + BrowseId :
+        PlaylistId is not null && PlaylistId != Id ? Source + ":" + Id : null;
+
     public int? Year => Date is { Length: >= 4 } && int.TryParse(Date.AsSpan(0, 4), out var year) ? year : null;
 }
 
-public sealed record OwnedTrack(long Id, string Title, long? DurationMs, string? RecordingMbid, string? Format, string? Provenance);
-public sealed record OwnedAlbum(long Id, string Artist, string Title, string? ReleaseMbid, string? GroupMbid, IReadOnlyList<OwnedTrack> Tracks);
+public sealed record OwnedTrack(long Id, string Title, long? DurationMs, string? RecordingMbid, string? Format, string? Provenance, int? Disc = null, int? Number = null);
+public sealed record OwnedAlbum(long Id, string Artist, string Title, string? ReleaseMbid, string? GroupMbid, IReadOnlyList<OwnedTrack> Tracks, string? SourceEdition = null);
 
 public sealed record EditionPresence(IReadOnlyDictionary<int, OwnedTrack> Tracks, int Total, OwnedAlbum? Review = null)
 {
@@ -161,16 +183,20 @@ public static partial class DiscographyMatching
     public static EditionPresence Presence(DiscographyEdition edition, IReadOnlyList<OwnedAlbum> albums)
     {
         var tracks = new Dictionary<int, OwnedTrack>();
+        albums = albums.Where(a => edition.IsMusicBrainz || a.SourceEdition is null || a.SourceEdition == edition.SourceEdition || a.SourceEdition == edition.PreviousSourceEdition).ToList();
         var candidates = albums.Where(a => !edition.IsMusicBrainz || a.ReleaseMbid == edition.Id || a.GroupMbid == edition.GroupId ||
             a.ReleaseMbid is { } mbid && edition.RelatedMbids?.Contains(mbid) == true).ToList();
+        var positioned = albums.Where(a => a.SourceEdition is not null && !edition.IsMusicBrainz)
+            .SelectMany(a => a.Tracks).ToLookup(t => (t.Disc, t.Number));
         var used = new HashSet<long>();
         foreach (var target in edition.Tracks)
         {
-            var known = albums.SelectMany(a => a.Tracks).FirstOrDefault(t => !used.Contains(t.Id) &&
+            var known = positioned[(target.Disc, target.Number)].FirstOrDefault(t => !used.Contains(t.Id) && TrackKey(t.Title) == TrackKey(target.Title))
+                ?? albums.Where(a => edition.IsMusicBrainz || a.SourceEdition is null).SelectMany(a => a.Tracks).FirstOrDefault(t => !used.Contains(t.Id) &&
                 (target.RecordingMbid is { Length: > 0 } mbid && t.RecordingMbid == mbid ||
                  target.VideoId is { } video && t.Provenance == edition.Source + ":" + video));
             if (known is null)
-                known = candidates.Where(a => edition.IsMusicBrainz || AlbumKey(a.Artist) == AlbumKey(edition.Artist))
+                known = candidates.Where(a => a.SourceEdition is null).Where(a => edition.IsMusicBrainz || AlbumKey(a.Artist) == AlbumKey(edition.Artist) && AlbumKey(a.Title) == AlbumKey(edition.Title))
                     .SelectMany(a => a.Tracks).FirstOrDefault(t => !used.Contains(t.Id) &&
                         (!edition.IsMusicBrainz || string.IsNullOrEmpty(t.RecordingMbid)) &&
                         TrackKey(t.Title) == TrackKey(target.Title) && MatchesDuration(target, t.DurationMs));

@@ -164,7 +164,7 @@ public sealed class Publisher
         var duplicate = await _journal.FindPublishedFileAsync(sha256).ConfigureAwait(false);
         if (duplicate is { } existing && IsIntact(existing.Path, sha256, stamp.Value.Size))
         {
-            return await PublishDuplicateAsync(request, sha256, stamp.Value, existing).ConfigureAwait(false);
+            return await PublishDuplicateAsync(request, tags, sha256, stamp.Value, existing).ConfigureAwait(false);
         }
 
         // A file of a compilation without tags goes to «Various Artists»: the rule looks at the library, the batch and the file.
@@ -432,17 +432,19 @@ public sealed class Publisher
         }
     }
 
-    private async Task<PublishResult> PublishDuplicateAsync(PublishRequest request, string sha256, FileStamp stamp, (long FileId, string Path) existing)
+    private async Task<PublishResult> PublishDuplicateAsync(PublishRequest request, TagSnapshot tags, string sha256, FileStamp stamp, (long FileId, string Path) existing)
     {
         if (request.LinkToTrackId is { } trackId)
         {
             await _journal.LinkTrackAsync(trackId, existing.FileId).ConfigureAwait(false);
         }
 
-        var job = await _journal.CreateDuplicateAsync(request, sha256, stamp.Size, stamp.MtimeMs, existing.FileId, existing.Path).ConfigureAwait(false);
+        var job = await _journal.CreateDuplicateAsync(request, sha256, stamp.Size, stamp.MtimeMs, existing.FileId, existing.Path,
+            request.Hints?.Edition is null ? null : tags, CachedCover(request.Hints?.Edition?.CachedCover)).ConfigureAwait(false);
         var warning = await CleanupAsync(job).ConfigureAwait(false);
-        var track = await _writer.Database.ReadAsync(c => c.Scalar<long?>(
+        var track = job.EditionTrackId ?? await _writer.Database.ReadAsync(c => c.Scalar<long?>(
             "SELECT track_id FROM track_file WHERE file_id = @f ORDER BY is_primary DESC, track_id LIMIT 1", ("@f", existing.FileId))).ConfigureAwait(false);
+        if (job.EditionTrackId is { } added) _events.Raise(new LibraryChange([added], LibraryChangeKind.Added));
         return new PublishResult(PublishOutcome.Duplicate, job.Id, TargetPath: existing.Path, TrackId: track, Warning: warning);
     }
 
@@ -595,6 +597,7 @@ public sealed class Publisher
         }
 
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        var cover = CachedCover(job.Hints?.Edition?.CachedCover);
         var request = new IndexRequest(
             new FileFacts(job.TargetPath, stamp.Size, stamp.MtimeMs, sniff),
             tags,
@@ -604,6 +607,7 @@ public sealed class Publisher
         {
             var albums = CompilationAssembly.AlbumsOf(c, [request]);
             var indexed = LibraryIndexer.Index(c, request, now);
+            LibraryIndexer.SetEditionCover(c, indexed.TrackId, cover);
             if (job.Hints?.Edition is { ReleaseMbid: { } mbid } edition)
             {
                 var summary = Metadata.Enrichment.EnrichmentStore.Summary(edition.Album, edition.Date);
@@ -629,6 +633,22 @@ public sealed class Publisher
         job = job with { State = PublishState.Published, FileId = outcome.FileId };
         var warning = await CleanupAsync(job).ConfigureAwait(false);
         return new PublishResult(PublishOutcome.Published, job.Id, TargetPath: job.TargetPath, TrackId: outcome.TrackId, Warning: warning);
+    }
+
+    private FolderArtwork? CachedCover(string? path)
+    {
+        if (path is null) return null;
+        try
+        {
+            var bytes = _files.ReadBytes(path);
+            if (ImageProbe.TryRead(bytes) is { } image)
+                return new(path, new(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), image.Mime, image.Width, image.Height));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogInformation(ex, "The cached edition cover could not be read.");
+        }
+        return null;
     }
 
     private async Task<PublishResult> FailAsync(PublishJob job, string code)

@@ -27,6 +27,49 @@ namespace PocketMusic.Tests.Sources.Bandcamp;
 public sealed class BandcampViewTests
 {
     [AvaloniaTest]
+    public async Task AvailableAlbumRowPreviewsOnlyItsStreamAndQueueAdvanceStaysOffline()
+    {
+        var work = await DownloadHarness.CreateAsync();
+        var fixture = new BandcampFixture(work);
+        fixture.Web.Json(Release("101"), Read("release-paid"));
+        var client = fixture.Client();
+        await using var rig = new DiscographyRig(work, new BandcampDiscography(client));
+        await using var shell = ShellHarness.Create();
+        var boundary = new OutboundBoundary(fixture.Journal, fixture.Services, () => true, work.Library.Log.For<OutboundBoundary>());
+        var youtube = new Core.Sources.YouTube.YouTubeStreamResolver(rig.Runtime, work.Safety.Directories,
+            new Core.Networking.OutboundHttpClientFactory(boundary));
+        using var preview = new Core.Preview.PreviewController(shell.Playback, shell.Playback,
+            new SourcePreviewResolver(youtube, client), work.Library.Log.For<Core.Preview.PreviewController>());
+        await using var services = rig.Services().AddSingleton(shell.Shell).AddSingleton(shell.Snackbars)
+            .AddSingleton<INavigator>(shell.Navigator).AddSingleton<INetworkStatus>(work.Network)
+            .AddSingleton(sp => new NetworkSearchActions(work.Coordinator, preview, rig.Wishlist,
+                fixture.Search(client), shell.Snackbars, sp)).BuildServiceProvider();
+        NetworkPages.Register(shell.Navigator.Pages, services);
+        shell.Navigator.Open(new NetworkAlbumRef("101", "Release", "Atlas Field", "Bandcamp", "11"));
+        ShellHarness.PumpUntil(() => shell.View.GetVisualDescendants().OfType<TrackRow>().Any(r => r.Name == "EditionTrack.1"));
+        shell.StartAlbum();
+        await shell.Playback.PlayNext([6, 5]);
+        await shell.Playback.SeekTo(42000);
+        await shell.Playback.Pause();
+        var before = shell.Playback.State.Queue;
+        TrackRow Row() => shell.View.GetVisualDescendants().OfType<TrackRow>().Single(r => r.Name == "EditionTrack.1");
+        shell.Click(Row().GetVisualDescendants().OfType<Button>().First());
+        ShellHarness.PumpUntil(() => shell.Playback.State.Preview is not null);
+        Assert.That(shell.Playback.State.Preview?.Ref, Is.EqualTo("Bandcamp:10101"));
+        var requests = fixture.Web.Requests.Count;
+        shell.Playback.Engine.OnEnded();
+        Assert.That(shell.Playback.State.Queue, Is.EqualTo(before));
+        Assert.That(shell.Playback.Player.PositionMs, Is.EqualTo(42000));
+        Assert.That(shell.Playback.Player.WantsPlayback, Is.False);
+        await shell.Playback.Next();
+        Assert.That(shell.Playback.State.Queue.Current!.TrackId, Is.EqualTo(6));
+        Assert.That(fixture.Web.Requests.Count, Is.EqualTo(requests));
+        Assert.That((await fixture.Journal.ReadAsync()).Count(e => e.Operation == OutboundOperation.Preview), Is.EqualTo(1));
+        Assert.That(await work.Store.GetAllAsync(), Is.Empty);
+        shell.Window.Close();
+    }
+
+    [AvaloniaTest]
     public async Task SwitchOffHidesBandcampAndTurningItBackOnRestoresTheNextSearch()
     {
         await using var work = await DownloadHarness.CreateAsync();
@@ -93,7 +136,7 @@ public sealed class BandcampViewTests
         await using var shell = ShellHarness.Create();
         var browser = new Browser();
         await using var services = rig.Services().AddSingleton(shell.Shell).AddSingleton<INavigator>(shell.Navigator)
-            .AddSingleton<ISourceLinkLauncher>(browser).BuildServiceProvider();
+            .AddSingleton(shell.Snackbars).AddSingleton<ISourceLinkLauncher>(browser).BuildServiceProvider();
         NetworkPages.Register(shell.Navigator.Pages, services);
         shell.Navigator.Open(new NetworkAlbumRef("104", "Open Circuit", "Amber Circuit", "Bandcamp", "13"));
         ShellHarness.PumpUntil(() => HasText(shell, OnlineSearchTexts.BandcampFree));
@@ -130,6 +173,10 @@ public sealed class BandcampViewTests
             Assert.That(paidAlbum.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == OnlineSearchTexts.BandcampFree), Is.False);
             Assert.That(paidAlbum.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == OnlineSearchTexts.BandcampPurchase), Is.True);
         });
+        shell.Click(closedRow.GetVisualDescendants().OfType<Button>().First());
+        var sheet = shell.View.GetVisualDescendants().OfType<BottomSheet>().Last();
+        Assert.That(sheet.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text),
+            Does.Contain(OnlineSearchTexts.BandcampPurchase).And.Contain(OnlineSearchTexts.OpenBandcamp).And.Not.Contain("Скачать трек"));
         shell.Window.Close();
     }
 

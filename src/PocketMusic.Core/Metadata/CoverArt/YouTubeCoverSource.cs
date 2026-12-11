@@ -211,9 +211,11 @@ public sealed partial class YouTubeCoverSource(LibraryDbWriter writer, ExternalS
         {
             var rows = c.Query(
                 """
-                SELECT DISTINCT dc.job_id, dc.album_id, dc.url, dc.tracks, dc.bytes, dc.requested_size, parent.title, parent.artist
+                SELECT DISTINCT dc.job_id, dc.album_id, dc.url, dc.tracks, dc.bytes, dc.requested_size,
+                    CASE WHEN parent.kind='track' THEN parent.album ELSE parent.title END,
+                    CASE WHEN parent.kind='track' THEN json_extract(parent.discography_json,'$.edition.artist') ELSE parent.artist END
                 FROM download_cover dc JOIN download_job parent ON parent.id=dc.job_id
-                JOIN download_job child ON child.parent_id=dc.job_id
+                JOIN download_job child ON child.parent_id=dc.job_id OR (parent.kind='track' AND child.id=dc.job_id)
                 JOIN track t ON t.id=child.track_id
                 WHERE child.state='imported' AND child.superseded=0 AND t.release_id=@release
                 ORDER BY dc.job_id DESC
@@ -226,7 +228,7 @@ public sealed partial class YouTubeCoverSource(LibraryDbWriter writer, ExternalS
                 var matchingChildren = c.Query(
                     """
                     SELECT child.track_id, child.source_id FROM download_job child JOIN track t ON t.id=child.track_id
-                    WHERE child.parent_id=@job AND t.release_id=@release AND child.state='imported' AND child.superseded=0
+                    WHERE (child.parent_id=@job OR child.id=@job) AND child.kind='track' AND t.release_id=@release AND child.state='imported' AND child.superseded=0
                     """, r => (Track: r.GetInt64(0), Video: r.GetStringOrNull(1)), ("@job", row.Id), ("@release", album.Id));
                 if (!matchingChildren.Any(child => album.Tracks.Any(local => local.Id == child.Track &&
                     tracks.Any(t => t.Id == child.Video && SameTrack(t.Title, t.DurationMs, local.Title, local.Duration)))))
@@ -242,7 +244,7 @@ public sealed partial class YouTubeCoverSource(LibraryDbWriter writer, ExternalS
         """
         UPDATE download_cover SET bytes=NULL
         WHERE bytes IS NOT NULL AND EXISTS (
-            SELECT 1 FROM download_job parent JOIN download_job child ON child.parent_id=parent.id
+            SELECT 1 FROM download_job parent JOIN download_job child ON child.parent_id=parent.id OR (parent.kind='track' AND child.id=parent.id)
             JOIN track t ON t.id=child.track_id JOIN cover_origin o ON o.release_id=t.release_id
             WHERE parent.id=download_cover.job_id AND parent.state='imported' AND child.state='imported'
                 AND t.release_id=@release AND o.app_managed=1 AND o.provider='ytmusic' AND o.ref=download_cover.album_id

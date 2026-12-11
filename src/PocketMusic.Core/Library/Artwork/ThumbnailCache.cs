@@ -241,6 +241,7 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
             var bytes = await Task.Run(() => LoadSource(artwork), cancellationToken).ConfigureAwait(false);
             if (bytes is null)
             {
+                await RetireAsync(artwork, cancellationToken, editionOnly: true).ConfigureAwait(false);
                 return null;
             }
 
@@ -337,21 +338,25 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
         }
     }
 
-    private async Task RetireAsync(ArtworkRow artwork, CancellationToken cancellationToken)
+    private async Task RetireAsync(ArtworkRow artwork, CancellationToken cancellationToken, bool editionOnly = false)
     {
         await _writer.ExecuteAsync(
             c =>
             {
-                var releases = c.Query(
+                var releases = c.Query(editionOnly ? "SELECT id FROM release WHERE edition_artwork_id=@id" :
                     """
                     SELECT DISTINCT t.release_id FROM track t JOIN track_file tf ON tf.track_id = t.id JOIN file f ON f.id = tf.file_id
                     WHERE (f.artwork_id = @id OR f.folder_artwork_id = @id) AND t.release_id IS NOT NULL
-                    UNION SELECT id FROM release WHERE artwork_id = @id
+                    UNION SELECT id FROM release WHERE artwork_id = @id OR edition_artwork_id = @id
                     """,
                     r => r.GetInt64(0),
                     ("@id", artwork.Id));
-                c.Execute("UPDATE file SET artwork_id = NULL WHERE artwork_id = @id", ("@id", artwork.Id));
-                c.Execute("UPDATE file SET folder_artwork_id = NULL WHERE folder_artwork_id = @id", ("@id", artwork.Id));
+                if (!editionOnly)
+                {
+                    c.Execute("UPDATE file SET artwork_id = NULL WHERE artwork_id = @id", ("@id", artwork.Id));
+                    c.Execute("UPDATE file SET folder_artwork_id = NULL WHERE folder_artwork_id = @id", ("@id", artwork.Id));
+                }
+                c.Execute("UPDATE release SET edition_artwork_id = NULL WHERE edition_artwork_id = @id", ("@id", artwork.Id));
                 foreach (var releaseId in releases)
                 {
                     Indexing.LibraryIndexer.RecomputeReleaseArtwork(c, releaseId);

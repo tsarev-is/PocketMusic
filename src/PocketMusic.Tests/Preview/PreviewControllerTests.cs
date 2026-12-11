@@ -47,6 +47,24 @@ public sealed class PreviewControllerTests
     }
 
     [Test]
+    public async Task LeavingTheAlbumWhileResolvingIgnoresEvenALateSuccessfulReply()
+    {
+        _playback.StartAlbum();
+        using var lifetime = new CancellationTokenSource();
+        _resolver.Gate = new();
+        _resolver.IgnoreCancellation = true;
+        var copy = new Core.Acquisition.Discography.DiscographyTrack(1, 1, 1, "Creep", 239000, VideoId: "album-audio");
+        var edition = Discography.EditionAndCandidateTests.Edition(1) with { Tracks = [copy] };
+        var task = _controller.StartAsync(Core.Acquisition.Discography.EditionTrackCopies.Direct(edition, copy)!, lifetime.Token);
+        lifetime.Cancel();
+        _resolver.Gate.SetResult();
+        await task;
+        Assert.That(_preview.Calls, Is.Empty);
+        Assert.That(_playback.Player.WantsPlayback, Is.True);
+        Assert.That(_unavailable, Is.Zero);
+    }
+
+    [Test]
     public async Task WhileTheStreamIsBeingResolved_TheCardWaitsAndThePlaybackIsNotTouched()
     {
         _playback.StartAlbum();
@@ -363,13 +381,15 @@ public sealed class PreviewControllerTests
 
         public Exception? Failure { get; set; }
 
+        public bool IgnoreCancellation { get; set; }
+
         public int Resolved { get; private set; }
 
         public async Task<PreviewItem> ResolveAsync(NormalizedCopy copy, CancellationToken token)
         {
             Resolved++;
             if (Gate is { } gate)
-                await gate.Task.WaitAsync(token);
+                await gate.Task.WaitAsync(IgnoreCancellation ? CancellationToken.None : token);
             if (Failure is { } failure)
                 throw failure;
             return new PreviewItem(copy.Ref, "https://stream.example/" + Resolved, new Dictionary<string, string>(), copy.Title, copy.Artists.FirstOrDefault(), copy.Raw.DurationMs);

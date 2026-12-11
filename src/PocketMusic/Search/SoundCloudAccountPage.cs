@@ -545,7 +545,9 @@ public sealed class SoundCloudAccountView : Grid
         AutomationProperties.SetName(tile, item.Raw.Title + ", " + line);
         Load(tile.Cover, item.Raw.ThumbnailUrl, 144);
         var raw = item.Raw;
-        tile.Click += (_, _) => _actions?.OpenPage(raw.PageUrl);
+        // The release opens as an album page of the app; its page on the site is one button away there.
+        tile.Click += (_, _) => _services.GetService<INavigator>()?.Open(
+            new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault(), raw.Source, raw.ArtistId, raw.ThumbnailUrl));
         return tile;
     }
 

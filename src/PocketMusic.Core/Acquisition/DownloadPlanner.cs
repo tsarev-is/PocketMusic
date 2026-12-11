@@ -116,20 +116,33 @@ public static class DownloadPlanner
         var grouped = new Dictionary<(long, string?), List<DownloadJob>>();
         // One transfer per recording: a track that another job (another album, a single request) is already getting waits, and
         // finds the imported track when that one is done.
-        var transferring = jobs
+        var active = jobs
             .Where(j => j.IsWorkItem && (DownloadStateMachine.IsActive(j.State) || busy?.Contains(j.Id) == true))
-            .Select(TransferIdentity).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            .ToList();
+        var transferring = active.Select(TransferIdentity).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        string? PositionOf(DownloadJob job)
+        {
+            if (job.Discography?.Position is not { } position)
+                return null;
+            var edition = job.Discography.Edition ?? (job.ParentId is { } parent ? byId.GetValueOrDefault(parent)?.Discography?.Edition : null);
+            return edition?.PositionKey(position);
+        }
+        var positions = active.Select(PositionOf).OfType<string>().ToHashSet(StringComparer.Ordinal);
         foreach (var track in ready)
         {
-            if (track.StagedFile is null && TransferIdentity(track) is { } recording && !transferring.Add(recording))
-            {
-                continue;
-            }
-
             // A paused or retried track can become queued before its album process has released the slot.
             if (track.ParentId is { } held && byId.TryGetValue(held, out var owner) && owner.Discography is not null &&
                 (owner.State == DownloadState.Cancelled || jobs.Any(j => j.ParentId == held && busy?.Contains(j.Id) == true)))
                 continue;
+
+            var position = PositionOf(track);
+            if (position is not null && positions.Contains(position) ||
+                track.StagedFile is null && TransferIdentity(track) is { } recording && !transferring.Add(recording))
+            {
+                continue;
+            }
+
+            if (position is not null) positions.Add(position);
 
             // A track whose file is already in staging has nothing to download; it gets its own unit for the check and publication.
             // A copy the owner chose is its own download (its own address and source), and so is a track that lost its place in

@@ -171,6 +171,14 @@ public sealed class CoverArtClient
     }
 
     internal string? CachedArtistPicture(string id) => Existing(NetworkKey(id));
+    internal string? CachedEditionCover(Acquisition.Discography.DiscographyEdition edition)
+    {
+        if (edition.IsMusicBrainz)
+            return (CacheFileKey("caa", edition.Id, 500) is { } key ? Existing(key) : null)
+                ?? LegacyReleaseCover(edition.Id) ?? CachedGroupCover(edition.GroupId);
+        return ((edition.CoverUrl ?? edition.SearchCoverUrl) is { } url ? CachedOpenedAlbumArt(edition.Id, url) : null) ?? CachedArtistPicture(edition.Id);
+    }
+
     internal string? CachedGroupCover(string id) => ValidIdentifier(id) ? Existing("group-" + id) ?? Existing("caa-group-" + id + "-250") : null;
     internal string? LegacyReleaseCover(string id) => Guid.TryParse(id, out _) ? Existing(id) : null;
 

@@ -45,6 +45,52 @@ public sealed class SoundCloudDiscographyTests
         return sc;
     }
 
+    internal static CatalogRelease AlbumWithTrackPolicies(SoundCloudRig sc)
+    {
+        var release = JsonNode.Parse(SoundCloudFixtures.Read("user-albums.json"))!["collection"]!.AsArray()
+            .Single(p => p!["id"]!.ToString() == Evergreen)!.DeepClone();
+        release["tracks"] = new JsonArray(new[] { "track-downloadable.json", "track-snip.json", "track-block.json" }
+            .Select(name => JsonNode.Parse(SoundCloudFixtures.Read(name))).ToArray());
+        release["track_count"] = 3;
+        sc.Web.Json(FakeWeb.Path("/playlists/" + Evergreen), release.ToJsonString());
+        return new(DiscographyCatalog.SoundCloudPrefix + Evergreen, "Evergreen", ReleaseTypes.None) { Source = SoundCloudParser.SourceName };
+    }
+
+    [Test]
+    public async Task SingleAlbumTrackDownloadsOnlyTheFreeStreamAndRestrictedRowsNeverReachTheSource()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await using var sc = await SoundCloudRig.CreateAsync();
+        var release = AlbumWithTrackPolicies(sc);
+        sc.Track("track-downloadable.json");
+        var runtime = new SoundCloudRuntime();
+        runtime.Scripts.Enqueue(SoundCloudRuntime.Stream());
+        var adapter = new SoundCloudSource(runtime, sc.Client, rig.Work.Library.Log.For<SoundCloudSource>());
+        rig.Work.BuildRunner(engine: new YtDlpDownloadEngine(runtime, rig.Work.Library.Log.For<YtDlpDownloadEngine>(), [adapter]));
+        rig.UseSoundCloud(sc.NewCatalog());
+        var edition = (await rig.Catalog.EditionsAsync(new("After The Burial"), release, null, true, default)).Single();
+        var requests = sc.Web.Requests.Count;
+        foreach (var closed in edition.Tracks.Skip(1))
+            Assert.That(await rig.Downloads.StartTrackAsync(edition, closed.Position), Is.Null);
+        Assert.That(sc.Web.Requests, Has.Count.EqualTo(requests));
+        Assert.That(await rig.Work.Store.GetAllAsync(), Is.Empty);
+
+        var playable = edition.Tracks[0];
+        await rig.Work.Coordinator.SetSoundCloudWifiOnlyAsync(true);
+        var id = (await rig.Downloads.StartTrackAsync(edition, playable.Position))!.Value;
+        Assert.That((await rig.Work.JobAsync(id)).WifiOnly, Is.True);
+        rig.Work.Verifier.Probe = _ => new(true, playable.DurationMs);
+        await rig.Work.RunAsync();
+        var job = await rig.Work.JobAsync(id);
+        Assert.That(job.State, Is.EqualTo(DownloadState.Imported), job.ErrorDetail);
+        Assert.That(job.Quality, Is.EqualTo("AAC 160"));
+        Assert.That(job.ProvenanceId, Is.EqualTo("SoundCloud:" + playable.VideoId));
+        Assert.That((await rig.Downloads.PresenceAsync(edition)).Tracks.Keys, Is.EqualTo(new[] { playable.Position }));
+        Assert.That(runtime.Calls.Single().Args, Does.Contain(SoundCloudRig.Media(playable.VideoId!, true)));
+        Assert.That(sc.Api.Any(uri => uri.AbsolutePath.EndsWith("/download", StringComparison.Ordinal)), Is.False);
+        Assert.That(rig.Metadata.Network.Requests, Is.Empty);
+    }
+
     [Test]
     public async Task ASoundCloudOnlyArtist_HasItsReleasesAndAMixedReleaseDownloadsWhatCanBeHad()
     {

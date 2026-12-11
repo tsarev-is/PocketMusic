@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- Tracks of an online album can be played and downloaded one by one.
 - Bandcamp search, artist and label discographies, previews and MP3 128 downloads, with browser links for free archives.
 - Bandcamp archive provenance and a format hint for ZIPs containing only unsupported audio.
 - Import of Spotify, YouTube Music and plain track-list exports into playlists, hearts, listening history and the wishlist, without a network request.

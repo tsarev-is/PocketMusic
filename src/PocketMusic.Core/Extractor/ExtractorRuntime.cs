@@ -189,7 +189,8 @@ internal sealed class ExtractorRuntime : IExtractorRuntime
             {
                 var exit = await _boundary.SendAsync(operation, provider,
                     () => _host.RunAsync(_store.DirectoryOf(version), true, args, stagingDir,
-                    line => channel.Writer.WriteAsync(line, stop.Token).AsTask().GetAwaiter().GetResult(), stop.Token), result => result == 0, stop.Token).ConfigureAwait(false);
+                    line => channel.Writer.WriteAsync(line, stop.Token).AsTask().GetAwaiter().GetResult(), stop.Token), result => result == 0, stop.Token,
+                    ownerCancellation: cancellationToken).ConfigureAwait(false);
                 stop.Token.ThrowIfCancellationRequested();
                 channel.Writer.TryComplete(exit == 0 ? null : new ExtractorProcessException(exit));
             }

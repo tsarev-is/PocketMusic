@@ -8,11 +8,9 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
-using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
-using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Text;
 using PocketMusic.Library;
 using PocketMusic.Search;
@@ -23,12 +21,24 @@ namespace PocketMusic.Discography;
 internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, DiscographyPages pages) : ObservableObject
 {
     private CancellationTokenSource? _loading;
+    private long _jobRefresh;
     internal DiscographyAlbumRef Target => target;
     internal DiscographyEdition? Edition { get; private set; }
     internal IReadOnlyList<DiscographyEdition> Editions { get; private set; } = [];
     internal EditionPresence? Presence { get; private set; }
     internal string? Cover { get; private set; }
     internal DownloadJob? Job { get; private set; }
+    internal IReadOnlyDictionary<int, DownloadJob> TrackJobs { get; private set; } = new Dictionary<int, DownloadJob>();
+
+    /// <summary>
+    /// Gets every track job of each position, newest first: an older single download keeps the copy a later album job does not name.
+    /// </summary>
+    internal IReadOnlyDictionary<int, IReadOnlyList<DownloadJob>> PositionJobs { get; private set; } = new Dictionary<int, IReadOnlyList<DownloadJob>>();
+
+    /// <summary>
+    /// Gets the copies looked up for positions the edition does not list, by edition and position.
+    /// </summary>
+    internal Dictionary<(string Edition, int Position), Core.Search.Matching.TargetDecision> Found { get; } = [];
     internal bool Loading { get; private set; } = true;
     internal bool Failed { get; private set; }
     internal bool MissingPage { get; private set; }
@@ -130,10 +140,16 @@ internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, Discogra
             return;
         try
         {
-            var jobs = await pages.Jobs.GetAlbumOverviewAsync([edition.GroupId], token);
-            if (Edition == edition)
+            var refresh = ++_jobRefresh;
+            var jobs = await pages.Jobs.GetEditionOverviewAsync(edition, token);
+            if (Edition == edition && refresh == _jobRefresh)
             {
-                Job = jobs.LastOrDefault(j => j.Discography?.Edition?.Id == edition.Id);
+                Job = jobs.LastOrDefault(j => j.Kind == DownloadKind.Album);
+                var positions = jobs.Where(j => j.Kind == DownloadKind.Track && j.Discography?.Position is not null)
+                    .GroupBy(j => j.Discography!.Position!.Value).ToList();
+                TrackJobs = positions.ToDictionary(g => g.Key, g => g.OrderByDescending(j => DownloadStateMachine.IsUnfinished(j.State))
+                        .ThenByDescending(j => DownloadStateMachine.IsActive(j.State)).ThenByDescending(j => j.Id).First());
+                PositionJobs = positions.ToDictionary(g => g.Key, g => (IReadOnlyList<DownloadJob>)g.OrderByDescending(j => j.Id).ToList());
                 OnPropertyChanged(nameof(Job));
             }
         }
@@ -156,7 +172,7 @@ internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, Discogra
     }
 }
 
-internal sealed class DiscographyAlbumView : Grid
+internal sealed partial class DiscographyAlbumView : Grid
 {
     private readonly DiscographyAlbumModel _model;
     private readonly DiscographyPages _pages;
@@ -164,6 +180,9 @@ internal sealed class DiscographyAlbumView : Grid
     private readonly DispatcherTimer _progress = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly TextBlock _jobStatus = Ui.Text("", "Subhead");
     private Button? _download;
+    private readonly Dictionary<int, TrackRow> _rows = [];
+    private CancellationTokenSource? _preview;
+    private long? _awaitingChoice;
 
     internal DiscographyAlbumView(DiscographyAlbumModel model, DiscographyPages pages)
     {
@@ -178,7 +197,7 @@ internal sealed class DiscographyAlbumView : Grid
         ViewLifetime.While(this, () => pages.Jobs.Changed += OnJob, () => pages.Jobs.Changed -= OnJob);
         _progress.Tick += (_, _) => { _progress.Stop(); _ = model.RefreshJobAsync(); };
         AttachedToVisualTree += (_, _) => _ = model.LoadAsync();
-        DetachedFromVisualTree += (_, _) => { _progress.Stop(); model.Stop(); };
+        DetachedFromVisualTree += (_, _) => { _progress.Stop(); model.Stop(); _preview?.Cancel(); _awaitingChoice = null; };
         Render();
     }
 
@@ -193,6 +212,7 @@ internal sealed class DiscographyAlbumView : Grid
 
     private void Render()
     {
+        _rows.Clear();
         _body.Children.Clear();
         _download = null;
         if (_model.Loading)
@@ -230,6 +250,13 @@ internal sealed class DiscographyAlbumView : Grid
                 _body.Children.Add(open);
             }
         }
+        if (edition.Source == Core.Sources.SoundCloud.SoundCloudParser.SourceName && edition.SourceUrl is { } page)
+        {
+            // The rows play and download in the app; only this button leads to the site.
+            var open = Ui.Button(OnlineSearchTexts.OpenInSoundCloud, () => _pages.OpenSource(page), "secondary");
+            open.Name = "OpenSoundCloud";
+            _body.Children.Add(open);
+        }
         if (_model.Editions.Count > 1)
             _body.Children.Add(Ui.Button("Изменить", ShowEditions, "secondary"));
         if (presence.Review is { } review)
@@ -266,61 +293,44 @@ internal sealed class DiscographyAlbumView : Grid
                 _body.Children.Add(Ui.Text($"Диск {disc.Key}", "Headline"));
             foreach (var track in disc)
             {
-                var owned = presence.Tracks.ContainsKey(track.Position);
-                var closed = track.StreamAvailable == false;
-                var mark = closed ? OnlineSearchTexts.BandcampPurchase : owned ? "есть" : "нет";
-                var row = new TrackRow
+                // The row's press highlight runs edge to edge, past the page's side margins.
+                var row = new TrackRow { Name = $"EditionTrack.{track.Position}", Margin = new Thickness(-16, 0) };
+                row.PlayRequested += () => Activate(edition, track);
+                row.MenuRequested += () => ShowMenu(edition, track);
+                row.QueueAtEndRequested += () =>
                 {
-                    Name = $"EditionTrack.{track.Position}",
-                    Model = new(track.Title, track.Artist ?? edition.Artist, edition.Title, TimeSpan.FromMilliseconds(track.DurationMs ?? 0),
-                        RowVariant.Album, AlbumArtist: edition.Artist, Number: track.Number, Badges: closed ? [] : [mark]),
-                    IsHitTestVisible = false,
-                    ShowActions = false,
+                    if (Owned(track) is { } owned) Run(() => _pages.Playback.AddToEnd([owned.Id]));
                 };
-                AutomationProperties.SetName(row, $"{track.Title} · {mark}");
-                if (closed)
+                _rows.Add(track.Position, row);
+                _body.Children.Add(row);
+                UpdateTrack(row, edition, track);
+                if (track.StreamAvailable == false && Owned(track) is null)
                 {
                     row.WrapTitle();
-                    row.Opacity = 0.6;
-                    _body.Children.Add(row);
-                    var reason = Ui.Paragraph(mark, "Subhead");
-                    reason.Margin = new Thickness(32, 0, 0, 0);
-                    AutomationProperties.SetAccessibilityView(reason, AccessibilityView.Raw);
-                    _body.Children.Add(reason);
-                    if ((edition.SourceUrl ?? track.SourceUrl) is { } closedAddress)
-                        _body.Children.Add(Ui.Button(OnlineSearchTexts.OpenBandcamp, () => _pages.OpenSource(closedAddress), "text"));
                 }
-                else if (edition.Source == SourceIds.Bandcamp && track.VideoId is { } trackId)
-                {
-                    var copy = ResultNormalizer.Normalize(new RawResult(RawKind.Track, edition.Source, trackId, track.Title,
-                        [track.Artist ?? edition.Artist], edition.Title, track.DurationMs, 1)
-                    {
-                        ArtistId = edition.SourcePageId, AlbumId = edition.SourceType == "a" ? edition.SourceId : null,
-                        Url = track.SourceUrl, ReleaseUrl = edition.SourceUrl, StreamAvailable = true, Format = new("mp3", 128),
-                    });
-                    var actions = new WrapPanel();
-                    if (_pages.Network is { } network)
-                    {
-                        if (network.CanPreview(copy))
-                            actions.Children.Add(Ui.Button(OnlineSearchTexts.Preview, () => _ = network.PreviewAsync(copy), "text"));
-                        if (!owned)
-                            actions.Children.Add(Ui.Button(OnlineSearchTexts.Download, () => _ = network.DownloadAsync(copy), "text"));
-                    }
-                    _body.Children.Add(row);
-                    _body.Children.Add(actions);
-                }
-                else
-                    _body.Children.Add(row);
             }
         }
     }
 
     private void UpdateJob()
     {
+        if (_model.Edition is { } edition)
+            foreach (var track in edition.Tracks)
+                if (_rows.TryGetValue(track.Position, out var control)) UpdateTrack(control, edition, track);
+        if (_awaitingChoice is { } id && _model.TrackJobs.Values.FirstOrDefault(j => j.Id == id) is { } job)
+        {
+            if (job.Reason == DownloadReason.ChoiceRequired && job.CandidatesJson is not null && this.FindAncestorOfType<SheetHost>() is { } host)
+            {
+                _awaitingChoice = null;
+                ShowChoice(host, job);
+            }
+            else if (job.IsFinished) _awaitingChoice = null;
+        }
         var row = new DiscographyRow(_model.Target.Release, _model.Edition, _model.Presence, _model.Job);
         if (_download is not null)
             _download.IsVisible = !row.Active;
-        _jobStatus.Text = row.Job is null ? "" : DiscographyText.Mark(row);
+        // A finished or cancelled album job says nothing more than its rows do: the line shows only a job that runs or needs the owner.
+        _jobStatus.Text = row.Job is null or { State: DownloadState.Imported or DownloadState.Cancelled } ? "" : DiscographyText.Mark(row);
         _jobStatus.IsVisible = !string.IsNullOrEmpty(_jobStatus.Text);
     }
 
@@ -333,7 +343,13 @@ internal sealed class DiscographyAlbumView : Grid
         {
             var line = string.Join(" · ", new[] { edition.Title, edition.Date, edition.Country,
                 PocketMusic.Core.Text.RuPlural.Track.Count(edition.Tracks.Count), edition == _model.Edition ? "Выбрано" : null }.Where(s => s is not null));
-            list.Children.Add(Ui.Button(line, () => { host.TryCloseTop(); _ = _model.ChooseAsync(edition); }, "text"));
+            list.Children.Add(Ui.Button(line, () =>
+            {
+                host.TryCloseTop();
+                _preview?.Cancel();
+                _awaitingChoice = null;
+                _ = _model.ChooseAsync(edition);
+            }, "text"));
         }
         host.Show(new BottomSheet(Ui.Text("Выберите издание", "Title2"), list, Ui.Button("Назад", () => host.TryCloseTop(), "text")));
     }

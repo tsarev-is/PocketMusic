@@ -520,6 +520,34 @@ public sealed class ExtractorRuntimeTests
     }
 
     [Test]
+    public async Task CancelledRunIsJournaledAsCancelled()
+    {
+        var runtime = CreateRuntime();
+        await runtime.EnsureReadyAsync();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _host.RunHook = async (run, token) =>
+        {
+            if (!run.Args.Contains("--version"))
+                return;
+
+            started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+        using var cancel = new CancellationTokenSource();
+        var run = ReadAsync(runtime, BundledId, cancel.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await cancel.CancelAsync();
+        Assert.That(async () => await run, Throws.InstanceOf<OperationCanceledException>());
+        var entry = (await _journal.ReadAsync()).Single(e => e.Operation == OutboundOperation.Download);
+        Assert.Multiple(() =>
+        {
+            Assert.That(entry.Cancelled, Is.True);
+            Assert.That(entry.Ok, Is.False);
+        });
+    }
+
+    [Test]
     public async Task CopyLookupCanRunWhileTwoDownloadsAreInProgress()
     {
         var runtime = CreateRuntime();

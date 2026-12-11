@@ -7,8 +7,10 @@ namespace PocketMusic.Core.Acquisition.Discography;
 /// <summary>
 /// Hands an identified download to the shared cover policy and wakes enrichment.
 /// </summary>
-public sealed class DiscographyCovers(EnrichmentCoordinator enrichment, CoverPolicy? policy = null)
+public sealed class DiscographyCovers(EnrichmentCoordinator enrichment, CoverPolicy? policy = null, CoverArtClient? covers = null)
 {
+    internal string? Cached(DiscographyEdition edition) => covers?.CachedEditionCover(edition);
+
     internal async Task PublishedAsync(long? trackId, bool wifiOnly, bool knownEdition)
     {
         if (!knownEdition && policy is not null && trackId is { } track &&

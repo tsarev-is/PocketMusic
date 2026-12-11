@@ -203,6 +203,8 @@ The segment «Найти и скачать» under the field searches YouTube Mu
 - «Послушать фрагмент» plays the stream in the main player. The queue, the position and the modes are kept in memory and in `preview_snapshot`, the mini player shows «ПРЕВЬЮ» with «Скачать» and «Закрыть превью», and the queue comes back as it was (paused if it was paused). A preview never enters the listening journal. The address is resolved by yt-dlp (one row «Загрузка» in the journal); when it expires it is resolved once more, then «Фрагмент недоступен».
 - «В список желаний» keeps a copy in `external_item` (part of the open backup); «Загрузки» → «Желаемое» downloads it after a search for copies, or asks to choose when several fit.
 
+On an online album page, tap a track to play its local copy or preview the available stream. The row menu can download one track into the selected edition. The row follows the shared download queue, including when the track downloads as part of the album.
+
 ### SoundCloud
 
 SoundCloud is searched next to YouTube Music through the public web API of the site (api-v2); its official API needs

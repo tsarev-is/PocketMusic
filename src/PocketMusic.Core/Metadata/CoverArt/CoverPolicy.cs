@@ -87,8 +87,8 @@ public sealed class CoverPolicy(LibraryDbWriter writer, CoverArtClient archive, 
     {
         await ClassifyLegacyAsync(token).ConfigureAwait(false);
         return await writer.Database.ReadAsync(c => c.Query(
-            """
-            SELECT count(CASE WHEN r.artwork_id IS NULL THEN 1 END),
+            $"""
+            SELECT count(CASE WHEN {CoverAlbum.NeedsCover} THEN 1 END),
                    count(CASE WHEN o.app_managed=1 AND o.small=1 AND o.artwork_id=r.artwork_id THEN 1 END)
             FROM release r LEFT JOIN cover_origin o ON o.release_id=r.id
             WHERE EXISTS (SELECT 1 FROM track t WHERE t.release_id=r.id AND t.state='active')
@@ -116,9 +116,9 @@ public sealed class CoverPolicy(LibraryDbWriter writer, CoverArtClient archive, 
 
     internal Task<List<long>> RefreshableAsync(long? after, int count, CancellationToken token) =>
         writer.Database.ReadAsync(c => c.Query(
-            """
+            $"""
             SELECT r.id FROM release r LEFT JOIN cover_origin o ON o.release_id=r.id
-            WHERE r.id > coalesce(@after,0) AND (r.artwork_id IS NULL OR (o.artwork_id=r.artwork_id AND o.app_managed=1 AND o.small=1))
+            WHERE r.id > coalesce(@after,0) AND ({CoverAlbum.NeedsCover} OR (o.artwork_id=r.artwork_id AND o.app_managed=1 AND o.small=1))
             AND EXISTS (SELECT 1 FROM track t WHERE t.release_id=r.id AND t.state='active')
             ORDER BY r.id LIMIT @count
             """, r => r.GetInt64(0), ("@after", after), ("@count", count)), token);

@@ -1,5 +1,7 @@
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Artwork;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Indexing;
 
 namespace PocketMusic.Tests.Library;
 
@@ -164,6 +166,34 @@ public sealed class ArtworkTests
             release.Set();
             await cache.Idle;
         }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task RetiringAnEditionCoverRestoresTheEmbeddedCover(bool replaceCacheFile)
+    {
+        AudioFiles.Tagged(_library.Lib("Album", "01.mp3"), title: "Song", artist: "A", album: "Album", picture: Fixture("cover-red.jpg"));
+        await _library.ScanAsync();
+        await _library.Thumbnails.Idle;
+        var local = (await _library.Queries.GetReleasesAsync()).Single().ArtworkId!.Value;
+        var path = _library.Lib("edition.png");
+        var bytes = Fixture("cover-blue.png");
+        File.WriteAllBytes(path, bytes);
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        var cached = await _library.Writer.ExecuteAsync(c =>
+        {
+            LibraryIndexer.SetEditionCover(c, c.Scalar<long>("SELECT id FROM track"), new(path, new(hash, "image/png", 64, 64)));
+            return c.Scalar<long>("SELECT edition_artwork_id FROM release");
+        });
+        Assert.That((await _library.Queries.GetReleasesAsync()).Single().ArtworkId, Is.EqualTo(local));
+
+        // A release may still display the cached cover selected before the embedded cover was indexed.
+        await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE release SET artwork_id=edition_artwork_id"));
+        if (replaceCacheFile) File.WriteAllBytes(path, Fixture("cover-red.jpg"));
+        else _library.Renderer.Reject = _ => true;
+        Assert.That(await _library.Thumbnails.GetThumbnailAsync(cached, ThumbnailSizes.Small), Is.Null);
+        Assert.That(_library.Count("SELECT count(*) FROM release WHERE edition_artwork_id IS NOT NULL"), Is.Zero);
+        Assert.That((await _library.Queries.GetReleasesAsync()).Single().ArtworkId, Is.EqualTo(local));
     }
 
     [Test]

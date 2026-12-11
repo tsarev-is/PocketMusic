@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +12,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Preview;
+using PocketMusic.Core.Sources.SoundCloud;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources.YouTube;
 using PocketMusic.DesignSystem;
@@ -23,6 +26,7 @@ using PocketMusic.Tests.Library;
 using PocketMusic.Tests.Metadata;
 using PocketMusic.Tests.Search;
 using PocketMusic.Tests.Shell;
+using PocketMusic.Tests.Sources;
 using PocketMusic.ViewModels;
 using static PocketMusic.Tests.Discography.DiscographyDownloadsTests;
 using static PocketMusic.Tests.Discography.EditionAndCandidateTests;
@@ -36,7 +40,7 @@ public sealed class DiscographyViewTests
         private readonly ServiceProvider _provider;
         private readonly IServiceProvider? _original = App.Services;
 
-        internal Screen(DiscographyRig rig)
+        internal Screen(DiscographyRig rig, SoundCloudRig? soundCloud = null, ISourceLinkLauncher? links = null)
         {
             DownloadsViewModel? downloadModel = null;
             Shell = ShellHarness.Create(configureRoots: (h, roots) =>
@@ -48,9 +52,21 @@ public sealed class DiscographyViewTests
             });
             DownloadModel = downloadModel!;
             Playback = new TestSearchHost(Shell);
-            _provider = rig.Services().AddSingleton(Shell.Shell).AddSingleton(Shell.Snackbars)
+            var services = rig.Services().AddSingleton(Shell.Shell).AddSingleton(Shell.Snackbars)
                 .AddSingleton<INavigator>(Shell.Navigator).AddSingleton(DownloadModel).AddSingleton<ISearchHost>(Playback)
-                .AddSingleton<AlbumTotals>().BuildServiceProvider();
+                .AddSingleton<Core.Playback.IPlaybackService>(Shell.Playback).AddSingleton<Core.Platform.INetworkStatus>(rig.Work.Network)
+                .AddSingleton<AlbumTotals>();
+            if (links is not null)
+                services.AddSingleton(links);
+            if (soundCloud is not null)
+            {
+                services.AddSingleton(_ => new PreviewController(Shell.Playback, Shell.Playback,
+                    new SoundCloudStreamResolver(soundCloud.Client, soundCloud.Services), NullLogger<PreviewController>.Instance,
+                    services: soundCloud.Services));
+                services.AddSingleton(sp => new NetworkSearchActions(rig.Work.Coordinator, sp.GetRequiredService<PreviewController>(),
+                    rig.Wishlist, OnlineRig.Create(rig.Work.Library, [soundCloud.NewSearch()]), Shell.Snackbars, sp));
+            }
+            _provider = services.BuildServiceProvider();
             App.Services = _provider;
             Pages = _provider.GetRequiredService<DiscographyPages>();
             NetworkPages.Register(Shell.Navigator.Pages, _provider);
@@ -269,6 +285,242 @@ public sealed class DiscographyViewTests
         Assert.That(jobs.Where(j => j.Kind == DownloadKind.Track).Select(j => j.Title),
             Is.EqualTo(new[] { "Airbag", "Paranoid Android", "Subterranean Homesick Alien", "Exit Music (For A Film)" }));
         Assert.That(jobs.Where(j => j.Kind == DownloadKind.Track).Select(j => j.Discography?.Position), Is.EqualTo(new int?[] { 1, 2, 3, 4 }));
+    }
+
+    [AvaloniaTest]
+    public async Task AlbumRowTapsPlayOneLocalTrackOfflineAndKeepTheManualQueue()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var edition = Edition(2);
+        CatalogFixture(rig, [edition]);
+        await rig.SeedAlbumAsync(edition, 1);
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new DiscographyAlbumRef(new(edition.Artist), new(edition.GroupId, edition.Title, ReleaseTypes.Album), edition.ArtistMbid));
+        view.WaitFor(() => view.HasButton("Скачать недостающие треки (1)"));
+        var row = view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack.1");
+        row.BringIntoView();
+        view.Shell.Pump();
+        rig.Work.Network.IsConnected = false;
+        view.Shell.StartAlbum();
+        await view.Shell.Playback.PlayNext([6, 5]);
+        var before = rig.Metadata.Network.Requests.Count;
+        var bounds = view.Shell.BoundsInWindow(row);
+        foreach (var point in new[] { new Point(bounds.X + 12, bounds.Center.Y), new Point(bounds.X + 55, bounds.Center.Y),
+            new Point(bounds.X + bounds.Width * 0.53, bounds.Bottom - 6) })
+        {
+            var calls = view.Shell.Playback.Calls.Count;
+            view.Shell.Window.MouseDown(point, Avalonia.Input.MouseButton.Left);
+            view.Shell.Window.MouseUp(point, Avalonia.Input.MouseButton.Left);
+            view.Shell.Pump();
+            Assert.That(view.Shell.Playback.Calls.Skip(calls), Does.Contain("PlayContext(album)"), $"Tap at {point} inside {bounds}");
+            Assert.That(view.Shell.Playback.State.Queue.Current!.TrackId, Is.EqualTo(1));
+            Assert.That(view.Shell.Playback.State.Queue.Upcoming.Select(e => e.TrackId), Is.EqualTo(new[] { 6, 5 }));
+        }
+        await view.Shell.Playback.Next();
+        Assert.That(rig.Metadata.Network.Requests, Has.Count.EqualTo(before));
+        var overflow = row.GetVisualDescendants().OfType<Button>().Last();
+        view.Shell.Click(overflow);
+        view.WaitFor(() => view.HasText("Играть следующим"));
+        Assert.That(view.HasText("В конец очереди"), Is.True);
+        Assert.That(view.HasText("Скачать трек"), Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task SoundCloudAlbumRowsExplainSubscriptionAndRegionAndOfferTheFreeStream()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await using var sc = await SoundCloudRig.CreateAsync();
+        var release = SoundCloudDiscographyTests.AlbumWithTrackPolicies(sc);
+        rig.UseSoundCloud(sc.NewCatalog());
+        sc.Track("track-downloadable.json");
+        sc.Web.Status(uri => uri.Host == "playback.media-streaming.soundcloud.cloud", HttpStatusCode.PartialContent);
+        await using var view = new Screen(rig, sc);
+        view.Shell.Navigator.Open(new DiscographyAlbumRef(new("After The Burial"), release, null));
+        view.WaitFor(() => view.Controls<TrackRow>().Any(r => r.Name == "EditionTrack.3"));
+        TrackRow Row(int position) => view.Controls<TrackRow>().Single(r => r.Name == $"EditionTrack.{position}");
+
+        var requests = sc.Web.Requests.Count;
+        foreach (var (position, reason) in new[] { (2, OnlineSearchTexts.SubscriptionOnly), (3, OnlineSearchTexts.RegionRestricted) })
+        {
+            var row = Row(position);
+            Assert.That(row.Model.Status, Is.EqualTo(reason));
+            view.Shell.Click(row.GetVisualDescendants().OfType<Button>().First());
+            view.WaitFor(() => view.Sheet is not null);
+            Assert.That(view.Sheet!.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == reason), Is.True);
+            Assert.That(view.HasText("Скачать трек"), Is.False);
+            Assert.That(view.HasText(OnlineSearchTexts.OpenInSoundCloud), Is.True);
+            Assert.That(view.Shell.Playback.State.Preview, Is.Null);
+            view.Shell.Shell.HandleBack();
+        }
+        Assert.That(sc.Web.Requests, Has.Count.EqualTo(requests));
+        view.Shell.Click(Row(1).GetVisualDescendants().OfType<Button>().First());
+        view.WaitFor(() => view.Shell.Playback.State.Preview is not null);
+        Assert.That(view.Shell.Playback.State.Preview!.Ref, Is.EqualTo("SoundCloud:161335611"));
+        Assert.That(sc.Web.Requests.Last().Uri.AbsoluteUri, Is.EqualTo(SoundCloudRig.Media("161335611", true)));
+        await view.Shell.Playback.EndPreview();
+        requests = sc.Web.Requests.Count;
+        view.Shell.Click(Row(1).GetVisualDescendants().OfType<Button>().Last());
+        view.WaitFor(() => view.HasText("Скачать трек"));
+        Assert.That(view.HasText(OnlineSearchTexts.OriginalOnSite), Is.True);
+        view.Shell.Click(view.Controls<Button>().Single(b => AutomationProperties.GetName(b) == "Скачать трек"));
+        view.WaitFor(() => view.HasText("Трек добавлен в загрузки"));
+        Assert.That((await rig.Work.Store.GetAllAsync()).Single().Source, Is.EqualTo("SoundCloud"));
+        Assert.That(sc.Web.Requests, Has.Count.EqualTo(requests));
+    }
+
+    [AvaloniaTest]
+    public async Task SoundCloudSetFromSearchOpensAsAnAlbumPageWhoseOnlySiteLinkIsItsButton()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await using var sc = await SoundCloudRig.CreateAsync();
+        var release = SoundCloudDiscographyTests.AlbumWithTrackPolicies(sc);
+        rig.UseSoundCloud(sc.NewCatalog());
+        var links = new OnlineRowViewTests.RecordingLinks();
+        await using var view = new Screen(rig, sc, links);
+
+        view.Shell.Navigator.Open(new NetworkAlbumRef(release.Id[DiscographyCatalog.SoundCloudPrefix.Length..], "Evergreen", "After The Burial", "SoundCloud"));
+        view.WaitFor(() => view.Controls<TrackRow>().Any(r => r.Name == "EditionTrack.3"));
+        TrackRow Row(int position) => view.Controls<TrackRow>().Single(r => r.Name == $"EditionTrack.{position}");
+        Assert.Multiple(() =>
+        {
+            Assert.That(Row(2).Model.Status, Is.EqualTo(OnlineSearchTexts.SubscriptionOnly));
+            Assert.That(Row(3).Model.Status, Is.EqualTo(OnlineSearchTexts.RegionRestricted));
+            Assert.That(links.Opened, Is.Empty);
+        });
+        view.Shell.Click(view.Controls<Button>().Single(b => b.Name == "OpenSoundCloud"));
+        Assert.That(links.Opened.Single().Host, Does.EndWith("soundcloud.com"));
+    }
+
+    [AvaloniaTest]
+    public async Task MissingPositionOfAMusicBrainzEditionOpensItsYouTubeMusicCopyFoundOnTap()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var edition = Edition(1);
+        edition = edition with { Tracks = [edition.Tracks[0] with { Title = "Creep", DurationMs = 239000 }] };
+        CatalogFixture(rig, [edition]);
+        rig.RecordingSearch();
+        var links = new OnlineRowViewTests.RecordingLinks();
+        await using var view = new Screen(rig, links: links);
+        view.Shell.Navigator.Open(new DiscographyAlbumRef(new(edition.Artist), new(edition.GroupId, edition.Title, ReleaseTypes.Album), edition.ArtistMbid));
+        view.WaitFor(() => view.HasButton("Скачать альбом"));
+        var row = view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack.1");
+
+        view.Shell.Click(row.GetVisualDescendants().OfType<Button>().Last());
+        view.WaitFor(() => view.HasText("Открыть в YouTube Music"));
+        Assert.That(view.HasText("Скачать трек"), Is.True);
+        view.Shell.Click(view.Controls<Button>().Single(b => AutomationProperties.GetName(b) == "Открыть в YouTube Music"));
+        view.WaitFor(() => links.Opened.Count == 1);
+        Assert.That(links.Opened[0].AbsoluteUri, Does.StartWith("https://music.youtube.com/watch?v="));
+    }
+
+    [AvaloniaTest]
+    public async Task SourceRowMenuDownloadsOnePositionAndExplainsADisabledSource()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), DiscographyRig.SearchPage("ok-computer-album-page.json"));
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkAlbumRef("MPREb_okcomputer", "OK Computer", "Radiohead"));
+        view.WaitFor(() => view.HasButton("Скачать альбом"));
+        var row = view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack.4");
+        Assert.That(row.Model.CanQueue, Is.False);
+        void Menu() => view.Shell.Click(row.GetVisualDescendants().OfType<Button>().Last());
+        var count = rig.Metadata.Network.Requests.Count;
+        await rig.Work.Coordinator.SetYouTubeAsync(false);
+        Menu();
+        view.WaitFor(() => view.HasText(OnlineSearchTexts.SourceOff));
+        Assert.That(view.HasText("Скачать трек"), Is.False);
+        Assert.That(rig.Metadata.Network.Requests, Has.Count.EqualTo(count));
+        Assert.That(await rig.Downloads.StartTrackAsync(Edition(1), 1), Is.Null);
+        view.Shell.Shell.HandleBack();
+        await rig.Work.Coordinator.SetYouTubeAsync(true);
+        Menu();
+        view.WaitFor(() => view.HasText("Скачать трек"));
+        Assert.That(view.HasText("Открыть в YouTube Music"), Is.True);
+        Assert.That(view.HasText("Играть следующим"), Is.False);
+        view.Shell.Click(view.Controls<Button>().Single(b => AutomationProperties.GetName(b) == "Скачать трек"));
+        view.WaitFor(() => view.HasText("Трек добавлен в загрузки"));
+        var job = (await rig.Work.Store.GetAllAsync()).Single();
+        Assert.That(job.Discography!.Position, Is.EqualTo(4));
+        Assert.That(job.ParentId, Is.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task AlbumPositionWithoutAStreamOpensMenuAndAmbiguityOpensTheCopySheet()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var edition = Edition(1);
+        CatalogFixture(rig, [edition]);
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new DiscographyAlbumRef(new(edition.Artist), new(edition.GroupId, edition.Title, ReleaseTypes.Album), edition.ArtistMbid));
+        view.WaitFor(() => view.HasButton("Скачать альбом"));
+        var row = view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack.1");
+        view.Shell.Click(row.GetVisualDescendants().OfType<Button>().First());
+        view.WaitFor(() => view.HasText("Скачать трек"));
+        view.Shell.Click(view.Controls<Button>().Single(b => AutomationProperties.GetName(b) == "Скачать трек"));
+        view.WaitFor(() => view.HasText("Трек добавлен в загрузки"));
+        var id = (await rig.Work.Store.GetAllAsync()).Single().Id;
+        var options = new[] { new DownloadCandidate("YouTubeMusic:track", row.Model.Title, null, null, "YouTubeMusic", 130000,
+            "https://music.youtube.com/watch?v=track") };
+        await rig.Work.Store.ApplyAsync(id, DownloadTrigger.NeedsChoice, update: j => j with { CandidatesJson = DownloadCandidates.Write(options) });
+        view.WaitFor(() =>
+        {
+            ShellHarness.Wait(TimeSpan.FromMilliseconds(35));
+            return view.Controls<TextBlock>().Any(t => t.Name == "ChoiceSheetTitle");
+        });
+        view.Shell.Click(view.Controls<Button>().Single(b => b.Name == "NoneFitsButton"));
+        view.WaitFor(() =>
+        {
+            ShellHarness.Wait(TimeSpan.FromMilliseconds(35));
+            return view.HasText("Нет источника");
+        });
+        Assert.That((await rig.Work.JobAsync(id)).Reason, Is.EqualTo(DownloadReason.NoMatchingCopy));
+    }
+
+    [AvaloniaTest]
+    public async Task OpenAlbumRowsFollowAlbumChildrenThroughProgressRetryCancellationAndPublication()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var edition = Edition(2);
+        CatalogFixture(rig, [edition]);
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new DiscographyAlbumRef(new(edition.Artist), new(edition.GroupId, edition.Title, ReleaseTypes.Album), edition.ArtistMbid));
+        view.WaitFor(() => view.HasButton("Скачать альбом"));
+        var album = (await rig.Downloads.StartAsync(new(edition.Artist), null, [Prepare(edition, Copy(edition, "copy"))], false, true))!.Value;
+        var children = await rig.Work.ChildrenAsync(album);
+        var id = children[0].Id;
+        TrackRow Row() => view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack.1");
+        void WaitForMark(string mark) => view.WaitFor(() =>
+        {
+            ShellHarness.Wait(TimeSpan.FromMilliseconds(35));
+            return Row().Model.Status == mark || Row().Model.Badges?.Contains(mark) == true;
+        });
+        void Action(string label)
+        {
+            view.Shell.Click(Row().GetVisualDescendants().OfType<Button>().Last());
+            view.WaitFor(() => view.HasText(label));
+            view.Shell.Click(view.Controls<Button>().Single(b => AutomationProperties.GetName(b) == label));
+        }
+        WaitForMark("В очереди");
+        await rig.Work.Store.ApplyAsync(id, DownloadTrigger.WaitForNetwork, DownloadReason.WifiRequired);
+        WaitForMark("Ждёт Wi-Fi");
+        await rig.Work.Store.ApplyAsync(id, DownloadTrigger.NetworkBack);
+        await rig.Work.Store.ApplyAsync(id, DownloadTrigger.Start);
+        await rig.Work.Store.ApplyAsync(id, DownloadTrigger.Resolved, update: j => j with { BytesDone = 25, BytesTotal = 100 });
+        WaitForMark("Скачивается · 25%");
+        await rig.Work.Store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Other);
+        WaitForMark(PocketMusic.Texts.DownloadTexts.Reason(DownloadReason.Other));
+        Action("Повторить");
+        WaitForMark("В очереди");
+        var partial = rig.Work.PartOf(id, children[0].SourceId!);
+        Directory.CreateDirectory(Path.GetDirectoryName(partial)!);
+        File.WriteAllBytes(partial, [1, 2, 3]);
+        Action("Отменить");
+        WaitForMark("нет");
+        view.WaitFor(() => !File.Exists(partial));
+        Assert.That((await rig.Work.JobAsync(id)).State, Is.EqualTo(DownloadState.Cancelled));
+        rig.Work.Verifier.Probe = _ => new(true, edition.Tracks[1].DurationMs);
+        await rig.Work.RunAsync();
+        view.WaitFor(() => view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack.2").Model.Badges?.Contains("есть") == true);
     }
 
     [AvaloniaTest]

@@ -40,7 +40,13 @@ public sealed class DiscographyPages(IServiceProvider services)
             services.GetService<Core.Platform.ISourceLinkLauncher>()?.Open(address);
     }
 
+    internal Core.Playback.IPlaybackService Playback => services.GetRequiredService<Core.Playback.IPlaybackService>();
+    internal bool Offline => services.GetService<Core.Platform.INetworkStatus>()?.IsConnected == false;
+    internal DownloadCoordinator Queue => services.GetRequiredService<DownloadCoordinator>();
+    internal SnackbarQueue Messages => services.GetRequiredService<SnackbarQueue>();
+    internal ICandidatePreview? CandidatePreview => services.GetService<ICandidatePreview>();
     internal NetworkSearchActions? Network => services.GetService<NetworkSearchActions>();
+    internal Player.PlaybackSession? Session => services.GetService<Player.PlaybackSession>();
 
     internal ILogger<T> Logger<T>() => services.GetRequiredService<ILogger<T>>();
 
@@ -52,6 +58,9 @@ public sealed class DiscographyPages(IServiceProvider services)
             target.Source == SourceIds.Bandcamp
                 ? new CatalogRelease(Core.Sources.Bandcamp.BandcampDiscography.Key("a", target.BrowseId), target.Title, ReleaseTypes.None)
                     { Source = target.Source, SourceId = target.BrowseId, SourcePageId = target.SourcePageId, SourceType = "a", Artist = target.Artist }
+                : target.Source == Core.Sources.SoundCloud.SoundCloudParser.SourceName
+                ? new CatalogRelease(DiscographyCatalog.SoundCloudPrefix + target.BrowseId, target.Title, ReleaseTypes.None, CoverUrl: target.Thumbnail)
+                    { Source = target.Source, SourceId = target.BrowseId, Artist = target.Artist }
                 : new CatalogRelease(target.BrowseId, target.Title, ReleaseTypes.None, CoverUrl: target.Thumbnail), null), context => Album((DiscographyAlbumRef)context));
     }
 

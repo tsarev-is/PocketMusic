@@ -416,6 +416,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             covers: sp.GetRequiredService<PocketMusic.Core.Acquisition.Discography.DiscographyCovers>(),
             tags: sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.TagWriter>(),
             replacement: sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadFileReplacement>(),
+            trackSearch: sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>(),
             startupGate: token => WaitForDownloadStartupAsync(sp, token)));
         services.AddSingleton<PocketMusic.Core.Acquisition.DownloadCoordinator>();
         services.AddSingleton<PocketMusic.Core.Acquisition.MaintenanceBatches>();

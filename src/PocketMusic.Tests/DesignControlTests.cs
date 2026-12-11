@@ -178,6 +178,10 @@ public sealed class DesignControlTests
             Swipe(.4); Swipe(.2);
             Assert.That((plays, menus, queued), Is.EqualTo((1, 1, 1)));
             Assert.That(feedback.Events, Is.EqualTo(new[] { Haptic.Confirm }));
+            row.Model = track with { CanQueue = false };
+            Swipe(.4);
+            Assert.That((plays, menus, queued), Is.EqualTo((1, 1, 1)));
+            Assert.That(feedback.Events, Is.EqualTo(new[] { Haptic.Confirm }));
             row.Model = track with { UnavailableReason = "Файл не найден" };
             Tap(window, new(70, 30));
             Assert.That((plays, menus), Is.EqualTo((1, 2)));

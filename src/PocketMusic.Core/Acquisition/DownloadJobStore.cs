@@ -473,7 +473,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         return await _writer.Database.ReadAsync(c => c.Query(
             """
             SELECT p.id, p.state, p.error_code,
-                (SELECT tf.track_id FROM track_file tf WHERE tf.file_id = p.file_id ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1)
+                coalesce(p.edition_track_id, (SELECT tf.track_id FROM track_file tf WHERE tf.file_id = p.file_id ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1))
             FROM publish_job p WHERE p.source_path = @path ORDER BY p.id DESC LIMIT 1
             """,
             r => new DownloadPublication(r.GetInt64(0), Enum.Parse<DataSafety.Publishing.PublishState>(r.GetString(1), ignoreCase: true),

@@ -3,11 +3,12 @@ using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
-using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.YouTube;
 using PocketMusic.Core.Sources.Bandcamp;
+using PocketMusic.Core.Sources.SoundCloud;
 
 namespace PocketMusic.Core.Acquisition.Discography;
 
@@ -111,7 +112,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
 
     public async Task<PreparedAlbum> PrepareAsync(DiscographyEdition edition, bool missingSingles, CancellationToken token)
     {
-        if (!missingSingles || edition.Source == SourceIds.Bandcamp)
+        if (!missingSingles || edition.Source == SourceIds.Bandcamp || IsSoundCloud(edition))
             return (await PrepareBatchAsync(edition.Artist, [(edition, edition.Title)], token).ConfigureAwait(false))[edition.Id];
 
         var presence = await PresenceAsync(edition).ConfigureAwait(false);
@@ -121,12 +122,9 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         {
             try
             {
-                var artist = track.Artist ?? edition.Artist;
-                var copies = await search.FindCopiesAsync(artist + " " + track.Title, OutboundIntent.FindSelectedCopies, token).ConfigureAwait(false);
-                var decision = KnownTargetMatcher.Decide(new(track.Title, [artist], track.DurationMs),
-                    copies.Where(c => track.DurationMs is null || DiscographyMatching.DurationMatches(track.DurationMs, c.DurationMs))
-                        .Select(ResultNormalizer.Normalize));
-                if (NetworkDownloads.Target(track.Title, artist, edition.Title, track.DurationMs, decision) is { } request)
+                var request = EditionTrackCopies.Direct(edition, track) is { } direct ? NetworkDownloads.Track(direct)
+                    : await EditionTrackCopies.FindAsync(search, edition, track, token).ConfigureAwait(false);
+                if (request is not null)
                     picks[track.Position] = request with { Item = request.Item with { ExpectedSize = DiscographyMatching.TrackEstimate(track.DurationMs) } };
             }
             catch (Exception ex) when (IsSourceFailure(ex))
@@ -136,6 +134,109 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             }
         }
         return new(edition, presence, [], picks, SearchFailed: searchFailed);
+    }
+
+    /// <summary>
+    /// Reads the download preference for the source.
+    /// </summary>
+    /// <param name="source">
+    /// The source identifier.
+    /// </param>
+    /// <returns>
+    /// Whether the owner enabled the source.
+    /// </returns>
+    public bool SourceEnabled(string source) => downloads.SourceEnabled(source);
+
+    /// <summary>
+    /// Looks up the copies of a position that the album does not list, the same way a single-track download looks them up.
+    /// </summary>
+    /// <param name="edition">
+    /// The selected edition.
+    /// </param>
+    /// <param name="position">
+    /// The one-based position across all discs.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the lookup.
+    /// </param>
+    /// <returns>
+    /// The decision with the ranked copies; <see cref="TargetOutcome.None"/> when nothing fits or the source cannot be reached.
+    /// </returns>
+    public async Task<TargetDecision> FindTrackCopyAsync(DiscographyEdition edition, int position, CancellationToken token)
+    {
+        var track = edition.Tracks.Single(t => t.Position == position);
+        if (!EditionTrackCopies.CanFind(edition) || !SourceEnabled(edition.Source))
+            return new(TargetOutcome.None, []);
+        try
+        {
+            return await EditionTrackCopies.DecideAsync(search, edition, track, token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsSourceFailure(ex))
+        {
+            logger.LogInformation("Track copies could not be found ({Error}).", ex.GetType().Name);
+            return new(TargetOutcome.None, []);
+        }
+    }
+
+    /// <summary>
+    /// Enqueues a single recording with its edition and position.
+    /// </summary>
+    /// <param name="edition">
+    /// The selected edition.
+    /// </param>
+    /// <param name="position">
+    /// The one-based position across all discs.
+    /// </param>
+    /// <param name="found">
+    /// The copies already looked up for this position, so the download does not look them up again.
+    /// </param>
+    /// <param name="cover">
+    /// The cover the album page shows, published with the track.
+    /// </param>
+    /// <returns>
+    /// The queue job ID, or null when the source or recording is unavailable.
+    /// </returns>
+    public async Task<long?> StartTrackAsync(DiscographyEdition edition, int position, TargetDecision? found = null, string? cover = null)
+    {
+        var track = edition.Tracks.Single(t => t.Position == position);
+        if (track.StreamAvailable == false || track.SoundCloudCopy is { Restriction: not SourceRestriction.None } || !SourceEnabled(edition.Source))
+            return null;
+
+        var (pageCover, reference) = await Task.Run(() =>
+        {
+            var cache = cover is not null && File.Exists(cover) ? cover : catalog.CachedEditionCover(edition);
+            var reference = track.VideoId is { Length: > 0 } id
+                ? CaptureCover(edition, [new(track.Position, id, track.Title, track.DurationMs)], coverSource) : null;
+            return (cache, reference);
+        }).ConfigureAwait(false);
+        var compact = edition with { Tracks = [], CachedCover = pageCover };
+        var copy = EditionTrackCopies.Direct(edition, track);
+        if (copy is null)
+        {
+            var jobs = await downloads.Store.GetEditionOverviewAsync(edition, default).ConfigureAwait(false);
+            copy = jobs.Reverse().Where(j => j.Discography?.Position == position)
+                .Select(j => EditionTrackCopies.FromPosition(edition, track, j)).FirstOrDefault(c => c is not null);
+        }
+        if (copy is null && found is { Outcome: TargetOutcome.Accept })
+            copy = found.Options[0].Copy;
+        if (copy is null && !EditionTrackCopies.CanFind(edition))
+            return null;
+        // Copies to choose from that the page already found go with the job, which then waits for the owner's choice.
+        var chosen = copy is null && found is { Outcome: TargetOutcome.Choose }
+            ? NetworkDownloads.Target(track.Title, track.Artist ?? edition.Artist, edition.Title, track.DurationMs, found) : null;
+        var item = chosen?.Item ?? (copy is null
+            ? new DownloadItem(edition.Source, null, null, track.Title, track.Artist ?? edition.Artist, edition.Title)
+            : NetworkDownloads.Track(copy).Item);
+        item = item with
+        {
+            Title = track.Title, Artist = track.Artist ?? edition.Artist,
+            ExpectedDurationMs = track.DurationMs, ExpectedSize = DiscographyMatching.TrackEstimate(track.DurationMs),
+            Discography = new(Edition: compact, Position: position, Track: track),
+            Cover = reference,
+            Link = (item.Link ?? new(LinkType.Track)) with { AlbumArtist = edition.Artist, Year = edition.Year, TrackNumber = track.Number },
+        };
+        return await downloads.EnqueueAsync(new(DownloadKind.Track, item, WifiOnly: downloads.WifiOnlyFor(item.Source),
+            Candidates: chosen?.Candidates)).ConfigureAwait(false);
     }
 
     private static IReadOnlyList<AlbumCandidate> RankWithOpenedAlbum(DiscographyEdition edition, IEnumerable<AlbumCopy> copies)
@@ -166,7 +267,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         foreach (var album in selected.OrderBy(a => DiscographyMatching.DateSortKey(a.Edition.Date), StringComparer.Ordinal))
         {
             var current = await PresenceAsync(album.Edition).ConfigureAwait(false);
-            requests.Add(Request(album with { Presence = current }, wifiOnly, coverSource));
+            requests.Add(Request(album with { Presence = current, Edition = album.Edition with { CachedCover = catalog.CachedEditionCover(album.Edition) } }, wifiOnly, coverSource));
         }
 
         if (albumOnly && requests.Count == 1)
@@ -225,7 +326,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         var copy = album.Candidate;
         var job = new DiscographyJob(edition, Candidates: album.Candidates, CandidateIndex: album.Selected, EstimatedBytes: album.Estimate,
             Profile: AudioProfile.Selector);
-        var item = new DownloadItem(copy?.Copy.Source ?? "YouTubeMusic", edition.Id, copy?.Copy.Url, edition.Title, edition.Artist, edition.Title)
+        var item = new DownloadItem(copy?.Copy.Source ?? edition.Source, edition.Id, copy?.Copy.Url, edition.Title, edition.Artist, edition.Title)
         {
             Discography = job,
         };
@@ -235,7 +336,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             var match = copy?.Matches.GetValueOrDefault(track.Position);
             var single = album.Singles?.GetValueOrDefault(track.Position);
             var present = album.Presence.Tracks.GetValueOrDefault(track.Position);
-            var source = match is null ? single?.Item.Source ?? "YouTubeMusic" : copy!.Copy.Source;
+            var source = match is null ? single?.Item.Source ?? edition.Source : copy!.Copy.Source;
             var id = match?.Id ?? single?.Item.SourceId;
             var url = match is null ? single?.Item.Url
                 : source == Sources.SoundCloud.SoundCloudParser.SourceName ? Sources.SoundCloud.SoundCloudSource.TrackAddress + Uri.EscapeDataString(match.Id)
@@ -247,6 +348,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
                 InitialReason = present is not null ? DownloadReason.AlreadyInCollection :
                     id is not null || single?.Candidates is { Count: > 0 } ? DownloadReason.None :
                     // A track of a SoundCloud release without an ID is one SoundCloud gives only with a subscription (or not here).
+                    track.SoundCloudCopy?.Restriction == SourceRestriction.Region ? DownloadReason.RegionRestricted :
                     IsSoundCloud(edition) ? DownloadReason.SubscriptionOnly :
                     album.SearchFailed ? DownloadReason.Other : DownloadReason.NoMatchingCopy,
                 ExistingTrackId = present?.Id,
@@ -261,8 +363,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             var map = edition.Tracks.Zip(tracks).Where(t => t.Second.Item is { Source: "YouTubeMusic", SourceId: not null } &&
                 t.First.VideoId is { Length: > 0 })
                 .Select(t => new AlbumCopyTrack(t.First.Position, t.Second.Item.SourceId!, t.First.Title, t.First.DurationMs)).ToList();
-            reference = new(edition.Id, edition.CoverUrl ?? edition.SearchCoverUrl, map);
-            reference = coverSource?.Capture(reference, edition.SearchCoverUrl) ?? reference;
+            reference = CaptureCover(edition, map, coverSource);
         }
         return new(DownloadKind.Album, item with
         {
@@ -271,7 +372,15 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         }, tracks, wifiOnly);
     }
 
-    public static bool IsSourceFailure(Exception ex) => ex is IOException or HttpRequestException or System.Text.Json.JsonException
+    private static DownloadCoverReference? CaptureCover(DiscographyEdition edition, IReadOnlyList<AlbumCopyTrack> map, YouTubeCoverSource? source)
+    {
+        if (edition.IsMusicBrainz || !YouTubeCoverSource.IsAlbumId(edition.Id))
+            return null;
+        var reference = new DownloadCoverReference(edition.Id, edition.CoverUrl ?? edition.SearchCoverUrl, map);
+        return source?.Capture(reference, edition.SearchCoverUrl) ?? reference;
+    }
+
+    public static bool IsSourceFailure(Exception ex) => ex is IOException or HttpRequestException or System.Text.Json.JsonException or SoundCloudException or SoundCloudFormatException
         or SourceSearchException or OutboundServiceDisabledException or OutboundBlockedException;
 
     internal static TagEdit? Tags(DownloadJob job, DiscographyEdition? edition)
@@ -287,6 +396,9 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             Date = edition.Date,
             TrackNumber = track.Number,
             DiscNumber = track.Disc,
+            SourceEdition = edition.SourceEdition,
+            PreviousSourceEdition = edition.PreviousSourceEdition,
+            CachedCover = edition.CachedCover,
             DiscTotal = edition.DiscCount,
             RecordingMbid = track.RecordingMbid,
             ReleaseMbid = edition.IsMusicBrainz ? edition.Id : null,

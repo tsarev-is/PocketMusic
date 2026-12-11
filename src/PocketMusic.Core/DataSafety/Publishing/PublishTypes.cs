@@ -190,6 +190,8 @@ public sealed record PublishJob(
     /// </summary>
     public TagHints? Hints { get; init; }
 
+    internal long? EditionTrackId { get; init; }
+
     /// <summary>
     /// Path of the hidden temporary file next to <see cref="TargetPath"/>.
     /// </summary>

@@ -19,10 +19,10 @@ namespace PocketMusic.Tests.Discography;
 
 internal sealed class DiscographyRig : IAsyncDisposable
 {
-    internal DiscographyRig(DownloadHarness work, PocketMusic.Core.Sources.Bandcamp.BandcampDiscography? bandcamp = null)
+    internal DiscographyRig(DownloadHarness work, PocketMusic.Core.Sources.Bandcamp.BandcampDiscography? bandcamp = null, bool withCoverSources = false)
     {
         Work = work;
-        Metadata = MetadataRig.Over(work.Library);
+        Metadata = MetadataRig.Over(work.Library, withSources: withCoverSources);
         var boundary = new OutboundBoundary(Metadata.Journal, Metadata.Services, () => true, work.Library.Log.For<OutboundBoundary>());
         var client = new YouTubeMusicClient(new OutboundHttpClientFactory(boundary),
             new YouTubeHealth(work.Library.Writer, work.Library.Time), _ => Metadata.Network);
@@ -35,8 +35,9 @@ internal sealed class DiscographyRig : IAsyncDisposable
         _artistPage = new YouTubeArtistPage(client, work.Library.Log.For<YouTubeArtistPage>());
         _bandcamp = bandcamp;
         Catalog = new(Store, Metadata.Client, Metadata.Covers, YouTube, youTubeAlbums, Metadata.Cache, work.Library.Log.For<DiscographyCatalog>(), _artistPage, bandcamp);
+        work.BuildRunner(trackSearch: Search);
         Downloads = new(Store, Catalog, YouTube, Search, work.Coordinator, work.Files, work.Library.Storage,
-            work.Safety.Directories, work.Library.Log.For<DiscographyDownloads>());
+            work.Safety.Directories, work.Library.Log.For<DiscographyDownloads>(), Metadata.YouTubeCovers);
         Wishlist = new(work.Library.Writer, work.Library.Time);
         WishlistDownloads = new(Wishlist, Search, work.Coordinator, Metadata.Cache, Downloads,
             new CollectionMatcher(work.Library.Database, new AlbumTotals()));
@@ -53,7 +54,7 @@ internal sealed class DiscographyRig : IAsyncDisposable
     {
         Catalog = new(Store, Metadata.Client, Metadata.Covers, YouTube, _albums, Metadata.Cache, Work.Library.Log.For<DiscographyCatalog>(), _artistPage, _bandcamp, soundCloud);
         Downloads = new(Store, Catalog, YouTube, Search, Work.Coordinator, Work.Files, Work.Library.Storage,
-            Work.Safety.Directories, Work.Library.Log.For<DiscographyDownloads>());
+            Work.Safety.Directories, Work.Library.Log.For<DiscographyDownloads>(), Metadata.YouTubeCovers);
     }
 
     internal DownloadHarness Work { get; }
@@ -102,6 +103,7 @@ internal sealed class DiscographyRig : IAsyncDisposable
         .AddSingleton(Catalog)
         .AddSingleton(Downloads)
         .AddSingleton(Work.Store)
+        .AddSingleton(Work.Coordinator)
         .AddSingleton(Wishlist)
         .AddSingleton(WishlistDownloads)
         .AddSingleton<PocketMusic.Discography.DiscographyPages>();

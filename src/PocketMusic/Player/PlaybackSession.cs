@@ -29,6 +29,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     private readonly Dictionary<long, PlaybackTrack> _known = [];
     private ITimer? _poll;
     private long _coverGeneration;
+    private (string Ref, string Path)? _previewCover;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasCurrent), nameof(IsPlaying), nameof(Queue), nameof(IsPreview), nameof(Title), nameof(Artist), nameof(DurationMs), nameof(Progress))]
@@ -233,17 +234,18 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     {
         var previous = State.Queue.Current?.TrackId;
         var previewChanged = (State.Preview is null) != (state.Preview is null);
+        var previewReplaced = state.Preview is not null && State.Preview is not null && state.Preview.Ref != State.Preview.Ref;
         State = state;
         PositionMs = state.PositionMs;
         var current = state.Queue.Current?.TrackId;
         UpdatePoll();
         if (previewChanged && current == previous && Current is not null)
         {
-            // A preview has no cover; the queue's own cover comes back when it ends.
+            // A preview shows the cover its page gave, or none; the queue's own cover comes back when it ends.
             var generation0 = ++_coverGeneration;
             if (state.Preview is not null)
             {
-                ReplaceCover(null);
+                ShowPreviewCover(state.Preview, generation0);
             }
             else if (current is { } restored)
             {
@@ -255,6 +257,11 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
 
         if (current == previous && Current is not null)
         {
+            if (previewReplaced)
+            {
+                ShowPreviewCover(state.Preview!, ++_coverGeneration);
+            }
+
             return;
         }
 
@@ -267,7 +274,15 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
         if (current is not { } id)
         {
             Current = null;
-            ReplaceCover(null);
+            if (state.Preview is not null)
+            {
+                ShowPreviewCover(state.Preview, generation);
+            }
+            else
+            {
+                ReplaceCover(null);
+            }
+
             return;
         }
 
@@ -278,6 +293,60 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
         }
 
         _ = LoadCurrentAsync(id, generation);
+    }
+
+    /// <summary>
+    /// Gives the cover a preview shows: the page that starts the preview of a copy knows its album's cover.
+    /// </summary>
+    /// <param name="reference">
+    /// The reference of the previewed copy.
+    /// </param>
+    /// <param name="path">
+    /// The cover file, or null for none.
+    /// </param>
+    public void SetPreviewCover(string reference, string? path)
+    {
+        _previewCover = path is null ? null : (reference, path);
+        if (State.Preview is { } preview && preview.Ref == reference)
+        {
+            ShowPreviewCover(preview, ++_coverGeneration);
+        }
+    }
+
+    private void ShowPreviewCover(PreviewInfo preview, long generation)
+    {
+        ReplaceCover(null);
+        if (_previewCover is { } known && known.Ref == preview.Ref)
+        {
+            _ = LoadPreviewCoverAsync(known.Path, preview.Ref, generation);
+        }
+    }
+
+    private async Task LoadPreviewCoverAsync(string path, string reference, long generation)
+    {
+        var cover = await Task.Run(() =>
+        {
+            try
+            {
+                using var stream = File.OpenRead(path);
+                return Bitmap.DecodeToWidth(stream, ThumbnailSizes.Large);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException)
+            {
+                return null;
+            }
+        }).ConfigureAwait(false);
+        await OnUi(() =>
+        {
+            if (_coverGeneration == generation && State.Preview?.Ref == reference)
+            {
+                ReplaceCover(cover is null ? null : new CoverImage(cover));
+            }
+            else
+            {
+                cover?.Dispose();
+            }
+        }).ConfigureAwait(false);
     }
 
     private async Task LoadCurrentAsync(long trackId, long generation)

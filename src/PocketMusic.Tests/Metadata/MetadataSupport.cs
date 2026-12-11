@@ -397,7 +397,8 @@ internal sealed class MetadataRig : IAsyncDisposable
     /// <summary>
     /// The enrichment over a library another fixture owns (the library of a download test).
     /// </summary>
-    public static MetadataRig Over(TempLibrary library, MetadataTuning? tuning = null) => new(library, tuning, ownsLibrary: false);
+    public static MetadataRig Over(TempLibrary library, MetadataTuning? tuning = null, bool withSources = false) =>
+        new(library, tuning, ownsLibrary: false, withSources: withSources);
 
     public static async Task<MetadataRig> CreateAsync(MetadataTuning? tuning = null, bool withSources = false) =>
         new(await TempLibrary.CreateAsync(), tuning, withSources: withSources);

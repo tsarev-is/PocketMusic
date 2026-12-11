@@ -22,7 +22,7 @@ namespace PocketMusic.DesignSystem.Controls;
 /// </summary>
 public sealed class TrackRow : TemplatedControl
 {
-    private readonly Grid layout = new() { ColumnDefinitions = new("Auto,*,Auto,Auto,Auto,Auto"), RowDefinitions = new("*,Auto,Auto,*") };
+    private readonly Grid layout = new() { ColumnDefinitions = new("16,Auto,*,Auto,Auto,Auto,Auto,16"), RowDefinitions = new("*,Auto,Auto,*") };
     private readonly Button play = new() { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
     private readonly TextBlock title = Ui.Text(""), subtitle = Ui.Text("", "Subhead"), time = Ui.Text("", "Caption");
     private readonly TextBlock number = Ui.Text("", "Caption");
@@ -143,16 +143,16 @@ public sealed class TrackRow : TemplatedControl
         // The tapping surface stays put while the contents follow the finger or spring back.
         Template = new FuncControlTemplate<TrackRow>((_, _) => layout);
         layout.Place(play, 0);
-        Grid.SetColumnSpan(play, 4);
+        Grid.SetColumnSpan(play, 8);
         Grid.SetRowSpan(play, 4);
         stripe.HorizontalAlignment = HorizontalAlignment.Left;
         stripe.ClipToBounds = true;
         stripe.IsHitTestVisible = false;
         layout.Place(stripe, 0);
-        Grid.SetColumnSpan(stripe, 6);
+        Grid.SetColumnSpan(stripe, 8);
         Grid.SetRowSpan(stripe, 4);
 
-        play.Classes.AddRange(["flat", "text"]);
+        play.Classes.Add("row");
         play.Padding = new Thickness(0);
         play.Click += (_, _) =>
         {
@@ -167,15 +167,15 @@ public sealed class TrackRow : TemplatedControl
         foreach (var leading in new Control[] { artwork, number, equalizer })
         {
             leading.Margin = new Thickness(0, 0, 12, 0);
-            layout.Place(leading, 0);
+            layout.Place(leading, 1);
             Grid.SetRowSpan(leading, 4);
         }
-        layout.Place(title, 1, 1);
-        layout.Place(badges, 2, 1);
-        layout.Place(subtitle, 1, 2);
+        layout.Place(title, 2, 1);
+        layout.Place(badges, 3, 1);
+        layout.Place(subtitle, 2, 2);
         Grid.SetColumnSpan(subtitle, 2);
-        layout.Place(time, 3);
-        layout.Place(more, 5);
+        layout.Place(time, 4);
+        layout.Place(more, 6);
         Grid.SetRowSpan(time, 4);
         Grid.SetRowSpan(more, 4);
         foreach (var visual in new Control[] { title, subtitle, badges, time, number, equalizer, artwork })
@@ -226,6 +226,9 @@ public sealed class TrackRow : TemplatedControl
             badge.Role(TextBlock.ForegroundProperty, value == "•" ? "Accent" : "Text.Secondary");
             badges.Children.Add(badge);
         }
+
+        // The badges stand apart from the title; with none, the title keeps the whole width.
+        badges.Margin = badges.Children.Count > 0 ? new Thickness(8, 0, 0, 0) : default;
         time.IsVisible = model.UnavailableReason == null || model.Duration > TimeSpan.Zero;
         time.Text = time.IsVisible ? RuDuration.Track(model.Duration) : "";
         number.Text = RuNumber.Format(model.Number);
@@ -235,7 +238,7 @@ public sealed class TrackRow : TemplatedControl
         {
             handle = Ui.IconButton(Icons.DragHandle, Strings.QueueHandle, () => ReorderRequested?.Invoke());
             handle.RenderTransform = translate;
-            layout.Place(handle, 4);
+            layout.Place(handle, 5);
             Grid.SetRowSpan(handle, 4);
         }
         if (handle != null) handle.IsVisible = model.Variant == RowVariant.Queue;
@@ -271,7 +274,7 @@ public sealed class TrackRow : TemplatedControl
         }
         holdTimer.Interval = holdTime;
         holdTimer.Start();
-        if (Model.UnavailableReason == null) swipe.Start(origin.X, origin.Y, Bounds.Width, Exclusion);
+        if (Model.CanQueue && Model.UnavailableReason == null) swipe.Start(origin.X, origin.Y, Bounds.Width, Exclusion);
     }
 
     private void OnHold(object? sender, EventArgs args)
@@ -300,7 +303,7 @@ public sealed class TrackRow : TemplatedControl
         }
         hold!.Move(point.X, point.Y);
         if (!hold.Pending) { holdTimer?.Stop(); suppressClick = true; }
-        if (swipe.Move(point.X, point.Y)) Haptics?.Perform(Haptic.Confirm);
+        if (Model.CanQueue && swipe.Move(point.X, point.Y)) Haptics?.Perform(Haptic.Confirm);
         SetOffset(swipe.Offset);
         stripe.IsVisible = swipe.Horizontal;
     }
@@ -309,7 +312,7 @@ public sealed class TrackRow : TemplatedControl
     {
         if (!tracking) return;
         Move(sender, args);
-        bool queued = swipe.Release() && Model.UnavailableReason == null;
+        bool queued = swipe.Release() && Model.CanQueue && Model.UnavailableReason == null;
         Cancel();
         if (queued) QueueAtEndRequested?.Invoke();
     }

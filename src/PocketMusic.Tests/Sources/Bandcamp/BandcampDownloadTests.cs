@@ -23,6 +23,38 @@ namespace PocketMusic.Tests.Sources.Bandcamp;
 public sealed class BandcampDownloadTests
 {
     [Test]
+    public async Task SingleAlbumRowUsesBandcampStreamAndClosedTracksCannotBeQueued()
+    {
+        var work = await DownloadHarness.CreateAsync();
+        var fixture = new BandcampFixture(work);
+        fixture.Web.Json(Release("103"), Read("release-purchase-only"));
+        var client = fixture.Client();
+        var bandcamp = new BandcampDiscography(client);
+        await using var rig = new DiscographyRig(work, bandcamp);
+        UseBandcamp(work, client);
+        var edition = (await bandcamp.EditionAsync(new("Bandcamp:a:103", "Lunar Recordings", ReleaseTypes.None)
+        {
+            Source = "Bandcamp", SourceId = "103", SourcePageId = "12", SourceType = "a",
+        }, default))!;
+        var playable = edition.Tracks.Single(t => t.StreamAvailable == true);
+        var closed = edition.Tracks.First(t => t.StreamAvailable == false);
+        Assert.That(await rig.Downloads.StartTrackAsync(edition, closed.Position), Is.Null);
+        var unaddressed = edition with { Tracks = [playable with { SourceUrl = null }] };
+        Assert.That(await rig.Downloads.StartTrackAsync(unaddressed, playable.Position), Is.Null);
+        var bytes = Mp3(work, "Stream");
+        fixture.Web.Route(FakeWeb.Path("/stream_redirect"), _ => new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+        work.Verifier.Probe = _ => new(true, playable.DurationMs);
+        var id = (await rig.Downloads.StartTrackAsync(edition, playable.Position))!.Value;
+        await work.RunAsync();
+        var job = await work.JobAsync(id);
+        Assert.That(job.State, Is.EqualTo(DownloadState.Imported), job.ErrorDetail);
+        Assert.That(job.Quality, Is.EqualTo("MP3 128"));
+        Assert.That(job.ProvenanceId, Is.EqualTo("Bandcamp:" + playable.VideoId));
+        Assert.That(job.Link!.ReleaseId, Is.EqualTo("103"));
+        Assert.That((await rig.Downloads.PresenceAsync(edition)).Tracks.Keys, Is.EqualTo(new[] { playable.Position }));
+    }
+
+    [Test]
     public async Task PurchaseOnlyTracksStayOutOfTheAlbumAndProvenanceDeduplicatesByTrackId()
     {
         await using var work = await DownloadHarness.CreateAsync();

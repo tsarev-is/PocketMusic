@@ -568,40 +568,9 @@ public sealed partial class SearchView
             badge: raw.Source == SourceIds.Bandcamp ? SourceIds.Bandcamp : null);
     }
 
-    // A release of YouTube Music or Bandcamp opens its page; a SoundCloud album or playlist offers its download as a link and its page on
-    // the site.
-    private void OpenAlbum(RawResult raw)
-    {
-        if (raw.Source != "SoundCloud")
-        {
-            _model.Host.Open(new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault(), raw.Source, raw.ArtistId, raw.ThumbnailUrl));
-            return;
-        }
-
-        if (this.FindAncestorOfType<SheetHost>() is not { } host || Ui.Service<SnackbarQueue>() is not { } messages)
-            return;
-        var network = _model.Network;
-        var playlist = raw.ReleaseType == "Playlist";
-        var actions = new List<MenuAction>
-        {
-            new(playlist ? OnlineSearchTexts.DownloadPlaylist : OnlineSearchTexts.DownloadAlbum, Icons.Download, () =>
-            {
-                Run(() => network!.DownloadCollectionAsync(raw));
-                return null;
-            }, network is not null),
-            new(OnlineSearchTexts.OpenInSoundCloud, Icons.Share, () =>
-            {
-                network?.OpenPage(raw.PageUrl);
-                return null;
-            }, network is not null && raw.PageUrl is not null),
-            new(OnlineSearchTexts.ToAccount, Icons.Person, () =>
-            {
-                _model.Host.Open(new SoundCloudAccountRef(raw.ArtistId!, raw.Artists.FirstOrDefault() ?? ""));
-                return null;
-            }, raw.ArtistId is not null),
-        };
-        host.Show(ActionMenu.Create(raw.Title, OnlineSearchTexts.SetLine(raw), null, [actions], host, messages));
-    }
+    // A release of YouTube Music, Bandcamp or SoundCloud (an album or a set) opens its album page; only that page's button leads to the site.
+    private void OpenAlbum(RawResult raw) =>
+        _model.Host.Open(new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault(), raw.Source, raw.ArtistId, raw.ThumbnailUrl));
 
     // The button at the end of a card acts on the primary copy that the card shows at this moment.
     private void OnDownloadButton(TrackCard card, NetworkDownloadState state)

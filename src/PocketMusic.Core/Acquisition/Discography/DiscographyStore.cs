@@ -84,6 +84,39 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
         EditionChanged?.Invoke(edition.GroupId);
     }
 
+    internal async Task<string?> LegacyBrowseIdAsync(DiscographyEdition edition, CancellationToken token)
+    {
+        // Older album downloads stored only the browse ID. A playlist without a link back to its album
+        // can still identify it from the ordered recording IDs in the original download plan.
+        var ids = edition.Tracks.Select(t => t.VideoId ?? "").ToList();
+        if (ids.Count == 0 || ids.Contains("")) return null;
+        await writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        var matches = await writer.Database.ReadAsync(c => c.Query("""
+            WITH legacy AS (
+                SELECT al.id,substr(al.source_edition,length('YouTubeMusic:')+1) AS browse
+                FROM release al JOIN artist a ON a.id=al.album_artist_id
+                WHERE al.source_edition GLOB 'YouTubeMusic:MPREb*' AND al.title_norm=@title AND a.name_norm=@artist
+            ), plans AS (
+                SELECT legacy.*, (SELECT j.discography_json FROM download_job j WHERE j.kind='album' AND j.superseded=0
+                    AND coalesce(json_extract(j.discography_json,'$.edition.playlistId'),json_extract(j.discography_json,'$.edition.id'))=legacy.browse
+                    ORDER BY j.id DESC LIMIT 1) AS plan FROM legacy
+            )
+            SELECT browse FROM plans WHERE CASE WHEN json_array_length(plan,'$.edition.tracks')>0 THEN
+                (SELECT json_group_array(json_extract(t.value,'$.videoId')) FROM json_each(plan,'$.edition.tracks') t)=@ids
+            ELSE
+                EXISTS (SELECT 1 FROM track WHERE release_id=plans.id AND state='active') AND NOT EXISTS (
+                    SELECT 1 FROM track t WHERE t.release_id=plans.id AND t.state='active' AND NOT EXISTS (
+                        SELECT 1 FROM track_file tf JOIN provenance p ON p.file_id=tf.file_id
+                        WHERE tf.track_id=t.id AND t.track_no>0 AND coalesce(t.disc_no,1)=1 AND p.source='download'
+                          AND p.source_id='YouTubeMusic:'||json_extract(@ids,'$['||(t.track_no-1)||']')))
+            END
+            LIMIT 2
+            """, r => r.GetString(0), ("@title", Text.NameNormalizer.Normalize(edition.Title)),
+            ("@artist", Text.NameNormalizer.Normalize(edition.Artist)),
+            ("@ids", System.Text.Json.JsonSerializer.Serialize(ids, DiscographyJson.Default.IReadOnlyListString))), token).ConfigureAwait(false);
+        return matches is [var id] ? id : null;
+    }
+
     public Task<bool> BindAsync(OwnedAlbum album, DiscographyEdition edition) =>
         rewriter.ApplyAlbumBindingAsync(album.Id, new TagEdit
         {
@@ -106,7 +139,7 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
                        coalesce(f.duration_ms,r.duration_ms),r.mbid,f.codec,
                        CASE WHEN f.codec='opus' AND f.duration_ms>0 AND f.bitrate<32
                             THEN CAST(round(8.0*f.size/f.duration_ms) AS INTEGER) ELSE f.bitrate END,
-                       (SELECT p.source_id FROM provenance p WHERE p.file_id=f.id AND p.source='download' LIMIT 1)
+                       (SELECT p.source_id FROM provenance p WHERE p.file_id=f.id AND p.source='download' LIMIT 1), al.source_edition, coalesce(t.disc_no,1),t.track_no
                 FROM artist a JOIN release al ON al.album_artist_id=a.id JOIN track t ON t.release_id=al.id
                 JOIN recording r ON r.id=t.recording_id
                 LEFT JOIN release_group g ON g.id=al.release_group_id
@@ -114,15 +147,15 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
                 WHERE (a.name_norm=@name OR a.mbid=@mbid OR g.mbid=@group OR a.name_norm IN (SELECT value FROM json_each(@artists)))
                       AND t.state='active' AND f.publish_state='published'
                 ORDER BY tf.is_primary DESC, f.bitrate DESC, t.id, f.id
-                """, r => (Id: r.GetInt64(0), Artist: r.GetString(1), Title: r.GetString(2), Release: r.GetStringOrNull(3), Group: r.GetStringOrNull(4),
+                """, r => (Id: r.GetInt64(0), Artist: r.GetString(1), Title: r.GetString(2), Release: r.GetStringOrNull(3), Group: r.GetStringOrNull(4), SourceEdition: r.GetStringOrNull(12),
                 Track: new OwnedTrack(r.GetInt64(5), r.GetString(6), r.GetInt64OrNull(7), r.GetStringOrNull(8),
-                    Format(r.GetString(9), r.GetInt32OrNull(10)), r.GetStringOrNull(11))),
+                    Format(r.GetString(9), r.GetInt32OrNull(10)), r.GetStringOrNull(11), r.GetInt32(13), r.GetInt32OrNull(14))),
                 ("@name", Text.NameNormalizer.Normalize(artist)), ("@mbid", mbid), ("@group", group),
                 ("@artists", additionalArtists is null ? null : System.Text.Json.JsonSerializer.Serialize(
                     additionalArtists.Select(Text.NameNormalizer.Normalize).Distinct().ToList(), DiscographyJson.Default.IReadOnlyListString)));
-            return rows.GroupBy(r => (r.Id, r.Artist, r.Title, r.Release, r.Group))
+            return rows.GroupBy(r => (r.Id, r.Artist, r.Title, r.Release, r.Group, r.SourceEdition))
                 .Select(g => new OwnedAlbum(g.Key.Id, g.Key.Artist, g.Key.Title, g.Key.Release, g.Key.Group,
-                    g.Select(r => r.Track).DistinctBy(t => t.Id).ToList())).ToList();
+                    g.Select(r => r.Track).DistinctBy(t => t.Id).ToList(), g.Key.SourceEdition)).ToList();
         }).ConfigureAwait(false);
     }
 

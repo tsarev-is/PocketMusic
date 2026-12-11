@@ -508,7 +508,7 @@ public sealed class DownloadCoordinator
     /// </returns>
     public Task SetSoundCloudAsync(bool enabled) => SetSourceAsync(Metadata.Outbound.OutboundProvider.SoundCloud, enabled);
 
-    private bool SourceEnabled(string? source) => source switch
+    internal bool SourceEnabled(string? source) => source switch
     {
         SoundCloudSource => SoundCloudEnabled,
         SourceIds.Bandcamp => BandcampEnabled,

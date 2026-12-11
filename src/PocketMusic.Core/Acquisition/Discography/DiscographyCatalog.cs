@@ -188,15 +188,22 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         var fromChannel = release.Id.StartsWith("OLAK5uy", StringComparison.Ordinal);
         var album = await albums.OpenAsync(release.Id, token).ConfigureAwait(false);
         if (album is { Tracks.Count: > 0 })
-            return [new(release.Id, release.Id, album.Title ?? release.Title,
+            return [await IdentifyAsync(new(release.Id, release.Id, album.Title ?? release.Title,
                 album.Artist ?? artist.Name, fromChannel ? null : album.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture), null, true,
                 album.Tracks.Select((t, i) => new DiscographyTrack(i + 1, 1, i + 1, t.Title ?? "", t.DurationMs, VideoId: t.VideoId)).ToList(),
-                CoverUrl: album.CoverUrl) { SearchCoverUrl = release.CoverUrl }];
+                CoverUrl: album.CoverUrl) { SearchCoverUrl = release.CoverUrl, PlaylistId = album.PlaylistId, BrowseId = album.BrowseId })];
         if (!fromChannel)
             return [];
         var source = (await youtube.SourceEditionAsync(release, artist.Name, token).ConfigureAwait(false)).FirstOrDefault();
-        return source is null ? [] : [new(release.Id, release.Id, release.Title, artist.Name, null, null, true,
-            source.Tracks.Select((t, i) => new DiscographyTrack(i + 1, 1, i + 1, t.Title, t.DurationMs, VideoId: t.Id)).ToList())];
+        return source is null ? [] : [await IdentifyAsync(new(release.Id, release.Id, release.Title, artist.Name, null, null, true,
+            source.Tracks.Select((t, i) => new DiscographyTrack(i + 1, 1, i + 1, t.Title, t.DurationMs, VideoId: t.Id)).ToList()))];
+
+        async Task<DiscographyEdition> IdentifyAsync(DiscographyEdition edition)
+        {
+            if (!fromChannel || edition.BrowseId is not null)
+                return edition;
+            return edition with { BrowseId = await store.LegacyBrowseIdAsync(edition, token).ConfigureAwait(false) };
+        }
     }
 
     // The releases of the account of the artist on SoundCloud; nothing when SoundCloud is off, has no such account or does not answer.
@@ -233,8 +240,16 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         if (soundCloud is null)
             return [];
         var playlist = await soundCloud.ReleaseAsync(release.Id[SoundCloudPrefix.Length..], token).ConfigureAwait(false);
-        var tracks = playlist.Tracks.Select((t, i) => new DiscographyTrack(i + 1, 1, i + 1, t.IsStub ? $"Трек {i + 1}" : t.Title, t.DurationMs,
-            VideoId: SoundCloudCatalog.Available(t) ? t.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) : null)).ToList();
+        var tracks = playlist.Tracks.Select((track, i) =>
+        {
+            var copy = track.IsStub ? null : SoundCloudResults.Track(track);
+            var available = SoundCloudCatalog.Available(track);
+            return new DiscographyTrack(i + 1, 1, i + 1, track.IsStub ? $"Трек {i + 1}" : track.Title, track.DurationMs,
+                VideoId: available ? copy?.Id : null, Artist: copy?.Artists.FirstOrDefault())
+            {
+                SourceUrl = copy?.PageUrl, StreamAvailable = available, SoundCloudCopy = copy,
+            };
+        }).ToList();
         if (tracks.Count == 0)
             return [];
         return [new(release.Id, release.Id, playlist.Title, playlist.User?.Username ?? artist.Name, playlist.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -262,6 +277,9 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     public async Task<DiscographyEdition?> SelectedEditionAsync(CatalogRelease group, IReadOnlyList<DiscographyEdition> editions) =>
         DiscographyMatching.SelectEdition(editions, group.IsMusicBrainz ? await store.SelectedEditionAsync(group.Id).ConfigureAwait(false) : null);
 
+    internal string? CachedEditionCover(DiscographyEdition edition) =>
+        covers.CachedEditionCover(edition);
+
     public async Task<string?> EditionCoverAsync(DiscographyEdition edition, CancellationToken token)
     {
         try
@@ -270,7 +288,7 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
                 return await covers.GetEditionPreviewAsync(edition.Id, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false)
                     ?? await CoverAsync(edition.GroupId, token).ConfigureAwait(false);
             if (Uri.TryCreate(edition.CoverUrl, UriKind.Absolute, out var image))
-                return edition.Source == SourceIds.Bandcamp
+                return edition.Source is SourceIds.Bandcamp or SoundCloudParser.SourceName
                     ? await covers.GetArtistPictureAsync(edition.Id, image, token).ConfigureAwait(false)
                     : await covers.GetOpenedAlbumArtAsync(edition.Id, image, token).ConfigureAwait(false);
         }

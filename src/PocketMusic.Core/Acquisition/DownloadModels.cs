@@ -464,7 +464,9 @@ public sealed record DownloadItem(
     /// <summary>
     /// The identity of the item across retries: «source:id», or the address when the item has no ID.
     /// </summary>
-    public string TargetRef => SourceId is { Length: > 0 } id
+    public string TargetRef => Discography is { Edition: { } edition, Position: { } position }
+        ? edition.PositionKey(position)
+        : SourceId is { Length: > 0 } id
         ? (Link?.Type == LinkType.Playlist && Source == "YouTubeMusic" ? "YouTube" : Source) + ":" + id
         : Url ?? Title;
 }

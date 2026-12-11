@@ -85,6 +85,19 @@ public sealed record TagEdit
     /// </summary>
     public string? AlbumArtistMbid { get; init; }
 
+    /// <summary>
+    /// The public source edition key used to group published tracks in the collection.
+    /// </summary>
+    public string? SourceEdition { get; init; }
+    /// <summary>
+    /// The earlier source key that identifies the same edition in an existing collection.
+    /// </summary>
+    public string? PreviousSourceEdition { get; init; }
+    /// <summary>
+    /// The local path of the selected edition cover at publication.
+    /// </summary>
+    public string? CachedCover { get; init; }
+
     private readonly string? _date;
 
     private static string? Normalize(string? date)
@@ -122,6 +135,8 @@ public sealed record TagEdit
     {
         return tags with
         {
+            SourceEdition = SourceEdition ?? tags.SourceEdition,
+            PreviousSourceEdition = PreviousSourceEdition ?? tags.PreviousSourceEdition,
             Title = Title ?? tags.Title,
             Artists = Artist is { Length: > 0 } artist ? [artist] : tags.Artists,
             Album = Album ?? tags.Album,

@@ -182,6 +182,15 @@ public sealed record TagSnapshot
     public ArtworkFacts? Artwork { get; init; }
 
     /// <summary>
+    /// The public source edition key used to group published tracks in the collection.
+    /// </summary>
+    public string? SourceEdition { get; init; }
+    /// <summary>
+    /// The earlier source key that identifies the same edition in an existing collection.
+    /// </summary>
+    public string? PreviousSourceEdition { get; init; }
+
+    /// <summary>
     /// Diagnostic code when the tags could not be read (<see cref="LibraryCodes.TagsUnreadable"/>).
     /// </summary>
     public string? ProblemCode { get; init; }
