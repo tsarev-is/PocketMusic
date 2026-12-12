@@ -7,6 +7,7 @@ namespace PocketMusic.Core.Acquisition;
 /// </summary>
 public enum DownloadAction
 {
+
     /// <summary>
     /// «Выбрать версию»: opens the sheet «Нужен ваш выбор».
     /// </summary>
@@ -132,6 +133,11 @@ public enum DownloadAction
     /// «Открыть» of a replacement candidate that waits for review: opens its row in «Нужна проверка».
     /// </summary>
     OpenReview,
+
+    /// <summary>
+    /// «Подписаться»: the offer of a subscription to the artist of a downloaded discography.
+    /// </summary>
+    Follow
 }
 
 /// <summary>
@@ -325,6 +331,10 @@ public static class DownloadActions
 
         if (job is { Source: Sources.SourceIds.Soulseek, Reason: DownloadReason.WifiRequired })
             actions.Add(DownloadAction.NetworkSettings);
+        else if (job is { Discography.Subscription: true, Reason: DownloadReason.WifiRequired })
+        {
+            // A download of a subscription waits for Wi-Fi: it has no «Скачать по мобильной сети».
+        }
         else if (ForReason(job.Reason) is { } action && action != DownloadAction.Pause)
             actions.Add(action);
 

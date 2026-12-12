@@ -493,6 +493,10 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Acquisition.Discography.DiscographyDownloads>();
         services.AddSingleton<PocketMusic.Core.Acquisition.Discography.DiscographyCovers>();
         services.AddSingleton<PocketMusic.Core.Acquisition.WishlistStore>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.Follow.ArtistFollows>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.Follow.ISubscriptionDownloads, PocketMusic.Core.Acquisition.Follow.SubscriptionDownloads>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.Follow.FollowCheck>();
+        services.AddSingleton<Work.FollowNotifications>();
         services.AddSingleton<PocketMusic.Core.Acquisition.WishlistDownloads>();
         services.AddSingleton<PocketMusic.Core.Acquisition.WishlistOwnership>();
         services.AddSingleton<PocketMusic.Core.Acquisition.NetworkTrackDownloads>();
@@ -718,6 +722,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             await downloads.ReconcileAtStartAsync().ConfigureAwait(false);
             await services.GetRequiredService<SoulseekSession>().Ready.ConfigureAwait(false);
             await StartTelegramAsync(services).ConfigureAwait(false);
+            StartFollowChecks(services);
 
             // A returned network, a granted access or a freed volume lets waiting jobs go on without a touch.
             void Recheck(object? sender, EventArgs e) => _ = RecheckDownloadsAsync(services);
@@ -855,6 +860,27 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             }
         }
         feed.Session.Changed += Sync;
+        Sync(null, EventArgs.Empty);
+    }
+
+    // The daily check of new releases of the subscriptions runs while «Похожесть и новые релизы» is on.
+    private static void StartFollowChecks(IServiceProvider services)
+    {
+        var context = services.GetRequiredService<Context>();
+        var external = services.GetRequiredService<ExternalServices>();
+        void Sync(object? sender, EventArgs args)
+        {
+            try
+            {
+                FollowCheckScheduler.Sync(context, external);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                services.GetRequiredService<ILogger<MainApplication>>().LogWarning("The check of new releases could not be scheduled ({ErrorType}).",
+                    exception.GetType().Name);
+            }
+        }
+        external.OperationToggled += Sync;
         Sync(null, EventArgs.Empty);
     }
 

@@ -134,6 +134,14 @@ internal sealed class FakeBackgroundWork : IBackgroundWork
     }
 
     public void CancelDownloads() => Cancels++;
+
+    public List<long> AutomaticScheduled { get; } = [];
+
+    public ScheduleResult ScheduleAutomaticDownloads(long estimatedBytes)
+    {
+        AutomaticScheduled.Add(estimatedBytes);
+        return ScheduleResult.Accepted;
+    }
 }
 
 internal sealed class FakeThermal : IThermalStatus

@@ -216,6 +216,7 @@ public static class DownloadTexts
         DownloadAction.AddToWishlist => "В список желаний",
         DownloadAction.Open or DownloadAction.OpenReview => "Открыть",
         DownloadAction.Cancel => "Отменить",
+        DownloadAction.Follow => FollowTexts.Follow,
         _ => Details,
     };
 
@@ -272,6 +273,7 @@ public static class DownloadTexts
     /// </returns>
     public static string SourceLine(DownloadJob job) =>
         (job.RepairFileId is not null ? "Исправление файла · " : "")
+        + (job is { Kind: DownloadKind.Album, Discography.Subscription: true } ? FollowTexts.DownloadLabel + " · " : "")
         + (job.Quality is { Length: > 0 } quality ? SourceLabel(job.Source) + " · " + quality : SourceLabel(job.Source))
         + (job.Link?.EditionMismatch == true ? " · Расхождение с изданием" : "");
 

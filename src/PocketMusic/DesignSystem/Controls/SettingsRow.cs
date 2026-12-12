@@ -86,6 +86,19 @@ public sealed class SettingsRow : Grid
     public Control FocusTarget => _content;
 
     /// <summary>
+    /// The label of the row, also the start of its accessible name.
+    /// </summary>
+    public string Label
+    {
+        get => _label.Text ?? "";
+        set
+        {
+            _label.Text = value;
+            UpdateName();
+        }
+    }
+
+    /// <summary>
     /// The trailing value, also included in the accessible name.
     /// </summary>
     public string? Value

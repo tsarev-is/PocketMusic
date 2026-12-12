@@ -88,6 +88,18 @@ public interface IBackgroundWork
     ScheduleResult ScheduleDownloads(DownloadNetwork network, long estimatedBytes);
 
     /// <summary>
+    /// Asks the system to run automatic downloads (those of subscriptions) as an ordinary background job on Wi-Fi, when the app is
+    /// not visible and a user-initiated job cannot be started.
+    /// </summary>
+    /// <param name="estimatedBytes">
+    /// The bytes the job is expected to transfer.
+    /// </param>
+    /// <returns>
+    /// The answer of the system; <see cref="ScheduleResult.NotVisible"/> when the platform has no such job.
+    /// </returns>
+    ScheduleResult ScheduleAutomaticDownloads(long estimatedBytes) => ScheduleResult.NotVisible;
+
+    /// <summary>
     /// Removes the download job from the system queue (nothing is left to download, or every job is paused).
     /// </summary>
     void CancelDownloads();

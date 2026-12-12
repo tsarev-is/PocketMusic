@@ -121,10 +121,40 @@ internal sealed class AndroidBackgroundWork : IBackgroundWork
     }
 
     /// <inheritdoc />
+    public ScheduleResult ScheduleAutomaticDownloads(long estimatedBytes)
+    {
+        if (Scheduler is not { } scheduler)
+            return ScheduleResult.Refused;
+        lock (_scheduleGate)
+        {
+            // An ordinary job of the same executor on Wi-Fi: the automatic downloads of subscriptions are not the owner's transfer.
+            if (scheduler.GetPendingJob(DownloadJobService.AutomaticJobId) is not null)
+                return ScheduleResult.Accepted;
+            using var component = new ComponentName(_context, Java.Lang.Class.FromType(typeof(DownloadJobService)));
+            using var builder = new JobInfo.Builder(DownloadJobService.AutomaticJobId, component);
+            builder.SetRequiredNetworkType(NetworkType.Unmetered);
+            builder.SetRequiresBatteryNotLow(true);
+            builder.SetEstimatedNetworkBytes(Math.Max(estimatedBytes, 0), 0);
+            builder.SetPersisted(true);
+            using var job = builder.Build()!;
+            if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
+            {
+                _logger.LogWarning("The automatic download job was refused by the system.");
+                return ScheduleResult.Refused;
+            }
+
+            return ScheduleResult.Accepted;
+        }
+    }
+
+    /// <inheritdoc />
     public void CancelDownloads()
     {
         lock (_scheduleGate)
+        {
             Scheduler?.Cancel(DownloadJobService.JobId);
+            Scheduler?.Cancel(DownloadJobService.AutomaticJobId);
+        }
     }
 
     private static bool IsVisible()

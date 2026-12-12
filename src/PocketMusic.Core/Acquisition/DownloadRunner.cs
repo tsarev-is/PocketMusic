@@ -181,6 +181,20 @@ public sealed class DownloadRunner
     }
 
     /// <summary>
+    /// Gets whether the running executor takes every job, not only the downloads of subscriptions.
+    /// </summary>
+    internal bool RunsAll
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return IsRunning && !_current!.SubscriptionsOnly;
+            }
+        }
+    }
+
+    /// <summary>
     /// Gets the cause of the last stop the system asked for.
     /// </summary>
     public StopCause? LastStop => _lastStop;
@@ -196,31 +210,95 @@ public sealed class DownloadRunner
     /// so a job started again by the system right after a stop does not end without working.
     /// </summary>
     /// <param name="cancellationToken">
-    /// Stops the executor (the system stopped the job).
+    /// Takes this caller away (the system stopped its job); the executor stops when no caller is left.
+    /// </param>
+    /// <param name="subscriptionsOnly">
+    /// Whether the caller runs only the downloads of subscriptions (the background job of the automatic downloads): an executor whose
+    /// every caller does takes no other job.
     /// </param>
     /// <returns>
     /// The run.
     /// </returns>
-    public Task RunAsync(CancellationToken cancellationToken = default)
+    public Task RunAsync(CancellationToken cancellationToken = default, bool subscriptionsOnly = false)
     {
         lock (_lock)
         {
             if (_current is { Finishing: false } current && !current.Task.IsCompleted && !current.Stop.IsCancellationRequested)
             {
+                Join(current, cancellationToken, subscriptionsOnly);
                 return current.Task;
             }
 
             var previous = _current?.Task ?? Task.CompletedTask;
-            var run = new ExecutorRun(CancellationTokenSource.CreateLinkedTokenSource(cancellationToken));
+            // The executor has a stop of its own: one caller going away does not stop it for the others.
+            var run = new ExecutorRun(new CancellationTokenSource());
             run.Task = Task.Run(async () =>
             {
-                await previous.ContinueWith(static _ => { }, TaskScheduler.Default).ConfigureAwait(false);
-                await LoopAsync(run).ConfigureAwait(false);
+                try
+                {
+                    await previous.ContinueWith(static _ => { }, TaskScheduler.Default).ConfigureAwait(false);
+                    await LoopAsync(run).ConfigureAwait(false);
+                }
+                finally
+                {
+                    ExecutorCaller[] callers;
+                    lock (_lock)
+                    {
+                        callers = [.. run.Callers];
+                    }
+
+                    foreach (var caller in callers)
+                        caller.Registration.Dispose();
+                }
             }, CancellationToken.None);
             _current = run;
+            Join(run, cancellationToken, subscriptionsOnly);
             return run.Task;
         }
     }
+
+    private void Join(ExecutorRun run, CancellationToken token, bool subscriptionsOnly)
+    {
+        var caller = new ExecutorCaller(subscriptionsOnly);
+        var widened = run.Callers.Count > 0 && run.SubscriptionsOnly && !subscriptionsOnly;
+        run.Callers.Add(caller);
+        run.SubscriptionsOnly = run.Callers.All(c => c.SubscriptionsOnly);
+        if (token.CanBeCanceled)
+            caller.Registration = token.Register(() => Leave(run, caller));
+        if (widened)
+            Wake();
+    }
+
+    // A caller went away: without callers the executor stops; with only the background job of subscriptions left, the processes of
+    // other jobs stop and those jobs wait for their own job.
+    private void Leave(ExecutorRun run, ExecutorCaller caller)
+    {
+        List<UnitRun> narrowed = [];
+        lock (_lock)
+        {
+            if (!run.Callers.Remove(caller))
+                return;
+            if (run.Callers.Count == 0)
+            {
+                run.Stop.Cancel();
+                return;
+            }
+
+            if (!run.SubscriptionsOnly && run.Callers.All(c => c.SubscriptionsOnly))
+            {
+                run.SubscriptionsOnly = true;
+                narrowed = _running.Where(r => r.Value.Executor == run && !IsSubscription(r.Key)).Select(r => r.Value).ToList();
+            }
+        }
+
+        foreach (var unit in narrowed)
+            unit.Replan();
+        Wake();
+    }
+
+    private static bool IsSubscription(DownloadJob job) => job.Discography?.Subscription == true;
+
+    private static bool IsSubscription(DownloadUnit unit) => IsSubscription(unit.Owner) && unit.Tracks.All(IsSubscription);
 
     /// <summary>
     /// Stops the running executor (from <c>onStopJob</c>): the processes end and the jobs get the stop kind of the cause.
@@ -478,7 +556,7 @@ public sealed class DownloadRunner
                 if (advanced)
                     continue;
 
-                foreach (var unit in DownloadPlanner.Plan(jobs, busy))
+                foreach (var unit in DownloadPlanner.Plan(jobs, busy).Where(u => !executor.SubscriptionsOnly || IsSubscription(u)))
                 {
                     // Soulseek and Telegram have their own limits (peers; one Telegram file at a time in careful mode).
                     var lane = LaneOf(unit.Owner.Source);
@@ -496,7 +574,7 @@ public sealed class DownloadRunner
                     tasks[RunUnitAsync(unit, run)] = unit;
                 }
 
-                if (tasks.Count == 0 && !jobs.Any(KeepsExecutor))
+                if (tasks.Count == 0 && !jobs.Any(j => KeepsExecutor(j) && (!executor.SubscriptionsOnly || IsSubscription(j))))
                 {
                     // The last look at the queue. A job added after it was read has woken the executor, which then looks again;
                     // otherwise the run ends here, and from now on a new job is scheduled rather than left to this run.
@@ -1715,6 +1793,20 @@ public sealed class DownloadRunner
         public StopCause? Cause { get; set; }
 
         public bool Finishing { get; set; }
+
+        /// <summary>
+        /// The jobs of the system the executor runs for; changed under the lock of the runner.
+        /// </summary>
+        public List<ExecutorCaller> Callers { get; } = [];
+
+        public bool SubscriptionsOnly { get; set; }
+    }
+
+    private sealed class ExecutorCaller(bool subscriptionsOnly)
+    {
+        public bool SubscriptionsOnly { get; } = subscriptionsOnly;
+
+        public CancellationTokenRegistration Registration { get; set; }
     }
 
     private sealed class UnitRun : IDisposable

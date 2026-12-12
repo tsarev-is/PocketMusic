@@ -23,7 +23,7 @@ public class MaintenanceJobService : JobService
     /// <inheritdoc />
     public override bool OnStartJob(JobParameters? parameters)
     {
-        if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId or TelegramFeedScheduler.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId) && parameters.JobId is not (>= AnalysisJobs.Imports and <= AnalysisJobs.Lookup)))
+        if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId or TelegramFeedScheduler.JobId or FollowCheckScheduler.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId) && parameters.JobId is not (>= AnalysisJobs.Imports and <= AnalysisJobs.Lookup)))
             return false;
 
         var run = new MaintenanceRun();
@@ -64,6 +64,10 @@ public class MaintenanceJobService : JobService
             if (parameters.JobId == TelegramFeedScheduler.JobId)
             {
                 reschedule = await TelegramFeedScheduler.RunAsync(services, cancellation.Token).ConfigureAwait(false);
+            }
+            else if (parameters.JobId == FollowCheckScheduler.JobId)
+            {
+                reschedule = await FollowCheckScheduler.RunAsync(this, services, cancellation.Token).ConfigureAwait(false);
             }
             else if (parameters.JobId == ExtractorUpdateScheduler.JobId)
             {

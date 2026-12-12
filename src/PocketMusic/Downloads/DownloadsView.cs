@@ -201,6 +201,7 @@ public sealed class DownloadsView : Grid
                 "discography" => "из дискографии",
                 "import" => "",
                 "playlist" => "из плейлиста",
+                "subscription" => Texts.FollowTexts.WishlistOrigin,
                 _ => "из поиска",
             };
             var subtitle = string.Join(" · ", new[] { item.Kind == WishlistKind.Release ? "Альбом" : null, item.Artist, origin, item.ImportLabels }.Where(p => !string.IsNullOrEmpty(p)));

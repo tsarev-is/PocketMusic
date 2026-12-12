@@ -196,6 +196,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 new MenuAction(ShellTexts.EditTags, Icons.ChevronRight, () => { albumFiles.EditTags(release); return null; }),
             ]);
         }
+        if (row.Kind == Section.Artists && Ui.Service<Core.Acquisition.Follow.ArtistFollows>() is { } follows)
+            items.Add([await FollowItemAsync(follows, row)]);
         if (extra?.Count > 0) items.Insert(0, extra);
         // An artist has no photo in the library: its sheet shows the artist picture, as its row does.
         var bitmap = row.Cover == null || row.Kind == Section.Artists ? null : await artwork.LoadCoverAsync(row.Cover, 160);
@@ -204,6 +206,28 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         var sheet = ActionMenu.Create(row.Title, row.Subtitle, cover, items, host, messages, LibraryScreen.Fallback(row));
         sheet.DetachedFromVisualTree += (_, _) => cover?.Dispose();
         host.Show(sheet);
+    }
+
+    // «Подписаться» or «Отписаться»: the subscription takes the artist of MusicBrainz the discography of the artist chose, if any.
+    private async Task<MenuAction> FollowItemAsync(Core.Acquisition.Follow.ArtistFollows follows, ListRow row)
+    {
+        if (!follows.Loaded)
+            await follows.LoadAsync();
+        var artistId = row.Id;
+        var name = row.Title;
+        if (follows.Find(artistId) is not null)
+            return new MenuAction(FollowTexts.Unfollow, Icons.Remove, () => { Run(() => Discography.ArtistFollowUi.UnfollowAsync(artistId)); return null; });
+        return new MenuAction(FollowTexts.Follow, Icons.Add, () =>
+        {
+            Run(async () =>
+            {
+                var mbid = Ui.Service<Core.Acquisition.Discography.DiscographyStore>() is { } store
+                    ? (await store.OptionsAsync(new(name, artistId))).ArtistMbid
+                    : null;
+                await Discography.ArtistFollowUi.FollowAsync(Sheets, new(name, artistId, mbid), null, null);
+            });
+            return null;
+        });
     }
 
     internal MenuAction Item(LibraryAction action, Func<Task> execute) => new(LibraryLabels.Action(action), action switch

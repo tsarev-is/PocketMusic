@@ -28,6 +28,15 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
             throw new OutboundServiceDisabledException();
         if (intent.WifiOnly && !hasWifi())
             throw new OutboundWifiRequiredException();
+        // Automatic work carries its conditions to every request it makes, also to those it makes through the actions of the owner.
+        if (OutboundIntent.CurrentAutomatic is { } automatic)
+        {
+            if (!automatic.Allowed())
+                throw new OutboundServiceDisabledException();
+            if (!hasWifi())
+                throw new OutboundWifiRequiredException();
+            PlaybackDeferredException.ThrowIfHeld(automatic.MayDispatch);
+        }
     }
 
     internal async Task<T> SendAsync<T>(OutboundIntent intent, OutboundProvider provider, Func<Task<T>> send,

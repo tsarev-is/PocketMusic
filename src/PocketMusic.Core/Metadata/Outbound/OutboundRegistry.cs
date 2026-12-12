@@ -89,7 +89,7 @@ internal static class OutboundRegistry
             uri.IdnHost is "yt3.googleusercontent.com" or "yt3.ggpht.com" && path.Length > 1)
             return OutboundProvider.YouTubeMusic;
 
-        if (operation is OutboundOperation.ArtistCatalog or OutboundOperation.FileEnrichment)
+        if (operation is OutboundOperation.ArtistCatalog or OutboundOperation.FileEnrichment or OutboundOperation.NewReleases)
         {
             if (uri.IdnHost == "musicbrainz.org" && path.StartsWith("/ws/2/", StringComparison.Ordinal))
                 return OutboundProvider.MusicBrainz;

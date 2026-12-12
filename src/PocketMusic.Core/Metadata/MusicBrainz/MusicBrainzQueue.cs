@@ -63,7 +63,7 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
     /// </exception>
     public Task<HttpResponseMessage> SendAsync(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken cancellationToken = default, bool repeat = true)
     {
-        var item = new Item(send, cancellationToken, repeat);
+        var item = new Item(send, cancellationToken, repeat, Outbound.OutboundIntent.CurrentAutomatic);
         StartConsumer();
         _items.Writer.TryWrite(item);
         return item.Result.Task;
@@ -130,6 +130,8 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
 
     private async Task<HttpResponseMessage> RunAsync(Item item)
     {
+        // The consumer runs in the flow of whoever started it: each request runs as the work that asked it does.
+        Outbound.OutboundIntent.CurrentAutomatic = item.Automatic;
         for (var attempt = 0; ; attempt++)
         {
             item.Token.ThrowIfCancellationRequested();
@@ -180,8 +182,10 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
         }
     }
 
-    private sealed class Item(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken token, bool repeat)
+    private sealed class Item(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken token, bool repeat, Outbound.AutomaticWork? automatic)
     {
+        public Outbound.AutomaticWork? Automatic { get; } = automatic;
+
         public bool Repeat { get; } = repeat;
 
         public Func<CancellationToken, Task<HttpResponseMessage>> Send { get; } = send;

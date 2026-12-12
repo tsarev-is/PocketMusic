@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Sources;
@@ -167,6 +168,29 @@ public sealed class DownloadCoordinator
     {
         var (id, _) = await _store.EnqueueAsync(WithPreferences(request)).ConfigureAwait(false);
         await ScheduleAsync().ConfigureAwait(false);
+        return id;
+    }
+
+    /// <summary>
+    /// Queues a download of automatic work only when its condition still holds in the transaction that queues it.
+    /// </summary>
+    /// <param name="request">
+    /// The download.
+    /// </param>
+    /// <param name="guard">
+    /// Reads the condition in the transaction.
+    /// </param>
+    /// <param name="queued">
+    /// Writes what follows from the queued root job in the same transaction.
+    /// </param>
+    /// <returns>
+    /// The root job, or <see langword="null"/> when the condition no longer held.
+    /// </returns>
+    internal async Task<long?> EnqueueGuardedAsync(DownloadRequest request, Func<SqliteConnection, bool> guard, Action<SqliteConnection, long> queued)
+    {
+        var id = await _store.EnqueueGuardedAsync(WithPreferences(request), guard, queued).ConfigureAwait(false);
+        if (id is not null)
+            await ScheduleAsync().ConfigureAwait(false);
         return id;
     }
 
@@ -515,7 +539,8 @@ public sealed class DownloadCoordinator
     /// </returns>
     public async Task AllowMobileAsync(long id)
     {
-        var tree = await TreeAsync(id).ConfigureAwait(false);
+        // A download of a subscription runs on Wi-Fi only: no tap moves it to the mobile network.
+        var tree = (await TreeAsync(id).ConfigureAwait(false)).Where(j => j.Discography?.Subscription != true).ToList();
         foreach (var job in tree)
         {
             await _store.UpdateAsync(job.Id, j => j with { WifiOnly = false }, notify: false).ConfigureAwait(false);
@@ -718,7 +743,7 @@ public sealed class DownloadCoordinator
     private async Task RefreshWifiAsync(Func<DownloadJob, bool>? only)
     {
         var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => DownloadStateMachine.IsUnfinished(j.State) && (only is null || only(j))).ToList();
-        bool RequiresWifi(DownloadJob job) => WifiOnlyFor(job.Source);
+        bool RequiresWifi(DownloadJob job) => job.Discography?.Subscription == true || WifiOnlyFor(job.Source);
         foreach (var job in jobs)
         {
             await _store.UpdateAsync(job.Id, j => j with { WifiOnly = RequiresWifi(j) }, notify: false).ConfigureAwait(false);
@@ -819,11 +844,16 @@ public sealed class DownloadCoordinator
         await SettleReviewsAsync().ConfigureAwait(false);
         var jobs = await _store.GetAllAsync().ConfigureAwait(false);
         var unblock = new List<long>();
+        var albums = jobs.Where(j => j.Kind == DownloadKind.Album).ToDictionary(j => j.Id);
+        var unfinished = jobs.Where(j => j.IsWorkItem && j.ParentId is not null && !j.IsFinished).ToLookup(j => j.ParentId!.Value);
         foreach (var job in jobs.Where(j => j.IsWorkItem && j.State == DownloadState.WaitingForUser))
         {
             var free = job.Reason switch
             {
                 DownloadReason.FileAccessRequired => _storage.HasCollectionAccess,
+                // The tracks of an album of a subscription go on together, when the space of the whole album is there.
+                DownloadReason.LowSpace when job.ParentId is { } parent && albums.GetValueOrDefault(parent) is { Discography.Subscription: true } =>
+                    HasSpaceFor(unfinished[parent].Sum(SpacePolicy.ExpectedSize)),
                 DownloadReason.LowSpace => HasSpaceFor(job),
                 DownloadReason.SourceDisabled => SourceEnabled(job.Source),
                 _ => false,
@@ -923,13 +953,19 @@ public sealed class DownloadCoordinator
     public async Task<ScheduleResult?> ScheduleAsync(bool force = false)
     {
         await ReconcileAtStartAsync().ConfigureAwait(false);
-        if (_runner.IsRunning && !force)
+        if (_runner.RunsAll && !force)
         {
             // The running executor takes new jobs itself; scheduling the same job again would stop it.
             return null;
         }
 
         var jobs = await _store.GetAllAsync().ConfigureAwait(false);
+        if (_runner.IsRunning && !force && !jobs.Any(j => j.IsWorkItem && !IsSubscription(j) && j.State is DownloadState.Queued or DownloadState.WaitingForNetwork))
+        {
+            // The executor of the background job of subscriptions runs: it takes their new jobs, and there is no other work.
+            return null;
+        }
+
         // The system starts the job only when its network is there, so the wait is shown now: «Ждёт Wi-Fi» with «Скачать по
         // мобильной сети», or «Нет сети», instead of a queue that seems stuck.
         foreach (var blocked in jobs
@@ -942,29 +978,42 @@ public sealed class DownloadCoordinator
         }
 
         jobs = await _store.GetAllAsync().ConfigureAwait(false);
-        var queued = jobs.Where(j => j.IsWorkItem && j.State == DownloadState.Queued).ToList();
-        var wifi = jobs.Where(j => j.IsWorkItem && j.State == DownloadState.WaitingForNetwork).ToList();
-        if (queued.Count == 0 && wifi.Count == 0)
+        var pending = jobs.Where(j => j.IsWorkItem && j.State is DownloadState.Queued or DownloadState.WaitingForNetwork).ToList();
+        // The owner's downloads go to the user-initiated job; those of subscriptions to an ordinary background job of their own, so
+        // neither waits for the other: one hidden app does not hold the subscriptions, one subscription does not run the owner's work.
+        var owner = pending.Where(j => !IsSubscription(j)).ToList();
+        var subscriptions = pending.Where(IsSubscription).ToList();
+        ScheduleResult? result = null;
+        if (owner.Count > 0)
         {
-            return null;
+            result = _work.ScheduleDownloads(NetworkPolicy.For(owner), owner.Sum(j => SpacePolicy.ExpectedSize(j) + ResolveOverhead));
+            if (result == ScheduleResult.Refused)
+            {
+                _logger.LogWarning("The system refused to schedule the downloads.");
+                await _store.ApplyManyAsync(owner.Select(j => j.Id), DownloadTrigger.ScheduleRefused).ConfigureAwait(false);
+            }
         }
 
-        var network = NetworkPolicy.For([.. queued, .. wifi]);
-        var bytes = queued.Concat(wifi).Sum(j => SpacePolicy.ExpectedSize(j) + ResolveOverhead);
-        var result = _work.ScheduleDownloads(network, bytes);
-        if (result == ScheduleResult.Refused)
+        if (subscriptions.Count > 0 && !(result == ScheduleResult.Accepted && _runner.RunsAll))
         {
-            _logger.LogWarning("The system refused to schedule the downloads.");
-            await _store.ApplyManyAsync(queued.Concat(wifi).Select(j => j.Id), DownloadTrigger.ScheduleRefused).ConfigureAwait(false);
+            var automatic = _work.ScheduleAutomaticDownloads(subscriptions.Sum(j => SpacePolicy.ExpectedSize(j) + ResolveOverhead));
+            if (automatic == ScheduleResult.Refused)
+                _logger.LogWarning("The system refused to schedule the automatic downloads; they wait for the app.");
+            result ??= automatic;
         }
 
         return result;
     }
 
+    private static bool IsSubscription(DownloadJob job) => job.Discography?.Subscription == true;
+
     /// <summary>
     /// The bytes an extractor spends to resolve one track.
     /// </summary>
     public const long ResolveOverhead = 1_400_000;
+
+    private bool HasSpaceFor(long expected) =>
+        SpacePolicy.IsEnough(expected, 0, _files.FreeSpace(_directories.StagingDirectory), _files.FreeSpace(_storage.CollectionRoot));
 
     private bool HasSpaceFor(DownloadJob job)
     {

@@ -129,8 +129,9 @@ public sealed class PrivacyScreenTests
         try
         {
             var switches = view.GetVisualDescendants().OfType<SettingsRow>().ToList();
-            Assert.That(switches, Has.Count.EqualTo(7),
-                "MusicBrainz, Cover Art Archive, LRCLIB, the automatic check of yt-dlp, AcoustID, source covers and the Telegram feed");
+            Assert.That(switches, Has.Count.EqualTo(9),
+                "MusicBrainz, Cover Art Archive, LRCLIB, the automatic check of yt-dlp, AcoustID, source covers, the Telegram feed, " +
+                "the new releases and the downloads of the subscriptions");
             foreach (var row in switches)
             {
                 Assert.That(row.IsOn, Is.True);
@@ -163,6 +164,15 @@ public sealed class PrivacyScreenTests
             ((Button)feed.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.That(new ExternalServices(settings).IsOperationEnabled(OutboundOperation.TelegramFeed), Is.False, "the feed switch is its own");
             Assert.That(feed.IsOn, Is.False);
+            var releases = switches.Single(row => row.Name == "NewReleasesSwitch");
+            Assert.That(AutomationProperties.GetName(releases.FocusTarget), Does.StartWith("Похожесть и новые релизы").And.Contain("MusicBrainz"));
+            ((Button)releases.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.That(new ExternalServices(settings).IsOperationEnabled(OutboundOperation.NewReleases), Is.False);
+            Assert.That(releases.IsOn, Is.False);
+            var subscriptions = switches.Single(row => row.Name == "SubscriptionDownloadsSwitch");
+            ((Button)subscriptions.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.That(new ExternalServices(settings).SubscriptionDownloadsEnabled, Is.False);
+            Assert.That(subscriptions.IsOn, Is.False);
         }
         finally
         {

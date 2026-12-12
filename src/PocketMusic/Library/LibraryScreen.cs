@@ -99,6 +99,11 @@ public sealed partial class LibraryScreen : Grid
         this.discographyPages = discographyPages;
         actions = model.Actions;
         options = new(model, Change);
+        model.SectionRequested += section =>
+        {
+            if (model.RootSection != section)
+                Select(section);
+        };
         DataContext = model;
         RowDefinitions = new("Auto,*,Auto");
         list = new LibraryListBox(this) { Name = "LibraryList" };
@@ -564,7 +569,10 @@ public sealed partial class LibraryScreen : Grid
             if (model.Overview || model.RootSection == Section.Playlists) await AddOverview(items, model.Overview);
             else if (model.Target != null) await AddHeader(items, spec, total, info);
             else if (model.RootSection == Section.Artists)
+            {
+                await AddFollowedArtists(items);
                 await AddTransferredArtists(items);
+            }
             if (generation != version) return;
             var start = items.Count;
             var albumGrid = spec.Section == Section.Albums && spec.State.Grid && !model.Selecting;

@@ -59,6 +59,10 @@ public sealed class DiscographyPages(IServiceProvider services)
 
     internal void Register(PageRegistry pages)
     {
+        if (services.GetService<Core.Acquisition.Follow.ArtistFollows>() is { } follows)
+            pages.Register<FollowedArtistsRef>(target => target, _ => new FollowedArtistsView(follows,
+                services.GetService<Core.Metadata.Outbound.ExternalServices>(), Navigator, services.GetService<TimeProvider>() ?? TimeProvider.System,
+                services.GetService<DownloadJobStore>()));
         pages.Register<DiscographyAlbumRef>(target => target, context => Album((DiscographyAlbumRef)context));
         pages.Register<NetworkArtistRef>(target => Artist(new(target.Name, NetworkId: target.BrowseId, NetworkImage: target.Thumbnail, Source: target.Source),
                 target.Mbid, target.ArtistPlaceholder),
@@ -91,6 +95,9 @@ public sealed class DiscographyPages(IServiceProvider services)
             var name = Ui.Text(model.NetworkPage?.Name ?? model.Artist.Name, "Title1", 2);
             AutomationProperties.SetHeadingLevel(name, 1);
             leadContent.Children.Add(name);
+            if (ArtistFollowUi.Button(() => new(model.NetworkPage?.Name ?? model.Artist.Name, model.Artist.LocalId, null,
+                    model.Artist.NetworkId is null ? null : model.Artist.Source, model.Artist.NetworkId), () => model, () => section) is { } follow)
+                leadContent.Children.Add(follow);
             if (model.NetworkPage?.Description is { Length: > 0 } description)
             {
                 var text = Ui.Text(description, "Body", 3);

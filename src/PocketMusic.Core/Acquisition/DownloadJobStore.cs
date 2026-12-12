@@ -114,12 +114,35 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         return result.CollectedTrack;
     }
 
+    /// <summary>
+    /// Queues a download only when a condition still holds in the transaction that queues it.
+    /// </summary>
+    /// <param name="request">
+    /// The download.
+    /// </param>
+    /// <param name="guard">
+    /// Reads the condition in the transaction.
+    /// </param>
+    /// <param name="queued">
+    /// Writes what follows from the queued root job in the same transaction.
+    /// </param>
+    /// <returns>
+    /// The root job, or <see langword="null"/> when the condition no longer held.
+    /// </returns>
+    internal async Task<long?> EnqueueGuardedAsync(DownloadRequest request, Func<SqliteConnection, bool> guard, Action<SqliteConnection, long> queued)
+    {
+        var result = await EnqueueCoreAsync(request, false, default, guard: guard, queued: queued).ConfigureAwait(false);
+        return result.Id;
+    }
+
     private async Task<(long? Id, bool Created, long? CollectedTrack)> EnqueueCoreAsync(DownloadRequest request, bool receivingLink,
-        CancellationToken cancellationToken, long? wishlistId = null)
+        CancellationToken cancellationToken, long? wishlistId = null, Func<SqliteConnection, bool>? guard = null,
+        Action<SqliteConnection, long>? queued = null)
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         var result = await _writer.ExecuteAsync<(long? Id, bool Created, long? CollectedTrack)>(c =>
         {
+            if (guard is not null && !guard(c)) return (null, false, null);
             if (receivingLink && ImportedItem(c, request) is { } track) return (null, false, track);
             var existing = c.Scalar<long?>(
                 "SELECT id FROM download_job WHERE parent_id IS NULL AND target_kind = 'new_track' AND target_ref IN (@t,@alias) AND (kind = @k OR (@k = 'link' AND link_json IS NOT NULL)) AND state NOT IN ('imported', 'failed', 'cancelled') ORDER BY id LIMIT 1",
@@ -130,6 +153,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 SaveCover(c, root, request.Item.Cover);
             if (wishlistId is long wish)
                 WishlistStore.AttachDownload(c, wish, root, request.Item.Discography?.Edition);
+            queued?.Invoke(c, root);
             return (root, existing is null, null);
         }, cancellationToken).ConfigureAwait(false);
         if (result.Created) Changed?.Invoke();
@@ -665,7 +689,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         {
             DownloadReason.None => DownloadState.Queued,
             DownloadReason.AlreadyInCollection => DownloadState.Imported,
-            DownloadReason.SourceDisabled or DownloadReason.ChoiceRequired => DownloadState.WaitingForUser,
+            DownloadReason.SourceDisabled or DownloadReason.ChoiceRequired or DownloadReason.LowSpace => DownloadState.WaitingForUser,
             _ => DownloadState.Failed,
         };
         var id = c.Insert(

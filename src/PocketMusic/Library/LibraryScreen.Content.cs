@@ -157,6 +157,24 @@ public sealed partial class LibraryScreen
         actions.Menu(row.Title, TypeName(row), [group, move, [actions.Item(LibraryAction.Unpin, () => actions.ExecuteAsync(LibraryAction.Unpin, row, model))]]);
     }
 
+    private async Task AddFollowedArtists(PagedItems items)
+    {
+        if (Ui.Service<Core.Acquisition.Follow.ArtistFollows>() is not { } follows)
+            return;
+        var count = (await follows.LoadAsync()).Count;
+        var row = new SettingsRow(Texts.FollowTexts.Subscriptions(count), Strings.SettingsOpen,
+            () => actions.Open(new PocketMusic.Discography.FollowedArtistsRef())) { Name = "FollowedArtistsEntry" };
+        // A subscription made or ended from the menu of the list counts at once.
+        void OnChanged() => Dispatcher.UIThread.Post(() => row.Label = Texts.FollowTexts.Subscriptions(follows.Current.Count));
+        row.AttachedToVisualTree += (_, _) =>
+        {
+            follows.Changed += OnChanged;
+            OnChanged();
+        };
+        row.DetachedFromVisualTree += (_, _) => follows.Changed -= OnChanged;
+        items.Add(row);
+    }
+
     private async Task AddTransferredArtists(PagedItems items)
     {
         if (Ui.Service<Core.Sources.Imports.AccountTransferService>() is not { } transfers)
@@ -271,6 +289,9 @@ public sealed partial class LibraryScreen
                 icon.Role(TextBlock.ForegroundProperty, liked ? "Accent" : "Text.Primary");
                 buttons.Children.Add(heart);
             }
+            if (model.Target is ArtistRef followed && PocketMusic.Discography.ArtistFollowUi.Button(
+                    () => new(info.Title, followed.ArtistId), () => discography, () => discographySection) is { } follow)
+                buttons.Children.Add(follow);
             if (model.Target is PlaylistRef p)
             {
                 buttons.Children.Add(Ui.Button(Strings.LibActionEdit, BeginEdit));

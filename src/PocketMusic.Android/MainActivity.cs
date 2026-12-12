@@ -293,6 +293,18 @@ public class MainActivity : AvaloniaMainActivity
     /// </param>
     private static void OpenDownloads(global::Android.Content.Intent? intent)
     {
+        if (intent?.GetStringExtra(PocketMusic.Android.Downloads.DownloadNotifications.OpenExtra) == PocketMusic.Android.Work.FollowNotifications.OpenSubscriptions)
+        {
+            // The notification of new releases opens «Подписки» in «Библиотека».
+            intent.RemoveExtra(PocketMusic.Android.Downloads.DownloadNotifications.OpenExtra);
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                MainApplication.Services.GetRequiredService<PocketMusic.Shell.ShellViewModel>().SelectTab(PocketMusic.Shell.TabId.Library);
+                MainApplication.Services.GetRequiredService<PocketMusic.Shell.INavigator>().Open(new PocketMusic.Discography.FollowedArtistsRef());
+            });
+            return;
+        }
+
         if (intent?.GetStringExtra(PocketMusic.Android.Downloads.DownloadNotifications.OpenExtra) != PocketMusic.Android.Downloads.DownloadNotifications.OpenDownloads)
         {
             return;

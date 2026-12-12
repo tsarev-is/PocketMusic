@@ -167,8 +167,8 @@ public sealed class ExternalServices
     internal const string TelegramFeedKey = "privacy.telegram-feed";
 
     /// <summary>
-    /// Whether one operation of an enabled service may run: «Telegram: лента» can be switched off on its own in «Приватность → Внешние
-    /// сервисы»; every other operation follows its service.
+    /// Whether one operation of an enabled service may run: «Telegram: лента» and «Похожесть и новые релизы» can be switched off on their
+    /// own in «Приватность → Внешние сервисы»; every other operation follows its service.
     /// </summary>
     /// <param name="operation">
     /// The operation.
@@ -176,11 +176,53 @@ public sealed class ExternalServices
     /// <returns>
     /// <see langword="false"/> when the owner switched the operation off.
     /// </returns>
-    public bool IsOperationEnabled(OutboundOperation operation) =>
-        operation != OutboundOperation.TelegramFeed || settings.Get(TelegramFeedKey) != "off";
+    public bool IsOperationEnabled(OutboundOperation operation) => operation switch
+    {
+        OutboundOperation.TelegramFeed => settings.Get(TelegramFeedKey) != "off",
+        OutboundOperation.NewReleases => settings.Get(NewReleasesKey) != "off",
+        _ => true,
+    };
+
+    internal const string NewReleasesKey = "privacy.new-releases";
+
+    internal const string SubscriptionDownloadsKey = "privacy.subscription-downloads";
 
     /// <summary>
-    /// Raised when the owner switches «Telegram: лента».
+    /// Switches «Похожесть и новые релизы»: the daily check of the followed artists stops with it.
+    /// </summary>
+    /// <param name="enabled">
+    /// Whether the check may run.
+    /// </param>
+    public void SetNewReleasesEnabled(bool enabled)
+    {
+        var was = IsOperationEnabled(OutboundOperation.NewReleases);
+        settings.Set(NewReleasesKey, enabled ? "on" : "off");
+        if (was != enabled)
+            OperationToggled?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Gets whether new releases of the followed artists may be downloaded without the owner («Загрузки по подпискам»,
+    /// on by default; each subscription still chooses its own mode).
+    /// </summary>
+    public bool SubscriptionDownloadsEnabled => settings.Get(SubscriptionDownloadsKey) != "off";
+
+    /// <summary>
+    /// Switches the automatic downloads of the subscriptions; the downloads already started go on.
+    /// </summary>
+    /// <param name="enabled">
+    /// Whether new releases may be queued automatically.
+    /// </param>
+    public void SetSubscriptionDownloadsEnabled(bool enabled)
+    {
+        var was = SubscriptionDownloadsEnabled;
+        settings.Set(SubscriptionDownloadsKey, enabled ? "on" : "off");
+        if (was != enabled)
+            OperationToggled?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Raised when the owner switches «Telegram: лента», «Похожесть и новые релизы» or the automatic downloads of the subscriptions.
     /// </summary>
     public event EventHandler? OperationToggled;
 

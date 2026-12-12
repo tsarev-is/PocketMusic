@@ -154,6 +154,9 @@ public static class TableClasses
         // The feed of the selected channels is a cache of this phone; the selection is in source_account.
         ["telegram_feed_item"] = TableClass.Excluded,
         ["telegram_feed_state"] = TableClass.Excluded,
+        // The subscriptions are columns of artist; the snapshot of a followed artist's catalog goes with them, so that a
+        // restored phone neither takes the whole catalog for new releases nor downloads what came out before the last known release.
+        ["follow_release"] = TableClass.Open,
     };
 
     /// <summary>

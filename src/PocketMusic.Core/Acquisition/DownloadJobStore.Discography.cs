@@ -198,6 +198,8 @@ public sealed partial class DownloadJobStore
     private void ReplaceAlbum(SqliteConnection c, DownloadJob album, DownloadRequest request, long expected, long? budget = null)
     {
         SaveCover(c, album.Id, request.Item.Cover);
+        // An album of a subscription stays one with its next candidate: «Подписка», a background job, on Wi-Fi only.
+        var subscription = album.Discography!.Subscription;
         var children = Children(c, album.Id);
         var retained = children.Where(t => t.State == DownloadState.Imported).Select(t => t.Discography?.Position).ToHashSet();
         c.Execute("UPDATE download_job SET superseded=1 WHERE parent_id=@id AND state<>'imported'", ("@id", album.Id));
@@ -217,12 +219,21 @@ public sealed partial class DownloadJobStore
                 Budget = budget ?? album.Discography!.Budget,
                 Format = album.Discography!.Format,
                 Profile = album.Discography.Profile,
+                Subscription = subscription,
             },
         });
         foreach (var child in request.Children ?? [])
         {
-            if (!retained.Contains(child.Item.Discography?.Position))
-                Insert(c, child, album.Id, request.Item.Discography?.Edition);
+            if (retained.Contains(child.Item.Discography?.Position))
+                continue;
+            var next = subscription
+                ? child with
+                {
+                    Item = child.Item with { Discography = (child.Item.Discography ?? new()) with { Subscription = true } },
+                    WifiOnly = true,
+                }
+                : child;
+            Insert(c, next, album.Id, request.Item.Discography?.Edition);
         }
         RefreshAncestors(c, album.Id);
     }

@@ -17,4 +17,4 @@ UPDATE download_job SET
     expected_sha256 = substr(target_ref, 20 + instr(substr(target_ref, 20), ':'), 64)
 WHERE target_ref GLOB 'pocketmusic-repair:[0-9]*:*' AND track_id IS NOT NULL;
 
-CREATE INDEX ix_download_job_target ON download_job(target_track_id) WHERE target_kind = 'replacement';
+CREATE INDEX ix_download_job_replacement ON download_job(target_track_id) WHERE target_kind = 'replacement';

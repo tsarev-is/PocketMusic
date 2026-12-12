@@ -47,7 +47,7 @@ public sealed class SafeMigratorTests
             Assert.That(Version(result.CopyPath!), Is.EqualTo(1), "the copy is the database as it was before");
             foreach (var (table, content) in before)
             {
-                Assert.That(Rows(_path)[table], Is.EqualTo(content), table);
+                Assert.That(Rows(_path, result.CopyPath)[table], Is.EqualTo(content), table);
             }
         });
     }
@@ -155,7 +155,8 @@ public sealed class SafeMigratorTests
                 Is.EqualTo(new[] { (20, "history_imports"), (21, "audio_analysis"), (22, "lyrics_and_credits"), (23, "lyrics_steps"),
                     (24, "cover_origin"), (25, "source_edition"), (26, "restore_webm_albums"), (27, "file_swap"), (28, "account_transfer"),
                     (29, "copy_verification"), (30, "download_target"), (31, "download_artwork"), (32, "recheck_youtube_album_artwork"),
-                    (33, "repair_collection_path_case"), (34, "telegram_source"), (35, "library_health"), (36, "library_health_replace") }));
+                    (33, "repair_collection_path_case"), (34, "telegram_source"), (35, "library_health"), (36, "library_health_replace"),
+                    (37, "artist_follow") }));
         }
 
         var result = await Migrator(runner).MigrateAsync();
@@ -293,7 +294,7 @@ public sealed class SafeMigratorTests
         {
             Assert.That(result.Status, Is.EqualTo(MigrationStatus.Ready));
             Assert.That(Version(_path), Is.EqualTo(latest));
-            Assert.That(Rows(_path)["artist"], Is.EqualTo(before["artist"]));
+            Assert.That(Rows(_path, result.CopyPath)["artist"], Is.EqualTo(before["artist"]));
             Assert.That(File.Exists(_path + ".updating"), Is.False);
             Assert.That(Version(result.CopyPath!), Is.EqualTo(1), "the copy of the original survived the restart");
             Assert.That(copyBytes, Is.Not.Empty);
@@ -474,14 +475,16 @@ public sealed class SafeMigratorTests
     /// <summary>
     /// The content of every table of the database as text, to compare databases.
     /// </summary>
-    private static Dictionary<string, string> Rows(string path)
+    // The rows of every table; with columnsFrom, only the tables and columns that database has (what a later script added is not compared).
+    private static Dictionary<string, string> Rows(string path, string? columnsFrom = null)
     {
         using var connection = Open(path);
+        using var columns = columnsFrom is null ? null : Open(columnsFrom);
         var result = new Dictionary<string, string>();
-        foreach (var table in TableClasses.ListTables(connection).Where(t => t != MigrationRunner.RecordTable))
+        foreach (var table in TableClasses.ListTables(columns ?? connection).Where(t => t != MigrationRunner.RecordTable))
         {
             using var command = connection.CreateCommand();
-            var fields = string.Join(",", connection.Query($"PRAGMA table_info(\"{table}\")", r => r.GetString(1)));
+            var fields = string.Join(",", (columns ?? connection).Query($"PRAGMA table_info(\"{table}\")", r => r.GetString(1)));
             command.CommandText = $"SELECT {fields} FROM \"{table}\" ORDER BY rowid";
             using var reader = command.ExecuteReader();
             var rows = new List<string>();

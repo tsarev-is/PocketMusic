@@ -353,6 +353,79 @@ public sealed class MusicBrainzClient
         return (groups.DistinctBy(g => g.Id).ToList(), total, capped);
     }
 
+    /// <summary>
+    /// Asks MusicBrainz again for the official release groups of an artist, whatever the cache holds, and keeps the pages where the
+    /// discography reads them: the daily check of a followed artist, whose new releases then show in its discography too.
+    /// </summary>
+    /// <param name="artistMbid">
+    /// The MBID of the artist.
+    /// </param>
+    /// <param name="intent">
+    /// The purpose of the requests (the check of new releases).
+    /// </param>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The release groups; empty when MusicBrainz does not know the artist.
+    /// </returns>
+    /// <exception cref="MetadataUnavailableException">
+    /// MusicBrainz did not answer, also after the repeats of a 503.
+    /// </exception>
+    internal async Task<IReadOnlyList<MbReleaseGroup>> BrowseReleaseGroupsAgainAsync(string artistMbid, OutboundIntent intent,
+        CancellationToken token)
+    {
+        const int pageSize = 100;
+        const int maxPages = 10;
+        const string status = "website-default";
+        var groups = new List<MbReleaseGroup>();
+        for (int pageNumber = 0, offset = 0; pageNumber < maxPages; pageNumber++)
+        {
+            var uri = new Uri(Root + $"release-group?artist={Uri.EscapeDataString(artistMbid)}&release-group-status={status}&limit={pageSize}&offset={offset}&fmt=json");
+            // The guard of the automatic check goes with the intent; a 503 is repeated by the queue.
+            var json = await GetStringAsync(uri, intent, token).ConfigureAwait(false);
+            if (json is null)
+                break;
+            var page = MusicBrainzParser.ParseReleaseGroupPage(json);
+            await _cache.PutAsync(Provider, $"discography:{artistMbid}:{status}:{pageSize}:{offset}", json, _tuning.ReleaseGroupsTtl, token)
+                .ConfigureAwait(false);
+            groups.AddRange(page.Groups);
+            offset += page.Groups.Count;
+            if (page.Groups.Count == 0 || offset >= page.Total)
+                break;
+        }
+
+        return groups.DistinctBy(g => g.Id).ToList();
+    }
+
+    /// <summary>
+    /// Reads the official release groups of an artist the discography keeps on the phone, without the network.
+    /// </summary>
+    /// <param name="artistMbid">
+    /// The MBID of the artist.
+    /// </param>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The release groups, or <see langword="null"/> when the discography of the artist was not opened or not whole.
+    /// </returns>
+    internal async Task<IReadOnlyList<MbReleaseGroup>?> RememberedReleaseGroupsAsync(string artistMbid, CancellationToken token)
+    {
+        var groups = new List<MbReleaseGroup>();
+        for (var offset = 0; ; )
+        {
+            if (await _cache.TryGetAsync(Provider, $"discography:{artistMbid}:website-default:100:{offset}", token).ConfigureAwait(false)
+                is not { } stored)
+                return null;
+            var page = MusicBrainzParser.ParseReleaseGroupPage(stored.Payload);
+            groups.AddRange(page.Groups);
+            offset += page.Groups.Count;
+            if (page.Groups.Count == 0 || offset >= page.Total)
+                return groups.DistinctBy(g => g.Id).ToList();
+        }
+    }
+
     internal async Task<IReadOnlyList<MbRelease>> BrowseEditionsAsync(string groupMbid, CancellationToken token)
     {
         var editions = new List<MbRelease>();

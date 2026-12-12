@@ -45,7 +45,10 @@ public sealed class TransferredArtistFollow(MusicBrainzClient musicBrainz, Libra
         c.Execute("""
             INSERT OR IGNORE INTO transfer_follow_channel(artist_id,channel_id)
             SELECT @id,@channel WHERE @channel IS NOT NULL AND EXISTS (SELECT 1 FROM artist WHERE id=@id AND followed=0);
-            UPDATE artist SET followed=1,follow_auto_download=0,mbid=coalesce(@mbid,mbid)
+            UPDATE artist SET followed=1,follow_auto_download=0,mbid=coalesce(@mbid,mbid),followed_at=@now,
+                follow_since_date=NULL,follow_since_title=NULL,follow_last_check_at=NULL,follow_last_check_ok=NULL,follow_last_ok_at=NULL,
+                follow_source=CASE WHEN @channel IS NULL THEN follow_source ELSE 'YouTubeMusic' END,
+                follow_source_id=coalesce(@channel,follow_source_id)
             WHERE id=@id AND followed=0;
             UPDATE transfer_item SET related_artist_id=@id
             WHERE source=@source AND kind='artist' AND item_key=@key;

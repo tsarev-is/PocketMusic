@@ -212,6 +212,24 @@ public sealed partial class ExternalServicesViewModel(ExternalServices services,
     }
 
     /// <summary>
+    /// «Похожесть и новые релизы»: the daily check of new releases of the subscriptions.
+    /// </summary>
+    public bool NewReleasesEnabled
+    {
+        get => services.IsOperationEnabled(OutboundOperation.NewReleases);
+        set { services.SetNewReleasesEnabled(value); OnPropertyChanged(); }
+    }
+
+    /// <summary>
+    /// «Загрузки по подпискам»: the automatic downloads of new releases of the subscriptions.
+    /// </summary>
+    public bool SubscriptionDownloadsEnabled
+    {
+        get => services.SubscriptionDownloadsEnabled;
+        set { services.SetSubscriptionDownloadsEnabled(value); OnPropertyChanged(); }
+    }
+
+    /// <summary>
     /// Whether the extractor checks for updates automatically.
     /// </summary>
     public bool AutomaticEnabled

@@ -19,17 +19,22 @@ public sealed class DownloadJobService : JobService
     internal const int JobId = 7003;
 
     /// <summary>
+    /// The ID of the ordinary background job that runs the automatic downloads of subscriptions while the app is not visible.
+    /// </summary>
+    internal const int AutomaticJobId = 7006;
+
+    /// <summary>
     /// <c>JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY</c>: the network the job needs is gone.
     /// </summary>
     internal const int ConnectivityStopReason = 7;
 
     private readonly object _gate = new();
-    private DownloadRun? _run;
+    private readonly Dictionary<int, DownloadRun> _runs = [];
 
     /// <inheritdoc />
     public override bool OnStartJob(JobParameters? parameters)
     {
-        if (parameters is null || parameters.JobId != JobId)
+        if (parameters is null || parameters.JobId is not (JobId or AutomaticJobId))
         {
             return false;
         }
@@ -38,12 +43,13 @@ public sealed class DownloadJobService : JobService
         var notifications = services.GetRequiredService<DownloadNotifications>();
         notifications.BeginRun();
 
-        // A user-initiated job must show its notification right away, before any work.
-        SetNotification(parameters, DownloadNotifications.NotificationId, notifications.Build(this, []), JobEndNotificationPolicy.Remove);
+        // A user-initiated job must show its notification right away, before any work; the automatic job has none.
+        if (parameters.IsUserInitiatedJob)
+            SetNotification(parameters, DownloadNotifications.NotificationId, notifications.Build(this, []), JobEndNotificationPolicy.Remove);
         var run = new DownloadRun(parameters);
         lock (_gate)
         {
-            _run = run;
+            _runs[parameters.JobId] = run;
         }
 
         _ = Task.Run(() => RunAsync(run, services));
@@ -57,11 +63,14 @@ public sealed class DownloadJobService : JobService
         var reason = parameters?.StopReason ?? 0;
         var services = MainApplication.Services;
         services.GetRequiredService<ILogger<DownloadJobService>>().LogInformation("The download job was stopped, reason {Reason}.", reason);
-        // The cause first: the processes are stopped by it and the jobs get its stop kind (a lost network waits for the network).
-        services.GetRequiredService<DownloadRunner>().RequestStop(reason == ConnectivityStopReason ? StopCause.Network : StopCause.System);
         lock (_gate)
         {
-            _run?.Stop();
+            // The executor is shared: the other job, if it runs, keeps it going.
+            var stopped = parameters is not null && _runs.Remove(parameters.JobId, out var run) ? run : null;
+            if (_runs.Count == 0)
+                // The cause first: the processes are stopped by it and the jobs get its stop kind (a lost network waits for the network).
+                services.GetRequiredService<DownloadRunner>().RequestStop(reason == ConnectivityStopReason ? StopCause.Network : StopCause.System);
+            stopped?.Stop();
         }
 
         return true;
@@ -72,14 +81,23 @@ public sealed class DownloadJobService : JobService
         var logger = services.GetRequiredService<ILogger<DownloadJobService>>();
         var store = services.GetRequiredService<DownloadJobStore>();
         var notifications = services.GetRequiredService<DownloadNotifications>();
-        void Update() => notifications.Update(this, run.Parameters);
+        void Update()
+        {
+            // Only a user-initiated job shows the notification of the downloads.
+            if (run.Parameters.IsUserInitiatedJob)
+                notifications.Update(this, run.Parameters);
+        }
+
         store.Changed += Update;
         try
         {
             // Android can start a retained transfer before the activity has finished opening.
             await services.GetRequiredService<DownloadCoordinator>().ReconcileAtStartAsync().WaitAsync(run.Token).ConfigureAwait(false);
             Update();
-            await services.GetRequiredService<DownloadRunner>().RunAsync(run.Token).ConfigureAwait(false);
+            // The executor is shared: each job joins it with its own stop, and the background job of subscriptions runs only their
+            // downloads.
+            await services.GetRequiredService<DownloadRunner>().RunAsync(run.Token, subscriptionsOnly: run.Parameters.JobId == AutomaticJobId)
+                .WaitAsync(run.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (run.Token.IsCancellationRequested)
         {
@@ -94,9 +112,9 @@ public sealed class DownloadJobService : JobService
             store.Changed -= Update;
             lock (_gate)
             {
-                if (_run == run)
+                if (_runs.GetValueOrDefault(run.Parameters.JobId) == run)
                 {
-                    _run = null;
+                    _runs.Remove(run.Parameters.JobId);
                     if (!run.Token.IsCancellationRequested)
                     {
                         // Nothing is left to download: the job ends and its notification goes with it.

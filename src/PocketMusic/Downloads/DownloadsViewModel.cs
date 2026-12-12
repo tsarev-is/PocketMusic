@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.Acquisition.Follow;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Platform;
@@ -98,6 +99,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     private const int CoverSize = 96;
 
     private readonly DownloadCoordinator _coordinator;
+    private readonly ArtistFollows? _follows;
     private readonly INavigator _navigator;
     private readonly FileSwapService? _swaps;
     private readonly IAppSettings _settings;
@@ -179,8 +181,16 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         ISystemPanels? panels = null, IAccessibilityAnnouncer? announcer = null, TimeProvider? time = null, IWishlistSink? wishlist = null,
         ICandidatePreview? preview = null, ILogger<DownloadsViewModel>? logger = null, ITrackInfoSource? covers = null,
         WishlistStore? wishlistStore = null, WishlistDownloads? wishlistDownloads = null, DiscographyPages? discographyPages = null,
-        ITrackDetailsPresenter? details = null, LibraryEvents? libraryEvents = null, FileSwapService? swaps = null)
+        ITrackDetailsPresenter? details = null, LibraryEvents? libraryEvents = null, FileSwapService? swaps = null,
+        ArtistFollows? follows = null)
     {
+        _follows = follows;
+        if (follows is not null)
+        {
+            follows.Changed += OnStoreChanged;
+            if (!follows.Loaded)
+                _ = follows.LoadAsync();
+        }
         _details = details;
         _swaps = swaps;
         _covers = covers;
@@ -500,6 +510,9 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                 case DownloadAction.Details:
                     DetailsRequested?.Invoke(row);
                     return;
+                case DownloadAction.Follow:
+                    Discography.ArtistFollowUi.ShowOffer(null, FollowTargetOf(job));
+                    return;
                 case DownloadAction.Cancel when job.Kind is DownloadKind.Album or DownloadKind.Discography or DownloadKind.Link:
                     CancelConfirmationRequested?.Invoke(row, await _coordinator.CountUnfinishedAsync(job.Id).ConfigureAwait(true));
                     return;
@@ -721,6 +734,48 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                 LoadCover(row, row.CoverTrackId, refresh: true);
         });
         OnStoreChanged();
+    }
+
+    /// <summary>
+    /// Whether a finished discography offers the subscription to its artist, also one with albums not found («Скачано 8 из 9 · 1 не
+    /// найден»): not for an artist the owner already follows.
+    /// </summary>
+    /// <param name="job">
+    /// The root job of the discography.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when «Подписаться» is offered.
+    /// </returns>
+    internal bool OffersFollow(DownloadJob job) =>
+        _follows is { Loaded: true } follows && job is { Kind: DownloadKind.Discography, Discography.Subscription: false }
+        && (job.State == DownloadState.Imported || job is { State: DownloadState.Failed, Reason: DownloadReason.PartialAlbum })
+        && follows.Find(FollowTargetOf(job)) is null;
+
+    /// <summary>
+    /// The artist of a discography job.
+    /// </summary>
+    /// <param name="job">
+    /// The root job of the discography.
+    /// </param>
+    /// <returns>
+    /// The artist with the artist of MusicBrainz and the page of the source the discography had.
+    /// </returns>
+    internal static FollowTarget FollowTargetOf(DownloadJob job)
+    {
+        // The key of a discography is its artist (the MBID, «artist:<id>» of the library or the page of the source) and its editions.
+        long? local = null;
+        if (job.SourceId is { } key && key.StartsWith("artist:", StringComparison.Ordinal))
+        {
+            var rest = key[7..];
+            var colon = rest.IndexOf(':');
+            if (long.TryParse(colon < 0 ? rest : rest[..colon], System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var id))
+                local = id;
+        }
+
+        var browse = job.Discography?.ArtistBrowseId;
+        // A plan written before the source was kept is one of YouTube Music, the only page a discography had then.
+        return new(job.Artist ?? job.Title, local, job.Discography?.ArtistMbid, browse is null ? null : job.Discography?.ArtistSource ?? "YouTubeMusic", browse);
     }
 
     private void OnStoreChanged()
@@ -1227,6 +1282,12 @@ public sealed partial class DownloadRowModel : ObservableObject
         if (!canWishlist)
         {
             actions.Remove(DownloadAction.AddToWishlist);
+        }
+
+        // The summary of a finished discography offers the subscription to its artist.
+        if (_owner.OffersFollow(job))
+        {
+            actions.Insert(0, DownloadAction.Follow);
         }
 
         Actions = actions;

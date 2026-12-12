@@ -276,6 +276,48 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     /// </summary>
     public void EnableMusicBrainz() => services?.SetEnabled(OutboundProvider.MusicBrainz, true);
 
+    /// <summary>
+    /// Finds the artist of MusicBrainz of an artist the owner subscribes to, as the discography does: the one the owner chose, the one
+    /// artist of exactly the name, or the artists to choose from.
+    /// </summary>
+    /// <param name="artist">
+    /// The artist.
+    /// </param>
+    /// <param name="options">
+    /// The saved choices of its discography.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the search.
+    /// </param>
+    /// <returns>
+    /// The MBID, or the choices; neither when MusicBrainz is off, did not answer or knows no such artist.
+    /// </returns>
+    public async Task<(string? Mbid, IReadOnlyList<ArtistChoice> Choices)> ResolveArtistAsync(DiscographyArtist artist, DiscographyOptions options,
+        CancellationToken token)
+    {
+        if (options.ArtistMbid is { } chosen)
+            return (chosen, []);
+        if (options.UseYouTube || services?.IsEnabled(OutboundProvider.MusicBrainz) == false)
+            return (null, []);
+        try
+        {
+            var artists = (await musicBrainz.SearchArtistsAsync(artist.Name, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false)).Value;
+            var exact = artists.Where(a => NameNormalizer.Normalize(a.Name) == NameNormalizer.Normalize(artist.Name)).ToList();
+            if (exact.Count == 1)
+                return (exact[0].Id, []);
+            var matches = (exact.Count > 0 ? exact : artists.Where(a => a.Score is >= 85).ToList()).Take(5).ToList();
+            var choices = new List<ArtistChoice>();
+            foreach (var candidate in matches)
+                choices.Add(new(candidate, await ArtistCoversAsync(candidate.Id, token).ConfigureAwait(false)));
+            return (null, choices);
+        }
+        catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException && !token.IsCancellationRequested)
+        {
+            logger.LogInformation("MusicBrainz could not find the artist of a subscription ({Error}).", ex.GetType().Name);
+            return (null, []);
+        }
+    }
+
     public Task ChooseArtistAsync(DiscographyArtist artist, DiscographyOptions options, string? mbid) =>
         store.SaveOptionsAsync(artist, options with { ArtistMbid = mbid, UseYouTube = mbid is null });
 

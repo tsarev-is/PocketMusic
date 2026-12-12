@@ -30,6 +30,7 @@ internal sealed class DiscographySection : StackPanel
     private readonly DispatcherTimer _progress = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly DispatcherTimer _presence = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly DispatcherTimer _visibleCovers = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    private readonly DispatcherTimer _newExpiry = new();
     private readonly Dictionary<string, ReleaseTile> _cards = [];
     private Button? _downloadMissing;
     private ScrollViewer? _scroll;
@@ -44,6 +45,7 @@ internal sealed class DiscographySection : StackPanel
         _progress.Tick += (_, _) => { _progress.Stop(); _ = model.RefreshJobsAsync(); };
         _presence.Tick += (_, _) => { _presence.Stop(); _ = model.RefreshLocalAsync(); };
         _visibleCovers.Tick += (_, _) => { _visibleCovers.Stop(); LoadVisibleCovers(); };
+        _newExpiry.Tick += (_, _) => RefreshNew();
         LayoutUpdated += (_, _) => ScheduleCovers();
         AttachedToVisualTree += (_, _) =>
         {
@@ -85,6 +87,12 @@ internal sealed class DiscographySection : StackPanel
         _model.AlbumCompleted += OnAlbumCompleted;
         _model.Store.EditionChanged -= OnEditionChanged;
         _model.Store.EditionChanged += OnEditionChanged;
+        if (Ui.Service<Core.Acquisition.Follow.ArtistFollows>() is { } follows)
+        {
+            follows.Changed -= OnFollows;
+            follows.Changed += OnFollows;
+            OnFollows();
+        }
         _ = _model.AttachAsync();
     }
 
@@ -99,7 +107,30 @@ internal sealed class DiscographySection : StackPanel
         _visibleCovers.Stop();
         _model.AlbumCompleted -= OnAlbumCompleted;
         _model.Store.EditionChanged -= OnEditionChanged;
+        if (Ui.Service<Core.Acquisition.Follow.ArtistFollows>() is { } follows)
+            follows.Changed -= OnFollows;
+        _newExpiry.Stop();
         _model.Detach();
+    }
+
+    // The subscriptions were read again (a check found new releases, or the owner subscribed): the marks «новое» follow, and the first one
+    // to run out goes at its time.
+    private void OnFollows() => Dispatcher.UIThread.Post(RefreshNew);
+
+    private void RefreshNew()
+    {
+        _newExpiry.Stop();
+        if (!_anchor.IsAttachedToVisualTree() || Ui.Service<Core.Acquisition.Follow.ArtistFollows>() is not { } follows)
+            return;
+        foreach (var card in _cards.Values)
+            card.Update(card.Row);
+        var now = Ui.Service<TimeProvider>()?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+        var next = _cards.Keys.Select(follows.NewUntil).Where(until => until > now).Min();
+        if (next is { } until)
+        {
+            _newExpiry.Interval = until - now + TimeSpan.FromSeconds(1);
+            _newExpiry.Start();
+        }
     }
 
     private void OnJob() => Dispatcher.UIThread.Post(() =>
@@ -360,6 +391,7 @@ internal sealed class DiscographySection : StackPanel
         private readonly Button _wish;
         private readonly Button _missing;
         private readonly TextBlock _mark = Ui.Text("", "Subhead", 3);
+        private readonly TextBlock _new = Ui.Text(Texts.FollowTexts.NewMark, "Caption", 1);
         private readonly TextBlock _selection = Ui.Text("", "Subhead", 2);
         private readonly AlbumProgressRing _progress = new();
         private readonly CoverPicture _cover = new(144, decode: false);
@@ -397,6 +429,9 @@ internal sealed class DiscographySection : StackPanel
                 content.Children.Add(Ui.Text(artist, "Subhead", 2));
             if (row.Release.Date is { Length: >= 4 } date)
                 content.Children.Add(Ui.Text(date[..4], "Caption"));
+            _new.Name = "DiscographyNew";
+            _new.Role(TextBlock.ForegroundProperty, "Accent");
+            content.Children.Add(_new);
             content.Children.Add(_mark);
             content.Children.Add(_selection);
             _open = new MediaCard(row.Release.Title)
@@ -421,6 +456,9 @@ internal sealed class DiscographySection : StackPanel
             Row = row;
             _cover.Set(row.Cover);
             var mark = DiscographyText.Mark(row);
+            // A release a check of the subscription found as new is marked for 14 days, whatever its download does.
+            var fresh = Ui.Service<Core.Acquisition.Follow.ArtistFollows>()?.IsNew(row.Release.Id) == true;
+            _new.IsVisible = fresh;
             _mark.Text = mark;
             _mark.IsVisible = mark.Length > 0;
             var selected = _section._model.IsSelected(row);
@@ -432,7 +470,8 @@ internal sealed class DiscographySection : StackPanel
             AutomationProperties.SetName(_open, string.Join(" · ", new[]
             {
                 row.Release.Title, row.Release.KnownSources.Count > 1 ? DiscographyText.Sources(row.Release) : "",
-                row.Release.CheckEdition && mark != DiscographyText.Review ? DiscographyText.Review : "", mark, selected ? "Выбрано" : "",
+                row.Release.CheckEdition && mark != DiscographyText.Review ? DiscographyText.Review : "", fresh ? Texts.FollowTexts.NewMark : "", mark,
+                selected ? "Выбрано" : "",
             }.Where(s => s.Length > 0)));
             var canRetry = !_section._model.Selecting && row.Job is { State: DownloadState.Failed, Discography.Handled: false };
             _wish.IsVisible = canRetry && row.Job?.Reason == DownloadReason.NoMatchingCopy;
@@ -536,10 +575,54 @@ internal sealed class DiscographySection : StackPanel
         }
     }
 
-    private void ShowArtists(IReadOnlyList<ArtistChoice> artists)
+    /// <summary>
+    /// Shows the artists of MusicBrainz of the name to choose from, when the discography has them and none was chosen: before a
+    /// subscription, which is made to the chosen one.
+    /// </summary>
+    /// <param name="chosen">
+    /// Runs after the choice, with the chosen artist (<see langword="null"/> for «Нет в списке»).
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> when there is nothing to choose.
+    /// </returns>
+    internal bool ChooseArtist(Func<ArtistChoice?, Task> chosen)
     {
-        if (_anchor.FindAncestorOfType<SheetHost>() is not { } host)
-            return;
+        if (_model.Catalog is not { Choices.Count: > 0 } catalog || _anchor.FindAncestorOfType<SheetHost>() is null)
+            return false;
+        ShowArtists(catalog.Choices, chosen);
+        return true;
+    }
+
+    private void ShowArtists(IReadOnlyList<ArtistChoice> artists, Func<ArtistChoice?, Task>? chosen = null)
+    {
+        async Task ChooseAsync(ArtistChoice? choice)
+        {
+            await _model.ChooseArtistAsync(choice);
+            // A subscription made before the choice takes the chosen artist too.
+            if (choice is not null)
+                await ArtistFollowUi.AdoptArtistAsync(_model.Artist, choice.Artist.Id);
+            if (chosen is not null)
+                await chosen(choice);
+        }
+
+        if (_anchor.FindAncestorOfType<SheetHost>() is { } host)
+            ShowArtistChoice(host, artists, ChooseAsync);
+    }
+
+    /// <summary>
+    /// Shows the sheet «Выберите исполнителя» with the artists of MusicBrainz of a name and «Нет в списке».
+    /// </summary>
+    /// <param name="host">
+    /// The sheets of the screen.
+    /// </param>
+    /// <param name="artists">
+    /// The artists to choose from.
+    /// </param>
+    /// <param name="chosen">
+    /// Runs with the chosen artist, or <see langword="null"/> for «Нет в списке».
+    /// </param>
+    internal static void ShowArtistChoice(SheetHost host, IReadOnlyList<ArtistChoice> artists, Func<ArtistChoice?, Task> chosen)
+    {
         var list = new StackPanel { Name = "DiscographyArtistOptions", Spacing = 8 };
         foreach (var choice in artists)
         {
@@ -556,13 +639,13 @@ internal sealed class DiscographySection : StackPanel
             var option = new ItemSurface { Content = contents, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 56, Padding = new Thickness(12, 8) };
             AutomationProperties.SetName(option, artist.Name + " · " + description);
-            option.Click += (_, _) => { host.TryCloseTop(); _ = _model.ChooseArtistAsync(choice); };
+            option.Click += (_, _) => { host.TryCloseTop(); _ = chosen(choice); };
             list.Children.Add(option);
         }
         list.Children.Add(Ui.Row("Нет в списке", () =>
         {
             host.TryCloseTop();
-            _ = _model.ChooseArtistAsync(null);
+            _ = chosen(null);
         }));
         host.Show(new BottomSheet(Ui.Text("Выберите исполнителя", "Title2"), list, Ui.Button("Назад", () => host.TryCloseTop(), "text"))
         {

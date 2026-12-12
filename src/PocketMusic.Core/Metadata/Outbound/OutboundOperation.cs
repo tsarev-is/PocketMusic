@@ -101,4 +101,10 @@ public enum OutboundOperation
     /// Load pictures from the saved addresses of restored search results.
     /// </summary>
     RestoredSearchArtwork,
+
+    /// <summary>
+    /// «Похожесть и новые релизы»: the MBIDs of followed artists (or their IDs on the source), once a day on Wi-Fi; the owner can switch
+    /// it off.
+    /// </summary>
+    NewReleases,
 }

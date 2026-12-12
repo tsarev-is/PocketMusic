@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.Outbound;
@@ -33,6 +34,17 @@ public sealed record DiscographyJob(DiscographyEdition? Edition = null, int? Pos
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public int CandidateCount => Candidates?.Count ?? ListedCandidates;
+
+    /// <summary>
+    /// Whether the automatic download of a subscription queued the album (and its tracks): «Подписка» in «Загрузки», a background job.
+    /// </summary>
+    public bool Subscription { get; init; }
+
+    /// <summary>
+    /// The source whose page <see cref="ArtistBrowseId"/> is (YouTube Music, Bandcamp): the subscription offered after the discography
+    /// follows the artist there.
+    /// </summary>
+    public string? ArtistSource { get; init; }
 }
 
 /// <summary>
@@ -434,9 +446,52 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         var key = (mbid ?? artist.Key) + ":" + string.Join(',', editions);
         var root = new DownloadItem("Discography", key, null, artist.Name, artist.Name)
         {
-            Discography = new(Budget: BudgetFor(selected.Sum(a => a.Estimate)), Profile: AudioProfile.Selector, ArtistMbid: mbid, ArtistBrowseId: artist.NetworkId),
+            Discography = new(Budget: BudgetFor(selected.Sum(a => a.Estimate)), Profile: AudioProfile.Selector, ArtistMbid: mbid, ArtistBrowseId: artist.NetworkId)
+            {
+                ArtistSource = artist.NetworkId is null ? null : artist.Source,
+            },
         };
         return await downloads.EnqueueAsync(new DownloadRequest(DownloadKind.Discography, root, requests, wifiOnly)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Queues the album a subscription downloads automatically: Wi-Fi only whatever «Только по Wi-Fi» says, marked as a download of a
+    /// subscription. Without the space it needs with its reserve, its tracks wait in «Ожидают» with «Мало места»; nothing is removed.
+    /// </summary>
+    /// <param name="album">
+    /// The edition with its candidates.
+    /// </param>
+    /// <param name="guard">
+    /// Reads in the transaction that queues it whether the subscription still downloads the release.
+    /// </param>
+    /// <param name="queued">
+    /// Writes in the same transaction what the subscription did.
+    /// </param>
+    /// <returns>
+    /// The album job, or <see langword="null"/> when the subscription no longer downloads the release.
+    /// </returns>
+    internal Task<long?> StartSubscriptionAsync(PreparedAlbum album, Func<SqliteConnection, bool> guard, Action<SqliteConnection, long> queued)
+    {
+        var request = Request(album with { Edition = album.Edition with { CachedCover = catalog.CachedEditionCover(album.Edition) } }, wifiOnly: true, coverSource);
+        var lowSpace = ReserveShortfall(album.Estimate, FreeSpace) > 0;
+        request = request with
+        {
+            Item = request.Item with
+            {
+                Discography = (request.Item.Discography ?? new()) with { Budget = BudgetFor(request.Item.Discography?.EstimatedBytes ?? album.Estimate), Subscription = true },
+            },
+            Children = request.Children?.Select(child => child with
+            {
+                Item = child.Item with
+                {
+                    Discography = (child.Item.Discography ?? new()) with { Subscription = true },
+                    // The tracks wait from the start: none of them takes the space the album needs before the owner frees it.
+                    InitialReason = lowSpace && child.Item.InitialReason == DownloadReason.None ? DownloadReason.LowSpace : child.Item.InitialReason,
+                },
+                WifiOnly = true,
+            }).ToList(),
+        };
+        return downloads.EnqueueGuardedAsync(request, guard, queued);
     }
 
     public async Task<long> RetryAsync(DownloadJob album, bool missingTracks = false, CancellationToken token = default)

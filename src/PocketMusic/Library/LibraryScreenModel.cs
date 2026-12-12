@@ -26,7 +26,22 @@ public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = 
     internal ListSpec? AnchorSpec { get; set; }
     public long? AnchorId { get; internal set; }
     internal event Action? ScrollRequested;
+    internal event Action<Section>? SectionRequested;
     public void ScrollToTop() => ScrollRequested?.Invoke();
+
+    /// <summary>
+    /// Opens a section of the library root, as its chip does; the screen that shows the model applies it.
+    /// </summary>
+    /// <param name="section">
+    /// The section.
+    /// </param>
+    internal void ShowSection(Section section)
+    {
+        if (SectionRequested is { } requested)
+            requested(section);
+        else
+            RootSection = section;
+    }
     public bool Overview => Target == null && RootSection == null;
 
     internal ListSpec MakeSpec()

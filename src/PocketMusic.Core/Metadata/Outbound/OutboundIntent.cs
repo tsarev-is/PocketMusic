@@ -6,6 +6,8 @@ namespace PocketMusic.Core.Metadata.Outbound;
 /// </summary>
 public sealed class OutboundIntent
 {
+    private static readonly AsyncLocal<AutomaticWork?> s_automatic = new();
+
     internal OutboundIntent(OutboundOperation operation, bool wifiOnly = false, bool automatic = false)
     {
         Operation = operation;
@@ -94,5 +96,59 @@ public sealed class OutboundIntent
     /// </summary>
     public static OutboundIntent TrackDetails => new(OutboundOperation.FileEnrichment);
 
+    /// <summary>
+    /// The daily check of the new releases of the followed artists: on Wi-Fi only, and never while music plays.
+    /// </summary>
+    /// <param name="mayDispatch">
+    /// Tells whether a request may go out now.
+    /// </param>
+    /// <returns>
+    /// The intent of one check.
+    /// </returns>
+    internal static OutboundIntent NewReleases(Func<bool>? mayDispatch) =>
+        new(OutboundOperation.NewReleases, wifiOnly: true) { MayDispatch = mayDispatch };
+
+    /// <summary>
+    /// The automatic work the current flow runs for, or <see langword="null"/> for the work of the owner.
+    /// </summary>
+    internal static AutomaticWork? CurrentAutomatic
+    {
+        get => s_automatic.Value;
+        set => s_automatic.Value = value;
+    }
+
+    /// <summary>
+    /// Makes every request of the current flow, whatever intent it names, a request of automatic work until the scope is disposed.
+    /// </summary>
+    /// <param name="work">
+    /// The conditions the requests go out on.
+    /// </param>
+    /// <returns>
+    /// The scope; disposing it restores the previous state.
+    /// </returns>
+    internal static IDisposable BeginAutomatic(AutomaticWork work)
+    {
+        var previous = s_automatic.Value;
+        s_automatic.Value = work;
+        return new AutomaticScope(previous);
+    }
+
     internal static OutboundIntent Update(bool automatic) => new(OutboundOperation.ExtractorUpdate, wifiOnly: automatic, automatic);
+}
+
+/// <summary>
+/// Automatic work without the owner (the downloads of subscriptions): its requests go out on Wi-Fi only, while its switch is on and
+/// while nothing holds them.
+/// </summary>
+/// <param name="Allowed">
+/// Tells whether the switch of the work is on.
+/// </param>
+/// <param name="MayDispatch">
+/// Tells whether a request may go out now (no music plays).
+/// </param>
+internal sealed record AutomaticWork(Func<bool> Allowed, Func<bool>? MayDispatch = null);
+
+internal sealed class AutomaticScope(AutomaticWork? previous) : IDisposable
+{
+    public void Dispose() => OutboundIntent.CurrentAutomatic = previous;
 }
