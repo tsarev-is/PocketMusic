@@ -39,14 +39,16 @@ public sealed class PlaybackService : PlaybackLibraryService
     private PlaybackCoordinator _engine = null!;
     private PlaybackFileLeases _fileLeases = null!;
     private Media3Player _adapter = null!;
-    private IExoPlayer _player = null!;
+    private CrossfadePlayer _decks = null!;
     private MediaLibrarySession? _session;
-    private QueueForwardingPlayer _forwarding = null!;
-    private ReplayGainAudioProcessor _gain = null!;
+    private QueueForwardingPlayer[] _forwarding = [];
+    private ReplayGainAudioProcessor[] _gains = [];
+    private SoftFader _fader = null!;
+    private ISettingsStore _settings = null!;
     private LibrarySessionCallbacks _callbacks = null!;
     private LibraryCallback _callback = null!;
-    private PlaybackObserver _observation = null!;
-    private PlayerObserver _observer = null!;
+    private PlaybackObserver[] _observations = [];
+    private PlayerObserver[] _observers = [];
     private QueueCommands _commands = null!;
     private AudioOutputMonitor _output = null!;
     private Widget.WidgetRenderer _widget = null!;
@@ -76,6 +78,9 @@ public sealed class PlaybackService : PlaybackLibraryService
     private bool _treeRefreshScheduled;
     private Java.Lang.Runnable _tick = null!;
     private Java.Lang.Runnable _pauseTimeout = null!;
+    private Java.Lang.Runnable _fadeStep = null!;
+    private Java.Lang.Runnable _crossfadeStep = null!;
+    private long _crossfadeDue = long.MaxValue;
     private Task<PlaybackSnapshot>? _snapshot;
     private int _scheduledTickDelay;
     private bool _pauseTimeoutScheduled;
@@ -84,7 +89,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     private bool _readable;
 #if DEBUG
     private LoudnessInfo? _reportedGain;
-    private PcmCapture _capture = null!;
+    private PcmCapture[] _captures = [];
     private PlaybackState? _debugState;
 #endif
 
@@ -112,38 +117,53 @@ public sealed class PlaybackService : PlaybackLibraryService
         _previewMarker = services.GetService<IPreviewMarker>();
         _ = EnsureSnapshotAsync();
 
-        _gain = new ReplayGainAudioProcessor();
-#if DEBUG
-        _capture = new PcmCapture();
-        using var factory = new PlaybackRenderersFactory(this, _gain, _capture);
-#else
-        using var factory = new PlaybackRenderersFactory(this, _gain, null);
-#endif
-        using var builder = new ExoPlayerBuilder(this, factory);
         var documents = services.GetRequiredService<Storage.AndroidPublishFileSystem>();
-        using var sources = PlaybackSources.Create(this, new DocumentResolver(documents),
-            services.GetRequiredService<PlaybackSources.IPreviewFactory>());
-        builder.SetMediaSourceFactory(sources!);
-        _player = builder.Build()!;
-        // One audio session for the life of the service: the equalizer is an effect of this session.
+        // One audio session for the life of the service: the equalizer is an effect of this session, on both players.
         var audio = (global::Android.Media.AudioManager)GetSystemService(AudioService)!;
         var audioSession = audio.GenerateAudioSessionId();
-        if (audioSession > 0)
-            _player.SetAudioSessionId(audioSession);
-        using var attributes = new AudioAttributes.Builder().SetUsage(C.UsageMedia)!
-            .SetContentType(C.AudioContentTypeMusic)!.Build();
-        _player.SetAudioAttributes(attributes, true);
-        _player.SetHandleAudioBecomingNoisy(true);
-        _player.SetWakeMode(C.WakeModeLocal);
-        _player.ShuffleModeEnabled = false;
+        var attributes = new AudioAttributes.Builder().SetUsage(C.UsageMedia)!
+            .SetContentType(C.AudioContentTypeMusic)!.Build()!;
+        _gains = [new ReplayGainAudioProcessor(), new ReplayGainAudioProcessor()];
+#if DEBUG
+        _captures = [new PcmCapture(), new PcmCapture()];
+#endif
+        // Two players for crossfades: each has its own decoder and ReplayGain processor.
+        var players = new IExoPlayer[2];
+        for (var index = 0; index < players.Length; index++)
+        {
+#if DEBUG
+            using var factory = new PlaybackRenderersFactory(this, _gains[index], _captures[index]);
+#else
+            using var factory = new PlaybackRenderersFactory(this, _gains[index], null);
+#endif
+            using var builder = new ExoPlayerBuilder(this, factory);
+            using var sources = PlaybackSources.Create(this, new DocumentResolver(documents),
+                services.GetRequiredService<PlaybackSources.IPreviewFactory>());
+            builder.SetMediaSourceFactory(sources!);
+            var player = builder.Build()!;
+            if (audioSession > 0)
+                player.SetAudioSessionId(audioSession);
+            // Unplugged headphones pause both at once; the one that fades out is released with the pause.
+            player.SetHandleAudioBecomingNoisy(true);
+            player.SetWakeMode(C.WakeModeLocal);
+            player.ShuffleModeEnabled = false;
+            players[index] = player;
+        }
+
+#if DEBUG
+        _decks = new(players, attributes, _captures);
+#else
+        _decks = new(players, attributes, null);
+#endif
 
         var thumbnails = services.GetRequiredService<ThumbnailCache>();
         var artwork = new MediaSessionArtwork(hash => thumbnails.GetPath(hash, ThumbnailSizes.Small), () => thumbnails.Generation,
             TimeProvider.System);
         _notePlaceholder = MakePlaceholder();
-        _adapter = new(_player, _gain, artwork, _notePlaceholder, PlaceholderUri, documents.MediaUri,
+        _adapter = new(_decks, _gains, artwork, _notePlaceholder, PlaceholderUri, documents.MediaUri,
             new PreviewRequests(services.GetRequiredService<PocketMusic.Core.Preview.PreviewStreamGuard>()));
         var settings = services.GetRequiredService<ISettingsStore>();
+        _settings = settings;
         var mode = settings.Get(SettingsKeys.LoudnessMode);
         var preamp = (double)settings.Get(SettingsKeys.Preamp);
         _fileLeases = services.GetRequiredService<PlaybackFileLeases>();
@@ -155,8 +175,15 @@ public sealed class PlaybackService : PlaybackLibraryService
                 || PreviewStreamPolicy.IsStagedCopy(address, services.GetRequiredService<IAppDirectories>().StagingDirectory),
         };
 
+        _engine.SetCrossfade(settings.Get(SettingsKeys.Crossfade));
+        _fader = new(AndroidElapsedClock.Instance, () => Lead.IsPlaying, () => Lead.PlayWhenReady, _adapter.SetSoftGain, () => _decks.Deck.LeadEntryId)
+        {
+            Enabled = settings.Get(SettingsKeys.SoftFades),
+        };
+        settings.Changed += OnSettingChanged;
+
         _commands = new(this);
-        _forwarding = new QueueForwardingPlayer(_player, _commands);
+        _forwarding = [.. players.Select(player => new QueueForwardingPlayer(player, _commands))];
         _car = services.GetRequiredService<CarPlayback>();
         _favorites = services.GetRequiredService<IFavoritesService>();
         _heart = new(_favorites);
@@ -165,20 +192,26 @@ public sealed class PlaybackService : PlaybackLibraryService
         _callbacks = new(_callback);
         using var launch = new Intent(this, typeof(MainActivity)).AddFlags(ActivityFlags.SingleTop);
         using var sessionActivity = PendingIntent.GetActivity(this, 0, launch, PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
-        using var sessionBuilder = new MediaLibrarySession.Builder(this, _forwarding, _callbacks);
+        using var sessionBuilder = new MediaLibrarySession.Builder(this, _forwarding[_decks.Deck.LeadIndex], _callbacks);
         _session = sessionBuilder.SetSessionActivity(sessionActivity)!.Build();
         ConfigureNotification();
         ShowButtons(PlaybackState.Empty);
 
         _tick = new Java.Lang.Runnable(Tick);
         _pauseTimeout = new Java.Lang.Runnable(CheckPauseTimeout);
+        _fadeStep = new Java.Lang.Runnable(FadeStep);
+        _crossfadeStep = new Java.Lang.Runnable(CrossfadeStep);
+        _decks.Deck.LeadChanged += OnLeadChanged;
+        _adapter.Crossfader.Started += OnCrossfadeStarted;
+        _adapter.Crossfader.Finished += OnCrossfadeFinished;
+        _adapter.TransitionChanged += OnTransitionChanged;
         _engine.StateChanged += Publish;
         _engine.Message += _stream.Publish;
 #if DEBUG
         _engine.Message += LogDebugMessage;
 #endif
-        _observer = new(this);
-        _observation = new(_player, _observer);
+        _observers = [new(this, 0), new(this, 1)];
+        _observations = [new(players[0], _observers[0]), new(players[1], _observers[1])];
         _library.Changed += OnLibraryChange;
         _library.AnalysisChanged += OnAnalysisChanged;
         _access.Changed += OnAccessChange;
@@ -195,8 +228,11 @@ public sealed class PlaybackService : PlaybackLibraryService
         _reactions.Changed += OnTreeChanged;
         _ = LoadFavoritesAsync();
         // Without a session of its own the effect is not created (session 0 is the global output mix): the equalizer is unavailable.
-        _equalizerEffect = new(audioSession, _handler, () => _player.IsPlaying, _adapter.SetTransitionGain,
-            ceiling => _gain.SetSourceCeiling(ceiling), _log);
+        _equalizerEffect = new(audioSession, _handler, () => Lead.IsPlaying, _adapter.SetTransitionGain, ceiling =>
+        {
+            foreach (var gain in _gains)
+                gain.SetSourceCeiling(ceiling);
+        }, _log);
         _equalizer = new(settings, _equalizerEffect, services.GetRequiredService<EqualizerStatus>(), update => _handler.Post(() =>
         {
             if (!_destroyed)
@@ -209,6 +245,87 @@ public sealed class PlaybackService : PlaybackLibraryService
     }
 
     protected override MediaLibrarySession? PlaybackSession => _session;
+
+    // The player the queue plays on: the one that fades in becomes it when a crossfade starts.
+    private IExoPlayer Lead => _decks.Lead;
+
+    private void OnSettingChanged(string key)
+    {
+        if (key == SettingsKeys.Crossfade.Name || key == SettingsKeys.SoftFades.Name)
+            Post(() =>
+            {
+                _fader.Enabled = _settings.Get(SettingsKeys.SoftFades);
+                if (!_fader.Enabled)
+                    _fader.Flush();
+                _engine.SetCrossfade(_settings.Get(SettingsKeys.Crossfade));
+            });
+    }
+
+    // The media session follows the lead: the notification, the lock screen and the headset show the track that fades in.
+    private void OnLeadChanged(int lead)
+    {
+        _adapter.InvalidateLyricsOffset();
+        if (_session is not null)
+            _session.Player = _forwarding[lead];
+    }
+
+    private void OnCrossfadeStarted(CrossfadeStart start)
+    {
+#if DEBUG
+        _log.LogDebug("PM_CROSSFADE start from={From} to={To} position={Position} duration={Duration}",
+            start.FromEntryId, start.ToEntryId, start.StartPositionMs, start.DurationMs);
+#endif
+        _engine.OnCrossfadeStarted(start);
+    }
+
+    // The track that faded out is released: its file may be moved or deleted again. Posted: an interrupt raises this in the middle
+    // of a queue command, before the new window is installed.
+    private void OnCrossfadeFinished() => Post(() => _engine.OnCrossfadeFinished());
+
+    private void OnTransitionChanged() => ScheduleCrossfade(TimeSpan.Zero);
+
+    private void ScheduleCrossfade(TimeSpan? delay)
+    {
+        if (_destroyed || delay is not { } wait)
+            return;
+        var due = SystemClock.UptimeMillis() + (long)wait.TotalMilliseconds;
+        if (_crossfadeDue != long.MaxValue)
+        {
+            if (_crossfadeDue <= due)
+                return;
+            _handler.RemoveCallbacks(_crossfadeStep);
+        }
+
+        _crossfadeDue = due;
+        _handler.PostAtTime(_crossfadeStep, due);
+    }
+
+    private void CrossfadeStep()
+    {
+        _crossfadeDue = long.MaxValue;
+        if (_destroyed || !_restored)
+            return;
+        ScheduleCrossfade(_adapter.Crossfader.Step());
+    }
+
+    // «Мягкая пауза и перемотка»: the command waits for the fade-out, the fade-in follows it.
+    private void Fade(SoftFadeKind kind, Action<PlaybackCoordinator> command) => Transport(engine =>
+    {
+        _fader.Run(kind, () => command(engine));
+        if (_fader.IsActive)
+        {
+            _handler.RemoveCallbacks(_fadeStep);
+            _handler.PostDelayed(_fadeStep, FadeCurve.StepMs);
+        }
+    });
+
+    private void FadeStep()
+    {
+        if (_destroyed)
+            return;
+        if (_fader.Step())
+            _handler.PostDelayed(_fadeStep, FadeCurve.StepMs);
+    }
 
     private void OnOutput(OutputDevice device)
     {
@@ -228,6 +345,13 @@ public sealed class PlaybackService : PlaybackLibraryService
         _measurementLifetime.Dispose();
         _handler.RemoveCallbacks(_tick);
         _handler.RemoveCallbacks(_pauseTimeout);
+        _handler.RemoveCallbacks(_fadeStep);
+        _handler.RemoveCallbacks(_crossfadeStep);
+        _settings.Changed -= OnSettingChanged;
+        _decks.Deck.LeadChanged -= OnLeadChanged;
+        _adapter.Crossfader.Started -= OnCrossfadeStarted;
+        _adapter.Crossfader.Finished -= OnCrossfadeFinished;
+        _adapter.TransitionChanged -= OnTransitionChanged;
         _library.Changed -= OnLibraryChange;
         _library.AnalysisChanged -= OnAnalysisChanged;
         _access.Changed -= OnAccessChange;
@@ -245,36 +369,55 @@ public sealed class PlaybackService : PlaybackLibraryService
 #if DEBUG
         _engine.Message -= LogDebugMessage;
 #endif
-        _observation.Detach();
+        foreach (var observation in _observations)
+            observation.Detach();
         if (_restored)
         {
             _engine.Pause();
             _ = _widget.Updates.UpdateAsync(null);
         }
         _session?.Release();
-        _player.Release();
+        foreach (var player in _decks.Players)
+            player.Release();
         _fileLeases.Clear();
         _session?.Dispose();
-        _forwarding.Dispose();
+        foreach (var forwarding in _forwarding)
+            forwarding.Dispose();
         _commands.Dispose();
         _callbacks.Dispose();
         _callback.Dispose();
-        _observation.Dispose();
-        _observer.Dispose();
-        _gain.Dispose();
+        foreach (var observation in _observations)
+            observation.Dispose();
+        foreach (var observer in _observers)
+            observer.Dispose();
+        foreach (var gain in _gains)
+            gain.Dispose();
 #if DEBUG
-        _capture.Close();
-        _capture.Dispose();
+        foreach (var capture in _captures)
+        {
+            capture.Close();
+            capture.Dispose();
+        }
 #endif
         _output.Dispose();
         _tick.Dispose();
         _pauseTimeout.Dispose();
+        _fadeStep.Dispose();
+        _crossfadeStep.Dispose();
         _handler.Dispose();
         base.OnDestroy();
     }
 
     internal Task HandleCommandAsync(PlaybackSessionCommand command, Bundle args) =>
-        WithSnapshot(() => HandleCommandCoreAsync(command, args)).Unwrap();
+        WithSnapshot(() =>
+        {
+            // A skip, a seek or a pause still waiting for its soft fade belongs to the queue these commands replace.
+            if (command is PlaybackSessionCommand.PlayContext or PlaybackSessionCommand.ReplaceQueue or PlaybackSessionCommand.Reset
+                or PlaybackSessionCommand.JumpTo or PlaybackSessionCommand.StartPreview or PlaybackSessionCommand.EndPreview
+                or PlaybackSessionCommand.Undo)
+                _fader.Drop();
+            return HandleCommandCoreAsync(command, args);
+        }).Unwrap();
 
     private static PreviewItem ReadPreview(Bundle args)
     {
@@ -363,7 +506,8 @@ public sealed class PlaybackService : PlaybackLibraryService
                 await _resumePoints.FlushAsync().ConfigureAwait(false);
                 break;
             case PlaybackSessionCommand.SkipForReaction:
-                _engine.SkipForReaction(entry);
+                // «Не нравится» skips like the next button: with the soft fade, and only if the track still plays when it ends.
+                Fade(SoftFadeKind.Skip, engine => engine.SkipForReaction(entry));
                 break;
             case PlaybackSessionCommand.JumpTo:
                 _requests.Supersede();
@@ -411,9 +555,16 @@ public sealed class PlaybackService : PlaybackLibraryService
             case PlaybackSessionCommand.DebugCapture:
                 var name = args.GetString("name") ?? "";
                 if (name.Length == 0)
-                    _capture.Close();
+                {
+                    foreach (var capture in _captures)
+                        capture.Close();
+                }
                 else if (name.Length <= 40 && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
-                    _capture.Arm(CacheDir!.AbsolutePath, "pm-pcm-" + name);
+                {
+                    // A crossfade sounds on both players: each one writes its own file, the second one with the suffix «-b».
+                    _captures[0].Arm(CacheDir!.AbsolutePath, "pm-pcm-" + name);
+                    _captures[1].Arm(CacheDir!.AbsolutePath, "pm-pcm-" + name + "-b");
+                }
                 else
                     throw new ArgumentException("Capture name must be an ASCII label.");
                 break;
@@ -466,6 +617,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         return await WithSnapshot(() =>
         {
             turn.Token.ThrowIfCancellationRequested();
+            _fader.Drop();
             PlaybackWindow window;
             if (request.Queue is { } queue)
             {
@@ -594,6 +746,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     internal Task<MediaSession.MediaItemsWithStartPosition> SetMediaItemsAsync(long[] tracks, int index, long positionMs) =>
         WithSnapshot(() =>
         {
+            _fader.Drop();
             _engine.PlayContext(new(new("tracks"), tracks, Math.Max(0, index)), replace: true, play: false);
             if (positionMs >= 0)
                 _engine.SeekTo(positionMs);
@@ -614,7 +767,7 @@ public sealed class PlaybackService : PlaybackLibraryService
                 _restored = true;
                 _engine.Restore(snapshot, installWindow);
             }
-            else if (installWindow && _player.MediaItemCount == 0 && !_engine.Window.Items.IsEmpty)
+            else if (installWindow && Lead.MediaItemCount == 0 && !_engine.Window.Items.IsEmpty)
             {
                 _adapter.SetWindow(_engine.Window, _engine.PositionMs);
             }
@@ -676,7 +829,8 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     private void Publish(object? sender, PlaybackState state)
     {
-        _forwarding.UpdateModes(state.Queue.Shuffle, (int)state.Queue.Repeat);
+        foreach (var forwarding in _forwarding)
+            forwarding.UpdateModes(state.Queue.Shuffle, (int)state.Queue.Repeat);
         ShowButtons(state);
         _stream.Publish(sender, state);
         ScheduleTick();
@@ -688,7 +842,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         {
             _log.LogDebug("PM_STATE playing={Playing} track={Track} position={Position} repeat={Repeat} shuffle={Shuffle} timer={Timer} native={Native} count={Count} wants={Wants} suppression={Suppression}",
                 state.IsPlaying, state.Queue.Current?.TrackId, state.PositionMs, state.Queue.Repeat, state.Queue.Shuffle, state.Sleep.Choice,
-                _player.PlaybackState, _player.MediaItemCount, _player.PlayWhenReady, _player.PlaybackSuppressionReason);
+                Lead.PlaybackState, Lead.MediaItemCount, Lead.PlayWhenReady, Lead.PlaybackSuppressionReason);
         }
         _debugState = state;
         if (_reportedGain != state.Loudness)
@@ -772,6 +926,7 @@ public sealed class PlaybackService : PlaybackLibraryService
 
         CheckAccess();
         _engine.Tick();
+        ScheduleCrossfade(_adapter.Crossfader.Step());
         ScheduleTick();
         SchedulePauseTimeout();
     }
@@ -937,35 +1092,51 @@ public sealed class PlaybackService : PlaybackLibraryService
         public void Play()
         {
             service._log.LogInformation("Media session received a play command");
-            service.Transport(engine => engine.Play());
+            service.Fade(SoftFadeKind.Resume, engine => engine.Play());
         }
 
         public void Pause()
         {
             service._log.LogInformation("Media session received a pause command");
-            service.Transport(engine => engine.Pause());
+            service.Fade(SoftFadeKind.Pause, engine => engine.Pause());
         }
 
         public void Stop()
         {
             service._log.LogInformation("Media session received a stop command");
-            service.Transport(engine => engine.Stop());
+            service.Transport(engine =>
+            {
+                service._fader.Drop();
+                engine.Stop();
+            });
         }
 
-        public void Next() => service.Transport(engine => engine.Next());
-        public void Previous() => service.Transport(engine => engine.Previous());
-        public void Seek(long positionMs) => service.Transport(engine => engine.SeekTo(Math.Max(0, positionMs)));
+        public void Next() => service.Fade(SoftFadeKind.Skip, engine => engine.Next());
+        public void Previous() => service.Fade(SoftFadeKind.Skip, engine => engine.Previous());
+        public void Seek(long positionMs) => service.Fade(SoftFadeKind.Seek, engine => engine.SeekTo(Math.Max(0, positionMs)));
         public void SetShuffle(bool enabled) => service.Transport(engine => engine.SetShuffle(enabled));
         public void SetRepeat(int repeat) => service.Transport(engine => engine.SetRepeat((RepeatMode)repeat));
     }
 
-    private sealed class PlayerObserver(PlaybackService service) : Java.Lang.Object, PlaybackObserver.IHost
+    // Each player has an observer. Only the events of the lead reach the queue; the other player reports whether the next track is
+    // prepared or failed, and when the track that fades out has ended.
+    private sealed class PlayerObserver(PlaybackService service, int index) : Java.Lang.Object, PlaybackObserver.IHost
     {
         private PauseReason? _pendingPauseReason;
         private long? _lastOutgoingPositionMs;
 
+        private bool Leads => service._decks.Deck.IsLead(index);
+
+        private void Side(Action<CrossfadeDeck> update)
+        {
+            update(service._decks.Deck);
+            service.Post(() => service.ScheduleCrossfade(TimeSpan.Zero));
+        }
+
         public void MediaTransition(long repeatedEntryId, int reason)
         {
+            if (!Leads)
+                return;
             var outgoingPos = _lastOutgoingPositionMs;
             _lastOutgoingPositionMs = null;
             var mediaReason = Enum.IsDefined(typeof(MediaTransitionReason), reason)
@@ -981,6 +1152,8 @@ public sealed class PlaybackService : PlaybackLibraryService
 
         public void PositionDiscontinuity(long fromEntryId, long fromPositionMs, long toEntryId, long toPositionMs, int reason)
         {
+            if (!Leads)
+                return;
             if (reason == DiscontinuityReasonAutoTransition)
             {
                 _lastOutgoingPositionMs = fromPositionMs;
@@ -1004,6 +1177,8 @@ public sealed class PlaybackService : PlaybackLibraryService
 
         public void PlayWhenReadyChanged(bool playWhenReady, int reason)
         {
+            if (!Leads)
+                return;
             // Phone round 2, issue 5. Lower to Debug with the media session command diagnostics.
             service._log.LogInformation("Media3 play request changed to {Play} (reason {Reason})", playWhenReady, reason);
             _pendingPauseReason = playWhenReady
@@ -1017,43 +1192,70 @@ public sealed class PlaybackService : PlaybackLibraryService
                 };
         }
 
-        public void PlayerEnded() => service.Post(() =>
+        public void PlayerEnded()
         {
-            if (service._player.PlaybackState == StateEnded)
+            if (Leads)
+                OnLeadEnded();
+            else
+                Side(deck => deck.OnState(index));
+        }
+
+        private void OnLeadEnded() => service.Post(() =>
+        {
+            if (service.Lead.PlaybackState == StateEnded)
                 service._engine.OnEnded();
             service.SchedulePauseTimeout();
         });
 
         public void PausedAtEnd()
         {
+            if (!Leads)
+                return;
             var entry = CurrentEntryId();
             service.Post(() =>
             {
-                if (!service._player.PlayWhenReady && CurrentEntryId() == entry)
+                if (!service.Lead.PlayWhenReady && CurrentEntryId() == entry)
                     service._engine.OnPauseAtEnd();
             });
         }
 
         public void PlayerEvents(PlayerEvents? events)
         {
+            if (!Leads)
+            {
+                if (events?.Contains(EventPlaybackStateChanged) == true)
+                    Side(deck => deck.OnState(index));
+                return;
+            }
+
+            // A pause or a transient loss of focus silences the track that fades out at once, before the queue hears of it.
+            if (events?.ContainsAny(EventPlaybackStateChanged, EventPlayWhenReadyChanged, EventPlaybackSuppressionReasonChanged) == true)
+                Side(deck => deck.OnState(index));
+            // The steps of a fade (10 ms) and of a crossfade change only the volume: nothing of the queue to observe.
+            if (events?.Size() == 1 && events.Contains(EventVolumeChanged))
+            {
+#if DEBUG
+                service.Post(() => service._log.LogDebug("Playback volume {Volume:F4}", service.Lead.Volume));
+#endif
+                return;
+            }
+
             var reason = _pendingPauseReason;
             _pendingPauseReason = null;
             service.Post(() =>
             {
                 service._engine.ObservePlayer(
-                    service._player.PlaybackSuppressionReason == PlaybackSuppressionReasonTransientAudioFocusLoss,
+                    service.Lead.PlaybackSuppressionReason == PlaybackSuppressionReasonTransientAudioFocusLoss,
                     reason);
                 service.ScheduleTick();
                 service.SchedulePauseTimeout();
 #if DEBUG
                 if (events?.Contains(EventPlaybackStateChanged) == true)
                     service._log.LogDebug("PM_NATIVE state={State} position={Position} count={Count} wants={Wants} suppression={Suppression}",
-                        service._player.PlaybackState, service._player.CurrentPosition, service._player.MediaItemCount,
-                        service._player.PlayWhenReady, service._player.PlaybackSuppressionReason);
+                        service.Lead.PlaybackState, service.Lead.CurrentPosition, service.Lead.MediaItemCount,
+                        service.Lead.PlayWhenReady, service.Lead.PlaybackSuppressionReason);
                 if (events?.Contains(EventIsPlayingChanged) == true)
-                    service._log.LogDebug("Playback IsPlaying {IsPlaying}", service._player.IsPlaying);
-                if (events?.Contains(EventVolumeChanged) == true)
-                    service._log.LogDebug("Sleep timer volume {Volume:F4}", service._player.Volume);
+                    service._log.LogDebug("Playback IsPlaying {IsPlaying}", service.Lead.IsPlaying);
 #endif
             });
         }
@@ -1062,6 +1264,13 @@ public sealed class PlaybackService : PlaybackLibraryService
         {
             if (error is null)
                 return;
+            if (!Leads)
+            {
+                // The next track could not be prepared, or the one that fades out failed: no crossfade, the lead plays on.
+                service._log.LogWarning("Media3 error {Code} on the second player during a crossfade", error.ErrorCode);
+                Side(deck => deck.OnSideError(index));
+                return;
+            }
 
             var issue = error.ErrorCode is PlaybackException.ErrorCodeIoFileNotFound or PlaybackException.ErrorCodeIoNoPermission
                 ? PlaybackIssue.FileMissing : PlaybackIssue.DecodeFailed;
@@ -1072,19 +1281,19 @@ public sealed class PlaybackService : PlaybackLibraryService
                 _ => issue,
             };
             var id = EntryForError(error);
-            var play = service._player.PlayWhenReady;
+            var play = service.Lead.PlayWhenReady;
             service._log.LogWarning("Media3 playback error {Code}, entry {Entry}", error.ErrorCode, id);
             service.Post(() =>
             {
                 // The address of a preview stream that expired answers with a bad HTTP status (403): it may be resolved once more.
-                if (error.Equals(service._player.PlayerError))
+                if (error.Equals(service.Lead.PlayerError))
                     service._engine.OnPlayerError(service._engine.IsPreviewing ? previewIssue : issue, id, play);
             });
         }
 
         private long? EntryForError(PlaybackException error)
         {
-            var player = service._player;
+            var player = service.Lead;
             var timeline = player.CurrentTimeline;
             if (error is ExoPlaybackException { MediaPeriodId.PeriodUid: { } uid } && timeline is not null)
             {
@@ -1101,10 +1310,12 @@ public sealed class PlaybackService : PlaybackLibraryService
         }
 
         private long? CurrentEntryId()
-            => service._player.CurrentMediaItem?.MediaMetadata?.Extras?.GetLong(ReplayGainAudioProcessor.Entry);
+            => service.Lead.CurrentMediaItem?.MediaMetadata?.Extras?.GetLong(ReplayGainAudioProcessor.Entry);
 
         public void AudioStarted(long startTimeMs)
         {
+            if (!Leads)
+                return;
             var elapsed = SystemClock.ElapsedRealtime() -
                 (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - startTimeMs);
             service._log.LogInformation("PM_PERF audio_position_advancing {ElapsedMs}", elapsed);

@@ -285,6 +285,16 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     /// «Автопродолжение по умолчанию»: whether a new queue goes on with similar tracks of the collection.
     /// </summary>
     public bool Autoplay => settings.Get(SettingsKeys.Autoplay);
+
+    /// <summary>
+    /// «Кроссфейд»: the overlap of two tracks in seconds, 0 while it is off.
+    /// </summary>
+    public int Crossfade => settings.Get(SettingsKeys.Crossfade);
+
+    /// <summary>
+    /// «Мягкая пауза и перемотка»: whether pause, resume, skips and seeks fade.
+    /// </summary>
+    public bool SoftFades => settings.Get(SettingsKeys.SoftFades);
     /// <summary>
     /// Whether exports remove paths and names.
     /// </summary>
@@ -615,6 +625,8 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
             var name when name == SettingsKeys.Theme.Name => nameof(Theme),
             var name when name == SettingsKeys.CoverAccent.Name => nameof(CoverAccent),
             var name when name == SettingsKeys.Autoplay.Name => nameof(Autoplay),
+            var name when name == SettingsKeys.Crossfade.Name => nameof(Crossfade),
+            var name when name == SettingsKeys.SoftFades.Name => nameof(SoftFades),
             var name when name == SettingsKeys.ScrubExport.Name => nameof(Scrub),
             _ => null,
         };

@@ -10,22 +10,38 @@ using Uri = Android.Net.Uri;
 
 namespace PocketMusic.Android.Playback;
 
-internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor gain, MediaSessionArtwork artwork, Uri placeholder,
+internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGainAudioProcessor> processors, MediaSessionArtwork artwork, Uri placeholder,
     Func<PlaceholderArt, Uri> placeholderUri, Func<string, Uri> mediaUri, IStreamPolicy previews) : IPlaybackPlayer, IPreviewPlayer
 {
+    private readonly Crossfader _crossfader = new(decks.Deck);
+
     public void InvalidateArtwork() => artwork.Invalidate();
 
-    public int CurrentIndex => player.MediaItemCount == 0 ? -1 : player.CurrentMediaItemIndex;
-    public long PositionMs => player.CurrentPosition;
-    public long? DurationMs => player.Duration >= 0 ? player.Duration : null;
-    public bool IsPlaying => player.IsPlaying;
-    public bool WantsPlayback => player.PlayWhenReady;
-    public bool LoudnessAvailable => gain.IsAvailable;
+    private IExoPlayer Lead => decks.Lead;
+
+    /// <summary>
+    /// Carries out the crossfades of the queue; the service steps it on the main thread.
+    /// </summary>
+    internal Crossfader Crossfader => _crossfader;
+
+    /// <summary>
+    /// Raised when the plan of the next transition changes, so the service steps the crossfader again.
+    /// </summary>
+    internal event Action? TransitionChanged;
+
+    public int CurrentIndex => Lead.MediaItemCount == 0 ? -1 : Lead.CurrentMediaItemIndex;
+    public long PositionMs => Lead.CurrentPosition;
+    public long? DurationMs => Lead.Duration >= 0 ? Lead.Duration : null;
+    public bool IsPlaying => Lead.IsPlaying;
+    public bool WantsPlayback => Lead.PlayWhenReady;
+    public bool LoudnessAvailable => processors.All(processor => processor.IsAvailable);
+    public bool IsCrossfading => _crossfader.IsMixing;
     private const string LyricsOffset = "pocketmusic.lyrics_offset_ms";
     private int _lyricsIndex = -2;
     private long? _lyricsOffset;
     private float _volume = 1;
     private float _transition = 1;
+    private float _soft = 1;
 
     public long? CurrentLyricsOffsetMs
     {
@@ -33,7 +49,7 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
         {
             var index = CurrentIndex;
             if (index == _lyricsIndex) return _lyricsOffset;
-            using var item = index < 0 ? null : player.CurrentMediaItem;
+            using var item = index < 0 ? null : Lead.CurrentMediaItem;
             using var metadata = item?.MediaMetadata;
             using var extras = metadata?.Extras;
             _lyricsOffset = extras?.GetLong(LyricsOffset);
@@ -44,55 +60,73 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
 
     internal void InvalidateLyricsOffset() => _lyricsIndex = -2;
 
+    public void SetTransition(TransitionPlan plan)
+    {
+        _crossfader.Plan = plan;
+        TransitionChanged?.Invoke();
+    }
+
     public void SetWindow(PlaybackWindow window, long positionMs)
     {
+        _crossfader.Interrupt();
         InvalidateLyricsOffset();
         if (window.Items.IsEmpty)
         {
-            player.ClearMediaItems();
+            Lead.ClearMediaItems();
             return;
         }
 
-        PlaybackMediaItems.Replace(player, Items(window.Items), window.CurrentIndex, positionMs);
-        player.Prepare();
+        PlaybackMediaItems.Replace(Lead, Items(window.Items), window.CurrentIndex, positionMs);
+        Lead.Prepare();
     }
 
     public void AddItems(int index, IReadOnlyList<WindowItem> items)
     {
         InvalidateLyricsOffset();
-        PlaybackMediaItems.Insert(player, index, Items(items));
+        PlaybackMediaItems.Insert(Lead, index, Items(items));
     }
 
     // The same media ID and URI: Media3 swaps the metadata of the item and keeps its stream and position.
     public void UpdateMetadata(int index, WindowItem item)
     {
-        if (index >= 0 && index < player.MediaItemCount)
-            player.ReplaceMediaItem(index, Item(item));
+        if (index >= 0 && index < Lead.MediaItemCount)
+            Lead.ReplaceMediaItem(index, Item(item));
     }
 
     public void RemoveItems(int start, int end)
     {
         InvalidateLyricsOffset();
-        player.RemoveMediaItems(start, end);
+        Lead.RemoveMediaItems(start, end);
     }
-    public void Seek(int index, long positionMs) => player.SeekTo(index, positionMs);
+
+    public void Seek(int index, long positionMs)
+    {
+        // A skip or a seek during a crossfade ends it: the track that faded out stops, the new one plays at full volume.
+        _crossfader.Interrupt();
+        Lead.SeekTo(index, positionMs);
+    }
 
     public void Play()
     {
-        if (player.PlaybackState == BasePlayer.InterfaceConsts.StateIdle && player.MediaItemCount > 0)
-            player.Prepare();
-        player.Play();
+        if (Lead.PlaybackState == BasePlayer.InterfaceConsts.StateIdle && Lead.MediaItemCount > 0)
+            Lead.Prepare();
+        Lead.Play();
     }
 
-    public void Pause() => player.Pause();
-    public void SetRepeatOne(bool enabled) => player.RepeatMode = enabled
+    public void Pause()
+    {
+        _crossfader.Interrupt();
+        Lead.Pause();
+    }
+
+    public void SetRepeatOne(bool enabled) => Lead.RepeatMode = enabled
         ? BasePlayer.InterfaceConsts.RepeatModeOne : BasePlayer.InterfaceConsts.RepeatModeOff;
 
-    public void SetPauseAtEnd(bool enabled) => player.PauseAtEndOfMediaItems = enabled;
+    public void SetPauseAtEnd(bool enabled) => Lead.PauseAtEndOfMediaItems = enabled;
     public void SetVolume(float volume)
     {
         _volume = volume;
-        player.Volume = _volume * _transition;
+        ApplyVolume();
     }
 
     /// <summary>
@@ -104,18 +138,37 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
     internal void SetTransitionGain(float gain)
     {
         _transition = Math.Clamp(gain, 0, 1);
-        player.Volume = _volume * _transition;
+        ApplyVolume();
     }
+
+    /// <summary>
+    /// Sets the gain of «Мягкая пауза и перемотка».
+    /// </summary>
+    /// <param name="gain">
+    /// 0 for silence, 1 for the volume of the coordinator.
+    /// </param>
+    internal void SetSoftGain(float gain)
+    {
+        _soft = Math.Clamp(gain, 0, 1);
+        ApplyVolume();
+    }
+
+    private void ApplyVolume() => decks.Deck.SetVolume(_volume * _transition * _soft);
 
     public void SetGains(IReadOnlyDictionary<long, LoudnessInfo> gains)
     {
         var entries = gains.Where(pair => pair.Value.GainDb != 0).ToArray();
-        gain.SetGains(entries.Select(pair => pair.Key).ToArray(),
-            entries.Select(pair => pair.Value.GainDb).ToArray(), entries.Select(pair => pair.Value.RequiresLimiter).ToArray());
+        var ids = entries.Select(pair => pair.Key).ToArray();
+        var db = entries.Select(pair => pair.Value.GainDb).ToArray();
+        var limit = entries.Select(pair => pair.Value.RequiresLimiter).ToArray();
+        // Both players know every gain: the track that fades in keeps its gain when its player becomes the lead.
+        foreach (var processor in processors)
+            processor.SetGains(ids, db, limit);
     }
 
     public void PlayPreview(PreviewItem item, long positionMs, bool play)
     {
+        _crossfader.Interrupt();
         InvalidateLyricsOffset();
         using var metadata = new MediaMetadata.Builder()
             .SetTitle(item.Title)!
@@ -129,12 +182,12 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
             .SetUri(item.StreamUrl)!
             .SetMediaMetadata(metadata)!
             .Build()!;
-        player.RepeatMode = BasePlayer.InterfaceConsts.RepeatModeOff;
+        Lead.RepeatMode = BasePlayer.InterfaceConsts.RepeatModeOff;
         if (PreviewStreamPolicy.IsBandcamp(item.StreamUrl) || item.StreamUrl.StartsWith("file:", StringComparison.Ordinal))
         {
             // A copy in staging («Послушать новую» of «Нужна проверка») is a local file the default source reads.
-            // Bandcamp: the reader of its client behind the outbound boundary, through the default source of the player.
-            player.SetMediaItem(mediaItem, positionMs);
+            // Bandcamp: the reader of its client behind the outbound boundary, through the default source of the Lead.
+            Lead.SetMediaItem(mediaItem, positionMs);
         }
         else
         {
@@ -145,17 +198,17 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
             {
                 // SoundCloud gives its streams as HLS playlists: the HLS source of Media3 reads the playlist and its segments.
                 using var hls = new AndroidX.Media3.ExoPlayer.Hls.HlsMediaSource.Factory(factory);
-                player.SetMediaSource(hls.CreateMediaSource(mediaItem)!, positionMs);
+                Lead.SetMediaSource(hls.CreateMediaSource(mediaItem)!, positionMs);
             }
             else
             {
                 using var sourceFactory = new ProgressiveMediaSource.Factory(factory);
-                player.SetMediaSource(sourceFactory.CreateMediaSource(mediaItem)!, positionMs);
+                Lead.SetMediaSource(sourceFactory.CreateMediaSource(mediaItem)!, positionMs);
             }
         }
-        player.Prepare();
+        Lead.Prepare();
         if (play)
-            player.Play();
+            Lead.Play();
     }
 
     public MediaItem[] Items(IEnumerable<WindowItem> items) => items.Select(Item).ToArray();

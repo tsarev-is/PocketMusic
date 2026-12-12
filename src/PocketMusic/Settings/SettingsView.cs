@@ -42,6 +42,8 @@ public sealed class SettingsView : UserControl
     private readonly SettingsRow _theme;
     private readonly SettingsRow _accent;
     private readonly SettingsRow _autoplay;
+    private readonly SettingsRow _crossfade;
+    private readonly SettingsRow _softFades;
     private readonly SettingsRow? _equalizer;
     private readonly Button _clearCache;
     private readonly Button _access;
@@ -70,7 +72,12 @@ public sealed class SettingsView : UserControl
         _autoplay = Toggle(Texts.EditionTexts.AutoplayDefault, async () => await _model.SetAsync(SettingsKeys.Autoplay, !_model.Autoplay));
         _autoplay.Name = "AutoplayDefault";
         _autoplay.Description = Texts.EditionTexts.AutoplayDefaultHint;
-        var playback = Group(Strings.SettingsPlayback, _loudness, _preamp, _autoplay);
+        _crossfade = Row(CrossfadeTexts.Title, Strings.SettingsChoice, OpenCrossfade);
+        _crossfade.Name = "CrossfadeRow";
+        _crossfade.Description = CrossfadeTexts.Hint;
+        _softFades = Toggle(CrossfadeTexts.SoftFades, async () => await _model.SetAsync(SettingsKeys.SoftFades, !_model.SoftFades));
+        _softFades.Name = "SoftFadesRow";
+        var playback = Group(Strings.SettingsPlayback, _loudness, _preamp, _autoplay, _crossfade, _softFades);
         if (model.Equalizer is { } equalizer)
         {
             _equalizer = Link(EqualizerTexts.Title, new SettingsEqualizerRef());
@@ -309,6 +316,12 @@ public sealed class SettingsView : UserControl
             case nameof(SettingsViewModel.Autoplay):
                 _autoplay.IsOn = _model.Autoplay;
                 break;
+            case nameof(SettingsViewModel.Crossfade):
+                _crossfade.Value = CrossfadeTexts.Value(_model.Crossfade);
+                break;
+            case nameof(SettingsViewModel.SoftFades):
+                _softFades.IsOn = _model.SoftFades;
+                break;
         }
     }
 
@@ -319,6 +332,8 @@ public sealed class SettingsView : UserControl
         _theme.Value = ThemeLabel(_model.Theme);
         _accent.IsOn = _model.CoverAccent;
         _autoplay.IsOn = _model.Autoplay;
+        _crossfade.Value = CrossfadeTexts.Value(_model.Crossfade);
+        _softFades.IsOn = _model.SoftFades;
     }
 
     private void UpdateEqualizer()
@@ -428,14 +443,25 @@ public sealed class SettingsView : UserControl
     private void OpenLoudness() => OpenChoice(_loudness, Strings.SettingsLoudness, _model.Loudness, LoudnessLabel,
         [LoudnessMode.Off, LoudnessMode.Auto], mode => _model.SetAsync(SettingsKeys.LoudnessMode, mode));
 
+    private void OpenCrossfade() => OpenChoice(_crossfade, CrossfadeTexts.Title, _model.Crossfade, CrossfadeTexts.Value,
+        [.. Enumerable.Range(0, TransitionPlanner.MaximumSeconds + 1)], seconds => _model.SetAsync(SettingsKeys.Crossfade, seconds),
+        CrossfadeTexts.Hint);
+
     private void OpenTheme() => OpenChoice(_theme, Strings.SettingsTheme, _model.Theme, ThemeLabel,
         [ThemeChoice.System, ThemeChoice.Dark, ThemeChoice.Light], theme => _model.SetAsync(SettingsKeys.Theme, theme));
 
     private void OpenChoice<T>(SettingsRow row, string heading, T selected, Func<T, string> label, T[] values,
-        Func<T, Task> choose)
+        Func<T, Task> choose, string? hint = null)
     {
         if (this.FindAncestorOfType<SheetHost>() is not { } host) return;
         var body = new StackPanel();
+        if (hint is not null)
+        {
+            var text = SettingsLayout.Text(hint, "Subhead");
+            text.Name = "ChoiceHint";
+            text.Margin = new Thickness(0, 0, 0, 8);
+            body.Children.Add(text);
+        }
         foreach (var value in values)
         {
             var option = new RadioButton

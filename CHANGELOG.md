@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- «Кроссфейд» from 1 to 12 s in «Воспроизведение» (albums in order stay gapless) and «Мягкая пауза и перемотка».
 - A resizable home screen widget with playback controls, resume from the saved position and a ♥ button in the larger layout.
 - Smart playlists with live rule previews, daily random selections and «Сохранить копией». Playlist folders support playback, shuffle and undo after deletion. Backups keep the rules and folders. M3U8 skips smart playlists that use listening history.
 - Ten-band equalizer with presets and a setting of its own for the speaker, wired headphones and Bluetooth, in «Воспроизведение» and in the menu of «Сейчас играет».

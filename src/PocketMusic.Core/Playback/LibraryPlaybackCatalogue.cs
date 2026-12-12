@@ -57,7 +57,7 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
                 {gain}, t.recording_id,
                 f.container IS 'webm' AND EXISTS (
                     SELECT 1 FROM provenance p WHERE p.file_id = f.id AND p.source = 'download'),
-                {lyricsOffset}
+                {lyricsOffset}, t.disc_no, t.track_no
             FROM track t
             JOIN recording rec ON rec.id = t.recording_id
             LEFT JOIN release r ON r.id = t.release_id
@@ -72,7 +72,10 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
                 reader.GetStringOrNull(5), reader.GetStringOrNull(6), reader.GetInt64OrNull(7),
                 new(reader.GetDoubleOrNull(8), reader.GetDoubleOrNull(9),
                     reader.GetDoubleOrNull(10), reader.GetDoubleOrNull(11)),
-                reader.GetInt64(12)) { IsDownloadedWebm = reader.GetBoolean(13), LyricsOffsetMs = reader.GetInt64(14) }, parameters)
+                reader.GetInt64(12)) {
+                    IsDownloadedWebm = reader.GetBoolean(13), LyricsOffsetMs = reader.GetInt64(14),
+                    DiscNumber = (int?)reader.GetInt64OrNull(15), TrackNumber = (int?)reader.GetInt64OrNull(16),
+                }, parameters)
                 .ToDictionary(track => track.TrackId);
         });
     }

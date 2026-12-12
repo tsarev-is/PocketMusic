@@ -16,4 +16,14 @@ public sealed record PlaybackTrack(long TrackId, string Title, string? Path,
     /// Signed offset from recording lyrics to the timing of this playable file.
     /// </summary>
     public long LyricsOffsetMs { get; init; }
+
+    /// <summary>
+    /// The disc of the track in its release, when the tags give it.
+    /// </summary>
+    public int? DiscNumber { get; init; }
+
+    /// <summary>
+    /// The number of the track on its disc, when the tags give it.
+    /// </summary>
+    public int? TrackNumber { get; init; }
 }

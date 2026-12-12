@@ -63,6 +63,12 @@ public sealed partial class PlaybackCoordinator
     private Task _lastCheckpoint = Task.CompletedTask;
     private readonly Func<bool>? _autoplay;
     private long _skips;
+    private int _crossfadeSeconds;
+    private TransitionPlan _transition = TransitionPlan.None;
+    // The file of the track that fades out: it stays leased until the player has let it go.
+    private string? _fadingPath;
+    // Entries the owner moved by hand in this queue: they never continue an album gapless.
+    private readonly HashSet<long> _moved = [];
 
     /// <summary>
     /// Creates a coordinator for an application-thread player and its persistence ports.
@@ -104,6 +110,10 @@ public sealed partial class PlaybackCoordinator
     public long PositionMs => _preview is not null ? Math.Max(0, _player.PositionMs)
         : CurrentPlayerItem()?.Entry.EntryId == _queue.Current?.EntryId && _window.CurrentIndex >= 0
         ? Math.Max(0, _player.PositionMs) : _position;
+    /// <summary>
+    /// Gets how the current track hands over to the next one.
+    /// </summary>
+    public TransitionPlan Transition => _transition;
     /// <summary>
     /// Indicates whether playback, an active timer, or a queue write needs periodic attention.
     /// </summary>
@@ -225,6 +235,7 @@ public sealed partial class PlaybackCoordinator
             _journal.Transition(next.Current, JournalTransitionIntent.SeekAway, finalPositionMs: outgoingPos);
 
         _undoable.Clear();
+        _moved.Clear();
         Remember(replace ? UndoRecord.Replace(_queue, outgoingPos, _player.WantsPlayback) : null);
         _issues = _issues.Clear();
         _reported.Clear();
@@ -289,6 +300,7 @@ public sealed partial class PlaybackCoordinator
         if (offset < 0 && index > _queue.CurrentIndex && _queue.Entries[index].Part == QueuePart.Autoplay)
         {
             // «Выше» keeps a track the app only guessed at.
+            _moved.Add(entryId);
             EditQueue(_queue.Pin(index), UndoRecord.Move(_queue, index), PlaybackMessageKind.Moved);
             return;
         }
@@ -308,7 +320,10 @@ public sealed partial class PlaybackCoordinator
             return;
         var updated = _queue.Move(from, _queue.CurrentIndex + upcomingIndex + 1);
         if (updated != _queue)
+        {
+            _moved.Add(entryId);
             EditQueue(updated, UndoRecord.Move(_queue, from), PlaybackMessageKind.Moved);
+        }
     }
 
     /// <summary>
@@ -511,7 +526,8 @@ public sealed partial class PlaybackCoordinator
         if (_queue.Current is null)
             return;
 
-        if (_catalogue.CanReadFiles && PositionMs <= PlaybackTuning.PreviousThresholdMs)
+        // During a crossfade the new track has just started: «Предыдущий» returns to its beginning.
+        if (_catalogue.CanReadFiles && PositionMs <= PlaybackTuning.PreviousThresholdMs && !_player.IsCrossfading)
         {
             for (var index = _queue.CurrentIndex - 1; index >= 0; index--)
             {
@@ -687,6 +703,43 @@ public sealed partial class PlaybackCoordinator
         PlanGains(_window);
         Publish();
     }
+
+    /// <summary>
+    /// Applies «Кроссфейд» from the next transition on; the track that plays goes on.
+    /// </summary>
+    /// <param name="seconds">
+    /// 0 when the crossfade is off, otherwise from 1 to 12.
+    /// </param>
+    public void SetCrossfade(int seconds)
+    {
+        _crossfadeSeconds = Math.Clamp(seconds, 0, TransitionPlanner.MaximumSeconds);
+        Publish();
+    }
+
+    /// <summary>
+    /// Moves the queue to the track the player has started a crossfade into. The track that fades out is completed in the journal at the
+    /// end of the overlap, the new one starts sounding now.
+    /// </summary>
+    /// <param name="start">
+    /// The crossfade that has started.
+    /// </param>
+    public void OnCrossfadeStarted(CrossfadeStart start)
+    {
+        _fadingPath = _window.Items.FirstOrDefault(item => item.Entry.EntryId == start.FromEntryId)?.Track.Path;
+        if (_queue.Current?.EntryId != start.FromEntryId || CurrentPlayerItem()?.Entry.EntryId != start.ToEntryId)
+        {
+            OnMediaTransition();
+            UpdateFileLeases();
+            return;
+        }
+
+        OnMediaTransition(mediaReason: MediaTransitionReason.Auto, outgoingPositionMs: start.StartPositionMs + start.DurationMs);
+    }
+
+    /// <summary>
+    /// Lets the file of the track that faded out go once the player has freed it.
+    /// </summary>
+    public void OnCrossfadeFinished() => UpdateFileLeases();
 
     /// <summary>
     /// Replaces or cancels the sleep timer.
@@ -1408,6 +1461,8 @@ public sealed partial class PlaybackCoordinator
         if (next.CurrentIndex >= 0)
         {
             var following = next.CurrentIndex + 1;
+            if (_fadingPath is not null)
+                _fileLeases?.Hold(_fadingPath, null);
             _fileLeases?.Hold(next.Items[next.CurrentIndex].Track.Path,
                 following < next.Items.Length ? next.Items[following].Track.Path : null);
         }
@@ -1445,8 +1500,9 @@ public sealed partial class PlaybackCoordinator
     private void UpdateFileLeases()
     {
         if (_fileLeases is null || _installingWindow) return;
+        if (_fadingPath is not null && !_player.IsCrossfading) _fadingPath = null;
         if (_preview is not null) _fileLeases.Clear();
-        else _fileLeases.Update(CurrentPlayerItem()?.Track.Path, NextPlayerItem()?.Track.Path);
+        else _fileLeases.Update(CurrentPlayerItem()?.Track.Path, NextPlayerItem()?.Track.Path, _fadingPath);
     }
 
     private void PlanGains(PlaybackWindow window, int retainThrough = -1)
@@ -1598,6 +1654,7 @@ public sealed partial class PlaybackCoordinator
     private void Publish()
     {
         UpdateFileLeases();
+        UpdateTransition();
         var info = _gains.GetValueOrDefault(_queue.Current?.EntryId ?? 0, new(LoudnessBasis.NoData));
         if (!_player.LoudnessAvailable && _loudnessMode != LoudnessMode.Off)
             info = new(LoudnessBasis.Unavailable);
@@ -1614,6 +1671,41 @@ public sealed partial class PlaybackCoordinator
             State = state;
             StateChanged?.Invoke(this, state);
         }
+    }
+
+    private void UpdateTransition()
+    {
+        var plan = PlanTransition();
+        if (plan == _transition)
+            return;
+        _transition = plan;
+        _player.SetTransition(plan);
+    }
+
+    private TransitionPlan PlanTransition()
+    {
+        if (_preview is not null || CurrentPlayerItem() is not { } current || current.Entry.EntryId != _queue.Current?.EntryId)
+            return TransitionPlan.None;
+
+        var next = NextPlayerItem();
+        return TransitionPlanner.Plan(new(current, next)
+        {
+            Shuffled = _queue.Shuffle,
+            RepeatOne = NativeRepeatOne,
+            StopAtEnd = _timer.Choice == SleepChoice.EndOfTrack || _queue.StopAfterCurrent,
+            CurrentDurationMs = _player.DurationMs,
+            // The window leaves out entries that cannot play: when one stands between the two, the current track plays out and the
+            // missing one is skipped with its notice, as without a crossfade.
+            NextUnavailable = next is not null && LogicalNext() is { } logical && logical.EntryId != next.Entry.EntryId,
+            MovedByHand = _moved.Contains(current.Entry.EntryId) || next is not null && _moved.Contains(next.Entry.EntryId),
+        }, _crossfadeSeconds);
+    }
+
+    private QueueEntry? LogicalNext()
+    {
+        foreach (var index in _queue.NextIndices(automatic: false))
+            return _queue.Entries[index];
+        return null;
     }
 
     private void Notify(PlaybackMessageKind kind, string? title = null, long? trackId = null, Guid? token = null, int count = 0)

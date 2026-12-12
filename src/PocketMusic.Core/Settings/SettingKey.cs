@@ -79,6 +79,16 @@ public static class SettingsKeys
     /// </summary>
     public static readonly SettingKey<bool> Autoplay = new("playback.autoplay", false, value => value == "true", value => value ? "true" : "false");
     /// <summary>
+    /// «Кроссфейд»: the overlap of two tracks in seconds, 0 while it is off (the default, also after an update).
+    /// </summary>
+    public static readonly SettingKey<int> Crossfade = new("playback.crossfade.seconds", 0,
+        value => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds) ? ClampCrossfade(seconds) : 0,
+        value => ClampCrossfade(value).ToString(CultureInfo.InvariantCulture));
+    /// <summary>
+    /// «Мягкая пауза и перемотка»: short fades around pause, resume, skips and seeks.
+    /// </summary>
+    public static readonly SettingKey<bool> SoftFades = BoolKey("playback.softfades");
+    /// <summary>
     /// Sets the app appearance.
     /// </summary>
     public static readonly SettingKey<ThemeChoice> Theme = EnumKey("appearance.theme", ThemeChoice.System);
@@ -105,6 +115,17 @@ public static class SettingsKeys
     public const decimal PreampStep = 0.5m;
 
     /// <summary>
+    /// Keeps a crossfade length within 0 (off) and <see cref="TransitionPlanner.MaximumSeconds"/>.
+    /// </summary>
+    /// <param name="seconds">
+    /// The length in seconds.
+    /// </param>
+    /// <returns>
+    /// The length the player uses.
+    /// </returns>
+    public static int ClampCrossfade(int seconds) => Math.Clamp(seconds, 0, TransitionPlanner.MaximumSeconds);
+
+    /// <summary>
     /// Rounds a preamp value to the nearest supported increment and limit.
     /// </summary>
     public static decimal ClampPreamp(decimal value) =>
@@ -115,6 +136,8 @@ public static class SettingsKeys
         "playback.loudness_mode" => Normalize(LoudnessMode, value),
         "playback.preamp_db" => Normalize(Preamp, value),
         "playback.autoplay" => Normalize(Autoplay, value),
+        "playback.crossfade.seconds" => Normalize(Crossfade, value),
+        "playback.softfades" => Normalize(SoftFades, value),
         "appearance.theme" => Normalize(Theme, value),
         "appearance.cover_accent" => Normalize(CoverAccent, value),
         "diagnostics.export_scrub" => Normalize(ScrubExport, value),

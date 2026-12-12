@@ -1,6 +1,7 @@
 package com.pocketmusic.playback;
 
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.util.Log;
 import androidx.media3.common.Timeline;
 import androidx.media3.common.audio.BaseAudioProcessor;
@@ -11,6 +12,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.ByteBuffer;
+import java.util.Locale;
 
 /** Records the actual PCM leaving the ReplayGain processor when armed from the Debug session. */
 public final class PcmCapture extends BaseAudioProcessor implements Closeable {
@@ -46,6 +48,19 @@ public final class PcmCapture extends BaseAudioProcessor implements Closeable {
             }
             pcm = null;
         }
+    }
+
+    /**
+     * Records a volume the output applies to this stream from now on. The PCM above is taken before the volume, and the processor
+     * runs ahead of the output, so each line carries the media position the change applies at and the clock shared by both players.
+     */
+    public synchronized void gain(long positionMs, float volume) {
+        if (boundaries == null) {
+            return;
+        }
+
+        boundaries.printf(Locale.ROOT, "gain\t%d\t%d\t%d\t%.4f%n", offset, SystemClock.elapsedRealtime(), positionMs, volume);
+        boundaries.flush();
     }
 
     @Override

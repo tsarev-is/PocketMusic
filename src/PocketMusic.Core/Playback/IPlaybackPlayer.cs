@@ -15,6 +15,11 @@ public interface IPlaybackPlayer
     /// The lyric offset on the active platform media item, when available.
     /// </summary>
     long? CurrentLyricsOffsetMs => null;
+
+    /// <summary>
+    /// Whether the end of the previous track still fades out under the current one.
+    /// </summary>
+    bool IsCrossfading => false;
     void SetWindow(PlaybackWindow window, long positionMs);
     void AddItems(int index, IReadOnlyList<WindowItem> items);
     void RemoveItems(int start, int end);
@@ -36,6 +41,16 @@ public interface IPlaybackPlayer
     /// The same entry and file with fresh metadata.
     /// </param>
     void UpdateMetadata(int index, WindowItem item)
+    {
+    }
+
+    /// <summary>
+    /// Tells the player how the current track hands over to the next one; a player without crossfades plays every pair gapless.
+    /// </summary>
+    /// <param name="plan">
+    /// The plan for the current and the next item of the window.
+    /// </param>
+    void SetTransition(TransitionPlan plan)
     {
     }
 }
