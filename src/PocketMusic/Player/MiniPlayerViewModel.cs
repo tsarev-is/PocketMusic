@@ -89,7 +89,8 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// Gets the name TalkBack reads for the mini player.
     /// </summary>
     public string AccessibleName => (Session.IsPreview ? PreviewLabel.ToLowerInvariant() + ": " : "")
-        + ShellTexts.MiniPlayerName(Session.Title, Session.Artist, Session.ShowsPause) + (RadioLabel is { } label ? ", " + label : "");
+        + ShellTexts.MiniPlayerName(Session.Title, Session.Artist, Session.ShowsPause) + (RadioLabel is { } label ? ", " + label : "")
+        + (Session.IsLoading ? ", " + Session.ArtistLine : "");
 
     /// <summary>
     /// Gets the badge of a preview: «ПРЕВЬЮ», or «ПРЕВЬЮ · YouTube Music» when the fragment is of another copy of the card than the one

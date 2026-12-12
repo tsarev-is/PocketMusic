@@ -177,6 +177,8 @@ public sealed class EditionView : UserControl
         track.QueueAtEndRequested += () => _actions.Run(() => _actions.AppendFromSwipeAsync(id));
         if (_model.Network is { } actions)
         {
+            // The address is asked for as the finger comes down: the press that follows finds it.
+            track.Touched += () => actions.Intend(id);
             track.SetInlineControl(new NetworkTrackButtons(actions, id, row.Title, surface));
         }
 

@@ -451,7 +451,7 @@ internal sealed class ShellHarness : IAsyncDisposable
         if (_withNetwork)
         {
             Network = new(Library, Navigator, Snackbars, Recommendations, Favorites);
-            Playback.Engine.Network = new Tests.NetworkTracks.FakeNetworkPlayback(Network.Access);
+            Playback.Engine.Network = Network.Playback;
         }
 
         Queue = new QueueSheetViewModel(Session, Announcer, Haptics, save, Network?.Actions);

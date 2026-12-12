@@ -26,6 +26,11 @@ public static class NetworkTrackTexts
     internal static string Offline => Strings.NetworkTracks_Offline;
 
     /// <summary>
+    /// The line of the player from the press on a track from the network until it sounds.
+    /// </summary>
+    internal static string Loading => Strings.NetworkTracks_Loading;
+
+    /// <summary>
     /// Names a value of «Новое из сети».
     /// </summary>
     /// <param name="mode">

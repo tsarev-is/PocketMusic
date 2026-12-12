@@ -35,13 +35,15 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     private ITimer? _poll;
     private long _coverGeneration;
     private (string Ref, string Path)? _previewCover;
+    private readonly Core.Preview.PreviewController? _previews;
+    private (string Title, string Artist)? _pending;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasCurrent), nameof(IsPlaying), nameof(ShowsPause), nameof(Queue), nameof(IsPreview), nameof(IsRadio), nameof(Radio), nameof(Title), nameof(Artist), nameof(DurationMs), nameof(Progress))]
+    [NotifyPropertyChangedFor(nameof(HasCurrent), nameof(IsPlaying), nameof(IsLoading), nameof(ShowsPause), nameof(Queue), nameof(IsPreview), nameof(IsRadio), nameof(Radio), nameof(Title), nameof(Artist), nameof(ArtistLine), nameof(DurationMs), nameof(Progress))]
     private PlaybackState _state;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Title), nameof(Artist), nameof(DurationMs), nameof(Progress))]
+    [NotifyPropertyChangedFor(nameof(Title), nameof(Artist), nameof(ArtistLine), nameof(DurationMs), nameof(Progress))]
     private PlaybackTrack? _current;
 
     [ObservableProperty]
@@ -72,9 +74,19 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// <param name="events">
     /// Library change events: what the library learns about a track (new tags, a new cover) reaches what is shown.
     /// </param>
-    public PlaybackSession(IPlaybackService playback, ITrackInfoSource tracks, TimeProvider clock, LibraryEvents? events = null)
+    /// <param name="previews">
+    /// The previews: one pressed and still looking for its stream is shown as loading from the press.
+    /// </param>
+    public PlaybackSession(IPlaybackService playback, ITrackInfoSource tracks, TimeProvider clock, LibraryEvents? events = null,
+        Core.Preview.PreviewController? previews = null)
     {
         _events = events;
+        _previews = previews;
+        if (previews is not null)
+        {
+            previews.PendingChanged += OnPendingPreview;
+        }
+
         Playback = playback;
         _tracks = tracks;
         _clock = clock;
@@ -109,7 +121,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// <summary>
     /// Gets whether a track is selected (the queue is not empty).
     /// </summary>
-    public bool HasCurrent => State.Episode is not null || State.Queue.Current is not null || State.Preview is not null || State.Radio is not null;
+    public bool HasCurrent => _pending is not null || State.Episode is not null || State.Queue.Current is not null || State.Preview is not null || State.Radio is not null;
 
     /// <summary>
     /// <see langword="true"/> while a fragment of a found copy plays instead of the queue (the queue itself is untouched).
@@ -132,10 +144,20 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     public bool IsPlaying => State.IsPlaying;
 
     /// <summary>
-    /// Gets whether the play button shows a pause: the track plays, or the owner wants the station to sound while it connects, reconnects
-    /// or waits for the network. A press then pauses it, so the network coming back opens nothing.
+    /// Gets whether a track from the network or a preview was started and does not sound yet: the player says «Загружается».
     /// </summary>
-    public bool ShowsPause => State.Radio is { } radio ? radio.Wanted : State.IsPlaying;
+    public bool IsLoading => _pending is not null || State.IsLoading;
+
+    /// <summary>
+    /// Gets the second line of the player: «Загружается» while the track loads, else the artist.
+    /// </summary>
+    public string ArtistLine => IsLoading ? NetworkTrackTexts.Loading : Artist;
+
+    /// <summary>
+    /// Gets whether the play button shows a pause: the track plays or loads, or the owner wants the station to sound while it connects,
+    /// reconnects or waits for the network. A press then pauses it, so the network coming back opens nothing.
+    /// </summary>
+    public bool ShowsPause => _pending is not null || (State.Radio is { } radio ? radio.Wanted : State.IsPlaying || State.IsLoading);
 
     /// <summary>
     /// Gets the queue.
@@ -145,12 +167,12 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// <summary>
     /// Gets the title of the current track.
     /// </summary>
-    public string Title => State.Episode?.Title ?? State.Radio?.Station.Name ?? State.Preview?.Title ?? Current?.Title ?? string.Empty;
+    public string Title => _pending?.Title ?? State.Episode?.Title ?? State.Radio?.Station.Name ?? State.Preview?.Title ?? Current?.Title ?? string.Empty;
 
     /// <summary>
     /// Gets the artist of the current track.
     /// </summary>
-    public string Artist => State.Episode is { } episode ? episode.Show : State.Radio is { } radio ? RadioTexts.Line(radio) : State.Preview is { } preview ? preview.Artist ?? string.Empty : Current?.Artist ?? string.Empty;
+    public string Artist => _pending is { } pending ? pending.Artist : State.Episode is { } episode ? episode.Show : State.Radio is { } radio ? RadioTexts.Line(radio) : State.Preview is { } preview ? preview.Artist ?? string.Empty : Current?.Artist ?? string.Empty;
 
     /// <summary>
     /// Gets the duration of the current track.
@@ -224,6 +246,11 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     {
         Playback.StateChanged -= OnStateChanged;
         Playback.Message -= OnMessage;
+        if (_previews is not null)
+        {
+            _previews.PendingChanged -= OnPendingPreview;
+        }
+
         if (_events is not null)
         {
             _events.Changed -= OnLibraryChanged;
@@ -231,6 +258,20 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
 
         _poll?.Dispose();
     }
+
+    // A preview pressed and looking for its stream: the players show it, loading, from the press until it plays, is cancelled or fails.
+    private void OnPendingPreview() => _ = OnUi(() =>
+    {
+        var copy = _previews?.PendingCopy;
+        _pending = copy is null ? null : (copy.Title, string.Join(", ", copy.Artists));
+        OnPropertyChanged(nameof(State));
+        OnPropertyChanged(nameof(HasCurrent));
+        OnPropertyChanged(nameof(IsLoading));
+        OnPropertyChanged(nameof(ShowsPause));
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(Artist));
+        OnPropertyChanged(nameof(ArtistLine));
+    });
 
     private void OnStateChanged(object? sender, PlaybackState state)
     {

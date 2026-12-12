@@ -71,6 +71,7 @@ public sealed class PreviewController : IDisposable
     private readonly IReadOnlyList<ISourcePreviewResolver> _sources;
     private readonly ILogger<PreviewController> _logger;
     private readonly ExternalServices? _services;
+    private readonly NetworkTracks.NetworkStartTimeline? _timeline;
     private CancellationTokenSource? _resolving;
     private NormalizedCopy? _resolvingCopy;
     private readonly Dictionary<string, NormalizedCopy> _copies = [];
@@ -83,9 +84,31 @@ public sealed class PreviewController : IDisposable
     /// <summary>
     /// Creates the controller and listens to the notices of the playback.
     /// </summary>
+    /// <param name="playback">
+    /// The playback service.
+    /// </param>
+    /// <param name="preview">
+    /// Plays a preview in place of the queue.
+    /// </param>
+    /// <param name="resolver">
+    /// Finds the streams of the copies of YouTube.
+    /// </param>
+    /// <param name="logger">
+    /// The log.
+    /// </param>
+    /// <param name="sources">
+    /// Find the streams of the copies of other sources.
+    /// </param>
+    /// <param name="services">
+    /// The switches of the services.
+    /// </param>
+    /// <param name="timeline">
+    /// Measures the start of a preview, or <see langword="null"/>.
+    /// </param>
     public PreviewController(IPlaybackService playback, IPreviewPlayback preview, IPreviewStreamResolver resolver, ILogger<PreviewController> logger,
-        IEnumerable<ISourcePreviewResolver>? sources = null, ExternalServices? services = null)
+        IEnumerable<ISourcePreviewResolver>? sources = null, ExternalServices? services = null, NetworkTracks.NetworkStartTimeline? timeline = null)
     {
+        _timeline = timeline;
         _playback = playback;
         _preview = preview;
         _resolver = resolver;
@@ -101,6 +124,11 @@ public sealed class PreviewController : IDisposable
     /// The reference of the copy whose stream is being resolved, or <see langword="null"/>: the card shows the wait.
     /// </summary>
     public string? PendingRef { get; private set; }
+
+    /// <summary>
+    /// Gets the copy whose stream is being found, or <see langword="null"/>.
+    /// </summary>
+    public NormalizedCopy? PendingCopy => PendingRef is null ? null : _resolvingCopy;
 
     /// <summary>
     /// The copy that «Скачать» of the mini player downloads while a preview plays: the copy the card shows, even when the fragment is of
@@ -176,11 +204,19 @@ public sealed class PreviewController : IDisposable
         using var source = _resolving = CancellationTokenSource.CreateLinkedTokenSource(token);
         _resolvingCopy = copy;
         SetPending(copy.Ref);
+        _timeline?.Press(copy.Ref);
+        _timeline?.Mark(copy.Ref, NetworkTracks.NetworkStartStage.Ask);
         try
         {
             var item = await ResolverOf(copy).ResolveAsync(copy, source.Token).ConfigureAwait(true);
             if (source.IsCancellationRequested)
+            {
+                Leave();
                 return;
+            }
+
+            _timeline?.From(copy.Ref, item.Origin ?? "unknown");
+            _timeline?.Mark(copy.Ref, NetworkTracks.NetworkStartStage.Address);
             Remember(copy);
             _targets[copy.Ref] = shown ?? copy;
             _session++;
@@ -188,10 +224,17 @@ public sealed class PreviewController : IDisposable
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested)
         {
+            Leave();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            if (source.IsCancellationRequested) return;
+            if (source.IsCancellationRequested)
+            {
+                Leave();
+                return;
+            }
+
+            _timeline?.Fail(copy.Ref);
             _logger.LogWarning(ex, "PREVIEW-RESOLVE The stream of {Copy} could not be resolved.", copy.Ref);
             if (ex is BandcampPreviewRestrictedException)
                 BandcampRestricted?.Invoke(copy.Raw.ReleaseUrl ?? copy.Raw.Url);
@@ -206,6 +249,13 @@ public sealed class PreviewController : IDisposable
                 _resolvingCopy = null;
                 SetPending(null);
             }
+        }
+
+        // A cancelled start ends its measurement, unless a newer press of the preview took its place already.
+        void Leave()
+        {
+            if (ReferenceEquals(_resolving, source))
+                _timeline?.Abandon(copy.Ref);
         }
     }
 

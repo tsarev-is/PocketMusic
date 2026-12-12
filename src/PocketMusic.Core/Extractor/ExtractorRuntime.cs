@@ -135,6 +135,27 @@ internal sealed partial class ExtractorRuntime : IExtractorRuntime
         }
     }
 
+    /// <summary>
+    /// Starts the resident extractor of the active version ahead, so that the next extraction the owner waits for does not wait for Python.
+    /// It sends nothing.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Gives up the preparation.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the extractor is started.
+    /// </returns>
+    internal async Task WarmAsync(CancellationToken cancellationToken = default)
+    {
+        await EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
+        await _host.WarmAsync(_store.DirectoryOf(ActiveVersion.Id), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Ends the resident extractor: the system is short of memory.
+    /// </summary>
+    internal void Unload() => _host.Unload();
+
     public async Task<ExtractorVersion> PinActiveVersionAsync(
         Func<ExtractorVersion, CancellationToken, Task> persist, CancellationToken cancellationToken = default)
     {
@@ -190,10 +211,22 @@ internal sealed partial class ExtractorRuntime : IExtractorRuntime
         {
             try
             {
-                await operation.TakeTurnAsync(provider, stop.Token).ConfigureAwait(false);
+                // An interactive process holds the turn of its source while it runs: the background ones wait so long.
+                using var turn = await operation.TakeTurnAsync(_boundary.Turns, provider, stop.Token).ConfigureAwait(false);
                 var exit = await _boundary.SendAsync(operation, provider,
-                    () => _host.RunAsync(_store.DirectoryOf(version), true, command, stagingDir, RelayLine, stop.Token,
-                        () => _boundary.CheckPreferences(operation, provider)),
+                    async () =>
+                    {
+                        // The turn is decided again as the process starts: the owner may have pressed a track while background work
+                        // waited for its journal.
+                        if (operation.IsBackground)
+                            await _boundary.Turns.WaitForInteractiveAsync(provider, stop.Token).ConfigureAwait(false);
+                        return await _host.RunAsync(_store.DirectoryOf(version), true, command, stagingDir, RelayLine, stop.Token,
+                            () =>
+                            {
+                                _boundary.CheckPreferences(operation, provider);
+                                operation.Timeline?.Invoke(NetworkTracks.NetworkStartStage.Extract);
+                            }, resident: operation.Interactive).ConfigureAwait(false);
+                    },
                     result => result == 0, stop.Token,
                     ownerCancellation: cancellationToken, serviceRevocation: serviceLifetime).ConfigureAwait(false);
                 stop.Token.ThrowIfCancellationRequested();

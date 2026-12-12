@@ -48,9 +48,64 @@ internal interface IExtractorHost
 {
     Task PreparePythonAsync(CancellationToken cancellationToken);
     Task CompileAsync(string versionDirectory, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs yt-dlp with the arguments and relays its lines; returns its exit code.
+    /// </summary>
+    /// <param name="versionDirectory">
+    /// The directory of the version.
+    /// </param>
+    /// <param name="compiled">
+    /// Whether the bytecode of the version is used.
+    /// </param>
+    /// <param name="args">
+    /// The arguments of yt-dlp.
+    /// </param>
+    /// <param name="stagingDir">
+    /// The working directory of the run.
+    /// </param>
+    /// <param name="onLine">
+    /// Hears every line of the output.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Stops the run.
+    /// </param>
+    /// <param name="checkBeforeStart">
+    /// Runs right before yt-dlp starts; throws to keep it back.
+    /// </param>
+    /// <param name="stopMode">
+    /// How a cancelled run ends.
+    /// </param>
+    /// <param name="resident">
+    /// Whether the owner waits for the run: it may go to the resident extractor, whose Python has imported yt-dlp already.
+    /// </param>
+    /// <returns>
+    /// The exit code.
+    /// </returns>
     Task<int> RunAsync(string versionDirectory, bool compiled, IReadOnlyList<string> args,
         string stagingDir, Action<ExtractorLine> onLine, CancellationToken cancellationToken,
-        Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful);
+        Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false);
+
+    /// <summary>
+    /// Starts the resident extractor of a version ahead, when the platform has one.
+    /// </summary>
+    /// <param name="versionDirectory">
+    /// The directory of the version.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up the preparation.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the process is started.
+    /// </returns>
+    Task WarmAsync(string versionDirectory, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
+    /// Ends the resident extractor: the system is short of memory.
+    /// </summary>
+    void Unload()
+    {
+    }
 }
 
 internal enum ExtractorStopMode { Graceful, Immediate }

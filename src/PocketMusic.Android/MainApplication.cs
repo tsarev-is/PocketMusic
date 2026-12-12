@@ -82,6 +82,15 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         Shell.AndroidLanguage.Apply(this);
     }
 
+    public override void OnTrimMemory(TrimMemory level)
+    {
+        base.OnTrimMemory(level);
+        // The resident extractor keeps a Python with yt-dlp imported: a system short of memory gets it back, and so does a hidden
+        // interface (from Android 14 on, UiHidden and Background are the only levels delivered). The process ends off the main looper.
+        if (level != TrimMemory.RunningModerate && App.Services?.GetService<PocketMusic.Core.Extractor.ExtractorRuntime>() is { } extractor)
+            _ = Task.Run(extractor.Unload);
+    }
+
     public override void OnCreate()
     {
         // The interface language first: every text read from here on (services, notifications, Avalonia) is in it.
@@ -468,9 +477,11 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<INetworkTrackCache>(sp => sp.GetRequiredService<Playback.NetworkTrackCache>());
         services.AddSingleton<INetworkPrefetcher>(sp => sp.GetRequiredService<Playback.NetworkTrackCache>());
         services.AddSingleton<INetworkStreamSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeStreamResolver>());
+        // The start of a track from the network, measured by stages for the log and the debug command.
+        services.AddSingleton<NetworkStartTimeline>();
         services.AddSingleton(sp => new NetworkStreamResolver(sp.GetRequiredService<INetworkStreamSource>(), sp.GetRequiredService<NetworkTrackStore>(),
             sp.GetRequiredService<INetworkTrackAccess>(), sp.GetRequiredService<INetworkTrackCache>(), () => sp.GetRequiredService<NetworkTrackAccess>().WifiOnly,
-            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<NetworkStreamResolver>>()));
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<NetworkStreamResolver>>(), sp.GetRequiredService<NetworkStartTimeline>()));
         services.AddSingleton<NetworkStreamGuard>();
         services.AddSingleton<Playback.NetworkTrackStreams>();
         services.AddSingleton<INetworkPlayback, NetworkPlayback>();

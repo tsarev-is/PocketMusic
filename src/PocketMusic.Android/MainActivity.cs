@@ -63,6 +63,9 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnPause()
     {
         IsResumed = false;
+        // A warm-up still under way is of no use to an activity that leaves the front.
+        _warming?.Cancel();
+        _warming = null;
         base.OnPause();
     }
 
@@ -84,6 +87,31 @@ public class MainActivity : AvaloniaMainActivity
         _ = Task.Run(() => MainApplication.RecheckDownloadsAsync(MainApplication.Services));
         _ = Task.Run(() => Work.EditionScheduler.CatchUpAsync(ApplicationContext!, MainApplication.Services));
         _ = Task.Run(() => Work.RecapScheduler.CatchUpAsync(ApplicationContext!, MainApplication.Services));
+        // A network track pressed soon does not wait for Python to import yt-dlp.
+        if (MainApplication.Services.GetRequiredService<PocketMusic.Core.NetworkTracks.INetworkTrackAccess>().Refusal
+            == PocketMusic.Core.NetworkTracks.NetworkTrackRefusal.None)
+        {
+            _warming?.Cancel();
+            _warming = new CancellationTokenSource();
+            var token = _warming.Token;
+            _ = Task.Run(() => WarmExtractorAsync(token));
+        }
+    }
+
+    private static async Task WarmExtractorAsync(CancellationToken token)
+    {
+        try
+        {
+            await MainApplication.Services.GetRequiredService<PocketMusic.Core.Extractor.ExtractorRuntime>().WarmAsync(token).ConfigureAwait(false);
+        }
+        catch (System.OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            MainApplication.Services.GetRequiredService<ILogger<MainActivity>>().LogInformation(
+                "The resident extractor was not started ahead ({ErrorType}).", exception.GetType().Name);
+        }
     }
 
     public override void OnWindowFocusChanged(bool hasFocus)
@@ -103,6 +131,9 @@ public class MainActivity : AvaloniaMainActivity
 
     private SplashScreenView? _startupSplash;
     private bool _framePresented;
+
+    // The start of the resident extractor ahead, ended when the activity leaves the front.
+    private CancellationTokenSource? _warming;
 
     private sealed class StartupSplash(MainActivity activity) : Java.Lang.Object, ISplashScreenOnExitAnimationListener
     {
@@ -167,6 +198,7 @@ public class MainActivity : AvaloniaMainActivity
         OpenDownloads(Intent);
         OpenWidget(Intent);
         CleanSharedImages(recreated: savedInstanceState is not null);
+        NetworkStartDebug.Handle(Intent);
 #if DEBUG
         PlaybackDebug.Handle(Intent);
         DataSafetyDebug.Handle(Intent);
@@ -397,6 +429,7 @@ public class MainActivity : AvaloniaMainActivity
         ReceiveFiles(intent);
         OpenDownloads(intent);
         OpenWidget(intent);
+        NetworkStartDebug.Handle(intent);
 #if DEBUG || SOUND_MEASURE
         PocketMusic.Android.Work.SoundDebug.Handle(intent);
 #endif

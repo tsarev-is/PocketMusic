@@ -25,6 +25,30 @@ public sealed partial class PlaybackCoordinator
     private (long EntryId, long PositionMs, long Since)? _silent;
     private long? _noticeAt;
 
+    // A command older than this did not start the stream that waits now.
+    private static readonly TimeSpan CommandFresh = TimeSpan.FromSeconds(5);
+
+    // The start of a stream that is measured: the track that was pressed and the one that sounded, each by its entry; the start that waits
+    // for its sound; when the last command of the owner came.
+    private string? _pressed, _sounded;
+    private (string Id, string Key)? _starting;
+    private long? _commandAt;
+
+    /// <summary>
+    /// Whether the player tells when its audio output begins (<see cref="OnAudioPlayout"/>): then a start ends there and not when the
+    /// player reports that it plays.
+    /// </summary>
+    public bool HearsAudioOutput { get; set; }
+
+    /// <summary>
+    /// The audio output of the player began to advance: the stream that was started sounds.
+    /// </summary>
+    public void OnAudioPlayout()
+    {
+        if (_network is not null && HearsAudioOutput && CurrentStream() is var (id, key) && _pressed == key)
+            Sound(id, key);
+    }
+
     // A radio whose next tracks cannot play any more plays on as soon as its next tracks are chosen anew.
     private bool _waitsForRefill;
     private Journal.JournalTransitionIntent _waitIntent;
@@ -110,6 +134,83 @@ public sealed partial class PlaybackCoordinator
         ClearNetworkIssues();
         RefreshWindow();
         Publish();
+    }
+
+    // The stream that should sound now: the stable ID of the network track that plays or the reference of the preview, with the key of its
+    // entry; null for a file, a station or an episode.
+    private (string Id, string Key)? CurrentStream() =>
+        _episode is not null || _radio is not null ? null
+        : _preview is { } preview ? (preview.Item.Ref, "preview:" + preview.Item.Ref)
+        : CurrentPlayerItem() is { Track.NetworkId: { } id } current ? (id, current.Entry.EntryId.ToString(System.Globalization.CultureInfo.InvariantCulture)) : null;
+
+    /// <summary>
+    /// Whether the owner waits for a stream to sound: from the press to the first sound, and while it buffers again.
+    /// </summary>
+    private bool IsLoading => _player.WantsPlayback && !_player.IsPlaying && !_transientFocusLoss && CurrentStream() is not null;
+
+    // The moment of a command of the owner: the start it brings is measured from here, before the queue and the player are set.
+    private void Commanded() => _commandAt = _clock.GetTimestamp();
+
+    // A press on a stream that does not sound yet begins the measurement of its start, and its first sound ends it. A stream that sounded
+    // once is not measured again when it goes on after a pause. A start the owner leaves before its sound (a pause, a file, a station or
+    // another stream) ends there. The start of a preview begins in the preview controller, at the press.
+    private void ObserveStart()
+    {
+        if (_network is null || _installingWindow)
+            return;
+        var stream = CurrentStream();
+        if (_starting is { } open && (stream?.Key != open.Key || !_player.WantsPlayback))
+        {
+            _starting = null;
+            _network.Abandoned(open.Id);
+            // Played again, it is a start of its own.
+            if (stream?.Key == open.Key)
+                _pressed = null;
+        }
+
+        if (stream is not var (id, key))
+        {
+            _commandAt = null;
+            return;
+        }
+
+        if (_player.IsPlaying)
+        {
+            // A stream ready at once (its bytes are all here) sounds at the first look: its start is measured from the command too.
+            if (_pressed != key && _commandAt is not null)
+                Open(id, key);
+            _pressed = key;
+            _commandAt = null;
+            if (!HearsAudioOutput)
+                Sound(id, key);
+        }
+        else if (_player.WantsPlayback && !_transientFocusLoss && _pressed != key)
+        {
+            Open(id, key);
+            _pressed = key;
+            _commandAt = null;
+        }
+    }
+
+    // A preview was pressed in its own controller, which began its measurement already.
+    private void Open(string id, string key)
+    {
+        if (_sounded == key)
+            return;
+        var waited = _commandAt is { } at && _clock.GetElapsedTime(at) is var since && since < CommandFresh ? since : TimeSpan.Zero;
+        _starting = (id, key);
+        if (_preview is null)
+            _network!.Starting(id, waited);
+    }
+
+    private void Sound(string id, string key)
+    {
+        if (_sounded == key)
+            return;
+        _sounded = key;
+        if (_starting?.Key == key)
+            _starting = null;
+        _network!.Sounding(id);
     }
 
     private bool CanPlayStream(PlaybackTrack track) => track is { NetworkId: { } id, IsRefused: false } && _network?.CanPlay(id) == true;

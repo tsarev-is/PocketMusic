@@ -1775,6 +1775,7 @@
   <data name="NetworkTracks.NeedsNetwork" xml:space="preserve"><value>Needs network</value></data>
   <data name="NetworkTracks.Off" xml:space="preserve"><value>Off</value></data>
   <data name="NetworkTracks.Offline" xml:space="preserve"><value>No network. Playing from the collection</value></data>
+  <data name="NetworkTracks.Loading" xml:space="preserve"><value>Loading</value></data>
   <data name="NetworkTracks.Operation" xml:space="preserve"><value>Network track stream</value></data>
   <data name="NetworkTracks.SavedWithout.One" xml:space="preserve"><value>Saved without {0} network track</value></data>
   <data name="NetworkTracks.SavedWithout.Other" xml:space="preserve"><value>Saved without {0} network tracks</value></data>

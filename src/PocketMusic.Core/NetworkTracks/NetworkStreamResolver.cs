@@ -27,10 +27,13 @@ public interface INetworkStreamSource
     /// <param name="token">
     /// Stops the search.
     /// </param>
+    /// <param name="known">
+    /// The format of the bytes received already: the stream keeps it. <see langword="null"/> when nothing was received.
+    /// </param>
     /// <returns>
     /// The stream.
     /// </returns>
-    Task<PreviewItem> ResolveAsync(NormalizedCopy copy, OutboundIntent intent, string selector, CancellationToken token);
+    Task<PreviewItem> ResolveAsync(NormalizedCopy copy, OutboundIntent intent, string selector, CancellationToken token, string? known = null);
 }
 
 /// <summary>
@@ -84,10 +87,11 @@ public sealed class NetworkStreamResolver : IDisposable
     private readonly INetworkTrackCache _cache;
     private readonly TimeProvider _clock;
     private readonly ILogger<NetworkStreamResolver> _logger;
+    private readonly NetworkStartTimeline? _timeline;
     private readonly Func<bool> _wifiOnly;
     private readonly Lock _lock = new();
     private readonly Dictionary<string, NetworkStream> _streams = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Task<NetworkStream>> _asking = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Ask> _asking = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (Guid Id, DateTimeOffset At)> _runs = new(StringComparer.Ordinal);
     private readonly ITimer _ending;
 
@@ -118,10 +122,13 @@ public sealed class NetworkStreamResolver : IDisposable
     /// <param name="logger">
     /// The log.
     /// </param>
+    /// <param name="timeline">
+    /// Measures the start of the track that plays, or <see langword="null"/>.
+    /// </param>
     public NetworkStreamResolver(INetworkStreamSource source, NetworkTrackStore tracks, INetworkTrackAccess access, INetworkTrackCache cache, Func<bool> wifiOnly, TimeProvider clock,
-        ILogger<NetworkStreamResolver> logger)
+        ILogger<NetworkStreamResolver> logger, NetworkStartTimeline? timeline = null)
     {
-        (_source, _tracks, _access, _cache, _wifiOnly, _clock, _logger) = (source, tracks, access, cache, wifiOnly, clock, logger);
+        (_source, _tracks, _access, _cache, _wifiOnly, _clock, _logger, _timeline) = (source, tracks, access, cache, wifiOnly, clock, logger, timeline);
         _ending = clock.CreateTimer(_ => Forget(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         access.Changed += OnAccess;
     }
@@ -146,7 +153,7 @@ public sealed class NetworkStreamResolver : IDisposable
     }
 
     /// <summary>
-    /// Gets an address that answers, the known one or a new one.
+    /// Gets an address that answers, the known one or a new one. The player waits for it: a new request goes first in the queue of the source.
     /// </summary>
     /// <param name="id">
     /// The stable ID.
@@ -163,7 +170,11 @@ public sealed class NetworkStreamResolver : IDisposable
     /// <exception cref="NetworkStreamException">
     /// Streams are not allowed now, the source did not answer in time, or it has no stream.
     /// </exception>
-    public Task<NetworkStream> GetAsync(string id, TimeSpan? patience = null, CancellationToken token = default) => WaitAsync(Find(id, refused: null), patience, token);
+    public Task<NetworkStream> GetAsync(string id, TimeSpan? patience = null, CancellationToken token = default)
+    {
+        _timeline?.Mark(id, NetworkStartStage.Ask);
+        return WaitAsync(Find(id, refused: null, interactive: true), patience, token);
+    }
 
     /// <summary>
     /// Gets another address after the server refused one.
@@ -183,22 +194,30 @@ public sealed class NetworkStreamResolver : IDisposable
     /// <returns>
     /// The stream.
     /// </returns>
-    public Task<NetworkStream> RenewAsync(string id, string refused, TimeSpan? patience = null, CancellationToken token = default) => WaitAsync(Find(id, refused), patience, token);
+    public Task<NetworkStream> RenewAsync(string id, string refused, TimeSpan? patience = null, CancellationToken token = default)
+    {
+        _timeline?.Mark(id, NetworkStartStage.Ask);
+        return WaitAsync(Find(id, refused, interactive: true), patience, token);
+    }
 
     /// <summary>
-    /// Finds the address of the next track while the one before it plays.
+    /// Finds the address of the next track while the one before it plays, or of a track the owner is about to play (they opened its menu or
+    /// touched its row).
     /// </summary>
     /// <param name="id">
     /// The stable ID.
     /// </param>
+    /// <param name="interactive">
+    /// Whether the owner is about to wait for it: the request goes first in the queue of the source.
+    /// </param>
     /// <returns>
     /// Whether the address is here.
     /// </returns>
-    public async Task<bool> PrepareAsync(string id)
+    public async Task<bool> PrepareAsync(string id, bool interactive = false)
     {
         try
         {
-            await Find(id, refused: null).ConfigureAwait(false);
+            await Find(id, refused: null, interactive).ConfigureAwait(false);
             return true;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -254,17 +273,30 @@ public sealed class NetworkStreamResolver : IDisposable
     }
 
     // Everything that waits for a track waits for one request.
-    private Task<NetworkStream> Find(string id, string? refused)
+    private Task<NetworkStream> Find(string id, string? refused, bool interactive = false)
     {
         lock (_lock)
         {
             if (_asking.TryGetValue(id, out var running))
             {
-                return running;
+                // The owner presses a track whose address is asked for in the background: that request waits behind the owner's ones and
+                // keeps to yt-dlp, so it gives way to a request of the owner.
+                if (!interactive || running.Interactive)
+                {
+                    return FollowAsync(running);
+                }
+
+                _asking.Remove(id);
+                var replacement = Start(id, interactive);
+                running.Replacement = replacement;
+                running.Stop.Cancel();
+                return FollowAsync(replacement);
             }
 
             if (_streams.TryGetValue(id, out var known) && known.Url != refused && known.ExpiresAt - Margin > _clock.GetUtcNow())
             {
+                _timeline?.From(id, "known");
+                _timeline?.Mark(id, NetworkStartStage.Address);
                 return Task.FromResult(known);
             }
 
@@ -274,28 +306,51 @@ public sealed class NetworkStreamResolver : IDisposable
                 return Task.FromException<NetworkStream>(new NetworkStreamException("Streams are not allowed now."));
             }
 
-            var allowed = _allowed.Token;
-            var task = Task.Run(() => AskAsync(id, allowed));
-            _asking[id] = task;
-            _ = task.ContinueWith(_ =>
-            {
-                lock (_lock)
-                {
-                    // A request that was ended has left its place to a later one.
-                    if (_asking.GetValueOrDefault(id) == task)
-                    {
-                        _asking.Remove(id);
-                    }
-                }
-            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            return task;
+            return FollowAsync(Start(id, interactive));
         }
     }
 
-    private async Task<NetworkStream> AskAsync(string id, CancellationToken allowed)
+    // Under the lock: one request for the address of a track.
+    private Ask Start(string id, bool interactive)
+    {
+        var allowed = _allowed.Token;
+        var own = new CancellationTokenSource();
+        var task = Task.Run(() => AskAsync(id, allowed, own.Token, interactive));
+        var ask = new Ask(task, interactive, own);
+        _asking[id] = ask;
+        _ = task.ContinueWith(_ =>
+        {
+            lock (_lock)
+            {
+                // A request that was ended has left its place to a later one.
+                if (_asking.GetValueOrDefault(id) == ask)
+                {
+                    _asking.Remove(id);
+                }
+            }
+
+            own.Dispose();
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return ask;
+    }
+
+    // Whoever waits for a request that gave way to one of the owner gets the address that one finds.
+    private static async Task<NetworkStream> FollowAsync(Ask ask)
+    {
+        try
+        {
+            return await ask.Task.ConfigureAwait(false);
+        }
+        catch when (ask.Replacement is { } replacement)
+        {
+            return await FollowAsync(replacement).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<NetworkStream> AskAsync(string id, CancellationToken allowed, CancellationToken replaced, bool interactive)
     {
         using var late = new CancellationTokenSource(Ahead, _clock);
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(late.Token, allowed);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(late.Token, allowed, replaced);
         try
         {
             if (await _tracks.FindAsync(id, stop.Token).ConfigureAwait(false) is not var (track, known))
@@ -305,7 +360,8 @@ public sealed class NetworkStreamResolver : IDisposable
 
             var received = _cache.CachedBytes(id) > 0;
             var selector = known is not null && received ? known + "/" + AudioProfile.Selector : AudioProfile.Selector;
-            var item = await _source.ResolveAsync(NetworkTrackTable.CopyOf(track), Intent(id), selector, stop.Token).WaitAsync(stop.Token).ConfigureAwait(false);
+            var item = await _source.ResolveAsync(NetworkTrackTable.CopyOf(track), Intent(id, interactive), selector, stop.Token, received ? known : null)
+                .WaitAsync(stop.Token).ConfigureAwait(false);
             var format = Query(item.StreamUrl, "itag");
             if (received && format != known)
             {
@@ -338,6 +394,8 @@ public sealed class NetworkStreamResolver : IDisposable
             }
 
             Forget();
+            _timeline?.From(id, item.Origin ?? "unknown");
+            _timeline?.Mark(id, NetworkStartStage.Address);
 
             return stream;
         }
@@ -359,7 +417,7 @@ public sealed class NetworkStreamResolver : IDisposable
         }
     }
 
-    private OutboundIntent Intent(string id)
+    private OutboundIntent Intent(string id, bool interactive)
     {
         var now = _clock.GetUtcNow();
         lock (_lock)
@@ -374,8 +432,21 @@ public sealed class NetworkStreamResolver : IDisposable
                 _runs[id] = run = (Guid.NewGuid(), now);
             }
 
-            return OutboundIntent.NetworkTrack(id, _wifiOnly(), run.Id);
+            return OutboundIntent.NetworkTrack(id, _wifiOnly(), run.Id, interactive, _timeline is { } timeline ? stage => timeline.Mark(id, stage) : null);
         }
+    }
+
+    // One request for the address of a track, and whether the owner waits for it.
+    private sealed class Ask(Task<NetworkStream> task, bool interactive, CancellationTokenSource stop)
+    {
+        internal Task<NetworkStream> Task { get; } = task;
+
+        internal bool Interactive { get; } = interactive;
+
+        internal CancellationTokenSource Stop { get; } = stop;
+
+        // The request of the owner this one gave way to.
+        internal Ask? Replacement { get; set; }
     }
 
     private static string? Query(string address, string name)

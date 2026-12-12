@@ -183,7 +183,11 @@ internal sealed class NetworkTrackCache : Java.Lang.Object, NetworkSources.IRoom
 /// <param name="clock">
 /// Measures the silence of a stream.
 /// </param>
-internal sealed class NetworkTrackStreams(NetworkStreamResolver resolver, NetworkStreamGuard guard, INetworkTrackAccess access, TimeProvider clock) : Java.Lang.Object, NetworkSources.IStreams
+/// <param name="timeline">
+/// Measures the start of a track, or <see langword="null"/>.
+/// </param>
+internal sealed class NetworkTrackStreams(NetworkStreamResolver resolver, NetworkStreamGuard guard, INetworkTrackAccess access, TimeProvider clock,
+    NetworkStartTimeline? timeline = null) : Java.Lang.Object, NetworkSources.IStreams
 {
     /// <inheritdoc />
     public bool Allows(string? url, bool redirect) => guard.Allows(url);
@@ -193,6 +197,13 @@ internal sealed class NetworkTrackStreams(NetworkStreamResolver resolver, Networ
 
     /// <inheritdoc />
     public IStreamStall Stall() => new Patience(new NetworkStreamStall(clock));
+
+    /// <inheritdoc />
+    public void Received(string? id)
+    {
+        if (!string.IsNullOrEmpty(id))
+            timeline?.Mark(id, NetworkStartStage.Bytes);
+    }
 
     /// <inheritdoc />
     public string[]? Find(string? id, string? refused, long patienceMs)

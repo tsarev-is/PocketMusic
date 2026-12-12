@@ -34,6 +34,7 @@ public sealed class NetworkTrackActions : IDisposable
     private readonly ILogger<NetworkTrackActions> _logger;
     private readonly RecommendationActions? _recommendations;
     private readonly IHaptics? _haptics;
+    private readonly INetworkPlayback? _network;
     private readonly Dictionary<long, int> _watched = [];
     private IReadOnlyDictionary<long, NetworkDownloadState> _states = new Dictionary<long, NetworkDownloadState>();
     private bool _reading, _again;
@@ -77,12 +78,15 @@ public sealed class NetworkTrackActions : IDisposable
     /// <param name="haptics">
     /// Confirms a ♥.
     /// </param>
+    /// <param name="network">
+    /// Asks for the address of a track the owner is about to start.
+    /// </param>
     public NetworkTrackActions(NetworkTrackStore tracks, NetworkTrackKeeper keeper, DownloadJobStore jobs, INetworkTrackAccess access, IFavoritesService favorites,
         WishlistStore wishlist, INavigator navigator, SnackbarQueue messages, TimeProvider clock, ILogger<NetworkTrackActions> logger,
-        RecommendationActions? recommendations = null, IHaptics? haptics = null)
+        RecommendationActions? recommendations = null, IHaptics? haptics = null, INetworkPlayback? network = null)
     {
         (_tracks, _keeper, _jobs, _access, _favorites, _wishlist) = (tracks, keeper, jobs, access, favorites, wishlist);
-        (_navigator, _messages, _clock, _logger, _recommendations, _haptics) = (navigator, messages, clock, logger, recommendations, haptics);
+        (_navigator, _messages, _clock, _logger, _recommendations, _haptics, _network) = (navigator, messages, clock, logger, recommendations, haptics, network);
         _access.Changed += OnAccess;
         _favorites.Changed += OnFavorites;
         _jobs.Changed += OnJobs;
@@ -118,6 +122,26 @@ public sealed class NetworkTrackActions : IDisposable
     /// The last action, for the tests.
     /// </summary>
     internal Task Pending { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// The last reading of a track the owner touched, for the tests.
+    /// </summary>
+    internal Task Intending { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// The owner touched the row of a track or opened its menu: its address is asked for now, so that a press finds it. Nothing is asked
+    /// when «Новое из сети» does not allow the current network.
+    /// </summary>
+    /// <param name="trackId">
+    /// The negative number of the track.
+    /// </param>
+    internal void Intend(long trackId)
+    {
+        if (_network is not null && _access.Refusal == NetworkTrackRefusal.None)
+        {
+            Intending = IntendAsync(trackId);
+        }
+    }
 
     internal bool IsFavorite(long trackId) => _favorites.IsTrackFavorite(trackId);
 
@@ -199,6 +223,7 @@ public sealed class NetworkTrackActions : IDisposable
     {
         if ((await _tracks.ReadAsync([trackId])).FirstOrDefault() is { } track)
         {
+            Intend(track);
             host.Show(ActionMenu.Create(track.Title, track.Artist + ", " + NetworkTrackTexts.FromNetwork, null, await MenuAsync(host, track, surface, why, returnTo), host, _messages,
                 Core.Presentation.ArtworkPlaceholders.ForTrack(trackId, null)), returnTo);
         }
@@ -207,8 +232,16 @@ public sealed class NetworkTrackActions : IDisposable
     /// <summary>
     /// The actions of a track for a menu that has others too; none for a track that is gone.
     /// </summary>
-    internal async Task<IReadOnlyList<IEnumerable<MenuAction>>> MenuAsync(SheetHost host, long trackId, string surface, Control? returnTo = null) =>
-        (await _tracks.ReadAsync([trackId])).FirstOrDefault() is { } track ? await MenuAsync(host, track, surface, null, returnTo) : [];
+    internal async Task<IReadOnlyList<IEnumerable<MenuAction>>> MenuAsync(SheetHost host, long trackId, string surface, Control? returnTo = null)
+    {
+        if ((await _tracks.ReadAsync([trackId])).FirstOrDefault() is not { } track)
+        {
+            return [];
+        }
+
+        Intend(track);
+        return await MenuAsync(host, track, surface, null, returnTo);
+    }
 
     private async Task<IReadOnlyList<IEnumerable<MenuAction>>> MenuAsync(SheetHost host, NetworkTrack track, string surface, Explanation? why, Control? returnTo)
     {
@@ -255,6 +288,29 @@ public sealed class NetworkTrackActions : IDisposable
         if (_recommendations is not null)
         {
             _recommendations.Reactions.Changed -= OnReactions;
+        }
+    }
+
+    private async Task IntendAsync(long trackId)
+    {
+        try
+        {
+            if ((await _tracks.ReadAsync([trackId])).FirstOrDefault() is { } track)
+            {
+                Intend(track);
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogInformation("The address of a network track was not asked for ahead ({ErrorType}).", exception.GetType().Name);
+        }
+    }
+
+    private void Intend(NetworkTrack track)
+    {
+        if (_access.Refusal == NetworkTrackRefusal.None)
+        {
+            _network?.Intend(track.Id);
         }
     }
 

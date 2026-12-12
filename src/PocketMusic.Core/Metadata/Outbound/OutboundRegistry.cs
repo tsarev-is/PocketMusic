@@ -96,6 +96,11 @@ internal static class OutboundRegistry
             if (path == "/youtubei/v1/search" && operation is OutboundOperation.SourceSearch or OutboundOperation.CopyLookup or OutboundOperation.DiscoveryCandidates ||
                 path == "/youtubei/v1/browse" && operation == OutboundOperation.ArtistCatalog)
                 return OutboundProvider.YouTubeMusic;
+            // «Поток трека из сети» and a preview: the ID of the track for the address of its audio, from the client of the search, the request
+            // of the kind yt-dlp makes for it. Nothing follows a redirect.
+            if (path == "/youtubei/v1/player" && !redirect && uri.Query.Length == 0 && uri.Fragment.Length == 0 &&
+                operation is OutboundOperation.NetworkTrackStream or OutboundOperation.Preview)
+                return OutboundProvider.YouTubeMusic;
         }
 
         if (uri.IdnHost == "bandcamp.com" && !redirect)

@@ -44,6 +44,14 @@ master) and of the MusicBrainz recording lookup with relations (with a work, wit
 in them are invented lines, not the text of a real song. `LrclibClientTests`, `LyricsEnrichmentTests` and `CreditsTests`
 read them; no test goes to the network.
 
+## `youtube-player/`
+
+Answers of the player of YouTube Music (`/youtubei/v1/player`, client `WEB_REMIX`), written by hand in the shape InnerTube gives
+them: `playabilityStatus`, and in `streamingData` the muxed `18` and the adaptive formats (video `137`, `248`; audio `139`, `140`,
+`249`, `250`, `251`, the last two audio ones also with their «stable volume» `isDrc` twins), with `initRange`, `indexRange` and the
+peak `bitrate`. `direct.json` has direct addresses, `ciphered.json` only `signatureCipher`, `outside.json` direct addresses outside
+the media servers; `login-required.json` and `unplayable.json` are tracks the player does not play. The addresses are made up.
+
 ## `youtube-formats/`
 
 Format lists of YouTube videos in the shape the download process prints them (`PMCHECK`: `id`, `live_status`, and per format

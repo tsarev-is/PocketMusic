@@ -214,6 +214,55 @@ public sealed partial class LibraryScreenTests
     }
 
     // The row is built anew when its state changes: between the two there is none.
+    [AvaloniaTest]
+    public async Task ATouchOnATrackOfTheNetworkAsksForItsAddressOnce()
+    {
+        await using var h = StartEditions(network: true);
+        var page = await MixAsync(h);
+
+        h.Tap(NetworkRow(page, "Из сети 1"));
+        await h.Network!.Actions.Intending;
+        h.Pump();
+
+        ShellHarness.PumpUntil(() => h.Playback.State.Queue.Current?.TrackId == -1);
+        Assert.That(h.Network.Playback.Intended, Is.EqualTo(new[] { "YouTubeMusic:Из сети 1" }), "the finger came down once; the tap plays it");
+        Assert.That(h.Playback.State.Queue.Current!.TrackId, Is.EqualTo(-1));
+
+        // Without the network the setting allows, nothing is asked ahead.
+        h.Network.Access.Set(NetworkTrackRefusal.NoNetwork);
+        ShellHarness.PumpUntil(() => Reason(page) == "Нужна сеть");
+        h.Tap(NetworkRow(page, "Из сети 2"));
+        await h.Network.Actions.Intending;
+        Assert.That(h.Network.Playback.Intended, Has.Count.EqualTo(1));
+    }
+
+    [AvaloniaTest]
+    public async Task TheMiniPlayerSaysItLoadsFromThePressUntilTheFirstSound()
+    {
+        await using var h = StartEditions(network: true);
+        var page = await MixAsync(h);
+        h.Playback.Player.SoundsLater = true;
+
+        h.Tap(NetworkRow(page, "Из сети 1"));
+        ShellHarness.PumpUntil(() => h.Session.IsLoading);
+
+        var artist = h.Get<TextBlock>("MiniArtist");
+        var mini = h.Get<PocketMusic.Player.MiniPlayerView>("MiniPlayer");
+        Assert.That(artist.Text, Is.EqualTo("Загружается"));
+        Assert.That(h.Get<PlayPauseButton>("MiniPlayPause").Playing, Is.True, "a press pauses the track that loads");
+        Assert.That(AutomationProperties.GetName(mini.OpenButton), Does.EndWith(", Загружается"));
+        // The player of the harness names the track by its number.
+        var id = CoordinatorPlayback.FakeCatalogue.NetworkId(-1);
+        Assert.That(h.Network!.Playback.Starts, Is.EqualTo(new[] { "press:" + id }));
+
+        h.Playback.Player.IsPlaying = true;
+        h.Playback.Engine.ObservePlayer(false);
+        ShellHarness.PumpUntil(() => !h.Session.IsLoading);
+
+        Assert.That(artist.Text, Is.EqualTo(h.Session.Artist).And.Not.EqualTo("Загружается").And.Not.Empty);
+        Assert.That(h.Network.Playback.Starts, Is.EqualTo(new[] { "press:" + id, "sound:" + id }));
+    }
+
     private static string? Reason(EditionView page) =>
         page.GetVisualDescendants().OfType<TrackRow>().FirstOrDefault(r => r.Model.Title == "Из сети 1") is { } row ? row.Model.UnavailableReason : "none";
 

@@ -268,8 +268,14 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
         public bool WantsPlayback { get; private set; }
         public bool LoudnessAvailable { get; set; } = true;
 
+        /// <summary>
+        /// Runs when the player gets its items: a test makes the setting of the player take its time.
+        /// </summary>
+        public Action? Setting { get; set; }
+
         public void SetWindow(PlaybackWindow window, long positionMs)
         {
+            Setting?.Invoke();
             Items = window.Items.ToList();
             CurrentIndex = window.CurrentIndex;
             PositionMs = positionMs;
@@ -300,7 +306,17 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
         }
 
         public void Pause() => IsPlaying = WantsPlayback = false;
-        public void Play() => IsPlaying = WantsPlayback = Items.Count > 0;
+        public void Play()
+        {
+            WantsPlayback = Items.Count > 0;
+            IsPlaying = WantsPlayback && !SoundsLater;
+        }
+
+        /// <summary>
+        /// Whether a pressed track waits for its first sound until the test says it plays, like a stream that loads.
+        /// </summary>
+        public bool SoundsLater { get; set; }
+
         public void SetRepeatOne(bool enabled) { }
         public void SetPauseAtEnd(bool enabled) { }
         public void SetVolume(float volume) { }

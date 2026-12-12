@@ -8,7 +8,7 @@ using PocketMusic.Core.Extractor;
 
 namespace PocketMusic.Android.Extractor;
 
-internal sealed class AndroidExtractorHost : IExtractorHost
+internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
 {
     // Use Python's zipfile reader for the zipapp's leading shebang. Keep sources alongside the bytecode so
     // that a new APK can self-test a downloaded version even if Python's bytecode format changes.
@@ -28,6 +28,8 @@ internal sealed class AndroidExtractorHost : IExtractorHost
     private readonly string _prefix;
     private readonly string _home;
     private readonly PythonPrefixInstaller _installer;
+    private readonly ResidentExtractor _resident;
+    private readonly string _residentStaging;
     private readonly SemaphoreSlim _prefixGate = new(1, 1);
     private TaskCompletionSource? _prefixIdle;
     private int _prefixUsers;
@@ -48,6 +50,9 @@ internal sealed class AndroidExtractorHost : IExtractorHost
         Staging = Path.Combine(context.CacheDir!.AbsolutePath, "extractor-self-test");
         _installer = new PythonPrefixInstaller(new PrefixFiles(python), python, ApkKey,
             () => File.OpenRead(Path.Combine(_native, "libpython.zip.so")));
+        _residentStaging = Path.Combine(context.CacheDir!.AbsolutePath, "extractor-resident");
+        _resident = new ResidentExtractor(version => ExtractorCommand.Server(_native, _prefix, _home, _residentStaging, version), Launch,
+            TimeProvider.System, logger);
     }
 
     public string ApkKey { get; }
@@ -80,12 +85,122 @@ internal sealed class AndroidExtractorHost : IExtractorHost
         }
     }
 
-    public Task<int> RunAsync(string versionDirectory, bool compiled, IReadOnlyList<string> args, string stagingDir,
+    public async Task<int> RunAsync(string versionDirectory, bool compiled, IReadOnlyList<string> args, string stagingDir,
         Action<ExtractorLine> onLine, CancellationToken cancellationToken,
-        Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful)
+        Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false)
     {
+        if (resident && compiled && await RunResidentAsync(versionDirectory, args, stagingDir, onLine, cancellationToken, checkBeforeStart)
+                .ConfigureAwait(false) is { } exit)
+        {
+            return exit;
+        }
+
         var command = ExtractorCommand.Create(_native, _prefix, _home, stagingDir, versionDirectory, compiled, args);
-        return RunProcessAsync(command, stagingDir, onLine, cancellationToken, checkBeforeStart, stopMode);
+        return await RunProcessAsync(command, stagingDir, onLine, cancellationToken, checkBeforeStart, stopMode).ConfigureAwait(false);
+    }
+
+    public async Task WarmAsync(string versionDirectory, CancellationToken cancellationToken)
+    {
+        if (!Directory.Exists(Path.Combine(versionDirectory, "modules")))
+            return;
+        await Task.Run(() => PreparePrefixAsync(forProcess: false, cancellationToken), cancellationToken).ConfigureAwait(false);
+        await Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _resident.Warm(versionDirectory);
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public void Unload() => _resident.Unload();
+
+    public void Dispose()
+    {
+        _resident.Dispose();
+        _prefixGate.Dispose();
+    }
+
+    // The resident process uses the prefix like a process of its own while it runs a command; null leaves the command to one.
+    private async Task<int?> RunResidentAsync(string versionDirectory, IReadOnlyList<string> args, string stagingDir,
+        Action<ExtractorLine> onLine, CancellationToken cancellationToken, Action? checkBeforeStart)
+    {
+        await PreparePrefixAsync(forProcess: true, cancellationToken).ConfigureAwait(false);
+        var failed = false;
+        try
+        {
+            var exit = await Task.Run(() => _resident.TryRunAsync(versionDirectory, args, stagingDir, onLine, cancellationToken, checkBeforeStart),
+                cancellationToken).ConfigureAwait(false);
+            failed = exit is not (null or 0);
+            return exit;
+        }
+        catch (IOException)
+        {
+            failed = true;
+            throw;
+        }
+        finally
+        {
+            await ReleasePrefixAsync(failed && !cancellationToken.IsCancellationRequested).ConfigureAwait(false);
+        }
+    }
+
+    // Starts the resident Python with its standard input open; its standard output is read line by line until it ends.
+    private IResidentProcess Launch(ExtractorCommand command, Action<string> onLine, Action onExit)
+    {
+        Directory.CreateDirectory(_residentStaging);
+        Directory.CreateDirectory(_home);
+        using var builder = new Java.Lang.ProcessBuilder([Path.Combine(_native, "libpython.so"), .. command.Arguments]);
+        var environment = builder.Environment()!;
+        environment.Clear();
+        foreach (var (name, value) in command.Environment)
+            environment[name] = value;
+
+        using var workingDirectory = new Java.IO.File(_residentStaging);
+        builder.Directory(workingDirectory);
+        Java.Lang.Process process;
+        try
+        {
+            process = builder.Start() ?? throw new IOException("Could not start Python.");
+        }
+        catch (Java.IO.IOException exception)
+        {
+            throw new IOException("The resident extractor could not start.", exception);
+        }
+
+        var resident = new ResidentProcess(process, ReadPid(process));
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var reader = new StreamReader(process.InputStream!);
+                while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+                    onLine(line);
+            }
+            catch (Exception exception) when (exception is IOException or Java.IO.IOException or ObjectDisposedException)
+            {
+                // Ending the process can interrupt the read of its pipe.
+            }
+            finally
+            {
+                resident.Kill();
+                await Task.Run(() => process.WaitFor()).ConfigureAwait(false);
+                process.Dispose();
+                onExit();
+            }
+        });
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // Python's own errors outside a command: a broken prefix or a version that does not import.
+                using var reader = new StreamReader(process.ErrorStream!);
+                while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+                    _logger.LogDebug("Resident extractor: {ExtractorMessage}", line);
+            }
+            catch (Exception exception) when (exception is IOException or Java.IO.IOException or ObjectDisposedException)
+            {
+            }
+        });
+        return resident;
     }
 
     private async Task<int> RunProcessAsync(ExtractorCommand command, string staging, Action<ExtractorLine> onLine,
@@ -156,6 +271,8 @@ internal sealed class AndroidExtractorHost : IExtractorHost
         {
             if (failed && _prefixReady && !_installer.IsIntact(CancellationToken.None))
             {
+                // The resident Python of the broken prefix ends too; the replacement waits for the commands that still run.
+                _resident.Unload();
                 _installer.Invalidate();
                 _prefixReady = false;
                 _logger.LogWarning("The Python prefix will be reinstalled after an integrity check failed.");
@@ -291,6 +408,46 @@ internal sealed class AndroidExtractorHost : IExtractorHost
             length++;
 
         return length;
+    }
+
+    private sealed class ResidentProcess(Java.Lang.Process process, int pid) : IResidentProcess
+    {
+        private readonly Lock _lock = new();
+        private bool _killed;
+
+        public void Send(string line)
+        {
+            lock (_lock)
+            {
+                if (_killed)
+                    throw new IOException("The resident extractor has ended.");
+                try
+                {
+                    var bytes = System.Text.Encoding.UTF8.GetBytes(line + "\n");
+                    var input = process.OutputStream!;
+                    input.Write(bytes, 0, bytes.Length);
+                    input.Flush();
+                }
+                catch (Java.IO.IOException exception)
+                {
+                    throw new IOException("The resident extractor did not take a command.", exception);
+                }
+            }
+        }
+
+        public void Kill()
+        {
+            lock (_lock)
+            {
+                if (_killed)
+                    return;
+                _killed = true;
+            }
+
+            // The group includes QuickJS.
+            if (!SignalGroup(pid, 9) && process.IsAlive)
+                process.DestroyForcibly();
+        }
     }
 
     private sealed class PrefixFiles(string root) : IPythonPrefixFiles

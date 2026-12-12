@@ -69,9 +69,55 @@ public sealed class OutboundIntent
     }
 
     /// <summary>
-    /// The turn of a request or a process that leaves now: one taken ahead, or the next one of the source.
+    /// Whether the owner waits for the answer: the address of a track they started to play. Such a request goes first in the queue of its
+    /// source (<see cref="OutboundTurns"/>).
     /// </summary>
-    internal async Task TakeTurnAsync(OutboundProvider provider, CancellationToken token)
+    internal bool Interactive { get; init; }
+
+    /// <summary>
+    /// Whether the request belongs to work without a press of the owner: automatic work, paced work or work that waits while music plays.
+    /// Its requests wait while an interactive request of the same source runs.
+    /// </summary>
+    internal bool IsBackground => !Interactive && (Automatic || IsPaced || MayDispatch is not null || CurrentAutomatic is not null);
+
+    /// <summary>
+    /// Hears the stages of the requests for the measurement of the start of a network track: the turn and the start of the extraction.
+    /// </summary>
+    internal Action<NetworkTracks.NetworkStartStage>? Timeline { get; init; }
+
+    /// <summary>
+    /// The turn of a request or a process that leaves now: one taken ahead, or the next one of the source. An interactive request takes it at
+    /// once; a background one waits for the pace of its work and then for the interactive requests of its source.
+    /// </summary>
+    /// <param name="turns">
+    /// The queue of the sources.
+    /// </param>
+    /// <param name="provider">
+    /// The source.
+    /// </param>
+    /// <param name="token">
+    /// Gives up waiting.
+    /// </param>
+    /// <returns>
+    /// The turn, held while the request or the process runs.
+    /// </returns>
+    internal async Task<IDisposable?> TakeTurnAsync(OutboundTurns turns, OutboundProvider provider, CancellationToken token)
+    {
+        if (Interactive)
+        {
+            var turn = turns.EnterInteractive(provider);
+            Timeline?.Invoke(NetworkTracks.NetworkStartStage.Turn);
+            return turn;
+        }
+
+        await TakePaceAsync(provider, token).ConfigureAwait(false);
+        if (IsBackground)
+            await turns.WaitForInteractiveAsync(provider, token).ConfigureAwait(false);
+        Timeline?.Invoke(NetworkTracks.NetworkStartStage.Turn);
+        return null;
+    }
+
+    private async Task TakePaceAsync(OutboundProvider provider, CancellationToken token)
     {
         if (Pace is not { } pace)
             return;
@@ -256,8 +302,24 @@ public sealed class OutboundIntent
 
     // «Поток трека из сети»: one intent for a track, so that finding its address, checking it, its stream and a second address are one line of the
     // journal; the line keeps the ID of the track and nothing else.
-    internal static OutboundIntent NetworkTrack(string id, bool wifiOnly, Guid run) =>
-        new(OutboundOperation.NetworkTrackStream, wifiOnly) { Subject = id[(id.IndexOf(':', StringComparison.Ordinal) + 1)..], RunId = run };
+    // A request the player waits for goes first in the queue of the source; the stages of a start are heard by its measurement.
+    internal static OutboundIntent NetworkTrack(string id, bool wifiOnly, Guid run, bool interactive = false, Action<NetworkTracks.NetworkStartStage>? timeline = null) =>
+        new(OutboundOperation.NetworkTrackStream, wifiOnly)
+        {
+            Subject = id[(id.IndexOf(':', StringComparison.Ordinal) + 1)..], RunId = run, Interactive = interactive, Timeline = timeline,
+        };
+
+    /// <summary>
+    /// A preview the owner started and waits for: it goes first in the queue of its source.
+    /// </summary>
+    /// <param name="timeline">
+    /// Hears the stages of the start, or <see langword="null"/>.
+    /// </param>
+    /// <returns>
+    /// The intent; the one of the automatic work when the current flow is automatic.
+    /// </returns>
+    internal static OutboundIntent StartedPreview(Action<NetworkTracks.NetworkStartStage>? timeline = null) =>
+        CurrentAutomatic?.Intent ?? new(OutboundOperation.Preview) { Interactive = true, Timeline = timeline };
 
     /// <summary>
     /// The automatic work the current flow runs for, or <see langword="null"/> for the work of the owner.

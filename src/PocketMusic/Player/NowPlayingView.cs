@@ -652,7 +652,7 @@ public sealed class NowPlayingView : Grid
                 _artist.Content = _artistText;
             }
 
-            SetText(_artistText, _artist, session.Artist);
+            SetText(_artistText, _artist, session.ArtistLine);
             UpdateNetworkTrack();
             // Setting the duration cancels a drag of the seek bar: only a new track may do that, not a playback tick.
             var duration = session.DurationMs / 1000.0;

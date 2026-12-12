@@ -19,6 +19,8 @@ internal sealed class ScriptedRuntime : IExtractorRuntime
 {
     public List<string> Lines { get; } = [];
 
+    public Action? Starting { get; set; }
+
     public List<(OutboundOperation? Operation, OutboundProvider Provider, IReadOnlyList<string> Args)> Calls { get; } = [];
 
     public ExtractorVersion ActiveVersion { get; } = new("1", "2026.1.1", true);
@@ -35,6 +37,8 @@ internal sealed class ScriptedRuntime : IExtractorRuntime
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         Calls.Add((operation?.Operation, provider, args));
+        Starting?.Invoke();
+        cancellationToken.ThrowIfCancellationRequested();
         await Task.Yield();
         foreach (var line in Lines)
             yield return new ExtractorLine(ExtractorStream.Stdout, line);

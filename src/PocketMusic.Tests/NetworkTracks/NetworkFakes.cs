@@ -85,6 +85,33 @@ internal sealed class FakeNetworkPlayback : INetworkPlayback
 
     public void Failed(string id) => Broken.Add(id);
 
+    /// <summary>
+    /// The marks of the starts: «press:ID», «sound:ID» and «left:ID».
+    /// </summary>
+    internal List<string> Starts { get; } = [];
+
+    /// <summary>
+    /// How long before each press its command came.
+    /// </summary>
+    internal List<TimeSpan> Waited { get; } = [];
+
+    /// <summary>
+    /// The tracks whose address was asked for ahead.
+    /// </summary>
+    internal List<string> Intended { get; } = [];
+
+    public void Starting(string id, TimeSpan waited)
+    {
+        Starts.Add("press:" + id);
+        Waited.Add(waited);
+    }
+
+    public void Abandoned(string id) => Starts.Add("left:" + id);
+
+    public void Sounding(string id) => Starts.Add("sound:" + id);
+
+    public void Intend(string id) => Intended.Add(id);
+
     internal void Lose(string id)
     {
         Broken.Add(id);

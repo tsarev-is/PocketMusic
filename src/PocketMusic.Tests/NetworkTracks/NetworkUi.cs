@@ -31,9 +31,16 @@ internal sealed class NetworkUi
         var downloads = new DownloadCoordinator(Jobs, runner, new FakeBackgroundWork(), network, library.Storage, files, directories, new MemorySettings(), library.Log.For<DownloadCoordinator>());
         var tracks = new NetworkTrackStore(library.Writer, library.Time);
         Favorites = favorites;
+        Playback = new FakeNetworkPlayback(Access);
         Actions = new NetworkTrackActions(tracks, new NetworkTrackKeeper(tracks, downloads, library.Writer, NullLogger<NetworkTrackKeeper>.Instance), Jobs, Access, favorites,
-            new WishlistStore(library.Writer, library.Time), navigator, messages, library.Time, NullLogger<NetworkTrackActions>.Instance, recommendations);
+            new WishlistStore(library.Writer, library.Time), navigator, messages, library.Time, NullLogger<NetworkTrackActions>.Instance, recommendations,
+            network: Playback);
     }
+
+    /// <summary>
+    /// The streams of the player: the marks of the starts and the addresses asked for ahead.
+    /// </summary>
+    internal FakeNetworkPlayback Playback { get; }
 
     internal TempLibrary Library { get; }
 

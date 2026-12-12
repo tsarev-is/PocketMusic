@@ -1,0 +1,12 @@
+{
+  "responseContext": {
+    "visitorData": "redacted"
+  },
+  "playabilityStatus": {
+    "status": "LOGIN_REQUIRED",
+    "reason": "Sign in to confirm your age",
+    "messages": [
+      "This video may be inappropriate for some users."
+    ]
+  }
+}

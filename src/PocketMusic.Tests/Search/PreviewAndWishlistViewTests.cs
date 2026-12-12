@@ -72,6 +72,68 @@ public sealed class PreviewAndWishlistViewTests
                 copy.Raw.DurationMs));
     }
 
+    private sealed class HeldResolver : Core.Preview.IPreviewStreamResolver
+    {
+        private TaskCompletionSource<PreviewItem> _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<PreviewItem> ResolveAsync(Core.Search.Online.NormalizedCopy copy, CancellationToken token)
+        {
+            _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _answer.Task.WaitAsync(token);
+        }
+
+        public void Fail() => _answer.TrySetException(new InvalidOperationException("no stream"));
+    }
+
+    [AvaloniaTest]
+    public async Task APressedPreviewLoadsInBothPlayersFromThePressAndACancelOrAFailureLeavesNothing()
+    {
+        await using var shell = ShellHarness.Create();
+        var resolver = new HeldResolver();
+        using var controller = new Core.Preview.PreviewController(shell.Playback, new EnginePreview(shell.Playback.Engine), resolver,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Core.Preview.PreviewController>.Instance);
+        using var session = new PlaybackSession(shell.Playback, shell.TrackInfo, shell.Playback.Clock, previews: controller);
+        using var mini = new MiniPlayerViewModel(session, shell.Playback.Clock, preview: controller);
+        using var now = new NowPlayingViewModel(session, shell.NowPlaying.Favorite, shell.Navigator, shell.Queue, shell.Facts, shell.Haptics, shell.Menu,
+            shell.Announcer);
+        var miniView = new MiniPlayerView(mini);
+        var nowView = new NowPlayingView(now);
+        var window = new Window { Width = 360, Height = 800, Content = new Grid { RowDefinitions = new("Auto,*"), Children = { miniView, nowView } } };
+        Grid.SetRow(nowView, 1);
+        window.Show();
+        var copy = Core.Search.Online.ResultNormalizer.Normalize(Raws.Track("vid00000003", "Creep", "Radiohead"));
+        Assert.That(mini.IsVisible, Is.False, "the queue is empty");
+
+        var cancelled = controller.StartAsync(copy);
+        shell.Pump();
+
+        AssertLoading();
+        await controller.CloseAsync();
+        await cancelled;
+        shell.Pump();
+        Assert.That((mini.IsVisible, session.IsLoading), Is.EqualTo((false, false)), "a cancel leaves nothing");
+
+        var failed = controller.StartAsync(copy);
+        shell.Pump();
+        AssertLoading();
+        resolver.Fail();
+        await failed;
+        shell.Pump();
+        Assert.That((mini.IsVisible, session.IsLoading), Is.EqualTo((false, false)), "a failure leaves nothing");
+        window.Close();
+
+        void AssertLoading()
+        {
+            Assert.That(mini.IsVisible, Is.True, "the mini player shows the preview from the press");
+            Assert.That(Text(miniView, "MiniTitle"), Is.EqualTo("Creep"));
+            Assert.That(Text(miniView, "MiniArtist"), Is.EqualTo("Загружается"));
+            var shown = nowView.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.That(shown, Does.Contain("Creep").And.Contain("Загружается"), "«Сейчас играет» too");
+        }
+
+        static string? Text(Control view, string name) => view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == name).Text;
+    }
+
     [AvaloniaTest]
     public async Task MiniPlayer_FragmentOfAnotherCopyOfTheCardNamesItsSource()
     {

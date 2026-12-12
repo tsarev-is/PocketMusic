@@ -34,4 +34,10 @@ public sealed record PlaybackState(
     /// The signed lyric offset of the file currently held by the player.
     /// </summary>
     public long LyricsOffsetMs { get; init; }
+
+    /// <summary>
+    /// Whether the owner wants a track outside the collection or a preview to sound and its stream is still being opened: the mini player and
+    /// «Сейчас играет» say «Загружается» from the press to the first sound.
+    /// </summary>
+    public bool IsLoading { get; init; }
 }

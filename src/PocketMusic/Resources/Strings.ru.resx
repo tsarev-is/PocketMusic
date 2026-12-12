@@ -1785,6 +1785,7 @@
   <data name="NetworkTracks.NeedsNetwork" xml:space="preserve"><value>Нужна сеть</value></data>
   <data name="NetworkTracks.Off" xml:space="preserve"><value>Выключено</value></data>
   <data name="NetworkTracks.Offline" xml:space="preserve"><value>Нет сети. Играем из коллекции</value></data>
+  <data name="NetworkTracks.Loading" xml:space="preserve"><value>Загружается</value></data>
   <data name="NetworkTracks.Operation" xml:space="preserve"><value>Поток трека из сети</value></data>
   <data name="NetworkTracks.SavedWithout.Few" xml:space="preserve"><value>Сохранено без {0} треков из сети</value></data>
   <data name="NetworkTracks.SavedWithout.Many" xml:space="preserve"><value>Сохранено без {0} треков из сети</value></data>

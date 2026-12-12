@@ -37,6 +37,11 @@ public sealed class PlaybackService : PlaybackLibraryService
     internal const string JavaName = "com.pocketmusic.playback.PlaybackService";
     private const string Channel = "playback";
 
+    /// <summary>
+    /// How much of a stream is buffered again after a stall before it plays on.
+    /// </summary>
+    private const int StreamRebufferMs = 2000;
+
     private readonly Handler _handler = new(Looper.MainLooper!);
     private readonly CancellationTokenSource _measurementLifetime = new();
     private readonly Lock _snapshotLock = new();
@@ -161,6 +166,12 @@ public sealed class PlaybackService : PlaybackLibraryService
             using var sources = PlaybackSources.Create(this, new DocumentResolver(documents),
                 services.GetRequiredService<PlaybackSources.IPreviewFactory>(), services.GetRequiredService<NetworkTrackCache>());
             builder.SetMediaSourceFactory(sources!);
+            // A stream (network track, preview, radio) sounds after 0.75 s of buffered audio instead of 1 s; files of the collection keep
+            // the thresholds of Media3 for local playback.
+            using var load = new DefaultLoadControl.Builder().SetBufferDurationsMsForStreaming(DefaultLoadControl.DefaultMinBufferMs,
+                DefaultLoadControl.DefaultMaxBufferMs, (int)PocketMusic.Core.Sources.YouTube.StartFormat.Buffer.TotalMilliseconds,
+                StreamRebufferMs)!.Build()!;
+            builder.SetLoadControl(load);
             var player = builder.Build()!;
             if (audioSession > 0)
                 player.SetAudioSessionId(audioSession);
@@ -183,7 +194,9 @@ public sealed class PlaybackService : PlaybackLibraryService
         _notePlaceholder = MakePlaceholder();
         _adapter = new(_decks, _gains, artwork, _notePlaceholder, PlaceholderUri, documents.MediaUri,
             new PreviewRequests(services.GetRequiredService<PocketMusic.Core.Preview.PreviewStreamGuard>()), () => new RadioRequests(_radioGuard.Ticket),
-            services.GetRequiredService<EpisodeStream>());
+            services.GetRequiredService<EpisodeStream>(),
+            services.GetService<PocketMusic.Core.NetworkTracks.NetworkStartTimeline>() is { } timeline
+                ? reference => timeline.Mark(reference, PocketMusic.Core.NetworkTracks.NetworkStartStage.Bytes) : null);
         var settings = services.GetRequiredService<ISettingsStore>();
         _settings = settings;
         var mode = settings.Get(SettingsKeys.LoudnessMode);
@@ -198,6 +211,8 @@ public sealed class PlaybackService : PlaybackLibraryService
             RadioHost = _radioGuard,
             Podcasts = _podcasts,
             Network = _networkTracks = services.GetRequiredService<INetworkPlayback>(),
+            // A start ends when the audio output advances, not when Media3 reports that it plays.
+            HearsAudioOutput = true,
         };
         _networkTracks.Changed += OnNetworkTracks;
         _networkTracks.Unavailable += OnNetworkTrackUnavailable;
@@ -1578,6 +1593,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             var elapsed = SystemClock.ElapsedRealtime() -
                 (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - startTimeMs);
             service._log.LogInformation("PM_PERF audio_position_advancing {ElapsedMs}", elapsed);
+            service.Post(() => service._engine.OnAudioPlayout());
         }
     }
 }

@@ -90,6 +90,51 @@ public interface INetworkPlayback
     /// The stable ID.
     /// </param>
     void Failed(string id);
+
+    /// <summary>
+    /// The track that plays waits for its first sound: the owner pressed «Играть», or it became the current one while nothing sounds. Its
+    /// start is measured from the command of the owner.
+    /// </summary>
+    /// <param name="id">
+    /// The stable ID.
+    /// </param>
+    /// <param name="waited">
+    /// How long ago the command of the owner came.
+    /// </param>
+    void Starting(string id, TimeSpan waited)
+    {
+    }
+
+    /// <summary>
+    /// The owner left the start of the track before it sounded: a pause, or something else plays now.
+    /// </summary>
+    /// <param name="id">
+    /// The stable ID, or the reference of a preview.
+    /// </param>
+    void Abandoned(string id)
+    {
+    }
+
+    /// <summary>
+    /// The track that plays sounds.
+    /// </summary>
+    /// <param name="id">
+    /// The stable ID, or the reference of a preview.
+    /// </param>
+    void Sounding(string id)
+    {
+    }
+
+    /// <summary>
+    /// The owner is about to play a track: they opened its menu or touched its row. Its address is asked for ahead, once, while «Новое из сети»
+    /// allows it in the current network.
+    /// </summary>
+    /// <param name="id">
+    /// The stable ID.
+    /// </param>
+    void Intend(string id)
+    {
+    }
 }
 
 /// <summary>
@@ -132,6 +177,7 @@ public sealed class NetworkPlayback : INetworkPlayback, IDisposable
     private readonly NetworkTrackStore _tracks;
     private readonly TimeProvider _clock;
     private readonly ILogger<NetworkPlayback> _logger;
+    private readonly NetworkStartTimeline? _timeline;
     private readonly Lock _lock = new();
     private readonly Dictionary<string, DateTimeOffset> _broken = new(StringComparer.Ordinal);
     private (string? Current, string? Next)? _followed;
@@ -165,10 +211,13 @@ public sealed class NetworkPlayback : INetworkPlayback, IDisposable
     /// <param name="logger">
     /// The log.
     /// </param>
+    /// <param name="timeline">
+    /// Measures the starts, or <see langword="null"/>.
+    /// </param>
     public NetworkPlayback(INetworkTrackAccess access, NetworkStreamResolver streams, INetworkTrackCache cache, INetworkPrefetcher prefetcher, NetworkTrackStore tracks, TimeProvider clock,
-        ILogger<NetworkPlayback> logger)
+        ILogger<NetworkPlayback> logger, NetworkStartTimeline? timeline = null)
     {
-        (_access, _streams, _cache, _prefetcher, _tracks, _clock, _logger) = (access, streams, cache, prefetcher, tracks, clock, logger);
+        (_access, _streams, _cache, _prefetcher, _tracks, _clock, _logger, _timeline) = (access, streams, cache, prefetcher, tracks, clock, logger, timeline);
         access.Changed += OnAccess;
     }
 
@@ -185,6 +234,11 @@ public sealed class NetworkPlayback : INetworkPlayback, IDisposable
     /// The address of the next track that is being found, for the tests.
     /// </summary>
     internal Task Pending { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// The address asked for ahead of a press, for the tests.
+    /// </summary>
+    internal Task Intended { get; private set; } = Task.CompletedTask;
 
     /// <inheritdoc />
     public bool CanPlay(string id)
@@ -280,8 +334,30 @@ public sealed class NetworkPlayback : INetworkPlayback, IDisposable
         : _cache.CachedBytes(id) * 1000 / BytesPerSecond;
 
     /// <inheritdoc />
+    public void Starting(string id, TimeSpan waited) => _timeline?.Press(id, waited);
+
+    /// <inheritdoc />
+    public void Abandoned(string id) => _timeline?.Abandon(id);
+
+    /// <inheritdoc />
+    public void Sounding(string id) => _timeline?.Mark(id, NetworkStartStage.Sound);
+
+    /// <inheritdoc />
+    public void Intend(string id)
+    {
+        // A track that is here whole needs no address; one that broke a moment ago is left alone.
+        if (!CanPlay(id) || _cache.IsWhole(id))
+        {
+            return;
+        }
+
+        Intended = _streams.PrepareAsync(id, interactive: true);
+    }
+
+    /// <inheritdoc />
     public void Failed(string id)
     {
+        _timeline?.Fail(id);
         lock (_lock)
         {
             Break(id);

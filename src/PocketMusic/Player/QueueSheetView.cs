@@ -397,6 +397,12 @@ public sealed class QueueSheetView : ItemsControl
             var line = new ItemRow(string.Join(", ", new[] { row.Text, row.Secondary, row.IsNetwork ? NetworkTrackTexts.FromNetwork : null, row.IsInserted ? EditionTexts.Inserted : null }.Where(part => !string.IsNullOrEmpty(part))),
                 () => model.Tap(row), face, actions);
             line.Surface.Name = "QueuePlay";
+            if (row is { IsNetwork: true, Kind: not QueueRowKind.Current, Entry: { } touched } && model.Network is { } intents)
+            {
+                // The address is asked for as the finger comes down: the tap that follows finds it.
+                line.Surface.AddHandler(PointerPressedEvent, (_, _) => intents.Intend(touched.TrackId), RoutingStrategies.Tunnel, handledEventsToo: true);
+            }
+
             Children.Add(line);
             if (actions is null || !row.IsUpcoming) return;
 

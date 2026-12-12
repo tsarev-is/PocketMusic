@@ -53,6 +53,9 @@ public final class NetworkSources {
 
         /** The patience with one stream. */
         StreamStall stall();
+
+        /** The first bytes of a track came from the source: the measured start of the track reaches this stage. */
+        void received(String id);
     }
 
     /** Decides which tracks leave when there is no room. Called under the lock of the cache. */
@@ -282,6 +285,7 @@ public final class NetworkSources {
             if (silent && read > 0) {
                 silent = false;
                 stall.goesOn();
+                streams.received(id(uri));
             }
             return read;
         }

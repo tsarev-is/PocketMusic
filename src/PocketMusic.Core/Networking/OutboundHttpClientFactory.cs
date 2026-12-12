@@ -16,6 +16,25 @@ namespace PocketMusic.Core.Networking;
 public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysis.Sound.IEmbeddingModel? soundModel = null)
 {
     /// <summary>
+    /// The queue of the sources, for work the owner waits for that makes more than one request.
+    /// </summary>
+    internal Metadata.Outbound.OutboundTurns Turns => boundary.Turns;
+
+    /// <summary>
+    /// Makes the line of a run a success after its tentative requests brought a result that proved usable.
+    /// </summary>
+    /// <param name="intent">
+    /// The operation of the run.
+    /// </param>
+    /// <param name="provider">
+    /// The provider of the line.
+    /// </param>
+    /// <returns>
+    /// The update of the journal.
+    /// </returns>
+    internal Task ConfirmAsync(OutboundIntent intent, OutboundProvider provider) => boundary.ConfirmAsync(intent, provider);
+
+    /// <summary>
     /// Required request option identifying the action that authorized the request.
     /// </summary>
     public static readonly HttpRequestOptionsKey<OutboundIntent> Operation = new("PocketMusic.OutboundOperation");
@@ -47,6 +66,9 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
 
     // A streaming consumer can finish reading within the audit so a truncated body records an error.
     internal static readonly HttpRequestOptionsKey<Func<HttpResponseMessage, CancellationToken, Task>> ReadBody = new("PocketMusic.ReadBody");
+
+    // A tentative attempt of the line of its operation: another way answers when it fails, so its failure does not fail the line.
+    internal static readonly HttpRequestOptionsKey<bool> Tentative = new("PocketMusic.Tentative");
 
     /// <summary>
     /// Creates a client that audits requests and validates redirect destinations before dispatch.
@@ -115,78 +137,88 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
 
             var uri = request.RequestUri!;
             OutboundProvider? origin = null;
-            for (var hop = 0; ; hop++)
+            // The turn of an interactive request is held until its answer: the background requests of the source wait so long.
+            IDisposable? turn = null;
+            try
             {
-                var provider = OutboundRegistry.HttpProvider(intent?.Operation, uri, request.Method, hop != 0, models, boundary.Radio, intent?.PodcastAddress);
-                if (intent is null || provider is null || request.Headers.Host is not null || request.Method == HttpMethod.Get && request.Content is not null ||
-                    intent.Operation is OutboundOperation.MusicLinkResolve or OutboundOperation.PodcastSearch && request.Headers.Any(h => h.Key != "User-Agent") ||
-                    origin is not null && origin != provider ||
-                    hop > 0 && request.Method != HttpMethod.Get || hop >= 5)
-                    throw await boundary.BlockedAsync(intent, origin ?? provider, token).ConfigureAwait(false);
-
-                origin = provider;
-                // Only GET follows redirects. Never forward credentials or custom headers to another host.
-                using var redirected = hop == 0 ? null : new HttpRequestMessage(HttpMethod.Get, uri);
-                if (redirected is not null)
+                for (var hop = 0; ; hop++)
                 {
-                    redirected.Options.Set(Operation, intent);
-                    // The agent the caller declared (the open databases ask for contact details) follows the redirect; no other header does.
-                    if (request.Headers.UserAgent.Count > 0)
-                        redirected.Headers.UserAgent.ParseAdd(request.Headers.UserAgent.ToString());
-                    else
-                        redirected.Headers.UserAgent.ParseAdd("PocketMusic/1");
-                    if (provider == OutboundProvider.Bandcamp && intent.Operation is OutboundOperation.Download or OutboundOperation.Preview
-                        or OutboundOperation.WishlistRecheck or OutboundOperation.DiscoveryCandidates ||
-                        intent.Operation is OutboundOperation.SoundModelDownload or OutboundOperation.PodcastEpisode)
+                    var provider = OutboundRegistry.HttpProvider(intent?.Operation, uri, request.Method, hop != 0, models, boundary.Radio, intent?.PodcastAddress);
+                    if (intent is null || provider is null || request.Headers.Host is not null || request.Method == HttpMethod.Get && request.Content is not null ||
+                        intent.Operation is OutboundOperation.MusicLinkResolve or OutboundOperation.PodcastSearch && request.Headers.Any(h => h.Key != "User-Agent") ||
+                        origin is not null && origin != provider ||
+                        hop > 0 && request.Method != HttpMethod.Get || hop >= 5)
+                        throw await boundary.BlockedAsync(intent, origin ?? provider, token).ConfigureAwait(false);
+
+                    origin = provider;
+                    // Only GET follows redirects. Never forward credentials or custom headers to another host.
+                    using var redirected = hop == 0 ? null : new HttpRequestMessage(HttpMethod.Get, uri);
+                    if (redirected is not null)
                     {
-                        redirected.Headers.Range = request.Headers.Range;
-                        if (intent.Operation == OutboundOperation.PodcastEpisode)
-                            redirected.Headers.IfRange = request.Headers.IfRange;
+                        redirected.Options.Set(Operation, intent);
+                        // The agent the caller declared (the open databases ask for contact details) follows the redirect; no other header does.
+                        if (request.Headers.UserAgent.Count > 0)
+                            redirected.Headers.UserAgent.ParseAdd(request.Headers.UserAgent.ToString());
+                        else
+                            redirected.Headers.UserAgent.ParseAdd("PocketMusic/1");
+                        if (provider == OutboundProvider.Bandcamp && intent.Operation is OutboundOperation.Download or OutboundOperation.Preview
+                            or OutboundOperation.WishlistRecheck or OutboundOperation.DiscoveryCandidates ||
+                            intent.Operation is OutboundOperation.SoundModelDownload or OutboundOperation.PodcastEpisode)
+                        {
+                            redirected.Headers.Range = request.Headers.Range;
+                            if (intent.Operation == OutboundOperation.PodcastEpisode)
+                                redirected.Headers.IfRange = request.Headers.IfRange;
+                        }
+                    }
+                    // Every request of paced work waits for its source here, whoever sends it; a redirect is the answer to the same request.
+                    if (hop == 0)
+                        turn = await intent.TakeTurnAsync(boundary.Turns, provider.Value, token).ConfigureAwait(false);
+                    var dispatch = redirected ?? request;
+                    dispatch.Options.Set(Provider, provider.Value);
+                    if (intent.MayDispatch is { } mayDispatch && !dispatch.Options.TryGetValue(MayAsk, out _))
+                        dispatch.Options.Set(MayAsk, mayDispatch);
+
+                    // The Bandcamp search POST determines the search outcome. Enrichment and image GETs
+                    // still count as outbound attempts, and denied requests still mark the run as blocked.
+                    var bandcampSearch = provider == OutboundProvider.Bandcamp && intent.Operation == OutboundOperation.SourceSearch;
+                    var primarySearch = bandcampSearch && request.Method == HttpMethod.Post;
+                    var response = await boundary.SendAsync(intent, provider.Value,
+                        () => SendHopAsync(dispatch, request, intent, token), r => r.IsSuccessStatusCode || IsRedirect(r) ||
+                            intent.Operation == OutboundOperation.PodcastFeed && r.StatusCode == HttpStatusCode.NotModified ||
+                            provider is OutboundProvider.CoverArtArchive or OutboundProvider.Lrclib && r.StatusCode == HttpStatusCode.NotFound, token, ownerCancellation,
+                        optional: intent.Cover || bandcampSearch && !primarySearch || RadioLogo(intent, uri),
+                        completesRun: primarySearch || RadioAnswer(intent, uri), tentative: request.Options.TryGetValue(Tentative, out var tentative) && tentative)
+                        .ConfigureAwait(false);
+                    if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                        intent.Limited?.Invoke(provider.Value,
+                            response.Headers.RetryAfter is { } wait ? wait.Delta ?? wait.Date - DateTimeOffset.UtcNow : null);
+                    if (intent.Operation == OutboundOperation.MusicLinkResolve && IsRedirect(response))
+                    {
+                        if (Uri.TryCreate(uri, response.Headers.Location, out var destination) && OutboundRegistry.MusicDestination(uri, destination))
+                            return response;
+
+                        response.Dispose();
+                        throw await boundary.BlockedAsync(intent, origin, token).ConfigureAwait(false);
+                    }
+                    if (!IsRedirect(response))
+                    {
+                        // As the handler that follows redirects itself does: the response tells the address that answered.
+                        if (hop > 0)
+                            response.RequestMessage = new HttpRequestMessage(HttpMethod.Get, uri);
+                        return response;
+                    }
+
+                    using (response)
+                    {
+                        uri = new Uri(uri, response.Headers.Location!);
+                        if (hop == 0 && response.StatusCode == HttpStatusCode.MovedPermanently && intent.Operation == OutboundOperation.PodcastFeed)
+                            request.Options.Set(PermanentFeed, uri);
                     }
                 }
-                // Every request of paced work waits for its source here, whoever sends it; a redirect is the answer to the same request.
-                if (hop == 0)
-                    await intent.TakeTurnAsync(provider.Value, token).ConfigureAwait(false);
-                var dispatch = redirected ?? request;
-                dispatch.Options.Set(Provider, provider.Value);
-                if (intent.MayDispatch is { } mayDispatch && !dispatch.Options.TryGetValue(MayAsk, out _))
-                    dispatch.Options.Set(MayAsk, mayDispatch);
-
-                // The Bandcamp search POST determines the search outcome. Enrichment and image GETs
-                // still count as outbound attempts, and denied requests still mark the run as blocked.
-                var bandcampSearch = provider == OutboundProvider.Bandcamp && intent.Operation == OutboundOperation.SourceSearch;
-                var primarySearch = bandcampSearch && request.Method == HttpMethod.Post;
-                var response = await boundary.SendAsync(intent, provider.Value,
-                    () => SendHopAsync(dispatch, request, intent, token), r => r.IsSuccessStatusCode || IsRedirect(r) ||
-                        intent.Operation == OutboundOperation.PodcastFeed && r.StatusCode == HttpStatusCode.NotModified ||
-                        provider is OutboundProvider.CoverArtArchive or OutboundProvider.Lrclib && r.StatusCode == HttpStatusCode.NotFound, token, ownerCancellation,
-                    optional: intent.Cover || bandcampSearch && !primarySearch || RadioLogo(intent, uri), completesRun: primarySearch || RadioAnswer(intent, uri))
-                    .ConfigureAwait(false);
-                if (response.StatusCode == HttpStatusCode.TooManyRequests)
-                    intent.Limited?.Invoke(provider.Value,
-                        response.Headers.RetryAfter is { } wait ? wait.Delta ?? wait.Date - DateTimeOffset.UtcNow : null);
-                if (intent.Operation == OutboundOperation.MusicLinkResolve && IsRedirect(response))
-                {
-                    if (Uri.TryCreate(uri, response.Headers.Location, out var destination) && OutboundRegistry.MusicDestination(uri, destination))
-                        return response;
-
-                    response.Dispose();
-                    throw await boundary.BlockedAsync(intent, origin, token).ConfigureAwait(false);
-                }
-                if (!IsRedirect(response))
-                {
-                    // As the handler that follows redirects itself does: the response tells the address that answered.
-                    if (hop > 0)
-                        response.RequestMessage = new HttpRequestMessage(HttpMethod.Get, uri);
-                    return response;
-                }
-
-                using (response)
-                {
-                    uri = new Uri(uri, response.Headers.Location!);
-                    if (hop == 0 && response.StatusCode == HttpStatusCode.MovedPermanently && intent.Operation == OutboundOperation.PodcastFeed)
-                        request.Options.Set(PermanentFeed, uri);
-                }
+            }
+            finally
+            {
+                turn?.Dispose();
             }
         }
 
@@ -195,6 +227,15 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
             ThrowIfHeld(hop);
             if (intent.BeforeRequest is { } before)
                 await before(hop.RequestUri!, token).ConfigureAwait(false);
+            // The turn is decided again as the request leaves: the owner may have pressed a track while background work waited for its
+            // journal or its budget.
+            if (intent.IsBackground && hop.Options.TryGetValue(Provider, out var source))
+            {
+                await boundary.Turns.WaitForInteractiveAsync(source, token).ConfigureAwait(false);
+                ThrowIfHeld(hop);
+            }
+
+            intent.Timeline?.Invoke(NetworkTracks.NetworkStartStage.Extract);
             var response = await base.SendAsync(hop, token).ConfigureAwait(false);
             if (response.IsSuccessStatusCode && original.Options.TryGetValue(ReadBody, out var consume))
             {

@@ -27,6 +27,12 @@ public sealed record PreviewItem(string Ref, string StreamUrl, IReadOnlyDictiona
     /// Whether the address is an HLS playlist (SoundCloud), which the player opens with its HLS source.
     /// </summary>
     public bool Hls { get; init; }
+
+    /// <summary>
+    /// How the address was found, for the measurement of the start: «fast» (one request of the source) or «yt-dlp»; <see langword="null"/>
+    /// when the source does not tell.
+    /// </summary>
+    public string? Origin { get; init; }
 }
 
 /// <summary>

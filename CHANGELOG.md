@@ -45,6 +45,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   - Android Auto shows them as «Из сети», and «Что приложение отправляло» lists «Поток трека из сети», one record for each track.
 - Android Auto: «Главная» with «Продолжить», «Моё радио» and the generated lists, «Плейлисты» and «Библиотека», covers, «Играть» and «Перемешать» for a list, and ♥, shuffle and repeat beside the transport. Voice requests and search look only in the collection and send nothing. Other apps still control only the transport. The README tells how to switch on «Неизвестные источники».
 
+### Changed
+
+- A track from the network starts sooner, and the player says «Загружается» until it sounds.
+
 ### Fixed
 
 - «Другой источник» searches for the failed download and marks its copy «не скачалась» when it appears in the results.

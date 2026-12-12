@@ -353,7 +353,8 @@ public sealed class ScopedStorageTests
             "DataSafetyDebug" => method.Name == "RenameProbe" || site.Contains("<StageAsync>") && call.Name == "CreateDirectory",
             // The debug check of an upgrade works in a folder of its own inside the cache of the app.
             "UpgradeTrafficDebug" => site.Contains("<RunAsync>") && (call.Name is "CreateDirectory" or "Delete") && call.DeclaringType.Name == "Directory",
-            "AndroidExtractorHost" => type.Name == "PrefixFiles" || site.Contains("<RunChildAsync>") && call.Name == "CreateDirectory",
+            // The working folders of the extractor processes, in the cache and the no-backup files of the app; the resident one too.
+            "AndroidExtractorHost" => type.Name == "PrefixFiles" || (site.Contains("<RunChildAsync>") || method.Name == "Launch") && call.Name == "CreateDirectory",
             _ => false,
         };
     }

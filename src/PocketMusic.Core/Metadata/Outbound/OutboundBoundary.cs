@@ -11,6 +11,11 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
     internal CancellationToken ServiceLifetime(OutboundProvider provider) => services.ServiceLifetime(provider);
 
     /// <summary>
+    /// The queue of the sources: the requests the owner waits for go first.
+    /// </summary>
+    internal OutboundTurns Turns { get; } = new();
+
+    /// <summary>
     /// The addresses the operations of «Интернет-радио» may reach now.
     /// </summary>
     internal RadioAllowlist Radio => services.RadioAddresses;
@@ -52,8 +57,12 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
 
     internal async Task<T> SendAsync<T>(OutboundIntent intent, OutboundProvider provider, Func<Task<T>> send,
         Func<T, bool> succeeded, CancellationToken token, CancellationToken ownerCancellation = default,
-        bool optional = false, bool completesRun = false, CancellationToken serviceRevocation = default, Func<T, bool>? completes = null)
+        bool optional = false, bool completesRun = false, CancellationToken serviceRevocation = default, Func<T, bool>? completes = null,
+        bool tentative = false)
     {
+        // A tentative attempt has another way when it fails: its failure does not fail the line, and only its caller confirms the line once
+        // what it brought proved usable (ConfirmAsync).
+        optional |= tentative;
         CheckPreferences(intent, provider);
         // Commit before dispatch so a killed process or failed transport still leaves an audit record.
         var id = await journal.BeginAsync(intent, provider, blocked: false, token, optional).ConfigureAwait(false);
@@ -106,6 +115,30 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
             }
         }
         return result;
+    }
+
+    /// <summary>
+    /// Makes the line of a run a success after its tentative attempts brought a result that proved usable.
+    /// </summary>
+    /// <param name="intent">
+    /// The operation of the run.
+    /// </param>
+    /// <param name="provider">
+    /// The provider of the line.
+    /// </param>
+    /// <returns>
+    /// The update of the journal.
+    /// </returns>
+    internal async Task ConfirmAsync(OutboundIntent intent, OutboundProvider provider)
+    {
+        try
+        {
+            await journal.ConfirmAsync(intent, provider).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning("Could not update the outbound journal result ({ErrorType}).", exception.GetType().Name);
+        }
     }
 
     internal Task RecordOfflineUpdateAsync(OutboundIntent update, CancellationToken token) =>

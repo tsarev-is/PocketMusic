@@ -15,7 +15,8 @@ using Uri = Android.Net.Uri;
 namespace PocketMusic.Android.Playback;
 
 internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGainAudioProcessor> processors, MediaSessionArtwork artwork, Uri placeholder,
-    Func<PlaceholderArt, Uri> placeholderUri, Func<string, Uri> mediaUri, IStreamPolicy previews, Func<IRadioStreamPolicy> radio, EpisodeStream episodes)
+    Func<PlaceholderArt, Uri> placeholderUri, Func<string, Uri> mediaUri, IStreamPolicy previews, Func<IRadioStreamPolicy> radio, EpisodeStream episodes,
+    Action<string>? previewReceived = null)
     : IPlaybackPlayer, IPreviewPlayer, IRadioPlayer, IEpisodePlayer
 {
     private readonly Crossfader _crossfader = new(decks.Deck);
@@ -218,7 +219,11 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
         {
             // The stream is played from the network and never kept: a source of its own, with the headers that the address needs, no cache.
             // Every request it sends (the playlist, its child playlists and segments, each redirect) is checked by the policy first.
-            var factory = PreviewSources.Create(previews, item.Headers.ToDictionary(h => h.Key, h => h.Value))!;
+            // The first bytes of the preview end a stage of the measurement of its start.
+            var reference = item.Ref;
+            // Not disposed: the source of the player calls it later.
+            var received = previewReceived is null ? null : new Java.Lang.Runnable(() => previewReceived(reference));
+            var factory = PreviewSources.Create(previews, item.Headers.ToDictionary(h => h.Key, h => h.Value), received)!;
             if (item.Hls)
             {
                 // SoundCloud gives its streams as HLS playlists: the HLS source of Media3 reads the playlist and its segments.

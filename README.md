@@ -620,10 +620,26 @@ pending: `EditionJobs` arms the next night under the other one. `TimeZoneReceive
 - **The choice.** `NoveltyShare` holds the share of the slider over a sliding window of ten tracks, half of it from the network, however much of the
   collection is new. New are also the tracks of artists of the collection with fewer than three listens (`TasteTuning.KnownArtistPlays`). Autoplay, smart
   shuffle and the other generated lists stay with the collection.
-- **The stream.** `NetworkStreamResolver` asks yt-dlp for the address of the track that plays and of the next one, under `OutboundOperation.NetworkTrackStream`:
-  one journal record for a track, with its ID only. An address lives in memory; an expired or refused one is resolved once more. When the setting or the network forbids
+- **The stream.** `NetworkStreamResolver` asks for the address of the track that plays and of the next one, under `OutboundOperation.NetworkTrackStream`:
+  one journal record for a track, with its ID only. For a track the owner waits for, `YouTubeStreamResolver` first asks the player of YouTube
+  Music once with the client of the search (`/youtubei/v1/player`, `YouTubeMusicStreamFast`); an answer without a direct audio address, an
+  error, 3 s without an answer or a check of the address that brings no audio of a real length leave it to yt-dlp; the record succeeds only
+  once an address proved usable. An address lives in memory; an expired or refused one is resolved once more. When the setting or the network forbids
   streams, the extractor, the requests and the transfers under way end at once (`NetworkTrackRefusal`). The player
   gets `pmnet://track/<id>` (`NetworkSources.java`), and the first 15 s of the next track are loaded ahead.
+- **The start.** A request or an extraction the owner waits for (`OutboundIntent.Interactive`) takes the next turn of its source: running
+  background work goes on, and a background request waits as it leaves until the whole lookup of the owner ends (`OutboundTurns`). A press on
+  a track whose address is asked for in the background asks again as the owner, and the background request gives way. Such extractions go to a resident Python that
+  has imported yt-dlp once (`ResidentExtractor`); it is started when the app comes to the front, ends after 2 minutes without a command or on
+  `OnTrimMemory` (also when the interface is hidden), and a cancelled extraction ends its process. Streams start after 0.75 s of buffer (files of the collection keep the defaults
+  of Media3), and the first format is the allowed one with the fewest bytes before the first sound. A touch on the row of a network track or
+  its menu asks for the address ahead; the mini player and «Сейчас играет» say «Загружается» from the press to the first sound, a preview
+  too while its stream is found. Each start is measured from the command of the owner to the advance of the audio output and writes one
+  line `PLAY-NET-START` with the milliseconds of its stages, the way the address was found and its outcome (a pause or another track ends it
+  as `left`), without the track;
+  `adb shell am start -n "$(adb shell cmd package resolve-activity --brief com.pocketmusic | tail -1)" --es pm.net-start report` writes the
+  p50 and p95 of the last 50 starts to the log (each stage over every start that reached it, the time to the sound with a failed start as
+  `miss`), `--es pm.net-start reset` forgets them. The command is there in release builds too.
 - **Failures.** A silent stream has ten seconds for everything, its requests, another address and the pauses together (`NetworkStreamStall`, and `PlaybackCoordinator` for
   what the owner hears). Without a network no track begins, also one that is in the cache whole. A track that cannot play is passed over with `PlaybackIssue.NetworkUnavailable` and stays in the queue; a radio puts tracks of the
   collection in its place. «Нет сети. Играем из коллекции» is told once a session.

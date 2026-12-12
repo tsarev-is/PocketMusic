@@ -72,6 +72,91 @@ public sealed class NetworkStreamTests
     }
 
     [Test]
+    public async Task ATouchAsksForTheAddressAheadAsTheOwnerAndThePressFindsIt()
+    {
+        _source.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        _playback.Intend(First);
+        var pressed = _streams.GetAsync(First);
+        _source.Gate.SetResult();
+        await _playback.Intended;
+        var stream = await pressed;
+
+        Assert.That(_source.Asked, Is.EqualTo(new[] { First }), "the touch and the press ask once");
+        Assert.That(_source.Interactive, Is.EqualTo(new[] { true }), "the owner waits for it");
+        Assert.That(stream.Url, Does.Contain("id=first"));
+    }
+
+    [Test]
+    public async Task TheNextTrackOfTheQueueIsAskedForInTheBackground()
+    {
+        _playback.Follow(null, First);
+        await _playback.Pending;
+        await _streams.GetAsync(Second);
+
+        Assert.That(_source.Interactive, Is.EqualTo(new[] { false, true }), "the next track waits; the one the player asks for does not");
+    }
+
+    [Test]
+    public async Task APressOnATrackAskedForInTheBackgroundAsksAgainAsTheOwner()
+    {
+        _source.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _playback.Follow(null, First);
+        for (var i = 0; i < 200 && _source.Asked.Count == 0; i++)
+            await Task.Delay(5);
+
+        var pressed = _streams.GetAsync(First);
+
+        Assert.That(_source.Stopped.Task.Wait(1000), Is.True, "the background request gave way");
+        _source.Gate.SetResult();
+        var stream = await pressed;
+        await _playback.Pending;
+        Assert.That(_source.Interactive, Is.EqualTo(new[] { false, true }), "the press does not wait behind the background request");
+        Assert.That(stream.Url, Does.Contain("n=2"));
+    }
+
+    [Test]
+    public async Task NoTouchAsksWithoutTheNetworkTheSettingAllows()
+    {
+        _rig.Network.Set(NetworkTrackRefusal.NoNetwork);
+
+        _playback.Intend(First);
+        await _playback.Intended;
+
+        Assert.That(_source.Asked, Is.Empty);
+    }
+
+    [Test]
+    public async Task TheStartOfATrackIsMeasuredByStagesWithTheWayItsAddressWasFound()
+    {
+        using var log = new PocketMusic.Tests.Library.TestLog();
+        var timeline = new NetworkStartTimeline(_rig.Library.Time, log.For<NetworkStartTimeline>());
+        var tracks = new NetworkTrackStore(_rig.Library.Writer, _rig.Library.Time);
+        using var streams = new NetworkStreamResolver(_source, tracks, _rig.Network, _cache, () => false, _rig.Library.Time,
+            NullLogger<NetworkStreamResolver>.Instance, timeline);
+        using var playback = new NetworkPlayback(_rig.Network, streams, _cache, _cache, tracks, _rig.Library.Time, NullLogger<NetworkPlayback>.Instance, timeline);
+        _source.Origin = "fast";
+
+        playback.Starting(First, TimeSpan.Zero);
+        _rig.Library.Time.Advance(TimeSpan.FromMilliseconds(300));
+        await streams.GetAsync(First);
+        _rig.Library.Time.Advance(TimeSpan.FromMilliseconds(700));
+        playback.Sounding(First);
+        // Again: the address is known now.
+        playback.Starting(Second, TimeSpan.Zero);
+        playback.Starting(First, TimeSpan.Zero);
+        await streams.GetAsync(First);
+        playback.Failed(First);
+
+        Assert.That(log.WithCode(NetworkStartTimeline.Code).Select(e => e.Message), Is.EqualTo(new[]
+        {
+            "PLAY-NET-START source=fast outcome=sound ask=300 queue=- launch=- extract=0 bytes=- sound=700 total=1000",
+            "PLAY-NET-START source=cache outcome=left ask=- queue=- launch=- extract=- bytes=- sound=- total=0",
+            "PLAY-NET-START source=known outcome=failed ask=0 queue=- launch=- extract=0 bytes=- sound=- total=0",
+        }));
+    }
+
+    [Test]
     public async Task AnExpiredAddressIsFoundAgain()
     {
         var first = await _streams.GetAsync(First);
@@ -120,8 +205,10 @@ public sealed class NetworkStreamTests
         var lost = new List<string>();
         _playback.Unavailable += lost.Add;
         _playback.Follow(null, First);
-        var waiting = _streams.GetAsync(First);
         Assert.That(() => _source.Asked.Count, Is.EqualTo(1).After(2000, 10));
+        var waiting = _streams.GetAsync(First);
+        // The request of the player takes the place of the one in the background.
+        Assert.That(() => _source.Asked.Count, Is.EqualTo(2).After(2000, 10));
 
         _rig.Network.Set(refusal);
 
@@ -339,6 +426,10 @@ public sealed class NetworkStreamTests
 
         internal List<string> Selectors { get; } = [];
 
+        internal List<bool> Interactive { get; } = [];
+
+        internal string? Origin { get; set; }
+
         internal TaskCompletionSource? Gate { get; set; }
 
         internal bool Fails { get; set; }
@@ -354,10 +445,11 @@ public sealed class NetworkStreamTests
 
         internal TaskCompletionSource Stopped { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public async Task<PreviewItem> ResolveAsync(NormalizedCopy copy, OutboundIntent intent, string selector, CancellationToken token)
+        public async Task<PreviewItem> ResolveAsync(NormalizedCopy copy, OutboundIntent intent, string selector, CancellationToken token, string? known = null)
         {
             Asked.Add(copy.Ref);
             Selectors.Add(selector);
+            Interactive.Add(intent.Interactive);
             if (Gate is { } gate)
             {
                 await using var stopped = token.Register(() => Stopped.TrySetResult());
@@ -366,7 +458,7 @@ public sealed class NetworkStreamTests
 
             return Fails ? throw new InvalidOperationException("gone") : new PreviewItem(copy.Ref,
                 $"https://rr1.googlevideo.com/videoplayback?id={copy.Raw.Id}&n={Asked.Count}&itag={Format}&expire={(rig.Now + Life).ToUnixTimeSeconds()}",
-                new Dictionary<string, string>(), copy.Title, null, null);
+                new Dictionary<string, string>(), copy.Title, null, null) { Origin = Origin };
         }
     }
 }

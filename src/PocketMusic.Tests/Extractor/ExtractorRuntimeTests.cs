@@ -183,6 +183,58 @@ public sealed class ExtractorRuntimeTests
     }
 
     [Test]
+    public async Task AnInteractiveExtractionTakesTheNextTurnWhileBackgroundOnesWaitAndNoneIsLost()
+    {
+        // The night fills the pool: one extraction runs, the next ones wait for their pace.
+        var gates = Enumerable.Range(0, 4).Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        var started = 0;
+        _host.RunHook = (_, token) => gates[Interlocked.Increment(ref started) - 1].Task.WaitAsync(token);
+        var pace = new SemaphoreSlim(1);
+        OutboundIntent Background() => new(OutboundOperation.CopyLookup) { Pace = (_, token) => pace.WaitAsync(token) };
+        var stages = new List<PocketMusic.Core.NetworkTracks.NetworkStartStage>();
+        var runtime = CreateRuntime();
+        async Task Run(OutboundIntent intent)
+        {
+            await foreach (var _ in runtime.RunAsync(intent, OutboundProvider.YouTubeMusic, ["--simulate"], _root, BundledId)) { }
+        }
+
+        var first = Run(Background());
+        await WaitUntil(() => _host.Runs.Count == 1);
+        var queued = new[] { Run(Background()), Run(Background()) };
+
+        // The owner presses a track: its extraction does not wait for the pace nor for the one that runs.
+        var owner = Run(OutboundIntent.StartedPreview(stages.Add));
+        await WaitUntil(() => _host.Runs.Count == 2);
+        Assert.That(_host.Resident, Is.EqualTo(new[] { false, true }), "the owner's extraction goes to the resident extractor");
+        Assert.That(stages, Is.EqualTo(new[] { PocketMusic.Core.NetworkTracks.NetworkStartStage.Turn, PocketMusic.Core.NetworkTracks.NetworkStartStage.Extract }));
+
+        // A background extraction whose pace came waits until the owner's one ends.
+        pace.Release();
+        await Task.Delay(200);
+        Assert.That(_host.Runs, Has.Count.EqualTo(2));
+        Assert.That(first.IsCompleted, Is.False, "the background extraction that ran is not interrupted");
+
+        gates[1].SetResult();
+        await owner.WaitAsync(TimeSpan.FromSeconds(20));
+        await WaitUntil(() => _host.Runs.Count == 3);
+        gates[0].SetResult();
+        gates[2].SetResult();
+        pace.Release();
+        await WaitUntil(() => _host.Runs.Count == 4);
+        gates[3].SetResult();
+        await Task.WhenAll([first, .. queued]).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.That(_host.Resident, Is.EqualTo(new[] { false, true, false, false }));
+    }
+
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        while (!condition() && DateTime.UtcNow < until)
+            await Task.Delay(10);
+        Assert.That(condition(), Is.True);
+    }
+
+    [Test]
     public async Task DisabledSourcePreventsDownloadProcess()
     {
         new ExternalServices(_settings).SetEnabled(OutboundProvider.YouTubeMusic, false);
@@ -1222,6 +1274,7 @@ public sealed class ExtractorRuntimeTests
     private sealed class FakeHost : IExtractorHost
     {
         public List<Run> Runs { get; } = [];
+        public List<bool> Resident { get; } = [];
         public List<string> Compiled { get; } = [];
         public Func<Run, CancellationToken, Task>? RunHook { get; set; }
         public Func<Task>? BeforeLaunch { get; set; }
@@ -1249,8 +1302,9 @@ public sealed class ExtractorRuntimeTests
 
         public async Task<int> RunAsync(string directory, bool compiled, IReadOnlyList<string> args, string stagingDir,
             Action<ExtractorLine> onLine, CancellationToken cancellationToken,
-            Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful)
+            Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false)
         {
+            Resident.Add(resident);
             if (BeforeLaunch is not null)
                 await BeforeLaunch();
             checkBeforeStart?.Invoke();

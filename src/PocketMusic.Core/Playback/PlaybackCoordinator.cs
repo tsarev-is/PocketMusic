@@ -225,6 +225,7 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void PlayContext(QueueContext context, bool replace = false, bool play = true)
     {
+        Commanded();
         DropPreview();
         OnMediaTransition();
         var next = _queue.Start(context, ExcludedTracks(), replace, Random.Shared.Next());
@@ -470,6 +471,7 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void JumpTo(long entryId, bool play = true)
     {
+        Commanded();
         DropPreview();
         OnMediaTransition();
         var index = _queue.IndexOf(entryId);
@@ -484,6 +486,7 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void Next()
     {
+        Commanded();
         if (_episode is not null) { SeekTo(PositionMs + 30000); return; }
         if (_radio is not null)
         {
@@ -505,6 +508,7 @@ public sealed partial class PlaybackCoordinator
     /// </param>
     public void SkipForReaction(long entryId)
     {
+        Commanded();
         if (_episode is not null || _preview is not null || _radio is not null || _queue.Current?.EntryId != entryId)
             return;
         OnMediaTransition();
@@ -531,6 +535,7 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void Previous()
     {
+        Commanded();
         if (_episode is not null) { SeekTo(PositionMs - 15000); return; }
         if (_radio is not null)
         {
@@ -610,6 +615,7 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void Play()
     {
+        Commanded();
         if (_episode is not null)
         {
             ResumeEpisode();
@@ -1813,6 +1819,7 @@ public sealed partial class PlaybackCoordinator
     {
         UpdateFileLeases();
         FollowNetwork();
+        ObserveStart();
         UpdateTransition();
         var info = _gains.GetValueOrDefault(_queue.Current?.EntryId ?? 0, new(LoudnessBasis.NoData));
         if (!_player.LoudnessAvailable && _loudnessMode != LoudnessMode.Off)
@@ -1826,6 +1833,7 @@ public sealed partial class PlaybackCoordinator
             Skips = _skips,
             LyricsOffsetMs = _preview is null && _episode is null && _radio is null
                 ? _player.CurrentLyricsOffsetMs ?? CurrentPlayerItem()?.Track.LyricsOffsetMs ?? 0 : 0,
+            IsLoading = IsLoading,
         };
         if (State != state)
         {

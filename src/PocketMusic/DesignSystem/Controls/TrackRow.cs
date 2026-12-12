@@ -66,6 +66,11 @@ public sealed class TrackRow : TemplatedControl
     public event Action? PlayRequested;
 
     /// <summary>
+    /// Raised when a finger or the mouse comes down on the row, before it is known whether it taps, holds or swipes.
+    /// </summary>
+    public event Action? Touched;
+
+    /// <summary>
     /// Raised for the overflow action, a long press or a tap on an unavailable track.
     /// </summary>
     public event Action? MenuRequested;
@@ -341,6 +346,7 @@ public sealed class TrackRow : TemplatedControl
     private void Press(object? sender, PointerPressedEventArgs args)
     {
         if (!args.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        Touched?.Invoke();
         ResetPosition();
         origin = args.GetPosition(this);
         tracking = true; suppressClick = false;
