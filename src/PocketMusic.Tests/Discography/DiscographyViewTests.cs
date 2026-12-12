@@ -291,6 +291,21 @@ public sealed class DiscographyViewTests
     }
 
     [AvaloniaTest]
+    public async Task ChannelWithoutACreditGetsItsNameFromTheArtistPage()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), DiscographyRig.SearchPage("radiohead-artist-page.json"));
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/artist"), """{"artists":[]}""");
+        rig.ChannelPlaylists();
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new NetworkArtistRef("UCradiohead", ""));
+        view.WaitFor(() => view.HasText("Radiohead") && view.HasText("OK Computer"));
+        Assert.That(view.HasText("UCradiohead"), Is.False);
+        var model = (DiscographyViewModel)view.Shell.Shell.SelectedTab.Stack.Top.ViewModel;
+        Assert.That(model.Artist.Name, Is.EqualTo("Radiohead"));
+    }
+
+    [AvaloniaTest]
     public async Task NetworkArtistPageShowsTheChannelCatalogAndUsesTheRegisteredRoute()
     {
         await using var rig = await DiscographyRig.CreateAsync();

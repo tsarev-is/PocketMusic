@@ -48,9 +48,42 @@ public sealed partial class SearchView
         _field.SetMode(_model.InOnline);
     }
 
+    private Control MusicCard(MusicLinkState state)
+    {
+        var (header, detail, action) = MusicLinkTexts.Describe(state);
+        var phrase = string.Join(", ", new[] { header, detail, action }.Where(part => !string.IsNullOrEmpty(part)));
+        var lines = new StackPanel { Spacing = 6, Children = { Ui.Paragraph(header, "Headline") } };
+        if (detail.Length > 0)
+            lines.Children.Add(Ui.Paragraph(detail, "Body"));
+        if (action is not null)
+        {
+            var label = Ui.Paragraph(action, "Headline");
+            label.Role(TextBlock.ForegroundProperty, "Accent");
+            lines.Children.Add(label);
+        }
+        var card = new MediaCard(phrase)
+        {
+            Name = "MusicLinkCard", Margin = new Thickness(16, 0), Padding = new Thickness(16),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = lines,
+            IsEnabled = action is not null,
+        };
+        AutomationProperties.SetAccessibilityView(lines, AccessibilityView.Raw);
+        AutomationProperties.SetLiveSetting(card, AutomationLiveSetting.Polite);
+        if (action is not null)
+            card.Click += (_, _) => Run(_model.ActivateMusicLinkAsync);
+        return card;
+    }
+
     // The screen of the mode «Найти и скачать».
     private void BuildOnline()
     {
+        if (_model.Music is { } music && _model.OnlineState != OnlineScreenState.Results)
+        {
+            _content.Children.Add(MusicCard(music));
+            if (music.Status is not (MusicLinkStatus.Opened or MusicLinkStatus.NoAlbum)
+                || _model.OnlineState == OnlineScreenState.Hint)
+                return;
+        }
         if (_model.Link is { } link)
         {
             var download = Ui.Button(DownloadTexts.DownloadByLink(link.Source), () => Run(() => _model.DownloadLinkAsync(link)), "primary");
@@ -235,6 +268,8 @@ public sealed partial class SearchView
     {
         var used = new HashSet<string>(StringComparer.Ordinal);
         var desired = new List<Control>();
+        if (_model.Music is { } music)
+            desired.Add(Keep(used, "music", MusicLinkTexts.Describe(music).ToString(), () => MusicCard(music)));
         var chip = _model.Chip;
         var all = chip is not (SearchChip.Artists or SearchChip.Albums or SearchChip.Tracks);
 
@@ -758,7 +793,7 @@ public sealed partial class SearchView
     }
 
     private static string TrackVersion(TrackCard card) =>
-        $"{card.Primary.Ref}|{string.Join(',', card.Alternatives.Select(a => a.Ref))}|{card.HasBetterCopy}|{card.BetterReason}|{card.Owned.State}|{card.Owned.TrackId}|{card.Primary.Raw.DurationMs}|{card.Primary.Title}";
+        $"{card.Primary.Ref}|{card.Primary.MatchesMusicLink}|{card.Primary.TargetIsrc}|{string.Join(',', card.Alternatives.Select(a => a.Ref))}|{card.HasBetterCopy}|{card.BetterReason}|{card.Owned.State}|{card.Owned.TrackId}|{card.Primary.Raw.DurationMs}|{card.Primary.Title}";
 
     private Control Keep(HashSet<string> used, string key, string version, Func<Control> make)
     {

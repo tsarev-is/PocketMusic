@@ -63,4 +63,29 @@ public enum OutboundProvider
     /// Telegram under the owner's user account (MTProto).
     /// </summary>
     Telegram,
+
+    /// <summary>
+    /// Spotify oEmbed and public music pages.
+    /// </summary>
+    Spotify,
+
+    /// <summary>
+    /// Apple Music metadata from iTunes lookup.
+    /// </summary>
+    AppleMusic,
+
+    /// <summary>
+    /// Deezer link redirects and public catalog metadata.
+    /// </summary>
+    Deezer,
+
+    /// <summary>
+    /// Public Yandex Music pages.
+    /// </summary>
+    YandexMusic,
+
+    /// <summary>
+    /// Public Shazam music pages.
+    /// </summary>
+    Shazam,
 }

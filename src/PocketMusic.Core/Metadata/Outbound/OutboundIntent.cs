@@ -52,7 +52,7 @@ public sealed class OutboundIntent
         return trigger switch
         {
             SearchTrigger.Typed when text.Trim().Length >= 3 && idle >= TimeSpan.FromMilliseconds(500) => new(OutboundOperation.SourceSearch),
-            SearchTrigger.Find or SearchTrigger.FindInNetwork or SearchTrigger.FindArtist => new(OutboundOperation.SourceSearch),
+            SearchTrigger.Find or SearchTrigger.FindInNetwork or SearchTrigger.FindArtist or SearchTrigger.MusicLink => new(OutboundOperation.SourceSearch),
             _ => null,
         };
     }
@@ -61,6 +61,11 @@ public sealed class OutboundIntent
     /// Load pictures for one restored search session from its saved image addresses.
     /// </summary>
     public static OutboundIntent RestoreSearchArtwork => new(OutboundOperation.RestoredSearchArtwork);
+
+    /// <summary>
+    /// One public description request for an owner-supplied link.
+    /// </summary>
+    internal static OutboundIntent ResolveMusicLink => new(OutboundOperation.MusicLinkResolve);
 
     /// <summary>
     /// Opening or retrying the selected artist’s discography.

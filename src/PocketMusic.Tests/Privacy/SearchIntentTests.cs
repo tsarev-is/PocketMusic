@@ -4,6 +4,8 @@ namespace PocketMusic.Tests.Privacy;
 
 public sealed class SearchIntentTests
 {
+    [TestCase(true, SearchTrigger.MusicLink, "artist title", 0, true)]
+    [TestCase(false, SearchTrigger.MusicLink, "artist title", 0, false)]
     [TestCase(true, SearchTrigger.ScreenOpened, "existing", 5000, false)]
     [TestCase(true, SearchTrigger.TextRestored, "existing", 5000, false)]
     [TestCase(false, SearchTrigger.Typed, "local", 1000, false)]

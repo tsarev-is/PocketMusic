@@ -23,6 +23,11 @@ public interface ISearchHost
     void Open(NavRef target);
 
     /// <summary>
+    /// Reads the edition once when an otherwise matching album card lacks its track count.
+    /// </summary>
+    Task<Core.Acquisition.Discography.DiscographyEdition?> ReadEditionAsync(NetworkAlbumRef album, CancellationToken token);
+
+    /// <summary>
     /// Whether a screen can open: the app has a page for it.
     /// </summary>
     /// <param name="target">

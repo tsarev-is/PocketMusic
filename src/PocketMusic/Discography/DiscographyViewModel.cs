@@ -108,22 +108,31 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
         Changed();
         try
         {
-            Options = await store.OptionsAsync(artist);
-            // A row of one of several artists with this name in MusicBrainz opens the catalog of that artist.
-            if (presetMbid is not null && Options.ArtistMbid != presetMbid)
-            {
-                Options = Options with { ArtistMbid = presetMbid, UseYouTube = false };
-                await store.SaveOptionsAsync(artist, Options);
-            }
             if (ArtistPicture is null && artist.NetworkImage is not null)
                 _ = LoadArtistPictureAsync(null, _page?.Token ?? token);
             if (NetworkPage is null or { Failed: true } && await catalog.ArtistPageAsync(artist, token) is { } network)
             {
                 token.ThrowIfCancellationRequested();
                 NetworkPage = network;
+                if ((artist.Name.Length == 0 || artist.Name == artist.NetworkId) && network.Name is { Length: > 0 } name)
+                    artist = artist with { Name = name };
                 Changed(nameof(NetworkPage));
                 if (artist.NetworkImage is null)
                     _ = LoadArtistPictureAsync(network, _page?.Token ?? token);
+            }
+            // Channel links have only an ID. Wait for a name before looking up preferences or asking other catalogs.
+            if (artist.NetworkId is not null && artist.Name.Length == 0)
+            {
+                NetworkPage = null;
+                Failed = true;
+                return;
+            }
+            Options = await store.OptionsAsync(artist);
+            // A row of one of several artists with this name in MusicBrainz opens the catalog of that artist.
+            if (presetMbid is not null && Options.ArtistMbid != presetMbid)
+            {
+                Options = Options with { ArtistMbid = presetMbid, UseYouTube = false };
+                await store.SaveOptionsAsync(artist, Options);
             }
             var result = await catalog.OpenAsync(artist, Options, chooseAgain, token, NetworkPage);
             token.ThrowIfCancellationRequested();

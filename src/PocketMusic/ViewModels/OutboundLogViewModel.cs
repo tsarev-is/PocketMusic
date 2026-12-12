@@ -97,6 +97,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.TelegramSearch => "Telegram: поиск",
             OutboundOperation.TelegramDownload => "Telegram: загрузка",
             OutboundOperation.AcoustIdLookup => Strings.PrivacyAcoustIdLookup,
+            OutboundOperation.MusicLinkResolve => "Разбор музыкальной ссылки",
             OutboundOperation.SourceSearch => Strings.PrivacySourceSearch,
             OutboundOperation.RestoredSearchArtwork => Strings.PrivacyRestoredSearchArtwork,
             OutboundOperation.ArtistCatalog => Strings.PrivacyArtistCatalog,
@@ -112,6 +113,8 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
         var provider = entry.Provider switch
         {
             OutboundProvider.YouTubeMusic => "YouTube Music",
+            OutboundProvider.AppleMusic => "Apple Music",
+            OutboundProvider.YandexMusic => "Яндекс Музыка",
             OutboundProvider.CoverArtArchive => Strings.PrivacyCoverArtArchive,
             OutboundProvider.Lrclib => Strings.PrivacyLrclib,
             OutboundProvider.ExtractorSite => Strings.PrivacyExtractorSite,

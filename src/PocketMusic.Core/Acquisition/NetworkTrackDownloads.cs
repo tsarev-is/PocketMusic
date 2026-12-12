@@ -41,7 +41,7 @@ public sealed class NetworkTrackDownloads(YouTubeMusicSearch search, YouTubeAlbu
     public async Task<long> DownloadAsync(NormalizedCopy shown, CancellationToken token = default)
     {
         var copy = shown.Raw.Officiality < 1.0 ? await ReleaseAudioAsync(shown, token).ConfigureAwait(false) ?? shown : shown;
-        var request = NetworkDownloads.Track(copy);
+        var request = NetworkDownloads.Track(copy with { TargetIsrc = shown.TargetIsrc });
         if (await EditionAsync(copy, token).ConfigureAwait(false) is { } edition)
         {
             request = request with

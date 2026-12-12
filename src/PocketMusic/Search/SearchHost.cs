@@ -1,8 +1,10 @@
+using PocketMusic.Core.Acquisition.Discography;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using PocketMusic.Core.Playback;
 using PocketMusic.DesignSystem;
+using PocketMusic.Discography;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Library;
 using PocketMusic.Player;
@@ -21,6 +23,7 @@ public sealed class SearchHost : ISearchHost
     private readonly IPlaybackService _playback;
     private readonly ITrackInfoSource _covers;
     private readonly SnackbarQueue _messages;
+    private readonly DiscographyPages? _pages;
 
     /// <summary>
     /// Creates the host.
@@ -40,13 +43,18 @@ public sealed class SearchHost : ISearchHost
     /// <param name="messages">
     /// The snackbar queue.
     /// </param>
-    public SearchHost(LibraryActions actions, ITrackMenuPresenter menu, IPlaybackService playback, ITrackInfoSource covers, SnackbarQueue messages)
+    /// <param name="pages">
+    /// The catalog used by online album pages.
+    /// </param>
+    public SearchHost(LibraryActions actions, ITrackMenuPresenter menu, IPlaybackService playback, ITrackInfoSource covers,
+        SnackbarQueue messages, DiscographyPages? pages = null)
     {
         _actions = actions;
         _menu = menu;
         _playback = playback;
         _covers = covers;
         _messages = messages;
+        _pages = pages;
         _actions.Changes.Changed += (_, _) => LibraryChanged?.Invoke();
         _actions.Playlists.Changed += () => LibraryChanged?.Invoke();
     }
@@ -56,6 +64,16 @@ public sealed class SearchHost : ISearchHost
 
     /// <inheritdoc />
     public void Open(NavRef target) => _actions.Open(target);
+
+    /// <inheritdoc />
+    public async Task<DiscographyEdition?> ReadEditionAsync(NetworkAlbumRef album, CancellationToken token)
+    {
+        if (_pages is null)
+            return null;
+        var target = DiscographyPages.AlbumTarget(album);
+        var editions = await _pages.Catalog.EditionsAsync(target.Artist, target.Release, null, true, token);
+        return editions.FirstOrDefault();
+    }
 
     /// <inheritdoc />
     public bool CanOpen(NavRef target) => _actions.CanOpen(target);

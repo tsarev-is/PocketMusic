@@ -63,6 +63,31 @@ public enum RecordingVersion
     /// A radio edit: a note, not a reason to refuse.
     /// </summary>
     RadioEdit = 512,
+
+    /// <summary>
+    /// A tribute or sound-alike performance.
+    /// </summary>
+    Tribute = 1024,
+
+    /// <summary>
+    /// A lullaby arrangement.
+    /// </summary>
+    Lullaby = 2048,
+
+    /// <summary>
+    /// A piano arrangement.
+    /// </summary>
+    Piano = 4096,
+
+    /// <summary>
+    /// A vocal performance without accompaniment.
+    /// </summary>
+    Acapella = 8192,
+
+    /// <summary>
+    /// A demo recording.
+    /// </summary>
+    Demo = 16384,
 }
 
 /// <summary>
@@ -179,7 +204,9 @@ public static partial class RecordingMatcher
     /// </summary>
     public const double SigmaSeconds = 3;
 
-    private const RecordingVersion Refused = RecordingVersion.Live | RecordingVersion.Cover | RecordingVersion.Karaoke | RecordingVersion.Instrumental | RecordingVersion.Altered;
+    private const RecordingVersion Refused = RecordingVersion.Live | RecordingVersion.Cover | RecordingVersion.Karaoke | RecordingVersion.Instrumental |
+        RecordingVersion.Altered | RecordingVersion.Tribute | RecordingVersion.Lullaby | RecordingVersion.Piano |
+        RecordingVersion.Acapella | RecordingVersion.Demo;
 
     /// <summary>
     /// Scores a candidate.
@@ -241,9 +268,11 @@ public static partial class RecordingMatcher
         }
 
         // Rounded: 0.91 against 0.81 is a gap of 0.1, not 0.0999999.
-        var gap = ranked.Count == 1 ? 1.0 : Math.Round(ranked[0].Identity - ranked[1].Identity, 6);
-        return new MatchDecision<T>(gap >= MinGap ? MatchKind.Accepted : MatchKind.NeedsReview, ranked);
+        var close = ranked.Count > 1 && WithinGap(ranked[0].Identity, ranked[1].Identity);
+        return new MatchDecision<T>(close ? MatchKind.NeedsReview : MatchKind.Accepted, ranked);
     }
+
+    internal static bool WithinGap(double best, double next) => Math.Round(best - next, 6) < MinGap;
 
     /// <summary>
     /// Reads the version a title or a comment names.
@@ -352,19 +381,41 @@ public static partial class RecordingMatcher
     private static string StripMarks(string title)
     {
         var text = Featuring().Replace(title, string.Empty);
-        text = BracketedMarks().Replace(text, string.Empty);
-        text = DashedMarks().Replace(text, string.Empty);
-        return text.Trim();
+        // The existing collection matcher groups clean uploads with the song. Keep that qualifier in source queries.
+        return CleanEdition(CleanVersion().Replace(text, " "));
+    }
+
+    public static string CleanEdition(string text)
+    {
+        var clean = BracketedMarks().Replace(text, " ");
+        return DashedMarks().Replace(clean, match => match.Groups["more"].Success ? " - " : "").Trim();
+    }
+
+    internal static bool PreservesQualifiers(string title, string candidate)
+    {
+        // A shared prefix alone can score above the acceptance threshold for a different recording.
+        foreach (Match qualifier in VersionQualifier().Matches(title))
+        {
+            if (VersionOf(qualifier.Value) == RecordingVersion.Original &&
+                !TextNormalizer.Normalize(candidate).Contains(TextNormalizer.Normalize(qualifier.Value), StringComparison.Ordinal))
+                return false;
+        }
+        return true;
     }
 
     private static readonly (Regex Pattern, RecordingVersion Flag)[] Marks =
     [
-        (new Regex(@"\b(live|concert|unplugged|вживую|живьем|живьём)\b|\bконцерт|живой звук|живое выступление", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Live),
+        (new Regex(@"\b(live|concert|unplugged|вживую|живьем|концерт(?:ный|ная|ное|е|а)?|живой звук|живое выступление)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Live),
         (new Regex(@"\b(remix|rmx|mix by)\b|ремикс", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Remix),
-        (new Regex(@"\b(cover)\b|кавер", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Cover),
-        (new Regex(@"\b(instrumental)\b|инструментал|\bминус\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Instrumental),
-        (new Regex(@"\b(karaoke)\b|караоке", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Karaoke),
-        (new Regex(@"\b(sped up|speed up|slowed|nightcore|8d)\b|\breverb\b|ускорен|замедлен", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Altered),
+        (new Regex(@"\b(cover|кавер)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Cover),
+        (new Regex(@"\b(instrumental|инструментал|инструментальная версия|минус)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Instrumental),
+        (new Regex(@"\b(karaoke|караоке)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Karaoke),
+        (new Regex(@"\b(sped up|speed up|slowed|nightcore|8d(?: ?audio)?|reverb|tik ?tok|bass ?boosted|тик ?ток|(?:ускорен|замедлен)(?:н(?:ая|ый|ое|ые))?)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Altered),
+        (new Regex(@"\b(tribute|made famous by|in the style of|originally performed by|трибьют|в стиле)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Tribute),
+        (new Regex(@"\b(lullaby|lullabies|колыбельн(?:ая|ые|ой|ую))\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Lullaby),
+        (new Regex(@"\b(piano (?:version|cover)|фортепианная версия)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Piano),
+        (new Regex(@"\b(acapella|a cappella|акапелла)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Acapella),
+        (new Regex(@"\b(demo|демо)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Demo),
         (new Regex(@"\b(acoustic)\b|акустик|акустич", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Acoustic),
         (new Regex(@"\b(remaster|remastered)\b|ремастер", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Remaster),
         (new Regex(@"\b(extended|extended mix)\b|расширенн", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Extended),
@@ -374,9 +425,20 @@ public static partial class RecordingMatcher
     [GeneratedRegex(@"\s*[\(\[]?\s*\b(?:feat|ft|featuring)\b\.?\s[^\)\]]*[\)\]]?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Featuring();
 
-    [GeneratedRegex(@"\s*[\(\[][^\)\]]*\b(?:remaster(?:ed)?|version|edit|mono|stereo|deluxe|bonus|anniversary)\b[^\)\]]*[\)\]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private const string Edition = @"(?:(?:\d{4}|\d+(?:st|nd|rd|th))\s+)?" +
+        @"(?:remaster(?:ed)?|radio edit|(?:single|album) version|mono|stereo|deluxe|bonus|anniversary)\b" +
+        @"(?:\s+(?:version|edition|tracks?))?(?:\s+\d{4})?";
+    private const string Editions = Edition + @"(?:\s*/\s*" + Edition + @")*";
+
+    [GeneratedRegex(@"\s*[\(\[]\s*" + Editions + @"\s*[\)\]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex BracketedMarks();
 
-    [GeneratedRegex(@"\s+[-–]\s+(?:\d{4}\s+)?(?:remaster(?:ed)?|radio edit|single version|mono|stereo)\b.*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\s+[-–]\s+" + Editions + @"(?:\s*$|(?<more>\s*[/–-]\s+))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DashedMarks();
+
+    [GeneratedRegex(@"[\(\[]clean version[\)\]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex CleanVersion();
+
+    [GeneratedRegex(@"[\(\[][^\(\)\[\]]*\b(?:version|edit)\b[^\(\)\[\]]*[\)\]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex VersionQualifier();
 }

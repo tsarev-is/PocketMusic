@@ -103,6 +103,11 @@ public enum OutboundOperation
     RestoredSearchArtwork,
 
     /// <summary>
+    /// Read the public description of a music link supplied by the owner.
+    /// </summary>
+    MusicLinkResolve,
+
+    /// <summary>
     /// «Похожесть и новые релизы»: the MBIDs of followed artists (or their IDs on the source), once a day on Wi-Fi; the owner can switch
     /// it off.
     /// </summary>

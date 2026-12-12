@@ -34,6 +34,18 @@ internal sealed class TestSearchHost(ShellHarness harness) : ISearchHost
 
     public void RaiseLibraryChanged() => LibraryChanged?.Invoke();
 
+    public Core.Acquisition.Discography.DiscographyEdition? Edition { get; set; }
+    public TaskCompletionSource? EditionGate { get; set; }
+    public CancellationToken EditionToken { get; private set; }
+
+    public async Task<Core.Acquisition.Discography.DiscographyEdition?> ReadEditionAsync(NetworkAlbumRef album, CancellationToken token)
+    {
+        EditionToken = token;
+        if (EditionGate is { } gate)
+            await gate.Task.WaitAsync(token);
+        return Edition;
+    }
+
     public void Open(NavRef target)
     {
         Opened.Add(target);
@@ -176,7 +188,8 @@ internal sealed record SearchRig(ShellHarness Harness, SearchViewModel Model, Te
     public static SearchRig Start(bool golden = true, double scale = 1, bool speech = true, Action<TempLibrary>? arrange = null, Downloads.ILinkIntake? links = null,
         Action<ShellHarness, TabRootRegistry>? configureRoots = null, Func<TempLibrary, OnlineSearch>? online = null,
         PocketMusic.Core.Platform.IAppSettings? settings = null, Func<TempLibrary, SearchSessionStore>? session = null,
-        Func<ShellHarness, NetworkSearchActions>? network = null, PocketMusic.Core.Platform.IAccessibilityAnnouncer? announcer = null)
+        Func<ShellHarness, NetworkSearchActions>? network = null, PocketMusic.Core.Platform.IAccessibilityAnnouncer? announcer = null,
+        PocketMusic.Core.Sources.Links.IMusicLinkResolver? resolver = null)
     {
         SearchViewModel? model = null;
         TestSearchHost? host = null;
@@ -196,7 +209,7 @@ internal sealed record SearchRig(ShellHarness Harness, SearchViewModel Model, Te
             history = new SearchHistory(h.Library.Writer, h.Library.Database, h.Library.Time);
             search = new ControlledSearch(h.Library.Database, index);
             model = new SearchViewModel(search, history, host, h.Playback, index, h.Playback.Clock, speech ? voice : null, links: links,
-                online: online?.Invoke(h.Library), settings: settings, session: session?.Invoke(h.Library), network: network?.Invoke(h), announcer: announcer);
+                online: online?.Invoke(h.Library), settings: settings, session: session?.Invoke(h.Library), network: network?.Invoke(h), announcer: announcer, resolver: resolver);
             SearchPages.Root(roots, model);
             configureRoots?.Invoke(h, roots);
         });

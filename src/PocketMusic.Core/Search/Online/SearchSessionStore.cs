@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources.Links;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using PocketMusic.Core.Library.Data;
@@ -20,13 +21,20 @@ namespace PocketMusic.Core.Search.Online;
 /// <param name="Results">
 /// The results shown, or <see langword="null"/>.
 /// </param>
-public sealed record SearchSession(string Query, string Chip, double Scroll, OnlineResults? Results);
+public sealed record SearchSession(string Query, string Chip, double Scroll, OnlineResults? Results, MusicLinkState? Music = null);
+
+public enum MusicLinkStatus { Waiting, Reading, Ready, Failed, Offline, Fallback, Opened, NoAlbum }
+
+public sealed record MusicLinkState(MusicLink Link, MusicLinkStatus Status, LinkQuery? Target = null);
+
+internal sealed record MusicSession(MusicLinkState Music, OnlineResults? Results);
 
 /// <summary>
 /// Trim-safe JSON of the saved search screen.
 /// </summary>
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(OnlineResults))]
+[JsonSerializable(typeof(MusicSession))]
 internal sealed partial class OnlineJson : JsonSerializerContext;
 
 /// <summary>
@@ -60,11 +68,22 @@ public sealed class SearchSessionStore(LibraryDbWriter writer, TimeProvider time
         if (row.Count == 0)
             return null;
         OnlineResults? results = null;
+        MusicLinkState? music = null;
         if (row[0].Json is { } json)
         {
             try
             {
-                results = JsonSerializer.Deserialize(json, OnlineJson.Default.OnlineResults)?.Settled();
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("music", out _))
+                {
+                    var saved = doc.RootElement.Deserialize(OnlineJson.Default.MusicSession)!;
+                    music = saved.Music;
+                    if (music.Status == MusicLinkStatus.Reading)
+                        music = music with { Status = MusicLinkStatus.Waiting };
+                    results = saved.Results?.Settled();
+                }
+                else
+                    results = doc.RootElement.Deserialize(OnlineJson.Default.OnlineResults)?.Settled();
                 // Results saved by an older version must still be shown; ones that cannot be filtered are dropped, not shown.
                 if (results is not null)
                 {
@@ -75,10 +94,11 @@ public sealed class SearchSessionStore(LibraryDbWriter writer, TimeProvider time
             catch (Exception e) when (e is JsonException or NullReferenceException or ArgumentException or InvalidOperationException)
             {
                 results = null;
+                music = null;
             }
         }
 
-        return new SearchSession(row[0].Query, row[0].Chip, row[0].Scroll, results);
+        return new SearchSession(row[0].Query, row[0].Chip, row[0].Scroll, results, music);
     }
 
     /// <summary>
@@ -92,7 +112,9 @@ public sealed class SearchSessionStore(LibraryDbWriter writer, TimeProvider time
     /// </returns>
     public async Task SaveAsync(SearchSession session)
     {
-        var json = session.Results is { } results ? JsonSerializer.Serialize(results, OnlineJson.Default.OnlineResults) : null;
+        var json = session.Music is { } music
+            ? JsonSerializer.Serialize(new MusicSession(music, session.Results), OnlineJson.Default.MusicSession)
+            : session.Results is { } results ? JsonSerializer.Serialize(results, OnlineJson.Default.OnlineResults) : null;
         var now = time.GetUtcNow().ToUnixTimeMilliseconds();
         await writer.ExecuteAsync(c => c.Execute(
             """

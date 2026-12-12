@@ -125,6 +125,57 @@ public sealed class OutboundTests
         Assert.That(_transport.Calls, Is.Zero);
     }
 
+    [TestCase("https://open.spotify.com/album/abc", OutboundProvider.Spotify)]
+    [TestCase("https://api.deezer.com/track/3135556", OutboundProvider.Deezer)]
+    [TestCase("https://itunes.apple.com/lookup?id=42&country=ru", OutboundProvider.AppleMusic)]
+    [TestCase("https://music.yandex.com/album/1/track/2", OutboundProvider.YandexMusic)]
+    [TestCase("https://www.shazam.com/song/123/blue-monday", OutboundProvider.Shazam)]
+    public async Task MusicResolutionOnlyAllowsGetAndJournalsTheProvider(string url, OutboundProvider provider)
+    {
+        using var request = Request(OutboundOperation.MusicLinkResolve, url);
+        using var response = await _client.SendAsync(request);
+        var entry = (await _journal.ReadAsync()).Single();
+        Assert.That(entry.Operation, Is.EqualTo(OutboundOperation.MusicLinkResolve));
+        Assert.That(entry.Provider, Is.EqualTo(provider));
+        Assert.That(entry.Ok, Is.True);
+        Assert.That(PocketMusic.ViewModels.OutboundLogViewModel.Format(entry, TempLibrary.Start).Text, Is.EqualTo("Разбор музыкальной ссылки"));
+        using var post = Request(OutboundOperation.MusicLinkResolve, url, HttpMethod.Post);
+        Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(post));
+        Assert.That(_transport.Calls, Is.EqualTo(1));
+    }
+
+    [TestCase("Cookie")]
+    [TestCase("Referer")]
+    [TestCase("Authorization")]
+    public async Task NoPersonalHeadersOnMusicLookups(string header)
+    {
+        using var request = Request(OutboundOperation.MusicLinkResolve, "https://api.deezer.com/track/1");
+        request.Headers.TryAddWithoutValidation(header, "private");
+        Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(request));
+        Assert.That(_transport.Calls, Is.Zero);
+        Assert.That((await _journal.ReadAsync()).Single().Blocked, Is.True);
+    }
+
+    [TestCase("https://spotify.link/abc", "https://example.com/track/1")]
+    [TestCase("https://spotify.link/abc", "https://www.deezer.com/track/1")]
+    [TestCase("https://deezer.page.link/abc", "https://api.deezer.com/track/1")]
+    [TestCase("https://music.yandex.ru/artist/1", "https://music.yandex.ru/showcaptcha")]
+    public async Task MusicRedirectNeverDispatchesToAnUnapprovedDestination(string url, string destination)
+    {
+        _transport.Redirect = new(destination);
+        using var request = Request(OutboundOperation.MusicLinkResolve, url);
+        Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(request));
+        Assert.That(_transport.Calls, Is.EqualTo(1));
+        Assert.That((await _journal.ReadAsync()).Single().Blocked, Is.True);
+    }
+
+    [TestCase(OutboundOperation.MusicLinkResolve, "https://api.deezer.com/search?q=secret")]
+    [TestCase(OutboundOperation.MusicLinkResolve, "https://api.deezer.com/track/1?history=secret")]
+    [TestCase(OutboundOperation.MusicLinkResolve, "https://open.spotify.com/oembed?url=https://example.com")]
+    [TestCase(OutboundOperation.MusicLinkResolve, "https://open.spotify.com/playlist/xyz")]
+    [TestCase(OutboundOperation.MusicLinkResolve, "https://music.apple.com/ru/album/album/42")]
+    [TestCase(OutboundOperation.MusicLinkResolve, "https://www.deezer.com/track/1")]
+    [TestCase(OutboundOperation.MusicLinkResolve, "https://music.yandex.ru.evil.org/album/1")]
     [TestCase(null, Search)]
     [TestCase((OutboundOperation)99, Search)]
     [TestCase(OutboundOperation.SourceSearch, "https://music.youtube.com.evil.example/youtubei/v1/search")]

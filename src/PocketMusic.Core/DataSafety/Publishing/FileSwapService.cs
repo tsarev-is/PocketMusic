@@ -673,18 +673,22 @@ public sealed partial class FileSwapService
         var currentTags = _tags.Read(current.Path, _tags.Sniff(current.Path));
         var candidateTags = _tags.Read(candidate.StagingPath, sniff);
         var known = await _writer.Database.ReadAsync(c => c.Query("""
-            SELECT r.isrc, a.acoustid_recording_mbid, rg.mbid
+            SELECT r.isrc, a.acoustid_recording_mbid, rg.mbid,
+                (SELECT json_extract(verification_json,'$.isrc') FROM provenance
+                 WHERE file_id=@file AND source='download' AND json_valid(verification_json)
+                   AND json_extract(verification_json,'$.isrc') IS NOT NULL LIMIT 1)
             FROM track t JOIN recording r ON r.id=t.recording_id
             LEFT JOIN file_analysis a ON a.file_id=@file AND a.acoustid_state='confirmed'
             LEFT JOIN release rel ON rel.id=t.release_id LEFT JOIN release_group rg ON rg.id=rel.release_group_id
             WHERE t.id=@track
-            """, r => (Isrc: r.GetStringOrNull(0), RecordingId: r.GetStringOrNull(1), ReleaseGroup: r.GetStringOrNull(2)),
+            """, r => (Isrc: r.GetStringOrNull(0), RecordingId: r.GetStringOrNull(1), ReleaseGroup: r.GetStringOrNull(2), LinkIsrc: r.GetStringOrNull(3)),
             ("@file", current.Id), ("@track", candidate.TrackId)).SingleOrDefault(), token).ConfigureAwait(false);
         var first = WithTags(candidate.CurrentIdentity, currentTags);
         first = first with
         {
-            Isrc = first.Isrc ?? known.Isrc,
-            IsrcFactsConflict = first.IsrcFactsConflict || CopyVerdict.IsrcsConflict(first.Isrc, known.Isrc),
+            Isrc = first.Isrc ?? known.Isrc ?? known.LinkIsrc,
+            IsrcFactsConflict = first.IsrcFactsConflict || CopyVerdict.IsrcsConflict(first.Isrc, known.Isrc)
+                || CopyVerdict.IsrcsConflict(first.Isrc ?? known.Isrc, known.LinkIsrc),
             RecordingId = first.ReliableRecordingId ? first.RecordingId : known.RecordingId ?? first.RecordingId,
             ReliableRecordingId = first.ReliableRecordingId || known.RecordingId is not null,
             RecordingFactsConflict = first.RecordingFactsConflict || first.ReliableRecordingId

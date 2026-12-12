@@ -402,6 +402,11 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Android.Search.AndroidSpeechInput>();
         services.AddSingleton<ISpeechInput>(sp => sp.GetRequiredService<PocketMusic.Android.Search.AndroidSpeechInput>());
         services.AddSingleton<PocketMusic.Search.ISearchHost, PocketMusic.Search.SearchHost>();
+        services.AddSingleton<PocketMusic.Core.Sources.Links.IMusicLinkResolver>(sp =>
+            new PocketMusic.Core.Sources.Links.MusicLinkResolver(
+                sp.GetRequiredService<PocketMusic.Core.Networking.OutboundHttpClientFactory>().CreateClient(),
+                sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataUserAgent>(), sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ILogger<PocketMusic.Core.Sources.Links.MusicLinkResolver>>()));
         services.AddSingleton<PocketMusic.Search.SearchViewModel>();
         services.AddSingleton(sp => PocketMusic.Search.SearchPages.Root(PocketMusic.Library.LibraryPages.Root(ShellRoots.Register(new TabRootRegistry(), sp.GetRequiredService<HomeViewModel>(), null), sp.GetRequiredService<PocketMusic.Library.LibraryActions>()), sp));
         services.AddSingleton<ShellViewModel>();

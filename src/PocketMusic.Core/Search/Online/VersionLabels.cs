@@ -17,6 +17,11 @@ public static class VersionLabels
         (RecordingVersion.Instrumental, "INSTRUMENTAL"),
         (RecordingVersion.Karaoke, "KARAOKE"),
         (RecordingVersion.Altered, "SPED UP"),
+        (RecordingVersion.Tribute, "TRIBUTE"),
+        (RecordingVersion.Lullaby, "LULLABY"),
+        (RecordingVersion.Piano, "PIANO"),
+        (RecordingVersion.Acapella, "ACAPELLA"),
+        (RecordingVersion.Demo, "DEMO"),
         (RecordingVersion.Extended, "EXTENDED"),
         (RecordingVersion.RadioEdit, "RADIO EDIT"),
     ];

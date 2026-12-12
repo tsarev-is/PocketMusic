@@ -95,7 +95,8 @@ internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, Discogra
         OnPropertyChanged(string.Empty);
         try
         {
-            var editions = await pages.Catalog.EditionsAsync(target.Artist, target.Release, target.ArtistMbid, true, token);
+            IReadOnlyList<DiscographyEdition> editions = target.Prepared is { } prepared ? [prepared]
+                : await pages.Catalog.EditionsAsync(target.Artist, target.Release, target.ArtistMbid, true, token);
             var edition = await pages.Catalog.SelectedEditionAsync(target.Release, editions);
             token.ThrowIfCancellationRequested();
             Editions = editions;

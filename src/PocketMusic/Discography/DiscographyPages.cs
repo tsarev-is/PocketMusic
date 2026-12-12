@@ -24,6 +24,7 @@ internal sealed record DiscographyAlbumRef(DiscographyArtist Artist, CatalogRele
     /// The album of the library «Дополнить альбом» opened the page for, or <see langword="null"/>.
     /// </summary>
     internal PocketMusic.Core.Library.Health.AlbumCompletionTarget? Completion { get; init; }
+    internal DiscographyEdition? Prepared { get; init; }
 }
 
 /// <summary>
@@ -67,21 +68,25 @@ public sealed class DiscographyPages(IServiceProvider services)
         pages.Register<NetworkArtistRef>(target => Artist(new(target.Name, NetworkId: target.BrowseId, NetworkImage: target.Thumbnail, Source: target.Source),
                 target.Mbid, target.ArtistPlaceholder),
             context => ArtistPage((DiscographyViewModel)context));
-        pages.Register<NetworkAlbumRef>(target => new DiscographyAlbumRef(new(target.Artist ?? ""),
+        pages.Register<NetworkAlbumRef>(AlbumTarget, context => Album((DiscographyAlbumRef)context));
+    }
+
+    internal static DiscographyAlbumRef AlbumTarget(NetworkAlbumRef target) =>
+        new(new(target.Artist ?? ""),
             target.Source == SourceIds.Bandcamp
                 ? new CatalogRelease(Core.Sources.Bandcamp.BandcampDiscography.Key("a", target.BrowseId), target.Title, ReleaseTypes.None)
                     { Source = target.Source, SourceId = target.BrowseId, SourcePageId = target.SourcePageId, SourceType = "a", Artist = target.Artist }
                 : target.Source == Core.Sources.SoundCloud.SoundCloudParser.SourceName
                 ? new CatalogRelease(DiscographyCatalog.SoundCloudPrefix + target.BrowseId, target.Title, ReleaseTypes.None, CoverUrl: target.Thumbnail)
                     { Source = target.Source, SourceId = target.BrowseId, Artist = target.Artist }
-                : new CatalogRelease(target.BrowseId, target.Title, ReleaseTypes.None, CoverUrl: target.Thumbnail), null), context => Album((DiscographyAlbumRef)context));
-    }
+                : new CatalogRelease(target.BrowseId, target.Title, ReleaseTypes.None, CoverUrl: target.Thumbnail), null) { Prepared = target.Prepared };
 
     private Control Album(DiscographyAlbumRef target) => new DiscographyAlbumView(new(target, this), this);
 
     private Control ArtistPage(DiscographyViewModel model)
     {
         var page = new Grid { Name = "NetworkArtist", RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        var heading = model.Artist.Name.Length == 0 ? MusicLinkTexts.Channel : model.Artist.Name;
         var lead = new ContentControl { Name = "NetworkArtistHeader" };
         var releases = new ContentControl { Name = "NetworkArtistReleases" };
         var section = new DiscographySection(model, this, page);
@@ -92,7 +97,7 @@ public sealed class DiscographyPages(IServiceProvider services)
             var art = DiscographySection.Picture(model.ArtistPicture, 120, model.ArtistPlaceholder);
             art.CornerRadius = new CornerRadius(60);
             leadContent.Children.Add(art);
-            var name = Ui.Text(model.NetworkPage?.Name ?? model.Artist.Name, "Title1", 2);
+            var name = Ui.Text(model.NetworkPage?.Name ?? heading, "Title1", 2);
             AutomationProperties.SetHeadingLevel(name, 1);
             leadContent.Children.Add(name);
             if (ArtistFollowUi.Button(() => new(model.NetworkPage?.Name ?? model.Artist.Name, model.Artist.LocalId, null,
@@ -138,7 +143,7 @@ public sealed class DiscographyPages(IServiceProvider services)
         UpdateReleases();
         IDisposable? mode = null;
         var footer = new ContentControl();
-        page.Place(NetworkPageParts.Header(model.Artist.Name, Shell), 0);
+        page.Place(NetworkPageParts.Header(heading, Shell), 0);
         page.Place(new ScrollViewer { Content = body, ClipToBounds = true }, 0, 1);
         page.Place(footer, 0, 2);
         ViewLifetime.Observe(page, model, property =>

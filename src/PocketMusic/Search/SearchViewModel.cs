@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources.Links;
 using PocketMusic.Texts;
 using PocketMusic.Core.Sources.YouTube;
 using PocketMusic.Core.Acquisition;
@@ -140,8 +141,9 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         SearchService service, SearchHistory history, ISearchHost host, IPlaybackService playback, ISearchIndexStatus index,
         TimeProvider clock, ISpeechInput? speech = null, ILogger<SearchViewModel>? logger = null, ILinkIntake? links = null,
         OnlineSearch? online = null, IAppSettings? settings = null, SearchSessionStore? session = null, NetworkSearchActions? network = null,
-        IAccessibilityAnnouncer? announcer = null)
+        IAccessibilityAnnouncer? announcer = null, IMusicLinkResolver? resolver = null)
     {
+        _resolver = resolver;
         _links = links;
         _service = service;
         _history = history;
@@ -347,6 +349,9 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         }
 
         _ownerTyped = true;
+        ClearMusicLink();
+        if (OnlineAvailable && input == SearchInput.Pasted && DownloadLinks.Extract(text).FirstOrDefault()?.Music is not null)
+            _ = SelectModeAsync(SearchMode.FindAndDownload);
         if (InOnline)
         {
             Query = text;
@@ -405,6 +410,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     /// </returns>
     public async Task ClearQueryAsync()
     {
+        ClearMusicLink();
         ReplaceQuery("");
         if (InOnline)
         {
@@ -429,6 +435,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     /// </returns>
     public Task UseRecentAsync(RecentQuery recent)
     {
+        ClearMusicLink();
         ReplaceQuery(recent.Query);
         _host.HideKeyboard();
         return SearchAsync();
@@ -737,6 +744,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         switch (outcome.Result)
         {
             case SpeechResult.Recognized when !string.IsNullOrWhiteSpace(outcome.Text):
+                ClearMusicLink();
                 ReplaceQuery(outcome.Text.Trim());
                 if (InOnline)
                 {
@@ -884,6 +892,8 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         var cancellation = _searchCancellation = new CancellationTokenSource();
         var query = Query;
         Link = DownloadLinks.Extract(query).FirstOrDefault();
+        if (Link?.Music is { } music)
+            Music = new(music, MusicLinkStatus.Waiting);
         if (Link is not null)
         {
             Results = null;

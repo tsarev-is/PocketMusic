@@ -36,6 +36,8 @@ public sealed class FederatedQueryTests
 
     // ---------- The variants of the query ----------
 
+    [TestCase("The Beatles Here Comes The Sun - Remastered 2009", "Beatles Here Comes Sun")]
+    [TestCase("Massive Attack Teardrop - Live", "Massive Attack Teardrop Live")]
     [TestCase("AC/DC — Back in Black", "ACDC Back Black")]
     [TestCase("AC/DC - Back In Black", "ACDC Back Black")]
     [TestCase("The Prodigy - Firestarter", "Prodigy Firestarter")]

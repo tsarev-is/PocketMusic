@@ -166,6 +166,27 @@ public sealed class NormalizationTests
         Assert.That(RecordingClusterer.SameRecording(known, titleOnly), Is.False, "neither the artist nor the length corroborates the title");
     }
 
+    [TestCase("Creep (clean version)", "Creep (clean version)")]
+    [TestCase("Love Story (Taylor's Version)", "Love Story (Taylor's Version)")]
+    [TestCase("All Too Well (10 Minute Version)", "All Too Well (10 Minute Version)")]
+    [TestCase("Creep [Rough Edit]", "Creep [Rough Edit]")]
+    [TestCase("Creep (Album Version)", "Creep")]
+    [TestCase("Creep (Radio Edit)", "Creep")]
+    [TestCase("Creep [25th Anniversary Edition]", "Creep")]
+    [TestCase("Creep - Remastered Version", "Creep")]
+    [TestCase("Creep - 2003 Remastered Version", "Creep")]
+    [TestCase("Creep - Mono Version", "Creep")]
+    [TestCase("Creep - Mono / Remastered 2012", "Creep")]
+    [TestCase("Creep - Mono / Live", "Creep - Live")]
+    [TestCase("Creep - Remastered 2012 - Remix", "Creep - Remix")]
+    [TestCase("Creep - Live / Remix", "Creep - Live / Remix")]
+    [TestCase("Creep (Single Version)", "Creep")]
+    [TestCase("Creep (Piano Version)", "Creep (Piano Version)")]
+    [TestCase("Creep (Live Version)", "Creep (Live Version)")]
+    [TestCase("Creep (Acoustic Version)", "Creep (Acoustic Version)")]
+    public void CleaningEditionNotesPreservesDistinctRecordings(string title, string expected) =>
+        Assert.That(RecordingMatcher.CleanEdition(title), Is.EqualTo(expected));
+
     [Test]
     public void Cluster_OnCapturedPagesJoinsTheSongWithItsUploadsAndNotWithTheLiveClip()
     {

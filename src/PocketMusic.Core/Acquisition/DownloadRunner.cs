@@ -947,6 +947,7 @@ public sealed class DownloadRunner
                                 TrackNumber = j.Link?.TrackNumber ?? metadata.TrackNumber,
                                 EditionMismatch = j.Link?.EditionMismatch ?? false,
                                 Matched = j.Link?.Matched ?? false,
+                                Isrc = j.Link?.Isrc,
                                 SourcePage = j.Link?.SourcePage ?? metadata.SourcePage,
                             } : j.Link,
                             FormatId = started.FormatId,

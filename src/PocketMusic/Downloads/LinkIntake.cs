@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using PocketMusic.Texts;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,7 +22,8 @@ public interface ILinkIntake
 /// <summary>
 /// Creates acquisition jobs and provides the appropriate snackbar action.
 /// </summary>
-public sealed class LinkIntake(DownloadCoordinator downloads, SnackbarQueue messages, IServiceProvider services) : ILinkIntake
+public sealed class LinkIntake(DownloadCoordinator downloads, SnackbarQueue messages, IServiceProvider services,
+    ILogger<LinkIntake>? logger = null) : ILinkIntake
 {
     /// <summary>
     /// Queues shared links or offers to open an existing recording.
@@ -35,8 +37,28 @@ public sealed class LinkIntake(DownloadCoordinator downloads, SnackbarQueue mess
             return;
         }
 
-        var supported = links.Where(link => link.Type != LinkType.Bandcamp).ToArray();
-        if (supported.Length < links.Count)
+        var music = links.Where(link => link.Music is not null).ToArray();
+        if (music.Length > 0)
+        {
+            Dispatcher.UIThread.Post(async () =>
+            {
+                try
+                {
+                    var shell = services.GetRequiredService<ShellViewModel>();
+                    shell.OpenFindAndDownload();
+                    if (music.Length > 1)
+                        messages.Show(new($"Пропущено музыкальных ссылок: {music.Length - 1}"));
+                    if (shell.SelectedTab.Stack.Root.ViewModel is Search.SearchViewModel search)
+                        await search.ShareMusicLinkAsync(music[0].Music!, text);
+                }
+                catch (Exception ex)
+                {
+                    logger?.LogWarning("Opening the shared music link failed ({Error}).", ex.GetType().Name);
+                }
+            });
+        }
+        var supported = links.Where(link => link.Type is not (LinkType.Bandcamp or LinkType.MusicService)).ToArray();
+        if (links.Any(link => link.Type == LinkType.Bandcamp))
         {
             Dispatcher.UIThread.Post(() => messages.Show(new(DownloadTexts.Reason(DownloadReason.Bandcamp),
                 ActionLabel: Search.OnlineSearchTexts.ModeFindAndDownload,

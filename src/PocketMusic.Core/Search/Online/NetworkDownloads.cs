@@ -55,7 +55,7 @@ public static class NetworkDownloads
                 Quality: parsed.Quality)
             {
                 TargetRecordingMbid = copy.Mbid,
-                Link = new(LinkType.Track, Year: parsed.Year, TrackNumber: parsed.Number, Matched: true),
+                Link = new(LinkType.Track, Year: parsed.Year, TrackNumber: parsed.Number, Matched: true) { Isrc = copy.TargetIsrc },
             });
         }
         return new DownloadRequest(
@@ -72,7 +72,7 @@ public static class NetworkDownloads
                     ? Sources.SoundCloud.SoundCloudOfficiality.Label(raw.Officiality)
                     : raw.Officiality >= 1 ? "music_track" : raw.Officiality >= 0.8 ? "official_channel" : "video",
                     Matched: raw.Source != SourceIds.Bandcamp, BandId: raw.Source == SourceIds.Bandcamp ? raw.ArtistId : null,
-                    ReleaseId: raw.Source == SourceIds.Bandcamp ? raw.AlbumId : null, SourcePage: raw.SourcePage),
+                    ReleaseId: raw.Source == SourceIds.Bandcamp ? raw.AlbumId : null, SourcePage: raw.SourcePage) { Isrc = copy.TargetIsrc },
             });
     }
 

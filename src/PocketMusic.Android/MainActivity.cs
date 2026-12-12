@@ -277,7 +277,10 @@ public class MainActivity : AvaloniaMainActivity
                 if (matcher.Group() is not { Length: > 0 } address) continue;
                 urls.Add(address.Contains("://", StringComparison.Ordinal) ? address : "https://" + address);
             }
-            await MainApplication.Services.GetRequiredService<PocketMusic.Downloads.ILinkIntake>().ReceiveAsync(string.Join(' ', urls));
+            // The description around a music address is the local fallback if the service cannot be read.
+            var shared = PocketMusic.Core.Acquisition.DownloadLinks.Extract(text).Any(link => link.Music is not null)
+                ? text : string.Join(' ', urls);
+            await MainApplication.Services.GetRequiredService<PocketMusic.Downloads.ILinkIntake>().ReceiveAsync(shared);
         }
         catch (Exception exception)
         {

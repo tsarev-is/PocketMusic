@@ -125,6 +125,8 @@ public sealed class NetworkTrackRow : Grid
             marks.Children.Add(better);
         }
         texts.Children.Add(marks);
+        if (card.Primary.MatchesMusicLink)
+            texts.Children.Add(Ui.Paragraph(MusicLinkTexts.Match, "Caption"));
         if (!card.DurationChecked)
             texts.Children.Add(Ui.Paragraph(OnlineSearchTexts.DurationUnchecked, "Caption"));
         if (card.Primary.DurationDiffers)

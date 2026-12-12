@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources.Links;
 using PocketMusic.Core.Sources.Bandcamp;
 
 namespace PocketMusic.Core.Metadata.Outbound;
@@ -10,6 +11,9 @@ internal static class OutboundRegistry
             return null;
 
         var path = uri.AbsolutePath;
+        if (operation == OutboundOperation.MusicLinkResolve)
+            return method == HttpMethod.Get && !redirect && uri.Fragment.Length == 0 ? MusicProvider(uri) : null;
+
         if (operation == OutboundOperation.CoverFromSources)
             return (method == HttpMethod.Get && IsCoverImage(uri) ||
                     !redirect && method == HttpMethod.Post && uri.IdnHost == "music.youtube.com" &&
@@ -121,6 +125,38 @@ internal static class OutboundRegistry
 
         return null;
     }
+
+    private static OutboundProvider? MusicProvider(Uri uri)
+    {
+        if (uri.IdnHost == "api.deezer.com" && uri.Query.Length == 0 &&
+            uri.AbsolutePath.Split('/') is ["", "track" or "album" or "artist", var id] && IsNumber(id))
+            return OutboundProvider.Deezer;
+        if (uri.IdnHost == "itunes.apple.com" && uri.AbsolutePath == "/lookup" &&
+            uri.Query.Split('&') is [var item, var country] && item.StartsWith("?id=", StringComparison.Ordinal) &&
+            IsNumber(item[4..]) && country.StartsWith("country=", StringComparison.Ordinal) &&
+            country.Length == 10 && country[8..].All(char.IsAsciiLetter))
+            return OutboundProvider.AppleMusic;
+        if (uri.IdnHost == "open.spotify.com" && uri.AbsolutePath == "/oembed" && uri.Query.StartsWith("?url=", StringComparison.Ordinal))
+            return SpotifyPage(Uri.UnescapeDataString(uri.Query[5..])) ? OutboundProvider.Spotify : null;
+        if (uri.Query.Length != 0 || MusicLinks.Parse(uri.AbsoluteUri) is not { } link || link.Url != uri.AbsoluteUri)
+            return null;
+        if (link.Kind == MusicLinkKind.Short)
+            return link.Service;
+        return link.Kind is MusicLinkKind.Track or MusicLinkKind.Album or MusicLinkKind.Artist &&
+            link.Service is OutboundProvider.Spotify or OutboundProvider.YandexMusic or OutboundProvider.Shazam
+            ? link.Service : null;
+    }
+
+    private static bool SpotifyPage(string url) => MusicLinks.Parse(url) is
+        { Service: OutboundProvider.Spotify, Kind: MusicLinkKind.Track or MusicLinkKind.Album or MusicLinkKind.Artist } page && page.Url == url;
+
+    // A short link may disclose a page address. The resolver extracts its ID without fetching that address.
+    internal static bool MusicDestination(Uri from, Uri to) => IsSecure(to) && (from.IdnHost, to.IdnHost) switch
+    {
+        ("spotify.link" or "spotify.app.link", "open.spotify.com") => true,
+        ("deezer.page.link" or "link.deezer.com", "www.deezer.com") => true,
+        _ => false,
+    };
 
     private static OutboundProvider? SearchArtworkProvider(Uri uri, bool redirect)
     {

@@ -26,6 +26,9 @@ public sealed record NormalizedCopy(RawResult Raw, string Title, IReadOnlyList<s
     /// </summary>
     public string? Mbid { get; init; }
 
+    public bool MatchesMusicLink { get; init; }
+    public string? TargetIsrc { get; init; }
+
     /// <summary>
     /// Every name the copy gives for its artist: the tags, the file name and the folders of the path. Stage 1 takes the best of them.
     /// </summary>

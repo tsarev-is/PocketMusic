@@ -44,4 +44,9 @@ public enum SearchTrigger
     /// The owner chose to find an artist.
     /// </summary>
     FindArtist,
+
+    /// <summary>
+    /// A shared music link or an explicit tap on its card.
+    /// </summary>
+    MusicLink,
 }

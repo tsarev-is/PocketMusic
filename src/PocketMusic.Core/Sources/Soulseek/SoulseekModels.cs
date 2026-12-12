@@ -114,7 +114,7 @@ public sealed partial record SoulseekQuery(string? Artist, string Title, string?
 {
     internal static SoulseekQuery FromText(string text)
     {
-        var parts = SoulseekPaths.ArtistSeparator().Split(text.Trim(), 2);
+        var parts = SoulseekPaths.ArtistSeparator().Split(RecordingMatcher.CleanEdition(text), 2);
         return new(parts.Length == 2 ? parts[0] : null, parts[^1]);
     }
 
@@ -145,8 +145,7 @@ public sealed partial record SoulseekQuery(string? Artist, string Title, string?
 
     private static string Normalize(string? text, bool keepShort = false)
     {
-        var clean = VersionQualifier().Replace(text ?? "", match =>
-            RecordingMatcher.VersionOf(match.Value) == RecordingVersion.Original ? match.Value : " ");
+        var clean = RecordingMatcher.CleanEdition(text ?? "");
         var words = TextNormalizer.Words(TextNormalizer.Normalize(clean));
         var filtered = words.Where(word => word.Length >= 3 || word.All(char.IsDigit)).ToArray();
         return string.Join(' ', keepShort && filtered.Length == 0 ? words : filtered);
@@ -162,10 +161,6 @@ public sealed partial record SoulseekQuery(string? Artist, string Title, string?
         var found = TextNormalizer.Words(TranslitKey.Compute(value + " " + path)).ToHashSet(StringComparer.Ordinal);
         return TextNormalizer.Words(TranslitKey.Compute(normalized)).All(found.Contains);
     }
-
-    [GeneratedRegex(@"\([^()]*\)|\[[^\[\]]*\]")]
-    private static partial Regex VersionQualifier();
-
 }
 
 public static class SoulseekReference

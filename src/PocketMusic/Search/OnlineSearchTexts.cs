@@ -695,6 +695,11 @@ public static class OnlineSearchTexts
         "SPED UP" => "ускоренная версия",
         "EXTENDED" => "расширенная версия",
         "RADIO EDIT" => "радио-версия",
+        "TRIBUTE" => "трибьют",
+        "LULLABY" => "колыбельная",
+        "PIANO" => "фортепианная версия",
+        "ACAPELLA" => "акапелла",
+        "DEMO" => "демо",
         _ => label.ToLowerInvariant(),
     };
 
@@ -713,6 +718,8 @@ public static class OnlineSearchTexts
             OfficialityCaption(card.Primary.Raw.Officiality, card.Primary.Raw.Source), RestrictionText(card.Primary.Raw.Restriction) ?? "" };
         if (QualityCaption(card.Primary.Raw.Format) is { Length: > 0 } quality)
             parts.Add(quality);
+        if (card.Primary.MatchesMusicLink)
+            parts.Add(MusicLinkTexts.Match);
         parts.AddRange(Badges(card.Version).Select(Spoken));
         if (card.Primary.Raw.StreamAvailable == false)
             parts.Add(BandcampPurchase);

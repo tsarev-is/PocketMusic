@@ -112,6 +112,22 @@ public sealed class SoulseekTests
         Assert.That(fixture.Session.Status, Is.EqualTo(SoulseekAccountStatus.Connected));
     }
 
+    [TestCase("The Beatles Here Comes The Sun - Remastered 2009", "the beatles here comes the sun")]
+    [TestCase("Song - 2011 Remaster", "song")]
+    [TestCase("Song - Single Version", "song")]
+    [TestCase("Song - Remastered Version", "song")]
+    [TestCase("Song - 2003 Remastered Version", "song")]
+    [TestCase("Song - Mono Version", "song")]
+    [TestCase("Song - Mono / Remastered 2012", "song")]
+    [TestCase("Love Story (Taylor's Version)", "love story taylors version")]
+    [TestCase("All Too Well (10 Minute Version)", "all too well 10 minute version")]
+    [TestCase("Song - Mono", "song")]
+    [TestCase("Song – Deluxe Edition", "song")]
+    [TestCase("Song (2011 Remaster)", "song")]
+    [TestCase("Massive Attack Teardrop - Live", "massive attack teardrop live")]
+    [TestCase("Song (Acoustic Version)", "song acoustic version")]
+    [TestCase("Song (Piano Version)", "song piano version")]
+    [TestCase("Song - Remix", "song remix")]
     [TestCase("AC/DC – Back in Black (Remastered)", "ac dc back black")]
     [TestCase("Studio 2 et Live", "studio 2 live")]
     [TestCase("Сплин Выхода нет", "сплин выхода нет|splin vykhoda net")]

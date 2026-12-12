@@ -29,7 +29,7 @@ namespace PocketMusic.Search;
 /// <param name="Mbid">
 /// The MBID of one of several artists of MusicBrainz with this name, chosen in the results; <see langword="null"/> otherwise.
 /// </param>
-public sealed record NetworkArtistRef(string BrowseId, string Name, string? Thumbnail = null, string Source = "YouTubeMusic", string? Mbid = null) : NavRef
+public sealed record NetworkArtistRef(string? BrowseId, string Name, string? Thumbnail = null, string Source = "YouTubeMusic", string? Mbid = null) : NavRef
 {
     internal PlaceholderArt? ArtistPlaceholder { get; init; }
 }
@@ -49,7 +49,10 @@ public sealed record NetworkArtistRef(string BrowseId, string Name, string? Thum
 /// <param name="Thumbnail">
 /// The album image shown by the search result.
 /// </param>
-public sealed record NetworkAlbumRef(string BrowseId, string Title, string? Artist, string Source = "YouTubeMusic", string? SourcePageId = null, string? Thumbnail = null) : NavRef;
+public sealed record NetworkAlbumRef(string BrowseId, string Title, string? Artist, string Source = "YouTubeMusic", string? SourcePageId = null, string? Thumbnail = null) : NavRef
+{
+    internal Core.Acquisition.Discography.DiscographyEdition? Prepared { get; init; }
+}
 
 /// <summary>
 /// Registers the pages of network artists and albums.

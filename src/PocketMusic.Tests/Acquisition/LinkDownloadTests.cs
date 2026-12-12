@@ -19,7 +19,7 @@ public class LinkDownloadTests
     [TestCase("https://music.youtube.com/browse/MPREb_123", LinkType.Album, "MPREb_123")]
     [TestCase("https://music.youtube.com/playlist?list=OLAK5uy_ab", LinkType.Album, "OLAK5uy_ab")]
     [TestCase("https://www.youtube.com/playlist?list=PLabc", LinkType.Playlist, "PLabc")]
-    [TestCase("https://music.youtube.com/browse/UCabc", LinkType.Channel, null)]
+    [TestCase("https://music.youtube.com/browse/UCabc", LinkType.MusicService, "UCabc")]
     [TestCase("https://youtube.com/@Artist/releases", LinkType.Channel, null)]
     public void IdentifiesTheTargetWithoutResolvingIt(string url, LinkType type, string? id)
     {
@@ -37,7 +37,7 @@ public class LinkDownloadTests
     }
 
     [TestCase("https://artist.bandcamp.com/track/test", DownloadReason.Bandcamp, DownloadAction.Remove)]
-    [TestCase("https://music.youtube.com/browse/UCabc", DownloadReason.Channel, DownloadAction.FindArtist)]
+    [TestCase("https://www.youtube.com/browse/UCabc", DownloadReason.Channel, DownloadAction.FindArtist)]
     public async Task LocallyTerminalLinksNeverScheduleAnExtractor(string url, DownloadReason reason, DownloadAction action)
     {
         await using var h = await DownloadHarness.CreateAsync();

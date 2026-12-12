@@ -108,6 +108,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
             {
                 var provider = OutboundRegistry.HttpProvider(intent?.Operation, uri, request.Method, hop != 0);
                 if (intent is null || provider is null || request.Headers.Host is not null || request.Method == HttpMethod.Get && request.Content is not null ||
+                    intent.Operation == OutboundOperation.MusicLinkResolve && request.Headers.Any(h => h.Key != "User-Agent") ||
                     origin is not null && origin != provider ||
                     hop > 0 && request.Method != HttpMethod.Get || hop >= 5)
                     throw await boundary.BlockedAsync(intent, origin ?? provider, token).ConfigureAwait(false);
@@ -139,6 +140,14 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
                         provider is OutboundProvider.CoverArtArchive or OutboundProvider.Lrclib && r.StatusCode == HttpStatusCode.NotFound, token, ownerCancellation,
                     optional: bandcampSearch && !primarySearch, completesRun: primarySearch)
                     .ConfigureAwait(false);
+                if (intent.Operation == OutboundOperation.MusicLinkResolve && IsRedirect(response))
+                {
+                    if (Uri.TryCreate(uri, response.Headers.Location, out var destination) && OutboundRegistry.MusicDestination(uri, destination))
+                        return response;
+
+                    response.Dispose();
+                    throw await boundary.BlockedAsync(intent, origin, token).ConfigureAwait(false);
+                }
                 if (!IsRedirect(response))
                 {
                     // As the handler that follows redirects itself does: the response tells the address that answered.

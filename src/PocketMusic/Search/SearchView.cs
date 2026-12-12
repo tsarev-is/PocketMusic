@@ -134,6 +134,7 @@ public sealed partial class SearchView : Grid
 
             watchers.Clear();
             model.CancelVoice();
+            model.CancelMusicLink();
         };
     }
 
@@ -268,6 +269,9 @@ public sealed partial class SearchView : Grid
         {
             switch (_model.State)
             {
+                case SearchScreenState.Link when _model.Music is { } music:
+                    _content.Children.Add(MusicCard(music));
+                    break;
                 case SearchScreenState.Link when _model.Link is { } link:
                     var download = Ui.Button(DownloadTexts.DownloadByLink(link.Source), () => Run(() => _model.DownloadLinkAsync(link)), "primary");
                     download.Name = "DownloadLink";
@@ -983,6 +987,7 @@ public sealed partial class SearchView : Grid
             if (!visible)
             {
                 model.CancelVoice();
+                model.CancelMusicLink();
             }
         }
     }

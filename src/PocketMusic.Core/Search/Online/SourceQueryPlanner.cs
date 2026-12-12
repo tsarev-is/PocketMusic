@@ -69,6 +69,7 @@ public static class SourceQueryPlanner
     /// </returns>
     public static string Keywords(string query)
     {
+        query = Matching.RecordingMatcher.CleanEdition(query);
         var builder = new StringBuilder(query.Length);
         for (var i = 0; i < query.Length; i++)
         {

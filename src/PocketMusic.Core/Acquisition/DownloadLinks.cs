@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources.Links;
 using PocketMusic.Core.Sources;
 using System.Text.RegularExpressions;
 
@@ -36,6 +37,10 @@ public enum LinkType
     /// A known page that does not represent downloadable media.
     /// </summary>
     Unsupported,
+    /// <summary>
+    /// A public description for search or navigation, never an extractor job.
+    /// </summary>
+    MusicService,
 }
 
 /// <summary>
@@ -58,6 +63,8 @@ public enum LinkType
 /// </param>
 public sealed record DownloadLink(string Url, string Source, LinkType Type, string? Id = null, string? Artist = null)
 {
+    public MusicLink? Music { get; init; }
+
     /// <summary>
     /// Builds the initial job, including local refusals and source preferences.
     /// </summary>
@@ -65,6 +72,7 @@ public sealed record DownloadLink(string Url, string Source, LinkType Type, stri
     {
         var reason = Type switch
         {
+            LinkType.MusicService => throw new InvalidOperationException("Music links must be opened in search."),
             LinkType.Unsupported => DownloadReason.Unsupported,
             LinkType.Channel => DownloadReason.Channel,
             LinkType.Bandcamp => DownloadReason.Bandcamp,
@@ -112,7 +120,9 @@ public static partial class DownloadLinks
     /// </summary>
     public static IReadOnlyList<DownloadLink> Extract(string? text) => Addresses().Matches(text ?? "")
         .Select(m => Parse(TrimPunctuation(m.Value))).OfType<DownloadLink>()
-        .DistinctBy(l => (l.Source, Identity: l.Id ?? l.Url, l.Type)).ToList();
+        .DistinctBy(l => (l.Source, Identity: l.Music is null ? l.Id ?? l.Url : l.Url, l.Type)).ToList();
+
+    internal static string WithoutAddresses(string text) => Addresses().Replace(text, " ");
 
     internal static string PlaylistKey(string url) => Parse(url) is { Source: "YouTube" or "YouTubeMusic", Type: LinkType.Playlist, Id: { } id }
         ? "https://www.youtube.com/playlist?list=" + id : url;
@@ -135,6 +145,9 @@ public static partial class DownloadLinks
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")
             || uri.UserInfo.Length != 0 || uri.Host.Length == 0)
             return null;
+
+        if (MusicLinks.Parse(text) is { } music)
+            return new(music.Url, music.Service.ToString(), LinkType.MusicService, music.Id) { Music = music };
 
         var query = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
             .Where(s => s.Split('=')[0].ToLowerInvariant() is not ("si" or "feature" or "fbclid" or "gclid")
@@ -214,6 +227,8 @@ public sealed record LinkMetadata(LinkType Type, string? AlbumArtist = null, int
     /// The account of the source that uploaded the item (SoundCloud), kept in the provenance.
     /// </summary>
     public string? Account { get; init; }
+
+    public string? Isrc { get; init; }
 
     /// <summary>
     /// How the file came: <c>stream</c> for a stream of the source (SoundCloud gives no original without an account).

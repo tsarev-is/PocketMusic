@@ -1,3 +1,4 @@
+using PocketMusic.Core.Sources.Links;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
@@ -257,6 +258,8 @@ public sealed partial class SearchViewModel
 
         _debounce?.Cancel();
         _onlineCancellation?.Cancel();
+        if (mode == SearchMode.Collection)
+            ClearMusicLink();
         Mode = mode;
         _settings?.Set(ModeKey, mode.ToString());
         ScrollOffset = 0;
@@ -266,7 +269,9 @@ public sealed partial class SearchViewModel
         }
         else
         {
-            Link = null;
+            Link = Music is null ? DownloadLinks.Extract(Query).FirstOrDefault() : null;
+            if (Link?.Music is { } music)
+                BeginMusicLink(music);
             OnPropertyChanged(nameof(Link));
             OnPropertyChanged(nameof(Online));
         }
@@ -299,6 +304,8 @@ public sealed partial class SearchViewModel
             await SelectModeAsync(SearchMode.FindAndDownload);
         }
 
+        ClearMusicLink();
+        Link = null;
         ReplaceQuery(artist ?? "");
         if (string.IsNullOrWhiteSpace(artist))
         {
@@ -342,7 +349,13 @@ public sealed partial class SearchViewModel
     /// <returns>
     /// A task that completes when the search ended.
     /// </returns>
-    public Task FindOnlineAsync(SearchTrigger trigger) => RunOnlineAsync(Query.Trim(), OutboundIntent.Search(true, trigger, Query));
+    public Task FindOnlineAsync(SearchTrigger trigger)
+    {
+        var intent = OutboundIntent.Search(InOnline, trigger, Query);
+        if (intent is null || Link is not null && Music is null)
+            return Task.CompletedTask;
+        return Music is not null ? ActivateMusicLinkAsync() : RunOnlineAsync(Query.Trim(), intent);
+    }
 
     internal async Task OpenCopyArtistAsync(RawResult copy, string? artist)
     {
@@ -389,6 +402,7 @@ public sealed partial class SearchViewModel
 
     internal void DisposeOnline()
     {
+        CancelMusicLink();
         if (_onlineSearch is { } online)
         {
             online.NetworkChanged -= OnOnlineNetworkChanged;
@@ -417,6 +431,8 @@ public sealed partial class SearchViewModel
         _noNetwork = false;
         _online = null;
         Link = DownloadLinks.Extract(Query).FirstOrDefault();
+        if (Link?.Music is { } music)
+            BeginMusicLink(music);
         NotifyOnline();
         SaveSession();
     }
@@ -426,6 +442,11 @@ public sealed partial class SearchViewModel
         _debounce?.Cancel();
         _noNetwork = false;
         Link = DownloadLinks.Extract(text).FirstOrDefault();
+        if (Link?.Music is { } music)
+        {
+            BeginMusicLink(music);
+            return input == SearchInput.Pasted ? ReadMusicLinkAsync(open: false) : Task.CompletedTask;
+        }
         if (Link is not null || input != SearchInput.Typed || text.Trim().Length < 3)
         {
             // Short, pasted or an address: nothing is sent (an address gets its own card).
@@ -506,7 +527,7 @@ public sealed partial class SearchViewModel
     public Task<byte[]?> LoadArtworkAsync(string url, int sizePx, CancellationToken token, bool cacheOnly = false) =>
         _onlineSearch is { } search ? search.ArtworkAsync(cacheOnly ? null : _artworkIntent, url, sizePx, token) : Task.FromResult<byte[]?>(null);
 
-    private async Task RunOnlineAsync(string query, OutboundIntent? intent)
+    private async Task RunOnlineAsync(string query, OutboundIntent? intent, LinkQuery? target = null)
     {
         if (_onlineSearch is not { } search || intent is null)
         {
@@ -531,9 +552,12 @@ public sealed partial class SearchViewModel
         _online = null;
         // The filters belong to the results of one search.
         _filter = ResultFilter.None;
+        using var opening = _albumOpening = target?.Kind == MusicLinkKind.Album
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token) : null;
         NotifyOnline();
         try
         {
+            var checkedAlbums = new HashSet<string>(StringComparer.Ordinal);
             await foreach (var snapshot in search.SearchAsync(query, intent, cancellation.Token))
             {
                 if (cancellation != _onlineCancellation || cancellation.IsCancellationRequested)
@@ -541,9 +565,34 @@ public sealed partial class SearchViewModel
                     return;
                 }
 
-                _online = snapshot;
+                _online = target?.Kind == MusicLinkKind.Track ? target.MarkTrack(snapshot) : snapshot;
                 NotifyOnline();
                 SaveSession();
+                if (target?.Kind == MusicLinkKind.Album && opening is not null && _albumOpening == opening && Music is { } music)
+                {
+                    NetworkAlbumRef? page;
+                    try
+                    {
+                        page = await MatchingAlbumAsync(target, snapshot, checkedAlbums, opening.Token);
+                    }
+                    catch (OperationCanceledException) when (opening.IsCancellationRequested)
+                    {
+                        page = null;
+                    }
+                    if (cancellation.IsCancellationRequested)
+                        return;
+                    if (!opening.IsCancellationRequested && (page is not null || !snapshot.Searching))
+                    {
+                        _albumOpening = null;
+                        if (page is not null)
+                            _host.Open(page);
+                        else
+                        {
+                            Music = music with { Status = MusicLinkStatus.NoAlbum };
+                            SaveSession();
+                        }
+                    }
+                }
                 // TalkBack hears the end of the search once, not every card that came.
                 if (snapshot.Sources.Count > 0 && !snapshot.Searching && _announced != snapshot.Sequence)
                 {
@@ -560,6 +609,11 @@ public sealed partial class SearchViewModel
         {
             _logger.LogWarning(exception, "The network search failed.");
         }
+        finally
+        {
+            if (_albumOpening == opening)
+                _albumOpening = null;
+        }
     }
 
     private void NotifyOnline()
@@ -574,7 +628,7 @@ public sealed partial class SearchViewModel
     {
         try
         {
-            if (await session.LoadAsync() is not { } saved || _ownerTyped || Query.Length > 0)
+            if (await session.LoadAsync() is not { } saved || _ownerTyped || !InOnline || Query.Length > 0)
             {
                 return;
             }
@@ -590,6 +644,13 @@ public sealed partial class SearchViewModel
             // Restoring the field does not run a search. Visible results can load their saved artwork.
             Chip = Enum.TryParse<SearchChip>(saved.Chip, out var chip) ? chip : SearchChip.All;
             _online = results;
+            Music = saved.Music;
+            Link = Music is null ? DownloadLinks.Extract(saved.Query).FirstOrDefault() : null;
+            if (Link?.Music is { } music)
+            {
+                Music = new(music, MusicLinkStatus.Waiting);
+                Link = null;
+            }
             _artworkIntent = results is null ? null : OutboundIntent.RestoreSearchArtwork;
             ScrollOffset = saved.Scroll;
             ReplaceQuery(saved.Query);
@@ -609,7 +670,7 @@ public sealed partial class SearchViewModel
             return;
         }
 
-        var snapshot = new SearchSession(Query, Chip.ToString(), ScrollOffset, _online);
+        var snapshot = new SearchSession(Query, Chip.ToString(), ScrollOffset, _online, Music);
         _ = SaveAsync(store, snapshot);
     }
 

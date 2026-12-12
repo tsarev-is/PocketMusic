@@ -880,6 +880,11 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 """, ("@format", metadata.Container), ("@codec", next.Quality?.Split(' ')[0]), ("@abr", metadata.Bitrate), ("@quality", next.Quality),
                 ("@official", metadata.Officiality), ("@release", metadata.ReleaseId ?? (next.Source == SourceIds.Bandcamp ? next.SourceId : null)),
                 ("@page", metadata.SourcePage), ("@engine", next.EngineVersion), ("@sid", next.ProvenanceId), ("@publication", publication));
+        if (next.Link?.Isrc is { } isrc)
+            c.Execute("""
+                UPDATE provenance SET verification_json=json_set(coalesce(verification_json,'{}'),'$.isrc',@isrc)
+                WHERE source='download' AND source_id=@sid AND file_id=(SELECT file_id FROM publish_job WHERE id=@publication)
+                """, ("@isrc", isrc), ("@sid", next.ProvenanceId), ("@publication", publication));
         // The date of the Telegram message the file came from, for «Telegram · канал · сообщение» in «О треке».
         if (next.Link is { MessageDate: { } sent })
             c.Execute("""

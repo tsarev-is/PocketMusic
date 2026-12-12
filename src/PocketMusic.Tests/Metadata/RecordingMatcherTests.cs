@@ -99,4 +99,28 @@ public sealed class RecordingMatcherTests
 
         Assert.That(decision.Kind, Is.EqualTo(MatchKind.Accepted));
     }
+
+    [TestCase("tribute", "made famous by", "in the style of", "originally performed by", "трибьют", "в стиле")]
+    [TestCase("Lullaby", "колыбельная", "колыбельные")]
+    [TestCase("Piano Version", "Piano Cover", "фортепианная версия")]
+    [TestCase("TikTok", "tik tok", "bass boosted", "bassboosted", "8D Audio", "8daudio")]
+    [TestCase("acapella", "a cappella", "акапелла")]
+    [TestCase("demo", "демо")]
+    public void DerivativesMustAlsoBeRequested(params string[] marks)
+    {
+        foreach (var mark in marks)
+        {
+            var candidate = new MatchCandidate<int>(1, $"Song - {mark}", ["Artist"], null);
+            Assert.That(RecordingMatcher.Score(new("Song", ["Artist"], null), candidate).Identity, Is.Zero, mark);
+            Assert.That(RecordingMatcher.Score(new($"Song ({mark})", ["Artist"], null), candidate).Identity,
+                Is.GreaterThanOrEqualTo(RecordingMatcher.AcceptThreshold), mark);
+        }
+    }
+
+    [TestCase("Demons")]
+    [TestCase("Демон")]
+    [TestCase("Contribute")]
+    [TestCase("Bass Boostedly")]
+    public void OnlyWholeWordsMarkVersions(string title) =>
+        Assert.That(RecordingMatcher.VersionOf(title), Is.EqualTo(RecordingVersion.Original));
 }
