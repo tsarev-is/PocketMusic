@@ -12,10 +12,13 @@ internal sealed class EditionRig : IAsyncDisposable
     {
         Taste = taste;
         Store = new EditionStore(taste.Library.Writer, taste.Library.Time);
-        Service = new EditionService(taste.Library.Writer, Store, taste.Affinities, taste.Graph, taste.Settings, taste.Library.Time, taste.Library.Log.For<EditionService>(), taste.Services);
+        Service = new EditionService(taste.Library.Writer, Store, taste.Affinities, taste.Graph, taste.Settings, taste.Library.Time, taste.Library.Log.For<EditionService>(), taste.Services,
+            Model);
     }
 
     internal TasteRig Taste { get; }
+
+    internal FakeSoundModel Model { get; } = new();
 
     internal EditionStore Store { get; }
 

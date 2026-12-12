@@ -107,6 +107,15 @@ internal static class SoundMath
         return norm > 0 ? Dot(a, b) / norm : 0;
     }
 
+    /// <summary>
+    /// The vector with the length 1; a vector without a length stays as it is.
+    /// </summary>
+    internal static float[] Normalize(float[] vector)
+    {
+        var norm = Math.Sqrt(Dot(vector, vector));
+        return norm > 0 ? [.. vector.Select(v => (float)(v / norm))] : vector;
+    }
+
     internal static byte[] Pack(ReadOnlySpan<float> values)
     {
         var bytes = new byte[values.Length * 2];

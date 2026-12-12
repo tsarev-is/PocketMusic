@@ -31,6 +31,8 @@ internal sealed class EditionCard : MediaCard
             RecommendationSurfaces.ForgottenFavorites => ("Забытое", Icons.Restore, "#624239", "Давно не слушали"),
             RecommendationSurfaces.OnRepeat => (state.Title, Icons.Repeat, "#38487A", "Часто слушаете"),
             RecommendationSurfaces.FavoritesMix => ("Любимое", Icons.Favorite, "#782C52", "Микс любимых треков"),
+            RecommendationSurfaces.WeeklyMood => ("Настроение", Icons.MusicNote, "#4E3A6E", "Как звучала неделя"),
+            RecommendationSurfaces.RightNow => ("Сейчас", Icons.Timer, "#1F5A4A", "Подходит к этому времени"),
             _ => (state.Title, Icons.GraphicEq, MixColors[Math.Clamp(state.Slot - 1, 0, MixColors.Length - 1)], "По вашему вкусу"),
         };
         Tint = Color.Parse(color);
@@ -60,7 +62,7 @@ internal sealed class EditionCard : MediaCard
             VerticalAlignment = VerticalAlignment.Bottom, Margin = new(10),
         });
 
-        var date = "обновлено в " + Week[(int)state.Day!.Value.DayOfWeek];
+        var date = "обновлено в " + (state.Hour is { } hour ? EditionTexts.Hour(hour) : Week[(int)state.Day!.Value.DayOfWeek]);
         var status = state.Delayed ? "обновление задержалось" : date;
         var labels = new StackPanel { Margin = new(10, 6, 10, 10), Spacing = 2 };
         if (state.IsNew)
@@ -82,13 +84,34 @@ internal sealed class EditionCard : MediaCard
         layout.Place(labels, wide ? 1 : 0, wide ? 0 : 1);
         labels.VerticalAlignment = VerticalAlignment.Center;
         Content = layout;
-        var spokenDate = state.Day == today ? "обновлено сегодня" : date;
+        var spokenDate = state.Day == today && state.Hour is null ? "обновлено сегодня" : date;
         AutomationProperties.SetName(this, $"Подборка „{state.Title}“, " + (state.IsNew ? "новый выпуск, " : "") +
             (state.Delayed ? status + ", " : "") + spokenDate);
     }
 
     private static readonly string[] MixColors = ["#344574", "#75314C", "#176356", "#6F4420", "#4C3378", "#255470"];
     private static readonly string[] Week = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
+}
+
+/// <summary>
+/// The place of a list that has no edition yet: what it is and when it comes. A touch opens its page.
+/// </summary>
+internal sealed class EditionHintCard : MediaCard
+{
+    internal EditionHintCard(EditionList list, string text) : base($"Подборка „{list.Title}“. {text}")
+    {
+        Name = "EditionHintCard";
+        Tag = list;
+        Width = EditionCard.Edge;
+        MinHeight = EditionCard.ReservedHeight;
+        VerticalContentAlignment = VerticalAlignment.Center;
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        var title = Ui.Paragraph(list.Title, "Headline");
+        var detail = Ui.Paragraph(text, "Subhead");
+        detail.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        title.TextAlignment = detail.TextAlignment = TextAlignment.Center;
+        Content = new StackPanel { Margin = new(12), Spacing = 8, Children = { title, detail } };
+    }
 }
 
 internal sealed class RadioCard : Grid

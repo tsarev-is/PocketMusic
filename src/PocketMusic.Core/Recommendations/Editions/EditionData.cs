@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Acquisition.Follow;
+using PocketMusic.Core.Analysis.Sound;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Graph;
@@ -27,6 +28,25 @@ namespace PocketMusic.Core.Recommendations.Editions;
 /// Those of more than three months ago.
 /// </param>
 internal readonly record struct ListenCount(int Count, long LastUtc, int Month, double MonthWeight, int Old);
+
+/// <summary>
+/// A listen at some hour of some day, by the clock of the place where it happened.
+/// </summary>
+/// <param name="RecordingId">
+/// The recording.
+/// </param>
+/// <param name="Local">
+/// When it began.
+/// </param>
+/// <param name="PlayedMs">
+/// How long it sounded.
+/// </param>
+internal readonly record struct TimedListen(long RecordingId, DateTime Local, long PlayedMs)
+{
+    internal bool Weekend => IsWeekend(Local.DayOfWeek);
+
+    internal static bool IsWeekend(DayOfWeek day) => day is DayOfWeek.Saturday or DayOfWeek.Sunday;
+}
 
 /// <summary>
 /// A new release the radar may show.
@@ -68,6 +88,8 @@ internal sealed class EditionData
     private const int OfferedDays = 28;
     private const int RefusedDays = 365;
     private const double MonthHalfLifeDays = 10;
+    private const int MoodDays = 7;
+    private const int SlotDays = 56;
 
     internal static readonly double DayMs = TimeSpan.FromDays(1).TotalMilliseconds;
 
@@ -112,9 +134,56 @@ internal sealed class EditionData
     /// </summary>
     internal required IReadOnlySet<string> RefusedOffers { get; init; }
 
+    /// <summary>
+    /// How the recordings sound; nothing before the first of them was heard by the models.
+    /// </summary>
+    internal required IReadOnlyDictionary<long, SoundTraits> Sound { get; init; }
+
+    /// <summary>
+    /// How the music of the last 28 days sounds, or <see langword="null"/> without a description of any of it.
+    /// </summary>
+    internal required SoundTaste? SoundTaste { get; init; }
+
+    /// <summary>
+    /// How long each recording sounded in the last seven days, in milliseconds.
+    /// </summary>
+    internal required IReadOnlyDictionary<long, double> Week { get; init; }
+
+    /// <summary>
+    /// The listens of the last eight weeks.
+    /// </summary>
+    internal required IReadOnlyList<TimedListen> Timed { get; init; }
+
     internal bool ColdStart => TotalListens < ColdStartListens;
 
-    internal static EditionData Read(SqliteConnection connection, long now, TimeSpan offset, TasteProfile profile, ArtistGraph graph, RecommendationPreferences preferences)
+    /// <summary>
+    /// Reads everything.
+    /// </summary>
+    /// <param name="connection">
+    /// The library.
+    /// </param>
+    /// <param name="now">
+    /// The moment, Unix milliseconds.
+    /// </param>
+    /// <param name="offset">
+    /// The time zone of the phone.
+    /// </param>
+    /// <param name="profile">
+    /// The taste.
+    /// </param>
+    /// <param name="graph">
+    /// The graph of artists.
+    /// </param>
+    /// <param name="preferences">
+    /// The settings «Рекомендации».
+    /// </param>
+    /// <param name="hasModel">
+    /// Whether a sound model is on the phone. The descriptions outlive a deleted model, but the lists do not follow the sound without one.
+    /// </param>
+    /// <returns>
+    /// The data.
+    /// </returns>
+    internal static EditionData Read(SqliteConnection connection, long now, TimeSpan offset, TasteProfile profile, ArtistGraph graph, RecommendationPreferences preferences, bool hasModel)
     {
         var ranking = RankingData.Read(connection, now, offset);
         var reset = AffinityStore.ResetAt(connection);
@@ -122,6 +191,7 @@ internal sealed class EditionData
         var since = now - (long)(TasteDays * DayMs);
         var today = DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeMilliseconds(now).ToOffset(offset).DateTime);
         var listens = ReadListens(connection, now);
+        var sound = hasModel ? SoundStore.ReadTraits(connection).Traits : new Dictionary<long, SoundTraits>();
         return new EditionData
         {
             NowUtc = now,
@@ -144,6 +214,10 @@ internal sealed class EditionData
             TotalListens = connection.Scalar<int>($"SELECT count(*) FROM play_event e WHERE (e.counted = 1 OR e.surface_type = 'import') AND e.started_at_utc <= @now", ("@now", now)),
             FirstListenUtc = connection.Scalar<long?>("SELECT min(started_at_utc) FROM play_event WHERE counted = 1 OR surface_type = 'import'"),
             NewReleases = ReadNewReleases(connection, today),
+            Sound = sound,
+            SoundTaste = SoundTaste.Read(connection, sound, now),
+            Week = ReadWeek(connection, now),
+            Timed = ReadTimed(connection, now),
             RefusedOffers = connection.Query("SELECT key FROM release_offer WHERE status = 'dismissed'", r => r.GetString(0)).ToHashSet(StringComparer.Ordinal),
         };
     }
@@ -154,12 +228,15 @@ internal sealed class EditionData
     /// <param name="without">
     /// Recordings that are left out together with their copies.
     /// </param>
+    /// <param name="rested">
+    /// Whether what sounded in the last four hours is left out too: for a list that comes out by day.
+    /// </param>
     /// <returns>
     /// The candidates.
     /// </returns>
-    internal List<TrackCandidate> Pool(IReadOnlySet<long>? without = null)
+    internal List<TrackCandidate> Pool(IReadOnlySet<long>? without = null, bool rested = false)
     {
-        var pool = Ranking.Pool.Select(t => t with { LastStartedUtc = null }).ToArray();
+        var pool = rested ? Ranking.Pool.ToArray() : Ranking.Pool.Select(t => t with { LastStartedUtc = null }).ToArray();
         var except = pool.Where(t => Refused.Contains(t.RecordingId) || without?.Contains(t.RecordingId) == true).Select(t => t.TrackId).ToHashSet();
         return RecommendationFilter.Apply(pool, Ranking.Never, Preferences, NowUtc, out _, except: except);
     }
@@ -172,15 +249,15 @@ internal sealed class EditionData
     private IReadOnlySet<long>? _heard;
 
     /// <summary>
-    /// The rows of the edition right before a day, as keys of <see cref="TrackKey"/> and of the offers. A day without an edition stands
+    /// The rows of the edition right before a moment, as keys of <see cref="TrackKey"/> and of the offers. A day without an edition stands
     /// between two editions like any other: after it the tracks may return.
     /// </summary>
-    internal static HashSet<string> PreviousRows(SqliteConnection connection, string generator, int slot, DateOnly day) => connection.Query(
+    internal static HashSet<string> PreviousRows(SqliteConnection connection, EditionList list, int slot, DateTime at) => connection.Query(
         """
         SELECT coalesce('track:' || t.recording_id, 'track:' || m.recording_id, o.key) FROM generated_issue_item m LEFT JOIN track t ON t.id = m.track_id LEFT JOIN release_offer o ON o.id = m.offer_id
         WHERE m.issue_id = (SELECT id FROM generated_issue WHERE generator = @list AND slot = @slot AND issue_date < @day ORDER BY issue_date DESC LIMIT 1)
         """,
-        r => r.GetStringOrNull(0) ?? string.Empty, ("@list", generator), ("@slot", slot), ("@day", EditionSchedule.Format(day))).ToHashSet(StringComparer.Ordinal);
+        r => r.GetStringOrNull(0) ?? string.Empty, ("@list", list.Generator), ("@slot", slot), ("@day", EditionSchedule.Key(list, at))).ToHashSet(StringComparer.Ordinal);
 
     internal static string TrackKey(long recordingId) => FormattableString.Invariant($"track:{recordingId}");
 
@@ -231,6 +308,22 @@ internal sealed class EditionData
 
         return result;
     }
+
+    // A session that is not counted and a playlist that is left out say nothing about the mood or the hour.
+    private static Dictionary<long, double> ReadWeek(SqliteConnection connection, long now) => connection.Query(
+        $"""
+        SELECT e.recording_id, sum(e.played_ms) FROM play_event e
+        WHERE e.started_at_utc BETWEEN @since AND @now AND e.played_ms >= 30000 AND {TasteEvents.EligibleListen} GROUP BY e.recording_id
+        """,
+        r => (r.GetInt64(0), r.GetDouble(1)), ("@since", now - (long)(MoodDays * DayMs)), ("@now", now)).ToDictionary(l => l.Item1, l => l.Item2);
+
+    private static List<TimedListen> ReadTimed(SqliteConnection connection, long now) => connection.Query(
+        $"""
+        SELECT e.recording_id, e.started_at_utc, e.tz_offset_min, e.played_ms FROM play_event e
+        WHERE e.started_at_utc BETWEEN @since AND @now AND e.counted = 1 AND e.surface_type <> 'import' AND {TasteEvents.CountedListen} ORDER BY e.started_at_utc, e.id
+        """,
+        r => new TimedListen(r.GetInt64(0), DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(1)).AddMinutes(r.GetInt64(2)).DateTime, r.GetInt64(3)),
+        ("@since", now - (long)(SlotDays * DayMs)), ("@now", now));
 
     private static List<NewRelease> ReadNewReleases(SqliteConnection connection, DateOnly today)
     {

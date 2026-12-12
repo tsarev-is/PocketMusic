@@ -1,3 +1,5 @@
+using PocketMusic.Core.Analysis.Sound;
+
 namespace PocketMusic.Core.Recommendations.Editions;
 
 /// <summary>
@@ -83,10 +85,14 @@ internal static class EditionComposer
     /// <param name="order">
     /// Puts the chosen ones in the order they should play, or <see langword="null"/> to keep the order of the candidates.
     /// </param>
+    /// <param name="sound">
+    /// How the recordings sound: with a description of any of them the energy and the tempo change smoothly, and that costs the edition no track.
+    /// </param>
     /// <returns>
     /// The rows in the order they play; none when the previous edition had everything there is.
     /// </returns>
-    internal static List<DraftRow> Compose(IReadOnlyList<EditionPick> ranked, EditionRules rules, Func<List<EditionPick>, IEnumerable<EditionPick>>? order = null)
+    internal static List<DraftRow> Compose(IReadOnlyList<EditionPick> ranked, EditionRules rules, Func<List<EditionPick>, IEnumerable<EditionPick>>? order = null,
+        IReadOnlyDictionary<long, SoundTraits>? sound = null)
     {
         var (size, repeats) = (rules.Count, rules.Count);
         if (rules.LimitRepeats)
@@ -96,16 +102,38 @@ internal static class EditionComposer
         }
 
         var chosen = Choose(ranked, rules, size, repeats);
-        var rows = Spread(order is null ? chosen : [.. order(chosen)]);
+        var rows = Order(order is null ? chosen : [.. order(chosen)]);
 
         // Tracks of one artist that could not be kept apart were left out: the shorter edition may repeat less.
         while (rules.LimitRepeats && rows.Count(r => r.Repeated) is > 0 and var repeated && repeated > Math.Floor((rows.Count >= rules.Count ? RepeatShare : SmallPoolRepeatShare) * rows.Count))
         {
             rows.RemoveAt(LastRepeated(rows, rules));
-            rows = Spread(rows);
+            rows = Order(rows);
         }
 
         return rows.Select(r => r.Row).ToList();
+
+        List<EditionPick> Order(List<EditionPick> picks)
+        {
+            if (sound is not { Count: > 0 })
+            {
+                return Spread(picks);
+            }
+
+            var smooth = Spread([.. EditionFlow.Arrange(picks, sound)]);
+            if (smooth.Count == picks.Count)
+            {
+                return smooth;
+            }
+
+            if (EditionFlow.ArrangeAll(picks, sound) is { } all)
+            {
+                return all;
+            }
+
+            var plain = Spread(picks);
+            return plain.Count > smooth.Count ? plain : smooth;
+        }
     }
 
     /// <summary>

@@ -253,7 +253,7 @@ public sealed class PrivacyScreenTests
             Assert.That(releases.IsOn, Is.False);
             var candidates = switches.Single(row => row.Name == "DiscoveryCandidatesSwitch");
             Assert.That(AutomationProperties.GetName(candidates.FocusTarget), Does.StartWith("Кандидаты „Открытий“"));
-            Assert.That(candidates.Description, Does.Contain("по Wi-Fi").And.Contain("YouTube Music, Bandcamp и SoundCloud").And.Contain("только имена этих исполнителей и названия стилей"));
+            Assert.That(candidates.Description, Does.Contain("по Wi-Fi").And.Contain("YouTube Music, Bandcamp и SoundCloud").And.Contain("только имена этих исполнителей, названия стилей и запросы фрагментов"));
             ((Button)candidates.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.That(new ExternalServices(settings).IsOperationEnabled(OutboundOperation.DiscoveryCandidates), Is.False);
             Assert.That(candidates.IsOn, Is.False);

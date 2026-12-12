@@ -93,6 +93,16 @@ public enum RecommendationSurface
     ForgottenFavorites,
 
     /// <summary>
+    /// The prevailing mood of the week.
+    /// </summary>
+    WeeklyMood,
+
+    /// <summary>
+    /// What usually plays at this time of the day.
+    /// </summary>
+    RightNow,
+
+    /// <summary>
     /// Weekly discoveries.
     /// </summary>
     DiscoverWeekly,

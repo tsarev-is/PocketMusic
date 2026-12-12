@@ -57,6 +57,16 @@ public static class RecommendationSurfaces
     public const string ForgottenFavorites = "forgotten_favorites";
 
     /// <summary>
+    /// «Настроение недели».
+    /// </summary>
+    public const string WeeklyMood = "weekly_mood";
+
+    /// <summary>
+    /// «Сейчас подходит».
+    /// </summary>
+    public const string RightNow = "right_now";
+
+    /// <summary>
     /// Whether the app itself chose what plays from this surface.
     /// </summary>
     /// <param name="surface">
@@ -66,5 +76,5 @@ public static class RecommendationSurfaces
     /// <see langword="true"/> for the surfaces of this class.
     /// </returns>
     public static bool IsAutomatic(string? surface) => surface is MyRadio or Radio or Autoplay or SmartShuffle or Mix
-        or WeeklyDiscoveries or ReleaseRadar or OnRepeat or FavoritesMix or ForgottenFavorites;
+        or WeeklyDiscoveries or ReleaseRadar or OnRepeat or FavoritesMix or ForgottenFavorites or WeeklyMood or RightNow;
 }

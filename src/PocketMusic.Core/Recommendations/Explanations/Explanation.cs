@@ -112,6 +112,21 @@ public enum ExplanationKind
     /// A place in the top of a month or a year; the detail is how many times the track was played.
     /// </summary>
     RecapTop,
+
+    /// <summary>
+    /// The track sounds like the subject, a track the owner took to lately; the detail is the artist of that track.
+    /// </summary>
+    SimilarSound,
+
+    /// <summary>
+    /// The track has the mood that prevailed in the last seven days.
+    /// </summary>
+    MoodOfWeek,
+
+    /// <summary>
+    /// The owner usually listens to such music at this time; the subject is the artist who speaks for it, if there is one.
+    /// </summary>
+    UsualNow,
 }
 
 /// <summary>
@@ -172,6 +187,7 @@ public sealed record Explanation(ExplanationKind Kind, string? Subject = null, s
 [JsonSerializable(typeof(Evaluation.SavedScore))]
 [JsonSerializable(typeof(long[]))]
 [JsonSerializable(typeof(Sources.RawResult))]
+[JsonSerializable(typeof(Editions.ReleaseOffer))]
 [JsonSerializable(typeof(Editions.OfferSnapshot))]
 [JsonSerializable(typeof(Recaps.RecapData))]
 internal sealed partial class RecommendationJson : JsonSerializerContext;

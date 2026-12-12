@@ -21,6 +21,12 @@ namespace PocketMusic.Core.Recommendations.Editions;
 public sealed record EditionList(string Generator, string Title, DayOfWeek? Day, int Hour, int Size)
 {
     /// <summary>
+    /// The hours between two editions of a list that comes out several times a day, counted from <see cref="Hour"/>; <see langword="null"/> for
+    /// the others.
+    /// </summary>
+    public int? Every { get; init; }
+
+    /// <summary>
     /// The name of one list of the generator.
     /// </summary>
     /// <param name="slot">
@@ -33,7 +39,7 @@ public sealed record EditionList(string Generator, string Title, DayOfWeek? Day,
 }
 
 /// <summary>
-/// The lists of M4 with their schedule.
+/// The generated lists with their schedule.
 /// </summary>
 public static class EditionCatalog
 {
@@ -101,9 +107,19 @@ public static class EditionCatalog
     public static readonly EditionList ForgottenFavorites = new(RecommendationSurfaces.ForgottenFavorites, "Забытое любимое", DayOfWeek.Sunday, 4, 30);
 
     /// <summary>
+    /// «Настроение недели».
+    /// </summary>
+    public static readonly EditionList WeeklyMood = new(RecommendationSurfaces.WeeklyMood, "Настроение недели", DayOfWeek.Monday, 4, 25);
+
+    /// <summary>
+    /// «Сейчас подходит».
+    /// </summary>
+    public static readonly EditionList RightNow = new(RecommendationSurfaces.RightNow, "Сейчас подходит", null, 0, 30) { Every = 4 };
+
+    /// <summary>
     /// Every list in the order it is shown.
     /// </summary>
-    public static IReadOnlyList<EditionList> All { get; } = [Mix, OnRepeat, FavoritesMix, ReleaseRadar, Discoveries, ForgottenFavorites];
+    public static IReadOnlyList<EditionList> All { get; } = [Mix, OnRepeat, FavoritesMix, WeeklyMood, RightNow, ReleaseRadar, Discoveries, ForgottenFavorites];
 
     /// <summary>
     /// Finds a list by its code.

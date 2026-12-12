@@ -13,6 +13,11 @@ public sealed class SoundAnalysis(IEmbeddingModel model, SoundModelInstaller ins
     public string Model => model.Spec.Id;
 
     /// <summary>
+    /// The spectrograms the models read.
+    /// </summary>
+    internal IReadOnlyList<SpectrogramRecipe> Inputs => model.Spec.Inputs;
+
+    /// <summary>
     /// Whether a model is on the phone.
     /// </summary>
     internal bool IsReady => installer.IsInstalled;
@@ -123,10 +128,7 @@ public sealed class SoundAnalysis(IEmbeddingModel model, SoundModelInstaller ins
             using var use = await owner.Installer.UseAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
-                sound = await Task.Run(() => _session!.Describe(pass.Inputs, stop.Token), stop.Token).ConfigureAwait(false);
-                // The last call of the runtime does not look at the token.
-                life.ThrowIfCancellationRequested();
-                if (sound is not null && !IsFinite(sound)) throw new InvalidDataException("The sound model answered with numbers that are none.");
+                sound = await AskAsync(pass.Inputs, stop.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)
             {
@@ -147,6 +149,34 @@ public sealed class SoundAnalysis(IEmbeddingModel model, SoundModelInstaller ins
                 if (sound is null) await owner.Store.CloseAsync(Model, job, SoundState.TooShort).ConfigureAwait(false);
                 else await owner.Store.SaveAsync(Model, job, sound).ConfigureAwait(false);
             }
+        }
+
+        /// <summary>
+        /// Describes audio that is no recording of the library. Nothing is written down.
+        /// </summary>
+        /// <param name="inputs">
+        /// The spectrograms the models read.
+        /// </param>
+        /// <param name="token">
+        /// Stops between two runs of a model.
+        /// </param>
+        /// <returns>
+        /// The description, or <see langword="null"/> when the audio is shorter than one window.
+        /// </returns>
+        internal async Task<SoundDescription?> DescribeAsync(IReadOnlyList<Spectrogram> inputs, CancellationToken token)
+        {
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, life);
+            using var use = await owner.Installer.UseAsync(token).ConfigureAwait(false);
+            return await AskAsync(inputs, stop.Token).ConfigureAwait(false);
+        }
+
+        private async Task<SoundDescription?> AskAsync(IReadOnlyList<Spectrogram> inputs, CancellationToken stop)
+        {
+            var sound = await Task.Run(() => _session!.Describe(inputs, stop), stop).ConfigureAwait(false);
+            // The last call of the runtime does not look at the token.
+            life.ThrowIfCancellationRequested();
+            if (sound is not null && !IsFinite(sound)) throw new InvalidDataException("The sound model answered with numbers that are none.");
+            return sound;
         }
 
         private static bool IsFinite(SoundDescription sound) => sound.Vector.All(float.IsFinite) && sound.Vector.Any(v => v != 0) &&

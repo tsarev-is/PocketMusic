@@ -108,7 +108,8 @@ internal static class OutboundRegistry
              operation == OutboundOperation.ArtistCatalog && BandcampAddresses.IsArtwork(uri)))
             return OutboundProvider.Bandcamp;
 
-        if (operation == OutboundOperation.Preview && method == HttpMethod.Get)
+        // The night search hears a fragment of a candidate the way a preview plays one, under its own operation.
+        if (operation is OutboundOperation.Preview or OutboundOperation.DiscoveryCandidates && method == HttpMethod.Get)
         {
             if (BandcampAddresses.IsMedia(uri) || !redirect && uri.IdnHost == "bandcamp.com" && path == BandcampAddresses.Release)
                 return OutboundProvider.Bandcamp;
@@ -259,14 +260,13 @@ internal static class OutboundRegistry
             var allowed = operation switch
             {
                 OutboundOperation.SourceSearch => parts is ["", "search", "tracks" or "users" or "albums" or "playlists"],
-                OutboundOperation.DiscoveryCandidates => parts is ["", "search", "tracks"],
+                OutboundOperation.DiscoveryCandidates => parts is ["", "search", "tracks"] || IsPreviewPath(parts),
                 OutboundOperation.ArtistCatalog => parts is ["", "users", var user] && IsNumber(user) ||
                     parts is ["", "users", var owner, "tracks" or "albums" or "playlists_without_albums"] && IsNumber(owner) ||
                     parts is ["", "playlists", var release] && IsNumber(release) ||
                     parts is ["", "tracks"] && uri.Query.Contains("ids=", StringComparison.Ordinal) ||
                     parts is ["", "search", "users"],
-                OutboundOperation.Preview => parts is ["", "tracks", var track] && IsNumber(track) ||
-                    parts is ["", "media", var urn, _, "stream" or "preview", "hls" or "progressive"] && urn.StartsWith("soundcloud:tracks:", StringComparison.Ordinal),
+                OutboundOperation.Preview => IsPreviewPath(parts),
                 // A download the owner chose: the track (by its ID or by its shared address), the tracks of a shared set, and the stream
                 // of the track; never its original (tracks/{id}/download) and never a preview.
                 OutboundOperation.Download => parts is ["", "tracks", var item] && IsNumber(item) ||
@@ -278,8 +278,8 @@ internal static class OutboundRegistry
             return allowed ? OutboundProvider.SoundCloud : null;
         }
 
-        // The stream of a preview the app resolved for the copy the owner chose: the media servers of SoundCloud and nothing else.
-        if (operation == OutboundOperation.Preview && Playback.PreviewStreamPolicy.IsSoundCloudMedia(host))
+        // The stream of a preview the app resolved, for the copy the owner chose or for a candidate: the media servers of SoundCloud and nothing else.
+        if (operation is OutboundOperation.Preview or OutboundOperation.DiscoveryCandidates && Playback.PreviewStreamPolicy.IsSoundCloudMedia(host))
             return OutboundProvider.SoundCloud;
 
         if (operation == OutboundOperation.ArtistCatalog && IsSoundCloudArtwork(uri, redirect))
@@ -287,6 +287,9 @@ internal static class OutboundRegistry
 
         return null;
     }
+
+    private static bool IsPreviewPath(string[] parts) => parts is ["", "tracks", var track] && IsNumber(track) ||
+        parts is ["", "media", var urn, _, "stream" or "preview", "hls" or "progressive"] && urn.StartsWith("soundcloud:tracks:", StringComparison.Ordinal);
 
     private static bool IsSoundCloudArtwork(Uri uri, bool redirect) =>
         !redirect && uri.Query.Length == 0 && uri.IdnHost.EndsWith(".sndcdn.com", StringComparison.Ordinal) &&
@@ -319,7 +322,7 @@ internal static class OutboundRegistry
                 host.EndsWith(".soundcloud.com", StringComparison.Ordinal));
         return stream
             ? operation is OutboundOperation.Download or OutboundOperation.Preview or OutboundOperation.ExtractorUpdate or OutboundOperation.CopyLookup
-                  or OutboundOperation.QualityUpgrade or OutboundOperation.WishlistRecheck &&
+                  or OutboundOperation.QualityUpgrade or OutboundOperation.WishlistRecheck or OutboundOperation.DiscoveryCandidates &&
               host.EndsWith(".googlevideo.com", StringComparison.Ordinal)
             : host is "youtube.com" or "youtu.be" || host.EndsWith(".youtube.com", StringComparison.Ordinal);
     }
@@ -336,7 +339,7 @@ internal static class OutboundRegistry
         OutboundOperation.ExtractorUpdate => provider == OutboundProvider.YouTubeMusic,
         OutboundOperation.ArtistCatalog =>
             provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,
-        OutboundOperation.Preview => provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,
+        OutboundOperation.Preview or OutboundOperation.DiscoveryCandidates => provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,
         OutboundOperation.Download => provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic
             or OutboundProvider.SoundCloud or OutboundProvider.ExtractorSite,
         _ => false,

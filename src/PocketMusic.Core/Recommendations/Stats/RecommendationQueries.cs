@@ -17,6 +17,8 @@ internal static class RecommendationQueries
         ["on_repeat"] = RecommendationSurface.OnRepeat,
         ["favorites_mix"] = RecommendationSurface.FavoritesMix,
         ["forgotten_favorites"] = RecommendationSurface.ForgottenFavorites,
+        ["weekly_mood"] = RecommendationSurface.WeeklyMood,
+        ["right_now"] = RecommendationSurface.RightNow,
         ["discoveries"] = RecommendationSurface.DiscoverWeekly,
         ["release_radar"] = RecommendationSurface.ReleaseRadar,
         ["autoplay"] = RecommendationSurface.Autoplay,

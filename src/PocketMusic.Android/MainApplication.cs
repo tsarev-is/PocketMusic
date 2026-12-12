@@ -445,6 +445,10 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton(sp => new PocketMusic.Core.Recommendations.Editions.FreshReleases(sp.GetRequiredService<LibraryDbWriter>(),
             sp.GetRequiredService<PocketMusic.Core.Metadata.ListenBrainz.ListenBrainzClient>(), sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<PocketMusic.Core.Recommendations.Editions.FreshReleases>>(), sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.IPlayingTracks>()));
+        services.AddSingleton<PocketMusic.Core.Recommendations.Fragments.IFragmentDecoder>(sp => sp.GetRequiredService<Analysis.MediaCodecDecoder>());
+        services.AddSingleton(sp => new PocketMusic.Core.Recommendations.Fragments.FragmentSource(sp.GetRequiredService<PocketMusic.Core.Networking.OutboundHttpClientFactory>(),
+            sp.GetRequiredService<IAppDirectories>()));
+        services.AddSingleton<PocketMusic.Core.Recommendations.Fragments.ICandidateSound, PocketMusic.Core.Recommendations.Fragments.CandidateSound>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Editions.DiscoveryShelf>();
         services.AddSingleton<PocketMusic.Core.Sources.ICandidateSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>());
         services.AddSingleton<PocketMusic.Core.Sources.ICandidateSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.Bandcamp.BandcampClient>());

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Recommendations.Control;
+using PocketMusic.Core.Recommendations.Fragments;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Taste;
 using PocketMusic.Core.Settings;
@@ -37,8 +38,11 @@ namespace PocketMusic.Core.Recommendations.Editions;
 /// <param name="services">
 /// The switches of «Приватность»: whether the feed of new releases is waited for.
 /// </param>
+/// <param name="sound">
+/// Tells whether a sound model is on the phone; without it every list is made as in M4.
+/// </param>
 public sealed class EditionService(LibraryDbWriter writer, EditionStore store, AffinityStore affinities, ArtistGraphStore graph, ISettingsStore settings, TimeProvider clock,
-    ILogger<EditionService> logger, ExternalServices? services = null)
+    ILogger<EditionService> logger, ExternalServices? services = null, ICandidateSound? sound = null)
 {
     private readonly SemaphoreSlim _turn = new(1, 1);
 
@@ -57,6 +61,18 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
     public Task<int> RunDueAsync(bool ahead, CancellationToken cancellationToken = default) => RunAsync(() => store.MissingAsync(ahead, cancellationToken), cancellationToken);
 
     /// <summary>
+    /// Makes «Сейчас подходит» for the coming hours. The lists of the night are left to the charger and the rest of the phone.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Stops the work.
+    /// </param>
+    /// <returns>
+    /// Whether an edition was made.
+    /// </returns>
+    public async Task<bool> RunSlotAsync(CancellationToken cancellationToken = default) => await RunAsync(async () =>
+        [.. (await store.MissingAsync(ahead: true, cancellationToken).ConfigureAwait(false)).Where(missing => missing.List.Every is not null)], cancellationToken).ConfigureAwait(false) > 0;
+
+    /// <summary>
     /// Makes «Радар релизов» again when the feed of its day has come after it was made and before it is out.
     /// </summary>
     /// <param name="cancellationToken">
@@ -66,10 +82,10 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
     /// Whether the edition was replaced.
     /// </returns>
     public async Task<bool> RefreshProvisionalAsync(CancellationToken cancellationToken = default) => await RunAsync(async () =>
-        await store.ProvisionalAsync(EditionCatalog.ReleaseRadar, cancellationToken).ConfigureAwait(false) is { } day &&
-            await writer.Database.ReadAsync(c => HasFeed(c, day), cancellationToken).ConfigureAwait(false) ? [(EditionCatalog.ReleaseRadar, day)] : [], cancellationToken).ConfigureAwait(false) > 0;
+        await store.ProvisionalAsync(EditionCatalog.ReleaseRadar, cancellationToken).ConfigureAwait(false) is { } at &&
+            await writer.Database.ReadAsync(c => HasFeed(c, DateOnly.FromDateTime(at)), cancellationToken).ConfigureAwait(false) ? [(EditionCatalog.ReleaseRadar, at)] : [], cancellationToken).ConfigureAwait(false) > 0;
 
-    private async Task<int> RunAsync(Func<Task<IReadOnlyList<(EditionList List, DateOnly Day)>>> choose, CancellationToken cancellationToken)
+    private async Task<int> RunAsync(Func<Task<IReadOnlyList<(EditionList List, DateTime At)>>> choose, CancellationToken cancellationToken)
     {
         await _turn.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -86,21 +102,22 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
             var (network, preferences) = (graph.NetworkAllowed, RecommendationSettings.Read(settings));
             var now = clock.GetUtcNow();
             var offset = clock.LocalTimeZone.GetUtcOffset(now);
+            var hasModel = sound is { IsReady: true };
 
             // Asked before the releases are read: a feed that comes in between makes the radar again.
-            var radar = missing.Where(m => m.List == EditionCatalog.ReleaseRadar).Select(m => (DateOnly?)m.Day).FirstOrDefault();
+            var radar = missing.Where(m => m.List == EditionCatalog.ReleaseRadar).Select(m => (DateOnly?)DateOnly.FromDateTime(m.At)).FirstOrDefault();
             var waitsForFeed = radar is { } friday && !await writer.Database.ReadAsync(c => HasFeed(c, friday), cancellationToken).ConfigureAwait(false);
             var data = await QuietlyAsync(() => writer.Database.Read(c =>
-                EditionData.Read(c, now.ToUnixTimeMilliseconds(), offset, profile, ArtistGraphStore.Load(c, network), preferences))).ConfigureAwait(false);
+                EditionData.Read(c, now.ToUnixTimeMilliseconds(), offset, profile, ArtistGraphStore.Load(c, network), preferences, hasModel))).ConfigureAwait(false);
             var made = 0;
-            foreach (var (list, day) in missing)
+            foreach (var (list, at) in missing)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
                     var drafts = await QuietlyAsync(() => writer.Database.Read(c =>
                     {
-                        var drafts = EditionGenerators.Make(c, data, list, day, cancellationToken);
+                        var drafts = EditionGenerators.Make(c, data, list, at, cancellationToken);
                         return list == EditionCatalog.ReleaseRadar && waitsForFeed ? drafts.Select(draft => draft with { Provisional = true }).ToArray() : drafts;
                     })).ConfigureAwait(false);
                     made += await store.PublishAsync(drafts, cancellationToken).ConfigureAwait(false) ? 1 : 0;

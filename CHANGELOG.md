@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - «Плавные переходы» in playback settings, off by default. The player can skip silence and choose the overlap from tempo and key. Ordered albums stay gapless. «О треке» shows the known tempo and key.
 - Internet radio in «Библиотека → Радио»: stations from Radio Browser, favourites, recent stations, adding by link, and «В желаемое» for the song on air.
 - «Анализ звучания» under «Рекомендации»: models downloaded by a press describe every recording on the phone with its tempo, mood, voice, styles and a vector for similar sound. «О треке» shows the result, and the tempo rules of smart playlists use it. The results stay on the phone and in the encrypted part of a backup. The download is switched off in this build until the licence of the models is confirmed.
+- «Открытия недели» by sound: with a sound model on the phone, tracks of the collection that sound like the last 28 days come first, also by artists without connections. «Можно скачать» compares up to 100 candidates by a fragment of up to 45 s of each, at night on Wi-Fi, at most 300 searches a week, under the same switch «Кандидаты „Открытий“». Fragments are never kept. Without a model both work as before.
+- «Настроение недели» on Mondays: 25 tracks of the mood that prevailed in the week, with a name such as «Медленные вечера · пост-рок».
+- «Сейчас подходит» every four hours: 30 tracks you usually listen to at this time of workdays or weekends.
+- Mixes and the other generated lists go from track to track with small changes of energy and tempo once the sound is analyzed.
 - «Кроссфейд» from 1 to 12 s in «Воспроизведение» (albums in order stay gapless) and «Мягкая пауза и перемотка».
 - A resizable home screen widget with playback controls, resume from the saved position and a ♥ button in the larger layout.
 - Smart playlists with live rule previews, daily random selections and «Сохранить копией». Playlist folders support playback, shuffle and undo after deletion. Backups keep the rules and folders. M3U8 skips smart playlists that use listening history.

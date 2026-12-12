@@ -23,6 +23,9 @@ public sealed partial class HomeView
         internal SlotHost() => Interaction = new(this);
     }
 
+    // Beside the cards that always stand on the shelf: the first of them is in sight.
+    private const double NarrowHint = 240;
+
     private readonly Dictionary<HomeSection, SlotHost> _places = [];
     private readonly HashSet<HomeSection> _near = [];
     private bool _large;
@@ -124,9 +127,10 @@ public sealed partial class HomeView
         {
             SlotState.Loading => Placeholders(slot),
             SlotState.Error => [new ShelfHint("Не удалось открыть подборку", Strings.Retry, () => _ = _model.ReadSectionAsync(section))],
-            SlotState.Hint => [HintFor(section)],
+            SlotState.Hint => Empty(slot),
             _ when section == HomeSection.Artists => slot.Artists.Select(Artist),
-            _ => slot.Editions.Select(state => Edition(state, slot.Today, section != HomeSection.ForYou)),
+            _ => EditionCatalog.All.SelectMany(list => slot.Awaited.Contains(list) ? [Awaited(list)]
+                : slot.Editions.Where(state => state.List == list).Select(Control (state) => Edition(state, slot.Today, section != HomeSection.ForYou))),
         });
     }
 
@@ -143,6 +147,13 @@ public sealed partial class HomeView
             placeholder.IsHitTestVisible = false;
             yield return placeholder;
         }
+    }
+
+    private IEnumerable<Control> Empty(HomeSlot slot)
+    {
+        var hint = HintFor(slot.Section);
+        if (slot.Awaited.Count > 0) hint.Width = NarrowHint;
+        return slot.Awaited.Select(Control (list) => Awaited(list)).Prepend(hint);
     }
 
     private Control HintFor(HomeSection section) => section switch
@@ -195,6 +206,13 @@ public sealed partial class HomeView
 
         async Task<Bitmap?> LoadAsync() => _model.Artwork is { } art
             ? await art.LoadAsync(await _model.CoversAsync(issue), card.Tint, issue) : null;
+        return card;
+    }
+
+    private EditionHintCard Awaited(EditionList list)
+    {
+        var card = new EditionHintCard(list, list == EditionCatalog.WeeklyMood ? EditionTexts.MoodHint : EditionTexts.RightNowHint);
+        card.Click += (_, _) => _model.OpenList(list);
         return card;
     }
 

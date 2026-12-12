@@ -134,7 +134,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
                     else
                         redirected.Headers.UserAgent.ParseAdd("PocketMusic/1");
                     if (provider == OutboundProvider.Bandcamp && intent.Operation is OutboundOperation.Download or OutboundOperation.Preview
-                        or OutboundOperation.WishlistRecheck || intent.Operation == OutboundOperation.SoundModelDownload)
+                        or OutboundOperation.WishlistRecheck or OutboundOperation.DiscoveryCandidates || intent.Operation == OutboundOperation.SoundModelDownload)
                         redirected.Headers.Range = request.Headers.Range;
                 }
                 // Every request of paced work waits for its source here, whoever sends it; a redirect is the answer to the same request.

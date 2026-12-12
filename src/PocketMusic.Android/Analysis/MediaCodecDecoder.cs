@@ -5,6 +5,7 @@ using PocketMusic.Android.Storage;
 using PocketMusic.Core.Analysis;
 using PocketMusic.Core.Analysis.Sound;
 using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Recommendations.Fragments;
 
 namespace PocketMusic.Android.Analysis;
 
@@ -15,7 +16,7 @@ namespace PocketMusic.Android.Analysis;
 /// Every decode marks its own file in the <see cref="DecodeGuard"/> while it runs, so a crash holds back only the file that
 /// was open, also inside a comparison of two copies.
 /// </remarks>
-internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGuard guard) : IAudioAnalyzer, ICopyAudioAnalyzer, ISoundDecoder
+internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGuard guard) : IAudioAnalyzer, ICopyAudioAnalyzer, ISoundDecoder, IFragmentDecoder
 {
     /// <inheritdoc />
     public AudioMeasurements Analyze(string path, CancellationToken token) =>
@@ -32,6 +33,55 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
             var decoded = Decode(measure == SoundMeasurements.None ? "sound" : "analysis", path, token, plan: new(measure, inputs));
             return new SoundPass(decoded.Measurements, decoded.DurationMs, decoded.Spectrograms);
         });
+
+    /// <inheritdoc />
+    public SoundPass Decode(FragmentMedia media, IReadOnlyList<SpectrogramRecipe> inputs, CancellationToken token) =>
+        Background(() =>
+        {
+            using var source = new FragmentDataSource(media);
+            using var extractor = new MediaExtractor();
+            try
+            {
+                try { extractor.SetDataSource(source); }
+                catch (Java.IO.IOException ex)
+                {
+                    throw new InvalidDataException("Extractor could not open the fragment.", ex);
+                }
+                var decoded = DecodeTrack(extractor, new(SniffStatus.Supported, null, string.Empty), default, 0, token, null, FragmentTuning.Seconds * 1000, new(SoundMeasurements.None, inputs), media);
+                return new SoundPass(null, decoded.DurationMs, decoded.Spectrograms);
+            }
+            finally { extractor.Release(); }
+        });
+
+    // The middle of the track. A stream without an index, which would have to be read from its start, gives no fragment.
+    private static void SeekToFragment(MediaExtractor extractor, MediaFormat format, FragmentMedia media)
+    {
+        var start = media.StartMs(format.GetLong(MediaFormat.KeyDuration, 0) / 1000) * 1000;
+        if (start <= 0) return;
+        extractor.SeekTo(start, MediaExtractorSeekTo.ClosestSync);
+        var at = extractor.SampleTime;
+        if (at < 0) throw new InvalidDataException("The stream ends before its middle.");
+        if (Math.Abs(at - start) > FragmentTuning.SeekSeconds * 1_000_000L) throw new NotSupportedException("The stream cannot be sought in.");
+    }
+
+    /// <summary>
+    /// Hands the bytes of a fragment to the extractor, which asks for them on a thread of its own.
+    /// </summary>
+    private sealed class FragmentDataSource(FragmentMedia media) : MediaDataSource
+    {
+        public override long Size => media.Length;
+
+        public override int ReadAt(long position, byte[]? buffer, int offset, int size)
+        {
+            if (buffer is null || size == 0) return 0;
+            var read = media.Read(position, buffer.AsSpan(offset, size));
+            return read > 0 ? read : -1;
+        }
+
+        public override void Close()
+        {
+        }
+    }
 
     public ComparedCopies Compare(string current, string candidate, Action checkpoint, CancellationToken token) =>
         Compare(current, candidate, checkpoint, token, null);
@@ -112,7 +162,7 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
     }
 
     private static Decoded DecodeTrack(MediaExtractor extractor, SniffResult sniff, AudioBitrateMode mode,
-        int headerBytes, CancellationToken token, Action? checkpoint, int? limitMs, Plan plan)
+        int headerBytes, CancellationToken token, Action? checkpoint, int? limitMs, Plan plan, FragmentMedia? fragment = null)
     {
         for (var index = 0; index < extractor.TrackCount; index++)
         {
@@ -120,6 +170,7 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
             var mime = format.GetString(MediaFormat.KeyMime);
             if (mime?.StartsWith("audio/", StringComparison.Ordinal) != true) continue;
             extractor.SelectTrack(index);
+            if (fragment is not null) SeekToFragment(extractor, format, fragment);
             using var codecs = new MediaCodecList(MediaCodecListKind.RegularCodecs);
             var name = codecs.FindDecoderForFormat(format) ?? throw new NotSupportedException();
             using var codec = MediaCodec.CreateByCodecName(name) ?? throw new IOException("Decoder unavailable.");
@@ -220,13 +271,13 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
                             using var buffer = codec.GetOutputBuffer(output)!;
                             if (rate <= 0 || channels <= 0 || info.Offset < 0 || info.Size > buffer.Capacity() - info.Offset)
                                 throw new InvalidDataException("Invalid codec buffer.");
-                            readers ??= new PcmReaders(plan, rate, channels, checkpoint is not null);
+                            readers ??= new PcmReaders(plan, rate, channels, checkpoint is not null, limitMs);
                             Feed(readers, buffer.GetDirectBufferAddress() + info.Offset, info.Size, encoding, ref scratch);
                         }
                     }
                     finally { codec.ReleaseOutputBuffer(output, false); }
                     var ended = info.Flags.HasFlag(MediaCodecBufferFlags.EndOfStream);
-                    var prefixComplete = limitMs is { } limit && readers?.DecodedMilliseconds >= limit;
+                    var prefixComplete = readers is not null && limitMs is { } limit && (readers.DecodedMilliseconds >= limit || readers.IsAtLimit);
                     if (ended || prefixComplete || readers?.IsFull == true)
                     {
                         if (readers is null) throw new InvalidDataException("Empty audio track.");
@@ -294,10 +345,13 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
         private readonly int _rate, _channels;
         private readonly List<NativeSpectrogram> _spectrograms = [];
         private NativeAnalyzer? _analyzer;
+        private readonly long _mostFrames = long.MaxValue;
         private long _frames;
 
-        internal PcmReaders(Plan plan, int rate, int channels, bool compare)
+        internal PcmReaders(Plan plan, int rate, int channels, bool compare, int? limitMs)
         {
+            // A comparison may run over its limit by a packet; a fragment is never longer than it may be.
+            if (limitMs is { } most && plan.Measure == SoundMeasurements.None) _mostFrames = (long)most * rate / 1000;
             _rate = rate;
             _channels = channels;
             try
@@ -315,6 +369,8 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
 
         internal double DecodedMilliseconds => _frames * 1000d / _rate;
 
+        internal bool IsAtLimit => _frames >= _mostFrames;
+
         /// <summary>
         /// Whether nobody needs more of the track. The measurements need all of it.
         /// </summary>
@@ -322,6 +378,8 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
 
         internal void Feed(ReadOnlySpan<float> pcm)
         {
+            pcm = pcm[..(int)Math.Min(pcm.Length, _mostFrames == long.MaxValue ? pcm.Length : (_mostFrames - _frames) * _channels)];
+            if (pcm.IsEmpty) return;
             _analyzer?.Feed(pcm);
             foreach (var spectrogram in _spectrograms) spectrogram.Feed(pcm);
             _frames += pcm.Length / _channels;

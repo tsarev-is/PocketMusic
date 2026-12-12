@@ -397,7 +397,7 @@ public sealed partial class LibraryScreenTests
         EditionsView page = null!;
         ShellHarness.PumpUntil(() => (page = (h.Shell.SelectedTab.Stack.Top.GetOrCreateView() as EditionsView)!) is not null && Find<SettingsRow>(page, r => r.Name == "Edition.mix.1") is not null);
         Assert.That(page.GetVisualDescendants().OfType<SettingsRow>().Select(r => r.Label),
-            Is.EqualTo(new[] { "Моё радио", "Микс 1", "На повторе", "Любимое, микс", "Радар релизов", "Открытия недели", "Забытое любимое" }));
+            Is.EqualTo(new[] { "Моё радио", "Микс 1", "На повторе", "Любимое, микс", "Настроение недели", "Сейчас подходит", "Радар релизов", "Открытия недели", "Забытое любимое" }));
         Assert.That(Find<SettingsRow>(page, r => r.Name == "Edition.mix.1")!.Description, Is.EqualTo("Рок · Pearl Jam\nОбновится завтра\nПодборки станут точнее через несколько дней"));
 
         h.Click((Button)Find<SettingsRow>(page, r => r.Name == "MyRadio")!.FocusTarget);

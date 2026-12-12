@@ -527,7 +527,29 @@ An edition keeps the name of a release as it was then (`offer_json`); the state 
 download of the chosen edition has ended whole (`owned_track_id`), not when something of the same title is in the collection.
 `FreshReleases` reads the common feed of ListenBrainz once a day in job 7007, and again in the night of the radar, and keeps only the artists of the collection and the graph.
 `DiscoveryShelf` is the only part that searches: at night, on an unmetered network, while nothing plays, three requests for a candidate
-and 30 for a week. `OutboundIntent.BeforeRequest` counts every request a source sends, its repeats too, before it goes out (`discovery_search`). It asks `ICandidateSource` and `IStyleReleases` under `OutboundOperation.DiscoveryCandidates`.
+and 30 for a week (300 with a sound model, see below). `OutboundIntent.BeforeRequest` counts every request a source sends, its repeats too, before it goes out (`discovery_search`). It asks `ICandidateSource` and `IStyleReleases` under `OutboundOperation.DiscoveryCandidates`.
+
+With a sound model on the phone and vectors of what the owner took to in 28 days (`SoundTaste`), the shelf is chosen by sound
+(`DiscoveryShelf.Sound.cs`): up to 100 candidates by the graph, the styles and the novelty in `discovery_candidate` (migration
+`0050_discovery_by_sound`), a copy of each, 45 s from the middle of it, its vector, and the ten nearest to the taste and far from what was
+refused. It works from 00:00 to 04:00 and writes down every candidate, so a run that is stopped goes on where it was; at 04:00, or when the shelf is
+opened later, `SettleLateAsync` makes it of what is known. `CandidateSound` resolves the stream with the resolvers of the previews, `FragmentSource`
+loads only the byte ranges or the HLS parts the decoder asks for, and everything goes out through the outbound boundary as
+«Кандидаты „Открытий“»: `OutboundIntent.BeginAutomatic` keeps it from looking like a preview of the owner. A fragment is 30 to 45 s around the middle
+(`FragmentTuning`): a server without byte ranges, a playlist whose parts make no such window and a stream that cannot be sought in give none, and the
+candidate is judged by the graph. Every address that is resolved takes one of the 100 fragments of the week, the second one after an expired link too.
+`DiscoveryShelf.Leave` stops what runs, the extractor included, when the night, the Wi-Fi or the consent ends or music starts; a vector that is ready
+after 04:00 is not used. The bytes lie in `cache/discovery` until the
+fragment is decoded; what a killed process left goes at the next start. The decoder and the models are shared with the analysis of the collection,
+which never runs at the same moment. Without a model, or with vectors of another version of it, the shelf is the one of the graph.
+
+The same vectors order the collection: in «Открытия недели» a heard track has `0.5 · cosine + 0.3 · graph + 0.2 · styles`, the others their score of
+the graph (in the first weeks, of the artists and the additions), and both are compared by their percentile. `track_vec` outlives a deleted model, so
+`EditionService` asks `ICandidateSound.IsReady` and makes every list without the sound when there is none. `WeekMood` groups the listens of seven days by mood, arousal and valence and names the group
+that took most time; «Сейчас подходит» divides the listens of eight weeks into 4 to 24 kinds of sound (`HourFacets`) and takes what is near a kind
+with a large share in the same four hours of workdays or weekends; without a model it works from artists and styles alone. `EditionFlow` puts the
+tracks of an edition in the order of the smallest steps of energy and tempo, and looks for another order when that one would cost a track. A list
+that comes out several times a day has the hour in `issue_date` («2026-12-14T08») and is kept for 14 days; an hour that was missed is made before the next one.
 
 `Recommendations/Endless/EndlessQueue` feeds the queue: three tracks ahead of a radio, ten in the part `QueuePart.Autoplay`. It reads
 everything from the queue itself (`RadioSeed.Of(source)`), so it goes on after a restart, and changes only its own part through
@@ -536,7 +558,10 @@ everything from the queue itself (`RadioSeed.Of(source)`), so it goes on after a
 30 seconds (`QueueRefill.OnSkip`), so that the player gets a successor that already knows of the skip. It never uses the network.
 
 `EditionScheduler` arms three jobs for the next night: on the charger (7011, 7012), while idle (7013, 7014; the first to run cancels the other)
-and on an unmetered network for the feed and the shelf (7015, 7016). Each has two numbers because Android counts a job that is just ending as
+and on an unmetered network for the feed and the shelf of the graph (7015, 7016). The shelf by sound has jobs from midnight on an unmetered network, on
+the charger (7019, 7020) or while idle (7021, 7022); one that did not finish goes on five minutes later, and one that is
+first armed before 04:00 begins at once. «Сейчас подходит» has a job half an hour
+before each of its hours on a battery that is not low (7023, 7024). Each has two numbers because Android counts a job that is just ending as
 pending: `EditionJobs` arms the next night under the other one. `TimeZoneReceiver` moves the jobs and the editions to another time zone.
 `MainActivity` makes up for a missed night when the app comes to the front, but only for editions whose hour has passed.
 

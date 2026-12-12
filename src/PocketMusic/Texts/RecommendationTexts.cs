@@ -118,6 +118,11 @@ public static class RecommendationTexts
         (ExplanationKind.InCollection, { } subject) => $"В вашей коллекции много треков {subject} или они добавлены недавно",
         (ExplanationKind.InCollection, _) => "Из вашей коллекции",
         (ExplanationKind.RecapTop, _) => RecapTexts.Top(reason.Detail),
+        (ExplanationKind.SimilarSound, { } subject) => $"Похоже по звучанию на „{subject}“" + (reason.Detail is { } artist ? ", " + artist : string.Empty),
+        (ExplanationKind.SimilarSound, _) => "Похоже по звучанию на то, что вы слушаете",
+        (ExplanationKind.MoodOfWeek, _) => "Подходит к настроению вашей недели",
+        (ExplanationKind.UsualNow, { } subject) => $"В это время вы часто слушаете {subject}",
+        (ExplanationKind.UsualNow, _) => "Похоже на то, что вы слушаете в это время",
         _ => "Пробуем новое",
     };
 
@@ -145,6 +150,8 @@ public static class RecommendationTexts
         ExplanationKind.AddedLately => reason.Subject,
         ExplanationKind.NewByFavorite or ExplanationKind.NewBySimilar => "По данным ListenBrainz",
         ExplanationKind.NewInStyle when reason.Detail is { } style => $"Стиль: {style}",
+        ExplanationKind.SimilarSound or ExplanationKind.MoodOfWeek => "По анализу звучания на телефоне",
+        ExplanationKind.UsualNow => "По вашим прослушиваниям в эти часы за восемь недель",
         ExplanationKind.InCollection => "Пока прослушиваний мало, подборки собираются по составу коллекции",
         _ => null,
     };

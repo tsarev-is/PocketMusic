@@ -110,6 +110,83 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task HomePutsTheMoodAndTheHourAfterTheFavoritesAndAHintUntilTheyComeOut()
+    {
+        await using var h = StartEditions(home: true);
+        h.Library.Time.Advance(TimeSpan.FromHours(20));
+        await offers.Store.PublishAsync(Enumerable.Range(1, 6).Select(n => new EditionDraft(EditionCatalog.Mix, n, Day(2), [Row(n)])).ToArray());
+        await PublishAsync(EditionCatalog.OnRepeat, Day(2), 1, 2);
+        await PublishAsync(EditionCatalog.FavoritesMix, Day(25, 2), 3);
+        await PublishAsync(EditionCatalog.WeeklyMood, Day(2), 0, [], hint: EditionHint.NoSoundOfWeek);
+        ShowHome(h);
+        ShellHarness.PumpUntil(() => Cards(h).Length == 8);
+        h.Pump();
+        var shelf = h.Get<Shelf>("ForYouShelf");
+        MediaCard[] All() => shelf.GetVisualDescendants().OfType<MediaCard>().ToArray();
+        Assert.That(All().Skip(8).Select(c => (c.GetType(), ((EditionList)c.Tag!).Title)),
+            Is.EqualTo(new[] { (typeof(EditionHintCard), "Настроение недели"), (typeof(EditionHintCard), "Сейчас подходит") }));
+        Assert.That(Texts(All()[8]), Is.EqualTo(new[] { "Настроение недели", "Появится после недели прослушиваний с анализом звучания" }));
+        Assert.That(Texts(All()[9]), Is.EqualTo(new[] { "Сейчас подходит", "Появится, когда накопится история в это время суток" }));
+        Assert.That(AutomationProperties.GetName(All()[9]), Is.EqualTo("Подборка „Сейчас подходит“. Появится, когда накопится история в это время суток"));
+        Assert.That(All()[9].Bounds.Width, Is.EqualTo(160));
+
+        // A touch tells more on the page of the list.
+        h.Click(All()[8]);
+        h.View.FinishTransitions();
+        Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new EditionRef(EditionCatalog.WeeklyMood.Generator)));
+        var left = Page(h);
+        h.Shell.HandleBack();
+        h.View.FinishTransitions();
+        ShellHarness.PumpUntil(() => TopLevel.GetTopLevel(left) is null);
+
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("DELETE FROM generated_issue WHERE generator = 'weekly_mood'"));
+        await PublishAsync(EditionCatalog.WeeklyMood, Day(2), 0, [Row(5), Row(6)], "Медленные вечера · пост-рок");
+        Assert.That(await offers.Store.PublishAsync([new EditionDraft(EditionCatalog.RightNow, 0, Day(2), [Row(7)]) { Hour = 8 }]), Is.True);
+        ShellHarness.PumpUntil(() => Cards(h).Length == 10);
+        h.Pump();
+
+        Assert.That(Cards(h).Select(c => ((EditionState)c.Tag!).Title), Is.EqualTo(new[] { "Микс 1", "Микс 2", "Микс 3", "Микс 4", "Микс 5", "Микс 6", "На повторе", "Любимое, микс",
+            "Настроение недели", "Сейчас подходит" }));
+        Assert.That(All(), Has.Length.EqualTo(10), "no hint is left");
+        Assert.That(Texts(Cards(h)[8]), Does.Contain("Медленные вечера · пост-рок").And.Contain("Новый выпуск"));
+        Assert.That(Texts(Cards(h)[9]), Does.Contain("обновлено в 08:00").And.Contain("Новый выпуск"));
+
+        var page = Open(h, new EditionRef(EditionCatalog.RightNow.Generator));
+        Assert.That(Find<TextBlock>(page, t => t.Name == "EditionInfo")!.Text, Is.EqualTo("2 марта, 08:00 · Обновится в 12:00\n "));
+        h.Shell.HandleBack();
+        h.View.FinishTransitions();
+        page = Open(h, new EditionRef(EditionCatalog.WeeklyMood.Generator));
+        Assert.That(Find<TextBlock>(page, t => t.Name == "EditionSubtitle")!.Text, Is.EqualTo("Медленные вечера · пост-рок"));
+        Assert.That(h.Library.Read(c => c.Scalar<string>("SELECT name FROM playlist WHERE source = 'weekly_mood'")), Is.EqualTo("Медленные вечера · пост-рок"));
+    }
+
+    [AvaloniaTest]
+    public async Task AWeekWithoutAnAnalyzedListenShowsTheHintAndKeepsTheOlderMoodOnItsPage()
+    {
+        await using var h = StartEditions(home: true);
+        h.Library.Time.Advance(TimeSpan.FromHours(20));
+        await PublishAsync(EditionCatalog.OnRepeat, Day(2), 1, 2);
+        await PublishAsync(EditionCatalog.WeeklyMood, Day(2), 0, [Row(5), Row(6)], "Медленные вечера · пост-рок");
+        ShowHome(h);
+        ShellHarness.PumpUntil(() => Cards(h).Length == 2);
+
+        h.Library.Time.Advance(TimeSpan.FromDays(7));
+        await PublishAsync(EditionCatalog.WeeklyMood, Day(9), 0, [], hint: EditionHint.NoSoundOfWeek);
+        ShellHarness.PumpUntil(() => Cards(h).Length == 1);
+        h.Pump();
+        var hint = h.Get<Shelf>("ForYouShelf").GetVisualDescendants().OfType<EditionHintCard>().First();
+        Assert.That(Texts(hint), Is.EqualTo(new[] { "Настроение недели", "Появится после недели прослушиваний с анализом звучания" }));
+
+        h.Click(hint);
+        h.View.FinishTransitions();
+        var page = Page(h);
+        Assert.That(Texts(page), Does.Contain("Появится после недели прослушиваний с анализом звучания"));
+        h.Click(Button(page, "Прошлый выпуск"));
+        h.View.FinishTransitions();
+        ShellHarness.PumpUntil(() => Find<TextBlock>(Page(h), t => t.Name == "EditionSubtitle")?.Text == "Медленные вечера · пост-рок");
+    }
+
+    [AvaloniaTest]
     public async Task HomeOpensThatMixAndMarksOnlyThatIssueAsSeen()
     {
         await using var h = StartEditions(home: true);
@@ -295,6 +372,11 @@ public sealed partial class LibraryScreenTests
         h.Navigator.Pages.Register<HistoryImportRef>(target => target, _ => new Panel());
         var home = ShowHome(h);
         Assert.That(Texts(home), Does.Contain("Послушайте немного, и здесь появятся миксы"));
+
+        // The two cards with a place of their own stand beside the hint, the first one in sight.
+        var waiting = h.Get<Shelf>("ForYouShelf").GetVisualDescendants().OfType<EditionHintCard>().ToArray();
+        Assert.That(waiting.Select(c => ((EditionList)c.Tag!).Title), Is.EqualTo(new[] { "Настроение недели", "Сейчас подходит" }));
+        Assert.That(h.BoundsInWindow(waiting[0]).X, Is.LessThan(h.Window.Bounds.Width - 48));
         h.Click(Button(home, "Импорт истории"));
         Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.InstanceOf<HistoryImportRef>());
         h.Shell.HandleBack();

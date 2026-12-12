@@ -247,7 +247,7 @@ internal sealed partial class ExtractorRuntime : IExtractorRuntime
                 }
                 else if (output.StartsWith("PMMETA\t", StringComparison.Ordinal) && resultHosts.ReadPair(output[7..]) is null ||
                          output.StartsWith("PMPLAYLIST\t", StringComparison.Ordinal) && !resultHosts.AllowsListing(output[11..]) ||
-                         output.StartsWith('{') && (operation.Operation == OutboundOperation.Preview
+                         output.StartsWith('{') && (operation.Operation is OutboundOperation.Preview or OutboundOperation.DiscoveryCandidates
                              ? resultHosts.ReadPair(output) is null : !resultHosts.AllowsListing(output)))
                     throw new OutboundBlockedException();
             }

@@ -59,6 +59,8 @@ internal static class StatsText
             RecommendationSurface.OnRepeat => "На повторе",
             RecommendationSurface.FavoritesMix => "Любимое, микс",
             RecommendationSurface.ForgottenFavorites => "Забытое любимое",
+            RecommendationSurface.WeeklyMood => "Настроение недели",
+            RecommendationSurface.RightNow => "Сейчас подходит",
             RecommendationSurface.DiscoverWeekly => "Открытия недели",
             RecommendationSurface.ReleaseRadar => "Радар релизов",
             RecommendationSurface.Autoplay => "Автопродолжение",

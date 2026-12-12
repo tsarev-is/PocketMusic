@@ -338,7 +338,7 @@ public sealed class DiscoveryShelfTests
         /// <summary>
         /// A loved artist with neighbours outside the collection, in the night before Monday, 2 March 2026.
         /// </summary>
-        internal static async Task<ShelfRig> CreateAsync(int neighbours)
+        internal static async Task<ShelfRig> CreateAsync(int neighbours, int hour = 3)
         {
             var rig = await EditionRig.CreateAsync();
             await rig.Taste.ArtistAsync("Любимый", ArtistGraphTests.Mbid(1));
@@ -352,7 +352,7 @@ public sealed class DiscoveryShelfTests
                     ArtistGraphStore.Write(c, [new ArtistEdge(ArtistGraph.Node(ArtistGraphTests.Mbid(1)), ArtistGraph.Node(mbid), ArtistEdgeKind.Similar, 1 - i / 100.0)], 1);
                 }
             });
-            rig.At(3, 2, 3, 10);
+            rig.At(3, 2, hour, 10);
             return new ShelfRig(rig);
         }
 
@@ -383,6 +383,8 @@ public sealed class DiscoveryShelfTests
 
         internal Func<string, bool> Has { get; set; } = _ => false;
 
+        internal Func<string, string?> Album { get; set; } = _ => null;
+
         internal Action<int>? Answered { get; set; }
 
         public string Id => id;
@@ -396,7 +398,7 @@ public sealed class DiscoveryShelfTests
             Intents.Add(intent);
             Answered?.Invoke(Asked.Count);
             return Has(query)
-                ? [new RawResult(RawKind.Track, id, "other", "Не он", ["Кто-то ещё"], null, 200_000, 1), new RawResult(RawKind.Track, id, query, "Песня", [query], null, 200_000, 1)] : [];
+                ? [new RawResult(RawKind.Track, id, "other", "Не он", ["Кто-то ещё"], null, 200_000, 1), new RawResult(RawKind.Track, id, query, "Песня", [query], Album(query), 200_000, 1)] : [];
         }
     }
 

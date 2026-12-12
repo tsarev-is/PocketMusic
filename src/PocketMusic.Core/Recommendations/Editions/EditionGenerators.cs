@@ -9,10 +9,10 @@ using PocketMusic.Core.Search.Text;
 namespace PocketMusic.Core.Recommendations.Editions;
 
 /// <summary>
-/// The content of every list of M4. Pure functions over <see cref="EditionData"/>: the same data give the
+/// The content of every generated list. Pure functions over <see cref="EditionData"/>: the same data give the
 /// same edition.
 /// </summary>
-internal static class EditionGenerators
+internal static partial class EditionGenerators
 {
     internal const int FavoritesPerArtist = 4;
     internal const int DiscoveriesPerArtist = 2;
@@ -31,7 +31,7 @@ internal static class EditionGenerators
     private const int MaxSimilarReleases = 10;
 
     /// <summary>
-    /// Makes the editions of a list for a day.
+    /// Makes the editions of a list for a moment of its schedule.
     /// </summary>
     /// <param name="connection">
     /// The library, for the earlier editions.
@@ -42,8 +42,8 @@ internal static class EditionGenerators
     /// <param name="list">
     /// The list.
     /// </param>
-    /// <param name="day">
-    /// The day.
+    /// <param name="at">
+    /// The local moment the edition comes out.
     /// </param>
     /// <param name="cancellationToken">
     /// Stops the work.
@@ -51,22 +51,29 @@ internal static class EditionGenerators
     /// <returns>
     /// One edition, or one for each mix; an edition without rows tells why.
     /// </returns>
-    internal static IReadOnlyList<EditionDraft> Make(SqliteConnection connection, EditionData data, EditionList list, DateOnly day, CancellationToken cancellationToken)
+    internal static IReadOnlyList<EditionDraft> Make(SqliteConnection connection, EditionData data, EditionList list, DateTime at, CancellationToken cancellationToken)
     {
+        var day = DateOnly.FromDateTime(at);
         if (list == EditionCatalog.Mix)
         {
-            return Mixes(connection, data, day, cancellationToken);
+            return Mixes(connection, data, at, cancellationToken);
+        }
+
+        if (list == EditionCatalog.WeeklyMood)
+        {
+            return [Mood(connection, data, day)];
         }
 
         var (rows, hint) = list.Generator switch
         {
             RecommendationSurfaces.OnRepeat => OnRepeat(data),
-            RecommendationSurfaces.FavoritesMix => Favorites(connection, data, day),
-            RecommendationSurfaces.ForgottenFavorites => Forgotten(connection, data, day),
-            RecommendationSurfaces.WeeklyDiscoveries => Discoveries(connection, data, day, cancellationToken),
-            _ => Radar(connection, data, day),
+            RecommendationSurfaces.FavoritesMix => Favorites(connection, data, at),
+            RecommendationSurfaces.ForgottenFavorites => Forgotten(connection, data, at),
+            RecommendationSurfaces.WeeklyDiscoveries => Discoveries(connection, data, at, cancellationToken),
+            RecommendationSurfaces.RightNow => Now(connection, data, at, cancellationToken),
+            _ => Radar(connection, data, at),
         };
-        return [new EditionDraft(list, 0, day, rows) { Hint = hint, ColdStart = data.ColdStart }];
+        return [new EditionDraft(list, 0, day, rows) { Hour = at.Hour, Hint = hint, ColdStart = data.ColdStart }];
     }
 
     private static (List<DraftRow>, EditionHint) OnRepeat(EditionData data)
@@ -82,7 +89,7 @@ internal static class EditionGenerators
         return (rows, EditionHint.NoListens);
     }
 
-    private static (List<DraftRow>, EditionHint) Favorites(SqliteConnection connection, EditionData data, DateOnly day)
+    private static (List<DraftRow>, EditionHint) Favorites(SqliteConnection connection, EditionData data, DateTime at)
     {
         var ranked = ColdWhenNew(data, Counted(data, (track, _) =>
         {
@@ -93,10 +100,10 @@ internal static class EditionGenerators
         // What has rested for a week stands before everything that sounded since.
         ranked = ranked.OrderByDescending(r => data.NowUtc - data.Listens[r.Track.RecordingId].LastUtc >= RestDays * EditionData.DayMs).ToList();
         var rules = new EditionRules(EditionCatalog.FavoritesMix.Size) { PerArtist = FavoritesPerArtist, Minimum = FavoritesMinimum };
-        return Compose(connection, EditionCatalog.FavoritesMix, 0, day, ranked, rules, EditionHint.NoListens);
+        return Compose(connection, data, EditionCatalog.FavoritesMix, 0, at, ranked, rules, EditionHint.NoListens);
     }
 
-    private static (List<DraftRow>, EditionHint) Forgotten(SqliteConnection connection, EditionData data, DateOnly day)
+    private static (List<DraftRow>, EditionHint) Forgotten(SqliteConnection connection, EditionData data, DateTime at)
     {
         if (data.FirstListenUtc is not { } first || data.NowUtc - first < 90 * EditionData.DayMs)
         {
@@ -109,27 +116,33 @@ internal static class EditionGenerators
             return silent < SilentDays || listens.Old < 3 ? 0
                 : data.Profile.Track(track.RecordingId, track.ArtistIds).Value * Math.Min(1, listens.Count / 5.0) * (1 - Math.Pow(2, -silent / SilentDays));
         }, (_, listens) => Reason(ExplanationKind.LongSilent, listens.Count)));
-        return Compose(connection, EditionCatalog.ForgottenFavorites, 0, day, ranked, new EditionRules(EditionCatalog.ForgottenFavorites.Size) { PerArtist = FavoritesPerArtist },
+        return Compose(connection, data, EditionCatalog.ForgottenFavorites, 0, at, ranked, new EditionRules(EditionCatalog.ForgottenFavorites.Size) { PerArtist = FavoritesPerArtist },
             EditionHint.NothingForgotten);
     }
 
-    private static (List<DraftRow>, EditionHint) Discoveries(SqliteConnection connection, EditionData data, DateOnly day, CancellationToken cancellationToken)
+    private static (List<DraftRow>, EditionHint) Discoveries(SqliteConnection connection, EditionData data, DateTime at, CancellationToken cancellationToken)
     {
         var unheard = data.Pool(data.Heard.Concat(data.Liked).ToHashSet());
-        var offered = EditionData.OfferedLately(connection, day);
+        var offered = EditionData.OfferedLately(connection, DateOnly.FromDateTime(at));
         var pool = data.Pool(data.Heard.Concat(data.Liked).Concat(offered).ToHashSet());
-        var ranked = data.ColdStart ? Cold(data, pool)
+        var ranked = data.ColdStart && data.SoundTaste is null ? Cold(data, pool)
             : Ranker.Rank(pool, data.Ranking.Context(data.Lately, data.Graph, data.Preferences.Novelty, 0), cancellationToken);
+        if (data.SoundTaste is { } taste)
+        {
+            // In the first weeks, too: a few listens tell how the taste sounds before they tell which artists it has.
+            ranked = BySound(connection, data, taste, ranked, data.ColdStart ? Cold(data, pool) : ranked, cancellationToken);
+        }
 
         // A track that got an answer without being heard may return, but not as the same edition. What is new does not wait for the next week:
         // the rest of four weeks already keeps the editions apart.
         var rules = new EditionRules(EditionCatalog.Discoveries.Size) { PerArtist = DiscoveriesPerArtist, PerAlbum = 1, KeepForNext = false };
-        var rows = EditionComposer.Compose(Picks(ranked, EditionData.PreviousRows(connection, RecommendationSurfaces.WeeklyDiscoveries, 0, day)), rules);
+        var rows = EditionComposer.Compose(Picks(ranked, EditionData.PreviousRows(connection, EditionCatalog.Discoveries, 0, at)), rules, sound: data.Sound);
         return (rows, unheard.Count > 0 ? EditionHint.OfferedRecently : EditionHint.EverythingHeard);
     }
 
-    private static IReadOnlyList<EditionDraft> Mixes(SqliteConnection connection, EditionData data, DateOnly day, CancellationToken cancellationToken)
+    private static IReadOnlyList<EditionDraft> Mixes(SqliteConnection connection, EditionData data, DateTime at, CancellationToken cancellationToken)
     {
+        var day = DateOnly.FromDateTime(at);
         var pool = data.Pool();
         var tracks = pool.Where(t => t.ArtistIds.Count > 0).GroupBy(t => t.ArtistIds[0]).ToDictionary(g => g.Key, g => g.ToArray());
         var artists = tracks.Select(p => new ClusterArtist(p.Key, data.Ranking.Nodes[p.Key], Weight(p.Key, p.Value.Length),
@@ -151,7 +164,7 @@ internal static class EditionGenerators
             var ranked = data.ColdStart ? Cold(data, own)
                 : Ranker.Rank(own, data.Ranking.Context(data.Profile, data.Graph, data.Preferences.Novelty, 0.1), cancellationToken);
             var rules = new EditionRules(EditionCatalog.Mix.Size) { PerArtist = MixPerArtist, LessPlayedShare = data.ColdStart ? null : LessPlayedShare };
-            var (rows, hint) = Compose(connection, EditionCatalog.Mix, slots[i], day, ranked, rules, EditionHint.SmallCollection, r => !IsFamiliar(r));
+            var (rows, hint) = Compose(connection, data, EditionCatalog.Mix, slots[i], at, ranked, rules, EditionHint.SmallCollection, r => !IsFamiliar(r));
             drafts.Add(new EditionDraft(EditionCatalog.Mix, slots[i], day, rows)
             {
                 Hint = hint,
@@ -213,7 +226,7 @@ internal static class EditionGenerators
     }
 
     // «Радар релизов»: what the subscriptions and the common feed found, and what came into the collection this week.
-    private static (List<DraftRow>, EditionHint) Radar(SqliteConnection connection, EditionData data, DateOnly day)
+    private static (List<DraftRow>, EditionHint) Radar(SqliteConnection connection, EditionData data, DateTime at)
     {
         var pool = data.Pool();
         var loved = data.Profile.Artists.Where(id => data.Profile.Artist(id) is { Value: > LovedAffinity, Weight: >= LovedWeight }).ToHashSet();
@@ -276,7 +289,7 @@ internal static class EditionGenerators
             }
         }
 
-        var previous = EditionData.PreviousRows(connection, RecommendationSurfaces.ReleaseRadar, 0, day);
+        var previous = EditionData.PreviousRows(connection, EditionCatalog.ReleaseRadar, 0, at);
         var picks = groups.OrderByDescending(g => g.Rank).SelectMany(g => g.Picks)
             .Select(p => p with { Repeated = previous.Contains(p.Row.Offer?.Key ?? EditionData.TrackKey(p.Row.RecordingId)) }).ToList();
 
@@ -345,9 +358,9 @@ internal static class EditionGenerators
         return Cold(data, ranked.Select(r => r.Track).ToArray()).Select(r => r with { Reason = reasons[r.Track.TrackId] }).ToList();
     }
 
-    private static (List<DraftRow>, EditionHint) Compose(SqliteConnection connection, EditionList list, int slot, DateOnly day, List<RankedTrack> ranked, EditionRules rules, EditionHint empty,
+    private static (List<DraftRow>, EditionHint) Compose(SqliteConnection connection, EditionData data, EditionList list, int slot, DateTime at, List<RankedTrack> ranked, EditionRules rules, EditionHint empty,
         Func<RankedTrack, bool>? lessPlayed = null) =>
-        (EditionComposer.Compose(Picks(ranked, EditionData.PreviousRows(connection, list.Generator, slot, day), lessPlayed), rules), ranked.Count > 0 ? EditionHint.NothingNew : empty);
+        (EditionComposer.Compose(Picks(ranked, EditionData.PreviousRows(connection, list, slot, at), lessPlayed), rules, sound: data.Sound), ranked.Count > 0 ? EditionHint.NothingNew : empty);
 
     private static List<EditionPick> Picks(IEnumerable<RankedTrack> ranked, HashSet<string> previous, Func<RankedTrack, bool>? lessPlayed = null) => ranked.Select(r =>
         new EditionPick(new DraftRow(ExposureEntry.Of(r), r.Track.RecordingId), r.Track.ArtistIds, r.Track.ReleaseId, previous.Contains(EditionData.TrackKey(r.Track.RecordingId)),

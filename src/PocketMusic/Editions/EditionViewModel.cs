@@ -138,6 +138,9 @@ public sealed class EditionViewModel : ObservableObject
     /// </summary>
     public string Title => List.TitleOf(Slot);
 
+    // The line under the title: the style and the artists of a mix, the name of «Настроение недели».
+    private bool HasSubtitle => List == EditionCatalog.Mix || List == EditionCatalog.WeeklyMood;
+
     /// <summary>
     /// The edition on the screen.
     /// </summary>
@@ -472,22 +475,24 @@ public sealed class EditionViewModel : ObservableObject
     // The lines that are not known yet keep their places, so that the tracks appear exactly where their skeletons stood.
     private HeaderItem Header(Edition? edition)
     {
-        var mix = List == EditionCatalog.Mix;
+        var subtitle = HasSubtitle;
         if (edition is null)
         {
             // The line the schedule leads to expect takes as many rows as the real one, also with a large font.
             var local = _clock.GetLocalNow().DateTime;
-            var expected = EditionTexts.Day(EditionSchedule.Due(List, local), Today) + (_target.IssueId is null ? " · " + EditionTexts.Next(EditionSchedule.Next(List, local), Today) : string.Empty);
-            return new HeaderItem(expected + "\n ", mix ? " " : null, mix, false, false, Loading: true);
+            var next = EditionSchedule.NextAt(List, local);
+            var schedule = new EditionState(List, 0, null, null) { Next = DateOnly.FromDateTime(next), NextHour = List.Every is null ? null : next.Hour };
+            var expected = EditionTexts.Day(EditionSchedule.Due(List, local), Today) + (_target.IssueId is null ? " · " + EditionTexts.Next(schedule, Today) : string.Empty);
+            return new HeaderItem(expected + "\n ", subtitle ? " " : null, subtitle, false, false, Loading: true);
         }
 
-        var first = EditionTexts.Day(edition.Day, Today);
+        var first = EditionTexts.Day(edition.Day, Today) + (edition.Hour is { } hour ? ", " + EditionTexts.Hour(hour) : string.Empty);
         if (edition.Id == _state!.IssueId)
         {
-            first += " · " + (_state.Delayed ? EditionTexts.Delayed : EditionTexts.Next(_state.Next, Today));
+            first += " · " + (_state.Delayed ? EditionTexts.Delayed : EditionTexts.Next(_state, Today));
         }
 
-        return new HeaderItem(first + "\n" + (edition.ColdStart ? EditionTexts.ColdStart : " "), mix ? edition.Subtitle ?? " " : null, mix,
+        return new HeaderItem(first + "\n" + (edition.ColdStart ? EditionTexts.ColdStart : " "), subtitle ? edition.Subtitle ?? " " : null, subtitle,
             edition.Rows.Any(r => r.Playable), Previous is not null);
     }
 

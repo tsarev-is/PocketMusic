@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Networking;
 using PocketMusic.Core.Platform;
 using PocketMusic.Tests.Library;
@@ -155,6 +156,33 @@ public sealed class ExtractorRuntimeTests
     }
 
     [Test]
+    public async Task AutomaticWorkWhoseTimeIsOverStartsNoProcessAndStopsTheOneThatRuns()
+    {
+        var allowed = false;
+        var intent = OutboundIntent.DiscoveryCandidates(() => allowed);
+        using var scope = OutboundIntent.BeginAutomatic(new AutomaticWork(() => true, intent.MayDispatch) { Intent = intent });
+        var runtime = CreateRuntime();
+        Assert.ThrowsAsync<PlaybackDeferredException>(() => RunAsync(default));
+        Assert.That(_host.Runs, Is.Empty);
+
+        // The night ends while the extractor looks for the address.
+        allowed = true;
+        using var night = new CancellationTokenSource();
+        _host.RunHook = async (_, token) =>
+        {
+            await night.CancelAsync();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+        Assert.ThrowsAsync(Is.InstanceOf<OperationCanceledException>(), () => RunAsync(night.Token).WaitAsync(TimeSpan.FromSeconds(20)));
+        Assert.That((await _journal.ReadAsync()).Single(), Is.Not.Null.And.Matches<OutboundEntry>(e => e.Operation == OutboundOperation.DiscoveryCandidates && e.Cancelled));
+
+        async Task RunAsync(CancellationToken token)
+        {
+            await foreach (var _ in runtime.RunAsync(OutboundIntent.SelectedPreview, OutboundProvider.YouTubeMusic, ["--simulate"], _root, BundledId, token)) { }
+        }
+    }
+
+    [Test]
     public async Task DisabledSourcePreventsDownloadProcess()
     {
         new ExternalServices(_settings).SetEnabled(OutboundProvider.YouTubeMusic, false);
@@ -170,6 +198,8 @@ public sealed class ExtractorRuntimeTests
     [TestCase(OutboundOperation.SourceSearch, "https://example.invalid/list", "lYBUbBu4W08")]
     [TestCase(OutboundOperation.ArtistCatalog, SelfTestUrl, "https://example.invalid/item")]
     [TestCase(OutboundOperation.Preview, SelfTestUrl, "https://example.invalid/stream")]
+    [TestCase(OutboundOperation.DiscoveryCandidates, SelfTestUrl, "https://example.invalid/stream")]
+    [TestCase(OutboundOperation.DiscoveryCandidates, SelfTestUrl, "https://www.youtube.com/watch?v=lYBUbBu4W08")]
     [TestCase(OutboundOperation.Download, "https://example.invalid/page", "https://r1.googlevideo.com/stream")]
     public async Task SelectedOperationsRejectOffHostResults(OutboundOperation operation, string page, string stream)
     {

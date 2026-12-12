@@ -21,6 +21,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     // The current edition, the previous one, and one that waits for its hour since the night.
     private const int KeptPlaylists = 3;
     private const int KeptDays = 120;
+    private const int KeptSlotDays = 14;
 
     private readonly Lock _zoneLock = new();
     private (TimeZoneInfo Zone, Task Done)? _followed;
@@ -124,7 +125,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         {
             var states = States(c, list);
             return states.FirstOrDefault(s => s.Slot == slot) ??
-                new EditionState(list, slot, null, states[0].Hint ?? EditionHint.SmallCollection) { Next = states[0].Next, LastIssueId = LastReady(c, list, slot) };
+                new EditionState(list, slot, null, states[0].Hint ?? EditionHint.SmallCollection) { Next = states[0].Next, NextHour = states[0].NextHour, LastIssueId = LastReady(c, list, slot) };
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -292,10 +293,10 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         await ReadyAsync(cancellationToken).ConfigureAwait(false);
         var written = await writer.ExecuteAsync(c =>
         {
-            var (list, day) = (drafts[0].List, drafts[0].Day);
-            if (HasEdition(c, list, day))
+            var (list, at) = (drafts[0].List, drafts[0].At);
+            if (HasEdition(c, list, at))
             {
-                if (drafts.Any(d => d.Provisional) || Waiting(c, list, day) is not { } waiting)
+                if (drafts.Any(d => d.Provisional) || Waiting(c, list, at) is not { } waiting)
                 {
                     return false;
                 }
@@ -310,7 +311,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
                 Write(c, draft, now);
             }
 
-            Compact(c, list, day);
+            Compact(c, list, at);
             return true;
         }, cancellationToken).ConfigureAwait(false);
         if (written)
@@ -322,14 +323,15 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     }
 
     /// <summary>
-    /// Whether a list has an edition of a day, or of a later one the phone has already seen in another time zone.
+    /// Whether a list has an edition of a day, or of a later one the phone has already seen in another time zone. Of a list with several editions a day a
+    /// later one counts only when it is out: the next one is made while this one can still be missing.
     /// </summary>
-    internal static bool HasEdition(SqliteConnection connection, EditionList list, DateOnly day) => connection.Scalar<long>(
-        "SELECT EXISTS (SELECT 1 FROM generated_issue WHERE generator = @list AND issue_date >= @day)",
-        ("@list", list.Generator), ("@day", EditionSchedule.Format(day))) != 0;
+    internal bool HasEdition(SqliteConnection connection, EditionList list, DateTime at) => connection.Scalar<long>(
+        $"SELECT EXISTS (SELECT 1 FROM generated_issue WHERE generator = @list AND (issue_date = @day OR issue_date > @day {(list.Every is null ? "" : "AND " + Visible)}))",
+        ("@list", list.Generator), ("@day", EditionSchedule.Key(list, at)), Moment()) != 0;
 
     /// <summary>
-    /// The lists that have no edition of the day they need now.
+    /// The lists that have no edition of the moment they need now.
     /// </summary>
     /// <param name="ahead">
     /// Whether the editions of the coming morning count as needed once the night has begun.
@@ -337,27 +339,32 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     /// <param name="cancellationToken">
     /// Cancels the reading.
     /// </param>
-    internal async Task<IReadOnlyList<(EditionList List, DateOnly Day)>> MissingAsync(bool ahead, CancellationToken cancellationToken)
+    internal async Task<IReadOnlyList<(EditionList List, DateTime At)>> MissingAsync(bool ahead, CancellationToken cancellationToken)
     {
         await ReadyAsync(cancellationToken).ConfigureAwait(false);
         var local = Local;
-        return await writer.Database.ReadAsync(c => EditionCatalog.All.Select(list => (List: list, Day: ahead ? EditionSchedule.Target(list, local) : EditionSchedule.Due(list, local)))
-            .Where(pair => !HasEdition(c, pair.List, pair.Day)).ToArray(), cancellationToken).ConfigureAwait(false);
+
+        // A list with several editions a day first gets the one that is due: the next one does not stand in for it.
+        return await writer.Database.ReadAsync(c => EditionCatalog.All.SelectMany(list => new[]
+            {
+                (List: list, At: ahead && list.Every is null ? EditionSchedule.TargetAt(list, local) : EditionSchedule.DueAt(list, local)),
+                (List: list, At: ahead ? EditionSchedule.TargetAt(list, local) : EditionSchedule.DueAt(list, local)),
+            }).Distinct().Where(pair => !HasEdition(c, pair.List, pair.At)).ToArray(), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// The edition of a list that was made without the data of its day and still waits for its hour.
     /// </summary>
-    internal async Task<DateOnly?> ProvisionalAsync(EditionList list, CancellationToken cancellationToken)
+    internal async Task<DateTime?> ProvisionalAsync(EditionList list, CancellationToken cancellationToken)
     {
         await ReadyAsync(cancellationToken).ConfigureAwait(false);
-        var day = EditionSchedule.Target(list, Local);
-        return await writer.Database.ReadAsync(c => Waiting(c, list, day) is null ? (DateOnly?)null : day, cancellationToken).ConfigureAwait(false);
+        var at = EditionSchedule.TargetAt(list, Local);
+        return await writer.Database.ReadAsync(c => Waiting(c, list, at) is null ? (DateTime?)null : at, cancellationToken).ConfigureAwait(false);
     }
 
-    private long? Waiting(SqliteConnection connection, EditionList list, DateOnly day) => connection.Scalar<long?>(
+    private long? Waiting(SqliteConnection connection, EditionList list, DateTime at) => connection.Scalar<long?>(
         $"SELECT id FROM generated_issue WHERE generator = @list AND issue_date = @day AND provisional = 1 AND NOT {Visible}",
-        ("@list", list.Generator), ("@day", EditionSchedule.Format(day)), Moment());
+        ("@list", list.Generator), ("@day", EditionSchedule.Key(list, at)), Moment());
 
     // The moments follow the time zone before anything asks what is out by them.
     private async Task ReadyAsync(CancellationToken cancellationToken)
@@ -441,11 +448,11 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
 
     private void Write(SqliteConnection connection, EditionDraft draft, long now)
     {
-        var visible = EditionSchedule.VisibleFrom(draft.List, draft.Day);
+        var visible = draft.At;
         long? playlist = null;
         if (draft.Rows.Any(r => r.Offer is null))
         {
-            var name = draft.List.TitleOf(draft.Slot);
+            var name = new Edition(0, draft.List, draft.Slot, draft.Day, []) { Subtitle = draft.Subtitle }.Title;
             playlist = connection.Insert(
                 "INSERT INTO playlist (name, name_norm, kind, source, created_at, modified_at) VALUES (@name, @norm, 'generated', @source, @now, @now)",
                 ("@name", name), ("@norm", NameNormalizer.Normalize(name)), ("@source", draft.List.Generator), ("@now", now));
@@ -456,7 +463,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             INSERT INTO generated_issue (generator, slot, issue_date, visible_from, visible_utc, provisional, state, hint, playlist_id, subtitle, artists_json, cold_start, created_at)
             VALUES (@list, @slot, @day, @from, @utc, @provisional, @state, @hint, @playlist, @subtitle, @artists, @cold, @now)
             """,
-            ("@list", draft.List.Generator), ("@slot", draft.Slot), ("@day", EditionSchedule.Format(draft.Day)), ("@from", EditionSchedule.Format(visible)),
+            ("@list", draft.List.Generator), ("@slot", draft.Slot), ("@day", EditionSchedule.Key(draft.List, visible)), ("@from", EditionSchedule.Format(visible)),
             ("@utc", EditionSchedule.ToUtc(visible, clock.LocalTimeZone).ToUnixTimeMilliseconds()), ("@provisional", draft.Provisional), ("@state", draft.Rows.Count > 0 ? "ready" : "empty"),
             ("@hint", draft.Rows.Count > 0 ? null : (draft.Hint ?? EditionHint.NotReady).ToString()), ("@playlist", playlist), ("@subtitle", draft.Subtitle),
             ("@artists", JsonSerializer.Serialize(draft.Artists.ToArray(), RecommendationJson.Default.Int64Array)), ("@cold", draft.ColdStart), ("@now", now));
@@ -477,7 +484,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     }
 
     // Older editions stay as their tracks and reasons: they feed the rule of four weeks and «Прошлый выпуск».
-    private static void Compact(SqliteConnection connection, EditionList list, DateOnly day)
+    private static void Compact(SqliteConnection connection, EditionList list, DateTime at)
     {
         var old = connection.Query(
             """
@@ -488,7 +495,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             r => (Issue: r.GetInt64(0), Playlist: r.GetInt64(1)), ("@list", list.Generator), ("@kept", KeptPlaylists));
         RemovePlaylists(connection, old);
         connection.Execute("DELETE FROM generated_issue WHERE generator = @list AND issue_date < @day",
-            ("@list", list.Generator), ("@day", EditionSchedule.Format(day.AddDays(-KeptDays))));
+            ("@list", list.Generator), ("@day", EditionSchedule.Key(list, at.AddDays(list.Every is null ? -KeptDays : -KeptSlotDays))));
     }
 
     private static void RemovePlaylists(SqliteConnection connection, IEnumerable<(long Issue, long Playlist)> editions)
@@ -521,6 +528,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         var local = Local;
         // An empty run or a run with fewer mixes still arrived on time. Home keeps the last
         // playable card of each slot, while the list page shows the actual result of the latest run.
+        // A week without an analyzed listen has no mood: the one of an earlier week is behind «Прошлый выпуск».
         var latest = home ? "slot_rank = 1" : "issue_date = last_run";
         var rows = connection.Query(
             $"""
@@ -528,29 +536,32 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
                 SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at,
                     max(issue_date) OVER () AS last_run,
                     max(issue_date) OVER (PARTITION BY slot) AS slot_run,
-                    row_number() OVER (PARTITION BY slot ORDER BY state = 'ready' DESC, issue_date DESC) AS slot_rank
+                    row_number() OVER (PARTITION BY slot ORDER BY (state = 'ready' OR hint IS '{nameof(EditionHint.NoSoundOfWeek)}') DESC, issue_date DESC) AS slot_rank
                 FROM generated_issue WHERE generator = @list AND {Visible}
             )
             SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, last_run, slot_run = last_run
             FROM visible_issues WHERE {latest} ORDER BY slot
             """,
-            r => (Id: r.GetInt64(0), Slot: r.GetInt32(1), Day: EditionSchedule.ParseDay(r.GetString(2)), Ready: r.GetString(3) == "ready", Hint: r.GetStringOrNull(4),
+            r => (Id: r.GetInt64(0), Slot: r.GetInt32(1), At: EditionSchedule.ParseKey(list, r.GetString(2)), Ready: r.GetString(3) == "ready", Hint: r.GetStringOrNull(4),
                 Subtitle: r.GetStringOrNull(5), Cold: r.GetBoolean(6), Unseen: r.IsDBNull(7),
-                LastRun: EditionSchedule.ParseDay(r.GetString(8)), InLastRun: r.GetBoolean(9)), [("@list", list.Generator), Moment()]);
-        var next = EditionSchedule.Next(list, local);
+                LastRun: EditionSchedule.ParseKey(list, r.GetString(8)), InLastRun: r.GetBoolean(9)), [("@list", list.Generator), Moment()]);
+        var next = EditionSchedule.NextAt(list, local);
+        var nextHour = list.Every is null ? (int?)null : next.Hour;
         if (rows.Count == 0)
         {
-            return [new EditionState(list, 0, null, EditionHint.NotReady) { Next = next }];
+            return [new EditionState(list, 0, null, EditionHint.NotReady) { Next = DateOnly.FromDateTime(next), NextHour = nextHour }];
         }
 
-        var due = EditionSchedule.Due(list, local);
+        var due = EditionSchedule.DueAt(list, local);
         return rows.Select(row => new EditionState(list, row.Slot, row.Ready ? row.Id : null,
             row.Ready ? null : Enum.TryParse<EditionHint>(row.Hint, out var hint) ? hint : EditionHint.NotReady)
         {
             Delayed = row.InLastRun && row.LastRun < due,
             IsNew = row.Ready && row.Unseen,
-            Day = row.Day,
-            Next = next,
+            Day = DateOnly.FromDateTime(row.At),
+            Hour = list.Every is null ? null : row.At.Hour,
+            Next = DateOnly.FromDateTime(next),
+            NextHour = nextHour,
             Subtitle = row.Subtitle,
             ColdStart = row.Cold,
             LastIssueId = row.Ready ? row.Id : LastReady(connection, list, row.Slot),
@@ -592,8 +603,10 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             }
         }
 
-        return new Edition(issueId, list, head[0].Slot, EditionSchedule.ParseDay(head[0].Day), rows)
+        var at = EditionSchedule.ParseKey(list, head[0].Day);
+        return new Edition(issueId, list, head[0].Slot, DateOnly.FromDateTime(at), rows)
         {
+            Hour = list.Every is null ? null : at.Hour,
             Subtitle = head[0].Subtitle,
             ColdStart = head[0].Cold,
             PlaylistId = head[0].Playlist,

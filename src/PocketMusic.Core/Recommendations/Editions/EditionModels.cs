@@ -52,6 +52,16 @@ public enum EditionHint
     /// The mixes: no group of artists has enough tracks.
     /// </summary>
     SmallCollection,
+
+    /// <summary>
+    /// «Настроение недели»: nothing that sounded in seven days has a description of its sound.
+    /// </summary>
+    NoSoundOfWeek,
+
+    /// <summary>
+    /// «Сейчас подходит»: too few listens at this time of such days.
+    /// </summary>
+    QuietSlot,
 }
 
 /// <summary>
@@ -200,6 +210,13 @@ internal sealed record EditionDraft(EditionList List, int Slot, DateOnly Day, IR
 {
     internal EditionHint? Hint { get; init; }
 
+    /// <summary>
+    /// The hour of an edition of a list that comes out several times a day, otherwise the hour of the list.
+    /// </summary>
+    internal int Hour { get; init; } = List.Hour;
+
+    internal DateTime At => Day.ToDateTime(new TimeOnly(Hour, 0));
+
     internal string? Subtitle { get; init; }
 
     internal IReadOnlyList<long> Artists { get; init; } = [];
@@ -295,12 +312,17 @@ public sealed record EditionRow(int Position, long? TrackId, ReleaseOffer? Offer
 public sealed record Edition(long Id, EditionList List, int Slot, DateOnly Day, IReadOnlyList<EditionRow> Rows)
 {
     /// <summary>
-    /// «Микс 2».
+    /// «Микс 2»; an edition of «Настроение недели» has a name of its own, «Медленные вечера · пост-рок».
     /// </summary>
-    public string Title => List.TitleOf(Slot);
+    public string Title => List == EditionCatalog.WeeklyMood && !string.IsNullOrEmpty(Subtitle) ? Subtitle : List.TitleOf(Slot);
 
     /// <summary>
-    /// «Инди-рок · X, Y и Z» of a mix.
+    /// The hour of an edition of a list that comes out several times a day, <see langword="null"/> for the others.
+    /// </summary>
+    public int? Hour { get; init; }
+
+    /// <summary>
+    /// «Инди-рок · X, Y и Z» of a mix, the name of «Настроение недели».
     /// </summary>
     public string? Subtitle { get; init; }
 
@@ -356,6 +378,16 @@ public sealed record EditionState(EditionList List, int Slot, long? IssueId, Edi
     /// The day of the next one.
     /// </summary>
     public DateOnly Next { get; init; }
+
+    /// <summary>
+    /// The hour of the edition, for a list that comes out several times a day.
+    /// </summary>
+    public int? Hour { get; init; }
+
+    /// <summary>
+    /// The hour of the next one, for a list that comes out several times a day.
+    /// </summary>
+    public int? NextHour { get; init; }
 
     /// <summary>
     /// The style and the artists of a mix.

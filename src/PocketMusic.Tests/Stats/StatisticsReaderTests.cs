@@ -237,6 +237,8 @@ public sealed class StatisticsReaderTests
                 (@end,'release_radar',37,1,0,1,0,0,0),
                 (@end,'autoplay',38,1,0,1,0,0,0),
                 (@end,'smart_shuffle',39,1,0,1,0,0,0),
+                (@end,'weekly_mood',40,1,0,1,0,0,0),
+                (@end,'right_now',41,1,0,1,0,0,0),
                 (@end-21*86400000,'my_radio',170,130,5,82,7,1,2),
                 (@end-28*86400000,'my_radio',999,1,1,0,0,0,0),
                 (@end+7*86400000,'my_radio',999,1,1,0,0,0,0);
@@ -264,7 +266,7 @@ public sealed class StatisticsReaderTests
         await SeedRecommendations();
         var report = await _reader.RecommendationsAsync(RecommendationPeriod.Week, default);
         Assert.That(report.Surfaces.Select(s => s.Surface), Is.EqualTo(Enum.GetValues<RecommendationSurface>()));
-        Assert.That(report.Surfaces.Select(s => s.Impressions), Is.EqualTo(Enumerable.Range(30, 10)));
+        Assert.That(report.Surfaces.Select(s => s.Impressions), Is.EqualTo(new long[] { 30, 31, 32, 33, 34, 35, 40, 41, 36, 37, 38, 39 }));
     }
 
     [Test]

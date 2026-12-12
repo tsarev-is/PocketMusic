@@ -217,7 +217,7 @@ public sealed class EditionStoreTests
 
         // Half past three, on the battery and in the hand: the editions of four o'clock belong to the night jobs.
         rig.At(3, 2, 3, 30);
-        Assert.That(await rig.Service.RunDueAsync(ahead: false), Is.Zero);
+        Assert.That(await rig.Service.RunDueAsync(ahead: false), Is.EqualTo(1), "only «Сейчас подходит» of midnight");
         Assert.That(rig.Count("SELECT count(*) FROM generated_issue WHERE issue_date = '2026-03-02'"), Is.Zero);
 
         rig.At(3, 2, 8, 10);

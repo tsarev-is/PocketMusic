@@ -8,6 +8,7 @@ using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Recommendations.Editions;
+using PocketMusic.Core.Recommendations.Fragments;
 using PocketMusic.Core.Recommendations.Graph;
 
 namespace PocketMusic.Android.Work;
@@ -15,8 +16,9 @@ namespace PocketMusic.Android.Work;
 /// <summary>
 /// The night jobs of the generated lists in <see cref="MaintenanceJobService"/>. The editions are made on the charger or while the phone is
 /// idle, whichever comes first after three in the morning: two jobs with one condition each, and the one that runs takes the other away. The
-/// feed of new releases and the shelf «Можно скачать» have a job of their own on an unmetered network. Each job runs once and is armed again
-/// for the next night under its second number (<see cref="EditionJobs"/>).
+/// feed of new releases and, without a sound model, the shelf «Можно скачать» have a job of their own on an unmetered network. With a model the
+/// shelf works from midnight on in two jobs of its own, on the charger or while the phone is idle. «Сейчас подходит» has a job before each of its
+/// hours. Each job runs once and is armed again under its second number (<see cref="EditionJobs"/>).
 /// </summary>
 internal static class EditionScheduler
 {
@@ -26,6 +28,14 @@ internal static class EditionScheduler
     internal const int IdleNextJobId = 7014;
     internal const int NetworkJobId = 7015;
     internal const int NetworkNextJobId = 7016;
+
+    // 7017 belongs to the recheck of the wishlist, 7018 to the recaps.
+    internal const int ShelfChargingJobId = 7019;
+    internal const int ShelfChargingNextJobId = 7020;
+    internal const int ShelfIdleJobId = 7021;
+    internal const int ShelfIdleNextJobId = 7022;
+    internal const int SlotsJobId = 7023;
+    internal const int SlotsNextJobId = 7024;
 
     private static readonly TimeSpan StartTimeout = TimeSpan.FromMinutes(2);
 
@@ -37,6 +47,9 @@ internal static class EditionScheduler
         [EditionJobKind.Charging] = (ChargingJobId, ChargingNextJobId),
         [EditionJobKind.Idle] = (IdleJobId, IdleNextJobId),
         [EditionJobKind.Network] = (NetworkJobId, NetworkNextJobId),
+        [EditionJobKind.ShelfCharging] = (ShelfChargingJobId, ShelfChargingNextJobId),
+        [EditionJobKind.ShelfIdle] = (ShelfIdleJobId, ShelfIdleNextJobId),
+        [EditionJobKind.Slots] = (SlotsJobId, SlotsNextJobId),
     };
 
     /// <summary>
@@ -48,7 +61,7 @@ internal static class EditionScheduler
     /// <returns>
     /// <see langword="true"/> for the jobs of this class.
     /// </returns>
-    internal static bool IsJob(int jobId) => jobId is >= ChargingJobId and <= NetworkNextJobId;
+    internal static bool IsJob(int jobId) => jobId is >= ChargingJobId and <= NetworkNextJobId or >= ShelfChargingJobId and <= SlotsNextJobId;
 
     /// <summary>
     /// Whether a job of this class loads the network, so that it takes its turn with the other automatic work.
@@ -57,9 +70,11 @@ internal static class EditionScheduler
     /// The job.
     /// </param>
     /// <returns>
-    /// <see langword="true"/> for the job of the feed and of the shelf.
+    /// <see langword="true"/> for the jobs of the feed and of the shelf.
     /// </returns>
-    internal static bool UsesNetwork(int jobId) => jobId is NetworkJobId or NetworkNextJobId;
+    internal static bool UsesNetwork(int jobId) => jobId is NetworkJobId or NetworkNextJobId || IsShelf(jobId);
+
+    private static bool IsShelf(int jobId) => jobId is >= ShelfChargingJobId and <= ShelfIdleNextJobId;
 
     /// <summary>
     /// Schedules the jobs. The one that asks the network exists only while the owner allows «Похожесть и новые релизы» or
@@ -75,6 +90,9 @@ internal static class EditionScheduler
     {
         services.GetRequiredService<ExternalServices>().OperationToggled += (_, _) => EnsureScheduled(context, services);
         EnsureScheduled(context, services);
+
+        // A process that was killed in the middle of a search left its fragments in the cache.
+        services.GetRequiredService<ICandidateSound>().Clear();
     }
 
     /// <summary>
@@ -86,7 +104,7 @@ internal static class EditionScheduler
     /// <param name="services">
     /// The services.
     /// </param>
-    internal static void EnsureScheduled(Context context, IServiceProvider services) => WithJobs(context, services, jobs => jobs.Arm(NetworkAllowed(services)));
+    internal static void EnsureScheduled(Context context, IServiceProvider services) => WithJobs(context, services, jobs => jobs.Arm(NetworkAllowed(services), ShelfAllowed(services)));
 
     /// <summary>
     /// Arms the next night after a job has ended.
@@ -104,7 +122,7 @@ internal static class EditionScheduler
     /// Whether it did its work.
     /// </param>
     internal static void Ended(Context context, IServiceProvider services, int jobId, bool made) =>
-        WithJobs(context, services, jobs => jobs.Ended(jobId, made, NetworkAllowed(services)));
+        WithJobs(context, services, jobs => jobs.Ended(jobId, made, NetworkAllowed(services), ShelfAllowed(services)));
 
     /// <summary>
     /// Runs a job.
@@ -127,6 +145,25 @@ internal static class EditionScheduler
             return false;
 
         var editions = services.GetRequiredService<EditionService>();
+        var discovery = services.GetRequiredService<DiscoveryShelf>();
+        if (IsShelf(jobId))
+        {
+            // Without a model the shelf of the graph is searched with the feed, at three.
+            if (!await discovery.HearsAsync(token).ConfigureAwait(false))
+                return true;
+
+            var heard = await discovery.RunAsync(token).ConfigureAwait(false);
+            if (heard == GraphRefreshOutcome.Deferred)
+                services.GetRequiredService<ILogger<MaintenanceJobService>>().LogInformation("The search for candidates goes on later.");
+            return heard != GraphRefreshOutcome.Deferred;
+        }
+
+        if (jobId is SlotsJobId or SlotsNextJobId)
+        {
+            await editions.RunSlotAsync(token).ConfigureAwait(false);
+            return true;
+        }
+
         if (!UsesNetwork(jobId))
         {
             await editions.RunDueAsync(ahead: true, token).ConfigureAwait(false);
@@ -136,7 +173,10 @@ internal static class EditionScheduler
         // The feed goes first: «Радар релизов» of the morning waits for it.
         await services.GetRequiredService<FreshReleases>().RunAsync(token).ConfigureAwait(false);
         await editions.RefreshProvisionalAsync(token).ConfigureAwait(false);
-        var shelf = await services.GetRequiredService<DiscoveryShelf>().RunAsync(token).ConfigureAwait(false);
+        if (await discovery.HearsAsync(token).ConfigureAwait(false))
+            return true;
+
+        var shelf = await discovery.RunAsync(token).ConfigureAwait(false);
         if (shelf == GraphRefreshOutcome.Deferred)
             services.GetRequiredService<ILogger<MaintenanceJobService>>().LogInformation("The search for candidates goes on the next night.");
         return shelf != GraphRefreshOutcome.Deferred;
@@ -198,6 +238,9 @@ internal static class EditionScheduler
             services.GetRequiredService<ILogger<MaintenanceJobService>>().LogWarning(exception, "The generated lists could not follow the time zone.");
         }
     }
+
+    private static bool ShelfAllowed(IServiceProvider services) =>
+        services.GetRequiredService<ExternalServices>().IsOperationEnabled(OutboundOperation.DiscoveryCandidates);
 
     private static bool NetworkAllowed(IServiceProvider services)
     {
@@ -269,6 +312,9 @@ internal static class EditionScheduler
             {
                 EditionJobKind.Charging => builder.SetRequiresCharging(true),
                 EditionJobKind.Idle => builder.SetRequiresDeviceIdle(true),
+                EditionJobKind.ShelfCharging => builder.SetRequiredNetworkType(NetworkType.Unmetered)!.SetRequiresCharging(true),
+                EditionJobKind.ShelfIdle => builder.SetRequiredNetworkType(NetworkType.Unmetered)!.SetRequiresDeviceIdle(true)!.SetRequiresBatteryNotLow(true),
+                EditionJobKind.Slots => builder.SetRequiresBatteryNotLow(true),
                 _ => builder.SetRequiredNetworkType(NetworkType.Unmetered)!.SetRequiresBatteryNotLow(true),
             };
             builder.SetExtras(extras);

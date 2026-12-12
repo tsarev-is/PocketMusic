@@ -451,7 +451,7 @@ public sealed class EditionGeneratorTests
             INSERT INTO taste_signal (action_id, target_type, target_id, kind, created_at_utc, surface) VALUES ('a', 'artist', @artist, 'more_like', @at, 'test');
             """, ("@artist", answered), ("@at", (rig.Taste.Now - TimeSpan.FromDays(3)).ToUnixTimeMilliseconds())));
         var profile = await rig.Taste.Affinities.LoadAsync();
-        var data = rig.Taste.Library.Read(c => EditionData.Read(c, rig.Taste.Now.ToUnixTimeMilliseconds(), TimeSpan.Zero, profile, ArtistGraphStore.Load(c, false), RecommendationSettings.Read(rig.Taste.Settings)));
+        var data = rig.Taste.Library.Read(c => EditionData.Read(c, rig.Taste.Now.ToUnixTimeMilliseconds(), TimeSpan.Zero, profile, ArtistGraphStore.Load(c, false), RecommendationSettings.Read(rig.Taste.Settings), hasModel: true));
         Assert.That(profile.Style("рок").Value, Is.GreaterThan(0.7), "loved for long");
         Assert.That(data.Lately.Style("рок").Value, Is.EqualTo(0.5), "and not a word about it in four weeks");
         Assert.That(data.Lately.Artist(answered).Value, Is.GreaterThan(0.5));

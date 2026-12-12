@@ -7,10 +7,12 @@ using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
+using PocketMusic.Core.Recommendations.Fragments;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Ranking;
 using PocketMusic.Core.Recommendations.Taste;
 using PocketMusic.Core.Search.Matching;
+using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Search.Text;
 using PocketMusic.Core.Sources;
 
@@ -55,9 +57,10 @@ public sealed record ShelfView(ShelfState State, DateOnly Week, IReadOnlyList<Re
 /// The shelf «Можно скачать» of «Открытия недели»: artists close to the loved ones and new releases of the main styles, all outside the
 /// collection, each with a copy whose fragment can be played. Searched once a week, at night on Wi-Fi, with at most three searches for a
 /// candidate and thirty in all (operation «Кандидаты „Открытий“»). What counts is every search that goes out, also one a source repeats
-/// after an error; each is written down before it is sent.
+/// after an error; each is written down before it is sent. With a sound model the candidates are up to a hundred and are compared with the
+/// taste by a fragment of each (<c>DiscoveryShelf.Sound.cs</c>).
 /// </summary>
-public sealed class DiscoveryShelf
+public sealed partial class DiscoveryShelf
 {
     /// <summary>
     /// How many candidates the shelf has at most.
@@ -86,6 +89,7 @@ public sealed class DiscoveryShelf
     private readonly TimeProvider _clock;
     private readonly ILogger<DiscoveryShelf> _logger;
     private readonly IPlayingTracks? _playing;
+    private readonly ICandidateSound? _sound;
 
     /// <summary>
     /// Creates the shelf.
@@ -123,9 +127,12 @@ public sealed class DiscoveryShelf
     /// <param name="playing">
     /// Holds the requests while music plays.
     /// </param>
+    /// <param name="sound">
+    /// Tells how the candidates sound.
+    /// </param>
     public DiscoveryShelf(LibraryDbWriter writer, EditionStore store, AffinityStore affinities, ArtistGraphStore graph, ExternalServices services,
         IEnumerable<ICandidateSource> sources, INetworkStatus network, TimeProvider clock, ILogger<DiscoveryShelf> logger, IStyleReleases? styles = null,
-        IPlayingTracks? playing = null)
+        IPlayingTracks? playing = null, ICandidateSound? sound = null)
     {
         _writer = writer;
         _store = store;
@@ -138,6 +145,7 @@ public sealed class DiscoveryShelf
         _clock = clock;
         _logger = logger;
         _playing = playing;
+        _sound = sound;
     }
 
     /// <summary>
@@ -161,6 +169,7 @@ public sealed class DiscoveryShelf
         }
 
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await SettleLateAsync(week, cancellationToken).ConfigureAwait(false);
         return await _writer.Database.ReadAsync(c => Search(c, week).Done
             ? new ShelfView(ShelfState.Ready, week, c.Query(
                 $"SELECT {EditionStore.OfferColumns} FROM release_offer o WHERE o.list = @list AND o.week = @week AND o.status IN ('offered', 'saved', 'queued') ORDER BY o.pos",
@@ -192,6 +201,19 @@ public sealed class DiscoveryShelf
             return GraphRefreshOutcome.Done;
         }
 
+        if (await HearsAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return await RunBySoundAsync(week, search.Spent, cancellationToken).ConfigureAwait(false);
+        }
+
+        // The model went away in the middle of the week: what was found with it is the shelf of the graph.
+        if (await HasCopiesAsync(week, cancellationToken).ConfigureAwait(false))
+        {
+            await SettleAsync(week, cancellationToken).ConfigureAwait(false);
+            _store.NotifyChanged();
+            return GraphRefreshOutcome.Done;
+        }
+
         if (!MayAsk())
         {
             return GraphRefreshOutcome.Deferred;
@@ -199,7 +221,7 @@ public sealed class DiscoveryShelf
 
         var profile = await _affinities.LoadAsync(cancellationToken).ConfigureAwait(false);
         var graph = await _graph.LoadAsync(cancellationToken).ConfigureAwait(false);
-        var pool = await _writer.Database.ReadAsync(c => Candidates.Read(c, week, profile, graph, _clock.GetUtcNow(), _clock.LocalTimeZone), cancellationToken).ConfigureAwait(false);
+        var pool = await _writer.Database.ReadAsync(c => Candidates.Read(c, week, profile, graph, _clock.GetUtcNow(), _clock.LocalTimeZone, Budget), cancellationToken).ConfigureAwait(false);
         await _writer.ExecuteAsync(c => c.Execute("DELETE FROM discovery_search WHERE week < @week", ("@week", week)), cancellationToken).ConfigureAwait(false);
         var run = new Run(this, week, search.Spent, pool.Found, cancellationToken);
         try
@@ -239,7 +261,8 @@ public sealed class DiscoveryShelf
 
     private long Now => _clock.GetUtcNow().ToUnixTimeMilliseconds();
 
-    private bool MayAsk() => _store.Local.Hour is >= EditionSchedule.NightHour and < NightEnd && _network is { IsConnected: true, IsUnmetered: true } && _playing is not { IsPlaying: true };
+    private bool MayAsk(bool sound = false) => (sound ? _store.Local.Hour < SoundNightEnd : _store.Local.Hour is >= EditionSchedule.NightHour and < NightEnd) &&
+        _network is { IsConnected: true, IsUnmetered: true } && _playing is not { IsPlaying: true };
 
     private static (int Spent, bool Done) Search(SqliteConnection connection, DateOnly week) => Search(connection, EditionSchedule.Format(week));
 
@@ -256,42 +279,63 @@ public sealed class DiscoveryShelf
 
         foreach (var style in pool.Styles.Take(Styles))
         {
-            if (run.Found >= Size || run.Spent >= Budget)
+            if (run.Found >= Size || run.Spent >= run.Budget)
             {
                 return;
             }
 
-            if (await run.BeginAsync(StylePrefix + style, SourceIds.Bandcamp).ConfigureAwait(false) != Turn.Ask)
+            if (await AskStyleAsync(run, pool, styles, style, ReleasesPerStyle).ConfigureAwait(false) is not { } releases)
             {
                 continue;
             }
 
-            IReadOnlyList<StyleRelease> releases;
-            try
+            foreach (var release in releases)
             {
-                releases = await styles.NewReleasesAsync(style, run.Intent, run.Token).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is SourceSearchException or RequestBudgetException)
-            {
-                run.Missed();
-                continue;
-            }
-
-            foreach (var release in releases.Where(r => !pool.IsUnwelcome(r.Artist) && !pool.IsOwned(r.Artist, r.Title) && !pool.Offered.Contains(ReleaseOffer.BandcampPrefix + r.Id)).DistinctBy(r => TextNormalizer.Normalize(r.Artist))
-                .Take(ReleasesPerStyle))
-            {
-                pool.Offered.Add(ReleaseOffer.BandcampPrefix + release.Id);
-                await run.OfferAsync(new ReleaseOffer(0, ReleaseOffer.BandcampPrefix + release.Id, release.Artist, release.Title)
-                {
-                    Date = release.Date, Url = release.Url, Copy = release.Track, Reason = new Explanation(ExplanationKind.NewInStyle, null, release.Artist, style),
-                }).ConfigureAwait(false);
+                await run.OfferAsync(release).ConfigureAwait(false);
             }
 
             await run.AnsweredAsync().ConfigureAwait(false);
         }
     }
 
+    // One request gives the new releases of a style: one of an artist, and nothing the collection or an earlier shelf has.
+    private static async Task<IReadOnlyList<ReleaseOffer>?> AskStyleAsync(Run run, Candidates pool, IStyleReleases styles, string style, int most)
+    {
+        if (await run.BeginAsync(StylePrefix + style, SourceIds.Bandcamp).ConfigureAwait(false) != Turn.Ask)
+        {
+            return null;
+        }
+
+        IReadOnlyList<StyleRelease> releases;
+        try
+        {
+            releases = await styles.NewReleasesAsync(style, run.Intent, run.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is SourceSearchException or RequestBudgetException)
+        {
+            run.Missed();
+            return null;
+        }
+
+        var chosen = releases.Where(r => !pool.IsUnwelcome(r.Artist) && !pool.IsOwned(r.Artist, r.Title) && !pool.Offered.Contains(ReleaseOffer.BandcampPrefix + r.Id))
+            .DistinctBy(r => TextNormalizer.Normalize(r.Artist)).Take(most).Select(release => new ReleaseOffer(0, ReleaseOffer.BandcampPrefix + release.Id, release.Artist, release.Title)
+            {
+                Date = release.Date, Url = release.Url, Copy = release.Track, Reason = new Explanation(ExplanationKind.NewInStyle, null, release.Artist, style),
+            }).ToArray();
+        pool.Offered.UnionWith(chosen.Select(offer => offer.Key));
+        return chosen;
+    }
+
     private async Task ArtistAsync(Run run, ReleaseOffer artist)
+    {
+        if ((await FindCopyAsync(run, artist, original: false).ConfigureAwait(false)).Copy is { } copy)
+        {
+            await run.OfferAsync(artist with { Copy = copy }).ConfigureAwait(false);
+        }
+    }
+
+    // Asks the sources one after another. Missing: every one has answered that it has nothing.
+    private async Task<(RawResult? Copy, bool Missing)> FindCopyAsync(Run run, ReleaseOffer artist, bool original)
     {
         var everyoneAnswered = true;
         foreach (var source in _sources.Where(s => s.IsEnabled))
@@ -301,17 +345,16 @@ public sealed class DiscoveryShelf
                 case Turn.Answered:
                     continue;
                 case Turn.Spent:
-                    return;
+                    return (null, false);
             }
 
             try
             {
-                var copy = (await source.FindTracksAsync(artist.Artist, run.Intent, run.Token).ConfigureAwait(false)).FirstOrDefault(r =>
+                var copies = (await source.FindTracksAsync(artist.Artist, run.Intent, run.Token).ConfigureAwait(false)).Where(r =>
                     !r.ArtistIsChannel && r.Restriction == SourceRestriction.None && r.StreamAvailable != false && RecordingMatcher.ArtistSimilarity([artist.Artist], r.Artists) >= SameArtist);
-                if (copy is not null)
+                if ((original ? copies.FirstOrDefault(IsOriginal) : copies.FirstOrDefault()) is { } copy)
                 {
-                    await run.OfferAsync(artist with { Copy = copy }).ConfigureAwait(false);
-                    return;
+                    return (copy, false);
                 }
 
                 await run.AnsweredAsync().ConfigureAwait(false);
@@ -319,7 +362,7 @@ public sealed class DiscoveryShelf
             catch (RequestBudgetException)
             {
                 run.Missed();
-                return;
+                return (null, false);
             }
             catch (SourceSearchException exception)
             {
@@ -334,7 +377,13 @@ public sealed class DiscoveryShelf
         {
             await _writer.ExecuteAsync(c => EditionStore.WriteOffer(c, List, artist with { Status = OfferStatus.Missing }, null, 0, Now), run.Token).ConfigureAwait(false);
         }
+
+        return (null, everyoneAnswered);
     }
+
+    // A live take or a remix does not tell how the artist sounds.
+    private static bool IsOriginal(RawResult copy) => (ResultNormalizer.Normalize(copy).Version &
+        (RecordingVersion.Live | RecordingVersion.Remix | RecordingVersion.Cover | RecordingVersion.Karaoke | RecordingVersion.Altered | RecordingVersion.Tribute | RecordingVersion.Lullaby)) == 0;
 
     // The pages SoundCloud gives its public key on are no searches and carry nothing of the candidate.
     private static bool IsSearch(Uri uri) => uri.IdnHost is not ("soundcloud.com" or "www.soundcloud.com") && !uri.IdnHost.EndsWith(".sndcdn.com", StringComparison.Ordinal);
@@ -360,13 +409,32 @@ public sealed class DiscoveryShelf
         private (string Key, string Source) _question;
         private Exception? _stopped;
 
-        internal Run(DiscoveryShelf shelf, string week, int spent, int found, CancellationToken token)
+        private readonly bool _sound;
+
+        internal Run(DiscoveryShelf shelf, string week, int spent, int found, CancellationToken token, bool sound = false)
         {
-            (_shelf, _week, Spent, Found, Token) = (shelf, week, spent, found, token);
+            (_shelf, _week, Spent, Found, Token, _sound) = (shelf, week, spent, found, token, sound);
             Intent = OutboundIntent.DiscoveryCandidates(() => shelf._playing is not { IsPlaying: true }, ReserveAsync);
+
+            // The extractor asks this right before its process starts; HTTP requests ask for the reason, too.
+            FragmentIntent = OutboundIntent.DiscoveryCandidates(() => shelf.MayAsk(sound), (_, _) =>
+            {
+                Check();
+                return Task.CompletedTask;
+            });
         }
 
         internal OutboundIntent Intent { get; }
+
+        /// <summary>
+        /// The searches of the week.
+        /// </summary>
+        internal int Budget => _sound ? SoundBudget : DiscoveryShelf.Budget;
+
+        /// <summary>
+        /// The same operation for the fragments, which are counted on their own.
+        /// </summary>
+        internal OutboundIntent FragmentIntent { get; }
 
         internal CancellationToken Token { get; }
 
@@ -444,7 +512,7 @@ public sealed class DiscoveryShelf
         }
 
         // Asked right before every request: the night may have ended, or the phone left the Wi-Fi, since the last one.
-        private void Check()
+        internal void Check()
         {
             Token.ThrowIfCancellationRequested();
             if (_shelf._playing is { IsPlaying: true })
@@ -452,7 +520,7 @@ public sealed class DiscoveryShelf
                 throw new PlaybackDeferredException();
             }
 
-            if (!_shelf.MayAsk())
+            if (!_shelf.MayAsk(_sound))
             {
                 throw new OutboundWifiRequiredException();
             }
@@ -504,7 +572,7 @@ public sealed class DiscoveryShelf
         /// </summary>
         internal bool IsOwned(string artist, string title) => _owned.Contains((TextNormalizer.Normalize(artist), TextNormalizer.Normalize(title)));
 
-        internal static Candidates Read(SqliteConnection connection, string week, TasteProfile profile, ArtistGraph graph, DateTimeOffset now, TimeZoneInfo zone)
+        internal static Candidates Read(SqliteConnection connection, string week, TasteProfile profile, ArtistGraph graph, DateTimeOffset now, TimeZoneInfo zone, int most)
         {
             var data = RankingData.Read(connection, now.ToUnixTimeMilliseconds(), zone.GetUtcOffset(now));
             var context = data.Context(profile, graph, 1, 0);
@@ -526,7 +594,7 @@ public sealed class DiscoveryShelf
             var own = data.Nodes.Values.ToHashSet(StringComparer.Ordinal);
             var artists = graph.Rank(seeds).Where(r => r.Key.StartsWith("mbid:", StringComparison.Ordinal) && !own.Contains(r.Key) && data.Names.ContainsKey(r.Key) &&
                     !names.Contains(TextNormalizer.Normalize(data.Names[r.Key])) && !offered.Contains(r.Key))
-                .OrderByDescending(r => r.Value).ThenBy(r => r.Key, StringComparer.Ordinal).Take(Budget)
+                .OrderByDescending(r => r.Value).ThenBy(r => r.Key, StringComparer.Ordinal).Take(most)
                 .Select(r =>
                 {
                     var name = data.Names[r.Key];

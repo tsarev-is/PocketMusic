@@ -84,6 +84,32 @@ public sealed record TrackSound(string? State, double? Bpm = null, SoundMoods? M
 }
 
 /// <summary>
+/// How a recording sounds, as the generated lists compare it.
+/// </summary>
+/// <param name="Vector">
+/// The vector with the length 1.
+/// </param>
+/// <param name="Moods">
+/// The moods.
+/// </param>
+/// <param name="Voice">
+/// The probability of a voice.
+/// </param>
+/// <param name="Arousal">
+/// From 1 to 9.
+/// </param>
+/// <param name="Valence">
+/// From 1 to 9.
+/// </param>
+/// <param name="Bpm">
+/// The tempo.
+/// </param>
+/// <param name="Style">
+/// The surest style as Discogs names it.
+/// </param>
+internal sealed record SoundTraits(float[] Vector, SoundMoods Moods, double Voice, double? Arousal, double? Valence, double? Bpm, string? Style = null);
+
+/// <summary>
 /// Vectors that can be compared with each other: one version of the models, one basis.
 /// </summary>
 /// <param name="Model">
@@ -312,6 +338,42 @@ public sealed class SoundStore(LibraryDbWriter writer, TimeProvider time, Librar
         return new SoundVectors(model, c.Query("SELECT recording_id, emb_f16 FROM track_vec WHERE model = @model AND state = 'done'",
             r => (Recording: r.GetInt64(0), Vector: SoundMath.Unpack((byte[])r[1])), ("@model", model)).ToDictionary(v => v.Recording, v => v.Vector));
     });
+
+    /// <summary>
+    /// Reads how every recording sounds by the version of the models in use. Nothing is there before the first description.
+    /// </summary>
+    /// <param name="connection">
+    /// The library.
+    /// </param>
+    /// <returns>
+    /// The version and the descriptions by recording, the vectors with the length 1.
+    /// </returns>
+    internal static (string? Model, IReadOnlyDictionary<long, SoundTraits> Traits) ReadTraits(SqliteConnection connection)
+    {
+        if (connection.Scalar<string?>("SELECT " + ActiveModel) is not { } model) return (null, new Dictionary<long, SoundTraits>());
+        return (model, connection.Query("SELECT recording_id, emb_f16, moods, voice, arousal, valence, bpm, styles_topk FROM track_vec WHERE model = @model AND state = 'done'",
+            r => (Recording: r.GetInt64(0), Traits: new SoundTraits(SoundMath.Normalize(SoundMath.Unpack((byte[])r[1])), ReadMoods(r.GetStringOrNull(2)) ?? new(0, 0, 0, 0, 0),
+                r.GetDoubleOrNull(3) ?? 0.5, r.GetDoubleOrNull(4), r.GetDoubleOrNull(5), r.GetDoubleOrNull(6), ReadStyles(r.GetStringOrNull(7)).FirstOrDefault()?.Name)),
+            ("@model", model)).ToDictionary(v => v.Recording, v => v.Traits));
+    }
+
+    /// <summary>
+    /// Brings whole vectors of a version, which did not come from this table, into the form its rows are kept in.
+    /// </summary>
+    /// <param name="connection">
+    /// The library.
+    /// </param>
+    /// <param name="model">
+    /// The version.
+    /// </param>
+    /// <returns>
+    /// Makes a vector of the length 1 that can be compared with <see cref="ReadTraits"/>.
+    /// </returns>
+    internal static Func<float[], float[]> ReadProjection(SqliteConnection connection, string model)
+    {
+        var basis = ReadBasis(connection, model);
+        return vector => SoundMath.Normalize(basis is null ? vector : basis.Project(vector));
+    }
 
     /// <summary>
     /// Reads what is known of the sound of a track. A track only the new version has heard is described by the new version.

@@ -85,7 +85,14 @@ public static class EditionTexts
     /// </summary>
     internal const string Candidates = "Кандидаты „Открытий“",
         CandidatesHint = "Раз в неделю ночью по Wi-Fi приложение ищет в YouTube Music, Bandcamp и SoundCloud исполнителей, которых нет в коллекции, " +
-            "и новинки ваших главных стилей в Bandcamp. Уходят только имена этих исполнителей и названия стилей";
+            "и новинки ваших главных стилей в Bandcamp. Если установлен анализ звучания, загружает до 100 фрагментов найденного и сравнивает их на телефоне. " +
+            "Уходят только имена этих исполнителей, названия стилей и запросы фрагментов";
+
+    /// <summary>
+    /// What stands in the place of the two lists of the sound on «Главная» before they come out.
+    /// </summary>
+    internal const string MoodHint = "Появится после недели прослушиваний с анализом звучания",
+        RightNowHint = "Появится, когда накопится история в это время суток";
 
     /// <summary>
     /// The name of what a state stands for.
@@ -128,6 +135,31 @@ public static class EditionTexts
     };
 
     /// <summary>
+    /// When the next edition of a list comes, with the hour for a list that comes out several times a day.
+    /// </summary>
+    /// <param name="state">
+    /// The state of the list.
+    /// </param>
+    /// <param name="today">
+    /// Today.
+    /// </param>
+    /// <returns>
+    /// «Обновится в 12:00», «Обновится в понедельник».
+    /// </returns>
+    public static string Next(EditionState state, DateOnly today) => state.NextHour is { } hour ? "Обновится в " + Hour(hour) : Next(state.Next, today);
+
+    /// <summary>
+    /// An hour on the clock.
+    /// </summary>
+    /// <param name="hour">
+    /// From 0 to 23.
+    /// </param>
+    /// <returns>
+    /// «08:00».
+    /// </returns>
+    public static string Hour(int hour) => new TimeOnly(hour, 0).ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>
     /// The day of an edition.
     /// </summary>
     /// <param name="day">
@@ -153,7 +185,7 @@ public static class EditionTexts
     public static string PlaylistName(Edition edition)
     {
         var day = edition.Day.ToString("d MMM", Russian);
-        return edition.Title + " · " + (day.EndsWith('.') || edition.Day.Month == 5 ? day : day + ".");
+        return edition.Title + " · " + (day.EndsWith('.') || edition.Day.Month == 5 ? day : day + ".") + (edition.Hour is { } hour ? ", " + Hour(hour) : string.Empty);
     }
 
     /// <summary>
@@ -175,6 +207,8 @@ public static class EditionTexts
         EditionHint.NoListens => ("Пока пусто", "Послушайте немного, и здесь появятся треки"),
         EditionHint.NoReleases => ("Новинок нет", "Подпишитесь на исполнителей, чтобы видеть их новинки"),
         EditionHint.SmallCollection => ("Миксов пока нет", "Для микса нужно хотя бы 30 треков похожих исполнителей"),
+        EditionHint.NoSoundOfWeek => ("Пока рано", MoodHint),
+        EditionHint.QuietSlot => ("Пока рано", RightNowHint),
         _ => ("Выпуск ещё собирается", "Он появится здесь сам"),
     };
 
@@ -197,7 +231,7 @@ public static class EditionTexts
             return Hint(state.Hint ?? EditionHint.NotReady).Text;
         }
 
-        var update = state.Delayed ? Delayed : Next(state.Next, today);
+        var update = state.Delayed ? Delayed : Next(state, today);
         return string.Join("\n", new[] { state.Subtitle, update, state.ColdStart ? ColdStart : null }.Where(line => !string.IsNullOrEmpty(line)));
     }
 

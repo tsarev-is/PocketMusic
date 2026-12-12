@@ -183,6 +183,7 @@ public static class TableClasses
         ["release_offer"] = TableClass.Private,
         ["discovery_shelf"] = TableClass.Private,
         ["discovery_search"] = TableClass.Private,
+        ["discovery_candidate"] = TableClass.Private,
         ["fresh_release"] = TableClass.Excluded,
         ["affinity_dirty"] = TableClass.Excluded,
         ["graph_stale"] = TableClass.Excluded,

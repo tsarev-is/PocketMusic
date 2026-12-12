@@ -18,6 +18,11 @@ internal enum SlotState { Loading, Data, Hint, Error }
 internal sealed record HomeSlot(HomeSection Section, SlotState State)
 {
     internal IReadOnlyList<EditionState> Editions { get; init; } = [];
+
+    /// <summary>
+    /// The lists with a place of their own on the shelf that have nothing to show now: a hint stands there, also while the shelf has no edition at all.
+    /// </summary>
+    internal IReadOnlyList<EditionList> Awaited { get; init; } = [];
     internal IReadOnlyList<RadioArtist> Artists { get; init; } = [];
     internal bool Skeleton { get; init; }
     internal DateOnly Today { get; init; }
@@ -51,7 +56,7 @@ public sealed partial class HomeViewModel
     {
         var before = Slot(slot.Section);
         if (before.State == slot.State && before.Today == slot.Today && before.Skeleton == slot.Skeleton &&
-            before.Editions.SequenceEqual(slot.Editions) && before.Artists.SequenceEqual(slot.Artists)) return;
+            before.Editions.SequenceEqual(slot.Editions) && before.Awaited.SequenceEqual(slot.Awaited) && before.Artists.SequenceEqual(slot.Artists)) return;
 
         _slots[(int)slot.Section] = slot;
         OnPropertyChanged(nameof(Slots));
@@ -98,7 +103,7 @@ public sealed partial class HomeViewModel
         if (_editions is null) return;
         EditionList[] lists = section switch
         {
-            HomeSection.ForYou => [EditionCatalog.Mix, EditionCatalog.OnRepeat, EditionCatalog.FavoritesMix],
+            HomeSection.ForYou => [EditionCatalog.Mix, EditionCatalog.OnRepeat, EditionCatalog.FavoritesMix, EditionCatalog.WeeklyMood, EditionCatalog.RightNow],
             HomeSection.Radar => [EditionCatalog.ReleaseRadar],
             HomeSection.Discoveries => [EditionCatalog.Discoveries],
             HomeSection.Forgotten => [EditionCatalog.ForgottenFavorites],
@@ -130,6 +135,7 @@ public sealed partial class HomeViewModel
             return new(section, cards.Count == 0 ? SlotState.Hint : SlotState.Data)
             {
                 Editions = cards,
+                Awaited = lists.Where(list => (list == EditionCatalog.WeeklyMood || list == EditionCatalog.RightNow) && cards.All(card => card.List != list)).ToArray(),
                 Today = DateOnly.FromDateTime(Clock.GetLocalNow().DateTime),
             };
         }
@@ -177,6 +183,7 @@ public sealed partial class HomeViewModel
         HomeSection.Forgotten => new EditionRef(EditionCatalog.ForgottenFavorites.Generator),
         _ => throw new ArgumentOutOfRangeException(nameof(section)),
     });
+    internal void OpenList(EditionList list) => _navigator.Open(new EditionRef(list.Generator));
     internal void OpenEdition(EditionState card) =>
         _navigator.Open(new EditionRef(card.List.Generator, card.Slot, card.IssueId) { FromHome = true });
     internal void OpenRadio(string subtitle) => _navigator.Open(new MyRadioRef(subtitle));

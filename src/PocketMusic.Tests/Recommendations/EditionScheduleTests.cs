@@ -52,8 +52,38 @@ public sealed class EditionScheduleTests
             Assert.That(EditionSchedule.NextNight(Utc(14, 3), TimeZoneInfo.Utc), Is.EqualTo(Utc(15, 3)));
             Assert.That(EditionSchedule.NextChange(Utc(14, 3), TimeZoneInfo.Utc), Is.EqualTo(Utc(14, 4)));
             Assert.That(EditionSchedule.NextChange(Utc(14, 4), TimeZoneInfo.Utc), Is.EqualTo(Utc(14, 6)));
-            Assert.That(EditionSchedule.NextChange(Utc(14, 6), TimeZoneInfo.Utc), Is.EqualTo(Utc(15, 0)), "«завтра» becomes «сегодня»");
+            Assert.That(EditionSchedule.NextChange(Utc(14, 6), TimeZoneInfo.Utc), Is.EqualTo(Utc(14, 8)), "«Сейчас подходит»");
+            Assert.That(EditionSchedule.NextChange(Utc(14, 20), TimeZoneInfo.Utc), Is.EqualTo(Utc(15, 0)), "«завтра» becomes «сегодня»");
         });
+    }
+
+    [Test]
+    public void WhatFitsNowComesOutEveryFourHoursByTheClockOfThePhone()
+    {
+        var list = EditionCatalog.RightNow;
+        Assert.Multiple(() =>
+        {
+            Assert.That(EditionSchedule.DueAt(list, At(14, 3, 59)), Is.EqualTo(At(14, 0)));
+            Assert.That(EditionSchedule.DueAt(list, At(14, 8)), Is.EqualTo(At(14, 8)));
+            Assert.That(EditionSchedule.NextAt(list, At(14, 21)), Is.EqualTo(At(15, 0)));
+            Assert.That(EditionSchedule.TargetAt(list, At(14, 6, 30)), Is.EqualTo(At(14, 4)));
+            Assert.That(EditionSchedule.TargetAt(list, At(14, 7, 30)), Is.EqualTo(At(14, 8)), "made half an hour ahead");
+            Assert.That(EditionSchedule.Key(list, At(14, 8)), Is.EqualTo("2026-12-14T08"));
+            Assert.That(EditionSchedule.ParseKey(list, "2026-12-14T08"), Is.EqualTo(At(14, 8)));
+            Assert.That(EditionSchedule.Key(EditionCatalog.Mix, At(14, 4)), Is.EqualTo("2026-12-14"));
+            Assert.That(EditionSchedule.NextSlot(Utc(14, 6), TimeZoneInfo.Utc), Is.EqualTo(Utc(14, 8).AddMinutes(-30)));
+            Assert.That(EditionSchedule.NextSlot(Utc(14, 8).AddMinutes(-30), TimeZoneInfo.Utc), Is.EqualTo(Utc(14, 12).AddMinutes(-30)));
+            Assert.That(EditionSchedule.NextSlot(Utc(14, 6), TimeZoneInfo.CreateCustomTimeZone("east", TimeSpan.FromHours(3), "east", "east")), Is.EqualTo(Utc(14, 9).AddMinutes(-30)), "noon there");
+        });
+    }
+
+    [Test]
+    public void TheShelfOfTheNewWeekIsSearchedFromMidnightOfMonday()
+    {
+        Assert.That(EditionSchedule.ShelfWeek(At(13, 23, 59)), Is.EqualTo(Day(7)));
+        Assert.That(EditionSchedule.ShelfWeek(At(14, 0)), Is.EqualTo(Day(14)));
+        Assert.That(EditionSchedule.ShelfWeek(At(16, 1)), Is.EqualTo(Day(14)));
+        Assert.That(EditionSchedule.NextMidnight(Utc(14, 0), TimeZoneInfo.Utc), Is.EqualTo(Utc(15, 0)));
     }
 
     [Test]

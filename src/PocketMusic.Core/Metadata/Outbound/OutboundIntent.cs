@@ -173,9 +173,9 @@ public sealed class OutboundIntent
     public static OutboundIntent SelectedDownload(bool wifiOnly) => new(OutboundOperation.Download, wifiOnly);
 
     /// <summary>
-    /// A preview the owner explicitly started.
+    /// A preview the owner explicitly started, or the fragment of a candidate the night search hears under its own operation.
     /// </summary>
-    public static OutboundIntent SelectedPreview => new(OutboundOperation.Preview);
+    public static OutboundIntent SelectedPreview => CurrentAutomatic?.Intent ?? new(OutboundOperation.Preview);
 
     /// <summary>
     /// Metadata enrichment for an imported file.
@@ -211,7 +211,7 @@ public sealed class OutboundIntent
         new(OutboundOperation.NewReleases, wifiOnly: true) { MayDispatch = mayDispatch };
 
     /// <summary>
-    /// The night search for the shelf «Можно скачать»: on Wi-Fi only, and never while music plays.
+    /// The night search for the shelf «Можно скачать» and the fragments of what it found: on Wi-Fi only, and never while music plays.
     /// </summary>
     /// <param name="mayDispatch">
     /// Tells whether a request may go out now.

@@ -90,6 +90,92 @@ public sealed class EditionJobsTests
         Assert.That(_jobs.KindOf(7), Is.Null);
     }
 
+    [Test]
+    public void TheShelfWithFragmentsWorksFromMidnightAndGoesOnTheSameNight()
+    {
+        var jobs = new EditionJobs(_table, AllIds, _clock);
+        jobs.Arm(network: true, shelf: true);
+        Assert.That(At(EditionJobKind.ShelfCharging), Is.EqualTo(Utc(2, 0)));
+        Assert.That(At(EditionJobKind.ShelfIdle), Is.EqualTo(Utc(2, 0)));
+
+        // The system lets a job run for minutes: what is left goes on a little later, and a start of the process does not move it.
+        _clock.SetUtcNow(Utc(2, 1));
+        End(EditionJobKind.ShelfCharging, made: false);
+        Assert.That(At(EditionJobKind.ShelfCharging), Is.EqualTo(Utc(2, 1) + EditionJobs.GoOn));
+        Assert.That(At(EditionJobKind.ShelfIdle), Is.EqualTo(Utc(2, 0)), "the other condition keeps its chance");
+        jobs.Arm(network: true, shelf: true);
+        Assert.That(At(EditionJobKind.ShelfCharging), Is.EqualTo(Utc(2, 1) + EditionJobs.GoOn));
+
+        _clock.SetUtcNow(Utc(2, 2));
+        End(EditionJobKind.ShelfCharging, made: true);
+        Assert.That((At(EditionJobKind.ShelfCharging), At(EditionJobKind.ShelfIdle)), Is.EqualTo((Utc(3, 0), Utc(3, 0))), "done for this night under both conditions");
+
+        _clock.SetUtcNow(Utc(3, 4));
+        End(EditionJobKind.ShelfIdle, made: false);
+        Assert.That(At(EditionJobKind.ShelfIdle), Is.EqualTo(Utc(4, 0)), "the night is over at four");
+
+        jobs.Arm(network: true, shelf: false);
+        Assert.That(_table.Armed.Select(j => j.Kind), Has.None.EqualTo(EditionJobKind.ShelfCharging).And.None.EqualTo(EditionJobKind.ShelfIdle), "switched off");
+
+        void End(EditionJobKind kind, bool made)
+        {
+            var id = _table.Jobs.First(j => j.Value.Kind == kind).Key;
+            jobs.Ended(id, made, network: true, shelf: true);
+            _table.Jobs.Remove(id);
+        }
+    }
+
+    [Test]
+    public void AShelfThatIsFirstArmedAtNightBeginsTheSameNight()
+    {
+        _table.Jobs.Clear();
+        _clock.SetUtcNow(Utc(2, 1));
+        var jobs = new EditionJobs(_table, AllIds, _clock);
+
+        jobs.Arm(network: true, shelf: true);
+
+        Assert.That((At(EditionJobKind.ShelfCharging), At(EditionJobKind.ShelfIdle)), Is.EqualTo((Utc(2, 1), Utc(2, 1))), "one in the morning of Monday");
+        jobs.Arm(network: true, shelf: true);
+        Assert.That(_table.Armed.Count(j => j.Kind is EditionJobKind.ShelfCharging or EditionJobKind.ShelfIdle), Is.EqualTo(2));
+
+        // It has done its work: the next one is tomorrow, whatever job ends or starts after it.
+        var id = _table.Jobs.First(j => j.Value.Kind == EditionJobKind.ShelfIdle).Key;
+        jobs.Ended(id, made: true, network: true, shelf: true);
+        _table.Jobs.Remove(id);
+        jobs.Arm(network: true, shelf: true);
+        Assert.That((At(EditionJobKind.ShelfCharging), At(EditionJobKind.ShelfIdle)), Is.EqualTo((Utc(3, 0), Utc(3, 0))));
+
+        // The consent goes and comes back in the same hour, then by day.
+        jobs.Arm(network: true, shelf: false);
+        jobs.Arm(network: true, shelf: true);
+        Assert.That(At(EditionJobKind.ShelfCharging), Is.EqualTo(Utc(2, 1)));
+        jobs.Arm(network: true, shelf: false);
+        _clock.SetUtcNow(Utc(2, 4));
+        jobs.Arm(network: true, shelf: true);
+        Assert.That(At(EditionJobKind.ShelfCharging), Is.EqualTo(Utc(3, 0)), "the night is over at four");
+    }
+
+    [Test]
+    public void WhatFitsNowIsMadeHalfAnHourBeforeEachOfItsHours()
+    {
+        var jobs = new EditionJobs(_table, AllIds, _clock);
+        jobs.Arm(network: false);
+        Assert.That(At(EditionJobKind.Slots), Is.EqualTo(Utc(1, 16).AddMinutes(-30)));
+
+        _clock.SetUtcNow(Utc(1, 16).AddMinutes(-30));
+        var id = _table.Jobs.First(j => j.Value.Kind == EditionJobKind.Slots).Key;
+        jobs.Ended(id, made: true, network: false);
+        _table.Jobs.Remove(id);
+        Assert.That(At(EditionJobKind.Slots), Is.EqualTo(Utc(1, 20).AddMinutes(-30)));
+    }
+
+    private static readonly Dictionary<EditionJobKind, (int First, int Second)> AllIds = new(Ids)
+    {
+        [EditionJobKind.ShelfCharging] = (7, 8), [EditionJobKind.ShelfIdle] = (9, 10), [EditionJobKind.Slots] = (11, 12),
+    };
+
+    private DateTimeOffset At(EditionJobKind kind) => _table.Jobs.Values.Single(j => j.Kind == kind).At;
+
     private static DateTimeOffset Utc(int day, int hour) => new(2026, 3, day, hour, 0, 0, TimeSpan.Zero);
 
     private void Run(EditionJobKind kind, bool made = true)
