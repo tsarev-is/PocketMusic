@@ -2,4 +2,9 @@
 <resources>
     <color name="appicon_background">#14302C</color>
     <color name="pocketmusic_background">#FFFFFF</color>
+    <color name="widget_surface">#F4F5F7</color>
+    <color name="widget_pressed">#E2E5EA</color>
+    <color name="widget_primary">#111318</color>
+    <color name="widget_secondary">#4A5160</color>
+    <color name="widget_accent">#2F5FD0</color>
 </resources>

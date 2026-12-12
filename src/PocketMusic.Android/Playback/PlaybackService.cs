@@ -49,6 +49,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     private PlayerObserver _observer = null!;
     private QueueCommands _commands = null!;
     private AudioOutputMonitor _output = null!;
+    private Widget.WidgetRenderer _widget = null!;
     private EqualizerEffect _equalizerEffect = null!;
     private EqualizerController _equalizer = null!;
     private PlaybackSessionState _stream = null!;
@@ -96,12 +97,15 @@ public sealed class PlaybackService : PlaybackLibraryService
     public override void OnCreate()
     {
         base.OnCreate();
+        if (MainActivity.Current is null)
+            (Application as MainApplication)?.RequestLibraryStart();
         var services = MainApplication.Services;
         _log = services.GetRequiredService<ILogger<PlaybackService>>();
         _library = services.GetRequiredService<LibraryEvents>();
         _access = services.GetRequiredService<IStorageAccess>();
         _readable = _access.HasCollectionAccess && _access.IsMounted;
         _stream = services.GetRequiredService<PlaybackSessionState>();
+        _widget = services.GetRequiredService<Widget.WidgetRenderer>();
         _journal = services.GetRequiredService<ListeningJournal>();
         _resumePoints = services.GetRequiredService<ResumePointStore>();
         _store = services.GetRequiredService<IPlaybackSnapshotStore>();
@@ -243,7 +247,10 @@ public sealed class PlaybackService : PlaybackLibraryService
 #endif
         _observation.Detach();
         if (_restored)
+        {
             _engine.Pause();
+            _ = _widget.Updates.UpdateAsync(null);
+        }
         _session?.Release();
         _player.Release();
         _fileLeases.Clear();
@@ -304,6 +311,15 @@ public sealed class PlaybackService : PlaybackLibraryService
         switch (command)
         {
             case PlaybackSessionCommand.Restore:
+                break;
+            case PlaybackSessionCommand.WidgetNext:
+            case PlaybackSessionCommand.WidgetPrevious:
+                // WithSnapshot has restored the queue. Acknowledge the skip only after its checkpoint.
+                if (command == PlaybackSessionCommand.WidgetNext)
+                    _engine.Next();
+                else
+                    _engine.Previous();
+                await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
                 break;
             case PlaybackSessionCommand.PlayContext:
             case PlaybackSessionCommand.ReplaceQueue:
@@ -522,6 +538,12 @@ public sealed class PlaybackService : PlaybackLibraryService
     private void ShowButtons(PlaybackState state)
     {
         var buttons = _heart.Show(state);
+        if (_restored)
+        {
+            var window = _engine.Window;
+            var track = window.CurrentIndex >= 0 ? window.Items[window.CurrentIndex].Track : null;
+            _ = _widget.Updates.UpdateAsync(WidgetState.From(state, track, buttons.CanLike ? buttons.Liked : null));
+        }
         if (_session is null || _buttons == buttons)
             return;
         _buttons = buttons;

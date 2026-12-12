@@ -367,6 +367,25 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     }
 
     /// <summary>
+    /// Opens the restored selection or takes an empty player back to the root of «Главная».
+    /// </summary>
+    public void OpenFromWidget()
+    {
+        Surface?.FinishTransitions();
+        if (Surface?.HasSheet == true)
+            Surface.CloseTopSheet();
+        if (MiniPlayer?.IsVisible == true)
+        {
+            OpenNowPlaying();
+            return;
+        }
+
+        CloseNowPlaying();
+        SelectTab(TabId.Home);
+        SelectedTab.Stack.PopToRoot();
+    }
+
+    /// <summary>
     /// Opens «Сейчас играет» over the current tab.
     /// </summary>
     public void OpenNowPlaying()

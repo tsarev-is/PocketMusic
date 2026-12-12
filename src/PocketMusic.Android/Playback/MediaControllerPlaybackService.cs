@@ -205,14 +205,41 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
             ?? throw new InvalidOperationException("The session did not return a command result.");
     }
 
+    // A widget borrows its own binding. Releasing it must never disconnect the activity or stop a paused service.
+    internal async Task SkipFromWidgetAsync(bool next, CancellationToken token)
+    {
+        var connection = await _host.InvokeOnApplicationThreadAsync(BuildControllerOnLooper).ConfigureAwait(false);
+        try
+        {
+            var controller = await AwaitFuture<MediaController>(connection).WaitAsync(token).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("MediaController returned no controller.");
+            var command = next ? PlaybackSessionCommand.WidgetNext : PlaybackSessionCommand.WidgetPrevious;
+            var result = await _host.InvokeOnApplicationThreadAsync(() => SendOnLooperAsync(controller, command)).ConfigureAwait(false);
+            await result.WaitAsync(token).ConfigureAwait(false);
+        }
+        finally
+        {
+            await _host.InvokeOnApplicationThreadAsync(() =>
+            {
+                MediaController.ReleaseFuture(connection);
+                return true;
+            }).ConfigureAwait(false);
+        }
+    }
+
     private Task<MediaController> StartConnectionOnLooper()
+    {
+        _connection = BuildControllerOnLooper();
+        return ConnectAndRestoreAsync(_connection);
+    }
+
+    private IListenableFuture BuildControllerOnLooper()
     {
         using var component = new ComponentName(_context.PackageName!, PlaybackService.JavaName);
         using var token = new SessionToken(_context, component);
         using var builder = new MediaController.Builder(_context, token);
         builder.SetApplicationLooper(_looper);
-        _connection = builder.BuildAsync() ?? throw new InvalidOperationException("MediaController did not return a future.");
-        return ConnectAndRestoreAsync(_connection);
+        return builder.BuildAsync() ?? throw new InvalidOperationException("MediaController did not return a future.");
     }
 
     private void ReleaseConnectionOnLooper()

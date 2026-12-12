@@ -20,6 +20,11 @@ public sealed class RussianTextTests
         foreach (var data in resources.Root!.Elements("data"))
             Check((string)data.Attribute("name")!, data.Element("value")!.Value);
 
+        foreach (var directory in Directory.EnumerateDirectories(Path.Combine(src, "PocketMusic.Android", "Resources"), "values*"))
+            foreach (var path in Directory.EnumerateFiles(directory, "strings.xml"))
+                foreach (var entry in XDocument.Load(path).Root!.Elements())
+                    Check(Path.GetFileName(directory) + "/" + entry.Attribute("name")?.Value, entry.Value);
+
         foreach (var path in Sources(app, "*.axaml"))
         {
             var xml = XDocument.Load(path);

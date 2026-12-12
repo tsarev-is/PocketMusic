@@ -54,4 +54,9 @@ public static class PlaybackSurfaces
     /// Now Playing («Сейчас играет») surface for reactions.
     /// </summary>
     public const string NowPlaying = "now_playing";
+
+    /// <summary>
+    /// A favorite changed from the home screen.
+    /// </summary>
+    public const string Widget = "widget";
 }

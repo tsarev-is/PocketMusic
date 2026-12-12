@@ -27,6 +27,12 @@ internal static class PlaybackDebug
         var log = services.GetRequiredService<ILogger<PlaybackService>>();
         try
         {
+            if (intent.GetBooleanExtra("pm.pin-widget", false) && MainActivity.Current is { } activity)
+            {
+                intent.RemoveExtra("pm.pin-widget");
+                activity.Window?.DecorView?.Post(() => Widget.PlaybackWidgetProvider.RequestPin(activity));
+            }
+
             if (intent.GetStringExtra("selftest") == "replaygain")
                 log.LogInformation("RG_SELFTEST {Result}", ReplayGainAudioProcessor.SelfTest());
 

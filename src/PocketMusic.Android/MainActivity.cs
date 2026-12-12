@@ -138,7 +138,7 @@ public class MainActivity : AvaloniaMainActivity
         _framePresented = true;
         _startupSplash?.Remove();
         _startupSplash = null;
-        (Application as MainApplication)?.OnFirstFrame();
+        (Application as MainApplication)?.RequestLibraryStart();
     }
 
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -154,6 +154,7 @@ public class MainActivity : AvaloniaMainActivity
         HeadingAccessibility.Attach(this);
         ReceiveFiles(Intent);
         OpenDownloads(Intent);
+        OpenWidget(Intent);
         CleanSharedImages(recreated: savedInstanceState is not null);
 #if DEBUG
         PlaybackDebug.Handle(Intent);
@@ -359,11 +360,29 @@ public class MainActivity : AvaloniaMainActivity
             MainApplication.Services.GetRequiredService<PocketMusic.Shell.ShellViewModel>().SelectTab(PocketMusic.Shell.TabId.Downloads));
     }
 
+    private static void OpenWidget(global::Android.Content.Intent? intent)
+    {
+        if (intent?.GetStringExtra(Widget.WidgetRenderer.OpenExtra) != Widget.WidgetRenderer.OpenPlayer)
+            return;
+
+        intent.RemoveExtra(Widget.WidgetRenderer.OpenExtra);
+        _ = OpenAfterRestoreAsync();
+    }
+
+    private static async Task OpenAfterRestoreAsync()
+    {
+        var services = MainApplication.Services;
+        await services.GetRequiredService<MediaControllerPlaybackService>().ConnectAsync().ConfigureAwait(false);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            services.GetRequiredService<PocketMusic.Shell.ShellViewModel>().OpenFromWidget());
+    }
+
     protected override void OnNewIntent(global::Android.Content.Intent? intent)
     {
         base.OnNewIntent(intent);
         ReceiveFiles(intent);
         OpenDownloads(intent);
+        OpenWidget(intent);
 #if DEBUG
         PlaybackDebug.Handle(intent);
         DataSafetyDebug.Handle(intent);

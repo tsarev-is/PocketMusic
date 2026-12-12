@@ -60,6 +60,7 @@ public sealed partial class PlaybackCoordinator
     private OutputDevice _output = new(OutputKind.Speaker);
     private float _volume = 1;
     private Task<bool>? _queueWrite;
+    private Task _lastCheckpoint = Task.CompletedTask;
     private readonly Func<bool>? _autoplay;
     private long _skips;
 
@@ -394,9 +395,9 @@ public sealed partial class PlaybackCoordinator
     }
 
     /// <summary>
-    /// Waits for any in-flight queue snapshot write to complete.
+    /// Waits for the latest checkpoint, including skips that only change the current entry and position.
     /// </summary>
-    public Task WaitForPendingWritesAsync() => _queueWrite ?? Task.CompletedTask;
+    public Task WaitForPendingWritesAsync() => _lastCheckpoint;
 
     /// <summary>
     /// Restores the edit identified by an undo token; a removal stays undoable after later edits of the same queue.
@@ -1572,7 +1573,9 @@ public sealed partial class PlaybackCoordinator
         if (_queueHasSounded && !skipResumePoint && !_ended)
             _resumePoints?.OnSnapshotSaved(snapshot);
         var updateQueue = writeQueue || RetryQueueWrite;
+        // The library writer serializes checkpoints. Only full queue writes need retry tracking.
         var write = SaveCore(snapshot, updateQueue);
+        _lastCheckpoint = write;
         if (updateQueue)
             _queueWrite = write;
     }

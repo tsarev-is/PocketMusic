@@ -24,6 +24,7 @@ Pocket Music plays the music you keep in the phone's own folder `Music/PocketMus
 - Recommendations: reactions, reasons («Почему?»), similar artists, and settings for what the app chooses itself, computed on the phone (see "Recommendations").
 - Generated lists («Подборки»), a release radar, «Можно скачать», radios, «Умное перемешивание» and «Автопродолжение», made on the phone (see "Generated lists and radio").
 - «Итоги»: cards and a playlist of every month and of the year, made on the phone, with a picture to share by a press (see "Recaps").
+- The Pocket Music home screen widget shows the current track and playback controls. Resize it from 4×1 to 4×2 for a larger cover and ♥. Tap the cover or title to open «Сейчас играет». An empty queue opens «Главная». Play resumes the saved queue after Android reclaims the process.
 - Android Auto: the collection, playlists, generated lists, «Моё радио» and voice requests over the collection, without the network (see "Android Auto").
 - Import: «Поделиться», «Добавить файлы», ZIP archives and the search for music elsewhere on the phone (see "Import").
 - Settings: playback, storage (usage, cache, trash, hidden tracks, «Найти музыку на телефоне», «Здоровье библиотеки»), backups, appearance (theme, color from the cover) and about (version, licenses, «Диагностика»: the latest ends of the app and the local log to share).
@@ -179,6 +180,14 @@ and `bash scripts/tests/install-phone.test.sh`.
 
 The version code is computed from the version `X.Y.Z` as `X*10000 + Y*100 + Z` (the second and third numbers are at most 99).
 The app data is excluded from the Google cloud backup and from the phone-to-phone transfer.
+
+## Home screen widget
+
+Add Pocket Music from the launcher’s widget picker. A Debug launch with the extra `--ez pm.pin-widget true` requests the system pin dialog on supported launchers.
+
+The launcher chooses the larger layout from 110 dp tall. Both layouts share a local cover up to 256 px and follow the system theme. Track, playback and favorite changes refresh the widget in batches of 250 ms. There is no progress timer or scheduled job.
+
+Play and pause use the Media3 media button receiver. Previous and Next use a private receiver that binds a temporary Media3 controller. The playback service restores the queue and saves the new selection before the controller disconnects. The receiver also adds or removes favorites according to the displayed heart, using the same local database as the player.
 
 ## Android Auto
 

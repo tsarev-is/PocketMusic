@@ -65,9 +65,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     public static IServiceProvider Services => App.Services
         ?? throw new InvalidOperationException("MainApplication has not been created yet.");
 
-    private readonly TaskCompletionSource _firstFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _libraryRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    internal void OnFirstFrame() => _firstFrame.TrySetResult();
+    internal void RequestLibraryStart() => _libraryRequested.TrySetResult();
 
     public override void OnCreate()
     {
@@ -125,9 +125,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         App.ReleaseInterfaceUpdates();
         _ = Task.Run(async () =>
         {
-            // Let the activity present its first frame before competing for CPU and I/O. Background entry points
-            // also use this process and may never create an activity.
-            await Task.WhenAny(_firstFrame.Task, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
+            // Wait for the first frame on an ordinary launch. A widget or background playback needs the
+            // queue immediately and may never create an activity. Other background work keeps the fallback.
+            await Task.WhenAny(_libraryRequested.Task, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
             _ = Task.Run(() => Services.GetRequiredService<AndroidSettingsDiagnostics>().CleanAtStartup());
             await StartLibraryAsync(Services).ConfigureAwait(false);
         });
@@ -266,6 +266,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<IPlaybackSnapshotStore, PlaybackSnapshotStore>();
         services.AddSingleton<IPlaybackCatalogue, LibraryPlaybackCatalogue>();
         services.AddSingleton<PlaybackSessionState>();
+        services.AddSingleton<WidgetContent>();
+        services.AddSingleton<Widget.WidgetRenderer>();
         services.AddSingleton<EqualizerStatus>();
         services.AddSingleton<MediaControllerPlaybackService>();
         services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());

@@ -1,0 +1,5 @@
+<!-- Material Symbols Rounded Filled, from PocketMusic/Assets/Icons (Apache 2.0). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="960" android:viewportHeight="960">
+    <path android:fillColor="@color/widget_primary" android:pathData="M660 680V280Q660 263 671.5 251.5Q683 240 700.0 240.0Q717 240 728.5 251.5Q740 263 740 280V680Q740 697 728.5 708.5Q717 720 700.0 720.0Q683 720 671.5 708.5Q660 697 660 680ZM220 645V315Q220 297 232.0 286.0Q244 275 260 275Q265 275 271.0 276.0Q277 277 282 281L530 447Q539 453 543.5 461.5Q548 470 548.0 480.0Q548 490 543.5 498.5Q539 507 530 513L282 679Q277 683 271.0 684.0Q265 685 260 685Q244 685 232.0 674.0Q220 663 220 645ZM300 390 436 480 300 570ZM300 570 436 480 300 390Z" />
+</vector>

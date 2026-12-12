@@ -137,6 +137,107 @@ public sealed class ManifestTests
     }
 
     [Test]
+    public void HomeWidgetUsesResponsiveLayoutsWithoutPeriodicUpdates()
+    {
+        var receiver = Application().Elements("receiver").Single(e =>
+            (string?)e.Attribute(Android + "name") == "com.pocketmusic.widget.PlaybackWidgetProvider");
+        var metadata = receiver.Elements("meta-data").Single(e =>
+            (string?)e.Attribute(Android + "name") == "android.appwidget.provider");
+        var info = Resource("xml", "playback_widget_info");
+        Assert.Multiple(() =>
+        {
+            Assert.That((string?)receiver.Attribute(Android + "exported"), Is.EqualTo("true"));
+            Assert.That((string?)receiver.Attribute(Android + "label"), Is.EqualTo("@string/widget_name"));
+            Assert.That(receiver.Descendants("action").Select(e => (string?)e.Attribute(Android + "name")),
+                Is.EqualTo(new[] { "android.appwidget.action.APPWIDGET_UPDATE" }));
+            Assert.That((string?)metadata.Attribute(Android + "resource"), Is.EqualTo("@xml/playback_widget_info"));
+            Assert.That((string?)info.Attribute(Android + "widgetCategory"), Is.EqualTo("home_screen"));
+            Assert.That((string?)info.Attribute(Android + "updatePeriodMillis"), Is.EqualTo("0"));
+            Assert.That((string?)info.Attribute(Android + "targetCellWidth"), Is.EqualTo("4"));
+            Assert.That((string?)info.Attribute(Android + "targetCellHeight"), Is.EqualTo("1"));
+            Assert.That((string?)info.Attribute(Android + "resizeMode"), Is.EqualTo("horizontal|vertical"));
+            Assert.That((string?)info.Attribute(Android + "previewLayout"), Is.EqualTo("@layout/widget_small"));
+            Assert.That((string?)info.Attribute(Android + "initialLayout"), Is.EqualTo("@layout/widget_small"));
+        });
+    }
+
+    [TestCase("widget_small", "48dp", false)]
+    [TestCase("widget_large", "match_parent", true)]
+    public void HomeWidgetShowsTheTrackAndDescribesEveryButton(string layout, string artHeight, bool heart)
+    {
+        var view = Resource("layout", layout);
+        var strings = Resource("values", "strings").Elements("string").ToDictionary(e => "@string/" + e.Attribute("name")!.Value, e => e.Value);
+        var buttons = view.Descendants("ImageButton").ToArray();
+        var expected = new List<string> { "Предыдущий трек", "Играть", "Следующий трек" };
+        if (heart)
+            expected.Insert(0, "Добавить в любимое");
+        Assert.Multiple(() =>
+        {
+            Assert.That(strings["@string/widget_name"], Is.EqualTo("Pocket Music"));
+            Assert.That(strings["@string/widget_empty"], Is.EqualTo("Нажмите, чтобы выбрать музыку"));
+            Assert.That(strings["@string/widget_pause"], Is.EqualTo("Пауза"));
+            Assert.That(strings["@string/widget_unlike"], Is.EqualTo("Убрать из любимого"));
+            Assert.That(buttons.Select(b => strings[(string)b.Attribute(Android + "contentDescription")!]), Is.EqualTo(expected));
+            Assert.That(view.Descendants("TextView").Select(t => (string?)t.Attribute(Android + "id")),
+                Is.EqualTo(new[] { "@+id/widget_title", "@+id/widget_artist" }));
+            Assert.That((string?)view.Descendants("ImageView").Single().Attribute(Android + "layout_height"), Is.EqualTo(artHeight));
+            Assert.That(view.Descendants("ProgressBar"), Is.Empty);
+            Assert.That((string?)view.Attribute(Android + "background"), Is.EqualTo("@drawable/widget_background"));
+        });
+    }
+
+    [Test]
+    public void LargeWidgetFitsTheWholeCoverAndReservesOneRowForTransport()
+    {
+        var layout = Resource("layout", "widget_large");
+        var cover = layout.Descendants("ImageView").Single();
+        var transport = layout.Descendants("ImageButton").Single(e => (string?)e.Attribute(Android + "id") == "@+id/widget_play").Parent!;
+        Assert.Multiple(() =>
+        {
+            Assert.That((string?)cover.Attribute(Android + "layout_width"), Is.EqualTo("wrap_content"));
+            Assert.That((string?)cover.Attribute(Android + "adjustViewBounds"), Is.EqualTo("true"));
+            Assert.That((string?)cover.Attribute(Android + "maxWidth"), Is.EqualTo("180dp"));
+            Assert.That((string?)cover.Attribute(Android + "scaleType"), Is.EqualTo("fitCenter"));
+            Assert.That(transport.Elements("ImageButton").Select(e => (string?)e.Attribute(Android + "id")),
+                Is.EqualTo(new[] { "@+id/widget_previous", "@+id/widget_play", "@+id/widget_next" }));
+        });
+    }
+
+    [Test]
+    public void WidgetSkipsUseAPrivateControllerBindingAndLeaveTheServiceRunning()
+    {
+        var root = RepositoryPaths.File("src", "PocketMusic.Android");
+        var receiver = File.ReadAllText(Path.Combine(root, "Widget", "PlaybackWidgetProvider.cs"));
+        var renderer = File.ReadAllText(Path.Combine(root, "Widget", "WidgetRenderer.cs"));
+        var controller = File.ReadAllText(Path.Combine(root, "Playback", "MediaControllerPlaybackService.cs"));
+        var service = File.ReadAllText(Path.Combine(root, "Playback", "PlaybackService.cs"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(receiver, Does.Contain("WidgetActionReceiver\", Exported = false").And.Contain("SkipFromWidgetAsync("));
+            Assert.That(renderer, Does.Contain("typeof(WidgetActionReceiver)").And.Not.Contain("PendingIntent.GetService("));
+            Assert.That(controller, Does.Contain("InvokeOnApplicationThreadAsync(BuildControllerOnLooper)").And.Contain("MediaController.ReleaseFuture(connection)"));
+            Assert.That(service, Does.Contain("case PlaybackSessionCommand.WidgetNext:").And.Contain("case PlaybackSessionCommand.WidgetPrevious:").And.Not.Contain("StopSelfResult("));
+        });
+    }
+
+    [Test]
+    public void HomeWidgetUsesSystemCornersAndBothPalettes()
+    {
+        var corners = Resource("drawable", "widget_background").Element("corners")!;
+        Assert.That((string?)corners.Attribute(Android + "radius"), Is.EqualTo("@android:dimen/system_app_widget_background_radius"));
+        foreach (var values in new[] { "values", "values-night" })
+        {
+            var colors = Resource(values, "colors").Elements("color").ToDictionary(e => e.Attribute("name")!.Value, e => e.Value);
+            Assert.That(colors["widget_surface"], Is.EqualTo(values == "values" ? "#F4F5F7" : "#14161B"));
+            Assert.That(colors["widget_primary"], Is.EqualTo(values == "values" ? "#111318" : "#F2F3F5"));
+            Assert.That(colors["widget_secondary"], Is.EqualTo(values == "values" ? "#4A5160" : "#A9AFBA"));
+        }
+    }
+
+    private static XElement Resource(string folder, string name) =>
+        XDocument.Load(RepositoryPaths.File("src", "PocketMusic.Android", "Resources", folder, name + ".xml")).Root!;
+
+    [Test]
     public void Manifest_KeepsAllowBackupOff()
     {
         Assert.That(Application().Attribute(Android + "allowBackup")?.Value, Is.EqualTo("false"));

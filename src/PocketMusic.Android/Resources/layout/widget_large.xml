@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_background" android:clipToOutline="true"
+    android:orientation="horizontal">
+    <ImageView
+        android:id="@+id/widget_art"
+        android:layout_width="wrap_content" android:layout_height="match_parent"
+        android:adjustViewBounds="true" android:maxWidth="180dp"
+        android:scaleType="fitCenter" android:src="@drawable/appicon_foreground"
+        android:foreground="@drawable/widget_press" android:contentDescription="@string/widget_open" />
+    <LinearLayout
+        android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+        android:orientation="vertical">
+        <LinearLayout
+            android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:orientation="horizontal">
+            <LinearLayout
+                android:id="@+id/widget_info"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+                android:orientation="vertical" android:gravity="center_vertical"
+                android:paddingStart="12dp" android:paddingEnd="4dp" android:background="@drawable/widget_press">
+                <TextView android:id="@+id/widget_title" style="@style/WidgetTitle"
+                    android:textSize="16sp" android:text="@string/widget_name" />
+                <TextView android:id="@+id/widget_artist" style="@style/WidgetArtist" android:textSize="14sp" />
+            </LinearLayout>
+            <ImageButton android:id="@+id/widget_like" style="@style/WidgetControl"
+                android:src="@drawable/widget_like" android:contentDescription="@string/widget_like" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent" android:layout_height="48dp"
+            android:orientation="horizontal">
+            <ImageButton android:id="@+id/widget_previous" style="@style/WidgetControl" android:layout_weight="1"
+                android:src="@drawable/widget_previous" android:contentDescription="@string/widget_previous" />
+            <ImageButton android:id="@+id/widget_play" style="@style/WidgetControl" android:layout_weight="1"
+                android:src="@drawable/widget_play" android:contentDescription="@string/widget_play" />
+            <ImageButton android:id="@+id/widget_next" style="@style/WidgetControl" android:layout_weight="1"
+                android:src="@drawable/widget_next" android:contentDescription="@string/widget_next" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

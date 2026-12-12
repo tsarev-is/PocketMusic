@@ -21,6 +21,26 @@ namespace PocketMusic.Tests.Shell;
 public sealed class ShellViewTests
 {
     [AvaloniaTest]
+    public async Task WidgetOpensTheRestoredTrackOrTheRootOfHome()
+    {
+        await using var harness = ShellHarness.Create();
+        var shell = harness.Shell;
+        harness.Navigator.Open(new ArtistRef(1));
+        shell.SelectTab(TabId.Library);
+        shell.OpenFromWidget();
+        Assert.That(shell.SelectedTab.Id, Is.EqualTo(TabId.Home));
+        Assert.That(shell.SelectedTab.Stack.CanPop, Is.False);
+        Assert.That(shell.IsNowPlayingOpen, Is.False);
+
+        harness.Playback.StartAlbum(2, play: false);
+        harness.Pump();
+        shell.OpenFromWidget();
+        Assert.That(shell.IsNowPlayingOpen, Is.True);
+        Assert.That(harness.Session.Queue.Current?.TrackId, Is.EqualTo(3));
+        Assert.That(harness.Playback.State.IsPlaying, Is.False);
+    }
+
+    [AvaloniaTest]
     public async Task Launch_ShowsFourTabsWithHomeSelected_AndTheBarKeepsItsPlaceWhileTheContentScrolls()
     {
         await using var shell = ShellHarness.Create();

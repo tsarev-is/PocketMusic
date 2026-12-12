@@ -336,6 +336,32 @@ public sealed class PlaybackCoordinatorTests
         Assert.That(setup.Store.Last.PositionMs, Is.Zero);
     }
 
+    [TestCase(true, 3)]
+    [TestCase(false, 1)]
+    public async Task PausedSkipWaitsForTheSavedSelectionBeforeReleasingTheController(bool next, long expectedTrack)
+    {
+        var original = new Setup(3);
+        original.Start(1);
+        original.Engine.Pause();
+        var restarted = new Setup(3);
+        restarted.Engine.Restore(original.Store.Last);
+        var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        restarted.Store.DelayCheckpoint = saved.Task;
+        if (next)
+            restarted.Engine.Next();
+        else
+            restarted.Engine.Previous();
+
+        var pending = restarted.Engine.WaitForPendingWritesAsync();
+        Assert.That(pending.IsCompleted, Is.False);
+        saved.SetResult();
+        await pending;
+        Assert.That(restarted.Store.Last.Queue.Current?.TrackId, Is.EqualTo(expectedTrack));
+        if (next)
+            Assert.That(restarted.Store.WroteQueue, Is.False, "a forward skip saves the index without rewriting the queue");
+        Assert.That(restarted.Player.WantsPlayback, Is.False);
+    }
+
     [Test]
     public void RestoreAfterProcessDeathStartsPausedAndHeadsetPlayUsesSavedPosition()
     {
@@ -916,6 +942,7 @@ public sealed class PlaybackCoordinatorTests
         public bool WroteQueue { get; private set; }
         public int QueueWrites { get; private set; }
         public bool FailNextQueueWrite { get; set; }
+        public Task DelayCheckpoint { get; set; } = Task.CompletedTask;
         public Task<PlaybackSnapshot> ReadAsync() => Task.FromResult(Last);
         public Task SaveAsync(PlaybackSnapshot snapshot, bool writeQueue)
         {
@@ -931,7 +958,7 @@ public sealed class PlaybackCoordinatorTests
 
             Last = snapshot;
             WroteQueue = writeQueue;
-            return Task.CompletedTask;
+            return DelayCheckpoint;
         }
     }
 
