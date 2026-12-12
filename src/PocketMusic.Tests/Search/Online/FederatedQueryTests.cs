@@ -145,7 +145,7 @@ public sealed class FederatedQueryTests
     public async Task AllEnabledSourcesAreAskedBeforeAnyAnswers()
     {
         var gate = new TaskCompletionSource();
-        var sources = new[] { "YouTubeMusic", "SoundCloud", "Bandcamp", "Soulseek", "Telegram" }
+        var sources = new[] { "YouTubeMusic", "SoundCloud", "Bandcamp", "Soulseek" }
             .Select(id => new FakeSource { Id = id, DisplayName = id, Gate = gate }).ToList();
         var search = OnlineRig.Create(_library, sources);
         var intent = OutboundIntent.Search(true, SearchTrigger.Find, "Radiohead Reckoner")!;
@@ -285,28 +285,14 @@ public sealed class FederatedQueryTests
     }
 
     [Test]
-    public async Task SourceThatNeedsASignInSaysSo()
-    {
-        var telegram = new FakeSource { Id = "Telegram", DisplayName = "Telegram", Failure = SourceFailure.SignInRequired };
-        var search = OnlineRig.Create(_library, [new FakeSource { Results = _ => [Raws.Track("a", "Reckoner", "Radiohead")] }, telegram]);
-
-        var results = await OnlineRig.RunAsync(search, "Reckoner");
-
-        var state = results.Sources.Single(s => s.Name == "Telegram");
-        Assert.That(state.Failure, Is.EqualTo(SourceFailure.SignInRequired));
-        Assert.That(state.Id, Is.EqualTo("Telegram"));
-        Assert.That(results.Tracks, Has.Count.EqualTo(1));
-    }
-
-    [Test]
     public async Task DisabledSourceIsNeitherAskedNorListed()
     {
-        var telegram = new FakeSource { Id = "Telegram", DisplayName = "Telegram", IsEnabled = false };
-        var search = OnlineRig.Create(_library, [new FakeSource(), telegram]);
+        var soundCloud = new FakeSource { Id = "SoundCloud", DisplayName = "SoundCloud", IsEnabled = false };
+        var search = OnlineRig.Create(_library, [new FakeSource(), soundCloud]);
 
         var results = await OnlineRig.RunAsync(search, "Reckoner");
 
-        Assert.That(telegram.Calls, Is.Empty);
+        Assert.That(soundCloud.Calls, Is.Empty);
         Assert.That(results.Sources.Select(s => s.Name), Is.EqualTo(new[] { "YouTube Music" }));
     }
 

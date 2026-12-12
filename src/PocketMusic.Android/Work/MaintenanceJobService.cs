@@ -1,4 +1,6 @@
 using PocketMusic.Android.Analysis;
+using PocketMusic.Android.Downloads;
+using PocketMusic.Core.Acquisition;
 using Android.App;
 using Android.App.Job;
 using Android.Net;
@@ -23,7 +25,10 @@ public class MaintenanceJobService : JobService
     /// <inheritdoc />
     public override bool OnStartJob(JobParameters? parameters)
     {
-        if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId or TelegramFeedScheduler.JobId or UpgradeJobs.JobId or FollowCheckScheduler.JobId) && !RecommendationScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId) && parameters.JobId is not (>= AnalysisJobs.Imports and <= AnalysisJobs.Lookup)))
+        if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId
+                or UpgradeJobs.JobId or FollowCheckScheduler.JobId or DownloadJobService.AutomaticJobId)
+            && !RecommendationScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
+            && parameters.JobId is not (>= AnalysisJobs.Imports and <= AnalysisJobs.Lookup)))
             return false;
 
         var run = new MaintenanceRun();
@@ -45,10 +50,11 @@ public class MaintenanceJobService : JobService
                     (StopReason)parameters.StopReason is StopReason.ConstraintCharging or StopReason.ConstraintBatteryNotLow;
                 run.Stopping = finishFile ? run.Cancellation.CancelAsync() :
                     Task.WhenAll(run.Cancellation.CancelAsync(), run.ActiveFile.CancelAsync());
+                return true;
             }
         }
 
-        return true;
+        return false;
     }
 
     private async Task RunAsync(JobParameters parameters, MaintenanceRun run)
@@ -66,13 +72,16 @@ public class MaintenanceJobService : JobService
             // One automatic load of the network at a time: the traffic of an upgrade is counted for the whole app. The upgrades take the turn
             // for each of their steps, the batches and the AcoustID lookups for their own requests; the backup, the decoding and the
             // taste of the recommendations need none.
-            if (parameters.JobId is not (UpgradeJobs.JobId or BackupScheduler.BackupJobId or >= AnalysisJobs.Imports and <= AnalysisJobs.Lookup
+            if (parameters.JobId is not (UpgradeJobs.JobId or BackupScheduler.BackupJobId or DownloadJobService.AutomaticJobId
+                    or >= AnalysisJobs.Imports and <= AnalysisJobs.Lookup
                     or RecommendationScheduler.ProfileJobId or RecommendationScheduler.MetricsJobId)
                 && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId))
                 turn = await services.GetRequiredService<PocketMusic.Core.Platform.BackgroundNetwork>().EnterAsync(cancellation.Token).ConfigureAwait(false);
-            if (parameters.JobId == TelegramFeedScheduler.JobId)
+            if (parameters.JobId == DownloadJobService.AutomaticJobId)
             {
-                reschedule = await TelegramFeedScheduler.RunAsync(services, cancellation.Token).ConfigureAwait(false);
+                await services.GetRequiredService<DownloadCoordinator>().ReconcileAtStartAsync().WaitAsync(cancellation.Token).ConfigureAwait(false);
+                await services.GetRequiredService<DownloadRunner>().RunAsync(cancellation.Token, subscriptionsOnly: true)
+                    .WaitAsync(cancellation.Token).ConfigureAwait(false);
             }
             else if (parameters.JobId == UpgradeJobs.JobId)
             {

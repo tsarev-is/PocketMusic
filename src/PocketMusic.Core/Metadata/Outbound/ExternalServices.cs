@@ -187,10 +187,8 @@ public sealed class ExternalServices
     /// </summary>
     public event EventHandler<ServiceToggledEventArgs>? Toggled;
 
-    internal const string TelegramFeedKey = "privacy.telegram-feed";
-
     /// <summary>
-    /// Whether one operation of an enabled service may run: «Telegram: лента» and «Похожесть и новые релизы» can be switched off on their
+    /// Whether one operation of an enabled service may run: «Похожесть и новые релизы» can be switched off on its
     /// own in «Приватность → Внешние сервисы»; every other operation follows its service.
     /// </summary>
     /// <param name="operation">
@@ -201,7 +199,6 @@ public sealed class ExternalServices
     /// </returns>
     public bool IsOperationEnabled(OutboundOperation operation) => operation switch
     {
-        OutboundOperation.TelegramFeed => settings.Get(TelegramFeedKey) != "off",
         OutboundOperation.NewReleases or OutboundOperation.ArtistSimilarity => settings.Get(NewReleasesKey) != "off",
         _ => true,
     };
@@ -217,7 +214,13 @@ public sealed class ExternalServices
     /// <param name="enabled">
     /// Whether both daily requests may run.
     /// </param>
-    public void SetNewReleasesEnabled(bool enabled) => SetOperation(OutboundOperation.NewReleases, NewReleasesKey, enabled);
+    public void SetNewReleasesEnabled(bool enabled)
+    {
+        var was = IsOperationEnabled(OutboundOperation.NewReleases);
+        settings.Set(NewReleasesKey, enabled ? "on" : "off");
+        if (was != enabled)
+            OperationToggled?.Invoke(this, EventArgs.Empty);
+    }
 
     /// <summary>
     /// Gets whether new releases of the followed artists may be downloaded without the owner («Загрузки по подпискам»,
@@ -240,25 +243,9 @@ public sealed class ExternalServices
     }
 
     /// <summary>
-    /// Raised when the owner switches «Telegram: лента», «Похожесть и новые релизы» or the automatic downloads of the subscriptions.
+    /// Raised when the owner switches «Похожесть и новые релизы» or the automatic downloads of the subscriptions.
     /// </summary>
     public event EventHandler? OperationToggled;
-
-    /// <summary>
-    /// Switches «Telegram: лента»; the background refresh of the feed stops with it.
-    /// </summary>
-    /// <param name="enabled">
-    /// Whether the feed may be requested.
-    /// </param>
-    public void SetTelegramFeedEnabled(bool enabled) => SetOperation(OutboundOperation.TelegramFeed, TelegramFeedKey, enabled);
-
-    private void SetOperation(OutboundOperation operation, string key, bool enabled)
-    {
-        var was = IsOperationEnabled(operation);
-        settings.Set(key, enabled ? "on" : "off");
-        if (was != enabled)
-            OperationToggled?.Invoke(this, EventArgs.Empty);
-    }
 
     /// <summary>
     /// Changes the preference for a switchable service.

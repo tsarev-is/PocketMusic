@@ -107,6 +107,9 @@ public sealed class SettingsViewTests
         using var services = Register(shell, settings, new RecordingLibraryCommands());
         shell.Click("SettingsButton");
         var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var labels = page.GetVisualDescendants().OfType<SettingsRow>().Select(r => r.Label).ToList();
+        Assert.That(labels, Is.SupersetOf(new[] { "YouTube", "SoundCloud", "Bandcamp", "Soulseek", "yt-dlp" }));
+        Assert.That(labels, Does.Not.Contain("Telegram"));
         var row = Row(page, "Приоритет источников для альбомов");
 
         Assert.That(row.Value, Is.EqualTo("официальные"));

@@ -11,8 +11,6 @@ public sealed partial class JobIdsTests
     [Test]
     public void EveryJobHasAnIdOfItsOwn()
     {
-        // On the emulator the Telegram refresh shared 7003 with the downloads: its cancel at the start of the app stopped a download
-        // the system had just restarted after the process died, and the download stayed «В очереди» for good.
         var ids = new List<(string Name, int Id)>();
         foreach (var file in Directory.EnumerateFiles(RepositoryPaths.File("src", "PocketMusic.Android"), "*.cs", SearchOption.AllDirectories)
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
@@ -30,7 +28,11 @@ public sealed partial class JobIdsTests
         var analysis = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Core", "Analysis", "AnalysisJobQueue.cs"));
         ids.AddRange(new[] { "Imports", "Collection", "Lookup" }.Select(name => ("AnalysisJobQueue." + name, int.Parse(Constant(name).Match(analysis).Groups[1].Value))));
 
-        Assert.That(ids.Select(id => id.Name), Does.Contain("DownloadJobService.JobId").And.Contain("TelegramFeedScheduler.JobId"));
+        Assert.That(ids.Select(id => id.Name), Does.Contain("DownloadJobService.JobId"));
+        Assert.That(ids.Select(id => id.Id), Is.SupersetOf(Enumerable.Range(7005, 6)));
+        Assert.That(ids.Select(id => id.Id), Does.Not.Contain(7004), "Reserved for cancellation of the persisted 0.4.0 feed job.");
+        var startup = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "MainApplication.cs"));
+        Assert.That(startup, Does.Contain(".Cancel(7004)"));
         var shared = ids.GroupBy(id => id.Id).Where(group => group.Count() > 1).Select(group => string.Join(" = ", group.Select(id => id.Name)) + $" = {group.Key}");
         Assert.That(shared, Is.Empty);
     }

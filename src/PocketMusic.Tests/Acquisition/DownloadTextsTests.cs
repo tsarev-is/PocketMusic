@@ -83,6 +83,18 @@ public sealed class DownloadTextsTests
         });
     }
 
+    [TestCase(DownloadReason.Blocked, "telegram_unreachable", "Не удалось скачать")]
+    [TestCase(DownloadReason.SignInRequired, null, "Не удалось скачать")]
+    [TestCase(DownloadReason.Other, "archive_rejected/zip_corrupt", "Архив не импортирован")]
+    public void FailedHistoricalDownloadsDoNotSuggestRetrying(DownloadReason reason, string? detail, string status)
+    {
+        var job = new DownloadJob { Source = "Telegram", State = DownloadState.Failed, Reason = reason, ErrorDetail = detail };
+
+        Assert.That(DownloadTexts.Status(job), Is.EqualTo(status));
+        Assert.That(DownloadTexts.Reason(reason, job.Source), Is.EqualTo("Не удалось скачать"));
+        Assert.That(DownloadActions.For(job), Does.Not.Contain(DownloadAction.Retry).And.Not.Contain(DownloadAction.SignIn));
+    }
+
     [Test]
     public void Details_ShowTheTechnicalCodeOnlyThere()
     {

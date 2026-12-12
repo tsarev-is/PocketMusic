@@ -68,36 +68,6 @@ public enum OutboundOperation
     SoulseekShare,
 
     /// <summary>
-    /// «Telegram: вход»: the phone number and the code; the cloud password only as the check value of the protocol.
-    /// </summary>
-    TelegramLogin,
-
-    /// <summary>
-    /// «Telegram: сессия»: opens or keeps the connection of the saved session.
-    /// </summary>
-    TelegramSession,
-
-    /// <summary>
-    /// «Telegram: каналы»: the list of the channels the account is subscribed to.
-    /// </summary>
-    TelegramDialogs,
-
-    /// <summary>
-    /// «Telegram: лента»: new audio messages of the selected channels; the owner can switch it off.
-    /// </summary>
-    TelegramFeed,
-
-    /// <summary>
-    /// «Telegram: поиск»: a search in the selected channels or, when switched on, in all chats of the account.
-    /// </summary>
-    TelegramSearch,
-
-    /// <summary>
-    /// «Telegram: загрузка»: the parts of a file the owner chose.
-    /// </summary>
-    TelegramDownload,
-
-    /// <summary>
     /// Load pictures from the saved addresses of restored search results.
     /// </summary>
     RestoredSearchArtwork,

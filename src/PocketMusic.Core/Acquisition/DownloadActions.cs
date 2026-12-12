@@ -210,8 +210,7 @@ public static class DownloadActions
         DownloadReason.Blocked => DownloadAction.Retry,
         DownloadReason.Unavailable or DownloadReason.SubscriptionOnly or DownloadReason.RegionRestricted or DownloadReason.PeerUnavailable
             or DownloadReason.DrcOnly => DownloadAction.OtherSource,
-        DownloadReason.PeerQueued or DownloadReason.SourceWait => DownloadAction.Pause,
-        DownloadReason.ArchiveRejected => DownloadAction.Remove,
+        DownloadReason.PeerQueued => DownloadAction.Pause,
         DownloadReason.ConnectionLost => DownloadAction.Retry,
         DownloadReason.Protected => DownloadAction.Remove,
         DownloadReason.ExtractorBroken => DownloadAction.UpdateExtractor,
@@ -248,6 +247,8 @@ public static class DownloadActions
     /// </returns>
     public static IReadOnlyList<DownloadAction> For(DownloadJob job, bool hasOtherCandidates = false, bool hasRetryableTracks = false, bool hasPartialEdition = false)
     {
+        if (job is { Source: Sources.SourceIds.Telegram, State: DownloadState.Failed })
+            return [DownloadAction.Remove, DownloadAction.Details];
         if (job is { Source: Sources.SourceIds.Soulseek, State: DownloadState.WaitingForUser, Reason: DownloadReason.ChoiceRequired })
             return job.ErrorDetail == "soulseek_peer_unavailable"
                 ? [DownloadAction.ChooseVersion, DownloadAction.OtherSource, DownloadAction.AddToWishlist, DownloadAction.Cancel, DownloadAction.Details]
@@ -359,7 +360,7 @@ public static class DownloadActions
             DownloadState.Imported => DownloadSection.Done,
             DownloadState.Cancelled => IsListedCancel(job) ? DownloadSection.Done : null,
             DownloadState.Failed => DownloadSection.Errors,
-            DownloadState.WaitingForUser when job.Reason is DownloadReason.LowSpace or DownloadReason.SourceWait => DownloadSection.Waiting,
+            DownloadState.WaitingForUser when job.Reason == DownloadReason.LowSpace => DownloadSection.Waiting,
             DownloadState.WaitingForUser => DownloadSection.NeedsAction,
             DownloadState.Downloading when job.Reason == DownloadReason.PeerQueued => DownloadSection.Waiting,
             DownloadState.Resolving or DownloadState.Downloading or DownloadState.Verifying or DownloadState.Publishing => DownloadSection.Active,

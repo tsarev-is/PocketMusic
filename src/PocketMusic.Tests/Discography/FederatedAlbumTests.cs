@@ -187,11 +187,11 @@ public sealed class FederatedAlbumTests
     }
 
     [Test]
-    public void OrderOfTheSourcesIsYouTubeBandcampSoulseekSoundCloudTelegram()
+    public void OrderOfTheSourcesIsYouTubeBandcampSoulseekSoundCloud()
     {
-        var order = new[] { "Telegram", "SoundCloud", "Soulseek", "Bandcamp", "YouTubeMusic" }.OrderBy(AlbumSourcePolicy.RankOf).ToArray();
+        var order = new[] { "SoundCloud", "Soulseek", "Bandcamp", "YouTubeMusic" }.OrderBy(AlbumSourcePolicy.RankOf).ToArray();
 
-        Assert.That(order, Is.EqualTo(new[] { "YouTubeMusic", "Bandcamp", "Soulseek", "SoundCloud", "Telegram" }));
+        Assert.That(order, Is.EqualTo(new[] { "YouTubeMusic", "Bandcamp", "Soulseek", "SoundCloud" }));
     }
 
     [Test]

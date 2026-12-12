@@ -336,7 +336,7 @@ public static partial class DiscographyMatching
     /// The edition.
     /// </param>
     /// <param name="copies">
-    /// The copies: albums of YouTube Music, pages of Bandcamp, folders of Soulseek, playlists of SoundCloud, posts of Telegram.
+    /// The copies: albums of YouTube Music, pages of Bandcamp, folders of Soulseek, playlists of SoundCloud.
     /// </param>
     /// <param name="priority">
     /// «Приоритет источников для альбомов», read when the source is chosen.

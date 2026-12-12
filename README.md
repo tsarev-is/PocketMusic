@@ -11,10 +11,9 @@ Pocket Music plays the music you keep in the phone's own folder `Music/PocketMus
 - Four tabs: «Главная» (Continue, recently added, Favorites; the gear opens the settings), «Поиск», «Библиотека» and «Загрузки». A mini player opens «Сейчас играет».
 - «Статистика» on Home shows listening time, counted plays, distinct artists and the top ten artists, albums and tracks. It groups plays by the local day recorded when they started. Previews and imported history are excluded. Hidden tracks still contribute to totals. The «Рекомендации» segment reads weekly counters, the baseline comparison and popularity distributions when the on-device recommendation engine has recorded them. The screen makes no network requests.
 - Library: playlists (Favorites ♥ among them), artists, albums, tracks and folders with artist and album pages, sorting, filters, pinned items, batch selection and editable playlists; tracks hidden or moved to the trash stay recoverable.
-- Search: the collection on the phone, with transliteration, keyboard layout fix, typos, recent queries and on-device voice input, and «Найти и скачать» across YouTube Music, Bandcamp, SoundCloud, Soulseek and Telegram: one card per recording with the state of every source, other copies and filters, previews, downloads and the wishlist (see "Search").
+- Search: the collection on the phone, with transliteration, keyboard layout fix, typos, recent queries and on-device voice input, and «Найти и скачать» across YouTube Music, Bandcamp, SoundCloud and Soulseek: one card per recording with the state of every source, other copies and filters, previews, downloads and the wishlist (see "Search").
 - Downloads: tracks, albums, playlists and artist discographies from YouTube Music or a shared link, in the background, with pause, retry, Wi-Fi only and a notification; the bundled yt-dlp updates itself (see "Downloads" and "yt-dlp runtime").
 - To sign in to Soulseek, open «Настройки», then «Источники» and «Soulseek». Search peer folders, choose album copies against a MusicBrainz edition, and resume interrupted transfers in Downloads. Soulseek downloads wait for Wi-Fi by default. Collection sharing is off until confirmed and runs on Wi-Fi while the client is connected.
-- To use Telegram, register an app at my.telegram.org, then open «Настройки», «Источники» and «Telegram», enter api_id and api_hash, the phone number, the code and, if set, the cloud password. Choose channels in «Мои каналы»: their feed refreshes on opening and in the background (at most every 6 h, switchable here and under «Приватность», «Внешние сервисы»), and «Найти и скачать» searches them; the global search over all chats is a separate switch, off by default. Telegram files download one at a time in 512 KB parts and resume after a break; a ZIP from a channel is imported as an album. The session stays only in the encrypted secret store of the phone.
 - Metadata: MusicBrainz identification and Cover Art Archive covers for imported tracks (see "Metadata enrichment").
 - Privacy: the 30-day journal «Что приложение отправляло» records outbound operations by purpose and service (see "Privacy and outbound requests").
 - «Улучшения» under storage settings: a pilot that looks for better copies of a confirmed list of tracks within a daily limit, and marks «Искать лучше в Soulseek» (see "Quality upgrades").
@@ -304,7 +303,7 @@ part of backups.
 - At start the jobs are reconciled: a job still scheduled in the system goes on by itself; a job gone from the system
   queue was stopped by the owner («Стоп» in the task manager) and waits for «Продолжить» under the banner
   «Загрузки приостановлены».
-- `MaintenanceJobService` also runs automatic work in portions of 50 with a saved cursor (job 7004, battery not low) and
+- `MaintenanceJobService` also runs automatic work in portions of 50 with a saved cursor (battery not low) and
   defers it when `getThermalHeadroom(30)` reaches 0.9.
 
 ### Music links

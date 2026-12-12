@@ -125,6 +125,7 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
 {
     private readonly LibraryDbWriter _writer;
     private readonly IMigrationRunner _migrations;
+    private readonly TelegramLeftovers? _leftovers;
     private readonly IStartupReconciliation _reconciliation;
     private readonly IStorageAccess _storage;
     private readonly AppStateStore _appState;
@@ -164,10 +165,12 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
         RestoreSwitcher? restoreSwitcher = null,
         IBackupProbe? backupProbe = null,
         OutboundJournal? outboundJournal = null,
-        PocketMusic.Core.Sources.Imports.HistoryImportService? historyImports = null, CollectionPathRepair? pathRepair = null)
+        PocketMusic.Core.Sources.Imports.HistoryImportService? historyImports = null, CollectionPathRepair? pathRepair = null,
+        TelegramLeftovers? leftovers = null)
     {
         _historyImports = historyImports;
         _pathRepair = pathRepair;
+        _leftovers = leftovers;
         _outboundJournal = outboundJournal;
         _safeMigrator = safeMigrator;
         _restoreSwitcher = restoreSwitcher;
@@ -283,7 +286,7 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
             _problem = null;
         }
 
-        await _writer.MigrateAsync(_migrations, cancellationToken).ConfigureAwait(false);
+        await _writer.MigrateAsync(_migrations, cancellationToken, _leftovers is null ? null : _leftovers.Run).ConfigureAwait(false);
         if (_historyImports is not null)
         {
             try

@@ -508,11 +508,5 @@
     "version": "10.0.2",
     "spdx": "GPL-3.0-only + Additional Terms",
     "resource": "Licenses/Soulseek.txt"
-  },
-  {
-    "name": "WTelegramClient",
-    "version": "4.4.13",
-    "spdx": "MIT",
-    "resource": "Licenses/WTelegramClient.txt"
   }
 ]

@@ -65,7 +65,6 @@ public sealed partial class DownloadRunner
     private readonly IDownloadEnrichment? _enrichment;
     private readonly Sources.YouTube.YouTubeMusicSearch? _trackSearch;
     private readonly DiscographyCovers? _covers;
-    private readonly Sources.Telegram.TelegramArchive? _archives;
     private readonly DownloadCoverService? _downloadCovers;
     private readonly TagWriter? _tags;
     private readonly DownloadFileReplacement? _replacement;
@@ -137,10 +136,8 @@ public sealed partial class DownloadRunner
         IStorageAccess storage, INetworkStatus network, IDownloadFiles files, IAppDirectories directories, ILogger<DownloadRunner> logger,
         DownloadTuning? tuning = null, Func<CancellationToken, Task>? startupGate = null, IDownloadEnrichment? enrichment = null,
         DiscographyCovers? covers = null, TagWriter? tags = null, DownloadFileReplacement? replacement = null,
-        DownloadCoverService? downloadCovers = null, Sources.YouTube.YouTubeMusicSearch? trackSearch = null,
-        Sources.Telegram.TelegramArchive? archives = null)
+        DownloadCoverService? downloadCovers = null, Sources.YouTube.YouTubeMusicSearch? trackSearch = null)
     {
-        _archives = archives;
         _enrichment = enrichment;
         _covers = covers;
         _downloadCovers = downloadCovers;
@@ -558,13 +555,12 @@ public sealed partial class DownloadRunner
 
                 foreach (var unit in DownloadPlanner.Plan(jobs, busy).Where(u => !executor.SubscriptionsOnly || IsSubscription(u)))
                 {
-                    // Soulseek and Telegram have their own limits (peers; one Telegram file at a time in careful mode).
+                    // Soulseek has a separate limit on active peers.
                     var lane = LaneOf(unit.Owner.Source);
                     var count = tasks.Values.Count(running => LaneOf(running.Owner.Source) == lane);
                     if (count >= lane switch
                     {
                         SourceIds.Soulseek => SoulseekDownload.MaxPeers,
-                        SourceIds.Telegram => Sources.Telegram.TelegramDownload.MaxParallel,
                         _ => DownloadPlanner.MaxProcesses,
                     })
                         continue;
@@ -591,9 +587,7 @@ public sealed partial class DownloadRunner
                     continue;
                 }
 
-                // With nothing to download and tracks waiting for their network or for the end of a Telegram wait, the executor
-                // stays (and keeps the system job, which the system would not grant again from the background): the network coming
-                // back, the end of the wait, or the owner, wakes it.
+                // Keep the system job until the network returns. It cannot be requested again from the background.
                 _idle = tasks.Count == 0;
                 var finished = await Task.WhenAny([.. tasks.Keys, wake.Task, cancelled.Task]).ConfigureAwait(false);
                 _idle = false;
@@ -671,7 +665,7 @@ public sealed partial class DownloadRunner
 
     // A job the running executor waits for instead of ending the system job.
     private static bool KeepsExecutor(DownloadJob job) => job.IsWorkItem &&
-        (job.State == DownloadState.WaitingForNetwork || job is { State: DownloadState.WaitingForUser, Reason: DownloadReason.SourceWait });
+        job.State == DownloadState.WaitingForNetwork;
 
     private void Wake()
     {
@@ -1081,12 +1075,10 @@ public sealed partial class DownloadRunner
         }
     }
 
-    private static string LaneOf(string? source) => source is SourceIds.Soulseek or SourceIds.Telegram ? source : "";
+    private static string LaneOf(string? source) => source is SourceIds.Soulseek ? source : "";
 
     private async Task<string> VersionOfAsync(DownloadUnit unit, CancellationToken token)
     {
-        if (unit.Owner.Source == SourceIds.Telegram)
-            return Sources.Telegram.TelegramDownload.EngineVersion;
         if (unit.Owner.Source == SourceIds.Bandcamp)
             return "bandcamp-http";
         if (unit.Owner.Source == SourceIds.Soulseek)
@@ -1203,7 +1195,7 @@ public sealed partial class DownloadRunner
                         break;
                     }
                     var reason = code == "connection" && track.Link is not null && track.Source is "YouTube" or "YouTubeMusic"
-                        || code == "telegram_unreachable" ? DownloadReason.Blocked : DownloadReason.Other;
+                        ? DownloadReason.Blocked : DownloadReason.Other;
                     await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, reason, detail).ConfigureAwait(false);
                 }
 
@@ -1216,10 +1208,6 @@ public sealed partial class DownloadRunner
                 break;
             case EngineError.SignInRequired:
                 await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForUser, DownloadReason.SignInRequired, detail).ConfigureAwait(false);
-                break;
-            case EngineError.SourceWait:
-                // The saved term of the source ends the wait (DownloadCoordinator.RefreshTelegramJobsAsync); the partial file stays.
-                await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForUser, DownloadReason.SourceWait, detail).ConfigureAwait(false);
                 break;
             default:
                 var final = error switch
@@ -1338,12 +1326,6 @@ public sealed partial class DownloadRunner
             _logger.LogInformation("Track {Job} did not pass the seek index check.", id);
             DeleteQuietly(TrackFolderOf(job));
             await _store.DiscardInvalidIndexAsync(id, staged).ConfigureAwait(false);
-            return;
-        }
-
-        if (job.Source == SourceIds.Telegram && staged.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-        {
-            await PublishTelegramArchiveAsync(job, staged, token).ConfigureAwait(false);
             return;
         }
 
@@ -1707,70 +1689,6 @@ public sealed partial class DownloadRunner
                     j => j with { ErrorDetail = result.ErrorCode ?? result.Outcome.ToString() }).ConfigureAwait(false);
                 break;
         }
-    }
-
-    // A ZIP archive of a channel: the safe ZIP unpacking of file import, every audio file published with the channel and the message
-    // as provenance, the cover from the archive. A refused archive ends the job; nothing reaches the library.
-    private async Task PublishTelegramArchiveAsync(DownloadJob job, string staged, CancellationToken token)
-    {
-        var id = job.Id;
-        if (_archives is null)
-        {
-            await _store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.ArchiveRejected, j => j with { ErrorDetail = "zip_unavailable" }).ConfigureAwait(false);
-            return;
-        }
-        if (!_storage.HasCollectionAccess)
-        {
-            await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.FileAccessRequired).ConfigureAwait(false);
-            return;
-        }
-        if (await _store.ApplyAsync(id, DownloadTrigger.Verified).ConfigureAwait(false) is not { Accepted: true })
-            return;
-
-        var folder = TrackFolderOf(job);
-        Sources.Telegram.TelegramArchiveResult result;
-        try
-        {
-            result = await _archives.ImportAsync(staged, folder, job.ProvenanceId, job.Url, token, job.Album ?? job.Title).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            _logger.LogInformation("The Telegram archive of track {Job} could not be unpacked ({ErrorType}).", id, ex.GetType().Name);
-            result = new([], Library.Import.ImportReasons.ZipCorrupt);
-        }
-
-        if (result.NoSpace)
-        {
-            await _store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace).ConfigureAwait(false);
-            return;
-        }
-        // Every published file carries the channel, the message and its date, not only the first one.
-        var publications = result.Files.Where(file => file is { TrackId: not null, PublishJobId: not null }).Select(file => file.PublishJobId!.Value).ToList();
-        if (!result.Imported)
-        {
-            DeleteQuietly(folder);
-            var failed = await _store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.ArchiveRejected, j => j with
-            {
-                ErrorDetail = result.Rejection,
-                StagedFile = null,
-                Speed = null,
-                TrackId = result.TrackIds.Count > 0 ? result.TrackIds[0] : j.TrackId,
-            }).ConfigureAwait(false);
-            if (publications.Count > 0 && failed?.Job is { } partial)
-                await _store.WriteProvenanceAsync(partial, publications).ConfigureAwait(false);
-            return;
-        }
-
-        var published = await _store.ApplyAsync(id, DownloadTrigger.Published, update: j => j with
-        {
-            TrackId = result.TrackIds[0],
-            PublishJobId = publications.Count > 0 ? publications[0] : null,
-            StagedFile = null,
-            Speed = null,
-        }).ConfigureAwait(false);
-        if (publications.Count > 1 && published?.Job is { } done)
-            await _store.WriteProvenanceAsync(done, publications.Skip(1).ToList()).ConfigureAwait(false);
-        DeleteQuietly(folder);
     }
 
     private async Task NotifyPublishedAsync(DownloadJob job, long? trackId)

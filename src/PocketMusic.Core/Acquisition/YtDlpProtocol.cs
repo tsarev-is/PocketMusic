@@ -232,11 +232,6 @@ public enum EngineError
     SoulseekConnectionLost,
 
     /// <summary>
-    /// The source asked to wait (Telegram FLOOD_WAIT); the code is <c>FLOOD_WAIT_&lt;seconds&gt;</c>. The job waits and goes on by itself.
-    /// </summary>
-    SourceWait,
-
-    /// <summary>
     /// Every format with audio is a «stable volume» (<c>-drc</c>) one; there is no regular audio.
     /// </summary>
     DrcOnly,

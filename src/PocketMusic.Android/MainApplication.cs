@@ -76,6 +76,16 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         App.Services ??= BuildServices(this);
         // First, so that a crash anywhere below still reaches the diagnostic log.
         CrashHooks.Install(Services.GetRequiredService<CrashReporter>());
+        try
+        {
+            // Retire the persisted feed job even if the database cannot be opened.
+            (GetSystemService(JobSchedulerService) as global::Android.App.Job.JobScheduler)?.Cancel(7004);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Services.GetRequiredService<ILogger<MainApplication>>().LogWarning("Could not cancel retired job 7004 ({ErrorType}).",
+                exception.GetType().Name);
+        }
         _ = Task.Run(() =>
         {
             Services.GetRequiredService<AndroidProcessExits>().Record();
@@ -113,7 +123,6 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             // Let the activity present its first frame before competing for CPU and I/O. Background entry points
             // also use this process and may never create an activity.
             await Task.WhenAny(_firstFrame.Task, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
-            _ = Task.Run(() => ScheduleExtractorUpdates(this, Services));
             _ = Task.Run(() => Services.GetRequiredService<AndroidSettingsDiagnostics>().CleanAtStartup());
             await StartLibraryAsync(Services).ConfigureAwait(false);
         });
@@ -239,6 +248,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<LibraryQueries>();
         services.AddSingleton<CollectionFolders>();
         services.AddSingleton<CollectionPathRepair>();
+        services.AddSingleton<TelegramLeftovers>();
         services.AddSingleton<LibraryStartup>();
         services.AddSingleton<ICollectionStatus>(sp => sp.GetRequiredService<LibraryStartup>());
         services.AddSingleton<CollectionChangeHints>();
@@ -444,6 +454,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         // Settings and local diagnostics.
         services.AddSingleton<ISettingsStore, SettingsStore>();
         services.AddSingleton<IRestoreParticipant>(sp => (SettingsStore)sp.GetRequiredService<ISettingsStore>());
+        services.AddSingleton<IRestoreParticipant>(sp => sp.GetRequiredService<TelegramLeftovers>());
         services.AddSingleton<PlaybackSettingsBridge>();
         services.AddSingleton<BackgroundCache>();
         services.AddSingleton(sp => new SettingsCache(context.CacheDir!.AbsolutePath, sp.GetRequiredService<ThumbnailCache>(),
@@ -503,7 +514,6 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             replacement: sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadFileReplacement>(),
             downloadCovers: sp.GetRequiredService<PocketMusic.Core.Metadata.CoverArt.DownloadCoverService>(),
             trackSearch: sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>(),
-            archives: sp.GetRequiredService<PocketMusic.Core.Sources.Telegram.TelegramArchive>(),
             startupGate: token => WaitForDownloadStartupAsync(sp, token)));
         services.AddSingleton<PocketMusic.Core.Acquisition.DownloadCoordinator>();
         services.AddSingleton<PocketMusic.Core.Acquisition.MaintenanceBatches>();
@@ -555,22 +565,6 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Sources.ISearchSource>(sp => sp.GetRequiredService<SoulseekSearch>());
         services.AddSingleton<PocketMusic.Core.Sources.ISource, SoulseekDownload>();
         services.AddTransient<SoulseekSettingsViewModel>();
-
-        // Telegram: the account under WTelegramClient with the session in the secret store, the feed of the
-        // selected channels, the search and the downloads in parts.
-        services.AddSingleton(sp => new PocketMusic.Core.Sources.Telegram.TelegramSession(sp.GetRequiredService<LibraryDbWriter>(),
-            sp.GetRequiredService<ISecretStore>(), sp.GetRequiredService<OutboundBoundary>(),
-            sp.GetRequiredService<PocketMusic.Core.Metadata.Outbound.ExternalServices>(), sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ILogger<PocketMusic.Core.Sources.Telegram.TelegramSession>>(),
-            (app, session) => new PocketMusic.Core.Sources.Telegram.TelegramClientWire(app, session,
-                sp.GetRequiredService<InstalledVersion>().Name, sp.GetRequiredService<ILogger<PocketMusic.Core.Sources.Telegram.TelegramSession>>())));
-        services.AddSingleton<PocketMusic.Core.Sources.Telegram.TelegramFeed>();
-        services.AddSingleton<PocketMusic.Core.Sources.Telegram.TelegramSearch>();
-        services.AddSingleton<PocketMusic.Core.Sources.ISearchSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.Telegram.TelegramSearch>());
-        services.AddSingleton<PocketMusic.Core.Sources.ISource, PocketMusic.Core.Sources.Telegram.TelegramDownload>();
-        services.AddSingleton<PocketMusic.Core.Sources.Telegram.TelegramArchive>();
-        services.AddTransient<PocketMusic.Settings.TelegramSettingsViewModel>();
-        services.AddTransient<PocketMusic.Settings.TelegramChannelsViewModel>();
 
         // SoundCloud: search, account catalog and preview through api-v2, downloads of streams through yt-dlp.
         services.AddSingleton<PocketMusic.Core.Sources.SoundCloud.SoundCloudHealth>();
@@ -767,6 +761,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             await services.GetRequiredService<LibraryDbWriter>().Ready.ConfigureAwait(false);
             services.GetRequiredService<PocketMusic.Core.Metadata.AcoustId.AcoustIdWork>().ResultsChanged +=
                 services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>().VerificationChanged;
+            ScheduleExtractorUpdates(services.GetRequiredService<Context>(), services);
             var analysisJobs = services.GetRequiredService<Analysis.AnalysisJobs>();
             services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>().FileImported += () => analysisJobs.Refresh();
             analysisJobs.Start();
@@ -774,7 +769,6 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             var downloads = services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>();
             await downloads.ReconcileAtStartAsync().ConfigureAwait(false);
             await services.GetRequiredService<SoulseekSession>().Ready.ConfigureAwait(false);
-            await StartTelegramAsync(services).ConfigureAwait(false);
             RecommendationScheduler.Start(services.GetRequiredService<Context>(), services);
             StartFollowChecks(services);
 
@@ -894,30 +888,6 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             logger.LogInformation("The last snapshot is older than 36 hours: writing a catch-up snapshot.");
             await backups.RunNowAsync().ConfigureAwait(false);
         }
-    }
-
-    // Telegram downloads follow the account (signed out, a session ended elsewhere, a FLOOD_WAIT term), and the background refresh of
-    // the feed is scheduled only while the owner wants it.
-    private static async Task StartTelegramAsync(IServiceProvider services)
-    {
-        var feed = services.GetRequiredService<PocketMusic.Core.Sources.Telegram.TelegramFeed>();
-        await feed.Session.Ready.ConfigureAwait(false);
-        await services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>().RefreshTelegramJobsAsync().ConfigureAwait(false);
-        var context = services.GetRequiredService<Context>();
-        void Sync(object? sender, EventArgs args)
-        {
-            try
-            {
-                TelegramFeedScheduler.Sync(context, feed);
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                services.GetRequiredService<ILogger<MainApplication>>().LogWarning("The Telegram feed job could not be updated ({ErrorType}).",
-                    exception.GetType().Name);
-            }
-        }
-        feed.Session.Changed += Sync;
-        Sync(null, EventArgs.Empty);
     }
 
     // The daily check of new releases of the subscriptions runs while «Похожесть и новые релизы» is on.

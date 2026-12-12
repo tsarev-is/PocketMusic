@@ -10,7 +10,7 @@ namespace PocketMusic.Core.Acquisition.Discography;
 public enum AlbumSourcePriority
 {
     /// <summary>
-    /// «официальные»: the album of YouTube Music, then Bandcamp of the artist, then a Soulseek folder, SoundCloud and Telegram.
+    /// «официальные»: the album of YouTube Music, then Bandcamp of the artist, then a Soulseek folder, and SoundCloud.
     /// </summary>
     Official,
 
@@ -37,12 +37,7 @@ public static class AlbumSourcePolicy
     /// </summary>
     public const string Soulseek = "Soulseek";
 
-    /// <summary>
-    /// The ID of Telegram in references.
-    /// </summary>
-    public const string Telegram = "Telegram";
-
-    private static readonly string[] Order = ["YouTubeMusic", SourceIds.Bandcamp, Soulseek, "SoundCloud", Telegram];
+    private static readonly string[] Order = ["YouTubeMusic", SourceIds.Bandcamp, Soulseek, "SoundCloud"];
 
     /// <summary>
     /// Reads the setting.
@@ -74,7 +69,7 @@ public static class AlbumSourcePolicy
     /// The ID of the source.
     /// </param>
     /// <returns>
-    /// 0 for YouTube Music, then Bandcamp, Soulseek, SoundCloud, Telegram; other sources after them.
+    /// 0 for YouTube Music, then Bandcamp, Soulseek, SoundCloud; other sources after them.
     /// </returns>
     public static int RankOf(string source) => Array.IndexOf(Order, source) is >= 0 and var index ? index : Order.Length;
 

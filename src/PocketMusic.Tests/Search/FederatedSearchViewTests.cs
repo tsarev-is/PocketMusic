@@ -78,23 +78,21 @@ public sealed class FederatedSearchViewTests
         var soundCloud = Source("SoundCloud", "SoundCloud");
         var bandcamp = Source(SourceIds.Bandcamp, SourceIds.Bandcamp);
         bandcamp.Failure = SourceFailure.Unreachable;
-        var telegram = Source("Telegram", "Telegram");
-        telegram.Failure = SourceFailure.SignInRequired;
         var soulseek = Source("Soulseek", "Soulseek");
         soulseek.Gate = gate;
-        await using var s = new Setup(youTube, soundCloud, bandcamp, telegram, soulseek);
+        await using var s = new Setup(youTube, soundCloud, bandcamp, soulseek);
 
         var submit = s.Model.SubmitAsyncWith("creep");
-        s.Until(() => s.Model.Online?.Sources.Count(x => x.Status != SourceStatus.Searching) == 4);
+        s.Until(() => s.Model.Online?.Sources.Count(x => x.Status != SourceStatus.Searching) == 3);
 
         var names = s.All<Control>("OnlineSourceItem").Select(AutomationProperties.GetName).ToList();
         Assert.Multiple(() =>
         {
+            Assert.That(names, Has.Count.EqualTo(4));
             Assert.That(names, Does.Contain("YouTube Music · 1"));
             Assert.That(names, Does.Contain("SoundCloud · ничего не найдено"));
             Assert.That(names, Does.Contain("Soulseek · " + OnlineSearchTexts.SearchingMore), "Soulseek collects for minutes: more may come");
             Assert.That(names.Single(n => n!.StartsWith("Bandcamp", StringComparison.Ordinal)), Does.StartWith("Bandcamp · не ответил. Bandcamp не ответил."));
-            Assert.That(names.Single(n => n!.StartsWith("Telegram", StringComparison.Ordinal)), Does.StartWith("Telegram · нужен вход."));
             Assert.That(s.Find<TextBlock>("OnlineSearchingMore")?.Text, Is.EqualTo(OnlineSearchTexts.SearchingMore), "«Ищем ещё» under the results");
             Assert.That(AutomationProperties.GetLiveSetting(s.Find<WrapPanel>("OnlineSourceStatus")!), Is.Not.EqualTo(AutomationLiveSetting.Polite),
                 "the line is not read on every change");
@@ -285,45 +283,6 @@ public sealed class FederatedSearchViewTests
     }
 
     [AvaloniaTest]
-    public async Task SourceThatNeedsASignInLeadsToSignIn()
-    {
-        var telegram = Source("Telegram", "Telegram");
-        telegram.Failure = SourceFailure.SignInRequired;
-        await using var s = new Setup(Source("YouTubeMusic", "YouTube Music", _ => [Raws.Track("vid00000001", "Creep", "Radiohead")]), telegram);
-        await s.Model.SubmitAsyncWith("creep");
-        s.Until(() => s.Model.Online?.Searching == false);
-
-        var item = s.All<Button>("OnlineSourceItem").Single();
-        Assert.That(item.HorizontalContentAlignment, Is.EqualTo(Avalonia.Layout.HorizontalAlignment.Left));
-        s.Rig.Harness.Click(item);
-        s.Until(() => s.Find<Button>("OnlineSourceSignIn") is not null);
-        var signIn = s.Find<Button>("OnlineSourceSignIn")!;
-
-        Assert.That(AutomationProperties.GetName(signIn), Is.EqualTo("Войти"));
-        Assert.That(s.Find<TextBlock>("OnlineSourceReason")!.Text, Does.Contain("Telegram"));
-        s.Rig.Harness.Click(signIn);
-        s.Rig.Harness.Pump();
-        Assert.That(s.Rig.Host.Opened.OfType<PocketMusic.Downloads.SourceSignInRef>().Single().Source, Is.EqualTo("Telegram"));
-    }
-
-    [AvaloniaTest]
-    public async Task SourceWithoutASignInPageOffersNoDeadSignIn()
-    {
-        var telegram = Source("Telegram", "Telegram");
-        telegram.Failure = SourceFailure.SignInRequired;
-        await using var s = new Setup(Source("YouTubeMusic", "YouTube Music", _ => [Raws.Track("vid00000001", "Creep", "Radiohead")]), telegram);
-        s.Rig.Host.Missing.Add(typeof(PocketMusic.Downloads.SourceSignInRef));
-        await s.Model.SubmitAsyncWith("creep");
-        s.Until(() => s.Model.Online?.Searching == false);
-
-        s.Rig.Harness.Click(s.All<Button>("OnlineSourceItem").Single());
-        s.Until(() => s.Find<TextBlock>("OnlineSourceReason") is not null);
-
-        Assert.That(s.Find<TextBlock>("OnlineSourceReason")!.Text, Does.Contain("Telegram"));
-        Assert.That(s.Find<Button>("OnlineSourceSignIn"), Is.Null, "«Войти» that leads nowhere is not shown");
-    }
-
-    [AvaloniaTest]
     public async Task UnavailableSourceTellsWhyAndWhatToDo()
     {
         var bandcamp = Source(SourceIds.Bandcamp, SourceIds.Bandcamp);
@@ -364,7 +323,7 @@ public sealed class FederatedSearchViewTests
     {
         var gate = new TaskCompletionSource();
         var first = Source("Soulseek", "Soulseek", _ => [File("k1", @"Music\Radiohead\Pablo Honey\02 - Creep.mp3", new AudioFormat("mp3", 128))]);
-        var late = Source("Telegram", "Telegram", _ => [new RawResult(RawKind.Track, "Telegram", "t1", "", [], null, 239_000, Officiality.OfFile(true))
+        var late = Source("SoundCloud", "SoundCloud", _ => [new RawResult(RawKind.Track, "SoundCloud", "t1", "Creep", ["Radiohead"], null, 239_000, Officiality.OfFile(true))
             { FilePath = "Radiohead - Creep.mp3", Format = new AudioFormat("mp3", 320), FullTags = true }]);
         late.Gate = gate;
         await using var s = new Setup(first, late);
@@ -395,6 +354,7 @@ public sealed class FederatedSearchViewTests
 
         Assert.That(strip, Is.Not.Null);
         Assert.That(s.Find<Chip>("FilterSource"), Is.Not.Null);
+        Assert.That(ResultFilter.SourcesOf(s.Model.Online!), Is.EquivalentTo(new[] { "YouTubeMusic", "Soulseek" }));
         Assert.That(s.Find<Chip>("FilterFormat"), Is.Not.Null);
         Assert.That(s.Find<Chip>("FilterFullAlbum"), Is.Not.Null);
         Assert.That(s.Find<Chip>("FilterReset"), Is.Null, "nothing to reset yet");

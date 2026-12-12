@@ -138,8 +138,8 @@ public sealed class PrivacyScreenTests
         try
         {
             var switches = view.GetVisualDescendants().OfType<SettingsRow>().ToList();
-            Assert.That(switches, Has.Count.EqualTo(9),
-                "MusicBrainz, Cover Art Archive, LRCLIB, the automatic check of yt-dlp, AcoustID, source covers, the Telegram feed, " +
+            Assert.That(switches, Has.Count.EqualTo(8),
+                "MusicBrainz, Cover Art Archive, LRCLIB, the automatic check of yt-dlp, AcoustID, source covers, " +
                 "similar artists with new releases, and the downloads of the subscriptions");
             Assert.That(switches.Select(row => row.Label), Is.Unique, "one switch for «Похожесть и новые релизы»");
             foreach (var row in switches)
@@ -169,11 +169,7 @@ public sealed class PrivacyScreenTests
             Assert.That(lrclib.IsOn, Is.False);
             ((Button)switches[3].FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.That(runtime.Status.AutomaticUpdates, Is.False);
-            var feed = switches.Single(row => row.Name == "TelegramFeedSwitch");
-            Assert.That(AutomationProperties.GetName(feed.FocusTarget), Does.StartWith("Telegram: лента").And.Contain("фоновое обновление"));
-            ((Button)feed.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.That(new ExternalServices(settings).IsOperationEnabled(OutboundOperation.TelegramFeed), Is.False, "the feed switch is its own");
-            Assert.That(feed.IsOn, Is.False);
+            Assert.That(switches.Select(row => row.Label), Has.None.Contains("Telegram"));
             var releases = switches.Single(row => row.Name == "NewReleasesSwitch");
             Assert.That(AutomationProperties.GetName(releases.FocusTarget), Does.StartWith("Похожесть и новые релизы").And.Contain("MusicBrainz"));
             ((Button)releases.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

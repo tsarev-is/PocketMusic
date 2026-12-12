@@ -125,7 +125,7 @@ public sealed record ResultFilter(string? Source = null, string? Format = null, 
 public static class PreviewChoice
 {
     /// <summary>
-    /// Gets the copy of a card that has a fragment: the copy the card shows, or, when it has none (Soulseek, Telegram), the best other copy
+    /// Gets the copy of a card that has a fragment: the copy the card shows, or, when it has none (Soulseek), the best other copy
     /// of the card that has one, by the order of stage 2.
     /// </summary>
     /// <param name="card">

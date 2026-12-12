@@ -122,13 +122,13 @@ public sealed class EvaluationTests
         [
             new("youtube", 1, null, null, ExternalItemId: 1, Popularity: new("YouTubeMusic", 10_000_000)),
             new("youtube", 1, null, null, ExternalItemId: 2, Popularity: new("YouTubeMusic", 10)),
-            new("telegram", 1, null, new(ExplanationKind.TelegramChannel, "Канал"), ExternalItemId: 3, Popularity: new("Telegram", null)),
+            new("soulseek", 1, null, new(ExplanationKind.SimilarTo, "Исполнитель"), ExternalItemId: 3, Popularity: new("Soulseek", null)),
         ]);
 
         var rows = rig.Library.Read(c => c.Query("SELECT popularity_source, popularity_pct FROM exposure ORDER BY position", r => (r.GetString(0), r.GetDoubleOrNull(1))));
         Assert.That(rows[0].Item2, Is.GreaterThan(95));
         Assert.That(rows[1].Item2, Is.LessThan(5));
-        Assert.That(rows[2], Is.EqualTo(("Telegram", (double?)null)));
+        Assert.That(rows[2], Is.EqualTo(("Soulseek", (double?)null)));
     }
 
     private sealed class Observer : IPopularityObserver

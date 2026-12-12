@@ -151,22 +151,18 @@ public sealed class DownloadsViewTests
     }
 
     [AvaloniaTest]
-    public async Task ATelegramWaitCountsDownOnTheScreenByItsClock()
+    public async Task ImportedDownloadKeepsItsHistoricalSourceWithoutRetryOrSignIn()
     {
         await using var s = Screen.Create();
         var (id, _) = await s.Store.EnqueueAsync(new DownloadRequest(DownloadKind.Track,
-            new DownloadItem("Telegram", "c100/5", "telegram:c100:7100/5", "Кукушка")));
-        var end = s.Shell.Library.Time.GetUtcNow() + TimeSpan.FromMinutes(15);
-        await s.Store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.SourceWait,
-            j => j with { ErrorDetail = Core.Sources.Telegram.TelegramDownload.WaitCode(TimeSpan.FromMinutes(15), end) });
+            new DownloadItem("Telegram", "c100/5", null, "Кукушка")));
+        await s.Shell.Library.Writer.ExecuteAsync(c => c.Execute(
+            "UPDATE download_job SET state='imported', finished_at=updated_at WHERE id=@id", ("@id", id)));
         s.Open();
         await s.RefreshAsync();
-        Assert.That(s.Model.Rows[id].Status, Is.EqualTo("Telegram попросил подождать · 15 мин"));
-
-        // Nothing changes in the jobs: the minute of the screen alone moves the countdown.
-        s.Shell.Library.Time.Advance(TimeSpan.FromMinutes(6));
-        s.Settle();
-        Assert.That(s.Model.Rows[id].Status, Is.EqualTo("Telegram попросил подождать · 9 мин"));
+        var row = s.Model.Rows[id];
+        Assert.That(row.SourceLine, Does.Contain("Telegram"));
+        Assert.That(row.Actions, Does.Not.Contain(DownloadAction.Retry).And.Not.Contain(DownloadAction.SignIn));
     }
 
     [AvaloniaTest]

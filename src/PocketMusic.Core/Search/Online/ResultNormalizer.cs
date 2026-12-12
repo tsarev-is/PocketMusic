@@ -105,7 +105,7 @@ public static partial class ResultNormalizer
         }
         else if (artists.Count == 0 && file is null && Split(title) is var (left2, right2))
         {
-            // A document of a channel without tags: «Исполнитель - Песня».
+            // A file without tags: «Исполнитель - Песня».
             artists = SplitNames(left2);
             title = right2;
         }
@@ -173,7 +173,7 @@ public static partial class ResultNormalizer
     public readonly record struct PathParts(string FileName, string Title, string? FileArtist, string? FolderArtist, string? FolderAlbum);
 
     /// <summary>
-    /// Reads a path of a Soulseek share or a file name of a Telegram document.
+    /// Reads a path of a Soulseek share.
     /// </summary>
     /// <param name="path">
     /// The path: folders separated by <c>\</c> or <c>/</c>, the file name last.

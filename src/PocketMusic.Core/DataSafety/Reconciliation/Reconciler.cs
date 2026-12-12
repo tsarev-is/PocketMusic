@@ -12,6 +12,7 @@ namespace PocketMusic.Core.DataSafety.Reconciliation;
 /// </summary>
 public sealed partial class Reconciler : IStartupReconciliation
 {
+    private readonly Migrations.TelegramLeftovers? _leftovers;
     private readonly Backup.M3u8Exporter? _playlists;
     private readonly ReplacementJournal? _replacements;
     private readonly FileSwapService? _swaps;
@@ -43,8 +44,10 @@ public sealed partial class Reconciler : IStartupReconciliation
     /// <param name="logger">
     /// Log.
     /// </param>
-    public Reconciler(PublishJournal journal, Publisher publisher, IPublishFileSystem files, IStorageAccess storage, ILogger<Reconciler> logger, ReplacementJournal? replacements = null, Metadata.Enrichment.FileRewriter? rewrites = null, Backup.M3u8Exporter? playlists = null, Acquisition.DownloadFileReplacement? downloadRepairs = null, FileSwapService? swaps = null)
+    public Reconciler(PublishJournal journal, Publisher publisher, IPublishFileSystem files, IStorageAccess storage, ILogger<Reconciler> logger, ReplacementJournal? replacements = null, Metadata.Enrichment.FileRewriter? rewrites = null, Backup.M3u8Exporter? playlists = null, Acquisition.DownloadFileReplacement? downloadRepairs = null, FileSwapService? swaps = null,
+        Migrations.TelegramLeftovers? leftovers = null)
     {
+        _leftovers = leftovers;
         _playlists = playlists;
         _replacements = replacements;
         _downloadRepairs = downloadRepairs;
@@ -141,6 +144,8 @@ public sealed partial class Reconciler : IStartupReconciliation
             {
                 _logger.LogWarning(e, "Abandoned publication parts could not be swept.");
             }
+            if (_leftovers is not null)
+                await _leftovers.AfterReconciliationAsync().ConfigureAwait(false);
             _completion.TrySetResult();
         }
         finally

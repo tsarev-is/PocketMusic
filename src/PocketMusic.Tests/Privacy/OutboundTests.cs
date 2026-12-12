@@ -8,6 +8,7 @@ using PocketMusic.Core.Networking;
 using PocketMusic.Core.Platform;
 using PocketMusic.Tests.DataSafety;
 using PocketMusic.Tests.Library;
+using PocketMusic.ViewModels;
 
 namespace PocketMusic.Tests.Privacy;
 
@@ -37,6 +38,33 @@ public sealed class OutboundTests
         _client.Dispose();
         _transport.Dispose();
         await _library.DisposeAsync();
+    }
+
+    [Test]
+    public async Task RetiredOperationsKeepTheirStoredLabelsTimeAndOutcomeUntilExpiry()
+    {
+        Assert.That(Enum.GetNames<OutboundOperation>(), Has.None.StartsWith("Telegram"));
+        Assert.That(Enum.GetNames<OutboundProvider>(), Does.Not.Contain("Telegram"));
+        _library.Time.SetLocalTimeZone(TimeZoneInfo.Utc);
+        await _library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO outbound_log(id,operation,provider,at,ok,blocked) VALUES
+                ('zero','retired.search','YouTubeMusic',@now-120000,1,0),
+                ('one','telegram.login','Telegram',@now-60000,0,0),
+                ('two','telegram.feed','Telegram',@now,1,0)
+            """, ("@now", _library.Time.GetUtcNow().ToUnixTimeMilliseconds())));
+        var model = new OutboundLogViewModel(_journal, _library.Time, _library.Log.For<OutboundLogViewModel>());
+        await model.RefreshCommand.ExecuteAsync(null);
+
+        Assert.That(model.Rows.Skip(1), Is.EqualTo(new[]
+        {
+            new OutboundLogRow("telegram.feed", "Telegram · 12:00 · успешно"),
+            new OutboundLogRow("telegram.login", "Telegram · 11:59 · ошибка"),
+            new OutboundLogRow("retired.search", "YouTubeMusic · 11:58 · успешно"),
+        }));
+        Assert.That(_transport.Calls, Is.Zero);
+        _library.Time.Advance(TimeSpan.FromDays(30));
+        await _journal.PurgeAsync();
+        Assert.That((await _journal.ReadAsync()).Single().OperationKey, Is.EqualTo("telegram.feed"));
     }
 
     [Test]

@@ -130,15 +130,7 @@ public sealed class OnlineSearch(
 
     private sealed record Found(long Query, ISearchSource Source, RawResult Result) : Signal(Query, Source);
 
-    private sealed record Finished(long Query, ISearchSource Source, SourceFailure? Failure) : Signal(Query, Source)
-    {
-        public bool Partial { get; init; }
-
-        public TimeSpan? Wait { get; init; }
-    }
-
-    // How one query of a source ended: its failure, whether only a part of its results came (Telegram), and the wait it reported.
-    private sealed record VariantOutcome(SourceFailure? Failure, bool Partial = false, TimeSpan? Wait = null);
+    private sealed record Finished(long Query, ISearchSource Source, SourceFailure? Failure) : Signal(Query, Source);
 
     /// <summary>
     /// The sources of the search, in their order.
@@ -245,7 +237,7 @@ public sealed class OnlineSearch(
         // A source the owner switched off is not in the line of the sources while another one searches; when every source is off, the
         // line says so, without Bandcamp, which is never listed while it is off.
         var anyEnabled = _sources.Any(s => s.IsEnabled);
-        foreach (var source in _sources.Where(s => s.IsEnabled || !anyEnabled && s.Provider is not (OutboundProvider.Bandcamp or OutboundProvider.Soulseek or OutboundProvider.Telegram)))
+        foreach (var source in _sources.Where(s => s.IsEnabled || !anyEnabled && s.Provider is not (OutboundProvider.Bandcamp or OutboundProvider.Soulseek)))
         {
             builder.SetSource(source.IsEnabled
                 ? new SourceState(source.DisplayName, SourceStatus.Searching, null, 0) { Id = source.Id }
@@ -310,7 +302,7 @@ public sealed class OnlineSearch(
                     case Finished done:
                         running--;
                         builder.SetSource(new SourceState(done.Source.DisplayName, done.Failure is null ? SourceStatus.Done : SourceStatus.Failed, done.Failure,
-                            found.GetValueOrDefault(done.Source.DisplayName)) { Id = done.Source.Id, Partial = done.Partial, Wait = done.Wait });
+                            found.GetValueOrDefault(done.Source.DisplayName)) { Id = done.Source.Id });
                         break;
                 }
             }
@@ -482,17 +474,11 @@ public sealed class OnlineSearch(
         var outcomes = await Task.WhenAll(variants.Select(v => VariantAsync(sequence, source, v, intent, writer, linked.Token, token))).ConfigureAwait(false);
         if (token.IsCancellationRequested)
             return;
-        // The source failed when its main query failed; a variant that failed alone only gives fewer results. A part of the results
-        // of any query makes the answer of the source a part.
-        var failure = outcomes.Length > 0 ? outcomes[0].Failure : null;
-        await writer.WriteAsync(new Finished(sequence, source, failure)
-        {
-            Partial = outcomes.Any(outcome => outcome.Partial),
-            Wait = outcomes.Select(outcome => outcome.Wait).FirstOrDefault(wait => wait is not null),
-        }, CancellationToken.None).ConfigureAwait(false);
+        // Only a failure of the main query makes the source unavailable.
+        await writer.WriteAsync(new Finished(sequence, source, outcomes.FirstOrDefault()), CancellationToken.None).ConfigureAwait(false);
     }
 
-    private async Task<VariantOutcome> VariantAsync(long sequence, ISearchSource source, string query, OutboundIntent intent, ChannelWriter<Signal> writer,
+    private async Task<SourceFailure?> VariantAsync(long sequence, ISearchSource source, string query, OutboundIntent intent, ChannelWriter<Signal> writer,
         CancellationToken limited, CancellationToken token)
     {
         var counts = new List<long>();
@@ -505,28 +491,24 @@ public sealed class OnlineSearch(
                 await writer.WriteAsync(new Found(sequence, source, result), token).ConfigureAwait(false);
             }
             popularity?.Observe(source.Id, counts);
-            return new(null);
+            return null;
         }
         catch (Exception) when (token.IsCancellationRequested)
         {
-            return new(null);
+            return null;
         }
         catch (OperationCanceledException)
         {
-            return new(SourceFailure.Unreachable);
-        }
-        catch (SourceSearchException ex) when (ex.Failure == SourceFailure.Partial)
-        {
-            return new(null, Partial: true, Wait: ex.Wait);
+            return SourceFailure.Unreachable;
         }
         catch (SourceSearchException ex)
         {
-            return new(ex.Failure, Wait: ex.Wait);
+            return ex.Failure;
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "SRCH-SOURCE The source {Source} failed in a way the adapter did not name.", source.DisplayName);
-            return new(SourceFailure.Broken);
+            return SourceFailure.Broken;
         }
     }
 }

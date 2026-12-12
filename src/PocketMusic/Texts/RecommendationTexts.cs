@@ -108,7 +108,6 @@ public static class RecommendationTexts
         (ExplanationKind.FavoriteTrack, _) => "Вам нравится этот трек",
         (ExplanationKind.FavoriteArtist, { } subject) => $"Вы часто слушаете {subject}",
         (ExplanationKind.NewRelease, _) => "Новый релиз исполнителя, на которого вы подписаны",
-        (ExplanationKind.TelegramChannel, { } subject) => $"Из канала Telegram {subject}",
         (ExplanationKind.OwnCollection, _) => "Из вашей коллекции",
         _ => "Пробуем новое",
     };

@@ -23,6 +23,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - «Искать лучше в Soulseek» in «О треке» and «Отметки Soulseek»: marked tracks are searched while the Soulseek client is connected for another reason, found copies wait in «Нужна проверка» and are downloaded only by a press; the searches switch off when they find almost nothing.
 - The outbound journal names «Улучшение копий» and «Список желаний Soulseek», each with its own consent.
 
+### Removed
+
+- Telegram as a music source. Upgrading removes the local session, channel settings, feed and unfinished transfers. Downloaded music, its provenance and completed download history stay on the phone. Backups from 0.4.0 still restore.
+
 ### Fixed
 
 - YouTube Music discography cards use cached release thumbnails and align their titles with the full-width covers.

@@ -53,24 +53,6 @@ public sealed record SettingsStorageRef : NavRef;
 public sealed record SettingsSoulseekRef : NavRef;
 
 /// <summary>
-/// The Telegram sign-in and settings.
-/// </summary>
-public sealed record SettingsTelegramRef : NavRef;
-
-/// <summary>
-/// «Мои каналы»: the channels of the account and the selected ones.
-/// </summary>
-public sealed record SettingsTelegramChannelsRef : NavRef;
-
-/// <summary>
-/// The feed of a selected channel.
-/// </summary>
-/// <param name="Channel">
-/// The channel.
-/// </param>
-public sealed record SettingsTelegramChannelRef(PocketMusic.Core.Sources.Telegram.TelegramChannel Channel) : NavRef;
-
-/// <summary>
 /// Registers the Settings routes in the app shell.
 /// </summary>
 public static class SettingsPages
@@ -96,12 +78,6 @@ public static class SettingsPages
             model => new FolderSearchView((FolderSearchViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsSoulseekRef>(_ => services.GetRequiredService<SoulseekSettingsViewModel>(),
             model => new SoulseekSettingsView((SoulseekSettingsViewModel)model), availableWithoutCollection: true);
-        pages.Register<SettingsTelegramRef>(_ => services.GetRequiredService<TelegramSettingsViewModel>(),
-            model => new TelegramSettingsView((TelegramSettingsViewModel)model), availableWithoutCollection: true);
-        pages.Register<SettingsTelegramChannelsRef>(_ => services.GetRequiredService<TelegramChannelsViewModel>(),
-            model => new TelegramChannelsView((TelegramChannelsViewModel)model), availableWithoutCollection: true);
-        pages.Register<SettingsTelegramChannelRef>(target => ActivatorUtilities.CreateInstance<TelegramChannelViewModel>(services, target.Channel),
-            model => new TelegramChannelView((TelegramChannelViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsExtractorRef>(_ => services.GetRequiredService<ExtractorSettingsViewModel>(),
             model => new ExtractorSettingsView { DataContext = model }, availableWithoutCollection: true);
         pages.Register<SettingsExternalServicesRef>(_ => services.GetRequiredService<ExternalServicesViewModel>(),

@@ -60,11 +60,6 @@ public enum OutboundProvider
     Soulseek,
 
     /// <summary>
-    /// Telegram under the owner's user account (MTProto).
-    /// </summary>
-    Telegram,
-
-    /// <summary>
     /// Spotify oEmbed and public music pages.
     /// </summary>
     Spotify,

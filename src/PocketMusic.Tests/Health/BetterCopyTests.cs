@@ -70,8 +70,8 @@ public sealed class BetterCopyTests
     {
         var clip = BetterCopyChoices.Choose(new QualityFacts("opus", 160) { FromClip = true }, null,
             [Candidate("YouTube Music", "album", "opus", 130, album: true)], None);
-        var weak = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), null, [Candidate("Telegram", "m", "mp3", 192)], None);
-        var worse = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), null, [Candidate("Telegram", "m", "mp3", 96)], None);
+        var weak = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), null, [Candidate("SoundCloud", "m", "mp3", 192)], None);
+        var worse = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), null, [Candidate("SoundCloud", "m", "mp3", 96)], None);
 
         Assert.Multiple(() =>
         {
@@ -98,7 +98,7 @@ public sealed class BetterCopyTests
     public void TheSheetMarksAWeakerGainAndFoldsTheRefusedOnes()
     {
         var refused = Candidate("Soulseek", "old", "mp3", 320);
-        var choices = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), null, [Candidate("Telegram", "m", "mp3", 192), refused],
+        var choices = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), null, [Candidate("SoundCloud", "m", "mp3", 192), refused],
             new HashSet<string> { refused.Ref.Key });
         CopyChoice? replaced = null;
         var sheet = BetterCopySheet.Create(new BetterCopyView("Song", choices, Searching: true), choice => replaced = choice, () => { }, () => { });
@@ -113,14 +113,14 @@ public sealed class BetterCopyTests
             {
                 // The sheet focuses its header when it opens: the emulator's TalkBack stopped there on a silent title-and-line pair.
                 Assert.That((heading.GetName(), heading.GetHeadingLevel(), heading.GetChildren().Count), Is.EqualTo(("Найти копию лучше, Song", 1, 0)));
-                Assert.That(rows, Is.EqualTo(new[] { "Telegram · MP3 192, лучше, но ниже цели", "Отклонённые (1)" }));
+                Assert.That(rows, Is.EqualTo(new[] { "SoundCloud · MP3 192, лучше, но ниже цели", "Отклонённые (1)" }));
                 Assert.That(VisibleText(sheet).Select(t => t.Text), Does.Contain("Ищем ещё"));
             });
 
             Click((Button)Row(sheet, "Отклонённые (1)").FocusTarget);
             Assert.That(Row(sheet, "Soulseek · MP3 320").Description, Is.EqualTo("Вы отклонили"));
-            Click(ButtonNamed(sheet, "Скачать и заменить, Telegram · MP3 192"));
-            Assert.That(replaced?.Candidate.Source, Is.EqualTo("Telegram"));
+            Click(ButtonNamed(sheet, "Скачать и заменить, SoundCloud · MP3 192"));
+            Assert.That(replaced?.Candidate.Source, Is.EqualTo("SoundCloud"));
         }
         finally { window.Close(); }
     }
@@ -167,23 +167,23 @@ public sealed class BetterCopyTests
     public void ALateAnswerAddsItsRowAtTheEnd_AndKeepsTheRowsShown()
     {
         var current = new QualityFacts("mp3", 128);
-        var first = BetterCopyChoices.Choose(current, null, [Candidate("Telegram", "m", "mp3", 320)], None);
-        var later = BetterCopyChoices.Choose(current, null, [Candidate("Telegram", "m", "mp3", 320), Candidate("Soulseek", "s", "mp3", 320)], None);
+        var first = BetterCopyChoices.Choose(current, null, [Candidate("SoundCloud", "m", "mp3", 320)], None);
+        var later = BetterCopyChoices.Choose(current, null, [Candidate("SoundCloud", "m", "mp3", 320), Candidate("Soulseek", "s", "mp3", 320)], None);
         var sheet = BetterCopySheet.Create(new BetterCopyView("Song", first, Searching: true), _ => { }, () => { }, () => { });
         var body = (BetterCopyBody)sheet.Body.Content!;
         var window = DesignTestApp.Show(new StackPanel { Children = { sheet } });
         try
         {
-            var shown = Row(sheet, "Telegram · MP3 320, качество выше: MP3 320 вместо 128");
+            var shown = Row(sheet, "SoundCloud · MP3 320, качество выше: MP3 320 вместо 128");
             body.Update(new BetterCopyView("Song", later));
             var rows = Visible<SettingsRow>(sheet).Select(row => AutomationProperties.GetName(row.FocusTarget)).ToList();
             Assert.Multiple(() =>
             {
                 Assert.That(rows, Is.EqualTo(new[]
                 {
-                    "Telegram · MP3 320, качество выше: MP3 320 вместо 128", "Soulseek · MP3 320, качество выше: MP3 320 вместо 128",
+                    "SoundCloud · MP3 320, качество выше: MP3 320 вместо 128", "Soulseek · MP3 320, качество выше: MP3 320 вместо 128",
                 }));
-                Assert.That(Row(sheet, "Telegram · MP3 320, качество выше: MP3 320 вместо 128"), Is.SameAs(shown), "the row and its focus stay");
+                Assert.That(Row(sheet, "SoundCloud · MP3 320, качество выше: MP3 320 вместо 128"), Is.SameAs(shown), "the row and its focus stay");
                 Assert.That(VisibleText(sheet).Select(t => t.Text), Does.Not.Contain("Ищем ещё"), "the sources answered");
             });
         }

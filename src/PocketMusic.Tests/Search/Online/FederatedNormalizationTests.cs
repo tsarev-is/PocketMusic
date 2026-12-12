@@ -6,7 +6,7 @@ namespace PocketMusic.Tests.Search.Online;
 
 /// <summary>
 /// The cleaning of titles, file names and paths of every source, in Russian and English: a synthetic table
-/// (titles of videos and uploads, documents of channels, files of shares).
+/// (titles of videos and uploads, files of shares).
 /// </summary>
 public sealed class FederatedNormalizationTests
 {
@@ -14,7 +14,7 @@ public sealed class FederatedNormalizationTests
 
     private static RawResult Raw(string source, string title, string? artist, string? path = null, long? durationMs = 200_000) =>
         new(RawKind.Track, source, Guid.NewGuid().ToString("N")[..12], title, artist is null ? [] : [artist], null, durationMs,
-            source is "Soulseek" or "Telegram" ? Officiality.TaggedFile : Officiality.Release) { FilePath = path };
+            source == "Soulseek" ? Officiality.TaggedFile : Officiality.Release) { FilePath = path };
 
     // Titles of uploads with a known artist: (title, cleaned title, version).
     private static readonly (string Title, string Expected, RecordingVersion Version)[] Titles =
@@ -116,7 +116,7 @@ public sealed class FederatedNormalizationTests
             Assert.That(copy.Version, Is.EqualTo(O), title);
     }
 
-    // Files of shares and documents of channels: (source, title as tagged, tagged artist, path, title, artist, version).
+    // Shared files: (source, title as tagged, tagged artist, path, title, artist, version).
     private static readonly (string Source, string Title, string? Artist, string Path, string ExpectedTitle, string ExpectedArtist, RecordingVersion Version)[] Files =
     [
         ("Soulseek", "", null, @"Music\Radiohead\In Rainbows (2007) [FLAC]\06 - Reckoner.flac", "Reckoner", "Radiohead", O),
@@ -139,14 +139,14 @@ public sealed class FederatedNormalizationTests
         ("Soulseek", "", null, @"flac\Мумий Тролль\Морская (1997)\02 - Утекай.flac", "Утекай", "Мумий Тролль", O),
         ("Soulseek", "Reckoner", "Radiohead", @"Music\Something\track06.mp3", "Reckoner", "Radiohead", O),
         ("Soulseek", "Романс", "Сплин", @"Music\x\05.mp3", "Романс", "Сплин", O),
-        ("Telegram", "", null, "Исполнитель - Песня (концерт).mp3", "Песня", "Исполнитель", RecordingVersion.Live),
-        ("Telegram", "", null, "Сплин - Романс.mp3", "Романс", "Сплин", O),
-        ("Telegram", "", null, "01. Кино - Группа крови.mp3", "Группа крови", "Кино", O),
-        ("Telegram", "", null, "Radiohead - Creep (Acoustic).m4a", "Creep", "Radiohead", RecordingVersion.Acoustic),
-        ("Telegram", "", null, "Radiohead_-_Creep.mp3", "Creep", "Radiohead", O),
-        ("Telegram", "", null, "Ленинград – WWW (live).ogg", "WWW", "Ленинград", RecordingVersion.Live),
-        ("Telegram", "", null, "Би-2 — Полковнику никто не пишет (акустика).mp3", "Полковнику никто не пишет", "Би-2", RecordingVersion.Acoustic),
-        ("Telegram", "Creep", "Radiohead", "Radiohead - Creep [320].mp3", "Creep", "Radiohead", O),
+        ("Soulseek", "", null, "Исполнитель - Песня (концерт).mp3", "Песня", "Исполнитель", RecordingVersion.Live),
+        ("Soulseek", "", null, "Сплин - Романс.mp3", "Романс", "Сплин", O),
+        ("Soulseek", "", null, "01. Кино - Группа крови.mp3", "Группа крови", "Кино", O),
+        ("Soulseek", "", null, "Radiohead - Creep (Acoustic).m4a", "Creep", "Radiohead", RecordingVersion.Acoustic),
+        ("Soulseek", "", null, "Radiohead_-_Creep.mp3", "Creep", "Radiohead", O),
+        ("Soulseek", "", null, "Ленинград – WWW (live).ogg", "WWW", "Ленинград", RecordingVersion.Live),
+        ("Soulseek", "", null, "Би-2 — Полковнику никто не пишет (акустика).mp3", "Полковнику никто не пишет", "Би-2", RecordingVersion.Acoustic),
+        ("Soulseek", "Creep", "Radiohead", "Radiohead - Creep [320].mp3", "Creep", "Radiohead", O),
     ];
 
     private static IEnumerable<TestCaseData> FileCases() =>
@@ -197,7 +197,7 @@ public sealed class FederatedNormalizationTests
     [Test]
     public void DocumentWithoutTagsIsSplitAtTheDash()
     {
-        var copy = ResultNormalizer.Normalize(Raw("Telegram", "Сплин - Романс", null));
+        var copy = ResultNormalizer.Normalize(Raw("Soulseek", "Сплин - Романс", null));
 
         Assert.That(copy.Title, Is.EqualTo("Романс"));
         Assert.That(copy.Artists, Is.EqualTo(new[] { "Сплин" }));

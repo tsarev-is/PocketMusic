@@ -383,8 +383,7 @@ public sealed partial class SearchView
         return row;
     }
 
-    // Every source of the search with its state; a source that failed or needs a sign-in is a block the whole of which is pressed: it tells
-    // the reason and what to do, or leads to «Войти». The line is not a live region: TalkBack hears the end of the search once.
+    // TalkBack announces completion once. A failed source opens its reason on tap.
     private Control OnlineStatusRow(IReadOnlyList<SourceState> sources)
     {
         var row = new WrapPanel { Margin = new Thickness(16, 0), Name = "OnlineSourceStatus" };
@@ -394,7 +393,6 @@ public sealed partial class SearchView
             var glyph = source.Status switch
             {
                 SourceStatus.Searching => Icons.Search,
-                SourceStatus.Failed when source.NeedsSignIn => Icons.Person,
                 SourceStatus.Failed => Icons.CloudOff,
                 _ when source.Empty => Icons.Search,
                 _ => Icons.CheckCircle,
@@ -404,18 +402,7 @@ public sealed partial class SearchView
             var text = OnlineSearchTexts.StatusLine(source);
             var item = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 6 };
             item.Place(icon, 0);
-            var status = Ui.Paragraph(text, "Subhead");
-            // «Telegram: показана часть результатов» under a source that answered with a part of its results.
-            if (OnlineSearchTexts.PartialNote(source) is { } note)
-            {
-                var partial = Ui.Paragraph(note, "Subhead");
-                partial.Name = "OnlinePartialNote";
-                partial.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-                item.Place(new StackPanel { Children = { status, partial } }, 1);
-                text += ". " + note;
-            }
-            else
-                item.Place(status, 1);
+            item.Place(Ui.Paragraph(text, "Subhead"), 1);
             AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
             if (source.Status != SourceStatus.Failed || source.Failure == SourceFailure.Disabled)
             {
@@ -445,7 +432,6 @@ public sealed partial class SearchView
         return row;
     }
 
-    // A source that failed tells why and what to do; a source that needs a sign-in leads to «Войти».
     private void ShowSourceState(SourceState state)
     {
         if (this.FindAncestorOfType<SheetHost>() is not { } host)
@@ -456,34 +442,6 @@ public sealed partial class SearchView
         var text = Ui.Paragraph(OnlineSearchTexts.SourceReason(state), "Body");
         text.Name = "OnlineSourceReason";
         var body = new StackPanel { Spacing = 16, Children = { text } };
-        // «Войти» is offered only when the source has a sign-in page; without one the reason alone says what is needed.
-        var signInPage = new SourceSignInRef(state.Id ?? state.Name);
-        if (state.NeedsSignIn && _model.Host.CanOpen(signInPage))
-        {
-            var signIn = Ui.Button(OnlineSearchTexts.SignIn, () =>
-            {
-                host.TryCloseTop();
-                _model.Host.Open(signInPage);
-            }, "primary");
-            signIn.Name = "OnlineSourceSignIn";
-            signIn.HorizontalAlignment = HorizontalAlignment.Stretch;
-            AutomationProperties.SetName(signIn, OnlineSearchTexts.SignIn);
-            body.Children.Add(signIn);
-        }
-        // «Выберите каналы» leads to «Мои каналы»; nothing was sent to Telegram.
-        if (state.Failure == SourceFailure.NeedsChannels)
-        {
-            var channels = Ui.Button(Texts.TelegramTexts.Channels, () =>
-            {
-                host.TryCloseTop();
-                _model.Host.Open(new Settings.SettingsTelegramChannelsRef());
-            }, "primary");
-            channels.Name = "TelegramChooseChannels";
-            channels.HorizontalAlignment = HorizontalAlignment.Stretch;
-            AutomationProperties.SetName(channels, Texts.TelegramTexts.Channels);
-            body.Children.Add(channels);
-        }
-
         var heading = Ui.Text(state.Name, "Title2");
         heading.Name = "OnlineSourceSheetTitle";
         host.Show(new BottomSheet(heading, body));
@@ -1000,7 +958,7 @@ public sealed partial class SearchView
                 network?.OpenSource(copy.Raw.ReleaseUrl ?? copy.Raw.Url);
                 return null;
             }, copy.Raw.StreamAvailable == false && copy.Raw.Url is not null),
-            // Without a fragment of its own (Soulseek, Telegram) the card plays the fragment of another copy of it, and says its source.
+            // Without a fragment of its own (Soulseek) the card plays the fragment of another copy of it, and says its source.
             new(OnlineSearchTexts.Preview, Icons.PlayArrow, () =>
             {
                 Run(() => network!.PreviewCardAsync(card, copy));

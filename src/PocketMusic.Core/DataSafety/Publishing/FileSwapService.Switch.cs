@@ -305,13 +305,16 @@ public sealed partial class FileSwapService
             // The origin of a downloaded copy is its download (a track of an album names its own): «О треке» shows the source and the
             // link of the new file. The previous file keeps its own origin for «Отменить».
             var origin = row.Kind == "import" ? default : c.Query("""
-                SELECT d.source, d.source_id, d.url FROM file_swap s JOIN download_job d ON d.id=coalesce(s.source_job_id,s.download_job_id)
+                SELECT d.source, d.source_id, d.url, d.id FROM file_swap s JOIN download_job d ON d.id=coalesce(s.source_job_id,s.download_job_id)
                 WHERE s.id=@swap
-                """, r => (Source: r.GetStringOrNull(0), Id: r.GetStringOrNull(1), Url: r.GetStringOrNull(2)), ("@swap", row.Id)).FirstOrDefault();
+                """, r => (Source: r.GetStringOrNull(0), Id: r.GetStringOrNull(1), Url: r.GetStringOrNull(2), Job: r.GetInt64(3)), ("@swap", row.Id)).FirstOrDefault();
             c.Execute("INSERT INTO provenance(file_id,source,source_id,url,fetched_at) VALUES (@id,@source,@sid,@url,@now)",
                 ("@id", id), ("@source", row.Kind == "import" ? "share" : "download"),
                 ("@sid", origin.Source is { } source && origin.Id is { Length: > 0 } sourceId ? source + ":" + sourceId : null),
                 ("@url", origin.Url), ("@now", Now()));
+            // The owner can accept a saved replacement review after startup reconciliation.
+            if (origin.Source == Sources.SourceIds.Telegram)
+                Migrations.TelegramLeftovers.CopyOrigin(c, origin.Job, id);
         }
         if (row.Kind != "repair")
             c.Execute("UPDATE file_analysis SET local_replacement=1,lookup_requested=0 WHERE file_id=@id", ("@id", id));

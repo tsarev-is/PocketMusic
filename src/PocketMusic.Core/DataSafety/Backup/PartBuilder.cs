@@ -141,7 +141,7 @@ public static class PartBuilder
                 {
                     // Restored accounts remember that a sign-in existed, without referencing a live device secret.
                     copy.Execute("UPDATE source_account SET secret_ref='needs-login' WHERE secret_ref IS NOT NULL");
-                    // A FLOOD_WAIT term belongs to the session of this phone, which never leaves it.
+                    // A retry deadline belongs to the session of this phone, which never leaves it.
                     if (HasColumn(copy, "source_account", "retry_after_utc"))
                         copy.Execute("UPDATE source_account SET retry_after_utc=NULL");
                 }

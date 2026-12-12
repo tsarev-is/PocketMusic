@@ -172,10 +172,8 @@ public sealed class HistoryImportViewTests
         var window = DesignTestApp.Show(new HistoryImportView(model));
         try
         {
-            for (var i = 0; i < 20; i++)
-            {
-                Dispatcher.UIThread.RunJobs();
-            }
+            await model.InitialPastRefresh;
+            Dispatcher.UIThread.RunJobs();
 
             var past = new PastImport(1, "spotify", DateTimeOffset.Parse("2026-12-10T12:00:00Z").ToUnixTimeMilliseconds(), 1, 2, 1, 3, "applied");
             model.Past = [past];

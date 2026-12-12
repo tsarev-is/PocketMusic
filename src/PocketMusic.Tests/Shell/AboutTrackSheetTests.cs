@@ -139,6 +139,29 @@ public sealed class AboutTrackSheetTests
         });
     }
 
+    [AvaloniaTest]
+    public void HistoricalMessageOpensOnlyItsStoredPageInTheExternalBrowser()
+    {
+        var browser = new Search.OnlineRowViewTests.RecordingLinks();
+        var info = TrackInfo.Build(Download with
+        {
+            OriginId = "Telegram:c100/5", OriginUrl = "telegram:c100:7100/5", SourcePage = "https://t.me/music_channel/5",
+            Account = "Канал", MessageDate = 1678622400000,
+        }, null, LoudnessMode.Off);
+        var sheet = PlayerSheets.About(info, browser);
+        var window = DesignTestApp.Show(sheet);
+        try
+        {
+            Assert.That(info.Origin, Is.EqualTo("Telegram · Канал · сообщение 5 · 12 марта 2023"));
+            Assert.That(browser.Opened, Is.Empty);
+            var open = Named<Button>(sheet, "OpenTrackSource");
+            Assert.That(AutomationProperties.GetName(open), Is.EqualTo("Открыть источник"));
+            open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.That(browser.Opened, Is.EqualTo(new[] { new Uri("https://t.me/music_channel/5") }));
+        }
+        finally { window.Close(); }
+    }
+
     [TestCase("inbox", "Из папки Inbox")]
     [TestCase("picker", "Добавлен из файлов")]
     [TestCase("folder_copy", "Скопирован из папки телефона")]

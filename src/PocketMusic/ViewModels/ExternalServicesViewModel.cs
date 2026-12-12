@@ -203,15 +203,6 @@ public sealed partial class ExternalServicesViewModel(ExternalServices services,
     }
 
     /// <summary>
-    /// «Telegram: лента»: the feed of the selected channels and its background refresh.
-    /// </summary>
-    public bool TelegramFeedEnabled
-    {
-        get => services.IsOperationEnabled(OutboundOperation.TelegramFeed);
-        set { services.SetTelegramFeedEnabled(value); OnPropertyChanged(); }
-    }
-
-    /// <summary>
     /// «Похожесть и новые релизы»: the daily questions about similar artists of the library and about new releases of the subscriptions.
     /// </summary>
     public bool NewReleasesEnabled

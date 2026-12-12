@@ -23,7 +23,7 @@ public static class Officiality
     public const double ArtistAccount = 0.7;
 
     /// <summary>
-    /// A file of Telegram or Soulseek whose tags name the artist and the title.
+    /// A file of Soulseek whose tags name the artist and the title.
     /// </summary>
     public const double TaggedFile = 0.5;
 
@@ -33,7 +33,7 @@ public static class Officiality
     public const double Reupload = 0.2;
 
     /// <summary>
-    /// Gets the officiality of a file of a peer or a channel (Soulseek, Telegram).
+    /// Gets the officiality of a file of a peer (Soulseek).
     /// </summary>
     /// <param name="fullTags">
     /// Whether the tags name the artist and the title.

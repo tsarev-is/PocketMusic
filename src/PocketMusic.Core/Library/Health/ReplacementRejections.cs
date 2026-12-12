@@ -40,7 +40,7 @@ public enum RejectionReason
 public sealed record CandidateRef(string Key, long? Size = null, string? Format = null)
 {
     /// <summary>
-    /// A candidate a source names by its ID (a YouTube video, a Bandcamp track, a Telegram message).
+    /// A candidate a source names by its ID (a YouTube video, a Bandcamp track).
     /// </summary>
     /// <param name="source">
     /// The source.

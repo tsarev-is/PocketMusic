@@ -167,7 +167,7 @@ public sealed class FederatedMergingTests
     {
         var builder = new OnlineResultsBuilder(1, "reckoner");
         builder.Add(Track("YouTubeMusic", "y", "Reckoner", "Radiohead"));
-        builder.Add(new RawResult(RawKind.Track, "Telegram", "t", "Reckoner", [], null, 290_000, Officiality.OfFile(false)) { FilePath = "Reckoner.mp3" });
+        builder.Add(new RawResult(RawKind.Track, "Soulseek", "t", "Reckoner", [], null, 290_000, Officiality.OfFile(false)) { FilePath = "Reckoner.mp3" });
 
         Assert.That(builder.Publish().Tracks, Has.Count.EqualTo(2), "a file that names no artist is not proven to be the same recording");
     }
@@ -201,7 +201,7 @@ public sealed class FederatedMergingTests
     [Test]
     public void LiveFileShowsThePlainTitleWithTheLiveLabel()
     {
-        var copy = ResultNormalizer.Normalize(new RawResult(RawKind.Track, "Telegram", "t", "", [], null, null, Officiality.OfFile(false))
+        var copy = ResultNormalizer.Normalize(new RawResult(RawKind.Track, "Soulseek", "t", "", [], null, null, Officiality.OfFile(false))
             { FilePath = "Исполнитель - Песня (концерт).mp3" });
 
         Assert.That(copy.Title, Is.EqualTo("Песня"));
@@ -404,7 +404,7 @@ public sealed class FederatedMergingTests
     [Test]
     public void FilterThatFitsNothingLeavesNoCards()
     {
-        var filtered = new ResultFilter(Source: "Telegram").Apply(Mixed());
+        var filtered = new ResultFilter(Source: "SoundCloud").Apply(Mixed());
 
         Assert.That(filtered.HasCards, Is.False);
         Assert.That(ResultFilter.None.Apply(Mixed()).CardCount, Is.EqualTo(Mixed().CardCount));
@@ -466,7 +466,7 @@ public sealed class FederatedMergingTests
     {
         var builder = new OnlineResultsBuilder(1, "reckoner");
         builder.Add(File("k", @"Radiohead\In Rainbows\06 - Reckoner.mp3", new AudioFormat("mp3", 320)));
-        builder.Add(new RawResult(RawKind.Track, "Telegram", "t", "Radiohead - Reckoner.mp3", [], null, 290_000, Officiality.TaggedFile)
+        builder.Add(new RawResult(RawKind.Track, "Soulseek", "t", "Radiohead - Reckoner.mp3", [], null, 290_000, Officiality.TaggedFile)
             { FilePath = "Radiohead - Reckoner.mp3" });
         var card = builder.Publish().Tracks.Single();
 

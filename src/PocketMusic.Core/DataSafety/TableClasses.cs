@@ -151,7 +151,7 @@ public static class TableClasses
         ["album_replacement"] = TableClass.Excluded,
         ["import_hold"] = TableClass.Excluded,
         ["legacy_tags_fix"] = TableClass.Excluded,
-        // The feed of the selected channels is a cache of this phone; the selection is in source_account.
+        // Legacy 0.4.0 tables, dropped by migration 0040. Classify them before migrating old backups.
         ["telegram_feed_item"] = TableClass.Excluded,
         ["telegram_feed_state"] = TableClass.Excluded,
         // The subscriptions are columns of artist; the snapshot of a followed artist's catalog goes with them, so that a

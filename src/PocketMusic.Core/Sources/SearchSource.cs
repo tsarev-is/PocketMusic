@@ -164,23 +164,18 @@ public sealed record RawResult(
     public Soulseek.SoulseekResult? Soulseek { get; init; }
 
     /// <summary>
-    /// The message of a Telegram copy: its chat, its file and its audio attribute, for the download.
-    /// </summary>
-    public Telegram.TelegramAudio? Telegram { get; init; }
-
-    /// <summary>
-    /// The size of the file in bytes, when the source tells it (Soulseek, Telegram).
+    /// The size of the file in bytes, when the source tells it (Soulseek).
     /// </summary>
     public long? SizeBytes { get; init; }
 
     /// <summary>
-    /// The path of the file at the source: the folders and the file name of a Soulseek share, the file name of a Telegram document;
+    /// The path of the file at the source: the folders and the file name of a Soulseek share;
     /// the artist and the album may be only there.
     /// </summary>
     public string? FilePath { get; init; }
 
     /// <summary>
-    /// Whether the tags of a file name the artist and the title (Soulseek, Telegram): such a copy stands above a reupload.
+    /// Whether the tags of a file name the artist and the title (Soulseek): such a copy stands above a reupload.
     /// </summary>
     public bool FullTags { get; init; }
 
@@ -268,35 +263,14 @@ public enum SourceFailure
     SiteChanged,
 
     /// <summary>
-    /// The account of the source needs the owner to sign in again (the Telegram session ended): «нужен вход».
-    /// </summary>
-    SignInRequired,
-
-    /// <summary>
     /// The Soulseek server does not search by a phrase of the query: «Soulseek не ищет по этому запросу».
     /// </summary>
-    ExcludedPhrase,
+    ExcludedPhrase = 7, // Keep the numeric values in saved search sessions.
 
     /// <summary>
     /// The connection to the server of the source broke during the search.
     /// </summary>
     ConnectionLost,
-
-    /// <summary>
-    /// Signed in, but no channel is selected and the global search is off: «Выберите каналы»; nothing is sent.
-    /// </summary>
-    NeedsChannels,
-
-    /// <summary>
-    /// The service asked to wait and the term runs: «Пауза · ещё N мин»; nothing is sent.
-    /// </summary>
-    Paused,
-
-    /// <summary>
-    /// The source gave a part of what it has (a page limit, the time, a wait or a paid continuation): «показана часть результатов».
-    /// The results it gave stay; the source counts as answered.
-    /// </summary>
-    Partial,
 }
 
 /// <summary>
@@ -315,11 +289,6 @@ public sealed class SourceSearchException(SourceFailure failure, Exception? inne
     /// The reason.
     /// </summary>
     public SourceFailure Failure { get; } = failure;
-
-    /// <summary>
-    /// What is left of the wait of <see cref="SourceFailure.Paused"/>.
-    /// </summary>
-    public TimeSpan? Wait { get; init; }
 }
 
 /// <summary>

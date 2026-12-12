@@ -44,9 +44,6 @@ public static class NetworkDownloads
     public static DownloadRequest Track(NormalizedCopy copy)
     {
         var raw = copy.Raw;
-        if (raw.Telegram is { } telegram && Sources.Telegram.TelegramResults.Request(telegram, copy.Title,
-                copy.Artists.Count > 0 ? string.Join(", ", copy.Artists) : null) is { } message)
-            return message with { Item = message.Item with { TargetRecordingMbid = copy.Mbid } };
         if (raw.Soulseek is { } soulseek)
         {
             var parsed = SoulseekPaths.Parse(soulseek.Hit.File);

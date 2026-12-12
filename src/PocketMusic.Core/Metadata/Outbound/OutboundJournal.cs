@@ -17,8 +17,17 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
         await writer.Ready.WaitAsync(token).ConfigureAwait(false);
         return await writer.Database.ReadAsync(c => c.Query(
             "SELECT operation, provider, at, ok, blocked, cancelled>0 AND unsuccessful=0 AND blocked=0 FROM outbound_log WHERE at >= @cutoff ORDER BY at DESC, rowid DESC",
-            r => new OutboundEntry(ReadOperation(r.GetString(0)), Parse<OutboundProvider>(r.GetString(1)),
-                DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2)), r.GetBoolean(3), r.GetBoolean(4), r.GetBoolean(5)), ("@cutoff", Cutoff)), token)
+            r =>
+            {
+                var key = r.GetString(0);
+                var service = r.GetString(1);
+                var operation = ReadOperation(key);
+                var provider = Parse<OutboundProvider>(service);
+                return new OutboundEntry(operation, provider, DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2)),
+                    r.GetBoolean(3), r.GetBoolean(4), r.GetBoolean(5),
+                    operation is null && key != "Unknown" ? key : null,
+                    (operation is null || provider is null) && service != "Unknown" ? service : null);
+            }, ("@cutoff", Cutoff)), token)
             .ConfigureAwait(false);
     }
 
@@ -32,12 +41,6 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
         "soulseek.download" => OutboundOperation.SoulseekDownload,
         "soulseek.share" => OutboundOperation.SoulseekShare,
         "soulseek.wishlist" => OutboundOperation.SoulseekWishlist,
-        "telegram.login" => OutboundOperation.TelegramLogin,
-        "telegram.session" => OutboundOperation.TelegramSession,
-        "telegram.dialogs" => OutboundOperation.TelegramDialogs,
-        "telegram.feed" => OutboundOperation.TelegramFeed,
-        "telegram.search" => OutboundOperation.TelegramSearch,
-        "telegram.download" => OutboundOperation.TelegramDownload,
         _ => Parse<OutboundOperation>(operation),
     };
 
@@ -48,12 +51,6 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
         OutboundOperation.SoulseekDownload => "soulseek.download",
         OutboundOperation.SoulseekShare => "soulseek.share",
         OutboundOperation.SoulseekWishlist => "soulseek.wishlist",
-        OutboundOperation.TelegramLogin => "telegram.login",
-        OutboundOperation.TelegramSession => "telegram.session",
-        OutboundOperation.TelegramDialogs => "telegram.dialogs",
-        OutboundOperation.TelegramFeed => "telegram.feed",
-        OutboundOperation.TelegramSearch => "telegram.search",
-        OutboundOperation.TelegramDownload => "telegram.download",
         { } op when Enum.IsDefined(op) => op.ToString(),
         _ => "Unknown",
     };

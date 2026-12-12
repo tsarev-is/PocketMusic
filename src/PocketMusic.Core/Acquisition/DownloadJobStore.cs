@@ -890,7 +890,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         return transition with { Job = next };
     }
 
-    // The origin of a published file: the format, the page, the date of a Telegram message, the account of an upload.
+    // The origin of a published file: the format, the page, the account of an upload.
     private static void WriteProvenance(SqliteConnection c, DownloadJob next, long? publication)
     {
         if (next.Link is { } metadata)
@@ -909,12 +909,6 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 UPDATE provenance SET verification_json=json_set(coalesce(verification_json,'{}'),'$.isrc',@isrc)
                 WHERE source='download' AND source_id=@sid AND file_id=(SELECT file_id FROM publish_job WHERE id=@publication)
                 """, ("@isrc", isrc), ("@sid", next.ProvenanceId), ("@publication", publication));
-        // The date of the Telegram message the file came from, for «Telegram · канал · сообщение» in «О треке».
-        if (next.Link is { MessageDate: { } sent })
-            c.Execute("""
-                UPDATE provenance SET verification_json=json_set(coalesce(verification_json,'{}'),'$.messageDate',@date)
-                WHERE source='download' AND source_id=@sid AND file_id=(SELECT file_id FROM publish_job WHERE id=@publication)
-                """, ("@date", sent), ("@sid", next.ProvenanceId), ("@publication", publication));
         // The account that uploaded the file and the way it came («поток»), for «О треке» (SoundCloud).
         if (next.Link is { } upload && (upload.Account is not null || upload.Delivery is not null))
             c.Execute("""
@@ -922,24 +916,6 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 WHERE source='download' AND source_id=@sid AND file_id=(SELECT file_id FROM publish_job WHERE id=@publication)
                 """, ("@account", upload.Account), ("@delivery", upload.Delivery), ("@sid", next.ProvenanceId), ("@publication", publication));
     }
-
-    /// <summary>
-    /// Writes the origin of every file a job published besides its own (the files of a Telegram archive).
-    /// </summary>
-    /// <param name="job">
-    /// The job.
-    /// </param>
-    /// <param name="publications">
-    /// The publications of the files.
-    /// </param>
-    /// <returns>
-    /// A task that completes when the rows are written.
-    /// </returns>
-    internal Task WriteProvenanceAsync(DownloadJob job, IReadOnlyList<long> publications) => _writer.ExecuteAsync(c =>
-    {
-        foreach (var publication in publications)
-            WriteProvenance(c, job, publication);
-    });
 
     private void IncludeInPlaylist(SqliteConnection c, long parent, int index, long track)
     {

@@ -64,10 +64,14 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     /// <param name="cancellationToken">
     /// Stops before the next script.
     /// </param>
+    /// <param name="afterMigration">
+    /// Optional cleanup on the writing connection before readers and background jobs are released.
+    /// </param>
     /// <returns>
     /// A task that completes when the schema is current; <see cref="Ready"/> completes with it.
     /// </returns>
-    public async Task MigrateAsync(IMigrationRunner migrations, CancellationToken cancellationToken = default)
+    public async Task MigrateAsync(IMigrationRunner migrations, CancellationToken cancellationToken = default,
+        Action<SqliteConnection>? afterMigration = null)
     {
         TaskCompletionSource readySource;
         lock (_startLock)
@@ -85,6 +89,7 @@ public sealed class LibraryDbWriter : IAsyncDisposable
             await EnqueueAsync<bool>(async connection =>
             {
                 await migrations.ApplyAsync(connection, cancellationToken).ConfigureAwait(false);
+                afterMigration?.Invoke(connection);
                 return true;
             }, cancellationToken).ConfigureAwait(false);
             readySource.TrySetResult();

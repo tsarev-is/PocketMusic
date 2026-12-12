@@ -156,7 +156,7 @@ public sealed class SafeMigratorTests
                     (24, "cover_origin"), (25, "source_edition"), (26, "restore_webm_albums"), (27, "file_swap"), (28, "account_transfer"),
                     (29, "copy_verification"), (30, "download_target"), (31, "download_artwork"), (32, "recheck_youtube_album_artwork"),
                     (33, "repair_collection_path_case"), (34, "telegram_source"), (35, "library_health"), (36, "library_health_replace"),
-                    (37, "artist_follow"), (38, "recommendations"), (39, "quality_upgrades") }));
+                    (37, "artist_follow"), (38, "recommendations"), (39, "quality_upgrades"), (40, "remove_telegram") }));
         }
 
         var result = await Migrator(runner).MigrateAsync();

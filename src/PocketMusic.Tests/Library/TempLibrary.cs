@@ -107,10 +107,12 @@ internal sealed class TempLibrary : IAsyncDisposable
 
     public SearchService Search { get; }
 
+    internal static TempLibrary CreateUnmigrated(ScannerOptions? options = null) =>
+        new(Path.Combine(Path.GetTempPath(), "pocketmusic-lib-" + Guid.NewGuid().ToString("N")), options);
+
     public static async Task<TempLibrary> CreateAsync(bool firstRunDone = true, ScannerOptions? options = null)
     {
-        var root = Path.Combine(Path.GetTempPath(), "pocketmusic-lib-" + Guid.NewGuid().ToString("N"));
-        var library = new TempLibrary(root, options);
+        var library = CreateUnmigrated(options);
         await library.Writer.MigrateAsync(new MigrationRunner());
         await library.SearchIndex.EnsureAsync();
         if (firstRunDone)

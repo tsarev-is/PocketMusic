@@ -14,7 +14,7 @@ public static class SourceIds
     /// </summary>
     public const string Soulseek = "Soulseek";
     /// <summary>
-    /// The Telegram source identifier.
+    /// Historical identifier for provenance and completed downloads from 0.4.0.
     /// </summary>
     public const string Telegram = "Telegram";
 }

@@ -69,11 +69,6 @@ public enum ExplanationKind
     NewRelease,
 
     /// <summary>
-    /// «Из канала Telegram …».
-    /// </summary>
-    TelegramChannel,
-
-    /// <summary>
     /// Nothing particular speaks for the track: it is one of the owner's own.
     /// </summary>
     OwnCollection,
@@ -86,7 +81,7 @@ public enum ExplanationKind
 /// The reason.
 /// </param>
 /// <param name="Subject">
-/// The artist, track or channel the reason points at.
+/// The artist or track the reason points at.
 /// </param>
 /// <param name="Artist">
 /// The artist of the recommended track.

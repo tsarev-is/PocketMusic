@@ -92,12 +92,6 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.SoulseekShare => "Soulseek: раздача",
             OutboundOperation.SoulseekWishlist => "Список желаний Soulseek",
             OutboundOperation.QualityUpgrade => "Улучшение копий",
-            OutboundOperation.TelegramLogin => "Telegram: вход",
-            OutboundOperation.TelegramSession => "Telegram: сессия",
-            OutboundOperation.TelegramDialogs => "Telegram: каналы",
-            OutboundOperation.TelegramFeed => "Telegram: лента",
-            OutboundOperation.TelegramSearch => "Telegram: поиск",
-            OutboundOperation.TelegramDownload => "Telegram: загрузка",
             OutboundOperation.AcoustIdLookup => Strings.PrivacyAcoustIdLookup,
             OutboundOperation.MusicLinkResolve => "Разбор музыкальной ссылки",
             OutboundOperation.SourceSearch => Strings.PrivacySourceSearch,
@@ -110,9 +104,9 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.Preview => Strings.PrivacyPreview,
             OutboundOperation.CoverFromSources => Strings.CoverSourcesTitle,
             OutboundOperation.NewReleases or OutboundOperation.ArtistSimilarity => Texts.FollowTexts.PrivacyNewReleases,
-            _ => Strings.PrivacyUnknownOperation,
+            _ => entry.OperationKey ?? Strings.PrivacyUnknownOperation,
         };
-        var provider = entry.Provider switch
+        var provider = entry.ProviderName ?? entry.Provider switch
         {
             OutboundProvider.YouTubeMusic => "YouTube Music",
             OutboundProvider.AppleMusic => "Apple Music",
