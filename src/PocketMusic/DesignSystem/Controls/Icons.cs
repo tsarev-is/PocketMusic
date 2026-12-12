@@ -50,6 +50,8 @@ public static class Icons
     /// </summary>
     public const string CheckCircle = "\uf0be";
 
+    internal const string DownloadDone = CheckCircle;
+
     /// <summary>
     /// Material symbol chevron_right (U+E5CC).
     /// </summary>

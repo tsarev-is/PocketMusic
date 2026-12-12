@@ -48,10 +48,11 @@ internal sealed partial class DiscographyAlbumView
             null or { State: DownloadState.Cancelled or DownloadState.Imported } => null,
             _ => DownloadTexts.Status(job),
         };
-        var mark = status ?? (owned ? DiscographyText.Owned : DiscographyText.Missing);
+        var mark = status ?? (owned ? CollectionMark.AccessibleName : DiscographyText.Missing);
         row.Model = new(track.Title, track.Artist ?? edition.Artist, edition.Title, TimeSpan.FromMilliseconds(track.DurationMs ?? 0),
-            RowVariant.Album, AlbumArtist: edition.Artist, Number: track.Number, Badges: status is null ? [mark] : [])
+            RowVariant.Album, AlbumArtist: edition.Artist, Number: track.Number, Badges: !owned && status is null ? [DiscographyText.Missing] : [])
             { Status = status, CanQueue = owned };
+        row.SetOwned(owned);
         row.Opacity = owned ? 1 : 0.65;
         AutomationProperties.SetName(row, $"{track.Title} · {mark}");
         // «Дополнить альбом»: a missing track that can be downloaded has «Скачать» on its row, not only in its menu.

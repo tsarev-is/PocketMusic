@@ -5,8 +5,10 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
+using PocketMusic.Core.Presentation.Color;
 using PocketMusic.DesignSystem.Controls;
 using SkiaSharp;
 
@@ -109,8 +111,10 @@ public sealed partial class DesignResourceTests
         var track = new TrackRow();
         var action = Ui.Row("Открыть", () => { });
         var chip = new Chip("Треки");
+        var screenChip = new Chip("Треки");
+        var screenButton = Ui.Button("Продолжить", () => { }, "secondary");
         var sheet = new BottomSheet(Ui.Text("Выбрать"), new StackPanel { Children = { card, track, chip, action } });
-        var window = DesignTestApp.Show(sheet, ThemeVariant.Light);
+        var window = DesignTestApp.Show(new StackPanel { Children = { screenChip, screenButton, sheet } }, ThemeVariant.Light);
         try
         {
             var face = card.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "ItemBackground");
@@ -124,6 +128,9 @@ public sealed partial class DesignResourceTests
                 Assert.That(track.MinHeight, Is.EqualTo(window.FindResource("Size.TrackRow")));
                 Assert.That(action.MinWidth, Is.EqualTo(window.FindResource("Size.Touch")));
                 Assert.That(chip.CornerRadius, Is.EqualTo(window.FindResource("Radius.Chip")));
+                Assert.That(chip.Background, Is.SameAs(window.FindResource(ThemeVariant.Light, "Surface.OnSheet")));
+                Assert.That(screenChip.Background, Is.SameAs(sheet.Background));
+                Assert.That(screenButton.Background, Is.SameAs(sheet.Background));
                 Assert.That(feedback.Transitions!.OfType<Avalonia.Animation.DoubleTransition>().Single().Duration,
                     Is.EqualTo(window.FindResource("Motion.Press")));
             });
@@ -139,6 +146,36 @@ public sealed partial class DesignResourceTests
         string[] Keys(string theme) => XElement.Load(Path.Combine(path, theme + ".axaml")).Elements()
             .Select(x => x.Attributes().Single(a => a.Name.LocalName == "Key").Value).ToArray();
         Assert.That(Keys("Light"), Is.EquivalentTo(Keys("Dark")));
+    }
+
+    [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void OnSheetFillContrastsWithTheSheetAndTheLabel(bool dark)
+    {
+        var theme = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        var window = DesignTestApp.Show(new Border(), theme);
+        try
+        {
+            Rgb Read(string key)
+            {
+                var color = ((ISolidColorBrush)window.FindResource(theme, key)!).Color;
+                return Rgb.FromBytes(color.R, color.G, color.B);
+            }
+
+            var fill = Read("Surface.OnSheet");
+            var pressed = Read("Surface.OnSheet.Pressed");
+            var sheet = Read("Surface2");
+            var label = Read("Text.Primary");
+            Assert.That(pressed, Is.Not.EqualTo(fill));
+            Assert.That(Read("ChipAndSecondaryPressedBackground"), Is.EqualTo(Read("Surface3")));
+            foreach (var color in new[] { fill, pressed })
+            {
+                Assert.That(color.Contrast(sheet), Is.GreaterThanOrEqualTo(3));
+                Assert.That(color.Contrast(label), Is.GreaterThanOrEqualTo(4.5));
+            }
+        }
+        finally { window.Close(); }
     }
 
     [Test]

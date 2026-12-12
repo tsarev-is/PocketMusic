@@ -29,6 +29,8 @@ public sealed class NetworkTrackRow : Grid
     private readonly TrackCard _card;
     private readonly NetworkSearchActions? _actions;
     private readonly DownloadButton _button = new();
+    private readonly CollectionMark _collectionMark = new();
+    private readonly ItemSurface _surface;
     private readonly TextBlock _status = Ui.Paragraph("", "Caption");
     private readonly Action<TrackCard> _open;
     private readonly Action<TrackCard, NetworkDownloadState> _act;
@@ -104,8 +106,6 @@ public sealed class NetworkTrackRow : Grid
             marks.Children.Add(Ui.Text(restriction, "Caption"));
         if (card.Primary.Raw.Soulseek is null && OnlineSearchTexts.QualityCaption(card.Primary.Raw.Format) is { Length: > 0 } quality)
             marks.Children.Add(Ui.Text(quality, "Caption"));
-        if (card.Owned.State != OwnedState.No)
-            marks.Children.Add(Ui.Text(OnlineSearchTexts.Owned, "Caption"));
         if (card.Alternatives.Count > 0)
             marks.Children.Add(Ui.Text(OnlineSearchTexts.CopiesCaption(card.Alternatives.Count), "Caption"));
         if (card.HasBetterCopy)
@@ -125,20 +125,29 @@ public sealed class NetworkTrackRow : Grid
         texts.Children.Add(_status);
         _status.IsVisible = false;
 
-        // The length has a column of its own, so it never covers the title.
+        // Keep the ownership and length together, clear of the title.
         var face = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12, Margin = new Thickness(16, 4, 0, 4), IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
         face.Place(Cover, 0);
         face.Place(texts, 1);
         var length = Ui.Text(duration, "Subhead");
-        length.VerticalAlignment = VerticalAlignment.Center;
-        face.Place(length, 2);
+        length.Name = "TrackDuration";
+        face.Place(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 4,
+            Children = { _collectionMark, length },
+        }, 2);
         _button.Click += (_, _) => _act(_card, Current());
         _button.VerticalAlignment = VerticalAlignment.Center;
-        _button.Margin = new Thickness(0, 0, 16, 0);
-        var row = new ItemRow(OnlineSearchTexts.SpeakTrack(card), () => _open(_card), face, _button) { MinHeight = 64 };
-        row.Surface.Name = "NetworkTrackOpen";
-        row.Surface.MenuRequested += () => _open(_card);
+        var actionSlot = new Border { Child = _button, Margin = new Thickness(0, 0, 16, 0) };
+        actionSlot.Role(MinWidthProperty, "Size.Touch");
+        var row = new ItemRow(OnlineSearchTexts.SpeakTrack(card), () => _open(_card), face, actionSlot) { MinHeight = 64 };
+        _collectionMark.IsMarked = card.Owned.State != OwnedState.No;
+        _surface = row.Surface;
+        _surface.Name = "NetworkTrackOpen";
+        _surface.MenuRequested += () => _open(_card);
         Children.Add(row);
         // A copy that cannot be had without an account is muted and has no «Скачать».
         if (Restricted)
@@ -187,6 +196,12 @@ public sealed class NetworkTrackRow : Grid
     private void Refresh()
     {
         var state = Current();
+        var owned = _card.Owned.State != OwnedState.No || state is { Phase: NetworkPhase.Done, TrackId: not null };
+        if (_collectionMark.IsMarked != owned)
+        {
+            _collectionMark.IsMarked = owned;
+            AutomationProperties.SetName(_surface, OnlineSearchTexts.SpeakTrack(_card, owned));
+        }
         var title = _card.Primary.Title;
         _button.Show(state.Phase switch
         {

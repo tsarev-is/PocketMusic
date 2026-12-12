@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using PocketMusic.Core.Playback.Car;
+using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Resources;
@@ -19,6 +20,12 @@ internal sealed class CarModeView : Grid
     private readonly TextBlock _title = Ui.Text("", "Title1", 2);
     private readonly TextBlock _artist = Ui.Text("", "Title2");
     private readonly UniformGrid _tiles = new() { Name = "CarTiles", Columns = 2 };
+    private readonly Artwork _cover = new(ArtworkSize.NowPlaying)
+    {
+        Name = "CarCover", Margin = new(16, 0), BoxShadow = default,
+        Stretch = Stretch.Uniform, IsHitTestVisible = false,
+        Fallback = ArtworkPlaceholders.ForAlbum(null, null),
+    };
     private readonly TileCover _continueCover;
     private readonly TileCover _radioCover;
     private readonly Button _play;
@@ -67,7 +74,11 @@ internal sealed class CarModeView : Grid
         this.Place(top, 0);
         _tiles.Margin = new(4);
         _tiles.VerticalAlignment = VerticalAlignment.Top;
-        this.Place(new ScrollViewer { Content = _tiles }, 0, 1);
+        var tileScroller = new ScrollViewer { Content = _tiles };
+        DockPanel.SetDock(tileScroller, Dock.Top);
+        DockPanel.SetDock(_cover, Dock.Left);
+        var middle = new DockPanel { ClipToBounds = true, Children = { tileScroller, _cover } };
+        this.Place(middle, 0, 1);
         this.Place(transport, 0, 2);
         _continueCover = new TileCover(model, "CarContinueCover");
         _radioCover = new TileCover(model, "CarRadioCover");
@@ -77,6 +88,9 @@ internal sealed class CarModeView : Grid
         SizeChanged += (_, _) =>
         {
             var wide = IsLandscape;
+            // In landscape the cover takes its square from the height before the scroller gets the remaining width.
+            Control first = wide ? _cover : tileScroller;
+            if (middle.Children[0] != first) middle.Children.Move(1, 0);
             _tiles.Columns = wide ? 3 : 2;
             foreach (var tile in _tiles.Children) tile.MinHeight = TileHeight;
             actions.Orientation = wide ? Orientation.Horizontal : Orientation.Vertical;
@@ -96,6 +110,7 @@ internal sealed class CarModeView : Grid
             model.Player.Session.PropertyChanged -= PlayerChanged;
             model.Player.Favorite.PropertyChanged -= PlayerChanged;
             model.PropertyChanged -= ModelChanged;
+            _cover.Source = null;
             _ = _continueCover.ShowAsync(null);
             _ = _radioCover.ShowAsync(null);
         };
@@ -125,6 +140,7 @@ internal sealed class CarModeView : Grid
         var session = player.Session;
         _title.Text = session.HasCurrent ? session.Title : CarModeTexts.Title;
         _artist.Text = session.Artist;
+        _cover.Source = session.HasCurrent ? session.Cover : null;
         _previous.IsEnabled = _next.IsEnabled = _play.IsEnabled = session.HasCurrent;
         ((PmIcon)_play.Content!).Text = session.ShowsPause ? Icons.Pause : Icons.PlayArrow;
         AutomationProperties.SetName(_play, session.ShowsPause ? Strings.Pause : Strings.Play);

@@ -12,7 +12,6 @@ internal static class DiscographyText
     internal const string Retry = "Повторить";
     internal const string Review = "Проверьте издание";
     internal const string StreamUnavailable = "Поток недоступен";
-    internal const string Owned = "есть";
     internal const string Missing = "нет";
     internal const string NoSource = "Нет источника";
     internal const string FindCopies = "Найти копии";
@@ -33,22 +32,22 @@ internal static class DiscographyText
     internal static string Selection(int number, long size, long free) =>
         $"Выбрано {RuNumber.Format(number)} · ~{Size(size)} · свободно {Size(free)}";
 
-    internal static string Mark(DiscographyRow row) => row.Job switch
+    internal static (string Text, bool Owned) Mark(DiscographyRow row) => row.Job switch
     {
         { State: DownloadState.Downloading } job => job.Discography is { EstimatedBytes: > 0 } plan
-            ? $"{Math.Clamp(job.BytesDone * 100.0 / plan.EstimatedBytes, 0, 99):0} %" : "Скачивается",
-        { State: DownloadState.WaitingForUser, Reason: DownloadReason.ChoiceRequired } => "Нужен ваш выбор",
-        { State: DownloadState.Queued or DownloadState.WaitingForNetwork } => "в очереди",
-        { State: DownloadState.Paused } => "На паузе",
-        _ when row.Complete => row.Presence?.Format is { } format ? $"есть · {format}" : "есть",
-        _ when row.Review => Review,
-        { State: DownloadState.Failed, Reason: DownloadReason.NoMatchingCopy, Discography.Handled: false } => NoSource,
+            ? ($"{Math.Clamp(job.BytesDone * 100.0 / plan.EstimatedBytes, 0, 99):0} %", false) : ("Скачивается", false),
+        { State: DownloadState.WaitingForUser, Reason: DownloadReason.ChoiceRequired } => ("Нужен ваш выбор", false),
+        { State: DownloadState.Queued or DownloadState.WaitingForNetwork } => ("в очереди", false),
+        { State: DownloadState.Paused } => ("На паузе", false),
+        _ when row.Complete => (row.Presence?.Format ?? "", true),
+        _ when row.Review => (Review, false),
+        { State: DownloadState.Failed, Reason: DownloadReason.NoMatchingCopy, Discography.Handled: false } => (NoSource, false),
         { State: DownloadState.Failed, Reason: DownloadReason.PartialAlbum } when row.Presence is { Tracks.Count: > 0 } partial =>
-            $"{partial.Tracks.Count} из {partial.Total}",
-        { State: DownloadState.Failed, Discography.Handled: false } => "ошибка · ещё раз",
-        _ when row.Presence is { Tracks.Count: > 0 } presence => $"{presence.Tracks.Count} из {presence.Total}",
-        _ when row.Release.Source == SourceIds.Bandcamp => "нет",
-        _ => "",
+            ($"{partial.Tracks.Count} из {partial.Total}", false),
+        { State: DownloadState.Failed, Discography.Handled: false } => ("ошибка · ещё раз", false),
+        _ when row.Presence is { Tracks.Count: > 0 } presence => ($"{presence.Tracks.Count} из {presence.Total}", false),
+        _ when row.Release.Source == SourceIds.Bandcamp => ("нет", false),
+        _ => ("", false),
     };
 
     /// <summary>

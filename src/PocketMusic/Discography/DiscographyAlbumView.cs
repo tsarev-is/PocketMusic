@@ -389,7 +389,7 @@ internal sealed partial class DiscographyAlbumView : Grid
             foreach (var track in disc)
             {
                 // The row's press highlight runs edge to edge, past the page's side margins.
-                var row = new TrackRow { Name = $"EditionTrack.{track.Position}", Margin = new Thickness(-16, 0) };
+                var row = new TrackRow(showCollectionMark: true) { Name = $"EditionTrack.{track.Position}", Margin = new Thickness(-16, 0) };
                 row.PlayRequested += () => Activate(edition, track);
                 row.MenuRequested += () => ShowMenu(edition, track);
                 row.QueueAtEndRequested += () =>
@@ -431,7 +431,8 @@ internal sealed partial class DiscographyAlbumView : Grid
         if (_download is not null)
             _download.IsVisible = !row.Active;
         // A finished or cancelled album job says nothing more than its rows do: the line shows only a job that runs or needs the owner.
-        _jobStatus.Text = row.Job is null or { State: DownloadState.Imported or DownloadState.Cancelled } ? "" : DiscographyText.Mark(row);
+        var (status, owned) = DiscographyText.Mark(row);
+        _jobStatus.Text = owned || row.Job is null or { State: DownloadState.Imported or DownloadState.Cancelled } ? "" : status;
         _jobStatus.IsVisible = !string.IsNullOrEmpty(_jobStatus.Text);
     }
 

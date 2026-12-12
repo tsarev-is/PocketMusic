@@ -212,7 +212,7 @@ public sealed class DiscographyViewTests
         await using var view = new Screen(rig);
 
         view.Shell.Navigator.Open(new NetworkArtistRef(artist.NetworkId!, artist.Name));
-        view.WaitFor(() => view.HasText("есть") && view.Controls<Skeleton>().All(s => s.Name != "DiscographyPresenceLoading"));
+        view.WaitFor(() => view.Controls<CollectionMark>().Count == 1 && view.Controls<Skeleton>().All(s => s.Name != "DiscographyPresenceLoading"));
         Assert.That(view.Shell.Snackbars.Current, Is.Null);
         var card = view.Controls<Button>().Single(b => b.Name == "DiscographyRelease.current");
         var editionReads = rig.Metadata.Network.Requests.Count(r => r.Uri.AbsolutePath == "/ws/2/release");
@@ -577,7 +577,8 @@ public sealed class DiscographyViewTests
         Assert.That((await rig.Work.JobAsync(id)).State, Is.EqualTo(DownloadState.Cancelled));
         rig.Work.Verifier.Probe = _ => new(true, edition.Tracks[1].DurationMs);
         await rig.Work.RunAsync();
-        view.WaitFor(() => view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack.2").Model.Badges?.Contains("есть") == true);
+        view.WaitFor(() => AutomationProperties.GetName(view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack.2"))
+            ?.Contains("есть в коллекции", StringComparison.Ordinal) == true);
     }
 
     [AvaloniaTest]
@@ -595,7 +596,7 @@ public sealed class DiscographyViewTests
         view.Shell.Navigator.Open(new NetworkAlbumRef("MPREb_okcomputer", "OK Computer", "Radiohead"));
         view.WaitFor(() => view.HasButton("Скачать недостающие треки (3)"));
         var trackRow = view.Controls<TrackRow>().Single(g => g.Name == "EditionTrack.1");
-        Assert.That(AutomationProperties.GetName(trackRow), Is.EqualTo("Airbag · есть"));
+        Assert.That(AutomationProperties.GetName(trackRow), Is.EqualTo("Airbag · есть в коллекции"));
         Assert.That(trackRow.Model.Number, Is.EqualTo(1));
         Assert.That(trackRow.Model.Duration, Is.GreaterThan(TimeSpan.Zero));
         Assert.That(await rig.Work.Store.GetAllAsync(), Is.Empty);
@@ -1157,13 +1158,20 @@ public sealed class DiscographyViewTests
         await rig.SeedAlbumAsync(release, 1);
         await using var view = new Screen(rig);
         view.Shell.Navigator.Open(new NetworkArtistRef(artist.NetworkId!, artist.Name));
-        view.WaitFor(() => view.HasText("есть · MP3 320"));
+        view.WaitFor(() => view.Controls<CollectionMark>().Count == 1 && view.HasText("MP3 320"));
 
         view.Click("Выбрать");
         view.Click("Выбрать недостающее");
         view.WaitFor(() => view.HasText("Выбрано 1 · ~"));
         var owned = view.Controls<Button>().Single(b => b.Name == "DiscographyRelease.single");
-        Assert.That(AutomationProperties.GetName(owned), Does.Contain("есть").And.Not.Contain("Выбрано"));
+        var format = owned.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "MP3 320");
+        Assert.Multiple(() =>
+        {
+            Assert.That(AutomationProperties.GetName(owned), Does.Contain("есть в коллекции").And.Not.Contain("Выбрано"));
+            Assert.That(owned.GetVisualDescendants().OfType<PmIcon>().Count(icon => icon.Text == Icons.DownloadDone && icon.IsEffectivelyVisible), Is.EqualTo(1));
+            Assert.That(owned.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.StartsWith("есть", StringComparison.Ordinal) == true), Is.False);
+            Assert.That(format.Foreground, Is.EqualTo(format.FindResource(format.ActualThemeVariant, "Text.Secondary")));
+        });
         Assert.That(view.Controls<Border>().Single(c => c.Name == "DiscographySelectionBar").GetVisualDescendants()
             .OfType<Button>().Any(b => b.Name == "DiscographyConfirmSelection"), Is.True);
     }
@@ -1234,7 +1242,7 @@ public sealed class DiscographyViewTests
         view.Shell.Navigator.Open(new NetworkArtistRef(target.NetworkId!, target.Name));
 
         view.WaitFor(() => view.HasText("Проверьте издание") && view.HasText("2 из 3"));
-        Assert.That(view.HasText("есть · MP3 320"), Is.True);
+        Assert.That(view.HasText("MP3 320"), Is.True);
         // The action appears when the presence of every album is read, a moment after the marks.
         view.WaitFor(() => view.HasButton("Скачать все недостающие альбомы"));
         view.Click("Скачать все недостающие альбомы");
@@ -1264,7 +1272,7 @@ public sealed class DiscographyViewTests
         await using var view = new Screen(rig);
         view.Shell.Navigator.Open(new NetworkArtistRef("UCradiohead", "Radiohead"));
 
-        view.WaitFor(() => view.HasText("есть · MP3 320"));
+        view.WaitFor(() => view.HasText("MP3 320"));
         Assert.That(view.HasButton("Скачать все недостающие альбомы"), Is.False);
         Assert.That(view.HasButton("Выбрать"), Is.True);
     }
@@ -1372,12 +1380,25 @@ public sealed class DiscographyViewTests
         view.Shell.Navigator.Open(new DiscographyAlbumRef(new(edition.Artist), new(edition.GroupId, edition.Title, ReleaseTypes.Album), edition.ArtistMbid));
         view.WaitFor(() => view.HasButton("Скачать недостающие треки (3)"));
 
+        var rows = view.Controls<TrackRow>().Where(row => row.Name?.StartsWith("EditionTrack.", StringComparison.Ordinal) == true).ToArray();
+        var downloaded = rows.Single(row => row.Name == "EditionTrack.1");
+        var missing = rows.Single(row => row.Name == "EditionTrack.10");
+        var icon = downloaded.GetVisualDescendants().OfType<PmIcon>().Single(i => i.Text == Icons.DownloadDone);
+        var bounds = view.Shell.BoundsInWindow(icon);
+        Rect Duration(TrackRow row) => view.Shell.BoundsInWindow(row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "TrackDuration"));
         Assert.Multiple(() =>
         {
             Assert.That(view.HasText("Издание: 1997 · 12 треков"), Is.True);
-            Assert.That(view.Controls<TrackRow>().Count(g => g.Name?.StartsWith("EditionTrack.", StringComparison.Ordinal) == true), Is.EqualTo(12));
-            Assert.That(view.Controls<TrackRow>().Count(g => g.Name?.StartsWith("EditionTrack.", StringComparison.Ordinal) == true &&
-                AutomationProperties.GetName(g)?.EndsWith(" · есть", StringComparison.Ordinal) == true), Is.EqualTo(9));
+            Assert.That(rows, Has.Length.EqualTo(12));
+            Assert.That(rows.Count(row => AutomationProperties.GetName(row)?.EndsWith(" · есть в коллекции", StringComparison.Ordinal) == true), Is.EqualTo(9));
+            Assert.That(rows.SelectMany(row => row.GetVisualDescendants().OfType<TextBlock>()).Any(t => t.Text == "есть"), Is.False);
+            Assert.That(rows.SelectMany(row => row.GetVisualDescendants().OfType<PmIcon>()).Count(i => i.Text == Icons.DownloadDone && i.IsEffectivelyVisible), Is.EqualTo(9));
+            Assert.That(AutomationProperties.GetName(downloaded.GetVisualDescendants().OfType<ItemSurface>().Single()), Does.Contain("есть в коллекции"));
+            Assert.That(AutomationProperties.GetName(missing.GetVisualDescendants().OfType<ItemSurface>().Single()), Does.Not.Contain("есть в коллекции"));
+            Assert.That(icon.FontSize, Is.EqualTo(20));
+            Assert.That(bounds.Center.Y, Is.EqualTo(Duration(downloaded).Center.Y).Within(2));
+            Assert.That(bounds.Right, Is.LessThanOrEqualTo(Duration(downloaded).Left));
+            Assert.That(Duration(downloaded).Right, Is.EqualTo(Duration(missing).Right).Within(2));
         });
         view.Click("Скачать недостающие треки (3)");
         view.WaitFor(() => view.Sheet?.Name == "DiscographyConfirmation");

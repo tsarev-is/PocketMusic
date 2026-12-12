@@ -2,7 +2,12 @@
     <SolidColorBrush x:Key="Bg.Base" Color="#0B0C0F" />
     <SolidColorBrush x:Key="Surface1" Color="#14161B" />
     <SolidColorBrush x:Key="Surface2" Color="#1C1F26" />
+    <SolidColorBrush x:Key="Surface.OnSheet" Color="#686F7C" />
+    <SolidColorBrush x:Key="Surface.OnSheet.Pressed" Color="#636A77" />
+    <StaticResource x:Key="ChipBackground" ResourceKey="Surface2" />
+    <StaticResource x:Key="SecondaryButtonBackground" ResourceKey="Surface2" />
     <SolidColorBrush x:Key="Surface3" Color="#262A33" />
+    <StaticResource x:Key="ChipAndSecondaryPressedBackground" ResourceKey="Surface3" />
     <SolidColorBrush x:Key="Line.Divider" Color="#14FFFFFF" />
     <SolidColorBrush x:Key="Text.Primary" Color="#F2F3F5" />
     <SolidColorBrush x:Key="Text.Secondary" Color="#A9AFBA" />

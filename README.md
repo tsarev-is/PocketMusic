@@ -190,6 +190,8 @@ Open «Режим машины» from the menu of «Сейчас играет» 
 without Bluetooth permission and stays open until you tap «Выйти» or use Back. The screen stays awake while the
 controls are visible. «Продолжить» resumes the current queue or the most recent saved item. The other tiles start
 «Моё радио» and the first four Library pins. A pin set to open plays its contents here.
+The current cover appears below the tiles in portrait and beside them in landscape. With no current track,
+the same space shows an album placeholder. Tapping the cover leaves playback as it was.
 
 «Режим машины в машине» is off by default. Turning it on requests Nearby devices access. Confirm a car stereo
 or hands-free device once, or use «Отметить машиной» for another connected Bluetooth audio device. A confirmed
@@ -342,7 +344,7 @@ The local diagnostics log groups repeated YouTube Music failures over 60 seconds
 
 - A new search starts only after an explicit action: typing of 3 or more characters followed by a pause of 500 ms, «Найти» (or the search key of the keyboard), «Найти „…“ в сети» in an empty collection result, and «Найти исполнителя» in «Загрузки». Pasted text and voice results wait for «Найти». Music links use the actions below. The four filtered requests of one search (songs, videos, albums, artists) are one row of the journal. A new search without a network shows «Нет сети».
 - Returning to Search or reopening the app restores the query, results and scroll position without repeating the search. Visible rows and cards load their pictures from the artwork cache or the saved image addresses as they scroll into view. Offline, uncached pictures show placeholders.
-- One card per recording: the shown copy is fixed, later copies go to «Другие копии» and a better one only sets «Есть копия лучше». «Скачать» uses the copy the card showed at the tap. The ring, the check and «?» (the choice of a copy) follow the job of «Загрузки». «есть» marks what the collection already has (a track by the copy of a download, MBID, or artist, title and length within 3 seconds).
+- One card per recording: the shown copy is fixed, later copies go to «Другие копии» and a better one only sets «Есть копия лучше». «Скачать» uses the copy the card showed at the tap. The ring, the check and «?» (the choice of a copy) follow the job of «Загрузки». A circled check beside the duration marks a track already in the collection, matched by its download, MBID, or artist, title and length within 3 seconds.
 - «Послушать фрагмент» plays the stream in the main player. The queue, the position and the modes are kept in memory and in `preview_snapshot`, the mini player shows «ПРЕВЬЮ» with «Скачать» and «Закрыть превью», and the queue returns to its saved position. It stays paused if you paused the queue or the preview. A preview never enters the listening journal. The address is resolved by yt-dlp (one row «Загрузка» in the journal); when it expires it is resolved once more, then «Фрагмент недоступен».
 - «В список желаний» keeps a copy in `external_item` (part of the open backup); «Загрузки» → «Желаемое» downloads it after a search for copies, or asks to choose when several fit.
 

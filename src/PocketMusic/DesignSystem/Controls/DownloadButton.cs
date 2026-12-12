@@ -96,7 +96,7 @@ public sealed class DownloadButton : Button
         {
             DownloadButtonState.Waiting or DownloadButtonState.Progress => ((object)_ring, "Загрузка: " + _title),
             DownloadButtonState.Choice => (_question, "Нужен ваш выбор: " + _title),
-            DownloadButtonState.Done => (SetIcon(Icons.CheckCircle), "Скачано: " + _title),
+            DownloadButtonState.Done => (SetIcon(Icons.DownloadDone), "Скачано: " + _title),
             DownloadButtonState.Play => (SetIcon(Icons.PlayArrow), "Играть: " + _title),
             _ => (SetIcon(Icons.Download), "Скачать: " + _title),
         };

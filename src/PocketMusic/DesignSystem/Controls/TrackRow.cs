@@ -26,6 +26,7 @@ public sealed class TrackRow : TemplatedControl
     private readonly ItemSurface play = new();
     private readonly TextBlock title = Ui.Text(""), subtitle = Ui.Text("", "Subhead"), time = Ui.Text("", "Caption");
     private readonly TextBlock number = Ui.Text("", "Caption");
+    private readonly CollectionMark? collectionMark;
     private readonly StackPanel badges = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private readonly Artwork artwork = new();
     private readonly Equalizer equalizer = new();
@@ -131,7 +132,9 @@ public sealed class TrackRow : TemplatedControl
     /// <summary>
     /// Creates a row with separate playback and overflow actions.
     /// </summary>
-    public TrackRow()
+    public TrackRow() : this(false) { }
+
+    internal TrackRow(bool showCollectionMark)
     {
         ClipToBounds = true;
         this.Role(MinHeightProperty, "Size.TrackRow");
@@ -173,6 +176,7 @@ public sealed class TrackRow : TemplatedControl
         number.TextAlignment = TextAlignment.Center;
         title.FontWeight = FontWeight.Medium;
         time.Margin = new Thickness(8, 0);
+        time.Name = "TrackDuration";
         more = Ui.IconButton(Icons.MoreVert, "", () => MenuRequested?.Invoke());
         foreach (var leading in new Control[] { artwork, number, equalizer })
         {
@@ -184,17 +188,32 @@ public sealed class TrackRow : TemplatedControl
         layout.Place(badges, 3, 1);
         layout.Place(subtitle, 2, 2);
         Grid.SetColumnSpan(subtitle, 2);
-        layout.Place(time, 4);
+        Control timing = time;
+        if (showCollectionMark)
+        {
+            collectionMark = new CollectionMark { IsMarked = false };
+            time.Margin = new Thickness(4, 0, 8, 0);
+            timing = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+                Children = { collectionMark, time },
+            };
+            AutomationProperties.SetAccessibilityView(timing, AccessibilityView.Raw);
+        }
+        layout.Place(timing, showCollectionMark ? 5 : 4);
         layout.Place(more, 6);
-        Grid.SetRowSpan(time, 4);
+        Grid.SetRowSpan(timing, 4);
         Grid.SetRowSpan(more, 4);
         foreach (var visual in new Control[] { title, subtitle, badges, time, number, equalizer, artwork })
         {
             visual.IsHitTestVisible = false;
-            visual.RenderTransform = translate;
+            if (visual != time) visual.RenderTransform = translate;
             AutomationProperties.SetAccessibilityView(visual, AccessibilityView.Raw);
         }
         more.RenderTransform = translate;
+        timing.RenderTransform = translate;
         time.Role(TextBlock.ForegroundProperty, "Text.Tertiary");
         subtitle.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         play.AddHandler(PointerPressedEvent, Press, RoutingStrategies.Tunnel);
@@ -203,6 +222,12 @@ public sealed class TrackRow : TemplatedControl
         play.PointerCaptureLost += (_, _) => Cancel();
         DetachedFromVisualTree += (_, _) => { Cancel(); ResetPosition(); };
         Refresh();
+    }
+
+    internal void SetOwned(bool owned)
+    {
+        collectionMark?.IsMarked = owned;
+        UpdatePlayName();
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new RowPeer(this);
@@ -240,7 +265,7 @@ public sealed class TrackRow : TemplatedControl
         inline.Name = "TrackRowInlineAction";
         inline.RenderTransform = translate;
         AutomationProperties.SetName(inline, $"{label}, {Model.Title}");
-        layout.Place(inline, 5);
+        layout.Place(inline, collectionMark is null ? 5 : 4);
         Grid.SetRowSpan(inline, 4);
         (ControlAutomationPeer.FromElement(this) as RowPeer)?.Refresh();
     }
@@ -278,7 +303,7 @@ public sealed class TrackRow : TemplatedControl
         {
             handle = Ui.IconButton(Icons.DragHandle, Strings.QueueHandle, () => ReorderRequested?.Invoke());
             handle.RenderTransform = translate;
-            layout.Place(handle, 5);
+            layout.Place(handle, collectionMark is null ? 5 : 4);
             Grid.SetRowSpan(handle, 4);
         }
         if (handle != null) handle.IsVisible = model.Variant == RowVariant.Queue;
@@ -292,9 +317,12 @@ public sealed class TrackRow : TemplatedControl
             titleBrush = title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable(active ? "Accent" : "Text.Primary"));
             activeTitle = active;
         }
-        AutomationProperties.SetName(play, model.Speech);
+        UpdatePlayName();
         AutomationProperties.SetName(more, string.Format(Strings.More, model.Title));
     }
+
+    private void UpdatePlayName() =>
+        AutomationProperties.SetName(play, collectionMark?.IsMarked == true ? $"{Model.Speech}, {CollectionMark.AccessibleName}" : Model.Speech);
 
     private void Press(object? sender, PointerPressedEventArgs args)
     {

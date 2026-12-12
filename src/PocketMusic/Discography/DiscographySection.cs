@@ -391,6 +391,8 @@ internal sealed class DiscographySection : StackPanel
         private readonly Button _wish;
         private readonly Button _missing;
         private readonly TextBlock _mark = Ui.Text("", "Subhead", 3);
+        private readonly CollectionMark _collectionMark = new();
+        private readonly Grid _status = new() { ColumnDefinitions = new("Auto,*") };
         private readonly TextBlock _new = Ui.Text(Texts.FollowTexts.NewMark, "Caption", 1);
         private readonly TextBlock _selection = Ui.Text("", "Subhead", 2);
         private readonly AlbumProgressRing _progress = new();
@@ -432,7 +434,10 @@ internal sealed class DiscographySection : StackPanel
             _new.Name = "DiscographyNew";
             _new.Role(TextBlock.ForegroundProperty, "Accent");
             content.Children.Add(_new);
-            content.Children.Add(_mark);
+            _mark.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+            _status.Place(_collectionMark, 0);
+            _status.Place(_mark, 1);
+            content.Children.Add(_status);
             content.Children.Add(_selection);
             _open = new MediaCard(row.Release.Title)
             {
@@ -455,12 +460,15 @@ internal sealed class DiscographySection : StackPanel
         {
             Row = row;
             _cover.Set(row.Cover);
-            var mark = DiscographyText.Mark(row);
+            var (mark, owned) = DiscographyText.Mark(row);
             // A release a check of the subscription found as new is marked for 14 days, whatever its download does.
             var fresh = Ui.Service<Core.Acquisition.Follow.ArtistFollows>()?.IsNew(row.Release.Id) == true;
             _new.IsVisible = fresh;
+            _collectionMark.IsVisible = owned;
             _mark.Text = mark;
             _mark.IsVisible = mark.Length > 0;
+            _mark.Margin = owned ? new Thickness(4, 0, 0, 0) : default;
+            _status.IsVisible = owned || _mark.IsVisible;
             var selected = _section._model.IsSelected(row);
             _selection.IsVisible = selected;
             _selection.Text = row.Presence is { Tracks.Count: > 0 } ? "Только недостающие треки" : "Выбрано";
@@ -470,7 +478,8 @@ internal sealed class DiscographySection : StackPanel
             AutomationProperties.SetName(_open, string.Join(" · ", new[]
             {
                 row.Release.Title, row.Release.KnownSources.Count > 1 ? DiscographyText.Sources(row.Release) : "",
-                row.Release.CheckEdition && mark != DiscographyText.Review ? DiscographyText.Review : "", fresh ? Texts.FollowTexts.NewMark : "", mark,
+                row.Release.CheckEdition && mark != DiscographyText.Review ? DiscographyText.Review : "", fresh ? Texts.FollowTexts.NewMark : "",
+                owned ? CollectionMark.AccessibleName : "", mark,
                 selected ? "Выбрано" : "",
             }.Where(s => s.Length > 0)));
             var canRetry = !_section._model.Selecting && row.Job is { State: DownloadState.Failed, Discography.Handled: false };

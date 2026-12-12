@@ -2,6 +2,7 @@ using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
+using PocketMusic.DesignSystem.Controls;
 
 namespace PocketMusic.Search;
 
@@ -681,7 +682,9 @@ public static class OnlineSearchTexts
     /// <returns>
     /// The phrase.
     /// </returns>
-    public static string SpeakTrack(TrackCard card)
+    public static string SpeakTrack(TrackCard card) => SpeakTrack(card, card.Owned.State != OwnedState.No);
+
+    internal static string SpeakTrack(TrackCard card, bool owned)
     {
         var parts = new List<string> { card.Primary.Title, card.Primary.Artists.FirstOrDefault() ?? "", SourceNameOf(card.Primary.Raw.Source),
             OfficialityCaption(card.Primary.Raw.Officiality, card.Primary.Raw.Source), RestrictionText(card.Primary.Raw.Restriction) ?? "" };
@@ -692,8 +695,8 @@ public static class OnlineSearchTexts
         parts.AddRange(Badges(card.Version).Select(Spoken));
         if (card.Primary.Raw.StreamAvailable == false)
             parts.Add(BandcampPurchase);
-        if (card.Owned.State != OwnedState.No)
-            parts.Add(Owned);
+        if (owned)
+            parts.Add(CollectionMark.AccessibleName);
         if (!card.DurationChecked)
             parts.Add(DurationUnchecked);
         if (card.Primary.DurationDiffers)

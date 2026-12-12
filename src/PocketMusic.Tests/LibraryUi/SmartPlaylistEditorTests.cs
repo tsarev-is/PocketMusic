@@ -1,8 +1,13 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
@@ -171,6 +176,52 @@ public sealed class SmartPlaylistEditorTests
         Assert.That(Asked(), Is.False);
         Assert.That(TemplateChip(never).Selected, Is.True);
         Assert.That(Button(host, "Правило 1 · Условие, выбор, Никогда"), Is.Not.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task SmartPlaylistTemplateAndAddRuleUseTheSheetFillsAtRestAndWhilePressed()
+    {
+        await using var h = harness.Start(height: 1100);
+        await SmartPlaylistEditor.OpenAsync(Screen(h).Model.Actions);
+        var sheet = h.View.Sheets.Current!;
+        var selected = (Chip)Button(sheet, "Добавлено за 30 дней");
+        var unselected = (Chip)Button(sheet, "Ни разу не слушал");
+        var add = Button(sheet, "Добавить правило");
+        Assert.That(selected.Selected, Is.True);
+        Assert.That(unselected.Selected, Is.False);
+
+        foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            h.Window.RequestedThemeVariant = theme;
+            h.Pump();
+            var sheetFill = h.Window.FindResource(theme, "Surface.OnSheet");
+            Assert.That(unselected.Background, Is.SameAs(sheetFill));
+            Assert.That(add.Background, Is.SameAs(sheetFill));
+            Assert.That(selected.Background, Is.EqualTo(h.Window.FindResource("Accent")));
+            Assert.That(sheetFill, Is.Not.EqualTo(sheet.Background));
+            var pressedFill = h.Window.FindResource(theme, "Surface.OnSheet.Pressed");
+            foreach (var button in new Button[] { unselected, add })
+            {
+                button.BringIntoView();
+                h.Pump();
+                var presenter = button.GetVisualDescendants().OfType<ContentPresenter>().Single(p => p.Name == "PART_ContentPresenter");
+                ShellHarness.RunUntil(() => Equals(presenter.Background, sheetFill));
+                var bounds = h.BoundsInWindow(button);
+                h.Window.MouseDown(bounds.Center, MouseButton.Left);
+                try
+                {
+                    Assert.That(button.IsPressed, Is.True);
+                    ShellHarness.RunUntil(() => Equals(presenter.Background, pressedFill));
+                }
+                finally
+                {
+                    var outside = new Point(bounds.Center.X, bounds.Top - 1);
+                    h.Window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+                    h.Window.MouseUp(outside, MouseButton.Left);
+                }
+                ShellHarness.RunUntil(() => !button.IsPressed && Equals(presenter.Background, sheetFill));
+            }
+        }
     }
 
     [AvaloniaTest]

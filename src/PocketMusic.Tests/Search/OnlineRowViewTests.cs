@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
@@ -470,7 +471,10 @@ public sealed class OnlineRowViewTests
         });
 
         scene.Until(() => scene.Row("vid00000001")!.Button.State == DownloadButtonState.Play);
-        Assert.That(scene.Actions.StateOf(scene.Row("vid00000001")!.Card).TrackId, Is.EqualTo(4242));
+        var row = scene.Row("vid00000001")!;
+        Assert.That(scene.Actions.StateOf(row.Card).TrackId, Is.EqualTo(4242));
+        Assert.That(row.GetVisualDescendants().OfType<PmIcon>().Any(i => i.Text == Icons.DownloadDone && i.IsEffectivelyVisible), Is.True);
+        Assert.That(AutomationProperties.GetName(row.GetVisualDescendants().OfType<ItemSurface>().Single()), Does.Contain("есть в коллекции"));
     }
 
     [AvaloniaTest]
@@ -502,13 +506,32 @@ public sealed class OnlineRowViewTests
             var tags = new TagSnapshot { Title = "Creep", Artists = ["Radiohead"], AlbumArtist = "Radiohead", Album = "Pablo Honey", TrackNumber = 2, DurationMs = 239_000 };
             Task.Run(() => library.IndexAsync(path, tags)).GetAwaiter().GetResult();
         });
+        scene.Source.Results = _ =>
+        [
+            Raws.Track("vid00000001", "Creep", "Radiohead", durationMs: 239_000),
+            Raws.Track("vid00000002", "Creep (Live)", "Radiohead", durationMs: 727_000),
+        ];
         await scene.SearchAsync();
+        scene.Until(() => scene.Row("vid00000002") is not null);
 
         var row = scene.Row("vid00000001")!;
+        var missing = scene.Row("vid00000002")!;
+        var icon = row.GetVisualDescendants().OfType<PmIcon>().Single(i => i.Text == Icons.DownloadDone);
+        var bounds = scene.Rig.Harness.BoundsInWindow(icon);
+        Rect Duration(NetworkTrackRow track) => scene.Rig.Harness.BoundsInWindow(
+            track.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "TrackDuration"));
 
         Assert.That(row.Card.Owned.State, Is.EqualTo(OwnedState.Yes));
         Assert.That(row.Button.State, Is.EqualTo(DownloadButtonState.Play));
-        Assert.That(scene.Rig.View.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == OnlineSearchTexts.Owned), Is.True);
+        Assert.That(missing.Card.Owned.State, Is.EqualTo(OwnedState.No));
+        Assert.That(missing.GetVisualDescendants().OfType<PmIcon>().Any(i => i.Text == Icons.DownloadDone && i.IsEffectivelyVisible), Is.False);
+        Assert.That(row.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "есть"), Is.False);
+        Assert.That(icon.IsEffectivelyVisible, Is.True);
+        Assert.That(icon.FontSize, Is.EqualTo(20));
+        Assert.That(bounds.Center.Y, Is.EqualTo(Duration(row).Center.Y).Within(2));
+        Assert.That(bounds.Right, Is.LessThanOrEqualTo(Duration(row).Left));
+        Assert.That(Duration(row).Right, Is.EqualTo(Duration(missing).Right).Within(2));
+        Assert.That(AutomationProperties.GetName(row.GetVisualDescendants().OfType<ItemSurface>().Single()), Does.Contain("есть в коллекции"));
     }
 
     [AvaloniaTest]

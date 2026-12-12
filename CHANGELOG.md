@@ -37,6 +37,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- Online track rows mark collection copies with a circled check beside the duration. Owned albums in the discography show the same check and their format.
+- Smart playlist templates and «Добавить правило» stand out against the sheet in both themes.
+- «Режим машины» shows the current cover or an album placeholder below the tiles in portrait and beside them in landscape.
 - «Миксы» no longer come out with one or two tracks: a mix holds at least 15, and an artist without connections joins the nearest mix instead of getting one of its own.
 - Audio analysis of FLAC takes the sound the system has decoded already as it is, without sending every packet through a codec again.
 - «Анализ звучания» of a track that was measured before decodes only the parts the models hear, not the whole file.

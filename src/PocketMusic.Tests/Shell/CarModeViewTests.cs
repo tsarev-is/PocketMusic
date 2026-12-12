@@ -1,8 +1,12 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging;
@@ -73,9 +77,10 @@ public sealed class CarModeViewTests
         root.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == name);
 
     [AvaloniaTest]
-    [TestCase(1080, 2392)]
-    [TestCase(360, 2392d / 3)]
-    public async Task PortraitTransportIsInTheBottomThirdAndTilesShowTheirOwnCovers(double width, double height)
+    [TestCase(1080, 2392, 4)]
+    [TestCase(360, 2392d / 3, 4)]
+    [TestCase(360, 530, 1)]
+    public async Task PortraitKeepsTheCurrentCoverBetweenTheTilesAndBottomTransport(double width, double height, int pinCount)
     {
         using var host = new CarHost();
         await using var h = Start(host, width, height);
@@ -85,14 +90,23 @@ public sealed class CarModeViewTests
             RadioTitle = "Моё радио",
         };
         await new ResumePointRepository(h.Library.Writer).UpsertAsync(radio);
-        var playlist = await new PlaylistService(h.Library.Writer, h.Library.Time).CreateAsync("В дорогу", [1]);
-        await new PinService(h.Library.Writer).PinAsync(new PinTarget("playlist", playlist));
+        var playlists = new PlaylistService(h.Library.Writer, h.Library.Time);
+        var pins = new PinService(h.Library.Writer);
+        for (var i = 1; i <= pinCount; i++)
+        {
+            var playlist = await playlists.CreateAsync($"В дорогу {i}", [1]);
+            await pins.PinAsync(new PinTarget("playlist", playlist));
+        }
         h.HomeSource.Snapshot = h.HomeSource.Snapshot with { Continue = [FakeHomeSource.Item(5, "Недавний альбом")] };
         host.Mode.OpenManually();
         var resume = h.Get<Artwork>("CarContinueCover");
         var personalRadio = h.Get<Artwork>("CarRadioCover");
+        var current = h.Get<Artwork>("CarCover");
         var tiles = h.Get<UniformGrid>("CarTiles");
-        ShellHarness.RunUntil(() => resume.Source is not null && personalRadio.Source is not null && tiles.Children.Count == 3);
+        ShellHarness.RunUntil(() => resume.Source is not null && personalRadio.Source is not null && tiles.Children.Count == pinCount + 2 &&
+            current.FallbackSource is not null);
+        Assert.That(current.Source, Is.Null);
+        Assert.That(current.ShownFallback, Is.EqualTo(PocketMusic.Core.Presentation.ArtworkPlaceholders.ForAlbum(null, null)));
         var radioCover = personalRadio.Source;
         var savedCover = resume.Source;
         Assert.That(h.CarMode!.ContinueTrack, Is.EqualTo(5));
@@ -100,7 +114,25 @@ public sealed class CarModeViewTests
         Assert.That(h.Playback.Calls, Is.Empty);
 
         h.StartAlbum();
-        ShellHarness.RunUntil(() => resume.Source is not null && resume.Source != savedCover);
+        ShellHarness.RunUntil(() => resume.Source is not null && resume.Source != savedCover && current.Source is not null);
+        Assert.That(current.Source, Is.SameAs(h.Session.Cover));
+        Assert.That(current.Stretch, Is.EqualTo(Stretch.Uniform));
+        Assert.That(current.IsHitTestVisible, Is.False);
+        var coverBounds = h.BoundsInWindow(current);
+        var tileScroller = h.BoundsInWindow(tiles.FindAncestorOfType<ScrollViewer>()!);
+        var transport = h.BoundsInWindow(h.Get<Button>("CarPlay").FindAncestorOfType<UniformGrid>()!);
+        Assert.That(coverBounds.Width, Is.EqualTo(coverBounds.Height).Within(1));
+        Assert.That(coverBounds.Width, Is.EqualTo(Math.Min(width - 32, transport.Top - 4 - tileScroller.Bottom)).Within(2));
+        Assert.That(coverBounds.Center.X, Is.EqualTo(width / 2).Within(1));
+        Assert.That(coverBounds.Top, Is.GreaterThanOrEqualTo(tileScroller.Bottom));
+        var calls = h.Playback.Calls.ToArray();
+        var taps = h.Haptics.Performed.ToArray();
+        h.Window.MouseDown(coverBounds.Center, MouseButton.Left);
+        h.Window.MouseUp(coverBounds.Center, MouseButton.Left);
+        h.Pump();
+        Assert.That(h.Playback.Calls, Is.EqualTo(calls));
+        Assert.That(h.Haptics.Performed, Is.EqualTo(taps));
+        Assert.That(h.Session.IsPlaying, Is.True);
         Assert.That(h.CarMode.ContinueTrack, Is.EqualTo(1));
         Assert.That(personalRadio.Source, Is.SameAs(radioCover));
         Assert.That(new[] { resume.Bounds.Height, personalRadio.Bounds.Height }, Is.All.EqualTo(64));
@@ -108,18 +140,22 @@ public sealed class CarModeViewTests
         {
             var bounds = h.BoundsInWindow(tile);
             Assert.That(Math.Min(bounds.Width, bounds.Height), Is.GreaterThanOrEqualTo(76));
-            Assert.That(bounds.Bottom, Is.LessThanOrEqualTo(h.BoundsInWindow(h.Get<Button>("CarPlay")).Top));
+            Assert.That(bounds.Bottom, Is.LessThanOrEqualTo(coverBounds.Top));
         }
         foreach (var name in new[] { "CarPrevious", "CarPlay", "CarNext" })
         {
             var bounds = h.BoundsInWindow(h.Get<Button>(name));
             Assert.That(bounds.Top, Is.GreaterThanOrEqualTo(height * 2 / 3));
+            Assert.That(bounds.Top, Is.GreaterThanOrEqualTo(coverBounds.Bottom));
             Assert.That(bounds.Bottom, Is.LessThanOrEqualTo(height + 1));
             Assert.That(Math.Min(bounds.Width, bounds.Height), Is.GreaterThanOrEqualTo(76));
         }
 
+        var previousCover = current.Source;
         h.Playback.Engine.PlayContext(new QueueContext(RadioSeed.MyRadio.ToSource("Моё радио"), [4, 5], 0));
-        ShellHarness.RunUntil(() => personalRadio.Source is not null && personalRadio.Source != radioCover);
+        ShellHarness.RunUntil(() => personalRadio.Source is not null && personalRadio.Source != radioCover &&
+            current.Source is not null && current.Source != previousCover);
+        Assert.That(current.Source, Is.SameAs(h.Session.Cover));
         Assert.That(h.CarMode.RadioTrack, Is.EqualTo(4));
     }
 
@@ -231,6 +267,8 @@ public sealed class CarModeViewTests
     {
         using var host = new CarHost();
         await using var h = Start(host, 800, 360, 2);
+        h.View.Insets.Override(new Thickness(16, 8, 24, 16));
+        h.Playback.Catalogue.WithArtwork = true;
         var pins = new PinService(h.Library.Writer);
         var playlists = new PlaylistService(h.Library.Writer, h.Library.Time);
         for (var i = 1; i <= 5; i++)
@@ -241,8 +279,18 @@ public sealed class CarModeViewTests
         }
         host.Mode.OpenManually();
         var tiles = h.Get<UniformGrid>("CarTiles");
-        ShellHarness.RunUntil(() => tiles.Children.Count == 6);
+        var cover = h.Get<Artwork>("CarCover");
+        ShellHarness.RunUntil(() => tiles.Children.Count == 6 && cover.FallbackSource is not null);
         h.Pump();
+        var coverBounds = h.BoundsInWindow(cover);
+        var tileBounds = h.BoundsInWindow(tiles.FindAncestorOfType<ScrollViewer>()!);
+        Assert.That(cover.Source, Is.Null);
+        Assert.That(cover.IsHitTestVisible, Is.False);
+        Assert.That(coverBounds.Width, Is.EqualTo(coverBounds.Height).Within(1));
+        Assert.That(coverBounds.Height, Is.EqualTo(tileBounds.Height).Within(1));
+        Assert.That(coverBounds.Width, Is.GreaterThanOrEqualTo(96));
+        Assert.That(coverBounds.Right, Is.LessThanOrEqualTo(tileBounds.Left));
+        Assert.That(coverBounds.Bottom, Is.LessThanOrEqualTo(h.BoundsInWindow(h.Get<Button>("CarPlay")).Top));
         Assert.That(tiles.Columns, Is.EqualTo(3));
         Assert.That(tiles.Children.Skip(2).Select(AutomationProperties.GetName), Is.EqualTo(new[]
         {
@@ -254,7 +302,8 @@ public sealed class CarModeViewTests
             Assert.That(tile.Bounds.Height, Is.GreaterThanOrEqualTo(48));
         }
         h.Tap(tiles.Children[2]);
-        ShellHarness.RunUntil(() => h.Playback.LastContext?.Shuffle == true);
+        ShellHarness.RunUntil(() => h.Playback.LastContext?.Shuffle == true && cover.Source is not null);
+        Assert.That(cover.Source, Is.SameAs(h.Session.Cover));
         Assert.That(h.Session.Queue.Source?.Title, Is.EqualTo("Плейлист 1"));
         Assert.That(h.Session.Queue.Shuffle, Is.True);
         Assert.That(host.Mode.IsOpen, Is.True);

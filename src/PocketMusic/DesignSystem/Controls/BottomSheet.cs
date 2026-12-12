@@ -15,6 +15,11 @@ namespace PocketMusic.DesignSystem.Controls;
 /// </summary>
 public sealed class BottomSheet : Border
 {
+    private static readonly StyledProperty<IBrush?> OnSheetBackgroundProperty =
+        AvaloniaProperty.Register<BottomSheet, IBrush?>("OnSheetBackground");
+    private static readonly StyledProperty<IBrush?> OnSheetPressedBackgroundProperty =
+        AvaloniaProperty.Register<BottomSheet, IBrush?>("OnSheetPressedBackground");
+
     internal Control Header { get; }
     internal bool FullHeight { get; init; }
 
@@ -59,6 +64,8 @@ public sealed class BottomSheet : Border
         BoxShadow = BoxShadows.Parse("0 -2 16 0 #66000000");
         Padding = new(16, 8, 16, 8);
         this.Role(BackgroundProperty, "Surface2");
+        this.Role(OnSheetBackgroundProperty, "Surface.OnSheet");
+        this.Role(OnSheetPressedBackgroundProperty, "Surface.OnSheet.Pressed");
         var layout = new Grid { RowDefinitions = new("Auto,Auto,*,Auto"), RowSpacing = 8 };
         var handle = new Border { Width = 32, Height = 4, CornerRadius = new(2), HorizontalAlignment = HorizontalAlignment.Center };
         handle.Role(BackgroundProperty, "Text.Tertiary");
@@ -89,5 +96,20 @@ public sealed class BottomSheet : Border
             foreach (var recognizer in presenter.GestureRecognizers.OfType<ScrollGestureRecognizer>())
                 recognizer.ScrollStartDistance = SwipeDirectionLock.Distance;
         };
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.NewValue is not IBrush brush) return;
+        if (change.Property == OnSheetBackgroundProperty)
+        {
+            Resources["ChipBackground"] = brush;
+            Resources["SecondaryButtonBackground"] = brush;
+        }
+        else if (change.Property == OnSheetPressedBackgroundProperty)
+        {
+            Resources["ChipAndSecondaryPressedBackground"] = brush;
+        }
     }
 }

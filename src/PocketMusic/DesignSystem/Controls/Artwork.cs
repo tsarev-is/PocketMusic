@@ -53,6 +53,8 @@ public sealed class Artwork : Border
     /// </summary>
     internal IImage? FallbackSource => fallbackImage.Source;
 
+    internal Stretch Stretch { get => image.Stretch; set => image.Stretch = value; }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
