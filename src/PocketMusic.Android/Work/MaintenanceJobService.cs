@@ -23,7 +23,7 @@ public class MaintenanceJobService : JobService
     /// <inheritdoc />
     public override bool OnStartJob(JobParameters? parameters)
     {
-        if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId or TelegramFeedScheduler.JobId or FollowCheckScheduler.JobId) && !RecommendationScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId) && parameters.JobId is not (>= AnalysisJobs.Imports and <= AnalysisJobs.Lookup)))
+        if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId or TelegramFeedScheduler.JobId or UpgradeJobs.JobId or FollowCheckScheduler.JobId) && !RecommendationScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId) && parameters.JobId is not (>= AnalysisJobs.Imports and <= AnalysisJobs.Lookup)))
             return false;
 
         var run = new MaintenanceRun();
@@ -59,11 +59,26 @@ public class MaintenanceJobService : JobService
         var logger = services.GetRequiredService<ILogger<MaintenanceJobService>>();
         var reschedule = false;
         TimeSpan? analysisDelay = null;
+        TimeSpan? upgradeDelay = null;
+        IDisposable? turn = null;
         try
         {
+            // One automatic load of the network at a time: the traffic of an upgrade is counted for the whole app. The upgrades take the turn
+            // for each of their steps, the batches and the AcoustID lookups for their own requests; the backup, the decoding and the
+            // taste of the recommendations need none.
+            if (parameters.JobId is not (UpgradeJobs.JobId or BackupScheduler.BackupJobId or >= AnalysisJobs.Imports and <= AnalysisJobs.Lookup
+                    or RecommendationScheduler.ProfileJobId or RecommendationScheduler.MetricsJobId)
+                && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId))
+                turn = await services.GetRequiredService<PocketMusic.Core.Platform.BackgroundNetwork>().EnterAsync(cancellation.Token).ConfigureAwait(false);
             if (parameters.JobId == TelegramFeedScheduler.JobId)
             {
                 reschedule = await TelegramFeedScheduler.RunAsync(services, cancellation.Token).ConfigureAwait(false);
+            }
+            else if (parameters.JobId == UpgradeJobs.JobId)
+            {
+                // Until the work tells otherwise the job comes back: a failure must not stop the pilot until the next start of the app.
+                upgradeDelay = PocketMusic.Core.Upgrades.UpgradePilotWork.ConditionsRetry;
+                upgradeDelay = await services.GetRequiredService<UpgradeJobs>().RunAsync(cancellation.Token).ConfigureAwait(false);
             }
             else if (RecommendationScheduler.IsJob(parameters.JobId))
             {
@@ -82,7 +97,9 @@ public class MaintenanceJobService : JobService
                     reschedule = true;
                 }
                 else if (IsUnmeteredWifi())
+                {
                     await services.GetRequiredService<ExtractorRuntime>().CheckAutomaticallyAsync(cancellation.Token).ConfigureAwait(false);
+                }
                 else
                 {
                     logger.LogInformation("Extractor update check skipped because unmetered Wi-Fi is unavailable.");
@@ -115,6 +132,7 @@ public class MaintenanceJobService : JobService
         }
         finally
         {
+            turn?.Dispose();
             lock (_jobs)
             {
                 if (_jobs.GetValueOrDefault(parameters.JobId) == run)
@@ -122,6 +140,7 @@ public class MaintenanceJobService : JobService
                     _jobs.Remove(parameters.JobId);
                     JobFinished(parameters, reschedule);
                     if (analysisDelay is { } delay) services.GetRequiredService<AnalysisJobs>().Refresh(parameters.JobId, delay);
+                    if (upgradeDelay is { } next) services.GetRequiredService<UpgradeJobs>().Schedule(next);
                 }
             }
 

@@ -217,12 +217,13 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
 
         var swap = await _writer.Database.ReadAsync(c => c.Query(
             """
-            SELECT id, state, error_code, expected_file_id, expected_sha256 FROM file_swap
+            SELECT id, state, kind FROM file_swap
             WHERE download_job_id = @job AND parent_id IS NULL ORDER BY id DESC LIMIT 1
             """,
-            r => (Id: r.GetInt64(0), State: r.GetString(1), Error: r.GetStringOrNull(2), File: r.GetInt64OrNull(3), Sha: r.GetStringOrNull(4)),
+            r => (Id: r.GetInt64(0), State: r.GetString(1), Kind: r.GetString(2)),
             ("@job", job)).FirstOrDefault()).ConfigureAwait(false);
-        if (swap.State is "switched" or "retired" or "done")
+        // An upgrade without a press is shown in the report of the upgrades, not told in a snackbar.
+        if (swap.Kind != "upgrade" && swap.State is "switched" or "retired" or "done")
         {
             // A copy the owner replaced in «Нужна проверка» was told there.
             var checks = await _swaps.GetDecisionsAsync(swap.Id).ConfigureAwait(false);

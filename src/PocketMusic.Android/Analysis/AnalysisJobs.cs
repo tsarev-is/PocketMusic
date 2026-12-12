@@ -41,7 +41,7 @@ internal sealed class AnalysisConditions(Context context, IStorageAccess storage
 internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, AnalysisStore store, Reconciler reconciler,
     AcoustIdAccount account, LibraryEvents events, AnalysisPreferences preferences, IAnalysisConditions device,
     IStorageAccess storage, ExternalServices services, IPlaybackService playback, LibraryDbWriter writer,
-    TimeProvider time, ILogger<AnalysisJobs> logger)
+    TimeProvider time, BackgroundNetwork network, ILogger<AnalysisJobs> logger)
 {
     internal const int Imports = AnalysisJobQueue.Imports, Collection = AnalysisJobQueue.Collection, Lookup = AnalysisJobQueue.Lookup;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -83,6 +83,8 @@ internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, Anal
         Interlocked.Increment(ref _running[job - Imports]);
         try
         {
+            // The AcoustID lookups wait while a step of the upgrades counts the traffic of the app; the other jobs stay on the phone.
+            using var turn = job == Lookup ? await network.EnterAsync(token).ConfigureAwait(false) : null;
             return await queue.RunAsync(job, writer.Ready, reconciler.Completion, token, activeFileToken).ConfigureAwait(false);
         }
         finally { Interlocked.Decrement(ref _running[job - Imports]); }

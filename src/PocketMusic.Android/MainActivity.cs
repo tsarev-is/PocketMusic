@@ -157,6 +157,7 @@ public class MainActivity : AvaloniaMainActivity
         DataSafetyDebug.Handle(Intent);
         InsetsDebug.Handle(this, Intent);
         PocketMusic.Android.Work.ThermalDebug.Handle(Intent);
+        PocketMusic.Android.Work.UpgradeTrafficDebug.Handle(Intent);
 #endif
     }
 
@@ -339,6 +340,7 @@ public class MainActivity : AvaloniaMainActivity
         DataSafetyDebug.Handle(intent);
         InsetsDebug.Handle(this, intent);
         PocketMusic.Android.Work.ThermalDebug.Handle(intent);
+        PocketMusic.Android.Work.UpgradeTrafficDebug.Handle(intent);
         if (intent?.GetStringExtra("pm.screen") is not ("gallery" or "extractor" or "outbound-log" or "external-services" or "privacy-check")) return;
         Intent = intent;
         if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IActivityApplicationLifetime lifetime)

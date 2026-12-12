@@ -103,6 +103,16 @@ public enum OutboundOperation
     RestoredSearchArtwork,
 
     /// <summary>
+    /// «Улучшение копий»: look up and download better copies of tracks below the quality target, under the owner's numbered consent.
+    /// </summary>
+    QualityUpgrade,
+
+    /// <summary>
+    /// «Список желаний Soulseek»: search phrases of the tracks in «Отмеченные для улучшения», under a numbered consent of its own.
+    /// </summary>
+    SoulseekWishlist,
+
+    /// <summary>
     /// Read the public description of a music link supplied by the owner.
     /// </summary>
     MusicLinkResolve,

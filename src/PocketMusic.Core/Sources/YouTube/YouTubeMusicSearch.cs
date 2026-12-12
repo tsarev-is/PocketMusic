@@ -145,6 +145,10 @@ public sealed class YouTubeMusicSearch(YouTubeMusicClient client, YtDlpSearchFal
         if (!IsEnabled)
             throw new SourceSearchException(SourceFailure.Disabled);
         var outcomes = await Task.WhenAll(Filters.Take(2).Select(f => Fetch(f.Params, query, intent, token))).ConfigureAwait(false);
+        // Work without a press stops at the first sign of a limit, also when the other request was answered.
+        if (intent.Operation == OutboundOperation.QualityUpgrade
+            && outcomes.Select(o => SourceRateLimitException.Find(o.Error)).OfType<SourceRateLimitException>().MaxBy(e => e.RetryAfter ?? TimeSpan.Zero) is { } limited)
+            throw new SourceSearchException(SourceFailure.Unreachable, limited);
         if (outcomes.All(o => o.Results is null))
             throw new SourceSearchException(outcomes.Any(o => o.Failure == SourceFailure.Disabled) ? SourceFailure.Disabled
                 : outcomes.All(o => o.Failure == SourceFailure.Unreachable) ? SourceFailure.Unreachable : SourceFailure.Broken, outcomes[0].Error);

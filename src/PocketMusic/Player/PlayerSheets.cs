@@ -359,6 +359,28 @@ internal static class PlayerSheets
                 fileActions.Children.Add(action);
             }
 
+            if (_actions?.FileActions is { } marks && info.TrackId != 0)
+            {
+                SettingsRow mark = null!;
+                mark = new SettingsRow(UpgradeTexts.MarkTrack, Strings.SettingsSwitch, () => _ = ToggleMarkAsync(), Strings.SettingsOn, Strings.SettingsOff)
+                {
+                    Name = "AboutSoulseekMark", IsVisible = false,
+                };
+                fileActions.Children.Add(mark);
+                _ = ShowMarkAsync();
+
+                async Task ShowMarkAsync()
+                {
+                    if (await marks.ReadMarkAsync(info.TrackId) is { } marked)
+                    {
+                        mark.IsOn = marked;
+                        mark.IsVisible = true;
+                    }
+                }
+
+                async Task ToggleMarkAsync() => mark.IsOn = await marks.MarkAsync(info.TrackId, !mark.IsOn);
+            }
+
             if (_actions?.FileActions is null)
             {
                 var note = Whole(Ui.Text(ShellTexts.ActionNotAvailable, "Caption", 2));

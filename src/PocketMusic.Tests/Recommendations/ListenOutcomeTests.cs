@@ -163,7 +163,7 @@ public sealed class ListenOutcomeTests
 
             Assert.Multiple(() =>
             {
-                Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(38));
+                Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(39));
                 Assert.That(connection.Query("SELECT recording_id FROM affinity_dirty ORDER BY 1", r => r.GetInt64(0)), Is.EqualTo(new long[] { 1, 2, 3 }));
                 Assert.That(connection.Scalar<long>("SELECT count(*) FROM play_event WHERE outcome IS NULL AND excluded = 0 AND signal_factor = 1"), Is.EqualTo(1));
                 Assert.That(connection.Scalar<long>("SELECT count(*) FROM playlist WHERE exclude_from_recs = 0"), Is.EqualTo(1));

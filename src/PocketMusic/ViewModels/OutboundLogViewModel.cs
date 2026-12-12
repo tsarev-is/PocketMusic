@@ -90,6 +90,8 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.SoulseekSearch => "Soulseek: поиск",
             OutboundOperation.SoulseekDownload => "Soulseek: загрузка",
             OutboundOperation.SoulseekShare => "Soulseek: раздача",
+            OutboundOperation.SoulseekWishlist => "Список желаний Soulseek",
+            OutboundOperation.QualityUpgrade => "Улучшение копий",
             OutboundOperation.TelegramLogin => "Telegram: вход",
             OutboundOperation.TelegramSession => "Telegram: сессия",
             OutboundOperation.TelegramDialogs => "Telegram: каналы",

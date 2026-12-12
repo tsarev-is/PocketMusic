@@ -4,7 +4,7 @@ internal sealed record ExtractorCommand(IReadOnlyList<string> Arguments, IReadOn
 {
     // Put the trusted modules on sys.path explicitly. Staging may contain arbitrary user data.
     private const string Run = """
-        import json, os, sys
+        import email.utils, json, os, sys, time
         from urllib.parse import urlsplit
 
         if os.getpgrp() != os.getpid():
@@ -21,12 +21,26 @@ internal sealed record ExtractorCommand(IReadOnlyList<string> Arguments, IReadOn
             if (origin.scheme, origin.netloc) != (target.scheme, target.netloc):
                 print('PMREDIRECT\t' + json.dumps(response.url), flush=True)
 
+        def report_retry(response):
+            value = response.headers.get('Retry-After')
+            if not value:
+                return
+            try:
+                seconds = int(value)
+            except ValueError:
+                try:
+                    seconds = int(email.utils.parsedate_to_datetime(value).timestamp() - time.time())
+                except (TypeError, ValueError):
+                    return
+            print('PMRETRY\t' + str(max(0, seconds)), flush=True)
+
         def observe_url(self, request):
             start = request if isinstance(request, str) else getattr(request, 'url', None) or request.full_url
             try:
                 response = open_url(self, request)
             except HTTPError as error:
                 report_redirect(start, error.response)
+                report_retry(error.response)
                 raise
             report_redirect(start, response)
             return response

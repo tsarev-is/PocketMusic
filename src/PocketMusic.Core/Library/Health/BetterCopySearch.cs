@@ -142,22 +142,45 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
     public Task<TrackCopyFacts?> ReadTrackAsync(long trackId, CancellationToken token = default) =>
         writer.Database.ReadAsync(c => ReadTrack(c, trackId), token);
 
-    internal static TrackCopyFacts? ReadTrack(SqliteConnection c, long trackId)
+    internal static TrackCopyFacts? ReadTrack(SqliteConnection c, long trackId) =>
+        ReadTracks(c, "SELECT @t", ("@t", trackId)).SingleOrDefault();
+
+    /// <summary>
+    /// Reads several tracks with two queries, whatever their number.
+    /// </summary>
+    /// <param name="c">
+    /// The database.
+    /// </param>
+    /// <param name="ids">
+    /// A query of the track IDs.
+    /// </param>
+    /// <param name="parameters">
+    /// The parameters of that query.
+    /// </param>
+    /// <returns>
+    /// The active tracks with a published file.
+    /// </returns>
+    internal static List<TrackCopyFacts> ReadTracks(SqliteConnection c, string ids, params (string Name, object? Value)[] parameters)
     {
-        var row = c.Query(
-            """
+        var artists = c.Query(
+            $"""
+            SELECT t.id, a.name FROM track t JOIN recording_artist ra ON ra.recording_id = t.recording_id JOIN artist a ON a.id = ra.artist_id
+            WHERE t.id IN ({ids}) AND a.kind <> 'unknown' ORDER BY t.id, ra.position
+            """, r => (Track: r.GetInt64(0), Name: r.GetString(1)), parameters).ToLookup(row => row.Track, row => row.Name);
+        return c.Query(
+            $"""
             SELECT coalesce(t.title_override, rec.title), rel.title, t.release_id, coalesce(f.duration_ms, rec.duration_ms), rec.mbid,
                 f.codec, a.state = 'done', a.effective_bitrate_kbps, a.bitrate_mode,
                 coalesce(a.transcode_confidence = 'high' AND a.transcode_reference_cutoff_hz IS NOT NULL, 0),
                 EXISTS (SELECT 1 FROM clip_counterpart k WHERE k.file_id = f.id AND k.file_sha256 = f.sha256),
                 f.bitrate, f.id, f.sha256, f.size,
                 EXISTS (SELECT 1 FROM provenance p WHERE p.file_id = f.id AND p.source = 'download'
-                    AND p.officiality IN ('video', 'official_channel'))
+                    AND p.officiality IN ('video', 'official_channel')), t.id
             FROM track t JOIN recording rec ON rec.id = t.recording_id
             JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1 JOIN file f ON f.id = tf.file_id
             LEFT JOIN file_analysis a ON a.file_id = f.id
             LEFT JOIN release rel ON rel.id = t.release_id
-            WHERE t.id = @t AND t.state = 'active' AND f.publish_state = 'published'
+            WHERE t.id IN ({ids}) AND t.state = 'active' AND f.publish_state = 'published'
             """,
             r =>
             {
@@ -170,21 +193,10 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
                     FromClip = r.GetBoolean(10),
                     SizeBytes = r.GetInt64(14),
                 };
-                return (Title: r.GetString(0), Album: r.GetStringOrNull(1), Release: r.GetInt64OrNull(2), Duration: r.GetInt64OrNull(3),
-                    Mbid: r.GetStringOrNull(4), Quality: quality, File: r.GetInt64(12), Sha: r.GetStringOrNull(13), Clip: r.GetBoolean(15));
-            },
-            ("@t", trackId)).FirstOrDefault();
-        if (row.Title is null)
-        {
-            return null;
-        }
-
-        var artists = c.Query(
-            """
-            SELECT a.name FROM track t JOIN recording_artist ra ON ra.recording_id = t.recording_id JOIN artist a ON a.id = ra.artist_id
-            WHERE t.id = @t AND a.kind <> 'unknown' ORDER BY ra.position
-            """, r => r.GetString(0), ("@t", trackId));
-        return new TrackCopyFacts(trackId, row.Title, artists, row.Album, row.Release, row.Duration, row.Mbid, row.Quality, row.File, row.Sha, row.Clip);
+                var id = r.GetInt64(16);
+                return new TrackCopyFacts(id, r.GetString(0), artists[id].ToList(), r.GetStringOrNull(1), r.GetInt64OrNull(2), r.GetInt64OrNull(3),
+                    r.GetStringOrNull(4), quality, r.GetInt64(12), r.GetStringOrNull(13), r.GetBoolean(15));
+            }, parameters);
     }
 
     /// <summary>
@@ -504,7 +516,10 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
         ? new AudioFormat(Path.GetExtension(soulseek.Hit.File.Path).TrimStart('.').ToLowerInvariant(), soulseek.Hit.File.Bitrate)
         : raw.Source == "YouTubeMusic" ? Acquisition.Discography.AlbumSourcePolicy.YouTubeMusicFormat : null;
 
-    private Task RecordClipAsync(TrackCopyFacts track, string albumVideo) => writer.ExecuteAsync(c =>
+    /// <summary>
+    /// Remembers that the file of a track is the sound of a clip and which album track it has.
+    /// </summary>
+    internal Task RecordClipAsync(TrackCopyFacts track, string albumVideo) => writer.ExecuteAsync(c =>
     {
         if (track.Sha256 is not { } sha)
         {

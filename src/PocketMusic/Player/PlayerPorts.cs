@@ -124,6 +124,31 @@ public interface ITrackFileActions
     /// Track ID.
     /// </param>
     void EditTags(long trackId);
+
+    /// <summary>
+    /// Whether the track is marked «Искать лучше в Soulseek».
+    /// </summary>
+    /// <param name="trackId">
+    /// Track ID.
+    /// </param>
+    /// <returns>
+    /// The mark, or <see langword="null"/> when Soulseek is not used.
+    /// </returns>
+    Task<bool?> ReadMarkAsync(long trackId) => Task.FromResult<bool?>(null);
+
+    /// <summary>
+    /// Marks the track «Искать лучше в Soulseek» or takes the mark away.
+    /// </summary>
+    /// <param name="trackId">
+    /// Track ID.
+    /// </param>
+    /// <param name="marked">
+    /// The mark.
+    /// </param>
+    /// <returns>
+    /// The mark now.
+    /// </returns>
+    Task<bool> MarkAsync(long trackId, bool marked) => Task.FromResult(false);
 }
 
 /// <summary>

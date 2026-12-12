@@ -76,15 +76,20 @@ public sealed partial class FileSwapService
         _leases.Released += OnLeaseReleased;
         // The event follows the committed revocation; its reviews are settled without waiting for another reconciliation.
         if (grants is not null)
-            grants.CoverFromSourcesChanged += (_, _) =>
-            {
-                if (!grants.CoverFromSourcesEnabled)
-                    Settle(token => RunAsync(async () =>
-                    {
-                        await SettlePrivateReviewsAsync(token).ConfigureAwait(false);
-                        return true;
-                    }, token));
-            };
+        {
+            grants.CoverFromSourcesChanged += (_, _) => Withdrawn(grants.CoverFromSourcesEnabled);
+            grants.QualityUpgrades.Changed += (_, _) => Withdrawn(grants.QualityUpgrades.Enabled);
+        }
+
+        void Withdrawn(bool enabled)
+        {
+            if (!enabled)
+                Settle(token => RunAsync(async () =>
+                {
+                    await SettlePrivateReviewsAsync(token).ConfigureAwait(false);
+                    return true;
+                }, token));
+        }
     }
 
     /// <summary>

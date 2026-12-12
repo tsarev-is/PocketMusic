@@ -122,6 +122,12 @@ public interface INetworkStatus
     bool IsUnmetered { get; }
 
     /// <summary>
+    /// Gets whether the connected network has no tariff, whatever its transport: the condition of the quality upgrades. A Wi-Fi with a
+    /// tariff does not have it, an unlimited mobile network or a cable does.
+    /// </summary>
+    bool IsTariffFree => IsUnmetered;
+
+    /// <summary>
     /// Raised when the network changes.
     /// </summary>
     event EventHandler? Changed;

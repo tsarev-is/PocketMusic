@@ -37,6 +37,8 @@ public sealed class YouTubeMusicClient(OutboundHttpClientFactory clients, YouTub
         try
         {
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                throw new SourceRateLimitException(response.Headers.RetryAfter is { } wait ? wait.Delta ?? wait.Date - health.Now : null);
             response.EnsureSuccessStatusCode();
             var doc = JsonDocument.Parse(payload ?? []);
             await health.RecordAsync(null).ConfigureAwait(false);

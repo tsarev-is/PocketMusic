@@ -118,6 +118,7 @@ public sealed class DownloadsView : Grid
                 DownloadsViewModel.ReviewHeading => ReviewHeader(),
                 DownloadsViewModel.ComparingCopy => new SettingsRow(FileSwapTexts.Comparing) { Margin = new Thickness(16, 0) },
                 FileSwapReview review => ReviewRow(review),
+                PocketMusic.Core.Upgrades.MarkFind find => FindRow(find),
                 _ => new Control(),
             }, supportsRecycling: false),
         };
@@ -368,6 +369,55 @@ public sealed class DownloadsView : Grid
             ? Ui.Button(Strings.LibActionHide, () => _ = _model.DismissSwapReviewAsync(review), "text")
             : Ui.Button(FileSwapTexts.Review, () => OpenSwapReview(review), "secondary"));
         return row;
+    }
+
+    // A copy a mark for Soulseek found: nothing is downloaded until «Скачать и заменить».
+    private SettingsRow FindRow(PocketMusic.Core.Upgrades.MarkFind find)
+    {
+        var row = new SettingsRow(find.Artist.Length == 0 ? find.Title : $"{find.Artist} - {find.Title}")
+        {
+            Margin = new Thickness(16, 0), Description = UpgradeTexts.Find(find),
+        };
+        row.SetAction(Ui.Button(FileSwapTexts.Review, () => OpenFind(find), "secondary"));
+        return row;
+    }
+
+    private void OpenFind(PocketMusic.Core.Upgrades.MarkFind find)
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host) return;
+        var messages = Ui.Service<SnackbarQueue>();
+        var replace = Ui.Button(HealthTexts.DownloadAndReplace, () => _ = ReplaceAsync(), "primary");
+        replace.Name = "FindReplace";
+        var refuse = Ui.Button(UpgradeTexts.NotSuitable, () =>
+        {
+            if (host.TryCloseTop()) _ = RejectAsync();
+        }, "secondary");
+        refuse.Name = "FindReject";
+        var actions = new StackPanel
+        {
+            Spacing = 8,
+            Children = { Ui.Text(UpgradeTexts.Find(find), "Body", 3), replace, refuse, Ui.Button(FileSwapTexts.DecideLater, () => host.TryCloseTop(), "text") },
+        };
+        host.Show(new BottomSheet(Ui.Text(find.Title, "Title2", 2), actions));
+
+        async Task RejectAsync()
+        {
+            if (!await _model.RejectFindAsync(find)) messages?.Show(new(UpgradeTexts.FindChanged));
+        }
+
+        async Task ReplaceAsync()
+        {
+            if (!host.TryCloseTop()) return;
+            var start = await _model.DownloadFindAsync(find);
+            messages?.Show(new(start switch
+            {
+                PocketMusic.Core.Library.Health.BetterCopyStart.Queued => HealthTexts.ReplaceQueued,
+                PocketMusic.Core.Library.Health.BetterCopyStart.AlreadyQueued => HealthTexts.ReplaceAlreadyQueued,
+                PocketMusic.Core.Library.Health.BetterCopyStart.NoAccess => HealthTexts.ReplaceNoAccess,
+                PocketMusic.Core.Library.Health.BetterCopyStart.Changed => UpgradeTexts.FindChanged,
+                _ => HealthTexts.Failed,
+            }));
+        }
     }
 
     // The copy «Послушать новую» plays: the one the check doubted, or the only one.

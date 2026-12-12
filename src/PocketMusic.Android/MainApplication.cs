@@ -98,6 +98,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         PocketMusic.Stats.StatisticsView.Register(Services.GetRequiredService<PageRegistry>(),
             () => Services.GetRequiredService<PocketMusic.Stats.StatisticsViewModel>());
         SettingsPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
+        PocketMusic.Upgrades.UpgradePages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Health.HealthPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         Services.GetRequiredService<PocketMusic.Health.BetterCopyFlow>();
         PocketMusic.Imports.AccountTransferPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
@@ -134,7 +135,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             context.FilesDir!.AbsolutePath));
         services.AddSingleton<OutboundJournal>();
         services.AddSingleton(sp => new OutboundBoundary(sp.GetRequiredService<OutboundJournal>(), sp.GetRequiredService<ExternalServices>(),
-            () => ExtractorUpdateScheduler.HasWifi(context), sp.GetRequiredService<ILogger<OutboundBoundary>>()));
+            () => ExtractorUpdateScheduler.HasWifi(context), sp.GetRequiredService<ILogger<OutboundBoundary>>(),
+            () => sp.GetRequiredService<INetworkStatus>().IsTariffFree));
         // Every background decode is marked on disk while it runs, so a file that kills the process is not taken again.
         services.AddSingleton(sp => new PocketMusic.Core.Analysis.DecodeGuard(Path.Combine(context.FilesDir!.AbsolutePath, "decode-guard"),
             sp.GetRequiredService<ILogger<PocketMusic.Core.Analysis.DecodeGuard>>(),
@@ -650,6 +652,24 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddTransient<PocketMusic.Health.HealthCategoryViewModel>();
         services.AddTransient<PocketMusic.Health.TagEditorViewModel>();
 
+        // Quality upgrades: the pilot on the confirmed list with its traffic budget, and the marks for Soulseek.
+        services.AddSingleton<BackgroundNetwork>();
+        services.AddSingleton<ITrafficMeter, AndroidTrafficMeter>();
+        services.AddSingleton<PocketMusic.Core.Upgrades.IUpgradeConditions, AndroidUpgradeConditions>();
+        services.AddSingleton<UpgradeJobs>();
+        services.AddSingleton<PocketMusic.Core.Upgrades.IUpgradeScheduler>(sp => sp.GetRequiredService<UpgradeJobs>());
+        services.AddSingleton(PocketMusic.Core.Upgrades.CopyCheckEvidence.Shipped);
+        services.AddSingleton<PocketMusic.Core.Upgrades.UpgradeBudget>();
+        services.AddSingleton<PocketMusic.Core.Upgrades.UpgradeSteps>();
+        services.AddSingleton<PocketMusic.Core.Upgrades.IUpgradeSearch, PocketMusic.Core.Upgrades.YouTubeUpgradeSearch>();
+        services.AddSingleton<PocketMusic.Core.Upgrades.IUpgradeProbe, PocketMusic.Core.Upgrades.UpgradeProbe>();
+        services.AddSingleton<PocketMusic.Core.Upgrades.UpgradePilot>();
+        services.AddSingleton<PocketMusic.Core.Upgrades.UpgradePilotWork>();
+        services.AddSingleton<PocketMusic.Core.Upgrades.SoulseekMarks>();
+        services.AddTransient<PocketMusic.Upgrades.UpgradesViewModel>();
+        services.AddTransient<PocketMusic.Upgrades.UpgradePilotViewModel>();
+        services.AddTransient<PocketMusic.Upgrades.SoulseekMarksViewModel>();
+
         // Lyrics and credits: LRCLIB through the outbound boundary, two requests per second at most; the
         // credits through the one queue of MusicBrainz. The enrichment engine takes both for its steps.
         PocketMusic.Metadata.MetadataServices.AddLyricsAndCredits(services);
@@ -775,6 +795,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             await services.GetRequiredService<PocketMusic.Core.Library.Health.HealthFixes>().FollowUpAsync().ConfigureAwait(false);
             // «Исправить теги» killed in the middle: the file is indexed with its new tags, or left as it was, and the copies go.
             await services.GetRequiredService<PocketMusic.Core.Library.Health.LegacyTagsFix>().RecoverAsync().ConfigureAwait(false);
+            // The pilot of the upgrades: what a withdrawn consent left unfinished is rolled back, then its job is asked for again.
+            await services.GetRequiredService<PocketMusic.Core.Upgrades.UpgradePilot>().ResumeAsync().ConfigureAwait(false);
+            services.GetRequiredService<PocketMusic.Core.Upgrades.SoulseekMarks>().Start();
             var maintenance = services.GetRequiredService<MaintenanceBatchScheduler>();
             var storage = services.GetRequiredService<IStorageAccess>();
             var hadAccess = storage.HasCollectionAccess;

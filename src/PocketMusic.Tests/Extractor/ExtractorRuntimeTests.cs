@@ -1093,6 +1093,47 @@ public sealed class ExtractorRuntimeTests
         Assert.That(runtime.ActiveVersion.Id, Is.EqualTo(December));
     }
 
+    [Test]
+    public async Task TheLookAndTheDownloadOfAnUpgradeGoOutAsTheirOwnOperation()
+    {
+        var runtime = CreateRuntime();
+        await _services.QualityUpgrades.SetAsync(true);
+        var intent = (await _services.QualityUpgrades.StartAsync(false, default))!;
+        var directories = new AppDirectories(Path.Combine(_root, "files"), Path.Combine(_root, "no-backup"));
+        _host.Output = new ExtractorLine(ExtractorStream.Stdout, """
+            {"webpage_url":"https://music.youtube.com/watch?v=video000001","format_id":"251","acodec":"opus","abr":160,"filesize":3000000,"duration":180}
+            """.Trim());
+
+        var stream = await new PocketMusic.Core.Upgrades.UpgradeProbe(runtime, directories, NullLogger<PocketMusic.Core.Upgrades.UpgradeProbe>.Instance)
+            .LookAsync("video000001", intent, CancellationToken.None);
+        Assert.That((stream!.FormatId, stream.Size), Is.EqualTo(("251", (long?)3_000_000)));
+
+        var store = new DownloadJobStore(_library.Writer, _clock, _library.Log.For<DownloadJobStore>());
+        var (id, _) = await store.EnqueueAsync(new DownloadRequest(DownloadKind.Track,
+            new DownloadItem("YouTubeMusic", "video000001", "https://music.youtube.com/watch?v=video000001", "A", "B")));
+        var job = (await store.GetAsync(id))!;
+        var unit = new DownloadUnit(job, [job]) { Upgrade = new UpgradeTransfer(intent, new EndlessBudget()) { LargestFile = 1000 } };
+        _host.Output = new ExtractorLine(ExtractorStream.Stdout, "PMTRANSFER\t0\tvideo000001\t{\"downloaded_bytes\":10}");
+        Assert.ThrowsAsync<EngineFailedException>(async () =>
+        {
+            await foreach (var _ in new YtDlpDownloadEngine(runtime, NullLogger<YtDlpDownloadEngine>.Instance)
+                .RunAsync(unit, _root, runtime.ActiveVersion.Id, CancellationToken.None)) { }
+        }, "the process of the test downloads nothing");
+
+        var runs = _host.Runs.Where(run => run.Args.Any(arg => arg.Contains("video000001", StringComparison.Ordinal))).ToList();
+        Assert.That(runs.Select(run => run.Args.Contains("--simulate")), Is.EqualTo(new[] { true, false }), "two separate processes");
+        Assert.That(runs[1].Args, Does.Contain("--max-filesize"));
+        Assert.That((await _journal.ReadAsync()).Select(e => (e.Operation, e.Provider)), Is.EqualTo(new (OutboundOperation?, OutboundProvider?)[]
+            { (OutboundOperation.QualityUpgrade, OutboundProvider.YouTubeMusic) }), "one entry of the run, as for any selected download");
+    }
+
+    private sealed class EndlessBudget : ITransferBudget
+    {
+        public long Remaining => long.MaxValue;
+
+        public Task<bool> ObserveAsync() => Task.FromResult(true);
+    }
+
     private ExtractorRuntime CreateRuntime(string apk = "first", string bundle = Bundled, Action<string, string>? replace = null)
     {
         var logger = NullLogger<ExtractorRuntime>.Instance;

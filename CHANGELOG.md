@@ -19,6 +19,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Shared and pasted music links from Spotify, Apple Music, Deezer, Yandex Music and Shazam open track search, an online album or an artist discography. The outbound journal lists each public lookup. YouTube Music artist links open the discography.
 - Recording matching recognizes more derivative versions, including tributes, demos and piano versions. Soulseek and music link queries omit edition suffixes.
 - «Статистика» on Home shows listening totals, top tens and recommendation metrics.
+- «Проба улучшений» under «Хранилище и место → Улучшения»: after a separate consent the app looks for better copies of a confirmed list of downloaded tracks in YouTube Music, only while charging on an unmetered network, at most 5 tracks and 50 MB a day, gives way to the owner's downloads, and reports the gain, the traffic, the download speed and the decision about each route. It becomes available once the copy check is calibrated.
+- «Искать лучше в Soulseek» in «О треке» and «Отметки Soulseek»: marked tracks are searched while the Soulseek client is connected for another reason, found copies wait in «Нужна проверка» and are downloaded only by a press; the searches switch off when they find almost nothing.
+- The outbound journal names «Улучшение копий» and «Список желаний Soulseek», each with its own consent.
 
 ### Fixed
 

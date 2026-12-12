@@ -5,7 +5,8 @@ namespace PocketMusic.Core.Metadata.Outbound;
 /// <summary>
 /// Admits HTTP requests and networked extractor processes and records their outcomes.
 /// </summary>
-public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices services, Func<bool> hasWifi, ILogger<OutboundBoundary> logger)
+public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices services, Func<bool> hasWifi, ILogger<OutboundBoundary> logger,
+    Func<bool>? isTariffFree = null)
 {
     internal CancellationToken ServiceLifetime(OutboundProvider provider) => services.ServiceLifetime(provider);
 
@@ -24,9 +25,11 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
     {
         if (!services.IsEnabled(provider) || !services.IsOperationEnabled(intent.Operation) ||
             intent.Automatic && !services.AutomaticUpdates ||
-            intent.Operation == OutboundOperation.CoverFromSources && !services.IsCurrentCoverGrant(intent))
+            !services.HasCurrentGrant(intent))
             throw new OutboundServiceDisabledException();
         if (intent.WifiOnly && !hasWifi())
+            throw new OutboundWifiRequiredException();
+        if (intent.TariffFreeOnly && !(isTariffFree ?? hasWifi)())
             throw new OutboundWifiRequiredException();
         // Automatic work carries its conditions to every request it makes, also to those it makes through the actions of the owner.
         if (OutboundIntent.CurrentAutomatic is { } automatic)

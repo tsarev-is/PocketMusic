@@ -51,6 +51,11 @@ public sealed class CopyVerifier(ICopyAudioAnalyzer analyzer, IAnalysisCondition
     private readonly SemaphoreSlim _worker = new(1, 1);
 
     /// <summary>
+    /// The rules that judge a measured pair; the app always has the shipped ones with their calibration.
+    /// </summary>
+    internal Func<ComparedCopies, CopyIdentity, CopyIdentity, bool, CopyVerification> Judge { get; init; } = CopyVerdict.Verdict;
+
+    /// <summary>
     /// Compares two files locally and evaluates their identity evidence.
     /// </summary>
     public async Task<CopyVerificationResult> VerifyAsync(string currentPath, string candidatePath,
@@ -69,7 +74,7 @@ public sealed class CopyVerifier(ICopyAudioAnalyzer analyzer, IAnalysisCondition
                         Checkpoint();
                         return analyzer.Compare(currentPath, candidatePath, Checkpoint, token);
                     }, token).ConfigureAwait(false);
-                    return new(CopyVerdict.Verdict(pair, current, candidate, youtubeCounterpart), pair);
+                    return new(Judge(pair, current, candidate, youtubeCounterpart), pair);
                 }
                 catch (CoolingRequired)
                 {

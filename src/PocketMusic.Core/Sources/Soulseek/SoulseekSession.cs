@@ -20,6 +20,7 @@ public sealed record SoulseekPreferences
 }
 
 [JsonSerializable(typeof(SoulseekPreferences))]
+[JsonSerializable(typeof(SoulseekHit))]
 internal partial class SoulseekJson : JsonSerializerContext;
 
 public enum SoulseekAccountStatus { SignedOut, Idle, Connecting, Connected, ConnectionLost }
@@ -412,6 +413,18 @@ public sealed class SoulseekSession : IDisposable
     internal Task<T> SendAsync<T>(OutboundOperation operation, Func<Task<T>> send, Func<T, bool> success, CancellationToken token,
         bool wifiOnly = false) => _boundary.SendAsync(new OutboundIntent(operation, wifiOnly), OutboundProvider.Soulseek, send,
             success, token, ownerCancellation: token);
+
+    /// <summary>
+    /// The open connection, or <see langword="null"/>. It is only looked at: reading it neither connects nor puts off the close of an idle
+    /// client.
+    /// </summary>
+    internal ISoulseekWire? OpenWire => CanUse && _wire is { Connected: true } wire ? wire : null;
+
+    /// <summary>
+    /// Sends something under a permission of its own over the open connection, without taking a lease of the client.
+    /// </summary>
+    internal Task<T> SendAsync<T>(OutboundIntent intent, Func<Task<T>> send, Func<T, bool> success, CancellationToken token) =>
+        _boundary.SendAsync(intent, OutboundProvider.Soulseek, send, success, token, ownerCancellation: token);
 
     internal async Task WaitForPhrasesAsync(CancellationToken token)
     {

@@ -27,6 +27,7 @@ internal sealed class FakeSoulseekWire : ISoulseekWire
     internal ConcurrentQueue<(bool Listen, int Dirs, int Files, int Speed)> Shares { get; } = new();
     internal ConcurrentQueue<(string Name, bool Listen)> Logins { get; } = new();
     internal ConcurrentQueue<string> Searches { get; } = new();
+    internal ConcurrentQueue<string> Wishes { get; } = new();
     internal ConcurrentQueue<(string Peer, string Path, long Offset)> Transfers { get; } = new();
 
     public bool Connected { get; private set; }
@@ -63,6 +64,14 @@ internal sealed class FakeSoulseekWire : ISoulseekWire
     {
         Assert.That(window, Is.EqualTo(TimeSpan.FromSeconds(18)));
         Searches.Enqueue(query);
+        return Search(query, found, token);
+    }
+
+    public TimeSpan? WishlistInterval { get; set; } = TimeSpan.FromMinutes(20);
+
+    public Task WishlistSearchAsync(string query, TimeSpan window, Action<SoulseekHit> found, CancellationToken token)
+    {
+        Wishes.Enqueue(query);
         return Search(query, found, token);
     }
 
@@ -110,6 +119,7 @@ internal sealed class SoulseekFixture : IAsyncDisposable
     {
         Downloads = downloads;
         Journal = new(Library.Writer, Library.Time);
+        Services = new(new MemorySettings(), Library.Writer);
         Shares = new(Library.Writer, Library.Storage, new LocalFileSystem(), Network, Library.Log.For<SoulseekShares>());
         Session = NewSession(Wire);
     }
@@ -123,6 +133,7 @@ internal sealed class SoulseekFixture : IAsyncDisposable
     internal FakeSoulseekWire Wire { get; } = new();
     internal FakeSoulseekSecrets Secrets { get; } = new();
     internal OutboundJournal Journal { get; }
+    internal ExternalServices Services { get; }
     internal SoulseekSession Session { get; }
     internal SoulseekShares Shares { get; }
     internal SoulseekSearch Search => new(Session, Library.Time);
@@ -130,7 +141,7 @@ internal sealed class SoulseekFixture : IAsyncDisposable
     internal DownloadCoordinator Coordinator { get; private set; } = null!;
 
     internal SoulseekSession NewSession(FakeSoulseekWire wire) => new(Library.Writer, Secrets,
-        new OutboundBoundary(Journal, new ExternalServices(new MemorySettings()), () => Network.IsUnmetered, Library.Log.For<OutboundBoundary>()),
+        new OutboundBoundary(Journal, Services, () => Network.IsUnmetered, Library.Log.For<OutboundBoundary>()),
         Network, Library.Storage, Library.Events, Shares, Library.Time, Library.Log.For<SoulseekSession>(), () => wire);
 
     internal async Task SignInAsync()

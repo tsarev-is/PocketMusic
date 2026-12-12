@@ -7,6 +7,11 @@ internal sealed class ExtractorResultHosts(OutboundOperation operation, Outbound
 {
     internal const string Route = "PMROUTE\t";
     internal const string Redirect = "PMREDIRECT\t";
+
+    /// <summary>
+    /// Starts the line with the seconds of a <c>Retry-After</c> of the source.
+    /// </summary>
+    internal const string RetryAfter = "PMRETRY\t";
     internal const string AddressFields = "%(.{webpage_url,url})j";
 
     internal bool Allows(Uri address, bool stream) =>

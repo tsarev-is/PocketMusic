@@ -142,7 +142,7 @@ public enum MaintenanceOutcome
 /// each portion.
 /// </summary>
 public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus thermal, ILogger<MaintenanceBatches> logger,
-    IMaintenanceScheduler? scheduler = null)
+    IMaintenanceScheduler? scheduler = null, BackgroundNetwork? network = null)
 {
     private readonly object _gate = new();
     private readonly HashSet<string> _running = [];
@@ -308,7 +308,13 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
 
                 foreach (var item in portion)
                 {
-                    await work.ProcessAsync(item, cancellationToken).ConfigureAwait(false);
+                    // An item that goes to the network waits while a step of the upgrades counts the traffic of the app.
+                    using (network is not null && work.Constraints.Network != MaintenanceNetwork.None
+                        ? await network.EnterAsync(cancellationToken).ConfigureAwait(false) : null)
+                    {
+                        await work.ProcessAsync(item, cancellationToken).ConfigureAwait(false);
+                    }
+
                     processed.Add(item);
                     // The cursor moves after every item: a stop in the middle of a portion repeats nothing that was finished.
                     lock (_gate)

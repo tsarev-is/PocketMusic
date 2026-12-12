@@ -112,6 +112,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     private readonly Dictionary<long, DownloadRowModel> _rows = [];
     private Dictionary<long, DownloadJob> _snapshot = [];
     private IReadOnlyList<FileSwapReview> _reviews = [];
+    private readonly PocketMusic.Core.Upgrades.SoulseekMarks? _marks;
+    private IReadOnlyList<PocketMusic.Core.Upgrades.MarkFind> _finds = [];
     private readonly ITrackDetailsPresenter? _details;
     private readonly ITrackInfoSource? _covers;
     private readonly LibraryEvents? _libraryEvents;
@@ -182,8 +184,11 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         ICandidatePreview? preview = null, ILogger<DownloadsViewModel>? logger = null, ITrackInfoSource? covers = null,
         WishlistStore? wishlistStore = null, WishlistDownloads? wishlistDownloads = null, DiscographyPages? discographyPages = null,
         ITrackDetailsPresenter? details = null, LibraryEvents? libraryEvents = null, FileSwapService? swaps = null,
-        ArtistFollows? follows = null)
+        ArtistFollows? follows = null, PocketMusic.Core.Upgrades.SoulseekMarks? marks = null)
     {
+        _marks = marks;
+        if (marks is not null)
+            marks.Changed += OnStoreChanged;
         _follows = follows;
         if (follows is not null)
         {
@@ -304,7 +309,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         var version = Interlocked.Increment(ref _readVersion);
         var jobs = await _coordinator.Store.GetOverviewAsync().ConfigureAwait(true);
         var reviews = _swaps is null ? [] : await _swaps.GetReviewsAsync().ConfigureAwait(true);
-        ApplySnapshot(jobs, reviews, version);
+        var finds = _marks is null ? [] : await _marks.FindsAsync().ConfigureAwait(true);
+        ApplySnapshot(jobs, reviews, finds, version);
     }
 
     /// <summary>
@@ -656,6 +662,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     public void Dispose()
     {
         _coordinator.Store.Changed -= OnStoreChanged;
+        if (_marks is not null)
+            _marks.Changed -= OnStoreChanged;
         if (_libraryEvents is not null && _covers is not null)
             _libraryEvents.Changed -= OnLibraryChanged;
         if (_swaps is not null)
@@ -800,7 +808,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
             var version = Interlocked.Increment(ref _readVersion);
             var jobs = await _coordinator.Store.GetOverviewAsync().ConfigureAwait(false);
             var reviews = _swaps is null ? [] : await _swaps.GetReviewsAsync().ConfigureAwait(false);
-            UiThread.Run(() => ApplySnapshot(jobs, reviews, version));
+            var finds = _marks is null ? [] : await _marks.FindsAsync().ConfigureAwait(false);
+            UiThread.Run(() => ApplySnapshot(jobs, reviews, finds, version));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -882,6 +891,42 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         }
     }
 
+    /// <summary>
+    /// «Скачать и заменить» of a copy a mark for Soulseek found.
+    /// </summary>
+    internal async Task<PocketMusic.Core.Library.Health.BetterCopyStart?> DownloadFindAsync(PocketMusic.Core.Upgrades.MarkFind find)
+    {
+        try
+        {
+            var start = await _marks!.ReplaceAsync(find).ConfigureAwait(true);
+            await RefreshAsync().ConfigureAwait(true);
+            return start;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The copy found for a mark could not be queued.");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// «Не подходит» of a copy a mark for Soulseek found.
+    /// </summary>
+    internal async Task<bool> RejectFindAsync(PocketMusic.Core.Upgrades.MarkFind find)
+    {
+        try
+        {
+            var refused = await _marks!.RejectAsync(find).ConfigureAwait(true);
+            await RefreshAsync().ConfigureAwait(true);
+            return refused;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The copy found for a mark could not be refused.");
+            return false;
+        }
+    }
+
     internal Task<FileSwapResult> UndoSwapAsync(long id) => RunSwapActionAsync(() => _swaps!.UndoAsync(id), id);
 
     internal Task<FileSwapResult> DismissSwapReviewAsync(FileSwapReview review) => RunSwapActionAsync(async () =>
@@ -907,12 +952,14 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         }
     }
 
-    private void ApplySnapshot(IReadOnlyList<DownloadJob> jobs, IReadOnlyList<FileSwapReview> reviews, long version)
+    private void ApplySnapshot(IReadOnlyList<DownloadJob> jobs, IReadOnlyList<FileSwapReview> reviews,
+        IReadOnlyList<PocketMusic.Core.Upgrades.MarkFind> finds, long version)
     {
         if (version < _displayedVersion)
             return;
         _displayedVersion = version;
         _reviews = reviews;
+        _finds = finds;
         Apply(jobs);
     }
 
@@ -923,10 +970,11 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         var children = jobs.Where(j => j.ParentId is not null).ToLookup(j => j.ParentId!.Value);
         var items = new List<object>();
         if (_comparing) items.Add(ComparingCopy.Instance);
-        if (_reviews.Count > 0)
+        if (_reviews.Count + _finds.Count > 0)
         {
             items.Add(ReviewHeading.Instance);
             items.AddRange(_reviews);
+            items.AddRange(_finds);
         }
         var seen = new HashSet<long>();
         var now = _time.GetUtcNow();

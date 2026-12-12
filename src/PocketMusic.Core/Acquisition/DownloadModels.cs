@@ -823,6 +823,17 @@ public sealed record DownloadJob
     public bool IsReplacement => Replacement is not null;
 
     /// <summary>
+    /// Whether the job is a step of «Улучшение копий»: it has no row on the screen «Загрузки», never runs in the queue of the owner's
+    /// downloads and gives way to them.
+    /// </summary>
+    public bool IsUpgrade => Replacement is { SwapKind: DataSafety.Publishing.FileSwapKind.Upgrade };
+
+    /// <summary>
+    /// The number of the permission an upgrade was queued with.
+    /// </summary>
+    internal long? GrantEpoch { get; init; }
+
+    /// <summary>
     /// Gets the chosen copy.
     /// </summary>
     public string? CandidateRef { get; init; }

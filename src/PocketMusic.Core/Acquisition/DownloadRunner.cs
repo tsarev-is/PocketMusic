@@ -60,7 +60,7 @@ public sealed record DownloadTuning(TimeSpan ProgressInterval, TimeSpan SpaceChe
 /// space, downloads into staging, checks the file, publishes it through the data safety protocol and imports it. Its state is
 /// the database: the process may be killed at any moment and the next executor continues from the confirmed step.
 /// </summary>
-public sealed class DownloadRunner
+public sealed partial class DownloadRunner
 {
     private readonly IDownloadEnrichment? _enrichment;
     private readonly Sources.YouTube.YouTubeMusicSearch? _trackSearch;
@@ -838,7 +838,7 @@ public sealed class DownloadRunner
         }
 
         var owner = await _store.GetAsync(plan.Owner.Id).ConfigureAwait(false) ?? plan.Owner;
-        var unit = new DownloadUnit(owner, ready);
+        var unit = new DownloadUnit(owner, ready) { Upgrade = plan.Upgrade };
         var root = StagingOf(unit);
         var downloading = ready.Where(t => t.StagedFile is null).ToList();
         if (downloading.Count > 0)
@@ -958,6 +958,8 @@ public sealed class DownloadRunner
                             ExpectedSize = started.Size ?? (long?)(started.Metadata?.Bitrate * started.DurationMs / 8) ?? j.ExpectedSize,
                             ExpectedDurationMs = j.Discography is not null ? j.ExpectedDurationMs : started.DurationMs ?? j.ExpectedDurationMs,
                         }).ConfigureAwait(false);
+                        if (unit.Upgrade is { } upgrade && started.Size > upgrade.LargestFile)
+                            run.StopForBudget();
                         if (resolved is { Accepted: true, Job.Link: not null } &&
                             !SpacePolicy.IsEnough(SpacePolicy.ExpectedSize(resolved.Job), resolved.Job.BytesDone, _files.FreeSpace(root), _files.FreeSpace(_storage.CollectionRoot)))
                             run.StopForSpace();
@@ -974,6 +976,9 @@ public sealed class DownloadRunner
                         if (peerQueued.Remove(track.Id))
                             await _store.ApplyAsync(track.Id, DownloadTrigger.TransferCondition, update: j => j with { ErrorDetail = null })
                                 .ConfigureAwait(false);
+                        if (unit.Upgrade is { } metered && (progress.BytesDone > 0 && !await HasBegunAsync(metered).ConfigureAwait(false)
+                            || await IsOverBudgetAsync(metered, progress).ConfigureAwait(false)))
+                            run.StopForBudget();
                         var now = _store.Time.GetUtcNow();
                         if (!lastWrite.TryGetValue(track.Id, out var written) || now - written >= _tuning.ProgressInterval
                             || progress.BytesTotal is { } total && progress.BytesDone >= total)
@@ -1007,6 +1012,8 @@ public sealed class DownloadRunner
                             break;
                         }
                         results[track.Id] = null;
+                        if (unit.Upgrade is { } whole)
+                            await HasBegunAsync(whole).ConfigureAwait(false);
                         await _store.ApplyAsync(track.Id, DownloadTrigger.Downloaded, update: j => j with
                         {
                             StagedFile = finished.FilePath,
@@ -1052,11 +1059,21 @@ public sealed class DownloadRunner
         }
 
         await Task.WhenAll(postProcessing).ConfigureAwait(false);
+        if (unit.Upgrade is { } limited)
+            limited.RetryAfter = processError?.RetryAfter;
         foreach (var track in unit.Tracks)
         {
             if (results.TryGetValue(track.Id, out var result) && result is null)
             {
                 continue;
+            }
+
+            if (unit.Upgrade is not null && result is null && (processError is null || processError.Code == "no_output")
+                && await _store.GetAsync(track.Id).ConfigureAwait(false) is { State: DownloadState.Downloading })
+            {
+                // yt-dlp resolved the file and ended without downloading it: the server declared more than the budget covers.
+                run.StopForBudget();
+                throw new OperationCanceledException(run.Token);
             }
 
             var error = result ?? (processError is not null ? (processError.Error, processError.Code) : (EngineError.Other, "no_output"));
@@ -1101,7 +1118,11 @@ public sealed class DownloadRunner
             }
 
             var cause = run.Executor.Cause;
-            if (run.SpaceStop)
+            if (run.BudgetStop)
+            {
+                await RecoverAsync(track, DownloadTrigger.Recover).ConfigureAwait(false);
+            }
+            else if (run.SpaceStop)
             {
                 await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace).ConfigureAwait(false);
             }
@@ -1130,6 +1151,18 @@ public sealed class DownloadRunner
 
         _logger.LogInformation("Track {Job} failed: {Error} ({Code}).", track.Id, error, code.Split('\n')[0]);
         Func<DownloadJob, DownloadJob> detail = j => j with { ErrorDetail = code, Speed = null };
+        if (track.IsUpgrade && error == EngineError.Transient && NetworkPolicy.Blocker(track, _network) == DownloadReason.None)
+        {
+            // The upgrades wait hours between their attempts, and stop asking at once when the source limits the rate; a condition of the
+            // network that came back meanwhile is no attempt.
+            if (code == "wifi_required")
+                await _store.ApplyAsync(track.Id, DownloadTrigger.Recover, update: detail).ConfigureAwait(false);
+            else
+                await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, YtDlpProtocol.IsRateLimit(code) ? DownloadReason.Blocked : DownloadReason.Other,
+                    detail).ConfigureAwait(false);
+            return;
+        }
+
         switch (error)
         {
             case EngineError.PeerUnavailable:
@@ -1520,6 +1553,12 @@ public sealed class DownloadRunner
             // The owner cancelled or withdrew the candidate before the journal took it; the job already says so.
             DeleteQuietly(folder);
         }
+        else if (repair.ErrorCode == FileSwapService.Revoked)
+        {
+            // The consent of «Улучшение копий» was withdrawn while the candidate waited for its switch: nothing is replaced.
+            await _store.CancelReplacementAsync(id, DownloadReason.TargetRevoked, check: false).ConfigureAwait(false);
+            DeleteQuietly(folder);
+        }
         else if (repair.ErrorCode is PublishCodes.IoError && _replacement is not null
             && await _replacement.HasLiveJournalAsync(id).ConfigureAwait(false))
         {
@@ -1830,6 +1869,34 @@ public sealed class DownloadRunner
         public bool IsReplan { get; private set; }
 
         public bool SpaceStop { get; private set; }
+
+        /// <summary>
+        /// The budget of the upgrades does not cover the rest of the file: the bytes stay for the next day.
+        /// </summary>
+        public bool BudgetStop { get; private set; }
+
+        /// <summary>
+        /// A download of the owner took the place of this upgrade.
+        /// </summary>
+        public bool Preempted { get; private set; }
+
+        /// <summary>
+        /// Stops the process for a download of the owner; the upgrade goes back to its queue with its bytes.
+        /// </summary>
+        public void Preempt()
+        {
+            Preempted = true;
+            Replan();
+        }
+
+        /// <summary>
+        /// Stops the process at the limit of the upgrades.
+        /// </summary>
+        public void StopForBudget()
+        {
+            BudgetStop = true;
+            Cancel();
+        }
 
         public void Replan()
         {

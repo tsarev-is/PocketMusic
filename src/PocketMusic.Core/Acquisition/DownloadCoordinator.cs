@@ -235,6 +235,8 @@ public sealed class DownloadCoordinator
     public async Task<long?> EnqueueReplacementAsync(long trackId, FileSwapVersion expected, FileSwapKind kind, DownloadRequest request,
         CancellationToken token = default, Action<Microsoft.Data.Sqlite.SqliteConnection, long>? created = null)
     {
+        // The copy the owner chose comes first: an upgrade of the same track that is still on its way stops.
+        await WithdrawAsync(await _store.UpgradesToWithdrawAsync(trackId).ConfigureAwait(false)).ConfigureAwait(false);
         var queued = await _store.EnqueueReplacementAsync(trackId, expected, kind, WithPreferences(request), created, token).ConfigureAwait(false);
         if (queued is { Created: true })
             await ScheduleAsync().ConfigureAwait(false);
@@ -256,8 +258,33 @@ public sealed class DownloadCoordinator
     /// </returns>
     public async Task<int> RevokeReplacementsAsync(long trackId, CancellationToken token = default)
     {
+        return await WithdrawAsync(await _store.ReplacementsOfAsync(trackId, token).ConfigureAwait(false)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Stops every upgrade whose permission is withdrawn: its process ends, its staged bytes go, the file of the track stays.
+    /// </summary>
+    /// <returns>
+    /// How many stopped.
+    /// </returns>
+    internal async Task<int> WithdrawUpgradesAsync() =>
+        await WithdrawAsync(await _store.UpgradesToWithdrawAsync(null).ConfigureAwait(false)).ConfigureAwait(false);
+
+    /// <summary>
+    /// Stops one upgrade and deletes its staged bytes.
+    /// </summary>
+    /// <param name="id">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// How many stopped.
+    /// </returns>
+    internal Task<int> WithdrawUpgradeAsync(long id) => WithdrawAsync([id]);
+
+    private async Task<int> WithdrawAsync(IReadOnlyList<long> ids)
+    {
         var cancelled = new List<DownloadJob>();
-        foreach (var id in await _store.ReplacementsOfAsync(trackId, token).ConfigureAwait(false))
+        foreach (var id in ids)
         {
             if (await _store.CancelReplacementAsync(id, DownloadReason.TargetRevoked, check: false).ConfigureAwait(false) is { } job)
                 cancelled.Add(job);
@@ -599,6 +626,24 @@ public sealed class DownloadCoordinator
         source == SoundCloudSource && _settings.Get(SoundCloudWifiKey) is { } own and ("on" or "off")
         ? own == "on"
         : WifiOnly || source == SourceIds.Bandcamp && BandcampWifiOnly;
+
+    /// <summary>
+    /// Tells whether a source has «Только по Wi-Fi» of its own switched on; the general setting of «Загрузки» does not count. The upgrades
+    /// choose their network by their own rules and keep only this stricter one.
+    /// </summary>
+    /// <param name="source">
+    /// The source.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the source is used on Wi-Fi only.
+    /// </returns>
+    internal bool OwnWifiOnly(string source) => source switch
+    {
+        SourceIds.Soulseek => _soulseek?.Preferences.WifiOnly ?? true,
+        SoundCloudSource => _settings.Get(SoundCloudWifiKey) == "on",
+        SourceIds.Bandcamp => BandcampWifiOnly,
+        _ => false,
+    };
 
     /// <summary>
     /// Switches «Только по Wi-Fi» of SoundCloud: its unfinished downloads follow at once.

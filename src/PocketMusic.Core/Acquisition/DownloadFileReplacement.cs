@@ -64,7 +64,14 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
                 await jobs.ClearStagedFileAsync(leftover.Id).ConfigureAwait(false);
         }
 
-        foreach (var job in await jobs.GetAllAsync().ConfigureAwait(false))
+        // The same for the upgrades, which the lists of the downloads leave out.
+        foreach (var leftover in await jobs.GetUpgradeLeftoversAsync(token).ConfigureAwait(false))
+        {
+            if (DeleteStaging(leftover))
+                await jobs.ForgetStagingAsync(leftover.Id).ConfigureAwait(false);
+        }
+
+        foreach (var job in (await jobs.GetAllAsync().ConfigureAwait(false)).Concat(await jobs.GetUpgradesAsync(token).ConfigureAwait(false)))
         {
             token.ThrowIfCancellationRequested();
             if (job is not { IsReplacement: true, State: DownloadState.Publishing, StagedFile: { } staged })
@@ -106,6 +113,12 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
                     // The track changed before the switch (the journal refused the version, or it changed before the journal took
                     // the candidate): the candidate stops as stale, not as a failed download.
                     stagingFiles.DeleteTree(job.StagingPath ?? DownloadStaging.Of(directories.StagingDirectory, job.Id));
+                }
+                else if (result.ErrorCode == FileSwapService.Revoked)
+                {
+                    // The owner withdrew the consent and the process ended before the work was cancelled: the journal rolled it back.
+                    if (await jobs.CancelReplacementAsync(job.Id, DownloadReason.TargetRevoked, check: false).ConfigureAwait(false) is not null)
+                        stagingFiles.DeleteTree(job.StagingPath ?? DownloadStaging.Of(directories.StagingDirectory, job.Id));
                 }
                 else if (result.ErrorCode == PublishCodes.Interrupted)
                 {
@@ -358,7 +371,9 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
             candidate = await candidates.DescribeAsync(job, candidate, token).ConfigureAwait(false);
         }
 
-        var request = new FileSwapRequest(replacement.SwapKind, [candidate])
+        var upgrade = replacement.SwapKind == FileSwapKind.Upgrade;
+        var request = new FileSwapRequest(replacement.SwapKind, [candidate], upgrade ? DownloadJobStore.UpgradeOperation : null,
+            upgrade ? job.GrantEpoch ?? -1 : null)
         {
             DownloadJobId = job.Id,
         };

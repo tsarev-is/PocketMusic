@@ -27,6 +27,11 @@ public sealed class OutboundIntent
 
     internal bool Automatic { get; }
 
+    /// <summary>
+    /// Whether dispatch requires a network without a tariff, whatever its transport.
+    /// </summary>
+    internal bool TariffFreeOnly { get; init; }
+
     internal Func<bool>? MayDispatch { get; init; }
 
     internal CancellationToken OwnerCancellation { get; set; }
@@ -38,6 +43,7 @@ public sealed class OutboundIntent
     internal OutboundIntent ForCoverAlbum() => new(Operation, WifiOnly)
     {
         GrantEpoch = GrantEpoch,
+        TariffFreeOnly = TariffFreeOnly,
         OwnerCancellation = OwnerCancellation,
         MayDispatch = MayDispatch,
     };

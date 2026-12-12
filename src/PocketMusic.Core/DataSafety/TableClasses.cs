@@ -174,6 +174,19 @@ public static class TableClasses
         ["release_language"] = TableClass.Open,
         ["affinity_dirty"] = TableClass.Excluded,
         ["graph_stale"] = TableClass.Excluded,
+
+        // The marks and what is known of a track («Не улучшать») are the owner's; the budget of the day, the pilot
+        // and its measurements, the searches and the copies they found belong to this phone.
+        ["upgrade_state"] = TableClass.Open,
+        ["upgrade_mark"] = TableClass.Open,
+        ["upgrade_mark_search"] = TableClass.Excluded,
+        ["upgrade_mark_find"] = TableClass.Excluded,
+        ["upgrade_budget"] = TableClass.Excluded,
+        ["upgrade_pilot"] = TableClass.Excluded,
+        ["upgrade_pilot_track"] = TableClass.Excluded,
+        ["upgrade_pilot_candidate"] = TableClass.Excluded,
+        ["upgrade_pilot_route"] = TableClass.Excluded,
+        ["download_latency"] = TableClass.Excluded,
     };
 
     /// <summary>
@@ -189,6 +202,8 @@ public static class TableClasses
         new("provenance", "file_id IN (SELECT id FROM file)"),
         new("clip_counterpart", "file_id IN (SELECT id FROM file)"),
         new("replacement_rejection", "track_id IN (SELECT id FROM track)"),
+        new("upgrade_state", "track_id IN (SELECT id FROM track)"),
+        new("upgrade_mark", "track_id IN (SELECT id FROM track)"),
         new("playlist", "kind <> 'generated'"),
         new("playlist_item", "playlist_id IN (SELECT id FROM playlist)"),
         new("feedback", "kind IN ('like', 'never')"),

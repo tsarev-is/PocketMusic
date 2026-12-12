@@ -36,7 +36,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 WHERE tf.track_id=download_job.track_id AND tf.is_primary=1)
         END
         """;
-    private const string TargetColumns = ", CASE WHEN target_kind='replacement' THEN target_track_id END, expected_file_id, expected_sha256, swap_kind";
+    private const string TargetColumns = ", CASE WHEN target_kind='replacement' THEN target_track_id END, expected_file_id, expected_sha256, swap_kind, grant_epoch";
     private const string Columns = BaseColumns + ", discography_json, artwork_json, " + CoverMissingColumn + RepairCodecColumn + TargetColumns;
 
     private readonly Library.Ui.PlaylistService? _playlists;
@@ -239,7 +239,8 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
     public async Task<IReadOnlyList<DownloadJob>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return await _writer.Database.ReadAsync(c => c.Query($"SELECT {Columns} FROM download_job WHERE superseded = 0 ORDER BY id", Map), cancellationToken)
+        return await _writer.Database.ReadAsync(c => c.Query(
+            $"SELECT {Columns} FROM download_job WHERE superseded = 0 AND {NotUpgrade} ORDER BY id", Map), cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -270,7 +271,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             AND kind='album' AND json_extract(discography_json, '$.edition.groupId') IN (SELECT value FROM json_each(@groups))
             """;
         return await _writer.Database.ReadAsync(c => c.Query(
-            $"SELECT {OverviewColumns} FROM download_job WHERE superseded=0 {filter} ORDER BY id", Map, ("@groups", groups)), token)
+            $"SELECT {OverviewColumns} FROM download_job WHERE superseded=0 AND {NotUpgrade} {filter} ORDER BY id", Map, ("@groups", groups)), token)
             .ConfigureAwait(false);
     }
 
@@ -342,7 +343,8 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                     BytesDone = 0,
                     BytesTotal = null,
                     Speed = null,
-                    FormatId = null,
+                    // An upgrade takes the stream that was weighed for it, also the second time.
+                    FormatId = j.IsUpgrade ? j.FormatId : null,
                     ErrorDetail = retry ? null : "container_index",
                     StageTimes = JsonSerializer.Serialize(stages, DownloadJson.Default.DictionaryStringInt64),
                 }) is { Accepted: true };
@@ -600,7 +602,12 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         return await _writer.Database.ReadAsync(
             c => c.Query(
-                "SELECT DISTINCT engine_version FROM download_job WHERE engine_version IS NOT NULL AND state NOT IN ('imported', 'cancelled')",
+                // A failed download may be repeated by the owner with its version; a failed upgrade only while the pilot still has it.
+                """
+                SELECT DISTINCT engine_version FROM download_job WHERE engine_version IS NOT NULL AND state NOT IN ('imported', 'cancelled')
+                    AND NOT (state = 'failed' AND swap_kind IS 'upgrade'
+                        AND NOT EXISTS (SELECT 1 FROM upgrade_pilot_track p WHERE p.job_id = download_job.id AND p.state = 'pending'))
+                """,
                 r => r.GetString(0)),
             cancellationToken).ConfigureAwait(false);
     }
@@ -871,6 +878,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             if (trigger == DownloadTrigger.Published)
             {
                 WriteProvenance(c, next, next.PublishJobId);
+                Upgrades.DownloadLatency.Record(c, next, Now);
                 Recommendations.Evaluation.ExposureLog.Downloaded(c, next.Id, track, _time.GetUtcNow().ToUnixTimeMilliseconds());
             }
         }
@@ -1110,6 +1118,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 && r.GetStringOrNull(47) is { } swap
                 ? new DownloadReplacement(target, new FileSwapVersion(expected, sha), DownloadReplacement.ParseKind(swap))
                 : null,
+            GrantEpoch = r.GetInt64OrNull(48),
         };
     }
 

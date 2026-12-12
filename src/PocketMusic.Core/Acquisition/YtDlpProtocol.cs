@@ -1,4 +1,5 @@
 using System.Globalization;
+using PocketMusic.Core.Extractor;
 
 namespace PocketMusic.Core.Acquisition;
 
@@ -283,6 +284,9 @@ public static class YtDlpProtocol
         var format = AudioProfile.WithoutDrc(unit.Owner.RepairFileId is not null
             ? RepairFormat(unit.Owner)
             : AudioProfile.ForCodec(unit.Owner.Discography?.Format, profile) ?? profile);
+        // An upgrade downloads the stream its check before the download chose and weighed, and nothing else.
+        if (unit.Upgrade is not null && unit.Owner.FormatId is { } chosen && DownloadRepairTarget.IsFormat(chosen))
+            format = AudioProfile.WithoutDrc(chosen);
         var args = new List<string>
         {
             "--newline", "--progress", "--color", "never", "--continue", "--no-overwrites", "--no-mtime",
@@ -293,6 +297,14 @@ public static class YtDlpProtocol
             "--print", "after_move:" + Done + "\t%(playlist_index|0)d\t%(id)s\t%(format_id)s\t%(filepath)s",
             "--progress-template", "download:PMTRANSFER\t%(info.playlist_index|0)d\t%(info.id)s\t%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j",
         };
+        if (unit.Upgrade is { } upgrade)
+        {
+            // The limit of the day: a file the server declares larger is not started. The transfer is read in small steps at a low rate, so
+            // that the process has about a second to end before 1 MB over the limit arrives; the work in the background needs no more.
+            args.AddRange(["--max-filesize", Math.Max(0, upgrade.LargestFile).ToString(CultureInfo.InvariantCulture),
+                "--buffer-size", "64K", "--no-resize-buffer", "--limit-rate", "1M"]);
+        }
+
         if (unit.IsPlaylist)
         {
             // Each track has its folder under the album's staging: a partial file of one track never meets another track.
@@ -395,6 +407,25 @@ public static class YtDlpProtocol
         }
     }
 
+    internal const string RateLimited = "http_429";
+
+    private const string BotCheck = "bot_check";
+
+    /// <summary>
+    /// Tells whether an error means that the source wants fewer requests, whatever is asked for.
+    /// </summary>
+    internal static bool IsRateLimit(string? code) => code is RateLimited or BotCheck;
+
+    /// <summary>
+    /// Reads how long the source asked to wait, from the line the process prints for an answer with <c>Retry-After</c>.
+    /// </summary>
+    internal static TimeSpan? RetryAfter(string line) => line.StartsWith(ExtractorResultHosts.RetryAfter, StringComparison.Ordinal)
+        && long.TryParse(line[ExtractorResultHosts.RetryAfter.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+            ? TimeSpan.FromSeconds(Math.Min(seconds, (long)LongestRetry.TotalSeconds)) : null;
+
+    // A broken header must not hold the requests back for ever.
+    private static readonly TimeSpan LongestRetry = TimeSpan.FromDays(30);
+
     /// <summary>
     /// Classifies an error message of the extractor.
     /// </summary>
@@ -433,7 +464,7 @@ public static class YtDlpProtocol
         }
 
         if (Has(message, "confirm you") && Has(message, "not a bot"))
-            return (EngineError.Blocked, "bot_check");
+            return (EngineError.Blocked, BotCheck);
 
         if (Has(message, "requires authentication") || Has(message, "login required") || Has(message, "Use --cookies"))
         {
@@ -463,7 +494,9 @@ public static class YtDlpProtocol
             return (EngineError.ExtractorBroken, "extractor");
         }
 
-        if (Has(message, "HTTP Error 429") || Has(message, "HTTP Error 5"))
+        if (Has(message, "HTTP Error 429"))
+            return (EngineError.Transient, RateLimited);
+        if (Has(message, "HTTP Error 5"))
             return (EngineError.Transient, "http_retry");
         if (Has(message, "timed out") || Has(message, "Connection reset") || Has(message, "Temporary failure in name resolution")
             || Has(message, "Connection refused") || Has(message, "No route to host") || Has(message, "Name or service not known")

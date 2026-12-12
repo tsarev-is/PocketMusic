@@ -20,6 +20,11 @@ internal static class OutboundRegistry
                     uri.Query.Length == 0 && uri.Fragment.Length == 0 && path is "/youtubei/v1/search" or "/youtubei/v1/browse")
                 ? OutboundProvider.YouTubeMusic : null;
 
+        // «Улучшение копий»: the search by the artist and the title; its streams go through yt-dlp.
+        if (operation == OutboundOperation.QualityUpgrade)
+            return !redirect && method == HttpMethod.Post && uri.IdnHost == "music.youtube.com" && uri.Query.Length == 0 &&
+                path == "/youtubei/v1/search" ? OutboundProvider.YouTubeMusic : null;
+
         if (operation == OutboundOperation.RestoredSearchArtwork)
             return method == HttpMethod.Get ? SearchArtworkProvider(uri, redirect) : null;
         if (operation == OutboundOperation.SourceSearch && method == HttpMethod.Get &&
@@ -255,7 +260,8 @@ internal static class OutboundRegistry
             return Playback.PreviewStreamPolicy.IsSoundCloudMedia(host) || !stream && (host == "soundcloud.com" ||
                 host.EndsWith(".soundcloud.com", StringComparison.Ordinal));
         return stream
-            ? operation is OutboundOperation.Download or OutboundOperation.Preview or OutboundOperation.ExtractorUpdate or OutboundOperation.CopyLookup &&
+            ? operation is OutboundOperation.Download or OutboundOperation.Preview or OutboundOperation.ExtractorUpdate or OutboundOperation.CopyLookup
+                  or OutboundOperation.QualityUpgrade &&
               host.EndsWith(".googlevideo.com", StringComparison.Ordinal)
             : host is "youtube.com" or "youtu.be" || host.EndsWith(".youtube.com", StringComparison.Ordinal);
     }
@@ -267,7 +273,7 @@ internal static class OutboundRegistry
     internal static bool AllowsProcess(OutboundOperation operation, OutboundProvider provider) => operation switch
     {
         OutboundOperation.SourceSearch or OutboundOperation.CopyLookup => provider == OutboundProvider.YouTubeMusic,
-        OutboundOperation.CoverFromSources => provider == OutboundProvider.YouTubeMusic,
+        OutboundOperation.CoverFromSources or OutboundOperation.QualityUpgrade => provider == OutboundProvider.YouTubeMusic,
         OutboundOperation.ExtractorUpdate => provider == OutboundProvider.YouTubeMusic,
         OutboundOperation.ArtistCatalog =>
             provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,

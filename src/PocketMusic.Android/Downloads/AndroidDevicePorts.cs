@@ -38,6 +38,9 @@ internal sealed class AndroidNetworkStatus : ConnectivityManager.NetworkCallback
     public bool IsUnmetered => Capabilities()?.HasTransport(TransportType.Wifi) == true;
 
     /// <inheritdoc />
+    public bool IsTariffFree => Capabilities()?.HasCapability(NetCapability.NotMetered) == true;
+
+    /// <inheritdoc />
     public override void OnAvailable(Network network) => Changed?.Invoke(this, EventArgs.Empty);
 
     /// <inheritdoc />

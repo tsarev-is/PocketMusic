@@ -17,7 +17,8 @@ public sealed partial class DownloadJobStore
     /// The version of the primary file the decision was made against (<see cref="FileSwapService.GetVersionAsync"/>).
     /// </param>
     /// <param name="kind">
-    /// The journal kind: <see cref="FileSwapKind.Manual"/>.
+    /// The journal kind: <see cref="FileSwapKind.Manual"/>, or <see cref="FileSwapKind.Upgrade"/> together with
+    /// <paramref name="grant"/>.
     /// </param>
     /// <param name="request">
     /// The source of the candidate (a track request).
@@ -28,17 +29,20 @@ public sealed partial class DownloadJobStore
     /// <param name="token">
     /// Stops the wait for the writer.
     /// </param>
+    /// <param name="grant">
+    /// The number of the permission of «Улучшение копий» an upgrade is queued with; it must be the stored one.
+    /// </param>
     /// <returns>
     /// The job and whether it was created now; <see langword="null"/> when the track is gone or its primary file is no longer
     /// the expected version.
     /// </returns>
     public async Task<(long Id, bool Created)?> EnqueueReplacementAsync(long trackId, FileSwapVersion expected, FileSwapKind kind,
-        DownloadRequest request, Action<SqliteConnection, long>? created = null, CancellationToken token = default)
+        DownloadRequest request, Action<SqliteConnection, long>? created = null, CancellationToken token = default, long? grant = null)
     {
-        // Repairs are queued by the damaged-file check. An upgrade needs the privacy grant the journal verifies at the switch;
-        // quality upgrades queues it together with that grant.
-        if (kind != FileSwapKind.Manual)
-            throw new ArgumentOutOfRangeException(nameof(kind), kind, "Only manual replacement candidates are queued here.");
+        // Repairs are queued by the damaged-file check. An upgrade is queued together with the privacy grant the journal verifies at
+        // the switch.
+        if (kind != FileSwapKind.Manual && (kind != FileSwapKind.Upgrade || grant is null))
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "Only manual replacement candidates and upgrades with their grant are queued here.");
         if (request.Kind != DownloadKind.Track || request.Children is { Count: > 0 })
             throw new ArgumentException("A replacement candidate is one track.", nameof(request));
         await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
@@ -47,14 +51,18 @@ public sealed partial class DownloadJobStore
         {
             // An unhashed primary file cannot confirm the version: the caller reads it again (FileSwapService.GetVersionAsync).
             if (TargetState(c, target) != ReplacementTargetState.Current) return null;
+            if (kind == FileSwapKind.Upgrade && c.Scalar<long>(
+                "SELECT count(*) FROM operation_grant WHERE operation=@op AND enabled=1 AND grant_epoch=@epoch",
+                ("@op", UpgradeOperation), ("@epoch", grant)) == 0) return null;
             // One candidate at a time per track and version (file ID and bytes): a repeated request finds the unfinished job.
-            // A candidate that waits for review in «Нужна проверка» is unfinished for this purpose too.
+            // A candidate that waits for review in «Нужна проверка» is unfinished for this purpose too. An upgrade still on its way
+            // never stands in for the copy the owner chose: the coordinator withdraws it.
             if (c.Scalar<long?>("""
                 SELECT id FROM download_job WHERE target_kind='replacement' AND target_track_id=@track AND expected_file_id=@file
-                    AND expected_sha256=@sha AND superseded=0
+                    AND expected_sha256=@sha AND superseded=0 AND (@upgrade OR swap_kind<>'upgrade' OR state='imported')
                     AND (state NOT IN ('imported','failed','cancelled') OR state='imported' AND reason=@waiting) ORDER BY id LIMIT 1
                 """, ("@track", trackId), ("@file", expected.FileId), ("@sha", expected.Sha256),
-                ("@waiting", Snake(nameof(DownloadReason.AwaitingReview)))) is { } existing)
+                ("@upgrade", kind == FileSwapKind.Upgrade), ("@waiting", Snake(nameof(DownloadReason.AwaitingReview)))) is { } existing)
                 return (existing, false);
             var names = c.Query("""
                 SELECT coalesce(t.title_override,r.title), a.name, rel.title FROM track t JOIN recording r ON r.id=t.recording_id
@@ -65,6 +73,8 @@ public sealed partial class DownloadJobStore
             // The row names the track it is for: «Копия лучше для: <исполнитель> - <название>».
             var item = request.Item with { Title = names.Title, Artist = names.Artist ?? request.Item.Artist, Album = names.Album };
             var id = Insert(c, request with { Item = item }, null, replacement: target);
+            if (grant is not null)
+                c.Execute("UPDATE download_job SET grant_epoch=@epoch WHERE id=@id", ("@epoch", grant), ("@id", id));
             created?.Invoke(c, id);
             return (id, true);
         }, token).ConfigureAwait(false);

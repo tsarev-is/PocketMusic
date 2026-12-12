@@ -111,6 +111,13 @@ internal sealed class FakeNetwork : INetworkStatus
 
     public bool IsUnmetered { get; set; } = true;
 
+    /// <summary>
+    /// A network without a tariff that is not Wi-Fi, or a Wi-Fi with one; the same as <see cref="IsUnmetered"/> until a test tells them apart.
+    /// </summary>
+    public bool? TariffFree { get; set; }
+
+    public bool IsTariffFree => TariffFree ?? IsUnmetered;
+
     public event EventHandler? Changed;
 
     public void Raise() => Changed?.Invoke(this, EventArgs.Empty);

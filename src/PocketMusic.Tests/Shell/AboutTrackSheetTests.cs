@@ -398,6 +398,32 @@ public sealed class AboutTrackSheetTests
     // The actions, the focus, a large type
 
     [AvaloniaTest]
+    public void TheSoulseekMark_IsASwitch_AndIsMissingWithoutSoulseek()
+    {
+        var provider = new RecordingFileActions { Mark = false };
+        var host = new SheetHost { Page = new Border() };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            var info = TrackInfo.Build(Download, null, LoudnessMode.Off) with { TrackId = 7 };
+            host.Show(PlayerSheets.About(info, null, new TrackSheetActions(FileActions: provider), host));
+            var row = Named<SettingsRow>(Named<Control>(host, "AboutBody"), "AboutSoulseekMark");
+            Assert.That((row.IsVisible, row.IsOn), Is.EqualTo((true, (bool?)false)));
+
+            ((Button)row.FocusTarget).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.That((row.IsOn, provider.Calls.Single(), host.IsOpen), Is.EqualTo(((bool?)true, "mark 7 True", true)), "the sheet stays open");
+
+            provider.Mark = null;
+            host.Show(PlayerSheets.About(info, null, new TrackSheetActions(FileActions: provider), host));
+            Assert.That(host.Current!.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "AboutSoulseekMark").IsVisible, Is.False);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
     public void TheFileActions_WorkWhenSomethingProvidesThem()
     {
         var provider = new RecordingFileActions();
@@ -484,6 +510,16 @@ public sealed class AboutTrackSheetTests
         public void FindBetterCopy(long trackId) => Calls.Add("find " + trackId);
 
         public void EditTags(long trackId) => Calls.Add("edit " + trackId);
+
+        public bool? Mark { get; set; }
+
+        public Task<bool?> ReadMarkAsync(long trackId) => Task.FromResult(Mark);
+
+        public Task<bool> MarkAsync(long trackId, bool marked)
+        {
+            Calls.Add($"mark {trackId} {marked}");
+            return Task.FromResult(marked);
+        }
     }
 
     private sealed class StubEnrichment(EnrichmentStatus status) : ITrackEnrichment

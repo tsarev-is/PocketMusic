@@ -25,7 +25,30 @@ public sealed class ExternalServices
         this.writer = writer;
         _coverFromSourcesEnabled = writer is not null;
         _initialization = writer is null ? Task.CompletedTask : LoadCoverGrantAsync(writer);
+        QualityUpgrades = new OperationGrant(OutboundOperation.QualityUpgrade, writer);
+        SoulseekWishlist = new OperationGrant(OutboundOperation.SoulseekWishlist, writer);
     }
+
+    /// <summary>
+    /// The consent to «Улучшение копий».
+    /// </summary>
+    public OperationGrant QualityUpgrades { get; }
+
+    /// <summary>
+    /// The consent to «Список желаний Soulseek».
+    /// </summary>
+    public OperationGrant SoulseekWishlist { get; }
+
+    /// <summary>
+    /// Tells whether an operation under a numbered consent still has the one its request was started with; any other operation has none.
+    /// </summary>
+    internal bool HasCurrentGrant(OutboundIntent intent) => intent.Operation switch
+    {
+        OutboundOperation.CoverFromSources => IsCurrentCoverGrant(intent),
+        OutboundOperation.QualityUpgrade => QualityUpgrades.IsCurrent(intent),
+        OutboundOperation.SoulseekWishlist => SoulseekWishlist.IsCurrent(intent),
+        _ => true,
+    };
 
     private readonly SemaphoreSlim _coverChanges = new(1, 1);
     private CancellationTokenSource _coverLifetime = new();

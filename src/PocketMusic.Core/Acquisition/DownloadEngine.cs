@@ -28,6 +28,11 @@ public sealed class EngineFailedException(EngineError Error, string Code) : IOEx
     /// Gets the technical code.
     /// </summary>
     public string Code { get; } = Code;
+
+    /// <summary>
+    /// Gets how long the source asked to wait, when it did.
+    /// </summary>
+    public TimeSpan? RetryAfter { get; init; }
 }
 
 /// <summary>
@@ -109,6 +114,7 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
         var lines = runtime.RunAsync(intent, provider, args, stagingRoot, version, cancellationToken);
         await using var enumerator = lines.GetAsyncEnumerator(cancellationToken);
         ItemFailed? lastError = null;
+        TimeSpan? retryAfter = null;
         var problems = new Dictionary<string, EngineError>();
         // stdout and stderr are read independently (Android): a format error may come before the format list that explains it.
         // Such an error is held and classified once both streams have drained.
@@ -129,6 +135,7 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
                 {
                     var line = enumerator.Current;
                     var output = line.Text;
+                    retryAfter = line.Stream == ExtractorStream.Stdout && YtDlpProtocol.RetryAfter(output) is { } wait && !(retryAfter > wait) ? wait : retryAfter;
                     if (line.Stream == ExtractorStream.Stdout && (listing && output.StartsWith('{') || output.StartsWith("PMPLAYLIST\t", StringComparison.Ordinal)))
                         item = LinkOutput.Collection(listing ? output : output[11..], owner, edition);
                     else if (line.Stream == ExtractorStream.Stdout && output.StartsWith("PMCHECK\t", StringComparison.Ordinal))
@@ -199,14 +206,14 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
                     var code = lastError?.Code ?? "exit_" + processFailure.ExitCode;
                     await RecordAsync(error, code).ConfigureAwait(false);
                     logger.LogInformation("Download process ended with {ExitCode} ({Code}).", processFailure.ExitCode, code.Split('\n')[0]);
-                    throw new EngineFailedException(error, code);
+                    throw new EngineFailedException(error, code) { RetryAfter = retryAfter };
                 }
 
                 if (!completed && lastError is null)
                     lastError = new(EngineError.Unavailable, "no_output");
                 await RecordAsync(lastError?.Error, lastError?.Code).ConfigureAwait(false);
                 if (!completed && lastError is not null)
-                    throw new EngineFailedException(lastError.Error, lastError.Code);
+                    throw new EngineFailedException(lastError.Error, lastError.Code) { RetryAfter = retryAfter };
                 break;
             }
 

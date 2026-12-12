@@ -28,6 +28,16 @@ internal interface ISoulseekWire : IDisposable
     Task DownloadAsync(SoulseekHit hit, string path, long offset, Action<SoulseekTransferProgress> report, CancellationToken token);
     Task UploadAsync(string peer, SoulseekShareFile file, Func<CancellationToken, Task> slot, CancellationToken token);
     Task SetSharingAsync(bool listen, int directories, int files, int speed, CancellationToken token);
+
+    /// <summary>
+    /// The least time between two wishlist searches the server told (message 104), or <see langword="null"/> until it did.
+    /// </summary>
+    TimeSpan? WishlistInterval { get; }
+
+    /// <summary>
+    /// Sends one wishlist search (message 103) over the open connection.
+    /// </summary>
+    Task WishlistSearchAsync(string query, TimeSpan window, Action<SoulseekHit> found, CancellationToken token);
 }
 
 internal sealed class SoulseekWire : ISoulseekWire
@@ -111,13 +121,21 @@ internal sealed class SoulseekWire : ISoulseekWire
 
     public void Disconnect() => _client.Disconnect();
 
+    public TimeSpan? WishlistInterval => _client.ServerInfo?.WishlistInterval is > 0 and var seconds ? TimeSpan.FromSeconds(seconds) : null;
+
     public Task SearchAsync(string query, TimeSpan window, Action<SoulseekHit> found, CancellationToken token) =>
+        SearchAsync(query, SearchScope.Network, window, found, token);
+
+    public Task WishlistSearchAsync(string query, TimeSpan window, Action<SoulseekHit> found, CancellationToken token) =>
+        SearchAsync(query, SearchScope.Wishlist, window, found, token);
+
+    private Task SearchAsync(string query, SearchScope scope, TimeSpan window, Action<SoulseekHit> found, CancellationToken token) =>
         _client.SearchAsync(new SearchQuery(query), response =>
         {
             var peer = new SoulseekPeer(response.Username, response.HasFreeUploadSlot, response.QueueLength, response.UploadSpeed);
             foreach (var file in response.Files)
                 found(new(peer, Read(file, file.Filename)));
-        }, options: new(searchTimeout: (int)window.TotalMilliseconds, responseLimit: 100, fileLimit: 1000, removeSingleCharacterSearchTerms: false), cancellationToken: token);
+        }, scope, options: new(searchTimeout: (int)window.TotalMilliseconds, responseLimit: 100, fileLimit: 1000, removeSingleCharacterSearchTerms: false), cancellationToken: token);
 
     public async Task<IReadOnlyList<SoulseekFile>> FolderAsync(string peer, string path, CancellationToken token)
     {

@@ -16,10 +16,17 @@ public sealed record DownloadUnit(DownloadJob Owner, IReadOnlyList<DownloadJob> 
 {
     private OutboundIntent? _intent;
 
+    /// <summary>
+    /// The permission and the budget of a unit that is one upgrade.
+    /// </summary>
+    internal UpgradeTransfer? Upgrade { get; init; }
+
     internal OutboundIntent Intent
     {
         get
         {
+            if (Upgrade is { } upgrade)
+                return upgrade.Intent;
             var wifiOnly = WifiOnly;
             return _intent is { } current && current.WifiOnly == wifiOnly
                 ? current : _intent = OutboundIntent.SelectedDownload(wifiOnly);

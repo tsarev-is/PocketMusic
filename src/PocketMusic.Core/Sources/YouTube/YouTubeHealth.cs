@@ -23,6 +23,8 @@ public sealed record SourceHealth(int Total, int Ok, int Broken, bool Blocked)
 /// </summary>
 public sealed class YouTubeHealth(LibraryDbWriter writer, TimeProvider clock)
 {
+    internal DateTimeOffset Now => clock.GetUtcNow();
+
     /// <summary>
     /// Records a success or the classified error of one operation.
     /// </summary>

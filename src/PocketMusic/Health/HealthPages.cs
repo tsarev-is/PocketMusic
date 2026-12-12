@@ -208,13 +208,45 @@ public sealed class AnalysisWaitReason : IAnalysisWait, IDisposable
 /// <summary>
 /// «Найти копию лучше» and «Изменить теги» at the end of the sheet «О треке».
 /// </summary>
-public sealed class HealthTrackFileActions(IHealthNavigation navigation) : ITrackFileActions
+public sealed class HealthTrackFileActions(IHealthNavigation navigation, IServiceProvider? services = null) : ITrackFileActions
 {
     /// <inheritdoc />
     public void FindBetterCopy(long trackId) => navigation.FindBetterCopy(trackId);
 
     /// <inheritdoc />
     public void EditTags(long trackId) => navigation.Open(new TrackTagsRef(trackId));
+
+    /// <inheritdoc />
+    public async Task<bool?> ReadMarkAsync(long trackId)
+    {
+        // The marks are offered to an owner who signed in to Soulseek; a mark made before stays removable.
+        if (services?.GetService<PocketMusic.Core.Upgrades.SoulseekMarks>() is not { } marks)
+            return null;
+        var marked = await marks.IsMarkedAsync(trackId);
+        return marked || services.GetService<PocketMusic.Core.Sources.Soulseek.SoulseekSession>()?.SignedIn == true ? marked : null;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> MarkAsync(long trackId, bool marked)
+    {
+        if (services?.GetService<PocketMusic.Core.Upgrades.SoulseekMarks>() is not { } marks)
+            return false;
+        try
+        {
+            var result = await marks.MarkAsync(trackId, marked);
+            if (result)
+                services.GetService<PocketMusic.DesignSystem.SnackbarQueue>()?.Show(marks.Enabled
+                    ? new PocketMusic.DesignSystem.SnackbarMessage(PocketMusic.Texts.UpgradeTexts.Marked)
+                    : new PocketMusic.DesignSystem.SnackbarMessage(PocketMusic.Texts.UpgradeTexts.MarkedButOff,
+                        ActionLabel: PocketMusic.Texts.UpgradeTexts.OpenMarks, Action: () => navigation.Open(new PocketMusic.Upgrades.SoulseekMarksRef())));
+            return result;
+        }
+        catch (Exception exception) when (exception is IOException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            services.GetService<PocketMusic.DesignSystem.SnackbarQueue>()?.Show(new PocketMusic.DesignSystem.SnackbarMessage(PocketMusic.Texts.HealthTexts.Failed));
+            return !marked;
+        }
+    }
 }
 
 /// <summary>

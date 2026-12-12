@@ -254,6 +254,8 @@ public sealed class BetterCopyReplaceTests
 
         Assert.That(kept.Reason, Is.EqualTo(FileSwapService.Kept));
         await DownloadHarness.WaitUntilAsync(() => rig.Rejection(track) == "owner", "the refusal of «Оставить как есть»");
+        // The row of the job follows the journal in the background.
+        await DownloadHarness.WaitUntilAsync(() => rig.H.JobAsync(job).GetAwaiter().GetResult().Reason != DownloadReason.AwaitingReview, "the row of the job");
         await Assert.MultipleAsync(async () =>
         {
             Assert.That(File.Exists(review.Candidates.Single().StagingPath), Is.False, "the copy leaves staging");

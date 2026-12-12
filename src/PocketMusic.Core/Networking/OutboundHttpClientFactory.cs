@@ -77,7 +77,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            if (request.Options.TryGetValue(Operation, out var intent) && intent.Operation == OutboundOperation.CoverFromSources)
+            if (request.Options.TryGetValue(Operation, out var intent) && intent.GrantEpoch is not null)
                 boundary.CheckPreferences(intent, OutboundProvider.YouTubeMusic);
 
             token.ThrowIfCancellationRequested();
