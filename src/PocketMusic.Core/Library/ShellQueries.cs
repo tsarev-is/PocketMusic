@@ -190,6 +190,15 @@ public sealed class ShellQueries(LibraryDatabase database)
     }
 
     /// <summary>
+    /// Whether Home can start playback. Missing files still count in the library.
+    /// </summary>
+    /// <returns>
+    /// Whether a visible track has a playable file.
+    /// </returns>
+    public Task<bool> HasPlayableAsync() => database.ReadAsync(c => c.Scalar<long>(
+        "SELECT EXISTS(SELECT 1 FROM v_track_visible t JOIN v_track_playable_file p ON p.track_id = t.id)") != 0);
+
+    /// <summary>
     /// Albums with visible tracks, latest addition first.
     /// </summary>
     /// <param name="limit">

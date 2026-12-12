@@ -6,6 +6,8 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Text;
+using PocketMusic.Core.Recommendations.Editions;
+using PocketMusic.Core.Recommendations.Endless;
 
 namespace PocketMusic.Core.Playback.Journal;
 
@@ -378,7 +380,7 @@ public sealed class ResumePointStore
                 positionMs,
                 finished,
                 tracksPayload,
-                updatedAt);
+                updatedAt) { RadioTitle = resolved.RadioTitle };
 
             await _repository.UpsertAsync(record, writeSourceTracks).ConfigureAwait(false);
 
@@ -495,6 +497,23 @@ public sealed class ResumePointStore
             return new ResolvedObjectHeader(ResumeObjectType.Playlist, playlistId, HasSourcePart: true);
         }
 
+        if (EditionCatalog.IssueOf(queue.Source) is { } issue)
+            return new(ResumeObjectType.Edition, issue, true);
+
+        if (RadioSeed.Of(queue.Source) is { } seed)
+        {
+            var type = seed.Kind switch
+            {
+                RadioSeedKind.Taste => ResumeObjectType.MyRadio,
+                RadioSeedKind.Track => ResumeObjectType.TrackRadio,
+                RadioSeedKind.Artist => ResumeObjectType.ArtistRadio,
+                RadioSeedKind.Album => ResumeObjectType.AlbumRadio,
+                RadioSeedKind.Playlist => ResumeObjectType.PlaylistRadio,
+                _ => throw new ArgumentOutOfRangeException(nameof(queue)),
+            };
+            return new(type, seed.Id, true, queue.Source?.Title);
+        }
+
         var hasSourceEntries = queue.Source is not null;
         if (!hasSourceEntries)
         {
@@ -514,7 +533,8 @@ public sealed class ResumePointStore
     private readonly record struct ResolvedObjectHeader(
         ResumeObjectType ObjectType,
         long ObjectId,
-        bool HasSourcePart);
+        bool HasSourcePart,
+        string? RadioTitle = null);
 
     private sealed record CompletionCheck(
         long CompletedTrackId,

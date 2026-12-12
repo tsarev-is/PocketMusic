@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Signals;
 
 namespace PocketMusic.Core.Playback.Journal;
@@ -64,7 +65,9 @@ public sealed class PlayEventRepository
                     """,
                     ("@t", entry.TrackId)) ?? 0;
 
-            var (listId, listRow) = ListRowOf(connection, entry);
+            var issue = entry.SurfaceType is PlaybackSurfaces.Playlist or PlaybackSurfaces.Continue
+                ? EditionCatalog.ParseIssueId(entry.SurfaceId) : null;
+            var (listId, listRow) = ListRowOf(connection, entry, issue);
             var exposure = entry.ExposureId ?? connection.Scalar<long?>(
                 "SELECT id FROM exposure WHERE list_id = @list AND position = @row AND track_id = @track", ("@list", listId), ("@row", listRow), ("@track", entry.TrackId));
             return connection.Insert(
@@ -80,6 +83,7 @@ public sealed class PlayEventRepository
                     @initiatedBy, @route, @routeName, @prevTrack, NULL,
                     NULL, NULL, @started, 0, @exposure, @excluded, @list, @row, coalesce(
                         (SELECT surface FROM exposure WHERE id = @exposure),
+                        (SELECT generator FROM generated_issue WHERE id = @issue),
                         (SELECT coalesce(source, kind) FROM playlist WHERE kind = 'generated' AND @surfaceType = 'playlist' AND CAST(id AS TEXT) = @surfaceId)))
                 """,
                 ("@track", entry.TrackId),
@@ -91,6 +95,7 @@ public sealed class PlayEventRepository
                 ("@maxPos", Math.Max(0, entry.InitialPositionMs)),
                 ("@surfaceType", entry.SurfaceType),
                 ("@surfaceId", entry.SurfaceId),
+                ("@issue", issue),
                 ("@initiatedBy", entry.InitiatedBy),
                 ("@route", entry.Route.ToCode()),
                 ("@routeName", entry.RouteName),
@@ -432,9 +437,9 @@ public sealed class PlayEventRepository
     }
 
     // The queue may have been started from an edition that was replaced since: then only what the queue itself knows is used.
-    private static (string? List, int? Row) ListRowOf(SqliteConnection connection, NewPlayEvent entry)
+    private static (string? List, int? Row) ListRowOf(SqliteConnection connection, NewPlayEvent entry, long? issue)
     {
-        if (entry.ListRow is not null || entry.SurfaceType != PlaybackSurfaces.Playlist || entry.SurfaceId is null)
+        if (entry.ListRow is not null || (entry.SurfaceType != PlaybackSurfaces.Playlist && issue is null) || entry.SurfaceId is null)
         {
             return (entry.ListId, entry.ListRow);
         }
@@ -442,10 +447,12 @@ public sealed class PlayEventRepository
         return connection.Query(
             """
             SELECT 'playlist:' || p.id || ':' || p.modified_at, i.pos FROM playlist p JOIN playlist_item i ON i.playlist_id = p.id
-            WHERE p.kind = 'generated' AND CAST(p.id AS TEXT) = @id AND i.track_id = @track
+            LEFT JOIN generated_issue g ON g.id = @issue
+            WHERE p.kind = 'generated' AND i.track_id = @track
+                AND p.id = coalesce(g.playlist_id, @id) AND (@issue IS NULL OR g.created_at = p.created_at)
                 AND (@list IS NULL OR 'playlist:' || p.id || ':' || p.modified_at = @list) ORDER BY i.pos LIMIT 1
             """,
-            r => ((string?)r.GetString(0), (int?)r.GetInt32(1)), ("@id", entry.SurfaceId), ("@track", entry.TrackId), ("@list", entry.ListId))
+            r => ((string?)r.GetString(0), (int?)r.GetInt32(1)), ("@id", entry.SurfaceId), ("@issue", issue), ("@track", entry.TrackId), ("@list", entry.ListId))
             .DefaultIfEmpty((entry.ListId, null)).First();
     }
 

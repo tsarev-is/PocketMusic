@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Core.Search.Text;
 
@@ -14,6 +16,35 @@ namespace PocketMusic.Core.Recommendations.Taste;
 public sealed class AffinityStore(LibraryDbWriter writer, TimeProvider clock, ILogger<AffinityStore> logger)
 {
     private const int AllAtOnce = 500;
+
+    /// <summary>
+    /// Artists above the neutral prior with music on the phone and a representative local cover.
+    /// </summary>
+    /// <returns>
+    /// Up to twelve playable artists in descending affinity order.
+    /// </returns>
+    public async Task<IReadOnlyList<RadioArtist>> RadioArtistsAsync()
+    {
+        var taste = await LoadAsync().ConfigureAwait(false);
+        var ranked = taste.Artists.Where(id => taste.Artist(id).Value > Affinity.Neutral.Value)
+            .OrderByDescending(id => taste.Artist(id).Value).ThenBy(id => id).ToArray();
+        if (ranked.Length == 0) return [];
+
+        var ids = JsonSerializer.Serialize(ranked, RecommendationJson.Default.Int64Array);
+        return await writer.Database.ReadAsync<IReadOnlyList<RadioArtist>>(c => c.Query(
+            $"""
+            WITH ranked_tracks AS (
+                SELECT j.key AS rank, a.id, a.name, {Sql.HomeCover} AS cover,
+                    row_number() OVER (PARTITION BY a.id ORDER BY {Sql.HomeCover} IS NULL, t.added_at DESC, t.id DESC) AS choice
+                FROM json_each(@artists) j CROSS JOIN artist a ON a.id = j.value
+                JOIN recording_artist ra ON ra.artist_id = a.id JOIN v_track_visible t ON t.recording_id = ra.recording_id
+                JOIN v_track_playable_file p ON p.track_id = t.id JOIN file f ON f.id = p.file_id
+                LEFT JOIN release r ON r.id = t.release_id
+            )
+            SELECT id, name, cover FROM ranked_tracks WHERE choice = 1 ORDER BY rank LIMIT 12
+            """, r => new RadioArtist(r.GetInt64(0), r.GetString(1), r.GetInt64OrNull(2)), ("@artists", ids))).ConfigureAwait(false);
+    }
+
     private static readonly double DayMs = TimeSpan.FromDays(1).TotalMilliseconds;
 
     /// <summary>
@@ -240,3 +271,17 @@ public sealed class AffinityStore(LibraryDbWriter writer, TimeProvider clock, IL
 
     private static TasteSignalKind Related(string kind) => kind == "more_like" ? TasteSignalKind.MoreLike : TasteSignalKind.LessLikeRelated;
 }
+
+/// <summary>
+/// A seed of the artist radio shelf.
+/// </summary>
+/// <param name="Id">
+/// The local artist ID.
+/// </param>
+/// <param name="Name">
+/// The display name.
+/// </param>
+/// <param name="ArtworkId">
+/// The selected cover, if available.
+/// </param>
+public sealed record RadioArtist(long Id, string Name, long? ArtworkId);

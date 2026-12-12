@@ -264,8 +264,8 @@ public sealed class MiniPlayerView : Border
         if (property is null or nameof(PlaybackSession.Current) or nameof(PlaybackSession.State))
         {
             _title.Text = session.Title;
-            _artist.Text = session.Artist;
-            _artist.IsVisible = !string.IsNullOrEmpty(session.Artist);
+            _artist.Text = _model.RadioLabel ?? session.Artist;
+            _artist.IsVisible = !string.IsNullOrEmpty(_artist.Text);
             ShowPreview(session.IsPreview);
             if (_playPause.Playing != session.IsPlaying)
             {

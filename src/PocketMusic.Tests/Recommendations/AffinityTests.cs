@@ -14,6 +14,26 @@ public sealed class AffinityTests
     private static readonly TimeSpan Year = TimeSpan.FromDays(365);
 
     [Test]
+    public async Task ArtistRadioRanksPlayableArtistsOnceAndPrefersAReleaseCover()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        for (var i = 1; i <= 16; i++)
+            await rig.LikeAsync(await rig.TrackAsync("Песня", $"Группа {i}"));
+        var release = await rig.ReleaseAsync("Альбом", "Группа 2");
+        var track = await rig.TrackAsync("Ещё", "Группа 2", release: release);
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO artwork(id,sha256,source_kind,source_path,mime)
+            VALUES (1,'one','folder','a','image/png'),(2,'two','folder','b','image/png');
+            UPDATE file SET publish_state='missing' WHERE id=1;
+            UPDATE release SET artwork_id=1 WHERE id=@release;
+            UPDATE file SET artwork_id=2 WHERE id=@track;
+            """, ("@release", release), ("@track", track)));
+        var artists = await rig.Affinities.RadioArtistsAsync();
+        Assert.That(artists.Select(a => a.Id), Is.EqualTo(Enumerable.Range(2, 12)));
+        Assert.That(artists.First().ArtworkId, Is.EqualTo(1));
+    }
+
+    [Test]
     public async Task AddingToAPlaylistIsWorthMoreThanOneFinish()
     {
         await using var rig = await TasteRig.CreateAsync();

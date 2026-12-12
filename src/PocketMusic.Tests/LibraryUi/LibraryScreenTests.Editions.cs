@@ -45,11 +45,19 @@ public sealed partial class LibraryScreenTests
     private DiscoveryShelf shelf = null!;
     private EndlessQueue? endless;
 
-    private ShellHarness StartEditions(int tracks = 24)
+    private ShellHarness StartEditions(int tracks = 24, bool home = false, double scale = 1)
     {
         offers = new FakeOffers();
         find = new RecordingFind();
-        var h = Start(tracks, recommendations: true, radio: Radio, register: (shell, collection) =>
+        var h = Start(tracks, scale: scale, recommendations: true, radio: Radio, configureRoots: (shell, roots) =>
+        {
+            if (!home) return;
+            var library = shell.Library;
+            shell.Home = new Home.HomeViewModel(shell.HomeSource, shell.Navigator, library: actions, recommendations: shell.Recommendations,
+                editions: offers.Store, affinities: new(library.Writer, library.Time, library.Log.For<AffinityStore>()), clock: library.Time,
+                artwork: new(shell.HomeSource, services.GetRequiredService<BackgroundCache>(), library.Log.For<Home.HomeArtwork>()));
+            ShellRoots.Register(roots, shell.Home, null);
+        }, register: (shell, collection) =>
         {
             var library = shell.Library;
             var store = new EditionStore(library.Writer, library.Time);
@@ -57,7 +65,7 @@ public sealed partial class LibraryScreenTests
             var services = new PocketMusic.Core.Metadata.Outbound.ExternalServices(new HookedSettings(), library.Writer);
             shelf = new DiscoveryShelf(library.Writer, store, new AffinityStore(library.Writer, library.Time, NullLogger<AffinityStore>.Instance),
                 new(library.Writer, services, library.Time), services, [], new FakeNetwork(), library.Time, NullLogger<DiscoveryShelf>.Instance);
-            collection.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>)).AddSingleton(store).AddSingleton(shelf).AddSingleton(services).AddSingleton(library.Events)
+            collection.AddSingleton<BackgroundCache>().AddSingleton(typeof(ILogger<>), typeof(NullLogger<>)).AddSingleton(store).AddSingleton(shelf).AddSingleton(services).AddSingleton(library.Events)
                 .AddSingleton<TimeProvider>(library.Time).AddSingleton<INavigator>(shell.Navigator).AddSingleton<IHealthNavigation>(find).AddSingleton(actions.Radio!)
                 .AddSingleton(new OfferActions(offers, shell.Snackbars, shell.Navigator, NullLogger<OfferActions>.Instance));
         });
@@ -122,7 +130,7 @@ public sealed partial class LibraryScreenTests
         ShellHarness.PumpUntil(() => h.Playback.State.Queue.Current is not null);
         Assert.That(h.Playback.LastContext!.TrackIds, Is.EqualTo(Enumerable.Range(1, 12).Select(i => (long)i)));
         Assert.That(h.Playback.LastContext.ListRows, Is.EqualTo(Enumerable.Range(0, 12)));
-        Assert.That(h.Playback.LastContext.Source, Is.EqualTo(new QueueSource("mix", (await offers.Store.OpenAsync(1))!.PlaylistId.ToString(), "Микс 2")));
+        Assert.That(h.Playback.LastContext.Source, Is.EqualTo(new QueueSource("mix", "issue:1", "Микс 2")));
         ShellHarness.PumpUntil(() => h.NowPlaying.SourceTarget is not null);
         Assert.That(h.NowPlaying.PlayingFrom, Is.EqualTo("Играет из подборки „Микс 2“"));
         Assert.That(h.NowPlaying.SourceTarget, Is.InstanceOf<EditionRef>());

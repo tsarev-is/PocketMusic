@@ -1,0 +1,207 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using PocketMusic.Core.Recommendations.Editions;
+using PocketMusic.Core.Recommendations.Taste;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Editions;
+using PocketMusic.Resources;
+using PocketMusic.Texts;
+
+namespace PocketMusic.Home;
+
+public sealed partial class HomeView
+{
+    private sealed class SlotHost : Border
+    {
+        internal PointerInteraction Interaction { get; }
+        internal HomeSlot? Shown { get; set; }
+        internal long[] Covers { get; set; } = [];
+
+        internal SlotHost() => Interaction = new(this);
+    }
+
+    private readonly Dictionary<HomeSection, SlotHost> _places = [];
+    private readonly HashSet<HomeSection> _near = [];
+    private bool _large;
+    private bool _recentNear;
+    private bool _startupDelayElapsed;
+
+    private void AddSlots()
+    {
+        foreach (var slot in _model.Slots)
+        {
+            var section = slot.Section;
+            switch (section)
+            {
+                case HomeSection.Continue:
+                    _sections.Children.Add(_continue);
+                    break;
+                case HomeSection.Recent:
+                    _sections.Children.Add(_recent);
+                    _recentNear = !_model.HasSurfaces;
+                    _recent.EffectiveViewportChanged += (_, e) =>
+                    {
+                        if (_recentNear || !Near(_recent, e.EffectiveViewport)) return;
+                        _recentNear = true;
+                        UpdateRecent(_model.Snapshot);
+                    };
+                    break;
+                case HomeSection.Favorites:
+                    _sections.Children.AddRange([_favoritesSkeleton, _favorites]);
+                    break;
+                default:
+                    if (!_model.HasSurfaces) break;
+                    var place = new SlotHost
+                    {
+                        Name = "Home" + section,
+                        MinHeight = section switch
+                        {
+                            HomeSection.Radio => RadioCard.ReservedHeight,
+                            HomeSection.Artists => 220,
+                            HomeSection.ForYou => 60 + EditionCard.ReservedHeight,
+                            _ => 220,
+                        },
+                    };
+                    _places[section] = place;
+                    _sections.Children.Add(place);
+                    place.Interaction.Ended += () => RefreshPlace(section);
+                    place.EffectiveViewportChanged += (_, e) =>
+                    {
+                        if (Near(place, e.EffectiveViewport) && _near.Add(section)) RefreshPlace(section);
+                    };
+                    break;
+            }
+        }
+    }
+
+    // Only the fixed-height hosts are measured ahead of time. Keep a materialized shelf and its horizontal offset.
+    private static bool Near(Control control, Rect viewport) =>
+        viewport.Bottom >= -180 && viewport.Top <= control.Bounds.Height + 180;
+
+    private void RefreshPlace(HomeSection section)
+    {
+        var place = _places[section];
+        place.IsVisible = !_model.IsEmpty;
+        if (!place.IsVisible || !_near.Contains(section) || place.Interaction.IsActive) return;
+        var slot = _model.Slot(section);
+        if (section == HomeSection.Radio)
+        {
+            var covers = (slot.Artists.Count == 0 ? _model.Snapshot.Recent.Select(a => a.ArtworkId) :
+                slot.Artists.Select(a => a.ArtworkId)).OfType<long>().Distinct().Take(4).ToArray();
+            if (ReferenceEquals(place.Shown, slot) && place.Covers.SequenceEqual(covers)) return;
+            place.Shown = slot;
+            place.Covers = covers;
+            place.Child = slot.State == SlotState.Loading
+                ? slot.Skeleton ? new Skeleton { Height = 112, Margin = new(16, 0), IsHitTestVisible = false } : null
+                : Radio(slot.Artists, covers);
+            return;
+        }
+
+        if (ReferenceEquals(place.Shown, slot)) return;
+        place.Shown = slot;
+        var shelf = place.Child as Shelf;
+        if (shelf is null)
+        {
+            var heading = section switch
+            {
+                HomeSection.ForYou => "Подборки для вас",
+                HomeSection.Radar => "Радар релизов · пт",
+                HomeSection.Discoveries => "Открытия недели · пн",
+                HomeSection.Forgotten => EditionCatalog.ForgottenFavorites.Title,
+                _ => "Радио по вашим исполнителям",
+            };
+            shelf = new Shelf(heading, []) { Name = section + "Shelf" };
+            shelf.AllRequested += () => _model.OpenShelf(section);
+            place.Child = shelf;
+        }
+        shelf.ConfigureCards(section == HomeSection.ForYou ? 4 : 12,
+            section is not HomeSection.Artists && slot.State == SlotState.Data);
+        shelf.SetItems(slot.State switch
+        {
+            SlotState.Loading => Placeholders(slot),
+            SlotState.Error => [new ShelfHint("Не удалось открыть подборку", Strings.Retry, () => _ = _model.ReadSectionAsync(section))],
+            SlotState.Hint => [HintFor(section)],
+            _ when section == HomeSection.Artists => slot.Artists.Select(Artist),
+            _ => slot.Editions.Select(state => Edition(state, slot.Today, section != HomeSection.ForYou)),
+        });
+    }
+
+    private static IEnumerable<Control> Placeholders(HomeSlot slot)
+    {
+        var multi = slot.Section is HomeSection.ForYou or HomeSection.Artists;
+        for (int i = 0; i < (multi ? 3 : 1); i++)
+        {
+            var artist = slot.Section == HomeSection.Artists;
+            var height = artist ? 120 : multi ? EditionCard.ReservedHeight : 160;
+            Control placeholder = slot.Skeleton ? new Skeleton { CornerRadius = new(artist ? 60 : 10) } : new Border();
+            placeholder.Width = artist ? 120 : multi ? EditionCard.Edge : double.NaN;
+            placeholder.Height = height;
+            placeholder.IsHitTestVisible = false;
+            yield return placeholder;
+        }
+    }
+
+    private Control HintFor(HomeSection section) => section switch
+    {
+        HomeSection.ForYou => new ShelfHint("Послушайте немного, и здесь появятся миксы", HistoryImportTexts.HomeButton, _model.OpenHistoryImport, Icons.GraphicEq),
+        HomeSection.Radar => new ShelfHint("Подпишитесь на исполнителей, чтобы видеть их новинки", "Исполнители", _model.OpenArtists),
+        HomeSection.Discoveries => new ShelfHint("Здесь появятся треки, которые вы ещё не слушали", EditionTexts.Open, _model.OpenDiscoveries),
+        HomeSection.Forgotten => new ShelfHint("Появится, когда накопится история за несколько месяцев"),
+        _ => new ShelfHint("Здесь появятся радио ваших исполнителей"),
+    };
+
+    private RadioCard Radio(IReadOnlyList<RadioArtist> artists, long[] covers)
+    {
+        var subtitle = artists.Count switch
+        {
+            0 => "На основе вашей коллекции",
+            1 => $"На основе {artists[0].Name} и других",
+            _ => $"На основе {artists[0].Name}, {artists[1].Name} и других",
+        };
+        var card = new RadioCard(subtitle, () => _model.OpenRadio(subtitle), _model.StartRadio);
+        if (_model.Artwork is { } art)
+            HomeArtwork.Bind(card, () => art.LoadAsync(covers, Color.Parse("#344574")),
+                bitmap => card.Mosaic.Background = bitmap is null ? null : new ImageBrush(bitmap) { Stretch = Stretch.Fill });
+        return card;
+    }
+
+    private ArtistCard Artist(RadioArtist artist)
+    {
+        var card = new ArtistCard(artist.Name, wrap: _large) { Width = 120, Name = "ArtistRadioCard" };
+        AutomationProperties.SetName(card, $"Радио исполнителя „{artist.Name}“, играть");
+        card.Click += (_, _) => _model.PlayArtist(artist);
+        if (artist.ArtworkId is { } id) _ = LoadAsync(card.Picture, id);
+        card.MenuRequested += () => Menu(card, artist.Name, EditionTexts.Radio, picture => picture.Source = card.Picture.Source,
+            Command("Играть радио", Icons.GraphicEq, () => _model.PlayArtist(artist)),
+            Command("Открыть исполнителя", Icons.Person, () => _model.OpenArtist(artist)));
+        return card;
+    }
+
+    private EditionCard Edition(EditionState state, DateOnly today, bool wide)
+    {
+        var issue = state.IssueId!.Value;
+        var card = new EditionCard(state, today, _large, wide);
+        card.Click += (_, _) => _model.OpenEdition(state);
+        card.MenuRequested += () => Menu(card, state.Title, EditionTexts.Title,
+            picture => HomeArtwork.Bind(picture, LoadAsync, bitmap => picture.Source = bitmap),
+            Command(EditionTexts.Play, Icons.PlayArrow, () => _model.ActOnEdition(issue)),
+            Command(EditionTexts.Shuffle, Icons.Shuffle, () => _model.ActOnEdition(issue, shuffle: true)),
+            Command(EditionTexts.Save, Icons.PlaylistAdd, () => _model.ActOnEdition(issue, save: true)));
+        HomeArtwork.Bind(card, LoadAsync, bitmap => card.Mosaic.Source = bitmap);
+
+        async Task<Bitmap?> LoadAsync() => _model.Artwork is { } art
+            ? await art.LoadAsync(await _model.CoversAsync(issue), card.Tint, issue) : null;
+        return card;
+    }
+
+    private static MenuAction Command(string label, string icon, Action run) => new(label, icon, () => { run(); return null; });
+
+    private void Menu(Control invoker, string title, string subtitle, Action<Artwork> loadCover, params MenuAction[] actions)
+    {
+        if (_model.Library is { Sheets: { } sheets } library)
+            sheets.Show(ActionMenu.Create(title, subtitle, null, [actions], sheets, library.Messages, loadCover: loadCover), invoker);
+    }
+}

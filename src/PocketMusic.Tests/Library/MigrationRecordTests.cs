@@ -42,6 +42,9 @@ public sealed class MigrationRecordTests
     // The script of wishlist recheck.
     private static readonly (int Version, string Name)[] RecheckScripts = [(43, "wishlist_recheck")];
 
+    // The script of home surfaces.
+    private static readonly (int Version, string Name)[] HomeScripts = [(44, "home_surfaces")];
+
     [SetUp]
     public void Create()
     {
@@ -89,6 +92,21 @@ public sealed class MigrationRecordTests
     }
 
     [Test]
+    public async Task HomeKeepsTheOldQueueAndGivesExistingEditionsAnUnreadState()
+    {
+        using var connection = Open();
+        await new MigrationRunner(Embedded().Where(m => m.Version <= 43)).ApplyAsync(connection, default);
+        connection.Execute("""
+            INSERT INTO resume_point VALUES ('queue',0,8,1,42000,0,'[7,8]',123);
+            INSERT INTO generated_issue(generator, slot, issue_date, visible_from, visible_utc, state, created_at)
+            VALUES ('mix',1,'2026-03-01','2026-03-01T04:00',0,'ready',0);
+            """);
+        await new MigrationRunner().ApplyAsync(connection, default);
+        Assert.That(connection.Scalar<long>("SELECT count(*) FROM resume_point WHERE object_type='queue' AND position_ms=42000 AND source_track_ids='[7,8]'"), Is.EqualTo(1));
+        Assert.That(connection.Scalar<long>("SELECT count(*) FROM generated_issue WHERE seen_at IS NULL"), Is.EqualTo(1));
+    }
+
+    [Test]
     public async Task AFreshDatabase_RunsEveryScript_AndRecordsEachOne()
     {
         using var connection = Open();
@@ -119,13 +137,13 @@ public sealed class MigrationRecordTests
         {
             (20, "history_imports"), (21, "audio_analysis"), (22, "lyrics_and_credits"), (23, "lyrics_steps"), (24, "cover_origin"), (25, "source_edition"),
             (26, "restore_webm_albums"), (27, "file_swap"), (28, "account_transfer"), (29, "copy_verification"), (30, "download_target"),
-        }.Concat(CoverScripts).Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts)));
+        }.Concat(CoverScripts).Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts).Concat(HomeScripts)));
         await runner.ApplyAsync(connection, CancellationToken.None);
 
         Assert.Multiple(() =>
         {
-            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 43)));
-            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(43));
+            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 44)));
+            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(44));
             Assert.That(runner.GetPending(connection), Is.Empty);
             Assert.That(connection.Scalar<string>("SELECT outcome FROM lyrics WHERE recording_id = 1"), Is.EqualTo("plain"));
             Assert.That(new[] { "enrichment_step", "history_import", "file_analysis", "cover_origin", "file_swap", "transfer_batch", "lyrics_offset" }
@@ -147,17 +165,17 @@ public sealed class MigrationRecordTests
         using (var connection = Open())
         {
             var merged = new MigrationRunner();
-            Assert.That(merged.GetPending(connection).Select(m => m.Version), Is.EqualTo(Enumerable.Range(16, 28).Except([22, 23])),
+            Assert.That(merged.GetPending(connection).Select(m => m.Version), Is.EqualTo(Enumerable.Range(16, 29).Except([22, 23])),
                 "the scripts are told by their names: 20 and 21 of that build are the lyrics scripts, 22 and 23 now");
             await merged.ApplyAsync(connection, CancellationToken.None);
 
             Assert.Multiple(() =>
             {
-                Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 43)));
+                Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 44)));
                 Assert.That(connection.Query($"SELECT name FROM {MigrationRunner.RecordTable} WHERE version>=20 ORDER BY version", r => r.GetString(0)),
                     Is.EqualTo(new[] { "history_imports", "audio_analysis", "lyrics_and_credits", "lyrics_steps", "cover_origin", "source_edition", "restore_webm_albums",
-                        "file_swap", "account_transfer", "copy_verification", "download_target" }.Concat(CoverScripts.Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts).Select(m => m.Name))));
-                Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(43), "user_version stays the highest applied number");
+                        "file_swap", "account_transfer", "copy_verification", "download_target" }.Concat(CoverScripts.Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts).Concat(HomeScripts).Select(m => m.Name))));
+                Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(44), "user_version stays the highest applied number");
                 Assert.That(merged.GetPending(connection), Is.Empty);
                 Assert.That(connection.Scalar<string>("SELECT outcome FROM lyrics WHERE recording_id = 1"), Is.EqualTo("plain"));
                 Assert.That(new[] { "history_import", "file_analysis", "enrichment_step", "cover_origin" }.Select(t => HasTable(connection, t)), Is.All.True);
@@ -182,14 +200,14 @@ public sealed class MigrationRecordTests
         }
 
         var merged = new MigrationRunner();
-        Assert.That(merged.GetPending(connection).Select(m => m.Version), Is.EqualTo(Enumerable.Range(16, 28).Except([22])),
+        Assert.That(merged.GetPending(connection).Select(m => m.Version), Is.EqualTo(Enumerable.Range(16, 29).Except([22])),
             "the real 16 to 21 are still to come; the lyrics script, number 22 now, has run");
         await merged.ApplyAsync(connection, CancellationToken.None);
 
         Assert.Multiple(() =>
         {
-            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 43)), "nothing of the other changes is skipped");
-            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(43));
+            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 44)), "nothing of the other changes is skipped");
+            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(44));
             Assert.That(connection.Scalar<string>("SELECT outcome FROM lyrics WHERE recording_id = 1"), Is.EqualTo("plain"), "the lyrics are kept");
             Assert.That(connection.Scalar<string>("SELECT lyrics_step || '/' || credits_step FROM enrichment_step WHERE file_id = 7"), Is.EqualTo("waiting/done"),
                 "the steps of that build move to their own table");
@@ -252,13 +270,13 @@ public sealed class MigrationRecordTests
         var expected = previousVersion == 25
             ? new[] { (25, "source_edition"), (26, "restore_webm_albums"), (27, "file_swap"), (29, "copy_verification"), (30, "download_target") }
             : new[] { (26, "restore_webm_albums"), (27, "file_swap"), (29, "copy_verification"), (30, "download_target") };
-        Assert.That(merged.GetPending(connection).Select(m => (m.Version, m.Name)), Is.EqualTo(expected.Concat(CoverScripts).Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts)));
+        Assert.That(merged.GetPending(connection).Select(m => (m.Version, m.Name)), Is.EqualTo(expected.Concat(CoverScripts).Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts).Concat(HomeScripts)));
         await merged.ApplyAsync(connection, default);
 
         Assert.Multiple(() =>
         {
-            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 43)));
-            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(43));
+            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 44)));
+            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(44));
             Assert.That(connection.Scalar<string>("SELECT state FROM transfer_batch WHERE batch_key='old'"), Is.EqualTo("applied"));
             Assert.That(connection.Scalar<string>($"SELECT name FROM {MigrationRunner.RecordTable} WHERE version=28"), Is.EqualTo("account_transfer"));
             Assert.That(merged.GetPending(connection), Is.Empty);
@@ -274,13 +292,13 @@ public sealed class MigrationRecordTests
 
         var merged = new MigrationRunner();
         Assert.That(merged.GetPending(connection).Select(m => m.Name), Is.EqualTo(
-            new[] { "source_edition", "file_swap", "account_transfer", "copy_verification", "download_target" }.Concat(CoverScripts.Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts).Select(m => m.Name))));
+            new[] { "source_edition", "file_swap", "account_transfer", "copy_verification", "download_target" }.Concat(CoverScripts.Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts).Concat(HomeScripts).Select(m => m.Name))));
         await merged.ApplyAsync(connection, default);
 
         Assert.That(connection.Query($"SELECT name FROM {MigrationRunner.RecordTable} WHERE version>=25 ORDER BY version", r => r.GetString(0)),
             Is.EqualTo(new[] { "source_edition", "restore_webm_albums", "file_swap", "account_transfer", "copy_verification", "download_target" }
-                .Concat(CoverScripts.Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts).Select(m => m.Name))));
-        Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(43));
+                .Concat(CoverScripts.Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts).Concat(HomeScripts).Select(m => m.Name))));
+        Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(44));
         Assert.That(merged.GetPending(connection), Is.Empty);
     }
 
@@ -318,14 +336,14 @@ public sealed class MigrationRecordTests
 
         var merged = new MigrationRunner();
         var expected = new[] { (27, "file_swap"), (28, "account_transfer"), (29, "copy_verification"), (30, "download_target") }
-            .Where(m => m.Item1 > stageVersion).Concat(CoverScripts).Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts);
+            .Where(m => m.Item1 > stageVersion).Concat(CoverScripts).Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts).Concat(HomeScripts);
         Assert.That(merged.GetPending(connection).Select(m => (m.Version, m.Name)), Is.EqualTo(expected));
         await merged.ApplyAsync(connection, default);
 
         Assert.Multiple(() =>
         {
-            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 43)));
-            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(43));
+            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 44)));
+            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(44));
             Assert.That(HasTable(connection, "file_swap"), Is.True);
             Assert.That(HasTable(connection, "transfer_batch"), Is.True);
             Assert.That(HasTable(connection, "lyrics_offset"), Is.True);
@@ -368,7 +386,7 @@ public sealed class MigrationRecordTests
             """);
 
         var merged = new MigrationRunner();
-        var missingCovers = CoverScripts.Skip(coverScriptCount).Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts);
+        var missingCovers = CoverScripts.Skip(coverScriptCount).Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts).Concat(HomeScripts);
         var stageScripts = new[] { (25, "source_edition"), (26, "restore_webm_albums"), (27, "file_swap"), (28, "account_transfer"), (29, "copy_verification"), (30, "download_target") }
             .Where(m => m.Item1 >= firstCoverVersion);
         Assert.That(merged.GetPending(connection).Select(m => (m.Version, m.Name)), Is.EqualTo(stageScripts.Concat(missingCovers)));
@@ -376,10 +394,10 @@ public sealed class MigrationRecordTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 43)));
-            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(43));
+            Assert.That(Recorded(connection), Is.EqualTo(Enumerable.Range(1, 44)));
+            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(44));
             Assert.That(connection.Query($"SELECT version,name FROM {MigrationRunner.RecordTable} WHERE version>=29 ORDER BY version",
-                row => (row.GetInt32(0), row.GetString(1))), Is.EqualTo(new[] { (29, "copy_verification"), (30, "download_target") }.Concat(CoverScripts).Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts)));
+                row => (row.GetInt32(0), row.GetString(1))), Is.EqualTo(new[] { (29, "copy_verification"), (30, "download_target") }.Concat(CoverScripts).Concat(TelegramScripts).Concat(HealthScripts).Concat(FollowScripts).Concat(RecommendationScripts).Concat(UpgradeScripts).Concat(PostM3Scripts).Concat(EditionScripts).Concat(RecheckScripts).Concat(HomeScripts)));
             Assert.That(connection.Scalar<long>("SELECT json_extract(artwork_json,'$.trackCount') FROM download_job WHERE id=1"), Is.EqualTo(1));
             Assert.That(merged.GetPending(connection), Is.Empty);
         });

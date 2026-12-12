@@ -247,14 +247,14 @@ internal sealed class ListQuery
         conditions.Add("e.counted=1 AND coalesce(r.title,p.name,a.name) IS NOT NULL");
         Search(spec, "coalesce(r.title_norm,p.name_norm,a.name_norm)");
         body = $"""
-            SELECT cast(e.surface_id AS INTEGER) id,coalesce(r.title,p.name,a.name) title,'' subtitle,
-                CASE e.surface_type WHEN 'album' THEN 'Albums' WHEN 'playlist' THEN 'Playlists' ELSE 'Artists' END kind,
+            SELECT coalesce(r.id,p.id,a.id) id,coalesce(r.title,p.name,a.name) title,'' subtitle,
+                CASE WHEN r.id IS NOT NULL THEN 'Albums' WHEN p.id IS NOT NULL THEN 'Playlists' ELSE 'Artists' END kind,
                 0 duration,CASE WHEN e.excluded=1 THEN 'excluded' ELSE 'visible' END status,NULL release_id,NULL album,NULL album_artist,
                 0 disc,0 number,art.sha256 cover,
-                CASE e.surface_type
-                    WHEN 'artist' THEN (SELECT count(DISTINCT t.id) FROM recording_artist ra JOIN v_track_visible t ON t.recording_id=ra.recording_id
+                CASE
+                    WHEN a.id IS NOT NULL THEN (SELECT count(DISTINCT t.id) FROM recording_artist ra JOIN v_track_visible t ON t.recording_id=ra.recording_id
                         WHERE ra.artist_id=a.id)
-                    WHEN 'playlist' THEN (SELECT count(*) FROM playlist_item pi WHERE pi.playlist_id=p.id AND (pi.track_id IS NULL
+                    WHEN p.id IS NOT NULL THEN (SELECT count(*) FROM playlist_item pi WHERE pi.playlist_id=p.id AND (pi.track_id IS NULL
                         OR EXISTS (SELECT 1 FROM v_track_status st WHERE st.track_id=pi.track_id AND st.status IN ('visible','missing'))))
                     ELSE 0 END tracks,
                 CASE e.surface_type WHEN 'artist' THEN (SELECT count(DISTINCT t.release_id) FROM recording_artist ra
@@ -263,11 +263,15 @@ internal sealed class ListQuery
                 NULL release_type,'' sort_key,'' alpha_bucket,a.mbid artist_mbid
             FROM play_event e LEFT JOIN release r ON e.surface_type='album' AND r.id=cast(e.surface_id AS INTEGER)
               AND EXISTS(SELECT 1 FROM v_track_visible t WHERE t.release_id=r.id)
-            LEFT JOIN playlist p ON e.surface_type='playlist' AND p.id=cast(e.surface_id AS INTEGER)
+            LEFT JOIN generated_issue g ON e.surface_type IN ('playlist','continue')
+              AND g.id=cast(substr(e.surface_id,7) AS INTEGER) AND e.surface_id='issue:'||g.id
+            LEFT JOIN playlist p ON p.id=CASE WHEN g.id IS NOT NULL THEN g.playlist_id
+                WHEN e.surface_type='playlist' THEN cast(e.surface_id AS INTEGER) END
+              AND (g.id IS NULL OR (p.kind='generated' AND p.created_at=g.created_at))
             LEFT JOIN artist a ON e.surface_type='artist' AND a.id=cast(e.surface_id AS INTEGER)
               AND EXISTS(SELECT 1 FROM recording_artist ra JOIN v_track_visible t ON t.recording_id=ra.recording_id WHERE ra.artist_id=a.id)
             LEFT JOIN artwork art ON art.id=r.artwork_id
-            {Where} GROUP BY e.surface_type,e.surface_id
+            {Where} GROUP BY r.id,p.id,a.id
             """;
         // e.excluded is the one of the last listen: SQLite takes a bare column from the row of max().
         order = "stamp DESC,kind,id";

@@ -2,6 +2,9 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Recommendations.Editions;
+using PocketMusic.Core.Recommendations.Taste;
+using PocketMusic.Editions;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Sources.Imports;
@@ -15,7 +18,7 @@ using PocketMusic.ViewModels;
 namespace PocketMusic.Home;
 
 /// <summary>
-/// The root of «Главная»: «Продолжить», «Недавно добавлено», «Любимое», or the empty state.
+/// The collection and recommendation slots of «Главная».
 /// </summary>
 public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposable
 {
@@ -68,10 +71,31 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// <param name="accountTransfers">
     /// Recovers interrupted account transfers.
     /// </param>
+    /// <param name="recommendations">
+    /// The shared slider, session and reactions.
+    /// </param>
+    /// <param name="editions">
+    /// Published lists. A host without generated lists keeps the collection shelves alone.
+    /// </param>
+    /// <param name="affinities">
+    /// Local artist preferences.
+    /// </param>
+    /// <param name="clock">
+    /// Local publication times and loading delays.
+    /// </param>
+    /// <param name="artwork">
+    /// Off-thread mosaics of local thumbnails.
+    /// </param>
     public HomeViewModel(IHomeSource source, INavigator navigator, ImportEntryViewModel? importEntry = null, ILogger<HomeViewModel>? logger = null,
         HistoryImportService? historyImports = null, LibraryActions? library = null, IAppSettings? settings = null,
-        AccountTransferService? accountTransfers = null, RecommendationActions? recommendations = null)
+        AccountTransferService? accountTransfers = null, RecommendationActions? recommendations = null,
+        EditionStore? editions = null, AffinityStore? affinities = null, TimeProvider? clock = null, HomeArtwork? artwork = null)
     {
+        Clock = clock ?? TimeProvider.System;
+        Artwork = artwork;
+        _editions = editions;
+        _affinities = affinities;
+        if (editions is not null) _timer = new EditionTimer(Clock, ReloadEditions);
         Recommendations = recommendations;
         _source = source;
         _navigator = navigator;
@@ -92,6 +116,10 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
         }
         _source.Changed += OnSourceChanged;
     }
+
+    partial void OnSnapshotChanged(HomeSnapshot value) => UpdateCollectionSlots();
+
+    partial void OnIsLoadedChanged(bool value) => UpdateCollectionSlots();
 
     internal int ContinueSkeletons { get; } = 2;
     internal int RecentSkeletons { get; } = 3;
@@ -117,7 +145,7 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// <summary>
     /// Gets whether the collection is empty.
     /// </summary>
-    public bool IsEmpty => IsLoaded && Snapshot.TrackCount == 0;
+    public bool IsEmpty => IsLoaded && !Snapshot.HasPlayable;
 
     /// <summary>
     /// Gets whether «Продолжить» is shown.
@@ -191,8 +219,11 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
                     return;
                 }
 
+                var refreshTaste = IsLoaded && (snapshot.TrackCount != Snapshot.TrackCount || snapshot.FavoritesCount != Snapshot.FavoritesCount ||
+                    snapshot.Continue.FirstOrDefault()?.TrackId != Snapshot.Continue.FirstOrDefault()?.TrackId);
                 Snapshot = snapshot;
                 IsLoaded = true;
+                if (refreshTaste) _ = LoadArtistsAsync();
                 var layout = FormattableString.Invariant($"{snapshot.Continue.Count},{Math.Min(snapshot.Recent.Count, 3)},{(snapshot.FavoritesCount > 0 ? 1 : 0)}");
                 if (_settings is not null && _savedLayout != layout)
                 {
@@ -307,6 +338,7 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// <inheritdoc />
     public void Dispose()
     {
+        StopSurfaces();
         _source.Changed -= OnSourceChanged;
     }
 

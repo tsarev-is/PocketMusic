@@ -343,6 +343,11 @@ public sealed record EditionState(EditionList List, int Slot, long? IssueId, Edi
     public bool Delayed { get; init; }
 
     /// <summary>
+    /// The owner has neither opened nor played this edition.
+    /// </summary>
+    public bool IsNew { get; init; }
+
+    /// <summary>
     /// The day of the edition.
     /// </summary>
     public DateOnly? Day { get; init; }

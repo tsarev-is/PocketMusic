@@ -31,7 +31,10 @@ namespace PocketMusic.Editions;
 /// <param name="PlaylistId">
 /// The tracks a queue was started from, for «Играет из».
 /// </param>
-public sealed record EditionRef(string Generator, int Slot = 0, long? IssueId = null, long? PlaylistId = null) : NavRef;
+public sealed record EditionRef(string Generator, int Slot = 0, long? IssueId = null, long? PlaylistId = null) : NavRef
+{
+    internal bool FromHome { get; init; }
+}
 
 /// <summary>
 /// A row of the page. Equal rows look the same; the key stays with the place.
@@ -76,7 +79,7 @@ public sealed class EditionViewModel : ObservableObject
     private readonly DiscoveryShelf? _shelf;
     private readonly OfferActions? _offers;
     private readonly LibraryEvents? _library;
-    private long? _issue;
+    private long? _issue, _seen;
     private EditionState? _state;
     private Edition? _edition;
     private ShelfView? _shelfView;
@@ -115,7 +118,7 @@ public sealed class EditionViewModel : ObservableObject
         _store = store;
         _clock = clock;
         _logger = logger;
-        _shelf = target.Generator == EditionCatalog.Discoveries.Generator && target.IssueId is null ? shelf : null;
+        _shelf = target.Generator == EditionCatalog.Discoveries.Generator && (target.IssueId is null || target.FromHome) ? shelf : null;
         _offers = offers;
         _library = library;
         List = EditionCatalog.Find(target.Generator) ?? EditionCatalog.Mix;
@@ -235,9 +238,9 @@ public sealed class EditionViewModel : ObservableObject
     /// <returns>
     /// The queue, or <see langword="null"/> when nothing can be played.
     /// </returns>
-    internal async Task<QueueContext?> QueueAsync(int? position, bool shuffle, ExposureLog? exposures)
+    internal static async Task<QueueContext?> QueueAsync(Edition? edition, int? position, bool shuffle, ExposureLog? exposures)
     {
-        if (_edition is not { } edition)
+        if (edition is null)
         {
             return null;
         }
@@ -250,7 +253,7 @@ public sealed class EditionViewModel : ObservableObject
         }
 
         var ids = rows.Select(r => r.TrackId!.Value).ToArray();
-        var source = new QueueSource(List.Generator, edition.PlaylistId?.ToString(System.Globalization.CultureInfo.InvariantCulture), edition.Title);
+        var source = EditionCatalog.Source(edition);
         var context = new QueueContext(source, ids, start, shuffle, OriginSurface: PlaybackSurfaces.Playlist);
         return edition.PlaylistId is { } playlist && exposures is not null && await exposures.EditionAsync(playlist, ids) is { } places
             ? context with { ListId = places.ListId, ListRows = places.Rows } : context;
@@ -265,8 +268,8 @@ public sealed class EditionViewModel : ObservableObject
     /// <returns>
     /// The new playlist, or <see langword="null"/> when the edition has no tracks of the collection.
     /// </returns>
-    internal async Task<long?> SaveAsync(PlaylistService playlists) =>
-        _edition is { } edition && edition.Rows.Where(r => r.TrackId is not null).Select(r => r.TrackId!.Value).ToArray() is { Length: > 0 } tracks
+    internal static async Task<long?> SaveAsync(Edition? edition, PlaylistService playlists) =>
+        edition is not null && edition.Rows.Where(r => r.TrackId is not null).Select(r => r.TrackId!.Value).ToArray() is { Length: > 0 } tracks
             ? await playlists.CreateAsync(EditionTexts.PlaylistName(edition), tracks) : null;
 
     /// <summary>
@@ -369,6 +372,11 @@ public sealed class EditionViewModel : ObservableObject
                 await read;
                 _failed = false;
                 Render();
+                if (_active && _edition is { } opened && _seen != opened.Id)
+                {
+                    await _store.MarkSeenAsync(opened.Id);
+                    _seen = opened.Id;
+                }
             }
             while (_again);
         }

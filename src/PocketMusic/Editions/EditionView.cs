@@ -260,7 +260,7 @@ public sealed class EditionView : UserControl
 
     private void Play(int? position, bool shuffle) => _actions.Run(async () =>
     {
-        if (await _model.QueueAsync(position, shuffle, _actions.Recommendations?.Exposures) is { } queue)
+        if (await EditionViewModel.QueueAsync(_model.Edition, position, shuffle, _actions.Recommendations?.Exposures) is { } queue)
         {
             await _actions.PlayQueueAsync(queue);
         }
@@ -268,7 +268,7 @@ public sealed class EditionView : UserControl
 
     private void Save() => _actions.Run(async () =>
     {
-        if (await _model.SaveAsync(_actions.Playlists) is { } playlist)
+        if (await EditionViewModel.SaveAsync(_model.Edition, _actions.Playlists) is { } playlist)
         {
             _actions.Messages.Show(new(EditionTexts.Saved, ActionLabel: EditionTexts.Open, Action: () => _actions.Open(new PlaylistRef(playlist))));
         }

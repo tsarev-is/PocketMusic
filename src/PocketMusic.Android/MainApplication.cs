@@ -451,6 +451,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<ITrackDetailsPresenter>(sp => sp.GetRequiredService<NowPlayingViewModel>());
         services.AddSingleton<PlaybackMessagePresenter>();
         services.AddSingleton<IHomeSource, LibraryHomeSource>();
+        services.AddSingleton<HomeArtwork>();
         services.AddSingleton<HomeViewModel>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Stats.IStatistics, PocketMusic.Core.Recommendations.Stats.StatisticsReader>();
         services.AddTransient<PocketMusic.Stats.StatisticsViewModel>();

@@ -47,14 +47,17 @@ internal sealed class LibraryMosaicCache(ThumbnailCache thumbnails)
         return new Bitmap(encoded);
     });
 
-    internal static byte[]? Compose(IReadOnlyList<string> paths)
+    internal static byte[]? Compose(IReadOnlyList<string?> paths, SKColor? fill = null)
     {
         const int edge = 160;
         using var result = new SKBitmap(2 * edge, 2 * edge);
         using var canvas = new SKCanvas(result);
-        for (var index = 0; index < 4; index++)
+        canvas.Clear(fill ?? SKColors.Transparent);
+        for (var index = 0; index < Math.Min(paths.Count, 4); index++)
         {
-            using var tile = SKBitmap.Decode(paths[index]);
+            if (paths[index] is not { } path) continue;
+            using var tile = SKBitmap.Decode(path);
+            if (tile == null && fill.HasValue) continue;
             if (tile == null) return null;
             using var image = SKImage.FromBitmap(tile);
             var side = Math.Min(tile.Width, tile.Height);

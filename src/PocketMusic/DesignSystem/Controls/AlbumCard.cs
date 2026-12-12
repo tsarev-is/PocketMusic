@@ -58,6 +58,11 @@ public sealed class AlbumCard : MediaCard
         HorizontalAlignment = HorizontalAlignment.Stretch;
         Cover.Width = Cover.Height = 64;
         layout.Children[0].VerticalAlignment = VerticalAlignment.Center;
+        WrapLabels();
+    }
+
+    internal void WrapLabels()
+    {
         foreach (var label in ((StackPanel)layout.Children[1]).Children.OfType<TextBlock>())
         {
             label.TextWrapping = TextWrapping.Wrap;

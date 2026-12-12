@@ -23,6 +23,7 @@ namespace PocketMusic.Home;
 /// </param>
 public sealed record HomeSnapshot(long TrackCount, IReadOnlyList<ContinueItem> Continue, IReadOnlyList<RecentAlbum> Recent, int FavoritesCount)
 {
+    internal bool HasPlayable { get; init; } = TrackCount > 0;
     internal bool ContinuePending { get; init; }
     internal bool RecentPending { get; init; }
     internal static HomeSnapshot Loading { get; } = new(0, [], [], 0) { ContinuePending = true, RecentPending = true };
@@ -154,6 +155,7 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
     {
         if (_writer is not null) await _writer.Ready.ConfigureAwait(false);
         var count = _queries.CountVisibleTracksAsync();
+        var playable = _queries.HasPlayableAsync();
         var recent = _queries.GetRecentlyAddedAlbumsAsync(RecentLimit);
         var resume = _continue.GetRecentAsync(ContinueLimit);
         if (sectionReady is not null)
@@ -161,12 +163,13 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
             await Task.WhenAny(recent, resume).ConfigureAwait(false);
             sectionReady(await SnapshotAsync().ConfigureAwait(false));
         }
-        await Task.WhenAll(count, recent, resume).ConfigureAwait(false);
+        await Task.WhenAll(count, recent, resume, playable).ConfigureAwait(false);
         if (sectionReady is not null)
             sectionReady(await SnapshotAsync().ConfigureAwait(false));
         await _favorites.EnsureLoadedAsync().ConfigureAwait(false);
         var favorites = await _favorites.GetFavoriteTracksAsync().ConfigureAwait(false);
-        return new(await count.ConfigureAwait(false), await resume.ConfigureAwait(false), await recent.ConfigureAwait(false), favorites.Count);
+        return new(await count.ConfigureAwait(false), await resume.ConfigureAwait(false), await recent.ConfigureAwait(false), favorites.Count)
+        { HasPlayable = await playable.ConfigureAwait(false) };
 
         async Task<HomeSnapshot> SnapshotAsync() => new(
             count.IsCompletedSuccessfully ? await count.ConfigureAwait(false) : 0,

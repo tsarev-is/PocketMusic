@@ -16,13 +16,13 @@ public sealed class ContinueTile : MediaCard
     /// <summary>
     /// Creates a resume tile with a two-line title.
     /// </summary>
-    public ContinueTile(string title) : base(title)
+    public ContinueTile(string title, bool wrap = false) : base(title)
     {
         MinHeight = 56;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         var row = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8 };
         row.Place(Cover, 0);
-        row.Place(Ui.Text(title, "Body", 2), 1);
+        row.Place(wrap ? Ui.Paragraph(title) : Ui.Text(title, "Body", 2), 1);
         Content = row;
     }
 }

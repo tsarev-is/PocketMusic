@@ -8,8 +8,7 @@ using PocketMusic.Core.Text;
 namespace PocketMusic.Core.Recommendations.Editions;
 
 /// <summary>
-/// The editions of the generated lists in the library database. An edition is written whole in one transaction and never changes
-/// afterwards: what it shows later is only whether its files are still there.
+/// Each frozen list of tracks is written in one transaction. File availability and first opening are tracked separately.
 /// </summary>
 /// <param name="writer">
 /// The writer of the library.
@@ -27,7 +26,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     private (TimeZoneInfo Zone, Task Done)? _followed;
 
     /// <summary>
-    /// Raised after new editions were written or an offer changed.
+    /// Raised after an edition is published or first seen, or an offer changes.
     /// </summary>
     public event Action? Changed;
 
@@ -35,6 +34,58 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     /// The time by the clock of the phone.
     /// </summary>
     internal DateTime Local => clock.GetLocalNow().DateTime;
+
+    /// <summary>
+    /// Marks just the edition that was opened or started. Reading headers and saving a playlist do not count.
+    /// </summary>
+    /// <param name="issueId">
+    /// The published issue ID.
+    /// </param>
+    /// <returns>
+    /// A task that completes after the first opening is recorded.
+    /// </returns>
+    public async Task MarkSeenAsync(long issueId)
+    {
+        if (await writer.ExecuteAsync(c => c.Execute(
+            "UPDATE generated_issue SET seen_at = @now WHERE id = @id AND seen_at IS NULL AND state = 'ready'",
+            ("@now", clock.GetUtcNow().ToUnixTimeMilliseconds()), ("@id", issueId))).ConfigureAwait(false) > 0)
+            Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// The newest visible edition of each slot. A different mix can have a different publication day.
+    /// </summary>
+    /// <param name="list">
+    /// The scheduled list to read.
+    /// </param>
+    /// <returns>
+    /// Visible cards in slot order, or a hint when there is no edition.
+    /// </returns>
+    public async Task<IReadOnlyList<EditionState>> HomeAsync(EditionList list)
+    {
+        await ReadyAsync(default).ConfigureAwait(false);
+        return await writer.Database.ReadAsync(c => States(c, list, home: true)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Four distinct local covers in track order, including offers that have since been downloaded.
+    /// </summary>
+    /// <param name="issueId">
+    /// The published issue ID.
+    /// </param>
+    /// <returns>
+    /// Up to four distinct artwork IDs.
+    /// </returns>
+    public Task<IReadOnlyList<long>> CoversAsync(long issueId) =>
+        writer.Database.ReadAsync<IReadOnlyList<long>>(c => c.Query(
+            $"""
+            SELECT {Sql.HomeCover} AS art
+            FROM generated_issue_item i LEFT JOIN release_offer o ON o.id = i.offer_id
+            JOIN v_track_visible t ON t.id = coalesce(i.track_id, o.owned_track_id)
+            LEFT JOIN release r ON r.id = t.release_id LEFT JOIN v_track_playable_file p ON p.track_id = t.id
+            LEFT JOIN file f ON f.id = p.file_id
+            WHERE i.issue_id = @id AND art IS NOT NULL GROUP BY art ORDER BY min(i.pos) LIMIT 4
+            """, r => r.GetInt64(0), ("@id", issueId)));
 
     /// <summary>
     /// What every list shows now.
@@ -465,17 +516,27 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         $"SELECT id FROM generated_issue WHERE generator = @list AND slot = @slot AND state = 'ready' AND {Visible} ORDER BY issue_date DESC LIMIT 1",
         [("@list", list.Generator), ("@slot", slot), Moment()]);
 
-    private IReadOnlyList<EditionState> States(SqliteConnection connection, EditionList list)
+    private IReadOnlyList<EditionState> States(SqliteConnection connection, EditionList list, bool home = false)
     {
         var local = Local;
+        // An empty run or a run with fewer mixes still arrived on time. Home keeps the last
+        // playable card of each slot, while the list page shows the actual result of the latest run.
+        var latest = home ? "slot_rank = 1" : "issue_date = last_run";
         var rows = connection.Query(
             $"""
-            SELECT id, slot, issue_date, state, hint, subtitle, cold_start FROM generated_issue WHERE generator = @list AND {Visible}
-                AND issue_date = (SELECT max(issue_date) FROM generated_issue WHERE generator = @list AND {Visible})
-            ORDER BY slot
+            WITH visible_issues AS (
+                SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at,
+                    max(issue_date) OVER () AS last_run,
+                    max(issue_date) OVER (PARTITION BY slot) AS slot_run,
+                    row_number() OVER (PARTITION BY slot ORDER BY state = 'ready' DESC, issue_date DESC) AS slot_rank
+                FROM generated_issue WHERE generator = @list AND {Visible}
+            )
+            SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, last_run, slot_run = last_run
+            FROM visible_issues WHERE {latest} ORDER BY slot
             """,
             r => (Id: r.GetInt64(0), Slot: r.GetInt32(1), Day: EditionSchedule.ParseDay(r.GetString(2)), Ready: r.GetString(3) == "ready", Hint: r.GetStringOrNull(4),
-                Subtitle: r.GetStringOrNull(5), Cold: r.GetBoolean(6)), [("@list", list.Generator), Moment()]);
+                Subtitle: r.GetStringOrNull(5), Cold: r.GetBoolean(6), Unseen: r.IsDBNull(7),
+                LastRun: EditionSchedule.ParseDay(r.GetString(8)), InLastRun: r.GetBoolean(9)), [("@list", list.Generator), Moment()]);
         var next = EditionSchedule.Next(list, local);
         if (rows.Count == 0)
         {
@@ -486,7 +547,8 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         return rows.Select(row => new EditionState(list, row.Slot, row.Ready ? row.Id : null,
             row.Ready ? null : Enum.TryParse<EditionHint>(row.Hint, out var hint) ? hint : EditionHint.NotReady)
         {
-            Delayed = row.Day < due,
+            Delayed = row.InLastRun && row.LastRun < due,
+            IsNew = row.Ready && row.Unseen,
             Day = row.Day,
             Next = next,
             Subtitle = row.Subtitle,

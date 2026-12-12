@@ -678,6 +678,9 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
             return null;
         }
 
+        if (Core.Recommendations.Editions.EditionCatalog.IssueOf(source) is { } issue)
+            return new Editions.EditionRef(source.Type, IssueId: issue);
+
         long.TryParse(source.Id, out var id);
         return source.Type switch
         {

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -64,6 +65,7 @@ public sealed class HomeAndLyricsViewTests
         Assert.That((lastPartial.ContinuePending, lastPartial.RecentPending), Is.EqualTo((false, false)));
         Assert.That(lastPartial.Continue, Is.EqualTo(resume.Items));
         Assert.That(complete.TrackCount, Is.EqualTo(1));
+        Assert.That(complete.HasPlayable, Is.False, "a missing file cannot supply the radio");
         Assert.That(complete.Recent, Is.EqualTo(lastPartial.Recent));
     }
 
@@ -266,6 +268,21 @@ public sealed class HomeAndLyricsViewTests
 
         Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Home));
         Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new SettingsRef()));
+    }
+
+    [AvaloniaTest]
+    public async Task ContinueTilesNameTheQueueAndEveryKindOfRadio()
+    {
+        await using var shell = ShellHarness.Create();
+        var kinds = new[] { ResumeObjectType.Queue, ResumeObjectType.MyRadio, ResumeObjectType.ArtistRadio,
+            ResumeObjectType.AlbumRadio, ResumeObjectType.PlaylistRadio, ResumeObjectType.TrackRadio };
+        var titles = new[] { "Очередь", "Моё радио", "Радио · Группа", "Радио · Альбом", "Радио · Дорога", "Радио · Песня" };
+        shell.HomeSource.Snapshot = new(10, kinds.Select((kind, i) => FakeHomeSource.Item(i, titles[i]) with { ObjectType = kind }).ToList(), [], 0);
+        await shell.Home.RefreshAsync();
+        shell.Pump();
+        var tiles = shell.Get<UniformGrid>("ContinueTiles").Children.OfType<ContinueTile>().ToArray();
+        Assert.That(tiles.Select(AutomationProperties.GetName), Is.EqualTo(new[] { "Очередь, продолжить" }
+            .Concat(titles.Skip(1).Select(title => $"Радио „{title}“, продолжить"))));
     }
 
     [AvaloniaTest]

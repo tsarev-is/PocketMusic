@@ -55,16 +55,17 @@ public sealed class ResumePointRepository
             connection.Execute(
                 """
                 INSERT INTO resume_point (
-                    object_type, object_id, track_id, source_index, position_ms, finished, source_track_ids, updated_at_utc)
+                    object_type, object_id, track_id, source_index, position_ms, finished, source_track_ids, updated_at_utc, radio_title)
                 VALUES (
-                    @type, @id, @track, @index, @position, @finished, @tracks, @updated)
+                    @type, @id, @track, @index, @position, @finished, @tracks, @updated, @radio)
                 ON CONFLICT (object_type, object_id) DO UPDATE SET
                     track_id = excluded.track_id,
                     source_index = excluded.source_index,
                     position_ms = excluded.position_ms,
                     finished = excluded.finished,
                     source_track_ids = CASE WHEN @writeTracks = 1 THEN excluded.source_track_ids ELSE resume_point.source_track_ids END,
-                    updated_at_utc = excluded.updated_at_utc
+                    updated_at_utc = excluded.updated_at_utc,
+                    radio_title = excluded.radio_title
                 """,
                 ("@type", point.ObjectType.ToCode()),
                 ("@id", point.ObjectId),
@@ -74,6 +75,7 @@ public sealed class ResumePointRepository
                 ("@finished", point.Finished ? 1 : 0),
                 ("@tracks", json),
                 ("@updated", point.UpdatedAtUtc),
+                ("@radio", point.RadioTitle),
                 ("@writeTracks", writeSourceTracks ? 1 : 0));
         }, cancellationToken).ConfigureAwait(false);
     }
@@ -101,7 +103,7 @@ public sealed class ResumePointRepository
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         return await _writer.Database.ReadAsync(connection => connection.Query(
             """
-            SELECT object_type, object_id, track_id, source_index, position_ms, finished, source_track_ids, updated_at_utc
+            SELECT object_type, object_id, track_id, source_index, position_ms, finished, source_track_ids, updated_at_utc, radio_title
             FROM resume_point
             WHERE object_type = @type AND object_id = @id
             """,
@@ -124,7 +126,7 @@ public sealed class ResumePointRepository
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         return await _writer.Database.ReadAsync<IReadOnlyList<ResumePointRecord>>(connection => connection.Query(
             """
-            SELECT object_type, object_id, track_id, source_index, position_ms, finished, source_track_ids, updated_at_utc
+            SELECT object_type, object_id, track_id, source_index, position_ms, finished, source_track_ids, updated_at_utc, radio_title
             FROM resume_point
             ORDER BY updated_at_utc DESC, object_type ASC, object_id DESC
             """,
@@ -192,5 +194,5 @@ public sealed class ResumePointRepository
         r.GetInt64(4),
         r.GetInt64(5) != 0,
         DeserializeTrackIds(r.GetStringOrNull(6)),
-        r.GetInt64(7));
+        r.GetInt64(7)) { RadioTitle = r.GetStringOrNull(8) };
 }

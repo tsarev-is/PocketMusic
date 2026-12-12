@@ -368,6 +368,39 @@ public sealed class EndlessQueueTests
         Assert.That(rig.Queue.Upcoming.Where(e => e.Part == QueuePart.Source).Select(e => e.TrackId), Has.Exactly(3).Items.And.None.EqualTo(refused[0]));
     }
 
+    [Test]
+    public async Task ContinueRestartsEachSeedWithNewRecommendationsInsteadOfRestoringTheOldQueue()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var library = rig.Taste.Library;
+        var repo = new ResumePointRepository(library.Writer);
+        var points = new ResumePointStore(repo, library.Time, library.Log.For<ResumePointStore>());
+        using var resume = new ContinueService(library.Database, repo, points, library.Events,
+            new DatabaseContinuePlaylistSource(library.Database), rig.Playback.Catalogue, rig.Playback,
+            library.Log.For<ContinueService>(), radio: rig.Endless);
+        var artist = new RadioSeed(RadioSeedKind.Artist, rig.ArtistOf(rig.Rock[0]));
+        foreach (var seed in new[] { RadioSeed.MyRadio, artist })
+        {
+            var title = seed == artist ? "Радио · Рок 0" : "Моё радио";
+            await rig.Endless.PlayAsync(seed, title);
+            await rig.SettleAsync();
+            points.OnSnapshotSaved(new(rig.Queue, 47000));
+            await points.FlushAsync();
+        }
+
+        var items = await resume.GetRecentAsync();
+        Assert.That(items.Select(i => i.Title), Is.EqualTo(new[] { "Радио · Рок 0", "Моё радио" }));
+        foreach (var item in items.Reverse())
+        {
+            var before = rig.Playback.LastContext!.ListId;
+            Assert.That(await resume.ResumeAsync(item.Target), Is.True);
+            await rig.SettleAsync();
+            Assert.That(RadioSeed.Of(rig.Queue.Source), Is.EqualTo(item.ObjectType == ResumeObjectType.MyRadio ? RadioSeed.MyRadio : artist));
+            Assert.That(rig.Playback.LastContext!.StartPositionMs, Is.Zero);
+            Assert.That(rig.Playback.LastContext.ListId, Is.Not.EqualTo(before));
+        }
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         internal Rig(TasteRig taste)

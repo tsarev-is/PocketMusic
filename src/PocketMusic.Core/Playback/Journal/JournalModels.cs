@@ -121,9 +121,39 @@ public enum ResumeObjectType
     Playlist,
 
     /// <summary>
-    /// Single slot (<c>object_id = 0</c>) for any non-album, non-playlist queue source.
+    /// Single slot for other queue sources.
     /// </summary>
     Queue,
+
+    /// <summary>
+    /// A frozen edition identified by generated_issue.id.
+    /// </summary>
+    Edition,
+
+    /// <summary>
+    /// Personal radio.
+    /// </summary>
+    MyRadio,
+
+    /// <summary>
+    /// Radio seeded by a track.
+    /// </summary>
+    TrackRadio,
+
+    /// <summary>
+    /// Radio seeded by an artist.
+    /// </summary>
+    ArtistRadio,
+
+    /// <summary>
+    /// Radio seeded by an album.
+    /// </summary>
+    AlbumRadio,
+
+    /// <summary>
+    /// Radio seeded by a playlist.
+    /// </summary>
+    PlaylistRadio,
 }
 
 /// <summary>
@@ -317,6 +347,12 @@ public static class JournalCodes
         ResumeObjectType.Album => "album",
         ResumeObjectType.Playlist => "playlist",
         ResumeObjectType.Queue => "queue",
+        ResumeObjectType.Edition => "edition",
+        ResumeObjectType.MyRadio => "my_radio",
+        ResumeObjectType.TrackRadio => "track_radio",
+        ResumeObjectType.ArtistRadio => "artist_radio",
+        ResumeObjectType.AlbumRadio => "album_radio",
+        ResumeObjectType.PlaylistRadio => "playlist_radio",
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
@@ -334,6 +370,12 @@ public static class JournalCodes
         "album" => ResumeObjectType.Album,
         "playlist" => ResumeObjectType.Playlist,
         "queue" => ResumeObjectType.Queue,
+        "edition" => ResumeObjectType.Edition,
+        "my_radio" => ResumeObjectType.MyRadio,
+        "track_radio" => ResumeObjectType.TrackRadio,
+        "artist_radio" => ResumeObjectType.ArtistRadio,
+        "album_radio" => ResumeObjectType.AlbumRadio,
+        "playlist_radio" => ResumeObjectType.PlaylistRadio,
         _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Unknown resume_point object_type."),
     };
 }
@@ -528,7 +570,20 @@ public sealed record ResumePointRecord(
     long PositionMs,
     bool Finished,
     IReadOnlyList<long>? SourceTrackIds,
-    long UpdatedAtUtc);
+    long UpdatedAtUtc)
+{
+    internal string? RadioTitle { get; init; }
+
+    internal Recommendations.Endless.RadioSeed? Radio => ObjectType switch
+    {
+        ResumeObjectType.MyRadio => new(Recommendations.Endless.RadioSeedKind.Taste, ObjectId),
+        ResumeObjectType.TrackRadio => new(Recommendations.Endless.RadioSeedKind.Track, ObjectId),
+        ResumeObjectType.ArtistRadio => new(Recommendations.Endless.RadioSeedKind.Artist, ObjectId),
+        ResumeObjectType.AlbumRadio => new(Recommendations.Endless.RadioSeedKind.Album, ObjectId),
+        ResumeObjectType.PlaylistRadio => new(Recommendations.Endless.RadioSeedKind.Playlist, ObjectId),
+        _ => null,
+    };
+}
 
 /// <summary>
 /// Denormalised play statistics for a library track (<c>listen_stats</c>).

@@ -78,11 +78,14 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
 
     internal IHaptics? Haptics => _haptics;
 
+    internal string? RadioLabel => !Session.IsPreview && Core.Recommendations.Endless.RadioSeed.Of(Session.Queue.Source) is not null
+        ? ShellTexts.PlayingFrom(Session.Queue.Source) : null;
+
     /// <summary>
     /// Gets the name TalkBack reads for the mini player.
     /// </summary>
     public string AccessibleName => (Session.IsPreview ? PreviewLabel.ToLowerInvariant() + ": " : "")
-        + ShellTexts.MiniPlayerName(Session.Title, Session.Artist, Session.IsPlaying);
+        + ShellTexts.MiniPlayerName(Session.Title, Session.Artist, Session.IsPlaying) + (RadioLabel is { } label ? ", " + label : "");
 
     /// <summary>
     /// Gets the badge of a preview: «ПРЕВЬЮ», or «ПРЕВЬЮ · YouTube Music» when the fragment is of another copy of the card than the one

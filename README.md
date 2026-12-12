@@ -411,6 +411,15 @@ older one, whose task then ends with `OperationCanceledException`.
 
 ### Generated lists and radio
 
+Home keeps the generated lists in fixed places. Tap an edition to open it or hold its card to play, shuffle or save it.
+Opening or playing it clears «Новый выпуск» for that edition. Saving alone keeps the mark. When an update is late,
+the last available edition stays on the shelf. «Продолжить» resumes the exact edition by its issue ID while the library
+retains it, even after its temporary playlist expires. A radio tile starts a fresh queue from the same seed.
+
+Tap the play button on «Моё радио» to start immediately, or tap the rest of the card to adjust «Знакомое и новое».
+The same slider is in the Home menu alongside «Не учитывать эту сессию». The artist shelf uses positive artist
+affinity from the local taste profile. With no history, the radio artwork comes from recently added albums.
+
 `Recommendations/Editions` makes the generated lists. `EditionSchedule` knows the day and hour of each list by the clock of the phone;
 `EditionService.RunDueAsync` makes what is missing on a thread of the lowest priority; `EditionGenerators` choose and `EditionComposer`
 applies the common rules (at most 30 % of the previous edition, 50 % from a small pool, no edition when nothing is new, quotas, seven

@@ -18,10 +18,9 @@ using PocketMusic.Texts;
 namespace PocketMusic.Home;
 
 /// <summary>
-/// The root of «Главная»: a header that leaves on scrolling down and returns on scrolling up, then «Продолжить»,
-/// «Недавно добавлено» and «Любимое» in a fixed order, or the empty state.
+/// The fixed shelves of «Главная», its scrolling header and the first-run actions.
 /// </summary>
-public sealed class HomeView : Grid
+public sealed partial class HomeView : Grid
 {
     private readonly HomeViewModel _model;
     private readonly ScrollViewer _scroll = new() { Name = "HomeScroll" };
@@ -66,6 +65,9 @@ public sealed class HomeView : Grid
         _more.IsVisible = model.Recommendations is not null;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { stats, _settings, _more } };
         _header = new RootHeader(ShellTexts.Home, "RootHeader", buttons) { Name = "HomeHeader" };
+        _header.Title.TextWrapping = TextWrapping.Wrap;
+        _header.Title.TextTrimming = TextTrimming.None;
+        _header.Title.MaxLines = 0;
         _header.RenderTransform = _headerShift;
         _header.VerticalAlignment = VerticalAlignment.Top;
         _header.ZIndex = 1;
@@ -109,7 +111,9 @@ public sealed class HomeView : Grid
 
         _transfer = new SettingsRow(AccountTransferTexts.Interrupted, null, model.OpenAccountTransfer)
         { IsVisible = model.TransferInterrupted, Name = "HomeTransferInterrupted", Margin = new Thickness(16, 0) };
-        _sections.Children.AddRange([interrupted, _transfer, _continue, _recent, _favoritesSkeleton, _favorites, _empty]);
+        _sections.Children.AddRange([interrupted, _transfer]);
+        AddSlots();
+        _sections.Children.Add(_empty);
         _scroll.Content = _sections;
         _scroll.ScrollChanged += (_, _) => OnScrolled();
         Children.Add(_scroll);
@@ -118,7 +122,17 @@ public sealed class HomeView : Grid
 
         ViewLifetime.Observe(this, model, OnModelChanged);
         ViewLifetime.While(this, () => model.ScrollToTopRequested += ScrollToTop, () => model.ScrollToTopRequested -= ScrollToTop);
-        AttachedToVisualTree += (_, _) => _ = model.RefreshAsync();
+        ViewLifetime.While(this, model.StartSurfaces, model.StopSurfaces);
+        AttachedToVisualTree += async (_, _) =>
+        {
+            var refresh = model.RefreshAsync();
+            if (!model.IsLoaded)
+            {
+                await Task.WhenAny(refresh, Task.Delay(TimeSpan.FromMilliseconds(150), model.Clock));
+                _startupDelayElapsed = true;
+                OnModelChanged(null);
+            }
+        };
     }
 
     /// <summary>
@@ -133,6 +147,7 @@ public sealed class HomeView : Grid
     {
         _scroll.Offset = default;
         _headerShift.Y = 0;
+        _header.IsHitTestVisible = true;
     }
 
     // The slider applies while it moves; the switch closes the sheet like every item of a menu.
@@ -161,11 +176,15 @@ public sealed class HomeView : Grid
         var delta = offset - _lastOffset;
         _lastOffset = offset;
         var height = _header.Bounds.Height;
-        _headerShift.Y = Math.Clamp(_headerShift.Y - delta, -height, 0);
+        var before = _headerShift.Y;
+        if (delta != 0) _headerShift.Y = delta > 0 ? -height : 0;
         if (offset <= 0)
         {
             _headerShift.Y = 0;
         }
+
+        if (before != _headerShift.Y && Ui.Animations)
+            DesignSystem.Motion.Motion.SlideY(_header, DesignSystem.Motion.Motion.Short, before - _headerShift.Y, 0);
 
         // A header that has left must not be reachable by TalkBack or touch.
         _header.IsHitTestVisible = _headerShift.Y > -height;
@@ -195,9 +214,16 @@ public sealed class HomeView : Grid
         _transfer.IsVisible = _model.TransferInterrupted;
         var snapshot = _model.Snapshot;
         _empty.IsVisible = _model.IsEmpty;
-        _continue.IsVisible = (snapshot.ContinuePending && _model.ContinueSkeletons > 0) || _model.HasContinue;
-        _favoritesSkeleton.IsVisible = !_model.IsLoaded && _model.FavoritesSkeleton && !_model.HasFavorites;
-        _favorites.IsVisible = _model.HasFavorites;
+        if (property is null or nameof(HomeViewModel.Slots) or nameof(HomeViewModel.Snapshot) or nameof(HomeViewModel.IsEmpty))
+            foreach (var section in _places.Keys) RefreshPlace(section);
+        var resume = _model.Slot(HomeSection.Continue).State;
+        var favorites = _model.Slot(HomeSection.Favorites).State;
+        _continueTiles.Opacity = resume == SlotState.Loading && !_startupDelayElapsed ? 0 : 1;
+        _recent.Opacity = _model.Slot(HomeSection.Recent).State == SlotState.Loading && !_startupDelayElapsed ? 0 : 1;
+        _favoritesSkeleton.IsVisible = favorites == SlotState.Loading && _model.FavoritesSkeleton;
+        _favoritesSkeleton.Opacity = _startupDelayElapsed ? 1 : 0;
+        _continue.IsVisible = resume == SlotState.Data || (resume == SlotState.Loading && _model.ContinueSkeletons > 0);
+        _favorites.IsVisible = favorites == SlotState.Data;
         if (property is null or nameof(HomeViewModel.Snapshot))
         {
             if (_continuePending != snapshot.ContinuePending || !_shownContinue.SequenceEqual(snapshot.Continue))
@@ -216,16 +242,21 @@ public sealed class HomeView : Grid
             var text = _model.FavoritesText;
             var label = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(12, 0) };
             label.Place(new PmIcon { Text = Icons.Favorite, IsFilled = true }, 0);
-            label.Place(Ui.Text(text, "Headline"), 1);
+            label.Place(Ui.Paragraph(text, "Headline"), 1);
             _favorites.Content = label;
             AutomationProperties.SetName(_favorites, text);
         }
         if (!_recentInteraction.IsActive)
-            _recent.IsVisible = ShowRecent(snapshot);
+            _recent.IsVisible = ShowRecent();
     }
 
     private void UpdateRecent(HomeSnapshot snapshot)
     {
+        if (!_recentNear)
+        {
+            _recent.MinHeight = 60 + (snapshot.Recent.Count == 1 ? 144 : 196);
+            return;
+        }
         if (_recentInteraction.IsActive)
         {
             _refreshRecentAfterRelease = true;
@@ -246,16 +277,23 @@ public sealed class HomeView : Grid
                 _recent.SetItems(_recentOrder.Arrange(snapshot.Recent, album => album.Id).Select(RecentCard).ToList());
         }
         _recent.SetActionEnabled(!snapshot.RecentPending);
-        _recent.IsVisible = ShowRecent(snapshot);
+        _recent.IsVisible = ShowRecent();
     }
 
-    private bool ShowRecent(HomeSnapshot snapshot) =>
-        (snapshot.RecentPending && _model.RecentSkeletons > 0) || _model.HasRecent;
+    private bool ShowRecent() => _model.Slot(HomeSection.Recent).State switch
+    {
+        SlotState.Loading => _model.RecentSkeletons > 0,
+        SlotState.Data => true,
+        _ => false,
+    };
 
     private AlbumCard RecentCard(RecentAlbum album)
     {
         var clock = Ui.Service<TimeProvider>() ?? TimeProvider.System;
         var card = new AlbumCard(album.Title, album.AlbumArtist, DateTimeOffset.FromUnixTimeMilliseconds(album.AddedAt), clock);
+        if (_large) card.WrapLabels();
+        AutomationProperties.SetName(card, $"Альбом „{album.Title}“, {album.AlbumArtist}" +
+            (TrackBadges.IsNew(DateTimeOffset.FromUnixTimeMilliseconds(album.AddedAt), clock.GetUtcNow()) ? ", новый" : ""));
         card.Cover.Fallback = ArtworkPlaceholders.ForRelease(album.Id);
         card.Click += (_, _) => _model.OpenAlbum(album);
         if (_model.HasAlbumMenu) card.MenuRequested += () => _model.ShowAlbumMenu(album);
@@ -265,8 +303,17 @@ public sealed class HomeView : Grid
 
     private ContinueTile Tile(ContinueItem item)
     {
-        var tile = new ContinueTile(item.Title) { Name = "ContinueTile" + item.ObjectId };
+        var tile = new ContinueTile(item.Title, _large) { Name = "ContinueTile" + item.ObjectId };
         tile.Margin = new Thickness(0, 0, 8, 8);
+        var type = item.ObjectType switch
+        {
+            ResumeObjectType.Edition => "Подборка",
+            ResumeObjectType.Album => "Альбом",
+            ResumeObjectType.Playlist => "Плейлист",
+            ResumeObjectType.Queue => "Очередь",
+            _ => "Радио",
+        };
+        AutomationProperties.SetName(tile, type == item.Title ? $"{type}, продолжить" : $"{type} „{item.Title}“, продолжить");
 
         // Every tile fills its cell: the two of a row are equally wide.
         tile.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -315,7 +362,8 @@ public sealed class HomeView : Grid
         public void OnNext(object? value)
         {
             var scale = value is double d ? d : 1;
-            view._continueTiles.Columns = scale >= 1.5 ? 1 : 2;
+            view._large = scale >= 1.5;
+            view._continueTiles.Columns = view._large ? 1 : 2;
         }
     }
 }

@@ -1,3 +1,5 @@
+using Avalonia;
+using Avalonia.Headless;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
@@ -139,6 +141,38 @@ public sealed class RecommendationViewTests
 
         h.Click(Row(h, "Не учитывать эту сессию"));
         Assert.That(h.Recommendations.Session.IsActive, Is.True);
+        Assert.That(h.View.Sheets.IsOpen, Is.False);
+        Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Сессия не учитывается"));
+        h.Click("HomeMenuButton");
+        Assert.That(Row(h, "Не учитывать эту сессию, включено"), Is.Not.Null);
+        h.Shell.HandleBack();
+        h.Pump();
+        Assert.That(h.View.Sheets.IsOpen, Is.False);
+        Assert.That(h.Shell.SelectedTab.Stack.Top, Is.SameAs(h.Shell.SelectedTab.Stack.Root));
+        h.Snackbars.Activate(h.Snackbars.Current!);
+        Assert.That(h.Recommendations.Session.IsActive, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task HomeMenuDismissesOnShadeAndDownwardSwipeWithoutChangingTabs()
+    {
+        await using var h = ShellHarness.Create(recommendations: true);
+        h.Click("HomeMenuButton");
+        using (var tap = h.Window.TouchBegin(new Point(120, 120)))
+            h.Window.TouchEnd(tap, new Point(120, 120));
+        Assert.That(h.View.Sheets.IsOpen, Is.False);
+        h.Click("HomeMenuButton");
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(320));
+        h.Pump();
+        var sheet = h.View.Sheets.Current!;
+        var start = new Point(180, h.BoundsInWindow(sheet).Top + 9);
+        var end = start + new Vector(0, sheet.Bounds.Height * .45);
+        using var finger = h.Window.TouchBegin(start);
+        h.Window.TouchMove(finger, start + new Vector(0, 8));
+        h.Window.TouchMove(finger, end);
+        h.Window.TouchEnd(finger, end);
+        Assert.That(h.View.Sheets.IsOpen, Is.False);
+        Assert.That(h.Shell.SelectedTab.Id, Is.EqualTo(PocketMusic.Shell.TabId.Home));
     }
 
     [AvaloniaTest]

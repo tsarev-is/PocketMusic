@@ -4,6 +4,10 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Text;
+using PocketMusic.Core.Recommendations;
+using PocketMusic.Core.Recommendations.Editions;
+using PocketMusic.Core.Recommendations.Endless;
+using PocketMusic.Core.Recommendations.Evaluation;
 
 namespace PocketMusic.Core.Playback.Journal;
 
@@ -235,6 +239,9 @@ public sealed class ContinueService : IContinueProvider, IDisposable
     public const string QueueTitle = "Очередь";
 
     private readonly LibraryDatabase _database;
+    private readonly EditionStore? _editions;
+    private readonly EndlessQueue? _radio;
+    private readonly ExposureLog? _exposures;
     private readonly ResumePointRepository _repository;
     private readonly ResumePointStore _store;
     private readonly LibraryEvents _libraryEvents;
@@ -260,9 +267,12 @@ public sealed class ContinueService : IContinueProvider, IDisposable
         IPlaybackCatalogue catalogue,
         IPlaybackService playback,
         ILogger<ContinueService> logger,
-        IStorageAccess? storageAccess = null)
+        IStorageAccess? storageAccess = null, EditionStore? editions = null, EndlessQueue? radio = null, ExposureLog? exposures = null)
     {
         _database = database;
+        _editions = editions;
+        _radio = radio;
+        _exposures = exposures;
         _repository = repository;
         _store = store;
         _libraryEvents = libraryEvents;
@@ -345,11 +355,27 @@ public sealed class ContinueService : IContinueProvider, IDisposable
             return false;
         }
 
+        if (point.Radio is { } seed && point.RadioTitle is { } title)
+            return _radio is not null && await _radio.PlayAsync(seed, title, cancellationToken).ConfigureAwait(false) == RecommendationOutcome.Ready;
+
+        long? generatedPlaylist = null;
         QueueSource source;
         IReadOnlyList<CandidateTrack> allCandidates;
 
         switch (target.ObjectType)
         {
+            case ResumeObjectType.Edition:
+            {
+                if (_editions is null || await _editions.OpenAsync(target.ObjectId, cancellationToken).ConfigureAwait(false) is not { } edition)
+                    return false;
+
+                source = EditionCatalog.Source(edition);
+                generatedPlaylist = edition.PlaylistId;
+                allCandidates = await LoadTrackListCandidatesAsync(edition.Rows.Where(r => r.TrackId.HasValue)
+                    .Select(r => r.TrackId!.Value).ToArray(), cancellationToken).ConfigureAwait(false);
+                break;
+            }
+
             case ResumeObjectType.Album:
             {
                 var album = await LoadAlbumCandidatesAsync(target.ObjectId, cancellationToken).ConfigureAwait(false);
@@ -423,6 +449,10 @@ public sealed class ContinueService : IContinueProvider, IDisposable
             StartPositionMs: startPositionMs,
             OriginSurface: PlaybackSurfaces.Continue,
             SourceIndices: playableSourceIndices);
+
+        if (generatedPlaylist is { } playlistId && _exposures is not null &&
+            await _exposures.EditionAsync(playlistId, playableIds, cancellationToken).ConfigureAwait(false) is { } places)
+            context = context with { ListId = places.ListId, ListRows = places.Rows };
 
         await _playback.PlayContext(context).ConfigureAwait(false);
         return true;
@@ -501,8 +531,30 @@ public sealed class ContinueService : IContinueProvider, IDisposable
 
     private async Task<ContinueItem?> TryMaterializeItemAsync(ResumePointRecord point, CancellationToken cancellationToken)
     {
+        if (point.Radio is not null && point.RadioTitle is { } title)
+            return new(point.ObjectType, point.ObjectId, title, null, null, point.TrackId, 0, false, point.UpdatedAtUtc);
+
         switch (point.ObjectType)
         {
+            case ResumeObjectType.Edition:
+            {
+                // A shelf read needs neither the reasons nor the external offers of the edition.
+                var head = await _database.ReadAsync(c => c.Query(
+                    $"""
+                    SELECT g.generator, g.slot, {Sql.HomeCover}, p.path
+                    FROM generated_issue g JOIN generated_issue_item i ON i.issue_id = g.id
+                    LEFT JOIN release_offer o ON o.id = i.offer_id
+                    JOIN v_track_visible t ON t.id = coalesce(i.track_id, o.owned_track_id)
+                    JOIN v_track_playable_file p ON p.track_id = t.id
+                    JOIN file f ON f.id = p.file_id LEFT JOIN release r ON r.id = t.release_id
+                    WHERE g.id = @id ORDER BY i.pos
+                    """, r => (List: EditionCatalog.Find(r.GetString(0)), Slot: r.GetInt32(1),
+                        Art: r.GetInt64OrNull(2), Path: r.GetString(3)), ("@id", point.ObjectId)), cancellationToken).ConfigureAwait(false);
+                var row = head.FirstOrDefault(r => IsPlayable("visible", r.Path));
+                return row.List is null ? null : new(point.ObjectType, point.ObjectId, row.List.TitleOf(row.Slot), null,
+                    row.Art, point.TrackId, point.PositionMs, point.Finished, point.UpdatedAtUtc);
+            }
+
             case ResumeObjectType.Album:
             {
                 var album = await LoadAlbumCandidatesAsync(point.ObjectId, cancellationToken).ConfigureAwait(false);

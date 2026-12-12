@@ -7,6 +7,9 @@ namespace PocketMusic.Core.Library.Data;
 /// </summary>
 internal static class Sql
 {
+    // Home uses the same artwork for a track on a list, in artist radio and in «Продолжить».
+    internal const string HomeCover = "coalesce(r.artwork_id, f.artwork_id, f.folder_artwork_id)";
+
     public static int Execute(this SqliteConnection connection, string sql, params (string Name, object? Value)[] parameters)
     {
         using var command = Create(connection, sql, parameters);

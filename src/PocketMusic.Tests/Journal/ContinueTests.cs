@@ -8,6 +8,8 @@ using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Tests.Library;
+using PocketMusic.Core.Recommendations.Editions;
+using PocketMusic.Core.Recommendations.Evaluation;
 
 namespace PocketMusic.Tests.Journal;
 
@@ -630,6 +632,48 @@ public sealed class ContinueTests
         return (release.Id, tracks.Select(t => t.Id).ToArray());
     }
 
+    [Test]
+    public async Task ContinueKeepsTheExactMixTrackAndPositionAfterItsPlaylistHasBeenCompacted()
+    {
+        using var rig = await CreateRigAsync();
+        var (release, tracks) = await CreateAlbumAsync("Рок", 6);
+        await _library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO artwork(id,sha256,source_kind,source_path,mime)
+            VALUES (101,'one','folder','a','image/png'),(102,'two','folder','b','image/png');
+            UPDATE release SET artwork_id=101 WHERE id=@release;
+            UPDATE file SET artwork_id=102;
+            """, ("@release", release)));
+        var store = new EditionStore(_library.Writer, _library.Time);
+        var day = DateOnly.FromDateTime(_library.Time.GetLocalNow().DateTime);
+        async Task Publish(int n)
+        {
+            var rows = tracks.Skip(n).Take(3).Select(id => new DraftRow(new ExposureEntry("library", 1, null, null, id), id)).ToArray();
+            await store.PublishAsync([new EditionDraft(EditionCatalog.Mix, 1, day.AddDays(n), rows)]);
+        }
+
+        await Publish(0);
+        var old = (await store.OpenAsync((await store.StateAsync(EditionCatalog.Mix, 1)).IssueId!.Value))!;
+        await rig.Playback.PlayContext(new(EditionCatalog.Source(old), tracks.Take(3).ToArray(), StartIndex: 1));
+        rig.AdvancePlaybackSeconds(35);
+        await rig.Playback.PlayContext(new(new(PlaybackSurfaces.Tracks), [tracks[5]]));
+        await rig.FlushAsync();
+        for (int n = 1; n <= 3; n++)
+        {
+            _library.Time.Advance(TimeSpan.FromDays(1));
+            await Publish(n);
+        }
+        Assert.That((await store.OpenAsync(old.Id))!.PlaylistId, Is.Null);
+        var item = (await rig.Continue.GetRecentAsync()).Single(i => i.ObjectType == ResumeObjectType.Edition);
+        Assert.That(item.ArtworkId, Is.EqualTo(101));
+        Assert.That((await store.CoversAsync(old.Id)).First(), Is.EqualTo(item.ArtworkId));
+        Assert.That((item.Title, item.ObjectId, item.TrackId, item.PositionMs), Is.EqualTo(("Микс 1", old.Id, tracks[1], 35000L)));
+        Assert.That(await rig.Continue.ResumeAsync(item.Target), Is.True);
+        Assert.That(rig.Playback.State.Queue.Source, Is.EqualTo(EditionCatalog.Source(old)));
+        Assert.That(rig.Playback.State.Queue.Current!.TrackId, Is.EqualTo(tracks[1]));
+        Assert.That(rig.Playback.PositionMs, Is.EqualTo(35000));
+        await rig.FlushAsync();
+    }
+
     private async Task<ContinueRig> CreateRigAsync()
     {
         var eventsRepo = new PlayEventRepository(_library.Writer);
@@ -660,7 +704,7 @@ public sealed class ContinueTests
             catalogue,
             playback,
             NullLogger<ContinueService>.Instance,
-            _library.Storage);
+            _library.Storage, new EditionStore(_library.Writer, _library.Time));
 
         return new ContinueRig(_library, eventsRepo, resumeRepo, journal, resumeStore, player, coordinator, playback, playlists, continueService);
     }

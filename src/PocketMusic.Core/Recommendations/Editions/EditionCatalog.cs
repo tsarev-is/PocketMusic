@@ -43,6 +43,34 @@ public static class EditionCatalog
     public const int MaxMixes = 6;
 
     /// <summary>
+    /// The stable queue identity of a frozen edition, including one whose playlist has expired.
+    /// </summary>
+    /// <param name="edition">
+    /// The edition being played.
+    /// </param>
+    /// <returns>
+    /// A queue source tied to the issue ID.
+    /// </returns>
+    public static Playback.QueueSource Source(Edition edition) =>
+        new(edition.List.Generator, FormattableString.Invariant($"issue:{edition.Id}"), edition.Title);
+
+    /// <summary>
+    /// Reads an edition ID. Numeric source IDs from earlier queues refer to a temporary playlist.
+    /// </summary>
+    /// <param name="source">
+    /// The current queue source.
+    /// </param>
+    /// <returns>
+    /// The issue ID, or <see langword="null"/> for a different source.
+    /// </returns>
+    public static long? IssueOf(Playback.QueueSource? source) =>
+        source is not null && Find(source.Type) is not null ? ParseIssueId(source.Id) : null;
+
+    internal static long? ParseIssueId(string? id) =>
+        id is not null && id.StartsWith("issue:", StringComparison.Ordinal) &&
+        long.TryParse(id.AsSpan(6), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var issue) ? issue : null;
+
+    /// <summary>
     /// «Микс N».
     /// </summary>
     public static readonly EditionList Mix = new(RecommendationSurfaces.Mix, "Микс", null, 4, 50);

@@ -27,8 +27,8 @@ public sealed class Shelf : StackPanel
     public Shelf(string title, IEnumerable<Control> items)
     {
         Spacing = 12;
-        var header = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new(16, 0) };
-        var heading = Ui.Text(title, "Title2", 2);
+        var header = new Grid { MinHeight = 48, ColumnDefinitions = new("*,Auto"), Margin = new(16, 0) };
+        var heading = Ui.Paragraph(title, "Title2");
         Avalonia.Automation.AutomationProperties.SetHeadingLevel(heading, 2);
         header.Place(heading, 0);
         all = Ui.Button(Strings.All, () => AllRequested?.Invoke(), "chip");
@@ -47,6 +47,12 @@ public sealed class Shelf : StackPanel
         };
         Children.Add(scroller);
         SetItems(items);
+    }
+
+    internal void ConfigureCards(double gap, bool showAll)
+    {
+        cards.Spacing = gap;
+        all.IsVisible = showAll;
     }
 
     internal void SetActionEnabled(bool enabled) => all.IsEnabled = enabled;

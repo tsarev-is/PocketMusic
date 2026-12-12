@@ -157,6 +157,7 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
     internal MenuAction SessionItem() => new(RecommendationTexts.ExcludeSession, session.IsActive ? Icons.CheckCircle : Icons.Block, () =>
     {
         session.Set(!session.IsActive);
+        if (session.IsActive) return new(RecommendationTexts.SessionExcluded, new Undoable(() => session.Set(false)));
         return null;
     }, State: session.IsActive ? RecommendationTexts.On : null);
 
