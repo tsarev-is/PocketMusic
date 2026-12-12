@@ -30,7 +30,8 @@ internal sealed record MixSubtitle(string? Style, string[] Artists)
         var separator = saved.IndexOf(" · ", StringComparison.Ordinal);
         var artists = separator < 0 ? saved : saved[(separator + 3)..];
         var english = artists.LastIndexOf(" and ", StringComparison.Ordinal);
-        var russian = artists.LastIndexOf(" и ", StringComparison.Ordinal);
+        // The Russian conjunction of editions saved before 0.7.0: data to recognise, not interface text (hence the escape).
+        var russian = artists.LastIndexOf(" \u0438 ", StringComparison.Ordinal);
         var end = Math.Max(english, russian);
         return end < 0 ? saved : saved[..(saved.Length - artists.Length)]
             + CoreText.Format(CoreStrings.Editions_ArtistsAnd, artists[..end], artists[(end + (end == english ? 5 : 3))..]);

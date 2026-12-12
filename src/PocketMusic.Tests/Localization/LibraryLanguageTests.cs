@@ -78,7 +78,8 @@ public sealed class LibraryLanguageTests
         await using var shell = rig.Harness;
         using var model = rig.Model;
         Await(rig, () => HasText(rig, Text("Search.Genres", language)));
-        Assert.That(rig.View.Field.Box.PlaceholderText, Is.EqualTo(Text("Search.Placeholder", language)));
+        // At double font size a narrow field may show the short hint; either is in the interface language.
+        Assert.That(rig.View.Field.Box.PlaceholderText, Is.EqualTo(Text("Search.Placeholder", language)).Or.EqualTo(Text("Search.ShortPlaceholder", language)));
 
         rig.View.Field.Box.Text = "qwzx";
         rig.Harness.Pump();

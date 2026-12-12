@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-13
+
 ### Added
 
 - English interface beside Russian, following the language chosen for the app or the system; «Язык» in «Оформление» opens the system choice.
@@ -216,6 +218,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Project skeleton: Avalonia app for Android 12+ with an empty main screen, light and dark theme following the system.
 - Build, tests and release tagging on GitHub Actions.
 
+[0.7.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.7.0
 [0.5.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.5.0
 [0.4.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.4.0
 [0.3.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.3.0
