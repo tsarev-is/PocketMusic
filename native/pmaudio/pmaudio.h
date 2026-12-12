@@ -5,6 +5,8 @@
 
 typedef struct Analyzer Analyzer;
 
+#define PM_RESULT_V3 3
+
 typedef struct Output {
   uint32_t version;
   double lufs;
@@ -13,7 +15,15 @@ typedef struct Output {
   const uint8_t *fingerprint;
   uintptr_t length;
   const uint32_t *histogram;
+  int32_t key;
+  int32_t mode;
+  double key_confidence;
+  int64_t audible_start_ms;
+  int64_t audible_end_ms;
+  int64_t outro_start_ms;
 } Output;
+
+struct Analyzer *pm_transition_new(uint32_t rate, uint32_t channels);
 
 struct Analyzer *pm_analyzer_new(uint32_t rate, uint32_t channels);
 

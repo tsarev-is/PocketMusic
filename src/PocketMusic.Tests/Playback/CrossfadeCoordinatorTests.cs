@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
@@ -416,5 +417,36 @@ public sealed class CrossfadeCoordinatorTests
         public void SetPauseAtEnd(bool enabled) { }
         public void SetVolume(float volume) { }
         public void SetGains(IReadOnlyDictionary<long, LoudnessInfo> gains) { }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task SmoothUsesFreshMeasurementsWithoutRestartingThePlayingTrack(bool album)
+    {
+        await using var rig = await Rig.CreateAsync(album);
+        rig.Start(0);
+        var resets = rig.Player.Resets;
+        rig.Coordinator.SetCrossfade(0, smooth: true);
+        Assert.That(rig.Coordinator.Transition.DurationMs, Is.EqualTo(album ? 0 : 4000));
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO track_transition SELECT id,0,'major',1,2000,235000,215000,3 FROM file;
+            """));
+        await rig.Coordinator.OnMeasurementsChangedAsync(rig.Tracks);
+        var withoutModel = rig.Coordinator.Transition;
+        Assert.That(withoutModel.DurationMs, Is.EqualTo(album ? 0 : 6000));
+        Assert.That(withoutModel.StartMs, Is.EqualTo(album ? (long?)null : 215000));
+        Assert.That(withoutModel.IncomingStartMs, Is.EqualTo(album ? 0 : 2000));
+
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO track_vec(recording_id,model,state,bpm) SELECT id,'model','done',120 FROM recording;
+            """));
+        await rig.Coordinator.OnMeasurementsChangedAsync(rig.Tracks);
+        var plan = rig.Coordinator.Transition;
+        Assert.That(plan.DurationMs, Is.EqualTo(album ? 0 : 12000));
+        Assert.That(plan.StartMs, Is.EqualTo(album ? (long?)null : 215000));
+        Assert.That(plan.IncomingStartMs, Is.EqualTo(album ? 0 : 2000));
+        Assert.That(rig.Player.Resets, Is.EqualTo(resets));
+        rig.Coordinator.SetCrossfade(0, smooth: false);
+        Assert.That(rig.Coordinator.Transition.Style, Is.EqualTo(TransitionStyle.Gapless));
     }
 }

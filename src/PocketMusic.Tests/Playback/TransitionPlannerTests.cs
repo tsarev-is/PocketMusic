@@ -107,4 +107,83 @@ public sealed class TransitionPlannerTests
         var plan = TransitionPlanner.Plan(new(Item(1, 0, release: 1, duration: Minutes4), Item(2, 1, release: 2)) { CurrentDurationMs = 15_000 }, 12);
         Assert.That(plan.DurationMs, Is.EqualTo(5_000));
     }
+
+    private static WindowItem Measured(long id, double? bpm, int key, bool minor = false, double confidence = 1, long outro = 235_000)
+    {
+        var item = Item(id, (int)id, release: null);
+        return item with { Track = item.Track with { Bpm = bpm, Transition = new(key, minor, confidence, 2_000, 235_000, outro) } };
+    }
+
+    [TestCase(120, 122, 0, false, 7, false, 12)]
+    [TestCase(90, 140, 0, false, 6, false, 3)]
+    [TestCase(120, 60, 9, true, 0, false, 12)]
+    [TestCase(60, 120, 0, false, 9, true, 12)]
+    [TestCase(120, 127.2, 0, false, 5, false, 12)]
+    [TestCase(100, 106, 0, false, 5, false, 12)]
+    [TestCase(100, 106.1, 0, false, 0, false, 6)]
+    [TestCase(100, 100, 4, true, 11, true, 12)]
+    [TestCase(100, 100, 4, true, 4, false, 6)]
+    [TestCase(100, 100, 0, false, 6, false, 6)]
+    public void CompatibilitySetsTheOverlapBetweenAudibleParts(double a, double b, int first, bool minor, int second, bool nextMinor, int seconds)
+    {
+        var plan = TransitionPlanner.Plan(new(Measured(1, a, first, minor), Measured(2, b, second, nextMinor, 0.5)), 0, smooth: true);
+        Assert.That(plan, Is.EqualTo(new TransitionPlan(TransitionStyle.Crossfade, seconds * 1000, 1, 2)
+        {
+            StartMs = 235_000 - seconds * 1000,
+            AudibleEndMs = 235_000,
+            IncomingStartMs = 2_000,
+        }));
+    }
+
+    [Test]
+    public void LongFadeStartsEarlyAndShortTracksLimitTheOverlap()
+    {
+        var current = Measured(1, 120, 0, outro: 215_000);
+        var next = Measured(2, 120, 0);
+        var early = TransitionPlanner.Plan(new(current, next), 1, smooth: true);
+        Assert.That((early.StartMs, early.DurationMs), Is.EqualTo((215_000, 12_000)));
+        var shortTrack = next with { Track = next.Track with { DurationMs = 15_000 } };
+        Assert.That(TransitionPlanner.Plan(new(current, shortTrack), 1, smooth: true).DurationMs, Is.EqualTo(5_000));
+        Assert.That(TransitionPlanner.Plan(new(current, next), 1), Is.EqualTo(new TransitionPlan(TransitionStyle.Crossfade, 1000, 1, 2)));
+    }
+
+    [TestCase(0, 4000)]
+    [TestCase(8, 8000)]
+    public void MissingAnalysisUsesOrdinaryCrossfadeWithoutTrimming(int seconds, long expected)
+    {
+        var known = Measured(1, 120, 0);
+        var missing = Item(2, 1);
+        Assert.That(TransitionPlanner.Plan(new(known, missing), seconds, true), Is.EqualTo(new TransitionPlan(TransitionStyle.Crossfade, expected, 1, 2)));
+        Assert.That(TransitionPlanner.Plan(new(missing, known), seconds, true), Is.EqualTo(new TransitionPlan(TransitionStyle.Crossfade, expected, 2, 1)));
+    }
+
+    [TestCase(null, 0, 1)]
+    [TestCase(null, 6, 1)]
+    [TestCase(120, 0, 0.499)]
+    [TestCase(90, 6, 0.499)]
+    [TestCase(null, 0, 0)]
+    public void UnknownTempoOrKeyKeepsTheMeasuredBoundaries(double? bpm, int key, double confidence)
+    {
+        var known = Measured(1, 120, 0);
+        var unknown = Measured(2, bpm, key, confidence: confidence, outro: 215_000);
+        var plan = new TransitionPlan(TransitionStyle.Crossfade, 6000, 1, 2)
+        {
+            StartMs = 229_000, AudibleEndMs = 235_000, IncomingStartMs = 2000,
+        };
+        Assert.That(TransitionPlanner.Plan(new(known, unknown), 0, true), Is.EqualTo(plan));
+        Assert.That(TransitionPlanner.Plan(new(unknown, known), 8, true),
+            Is.EqualTo(plan with { FromEntryId = 2, ToEntryId = 1, StartMs = 215_000 }));
+    }
+
+    [Test]
+    public void SmoothNeverTrimsAnAlbumRepeatPreviewOrStop()
+    {
+        var current = Measured(1, 120, 0);
+        var next = Measured(2, 120, 0);
+        var pair = new TransitionPair(current, next);
+        var album = new TransitionPair(current with { Track = current.Track with { ReleaseId = 7 } }, next with { Track = next.Track with { ReleaseId = 7 } });
+        foreach (var keep in new[] { album, pair with { RepeatOne = true }, pair with { Preview = true }, pair with { NextUnavailable = true } })
+            Assert.That(TransitionPlanner.Plan(keep, 0, true), Is.EqualTo(new TransitionPlan(TransitionStyle.Gapless, 0, 1, 2)));
+        Assert.That(TransitionPlanner.Plan(pair with { StopAtEnd = true }, 12, true), Is.EqualTo(new TransitionPlan(TransitionStyle.End, 0, 1)));
+    }
 }

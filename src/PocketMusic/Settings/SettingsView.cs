@@ -43,6 +43,7 @@ public sealed class SettingsView : UserControl
     private readonly SettingsRow _accent;
     private readonly SettingsRow _autoplay;
     private readonly SettingsRow _crossfade;
+    private readonly SettingsRow _smooth;
     private readonly SettingsRow _softFades;
     private readonly SettingsRow? _equalizer;
     private readonly Button _clearCache;
@@ -75,9 +76,12 @@ public sealed class SettingsView : UserControl
         _crossfade = Row(CrossfadeTexts.Title, Strings.SettingsChoice, OpenCrossfade);
         _crossfade.Name = "CrossfadeRow";
         _crossfade.Description = CrossfadeTexts.Hint;
+        _smooth = Toggle(CrossfadeTexts.Smooth, async () => await _model.SetAsync(SettingsKeys.Smooth, !_model.Smooth));
+        _smooth.Name = "SmoothRow";
+        _smooth.Description = CrossfadeTexts.SmoothHint;
         _softFades = Toggle(CrossfadeTexts.SoftFades, async () => await _model.SetAsync(SettingsKeys.SoftFades, !_model.SoftFades));
         _softFades.Name = "SoftFadesRow";
-        var playback = Group(Strings.SettingsPlayback, _loudness, _preamp, _autoplay, _crossfade, _softFades);
+        var playback = Group(Strings.SettingsPlayback, _loudness, _preamp, _autoplay, _crossfade, _smooth, _softFades);
         if (model.Equalizer is { } equalizer)
         {
             _equalizer = Link(EqualizerTexts.Title, new SettingsEqualizerRef());
@@ -353,6 +357,9 @@ public sealed class SettingsView : UserControl
             case nameof(SettingsViewModel.Crossfade):
                 _crossfade.Value = CrossfadeTexts.Value(_model.Crossfade);
                 break;
+            case nameof(SettingsViewModel.Smooth):
+                _smooth.IsOn = _model.Smooth;
+                break;
             case nameof(SettingsViewModel.SoftFades):
                 _softFades.IsOn = _model.SoftFades;
                 break;
@@ -367,6 +374,7 @@ public sealed class SettingsView : UserControl
         _accent.IsOn = _model.CoverAccent;
         _autoplay.IsOn = _model.Autoplay;
         _crossfade.Value = CrossfadeTexts.Value(_model.Crossfade);
+        _smooth.IsOn = _model.Smooth;
         _softFades.IsOn = _model.SoftFades;
     }
 

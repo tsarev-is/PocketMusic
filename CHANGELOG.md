@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- «Плавные переходы» in playback settings, off by default. The player can skip silence and choose the overlap from tempo and key. Ordered albums stay gapless. «О треке» shows the known tempo and key.
 - Internet radio in «Библиотека → Радио»: stations from Radio Browser, favourites, recent stations, adding by link, and «В желаемое» for the song on air.
 - «Анализ звучания» under «Рекомендации»: models downloaded by a press describe every recording on the phone with its tempo, mood, voice, styles and a vector for similar sound. «О треке» shows the result, and the tempo rules of smart playlists use it. The results stay on the phone and in the encrypted part of a backup. The download is switched off in this build until the licence of the models is confirmed.
 - «Кроссфейд» from 1 to 12 s in «Воспроизведение» (albums in order stay gapless) and «Мягкая пауза и перемотка».

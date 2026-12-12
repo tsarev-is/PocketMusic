@@ -118,6 +118,7 @@ public static class TableClasses
         ["enrichment_item"] = TableClass.Excluded,
         ["schema_migration"] = TableClass.Open,
         ["file_analysis"] = TableClass.Open,
+        ["track_transition"] = TableClass.Open,
         ["lyrics_offset"] = TableClass.Open,
         ["metadata_cache"] = TableClass.Excluded,
         ["cover_origin"] = TableClass.Open,
@@ -226,6 +227,7 @@ public static class TableClasses
     [
         new("file", "publish_state <> 'publishing'"),
         new("file_analysis", "file_id IN (SELECT id FROM file)"),
+        new("track_transition", "file_id IN (SELECT id FROM file)"),
         new("lyrics_offset", "file_id IN (SELECT id FROM file)"),
         new("track_file", "file_id IN (SELECT id FROM file)"),
         new("provenance", "file_id IN (SELECT id FROM file)"),

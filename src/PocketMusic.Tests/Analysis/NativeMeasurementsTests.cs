@@ -130,4 +130,27 @@ public sealed class NativeMeasurementsTests
         var result = analyzer.Finish();
         Assert.That((result.TrackGain, result.BandLimitHz, result.Fingerprint), Is.EqualTo(((double?)null, (int?)null, (string?)null)));
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void V3ReadsTheSameKeyAndEnvelopeWithAndWithoutTheOtherMeasurements(bool transitionsOnly)
+    {
+        const int rate = 11025;
+        using var analyzer = new NativeAnalyzer(rate, 1, transitionsOnly: transitionsOnly);
+        var silence = new float[rate];
+        analyzer.Feed(silence);
+        var chord = Enumerable.Range(0, rate).Select(i =>
+        {
+            double phase = Math.Tau * i / rate;
+            return (float)(0.2 * (Math.Sin(220 * phase) + Math.Sin(261.63 * phase) + Math.Sin(329.63 * phase)));
+        }).ToArray();
+        for (int i = 0; i < 10; i++) analyzer.Feed(chord);
+        analyzer.Feed(silence);
+        var result = analyzer.Finish();
+        Assert.That(result.AnalyzerVersion, Is.EqualTo(3));
+        var facts = result.Transition!;
+        Assert.That((facts.Key, facts.Minor, facts.HasKey), Is.EqualTo((9, true, true)));
+        Assert.That((facts.AudibleStartMs, facts.AudibleEndMs, facts.OutroStartMs), Is.EqualTo((1000, 11000, 11000)));
+        Assert.That(result.LoudnessLufs.HasValue, Is.EqualTo(!transitionsOnly));
+    }
 }

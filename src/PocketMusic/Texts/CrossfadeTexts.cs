@@ -13,6 +13,8 @@ public static class CrossfadeTexts
     internal const string Title = "Кроссфейд",
         Off = "Выключен",
         Hint = "Альбомы по порядку играют без наплыва",
+        Smooth = "Плавные переходы",
+        SmoothHint = "Переход начинается, где трек затихает; длина зависит от темпа и тональности",
         SoftFades = "Мягкая пауза и перемотка";
 
     /// <summary>

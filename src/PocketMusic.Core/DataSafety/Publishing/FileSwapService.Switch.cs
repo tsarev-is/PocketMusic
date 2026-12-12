@@ -251,7 +251,7 @@ public sealed partial class FileSwapService
         {
             var facts = inspected[member.Id];
             var stamp = facts.TargetStamp!.Value;
-            var newFile = member.NewFile ?? IndexCandidate(c, member, facts, stamp, measured.GetValueOrDefault(member.Id));
+            var newFile = member.NewFile ?? IndexCandidate(c, member, facts, stamp);
             if (member.UndoOf is not null)
                 c.Execute("UPDATE file SET path=@path,size=@size,mtime=@mtime,publish_state='published',missing_since=NULL WHERE id=@id",
                     ("@path", member.Target), ("@size", stamp.Size), ("@mtime", stamp.MtimeMs), ("@id", newFile));
@@ -263,6 +263,11 @@ public sealed partial class FileSwapService
                 UPDATE file_swap SET new_file_id=@file WHERE id=@swap;
                 UPDATE file_swap SET previous_removed=1 WHERE id=@undo;
                 """, ("@track", member.TrackId), ("@file", newFile), ("@swap", member.Id), ("@undo", member.UndoOf));
+            if (measured.GetValueOrDefault(member.Id) is { Audio: { } audio } measurement)
+            {
+                AnalysisStore.Save(c, newFile, 0, audio, AnalysisState.Done, Now());
+                if (measurement.Band is { } band) AnalysisStore.SaveBand(c, newFile, band);
+            }
             _crash.Reach("file-swap-switch-member");
         }
 
@@ -272,7 +277,7 @@ public sealed partial class FileSwapService
         return true;
     }
 
-    private long IndexCandidate(SqliteConnection c, Swap row, Inspection facts, FileStamp stamp, StagedMeasurements? measured)
+    private long IndexCandidate(SqliteConnection c, Swap row, Inspection facts, FileStamp stamp)
     {
         var path = row.Target!;
         var sniff = facts.Sniff ?? throw new IOException("The prepared audio was not read.");
@@ -318,12 +323,6 @@ public sealed partial class FileSwapService
         }
         if (row.Kind != "repair")
             c.Execute("UPDATE file_analysis SET local_replacement=1,lookup_requested=0 WHERE file_id=@id", ("@id", id));
-        if (measured is { Audio: { } audio })
-        {
-            AnalysisStore.Save(c, id, 0, audio, AnalysisState.Done, Now());
-            if (measured.Band is { } band) AnalysisStore.SaveBand(c, id, band);
-        }
-
         var previousOffset = c.Scalar<long?>("SELECT offset_ms FROM lyrics_offset WHERE file_id=@id", ("@id", oldId)) ?? 0;
         c.Execute("INSERT INTO lyrics_offset(file_id,offset_ms) VALUES(@id,@offset)",
             ("@id", id), ("@offset", checked(previousOffset + (row.AlignmentMs ?? 0))));

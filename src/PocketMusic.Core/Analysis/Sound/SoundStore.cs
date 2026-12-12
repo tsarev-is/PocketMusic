@@ -75,7 +75,13 @@ internal sealed record SoundJob(long Recording, long File, string Path, long Gen
 /// The styles, the surest first.
 /// </param>
 public sealed record TrackSound(string? State, double? Bpm = null, SoundMoods? Moods = null, double? Voice = null, double? Arousal = null,
-    IReadOnlyList<SoundStyle>? Styles = null);
+    IReadOnlyList<SoundStyle>? Styles = null)
+{
+    /// <summary>
+    /// Independent of the optional sound model.
+    /// </summary>
+    public TransitionAnalysis? Transition { get; init; }
+}
 
 /// <summary>
 /// Vectors that can be compared with each other: one version of the models, one basis.
@@ -104,9 +110,9 @@ public sealed class SoundStore(LibraryDbWriter writer, TimeProvider time, Librar
             WHERE t.state = 'active' GROUP BY t.recording_id)
         """;
 
-    // What waits: the audio analyzer has read the file, and this version of the models has no final word on its present content.
+    // The collection job takes missing model inputs in the same pass as pending transition measurements.
     private const string Waiting = """
-        a.state = 'done' AND (v.recording_id IS NULL OR v.state = 'pending' OR v.stale = 1)
+        a.state = 'done' AND a.transition_pending = 0 AND (v.recording_id IS NULL OR v.state = 'pending' OR v.stale = 1)
         """;
 
     /// <summary>
@@ -320,11 +326,20 @@ public sealed class SoundStore(LibraryDbWriter writer, TimeProvider time, Librar
     /// The description; its state is <see langword="null"/> for a track that was not heard.
     /// </returns>
     public Task<TrackSound> ReadAsync(long track, string current) => writer.Database.ReadAsync(c => c.Query("""
-        SELECT v.state, v.bpm, v.moods, v.voice, v.arousal, v.styles_topk FROM track t JOIN track_vec v ON v.recording_id = t.recording_id
+        SELECT v.state, v.bpm, v.moods, v.voice, v.arousal, v.styles_topk,
+            x.key,x.mode,x.key_confidence,x.audible_start_ms,x.audible_end_ms,x.outro_start_ms
+        FROM track t LEFT JOIN track_vec v ON v.recording_id = t.recording_id
+        LEFT JOIN v_track_playable_file p ON p.track_id=t.id
+        LEFT JOIN track_transition x ON x.file_id=p.file_id
         WHERE t.id = @track ORDER BY v.state = 'done' DESC, v.model = @active DESC, v.state = 'pending' LIMIT 1
-        """, r => r.GetString(0) == SoundState.Done
-            ? new TrackSound(SoundState.Done, r.GetDoubleOrNull(1), ReadMoods(r.GetStringOrNull(2)), r.GetDoubleOrNull(3), r.GetDoubleOrNull(4), ReadStyles(r.GetStringOrNull(5)))
-            : new TrackSound(r.GetString(0) == SoundState.Pending ? null : r.GetString(0)),
+        """, r =>
+        {
+            var state = r.GetStringOrNull(0);
+            var sound = state == SoundState.Done
+                ? new TrackSound(state, r.GetDoubleOrNull(1), ReadMoods(r.GetStringOrNull(2)), r.GetDoubleOrNull(3), r.GetDoubleOrNull(4), ReadStyles(r.GetStringOrNull(5)))
+                : new TrackSound(state == SoundState.Pending ? null : state);
+            return sound with { Transition = TransitionAnalysis.Read(r, 6) };
+        },
         ("@track", track), ("@active", Active(c, current))).FirstOrDefault() ?? new TrackSound((string?)null));
 
     private static SoundMoods? ReadMoods(string? json)

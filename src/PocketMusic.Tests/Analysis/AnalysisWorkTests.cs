@@ -29,6 +29,7 @@ public sealed class AnalysisWorkTests
         _device.Charging = true;
         _device.Hot = _device.Playing = false;
         _decoder.Calls.Clear();
+        _decoder.TransitionCalls.Clear();
         _decoder.Measure = _ => Measure();
     }
 
@@ -38,6 +39,14 @@ public sealed class AnalysisWorkTests
     internal sealed class Decoder : IAudioAnalyzer
     {
         internal readonly List<string> Calls = [];
+        internal readonly List<string> TransitionCalls = [];
+
+        public AudioMeasurements AnalyzeTransitions(string path, CancellationToken token)
+        {
+            TransitionCalls.Add(path);
+            return Measure(path);
+        }
+
         internal CancellationToken LastToken;
         internal Func<string, AudioMeasurements> Measure = null!;
         public AudioMeasurements Analyze(string path, CancellationToken token)
@@ -329,15 +338,18 @@ public sealed class AnalysisWorkTests
         var file = await Add(1, imported: true);
         Task Hash(string? value) => _library.Writer.ExecuteAsync(c => c.Execute(
             "UPDATE file SET sha256=@s WHERE id=@id", ("@s", value), ("@id", file.FileId)));
+        _decoder.Measure = _ => Measure() with { Transition = new(0, false, 1, 2000, 214000, 194000) };
         await Hash("first");
         await NewWorker().RunAsync(true, default);
         await _library.Writer.ExecuteAsync(c => c.Execute("""
             UPDATE enrichment_item SET write_state='swapped',write_sha='tagged' WHERE file_id=@id
             """, ("@id", file.FileId)));
         await Hash("tagged");
+        Assert.That(_library.Count("SELECT count(*) FROM track_transition WHERE key=0"), Is.EqualTo(1));
         Assert.That(await _store.ProgressAsync(), Is.EqualTo((1L, 1L)));
         await Hash(null);
         await Hash("replacement");
+        Assert.That(_library.Count("SELECT count(*) FROM track_transition"), Is.Zero);
         Assert.That(await _store.ProgressAsync(), Is.EqualTo((0L, 1L)));
         Assert.That(_library.Count("SELECT count(*) FROM file_analysis WHERE generation=1 AND fingerprint IS NULL AND rg_track_gain_calc IS NULL"), Is.EqualTo(1));
     }
@@ -404,6 +416,55 @@ public sealed class AnalysisWorkTests
     }
 
     [Test]
+    public async Task EditionsOfOneRecordingKeepTheirOwnKeysAndBoundaries()
+    {
+        var song = new TagSnapshot { Title = "Song", Artists = ["Artist"], Album = "Album", TrackNumber = 1, RecordingMbid = "rec-1" };
+        var album = await _library.IndexAsync(_library.Lib("a.mp3"), song with { ReleaseMbid = "rel-a" });
+        var compilation = await _library.IndexAsync(_library.Lib("b.mp3"), song with { ReleaseMbid = "rel-b" });
+        var first = album.TrackId!.Value;
+        var second = compilation.TrackId!.Value;
+        Assert.That(first, Is.Not.EqualTo(second));
+        Assert.That(_library.Count("SELECT count(*) FROM recording"), Is.EqualTo(1));
+
+        var a = new TransitionAnalysis(0, false, 1, 2000, 214000, 194000);
+        var b = new TransitionAnalysis(9, true, 0.9, 500, 217000, 211000);
+        await _store.CompleteAsync(album.FileId, 0, Measure() with { Transition = a }, AnalysisState.Done, default);
+        await _store.CompleteAsync(compilation.FileId, 0, Measure() with { Transition = b }, AnalysisState.Done, default);
+
+        var catalogue = new LibraryPlaybackCatalogue(_library.Database, _library.Storage, _library.Scanner, new LocalFileSystem());
+        var tracks = catalogue.GetTracks([first, second]);
+        Assert.That(tracks[first].Transition, Is.EqualTo(a));
+        Assert.That(tracks[second].Transition, Is.EqualTo(b));
+        var sound = new Core.Analysis.Sound.SoundStore(_library.Writer, _library.Time, _library.Events);
+        Assert.That((await sound.ReadAsync(first, "test")).Transition, Is.EqualTo(a));
+        Assert.That((await sound.ReadAsync(second, "test")).Transition, Is.EqualTo(b));
+    }
+
+    [Test]
+    public async Task PromotingAnAlreadyAnalyzedCopyUsesItsOwnMeasurements()
+    {
+        var original = await Add(1, "Edition");
+        var copy = await _library.Indexer.IndexAsync(
+            new FileFacts(_library.Lib("copy.flac"), 200, 2, SniffResult.Ok(ContainerKind.Flac, "flac")),
+            new TagSnapshot { Title = "Song 1", Artists = ["Artist"], Album = "Edition", TrackNumber = 1 },
+            null, Provenance.LocalScan);
+        var track = original.TrackId!.Value;
+        Assert.That(copy.TrackId, Is.EqualTo(track));
+        var catalogue = new LibraryPlaybackCatalogue(_library.Database, _library.Storage, _library.Scanner, new LocalFileSystem());
+        var measurements = new TransitionAnalysis(9, true, 0.9, 500, 217000, 211000);
+        _decoder.Measure = path => Measure() with { Transition = path.EndsWith(".flac", StringComparison.Ordinal) ? measurements : null };
+        await NewWorker().RunAsync(false, default);
+        Assert.That(_decoder.Calls, Has.Count.EqualTo(2));
+        Assert.That(catalogue.GetTracks([track])[track].Transition, Is.Null);
+
+        await _library.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE track_file SET is_primary=0 WHERE file_id=@old;
+            UPDATE track_file SET is_primary=1 WHERE file_id=@new;
+            """, ("@old", original.FileId), ("@new", copy.FileId)));
+        Assert.That(catalogue.GetTracks([track])[track].Transition, Is.EqualTo(measurements));
+    }
+
+    [Test]
     public async Task ReplacingThePrimaryCopyRecalculatesTheEditionUsingTheNewFile()
     {
         var old = await Add(1, "Edition");
@@ -432,7 +493,8 @@ public sealed class AnalysisWorkTests
         var item = await Add(1);
         var original = (await _store.PendingAsync(false, 1)).Single();
         await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET codec='flac' WHERE id=@id", ("@id", item.FileId)));
-        await _store.CompleteAsync(item.FileId, original.Generation, Measure(), "done", default);
+        await _store.CompleteAsync(item.FileId, original.Generation, Measure() with { Transition = new(0, false, 1, 0, 220000, 220000) }, "done", default);
+        Assert.That(_library.Count("SELECT count(*) FROM track_transition"), Is.Zero);
         Assert.That(await _store.ProgressAsync(), Is.EqualTo((0L, 1L)));
         Assert.That((await _store.PendingAsync(false, 1)).Single().Generation, Is.GreaterThan(original.Generation));
         await NewWorker().RunAsync(false, default);
@@ -449,6 +511,24 @@ public sealed class AnalysisWorkTests
         Assert.That(await _store.PendingAsync(false, 1), Is.Empty);
         await _library.ScanAsync();
         Assert.That((await _store.PendingAsync(false, 1)).Single().Id, Is.EqualTo(file.FileId));
+    }
+
+    [Test]
+    public async Task TransitionUpgradeRetriesTransientFailureAndKeepsEarlierResultsAfterABrokenStream()
+    {
+        var item = await Add(1);
+        await _store.CompleteAsync(item.FileId, 0, Measure() with { AnalyzerVersion = 1 }, "done", default);
+        await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE file_analysis SET transition_pending=1"));
+        _decoder.Measure = _ => throw new IOException();
+        await NewWorker().RunAsync(false, default);
+        Assert.That(await _store.NextDueAsync(false), Is.GreaterThan(_library.Time.GetUtcNow().ToUnixTimeMilliseconds()));
+        _library.Time.Advance(TimeSpan.FromMinutes(2));
+        _decoder.Measure = _ => throw new InvalidDataException();
+        await NewWorker().RunAsync(false, default);
+        Assert.That(await _store.NextDueAsync(false), Is.Null);
+        Assert.That(_decoder.TransitionCalls, Has.Count.EqualTo(2));
+        Assert.That(_library.Count("SELECT count(*) FROM file_analysis WHERE state='done' AND analyzer_version=1 AND fingerprint='AQAA'"), Is.EqualTo(1));
+        Assert.That(_library.Count("SELECT count(*) FROM track_transition"), Is.Zero);
     }
 
     [TestCase("unsupported")]

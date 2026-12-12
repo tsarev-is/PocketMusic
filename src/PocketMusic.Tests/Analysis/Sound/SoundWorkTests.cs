@@ -38,7 +38,8 @@ public sealed class SoundWorkTests
         await Run();
         Assert.That(await Progress(), Is.EqualTo((30L, 30L)));
         Assert.That(await _rig.Queue.NextDueAsync(AnalysisJobQueue.Sound), Is.Null, "nothing waits");
-        Assert.That(_rig.Decoded, Has.Count.EqualTo(30).And.All.Matches<(string File, bool Measured)>(d => !d.Measured), "the loudness is not measured again");
+        Assert.That(_rig.Decoded, Has.Count.EqualTo(30));
+        Assert.That(_rig.Decoded.Select(d => d.Measurements), Is.All.EqualTo(SoundMeasurements.None), "the loudness is not measured again");
         Assert.That(_rig.Announced, Is.Unique.And.Count.EqualTo(30));
     }
 
@@ -68,13 +69,39 @@ public sealed class SoundWorkTests
 
         await _rig.Work.RunAsync(priority: true, default);
 
-        Assert.That(_rig.Decoded, Is.EqualTo(new[] { ("1.mp3", true) }), "one decode for both");
+        Assert.That(_rig.Decoded, Is.EqualTo(new[] { ("1.mp3", SoundMeasurements.Full) }), "one decode for both");
         Assert.That(_rig.Plain.Calls, Is.Empty);
         Assert.That(_rig.State(1), Is.EqualTo(SoundState.Done));
         Assert.That(_rig.Library.Count("SELECT count(*) FROM file_analysis WHERE state='done' AND loudness_lufs IS NOT NULL"), Is.EqualTo(1));
+        Assert.That(_rig.Library.Count("SELECT count(*) FROM track_transition WHERE key=9 AND mode='minor' AND audible_start_ms=2000"), Is.EqualTo(1));
         Assert.That(_rig.State(2), Is.Null, "the collection waits for the charger");
         Assert.That(await Run(), Is.EqualTo(TimeSpan.Zero));
         Assert.That(_rig.Decoded, Has.Count.EqualTo(1));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task TransitionUpgradeAndMissingEmbeddingShareOneDecode(bool soundFirst)
+    {
+        var item = await _rig.AddAsync(1, analyzed: true);
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE file_analysis SET transition_pending=1,analyzer_version=1,loudness_lufs=-11,fingerprint='before'
+            """));
+        Task<TimeSpan> RunJob(int job) => _rig.Queue.RunAsync(job, Task.CompletedTask, Task.CompletedTask, default, default);
+        await RunJob(soundFirst ? AnalysisJobQueue.Sound : AnalysisJobQueue.Collection);
+        await RunJob(soundFirst ? AnalysisJobQueue.Collection : AnalysisJobQueue.Sound);
+
+        Assert.That(_rig.Decoded, Is.EqualTo(new[] { ("1.mp3", SoundMeasurements.Transitions) }));
+        Assert.That(_rig.Plain.Calls, Is.Empty);
+        Assert.That(_rig.Plain.TransitionCalls, Is.Empty);
+        var sound = await _rig.Store.ReadAsync(item.TrackId!.Value, _rig.Spec.Id);
+        Assert.That(sound.Bpm, Is.EqualTo(124));
+        Assert.That(sound.Transition, Is.EqualTo(new TransitionAnalysis(9, true, 0.9, 2000, 220000, 200000)));
+        Assert.That(_rig.Library.Count("""
+            SELECT count(*) FROM file_analysis WHERE state='done' AND transition_pending=0 AND loudness_lufs=-11 AND fingerprint='before'
+            """), Is.EqualTo(1));
+        Assert.That(await _rig.Queue.NextDueAsync(AnalysisJobQueue.Collection), Is.Null);
+        Assert.That(await _rig.Queue.NextDueAsync(AnalysisJobQueue.Sound), Is.Null);
     }
 
     [Test]
@@ -373,7 +400,7 @@ public sealed class SoundWorkTests
         await _rig.Work.RunAsync(priority: true, default);
 
         Assert.That((await _rig.Store.ReadAsync(item.TrackId!.Value, _rig.Spec.Id)).Bpm, Is.EqualTo(90));
-        Assert.That(_rig.Decoded[^1], Is.EqualTo(("1.mp3", true)));
+        Assert.That(_rig.Decoded[^1], Is.EqualTo(("1.mp3", SoundMeasurements.Full)));
     }
 
     [Test]

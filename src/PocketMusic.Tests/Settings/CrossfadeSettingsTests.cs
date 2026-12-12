@@ -22,6 +22,9 @@ public sealed class CrossfadeSettingsTests
         Assert.Multiple(() =>
         {
             Assert.That(store.Get(SettingsKeys.Crossfade), Is.Zero);
+            Assert.That(store.Get(SettingsKeys.Smooth), Is.False);
+            Assert.That(SettingsKeys.Normalize("playback.smooth", "off"), Is.Null);
+            Assert.That(SettingsKeys.Normalize("playback.smooth", "on"), Is.EqualTo("on"));
             Assert.That(store.Get(SettingsKeys.SoftFades), Is.True);
             Assert.That(SettingsKeys.Crossfade.Parse("40"), Is.EqualTo(12), "longer than 12 s is 12 s");
             Assert.That(SettingsKeys.Crossfade.Parse("-3"), Is.Zero);
@@ -114,7 +117,7 @@ public sealed class CrossfadeSettingsTests
         var window = DesignTestApp.Show(new SheetHost { Page = view }, font: new DesignControlTests.Font(2));
         try
         {
-            foreach (var label in new[] { "Кроссфейд", "Мягкая пауза и перемотка" })
+            foreach (var label in new[] { "Кроссфейд", "Плавные переходы", "Мягкая пауза и перемотка" })
             {
                 var row = Row(view, label);
                 row.BringIntoView();
@@ -139,5 +142,30 @@ public sealed class CrossfadeSettingsTests
             window.Close();
             await fixture.Store.SetAsync(SettingsKeys.Crossfade, 0);
         }
+    }
+
+    [AvaloniaTest]
+    public void SmoothIsAnIndependentWholeRowSwitch()
+    {
+        using var fixture = new SettingsViewFixture();
+        var view = new SettingsView(fixture.Model);
+        var window = DesignTestApp.Show(new SheetHost { Page = view });
+        try
+        {
+            var row = Row(view, "Плавные переходы");
+            Assert.That(row.IsOn, Is.False);
+            Assert.That(row.Description, Is.EqualTo("Переход начинается, где трек затихает; длина зависит от темпа и тональности"));
+            Assert.That(row.FocusTarget.Bounds.Size, Is.EqualTo(row.Bounds.Size));
+            Click((Button)row.FocusTarget);
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(row.IsOn, Is.True);
+            Assert.That(fixture.Store.Get(SettingsKeys.Smooth), Is.True);
+            Assert.That(fixture.Store.Get(SettingsKeys.Crossfade), Is.Zero);
+            Assert.That(AutomationProperties.GetName(row.FocusTarget), Does.StartWith("Плавные переходы, переключатель, включён"));
+            Click((Button)row.FocusTarget);
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(fixture.Store.Get(SettingsKeys.Smooth), Is.False);
+        }
+        finally { window.Close(); }
     }
 }

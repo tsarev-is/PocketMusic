@@ -82,7 +82,7 @@ public sealed class AnalysisWork(AnalysisStore store, IAudioAnalyzer analyzer, I
             var start = time.GetTimestamp();
             // With a sound model on the phone the same decode also feeds the models: a new track is heard once.
             using var portion = sound?.Begin();
-            foreach (var (id, path, generation) in await store.PendingAsync(priority, 25).ConfigureAwait(false))
+            foreach (var (id, path, generation, transitionsOnly) in await store.PendingAsync(priority, 25).ConfigureAwait(false))
             {
                 token.ThrowIfCancellationRequested();
                 if (device.Hot) return ThermalRetry;
@@ -107,10 +107,13 @@ public sealed class AnalysisWork(AnalysisStore store, IAudioAnalyzer analyzer, I
                 {
                     if (recordings.Count > 0)
                     {
-                        pass = await Task.Run(() => portion!.Decode(path, measure: true, decodeToken), decodeToken).ConfigureAwait(false);
+                        var measure = transitionsOnly ? Sound.SoundMeasurements.Transitions : Sound.SoundMeasurements.Full;
+                        pass = await Task.Run(() => portion!.Decode(path, measure, decodeToken), decodeToken).ConfigureAwait(false);
                         result = pass.Measurements;
                     }
-                    else result = await Task.Run(() => analyzer.Analyze(path, decodeToken), decodeToken).ConfigureAwait(false);
+                    else result = await Task.Run(() => transitionsOnly
+                        ? analyzer.AnalyzeTransitions(path, decodeToken)
+                        : analyzer.Analyze(path, decodeToken), decodeToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (!device.CanRead && ex is IOException or UnauthorizedAccessException)
                 {

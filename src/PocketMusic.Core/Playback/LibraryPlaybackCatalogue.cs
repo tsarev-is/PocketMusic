@@ -47,6 +47,13 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
                       """
                     : "f.rg_track_gain, f.rg_track_peak, f.rg_album_gain, f.rg_album_peak";
             var analysisJoin = hasAnalysis ? "LEFT JOIN file_analysis a ON a.file_id=f.id AND a.state='done'" : "";
+            var transition = version >= 48
+                ? "x.key,x.mode,x.key_confidence,x.audible_start_ms,x.audible_end_ms,x.outro_start_ms,v.bpm"
+                : "NULL,NULL,NULL,NULL,NULL,NULL,NULL";
+            var transitionJoin = version >= 48 ? $"""
+                LEFT JOIN track_transition x ON x.file_id=f.id
+                LEFT JOIN track_vec v ON v.recording_id=t.recording_id AND v.state='done' AND v.model={Analysis.Sound.SoundStore.ActiveModel}
+                """ : "";
             var lyricsOffset = version >= 29 ? "coalesce((SELECT lo.offset_ms FROM lyrics_offset lo WHERE lo.file_id=f.id),0)" : "0";
             return connection.Query($"""
             SELECT t.id, coalesce(t.title_override, rec.title), f.path, r.id,
@@ -57,7 +64,7 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
                 {gain}, t.recording_id,
                 f.container IS 'webm' AND EXISTS (
                     SELECT 1 FROM provenance p WHERE p.file_id = f.id AND p.source = 'download'),
-                {lyricsOffset}, t.disc_no, t.track_no
+                {lyricsOffset}, t.disc_no, t.track_no, {transition}
             FROM track t
             JOIN recording rec ON rec.id = t.recording_id
             LEFT JOIN release r ON r.id = t.release_id
@@ -65,6 +72,7 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
                 SELECT p.file_id FROM v_track_playable_file p WHERE p.track_id = t.id
             )
             {analysisJoin}
+            {transitionJoin}
             LEFT JOIN artwork art ON art.id = coalesce(r.artwork_id, f.folder_artwork_id, f.artwork_id)
             WHERE t.id IN
             """ + list, reader => new PlaybackTrack(reader.GetInt64(0), reader.GetString(1),
@@ -75,6 +83,8 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
                 reader.GetInt64(12)) {
                     IsDownloadedWebm = reader.GetBoolean(13), LyricsOffsetMs = reader.GetInt64(14),
                     DiscNumber = (int?)reader.GetInt64OrNull(15), TrackNumber = (int?)reader.GetInt64OrNull(16),
+                    Transition = Analysis.TransitionAnalysis.Read(reader, 17),
+                    Bpm = reader.GetDoubleOrNull(23),
                 }, parameters)
                 .ToDictionary(track => track.TrackId);
         });

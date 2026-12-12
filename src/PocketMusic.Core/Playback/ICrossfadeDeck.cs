@@ -83,9 +83,12 @@ public interface ICrossfadeDeck
     long OutgoingPositionMs { get; }
 
     /// <summary>
-    /// Prepares the item after the track of the lead on the second player: at its beginning, paused and silent.
+    /// Prepares the item after the track of the lead on the second player: paused and silent at the requested position.
     /// </summary>
-    void PrepareIncoming();
+    /// <param name="positionMs">
+    /// Where the next track starts.
+    /// </param>
+    void PrepareIncoming(long positionMs = 0);
 
     /// <summary>
     /// Drops the prepared track and frees the decoder of the second player.

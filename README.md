@@ -570,9 +570,17 @@ the log.
 and saves the order the ranking and the baseline would give (`rec_guess`), which the weekly comparison is made with, 7009 computes the weekly measures on the charger. The requests contain only MusicBrainz IDs of the library's artists, in the order
 in which the saved answers expire. Taste, reactions (except «Никогда»), exposures and measures go only into the encrypted part of a backup.
 
+## Smooth transitions
+
+«Настройки» under «Воспроизведение» has a separate «Плавные переходы» switch, off by default. With it on, the player starts the next track at its first sound and overlaps the outgoing track from its fade or just before its last sound, whichever comes first. The overlap is 12 seconds when tempo and key both match and 3 seconds when both are known and neither matches. When just one matches or either is unknown, the player uses a 6-second overlap with the same silence trimming. It never exceeds a third of the shorter track. Ordered albums, repeat-one, previews and the end-of-track timer keep their usual behavior.
+
+If either track lacks usable timing measurements, the player uses the ordinary file-end crossfade duration, or 4 seconds when «Кроссфейд» is off. Tempo comes from the optional sound model described below. «О треке» shows «Темп» and «Тональность» independently as they become available.
+
 ## Audio analysis
 
 After publication, the Android decoder reads each supported file once. The library stores integrated loudness, true peak, gated R128 block counts, a frequency-band observation and a Chromaprint fingerprint for files with measurable gated loudness and at least five seconds of decoded audio. Ordinary files use tagged ReplayGain when available. Calculated gain targets −18 LUFS and takes effect the next time the track starts. Album gain and peak are shared by all tracks of the edition once every active track has a result. Changing membership reuses stored histograms.
+
+The same PCM feeds key detection and a volume envelope for smooth transitions. The analyzer compares chroma with major and minor profiles and accepts a key at confidence 0.5 or above. Each file keeps its own key and timing, even when several copies share a recording. On upgrade, the collection job keeps existing fingerprints, gains and model results. If a sound model is installed and the recording still needs an embedding, the same decode supplies both the transition measurements and the model inputs. It prioritizes the playback queue and generated lists due in the next 24 hours.
 
 Audio decoding waits for the collection folder grant and startup file recovery, while AcoustID can look up stored fingerprints once the database and network are available. New imports can be analyzed on battery. Collection analysis defaults to charging only under «Настройки → Качество и место». Each portion processes up to 25 files or four minutes. Work pauses between files on heat and during playback when recent analysis times exceed the 3.5 s p95 budget. Track details show the outcome and let the owner repeat the analysis.
 
@@ -586,7 +594,7 @@ The device decoder matrix includes HE-AAC with an early output-format change and
 
 ### How a track sounds
 
-«Настройки → Рекомендации → Анализ звучания» downloads a set of models by a press (about 35 MB) and then describes every recording on the phone: a vector of the sound, up to five styles, five moods, voice or instrumental, danceability, arousal, valence and the tempo. «О треке» shows it as «124 BPM · Энергичное · С вокалом · Synth-pop, Electro», and the tempo rules of smart playlists use it. Nothing about the music leaves the phone, and the results go only into the encrypted part of a backup.
+«Настройки → Рекомендации → Анализ звучания» downloads a set of models by a press (about 35 MB) and then describes every recording on the phone: a vector of the sound, up to five styles, five moods, voice or instrumental, danceability, arousal, valence and the tempo. «О треке» shows «Темп: 124 BPM» and a description such as «Энергичное · С вокалом · Synth-pop, Electro», and the tempo rules of smart playlists use it. Nothing about the music leaves the phone, and the results go only into the encrypted part of a backup.
 
 **The download is off in a normal build.** The licence of the Essentia models is not settled ([notices](THIRD-PARTY-NOTICES.md#sound-models)), and the speed and the quality on the owner's phone are not measured yet. Without the download the app shows nothing of this feature. To build with it:
 

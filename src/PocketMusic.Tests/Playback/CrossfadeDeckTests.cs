@@ -215,12 +215,12 @@ public sealed class CrossfadeDeckTests
         public void Play() => PlayWhenReady = true;
         public void Pause() => PlayWhenReady = false;
 
-        public void PrepareFrom(IDeckPlayer source, int index)
+        public void PrepareFrom(IDeckPlayer source, int index, long positionMs)
         {
             Items.Clear();
             Items.Add(source.EntryAt(index)!.Value);
             CurrentIndex = 0;
-            PositionMs = 0;
+            PositionMs = positionMs;
             PlayWhenReady = false;
             State = DeckPlayerState.Buffering;
         }
@@ -251,5 +251,17 @@ public sealed class CrossfadeDeckTests
         }
 
         public void HandleAudioFocus(bool enabled) => Focus = enabled;
+    }
+
+    [Test]
+    public void TheIncomingTrackIsPreparedAtItsFirstSoundAndKeepsThatPosition()
+    {
+        var (deck, players) = Create([1, 2, 3], current: 0);
+        deck.PrepareIncoming(2000);
+        Assert.That(players[1].PositionMs, Is.EqualTo(2000));
+        players[1].State = DeckPlayerState.Ready;
+        deck.OnState(1);
+        deck.StartIncoming();
+        Assert.That(deck.LeadPositionMs, Is.EqualTo(2000));
     }
 }

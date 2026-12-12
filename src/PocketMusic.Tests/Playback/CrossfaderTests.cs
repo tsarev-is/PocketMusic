@@ -150,6 +150,45 @@ public sealed class CrossfaderTests
         Assert.That(rig.Deck.Cancels, Is.EqualTo(2), "the crossfade was switched off for this pair");
     }
 
+    [TestCase(220_000, 229_000, 6000)]
+    [TestCase(232_000, 232_100, 2900)]
+    public void ASeekPastTheOutroOverlapsUpToTheLastSound(long position, long start, long duration)
+    {
+        var rig = new Rig(new(TransitionStyle.Crossfade, 6000, 1, 2)
+        {
+            StartMs = 215_000, AudibleEndMs = 235_000, IncomingStartMs = 2000,
+        });
+        var starts = new List<CrossfadeStart>();
+        rig.Crossfader.Started += starts.Add;
+        rig.Deck.LeadPositionMs = 214_000;
+        rig.Crossfader.Step();
+        rig.Crossfader.Interrupt();
+        rig.Deck.LeadPositionMs = position;
+        rig.Crossfader.Step();
+        rig.RunUntil(() => rig.Deck.Incoming == IncomingState.Preparing);
+        Assert.That(rig.Deck.PreparedPositionMs, Is.EqualTo(2000));
+        rig.Advance(90);
+        rig.Deck.Incoming = IncomingState.Ready;
+        rig.RunUntil(() => rig.Crossfader.IsMixing);
+        Assert.That(starts.Single(), Is.EqualTo(new CrossfadeStart(1, 2, start, duration)));
+        rig.RunUntil(() => !rig.Crossfader.IsMixing);
+        Assert.That(rig.Deck.OutgoingPositionMs, Is.EqualTo(235_000));
+    }
+
+    [Test]
+    public void ASeekWithLessThanOneSecondOfSoundLeftDoesNotPrepare()
+    {
+        var rig = new Rig(new(TransitionStyle.Crossfade, 6000, 1, 2) { StartMs = 215_000, AudibleEndMs = 235_000 });
+        rig.Deck.LeadPositionMs = 234_001;
+        rig.Advance(1000);
+        Assert.That(rig.Deck.Prepares, Is.Zero);
+
+        rig.Crossfader.Interrupt();
+        rig.Deck.LeadPositionMs = 232_000;
+        rig.Crossfader.Step();
+        Assert.That(rig.Deck.Prepares, Is.EqualTo(1));
+    }
+
     [Test]
     public void ASeekIntoTheLastSecondsEndsGapless()
     {
@@ -395,8 +434,11 @@ public sealed class CrossfaderTests
 
         public void FailOutgoing() => OutgoingActive = false;
 
-        public void PrepareIncoming()
+        public long PreparedPositionMs { get; private set; }
+
+        public void PrepareIncoming(long positionMs = 0)
         {
+            PreparedPositionMs = positionMs;
             Prepares++;
             Incoming = IncomingState.Preparing;
         }
@@ -423,5 +465,34 @@ public sealed class CrossfaderTests
             Releases++;
             OutgoingActive = false;
         }
+    }
+
+    [TestCase(229000)]
+    [TestCase(215000)]
+    public void StartsAtThePlannedPointAndReleasesBeforeSilence(long start)
+    {
+        var rig = new Rig(new(TransitionStyle.Crossfade, 6000, 1, 2) { StartMs = start, AudibleEndMs = 235000, IncomingStartMs = 2000 });
+        rig.RunUntil(() => rig.Deck.Incoming == IncomingState.Preparing);
+        Assert.That(rig.Deck.LeadPositionMs, Is.EqualTo(start - FadeCurve.PrepareAheadMs));
+        Assert.That(rig.Deck.PreparedPositionMs, Is.EqualTo(2000));
+        rig.Deck.Incoming = IncomingState.Ready;
+        rig.RunUntil(() => rig.Crossfader.IsMixing);
+        Assert.That(rig.Deck.OutgoingPositionMs, Is.EqualTo(start));
+        rig.RunUntil(() => !rig.Crossfader.IsMixing);
+        Assert.That(rig.NowMs, Is.EqualTo(start + 6000).Within(50));
+        Assert.That(rig.Deck.Releases, Is.EqualTo(1));
+    }
+
+    [TestCase(2000)]
+    [TestCase(0)]
+    public void TurningOffSmoothWhileArmedDropsTheIncomingSeek(long incomingStart)
+    {
+        var rig = new Rig(new(TransitionStyle.Crossfade, 6000, 1, 2) { StartMs = 215000, AudibleEndMs = 235000, IncomingStartMs = incomingStart });
+        rig.Deck.LeadPositionMs = 220000;
+        rig.RunUntil(() => rig.Deck.Incoming == IncomingState.Preparing);
+        rig.Crossfader.Plan = new(TransitionStyle.Crossfade, 6000, 1, 2);
+        Assert.That(rig.Deck.Incoming, Is.EqualTo(IncomingState.None));
+        rig.RunUntil(() => rig.Deck.Incoming == IncomingState.Preparing);
+        Assert.That(rig.Deck.PreparedPositionMs, Is.Zero);
     }
 }

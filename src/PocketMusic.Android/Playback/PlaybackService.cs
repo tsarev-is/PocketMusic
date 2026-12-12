@@ -195,7 +195,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _radioStations.Changed += OnRadioStations;
         _ = RefreshRadioFavoritesAsync();
 
-        _engine.SetCrossfade(settings.Get(SettingsKeys.Crossfade));
+        _engine.SetCrossfade(settings.Get(SettingsKeys.Crossfade), settings.Get(SettingsKeys.Smooth));
         _fader = new(AndroidElapsedClock.Instance, () => Lead.IsPlaying, () => Lead.PlayWhenReady, _adapter.SetSoftGain, () => _decks.Deck.LeadEntryId)
         {
             Enabled = settings.Get(SettingsKeys.SoftFades),
@@ -234,6 +234,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _observations = [new(players[0], _observers[0]), new(players[1], _observers[1])];
         _library.Changed += OnLibraryChange;
         _library.AnalysisChanged += OnAnalysisChanged;
+        _library.SoundChanged += OnSoundChanged;
         _access.Changed += OnAccessChange;
         _thumbnails = thumbnails;
         _thumbnails.Rendered += OnThumbnailRendered;
@@ -273,13 +274,13 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     private void OnSettingChanged(string key)
     {
-        if (key == SettingsKeys.Crossfade.Name || key == SettingsKeys.SoftFades.Name)
+        if (key == SettingsKeys.Crossfade.Name || key == SettingsKeys.Smooth.Name || key == SettingsKeys.SoftFades.Name)
             Post(() =>
             {
                 _fader.Enabled = _settings.Get(SettingsKeys.SoftFades);
                 if (!_fader.Enabled)
                     _fader.Flush();
-                _engine.SetCrossfade(_settings.Get(SettingsKeys.Crossfade));
+                _engine.SetCrossfade(_settings.Get(SettingsKeys.Crossfade), _settings.Get(SettingsKeys.Smooth));
             });
     }
 
@@ -376,6 +377,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _adapter.TransitionChanged -= OnTransitionChanged;
         _library.Changed -= OnLibraryChange;
         _library.AnalysisChanged -= OnAnalysisChanged;
+        _library.SoundChanged -= OnSoundChanged;
         _access.Changed -= OnAccessChange;
         _thumbnails.Rendered -= OnThumbnailRendered;
         _favorites.Changed -= OnFavorites;
@@ -914,6 +916,8 @@ public sealed class PlaybackService : PlaybackLibraryService
     private void LogDebugMessage(object? sender, PlaybackMessage message)
         => _log.LogDebug("PM_NOTICE {Kind} track={Track} {Title}", message.Kind, message.TrackId, message.Title);
 #endif
+
+    private void OnSoundChanged(IReadOnlyList<long> tracks) => OnAnalysisChanged(tracks, true);
 
     private void OnAnalysisChanged(IReadOnlyList<long> tracks, bool measurements)
     {

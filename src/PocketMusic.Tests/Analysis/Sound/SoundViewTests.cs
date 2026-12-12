@@ -279,7 +279,7 @@ public sealed class SoundViewTests
         await rig.Analysis.CheckAgainAsync(item.FileId);
         await rig.Work.RunAsync(priority: true, default);
 
-        Assert.That((await source.GetAsync(item.TrackId!.Value, AnalysisState.Done))!.Text, Does.StartWith("124 BPM"));
+        Assert.That((await source.GetAsync(item.TrackId!.Value, AnalysisState.Done))!.Measurements, Does.Contain(new TrackInfoLine("Темп", "124 BPM")));
     }
 
     [AvaloniaTest]
@@ -311,7 +311,8 @@ public sealed class SoundViewTests
             var body = (PlayerSheets.AboutBody)sheet.Body.Content!;
             body.Update(info with { Sound = await source.GetAsync(track, AnalysisState.Done) });
             Dispatcher.UIThread.RunJobs();
-            Assert.That(Text(), Is.EqualTo("124 BPM · Энергичное · С вокалом · Synth-pop, Electro"));
+            Assert.That(Text(), Is.EqualTo("Энергичное · С вокалом · Synth-pop, Electro"));
+            Assert.That(sheet.GetVisualDescendants().OfType<Grid>().Select(AutomationProperties.GetName), Does.Contain("Темп: 124 BPM"));
             Assert.That(sheet.GetVisualDescendants().OfType<Button>().Select(b => b.Name), Does.Not.Contain("OpenSoundSettings"));
 
             // No steady beat, no likely mood, an energy in the middle: the sheet says so instead of leaving them out.
@@ -324,6 +325,65 @@ public sealed class SoundViewTests
 
             settings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.That(opened, Is.EqualTo(new NavRef[] { new SettingsSoundRef() }));
+        }
+        finally { window.Close(); }
+    }
+
+    [Test]
+    public void AllTwentyFourKeysHaveRussianNames()
+    {
+        string[] names = ["до", "до-диез", "ре", "ми-бемоль", "ми", "фа", "фа-диез", "соль", "ля-бемоль", "ля", "си-бемоль", "си"];
+        for (var i = 0; i < names.Length; i++)
+        {
+            Assert.That(SoundTexts.KeyName(new(i, false, 1, 0, 0, 0)), Is.EqualTo(names[i] + " мажор"));
+            Assert.That(SoundTexts.KeyName(new(i, true, 1, 0, 0, 0)), Is.EqualTo(names[i] + " минор"));
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task KeyAndTempoAreIndependentAndReadableAtTwiceTheFontSize()
+    {
+        await using var rig = await SoundRig.CreateAsync();
+        var item = await rig.AddAsync(1, imported: true);
+        var track = item.TrackId!.Value;
+        await rig.Work.RunAsync(priority: true, default);
+        var source = new LibraryTrackSound(rig.Store, rig.Installer, rig);
+        var details = await new ShellQueries(rig.Library.Database).GetTrackDetailsAsync(track);
+        var info = TrackInfo.Build(details, null, LoudnessMode.Auto) with { TrackId = track, Sound = await source.GetAsync(track, AnalysisState.Done) };
+        var sheets = new SheetHost();
+        var sheet = PlayerSheets.About(info, sheets: sheets);
+        var window = DesignTestApp.Show(sheets, font: new DesignControlTests.Font(2));
+        try
+        {
+            sheets.Show(sheet);
+            Dispatcher.UIThread.RunJobs();
+            IEnumerable<Grid> Rows() => sheet.GetVisualDescendants().OfType<Grid>();
+            foreach (var name in new[] { "Темп: 124 BPM", "Тональность: ля минор" })
+            {
+                var row = Rows().Single(r => AutomationProperties.GetName(r) == name);
+                row.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                foreach (var text in row.Children.OfType<TextBlock>())
+                {
+                    Assert.That(text.TextLayout.TextLines.Any(l => l.HasCollapsed), Is.False);
+                    Assert.That(text.Bounds.Width, Is.LessThanOrEqualTo(row.Bounds.Width));
+                }
+            }
+
+            var body = (PlayerSheets.AboutBody)sheet.Body.Content!;
+            await rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE track_transition SET key_confidence=0.49"));
+            body.Update(info with { Sound = await source.GetAsync(track, AnalysisState.Done) });
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(Rows().Select(AutomationProperties.GetName), Does.Contain("Темп: 124 BPM"));
+            Assert.That(sheet.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Not.Contain("Тональность"));
+
+            await rig.Library.Writer.ExecuteAsync(c => c.Execute("DELETE FROM track_vec; UPDATE track_transition SET key_confidence=0.5"));
+            using var closed = rig.Server.Installer(mayDownload: false);
+            var withoutModel = new LibraryTrackSound(rig.Store, closed, rig);
+            body.Update(info with { Sound = await withoutModel.GetAsync(track, AnalysisState.Done) });
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(Rows().Select(AutomationProperties.GetName), Does.Contain("Тональность: ля минор"));
+            Assert.That(sheet.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Not.Contain("Темп"));
         }
         finally { window.Close(); }
     }

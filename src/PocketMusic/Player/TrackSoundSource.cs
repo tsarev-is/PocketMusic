@@ -18,6 +18,11 @@ public sealed record TrackSoundSection(string Text, bool NeedsModel)
     /// Whether only the sound of the file could not be read: «Проверить снова» hears it again.
     /// </summary>
     public bool CanRetry { get; init; }
+
+    /// <summary>
+    /// Known tempo and key, each shown on its own row.
+    /// </summary>
+    public IReadOnlyList<TrackInfoLine> Measurements { get; init; } = [];
 }
 
 /// <summary>
@@ -58,8 +63,16 @@ public sealed class LibraryTrackSound(SoundStore store, SoundModelInstaller inst
     public async Task<TrackSoundSection?> GetAsync(long trackId, string? analysisState)
     {
         var sound = await store.ReadAsync(trackId, model.Spec.Id).ConfigureAwait(false);
-        if (sound.State is null && !installer.IsOffered) return null;
+        var lines = new List<TrackInfoLine>();
+        if (sound.Bpm is > 0) lines.Add(new(SoundTexts.Tempo, SoundTexts.TempoValue(sound.Bpm.Value)));
+        if (sound.Transition is { HasKey: true } facts) lines.Add(new(SoundTexts.Key, SoundTexts.KeyName(facts)));
+        if (sound.State is null && !installer.IsOffered)
+            return lines.Count == 0 ? null : new("", false) { Measurements = lines };
         var (text, needsModel) = SoundTexts.Line(sound, installer.IsInstalled, analysisState);
-        return new(text, needsModel) { CanRetry = installer.IsInstalled && sound.State is (SoundState.Failed or SoundState.Unsupported) };
+        return new(text, needsModel)
+        {
+            Measurements = lines,
+            CanRetry = installer.IsInstalled && sound.State is (SoundState.Failed or SoundState.Unsupported),
+        };
     }
 }

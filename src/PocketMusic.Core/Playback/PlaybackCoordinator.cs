@@ -64,6 +64,7 @@ public sealed partial class PlaybackCoordinator
     private readonly Func<bool>? _autoplay;
     private long _skips;
     private int _crossfadeSeconds;
+    private bool _smooth;
     private TransitionPlan _transition = TransitionPlan.None;
     // The file of the track that fades out: it stays leased until the player has let it go.
     private string? _fadingPath;
@@ -745,8 +746,12 @@ public sealed partial class PlaybackCoordinator
     /// <param name="seconds">
     /// 0 when the crossfade is off, otherwise from 1 to 12.
     /// </param>
-    public void SetCrossfade(int seconds)
+    /// <param name="smooth">
+    /// Whether «Плавные переходы» is enabled.
+    /// </param>
+    public void SetCrossfade(int seconds, bool smooth = false)
     {
+        _smooth = smooth;
         _crossfadeSeconds = Math.Clamp(seconds, 0, TransitionPlanner.MaximumSeconds);
         Publish();
     }
@@ -1069,7 +1074,7 @@ public sealed partial class PlaybackCoordinator
     }
 
     /// <summary>
-    /// Reads changed gains on a worker and applies them on the player's application thread.
+    /// Reads changed gains, tempo and transition measurements on a worker and applies them on the player's application thread.
     /// </summary>
     public async Task OnMeasurementsChangedAsync(IReadOnlyList<long> tracks, CancellationToken token = default)
     {
@@ -1090,8 +1095,8 @@ public sealed partial class PlaybackCoordinator
             {
                 // A library edit or repair while the query ran owns the newer catalogue entry.
                 if (ReferenceEquals(previous, _tracks.GetValueOrDefault(id)) &&
-                    measured.TryGetValue(id, out var track) && previous.Gain != track.Gain)
-                    _tracks[id] = previous with { Gain = track.Gain };
+                    measured.TryGetValue(id, out var track) && track.Path == previous.Path)
+                    _tracks[id] = previous with { Gain = track.Gain, Bpm = track.Bpm, Transition = track.Transition };
             }
 
             // Media3 items carry the entry ID. A gain change needs no new media URI or artwork.
@@ -1101,15 +1106,22 @@ public sealed partial class PlaybackCoordinator
             for (var i = 0; i < items.Length; i++)
             {
                 var item = items[i];
-                if (i == current || !cached.ContainsKey(item.Entry.TrackId) ||
-                    _tracks.GetValueOrDefault(item.Entry.TrackId) is not { } latest || item.Track.Gain == latest.Gain)
+                if (!cached.ContainsKey(item.Entry.TrackId) || _tracks.GetValueOrDefault(item.Entry.TrackId) is not { } latest)
                     continue;
-                items = items.SetItem(i, item with { Track = item.Track with { Gain = latest.Gain } });
-                if (i == current + 1) retainThrough = current;
+                var updated = item.Track with
+                {
+                    Gain = i == current ? item.Track.Gain : latest.Gain,
+                    Transition = latest.Transition,
+                    Bpm = latest.Bpm,
+                };
+                if (updated == item.Track) continue;
+                items = items.SetItem(i, item with { Track = updated });
+                if (i == current + 1 && updated.Gain != item.Track.Gain) retainThrough = current;
             }
             if (items == _window.Items) return;
             _window = _window with { Items = items };
             PlanGains(_window, retainThrough);
+            UpdateTransition();
         }
         finally { _measurementRefresh.Release(); }
     }
@@ -1759,7 +1771,7 @@ public sealed partial class PlaybackCoordinator
             // missing one is skipped with its notice, as without a crossfade.
             NextUnavailable = next is not null && LogicalNext() is { } logical && logical.EntryId != next.Entry.EntryId,
             MovedByHand = _moved.Contains(current.Entry.EntryId) || next is not null && _moved.Contains(next.Entry.EntryId),
-        }, _crossfadeSeconds);
+        }, _crossfadeSeconds, _smooth);
     }
 
     private QueueEntry? LogicalNext()

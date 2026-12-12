@@ -31,6 +31,7 @@ public sealed class Crossfader
     private Stage _stage;
     private TransitionPlan _plan = TransitionPlan.None;
     private TransitionPlan? _armed;
+    private bool _late;
     private TransitionPlan? _declined;
     private long _mixStartMs;
     private long _mixDurationMs;
@@ -105,18 +106,24 @@ public sealed class Crossfader
             Finish();
         else if (_stage == Stage.Armed)
             Cancel();
+        else if (_stage == Stage.Declined && _plan.AudibleEndMs.HasValue)
+            _stage = Stage.Idle;
     }
 
     private TimeSpan? Idle()
     {
-        if (_plan.Style != TransitionStyle.Crossfade || !Follows(_plan) || !_deck.LeadPlaying || _deck.LeadSuppressed ||
-            Remaining() is not { } remaining)
+        if (_plan.Style != TransitionStyle.Crossfade || !Follows(_plan) || !_deck.LeadPlaying || _deck.LeadSuppressed)
+            return null;
+
+        // A seek, restore or settings change can miss the natural fade with plenty of sound still ahead.
+        // Keep the chosen end while armed so a slightly late tick cannot move an on-time fade.
+        _late = MissedStart();
+        if (Remaining(_late) is not { } remaining)
             return null;
 
         var lead = remaining - _plan.DurationMs;
-        if (lead < 0)
+        if (_late ? remaining < TransitionPlanner.MinimumMs : lead < 0)
         {
-            // A seek into the last seconds leaves no room for the overlap: this track ends gapless.
             Decline();
             return null;
         }
@@ -124,7 +131,7 @@ public sealed class Crossfader
         if (lead > FadeCurve.PrepareAheadMs)
             return Delay(lead - FadeCurve.PrepareAheadMs);
 
-        _deck.PrepareIncoming();
+        _deck.PrepareIncoming(_plan.IncomingStartMs);
         _stage = Stage.Armed;
         _armed = _plan;
         return Delay(lead);
@@ -146,7 +153,7 @@ public sealed class Crossfader
             return null;
         }
 
-        if (Remaining() is not { } remaining)
+        if (Remaining(_late) is not { } remaining)
             return null;
 
         // The measured lengths win over the catalogue: the overlap is at most a third of either track. A next track whose length
@@ -168,8 +175,10 @@ public sealed class Crossfader
         // Nothing starts while the lead is paused or held silent by a transient loss of focus.
         if (!_deck.LeadPlaying || _deck.LeadSuppressed)
             return null;
-        if (_deck.Incoming != IncomingState.Ready)
+        if (_late && remaining < TransitionPlanner.MinimumMs)
             return Drop();
+        if (_deck.Incoming != IncomingState.Ready)
+            return _late ? StepInterval : Drop();
 
         var start = new CrossfadeStart(_plan.FromEntryId!.Value, _plan.ToEntryId!.Value, _deck.LeadPositionMs,
             Math.Min(duration, remaining));
@@ -237,16 +246,21 @@ public sealed class Crossfader
     // A declined crossfade comes back when the pair or its length changes (another next track, another setting), or when a seek back
     // leaves room for the overlap again; a next track that failed to prepare is then tried once more.
     private bool Recovered() => _declined is not { } declined || declined != _plan ||
-        Remaining() is { } remaining && remaining - _plan.DurationMs > FadeCurve.PrepareAheadMs;
+        Remaining(_late) is { } remaining && remaining - _plan.DurationMs > FadeCurve.PrepareAheadMs;
 
-    // The prepared track is still the one that follows: the same pair, still a crossfade.
-    private bool StillArmed() => _plan.Style == TransitionStyle.Crossfade && Follows(_plan) &&
-        _armed?.FromEntryId == _plan.FromEntryId && _armed?.ToEntryId == _plan.ToEntryId;
+    // A changed overlap needs a fresh choice between the planned fade and the last sound.
+    private bool StillArmed() => _armed == _plan && Follows(_plan);
 
     private bool Follows(TransitionPlan plan) =>
         plan.FromEntryId is { } from && plan.ToEntryId is { } to && _deck.LeadEntryId == from && _deck.LeadNextEntryId == to;
 
-    private long? Remaining() => _deck.LeadDurationMs is { } duration ? Math.Max(0, duration - _deck.LeadPositionMs) : null;
+    private bool MissedStart() => _plan.AudibleEndMs.HasValue && _plan.StartMs < _deck.LeadPositionMs;
+
+    private long? Remaining(bool late)
+    {
+        var end = late ? _plan.AudibleEndMs : _plan.StartMs + _plan.DurationMs ?? _deck.LeadDurationMs;
+        return end is { } position ? Math.Max(0, position - _deck.LeadPositionMs) : null;
+    }
 
     private static TimeSpan Delay(long milliseconds) => TimeSpan.FromMilliseconds(Math.Clamp(milliseconds, FadeCurve.StepMs, 500));
 }

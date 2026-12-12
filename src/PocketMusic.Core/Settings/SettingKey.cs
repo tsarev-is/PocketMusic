@@ -85,6 +85,10 @@ public static class SettingsKeys
         value => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds) ? ClampCrossfade(seconds) : 0,
         value => ClampCrossfade(value).ToString(CultureInfo.InvariantCulture));
     /// <summary>
+    /// Whether the player uses measured transitions between tracks.
+    /// </summary>
+    public static readonly SettingKey<bool> Smooth = new("playback.smooth", false, value => value == "on", value => value ? "on" : "off");
+    /// <summary>
     /// «Мягкая пауза и перемотка»: short fades around pause, resume, skips and seeks.
     /// </summary>
     public static readonly SettingKey<bool> SoftFades = BoolKey("playback.softfades");
@@ -137,6 +141,7 @@ public static class SettingsKeys
         "playback.preamp_db" => Normalize(Preamp, value),
         "playback.autoplay" => Normalize(Autoplay, value),
         "playback.crossfade.seconds" => Normalize(Crossfade, value),
+        "playback.smooth" => Normalize(Smooth, value),
         "playback.softfades" => Normalize(SoftFades, value),
         "appearance.theme" => Normalize(Theme, value),
         "appearance.cover_accent" => Normalize(CoverAccent, value),

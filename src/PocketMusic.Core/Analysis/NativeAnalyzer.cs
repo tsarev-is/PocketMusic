@@ -12,11 +12,12 @@ internal sealed unsafe partial class NativeAnalyzer : SafeHandleZeroOrMinusOneIs
     private readonly int _rate;
     private long _frames;
 
-    internal NativeAnalyzer(int rate, int channels, bool compare = false) : base(true)
+    internal NativeAnalyzer(int rate, int channels, bool compare = false, bool transitionsOnly = false) : base(true)
     {
         if (rate is < 8000 or > 384000 || channels is < 1 or > 8)
             throw new NotSupportedException("Unsupported PCM geometry.");
-        SetHandle(compare ? pm_comparison_new((uint)rate, (uint)channels) : pm_analyzer_new((uint)rate, (uint)channels));
+        SetHandle(transitionsOnly ? pm_transition_new((uint)rate, (uint)channels) :
+            compare ? pm_comparison_new((uint)rate, (uint)channels) : pm_analyzer_new((uint)rate, (uint)channels));
         if (IsInvalid) throw new InvalidOperationException("The native analyzer could not start.");
         _channels = channels;
         _rate = rate;
@@ -36,7 +37,7 @@ internal sealed unsafe partial class NativeAnalyzer : SafeHandleZeroOrMinusOneIs
     internal AudioMeasurements Finish()
     {
         if (_frames == 0) throw new InvalidDataException("Empty PCM stream.");
-        if (pm_finish(this, out var output) != 0 || output.Version != 1
+        if (pm_finish(this, out var output) != 0 || output.Version != AnalysisTuning.ResultVersion
             || output.Length > 65536 || output.Histogram == null)
             throw new InvalidOperationException("Incomplete analyzer result.");
         var encoded = new ReadOnlySpan<byte>(output.Fingerprint, (int)output.Length);
@@ -44,7 +45,12 @@ internal sealed unsafe partial class NativeAnalyzer : SafeHandleZeroOrMinusOneIs
             double.IsFinite(output.BandHz) ? (int)Math.Round(output.BandHz) : null,
             encoded.IsEmpty ? null : System.Buffers.Text.Base64Url.EncodeToString(encoded),
             (long)Math.Round(DecodedMilliseconds),
-            new ReadOnlySpan<uint>(output.Histogram, AnalysisTuning.HistogramBins).ToArray()) { AnalyzerVersion = (int)output.Version, Channels = _channels, SampleRate = _rate };
+            new ReadOnlySpan<uint>(output.Histogram, AnalysisTuning.HistogramBins).ToArray())
+        {
+            AnalyzerVersion = (int)output.Version, Channels = _channels, SampleRate = _rate,
+            Transition = new(output.Key, output.Mode == 1, output.KeyConfidence,
+                output.AudibleStartMs, output.AudibleEndMs, output.OutroStartMs),
+        };
     }
 
     internal static CopyAlignment Compare(NativeAnalyzer current, NativeAnalyzer candidate)
@@ -82,8 +88,13 @@ internal sealed unsafe partial class NativeAnalyzer : SafeHandleZeroOrMinusOneIs
         public byte* Fingerprint;
         public nuint Length;
         public uint* Histogram;
+        public int Key, Mode;
+        public double KeyConfidence;
+        public long AudibleStartMs, AudibleEndMs, OutroStartMs;
     }
 
+    [LibraryImport("pmaudio")]
+    private static partial nint pm_transition_new(uint rate, uint channels);
     [LibraryImport("pmaudio")]
     private static partial nint pm_analyzer_new(uint rate, uint channels);
     [LibraryImport("pmaudio")]

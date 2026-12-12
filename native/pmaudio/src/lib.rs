@@ -1,5 +1,8 @@
 mod comparison;
 mod mel;
+mod transition;
+
+pub const PM_RESULT_V3: u32 = 3;
 
 use ebur128::{EbuR128, Mode};
 use rustfft::{num_complex::Complex32, Fft, FftPlanner};
@@ -94,6 +97,8 @@ impl Spectrum {
     }
 }
 pub struct Analyzer {
+    transition: transition::Transition,
+    transition_only: bool,
     frames: usize,
     histogram: [u32; 1000],
     compressed: Vec<u8>,
@@ -114,18 +119,29 @@ pub struct Output {
     pub fingerprint: *const u8,
     pub length: usize,
     pub histogram: *const u32,
+    pub key: i32,
+    pub mode: i32,
+    pub key_confidence: f64,
+    pub audible_start_ms: i64,
+    pub audible_end_ms: i64,
+    pub outro_start_ms: i64,
 }
 #[no_mangle]
 pub extern "C" fn pm_analyzer_new(rate: u32, channels: u32) -> *mut Analyzer {
-    new_analyzer(rate, channels, false)
+    new_analyzer(rate, channels, false, false)
+}
+
+#[no_mangle]
+pub extern "C" fn pm_transition_new(rate: u32, channels: u32) -> *mut Analyzer {
+    new_analyzer(rate, channels, false, true)
 }
 
 #[no_mangle]
 pub extern "C" fn pm_comparison_new(rate: u32, channels: u32) -> *mut Analyzer {
-    new_analyzer(rate, channels, true)
+    new_analyzer(rate, channels, true, false)
 }
 
-fn new_analyzer(rate: u32, channels: u32, compare: bool) -> *mut Analyzer {
+fn new_analyzer(rate: u32, channels: u32, compare: bool, transition_only: bool) -> *mut Analyzer {
     catch_unwind(|| {
         if !(8000..=384000).contains(&rate) || !(1..=8).contains(&channels) {
             return ptr::null_mut();
@@ -137,6 +153,8 @@ fn new_analyzer(rate: u32, channels: u32, compare: bool) -> *mut Analyzer {
         let meter =
             EbuR128::new(channels, rate, Mode::I | Mode::HISTOGRAM | Mode::TRUE_PEAK).unwrap();
         Box::into_raw(Box::new(Analyzer {
+            transition: transition::Transition::new(rate, channels as usize),
+            transition_only,
             frames: 0,
             histogram: [0; 1000],
             compressed: Vec::new(),
@@ -163,6 +181,10 @@ pub unsafe extern "C" fn pm_feed(h: *mut Analyzer, pcm: *const f32, frames: usiz
             return -1;
         }
         let x = slice::from_raw_parts(pcm, frames * a.spectrum.channels);
+        a.transition.feed(x);
+        if a.transition_only {
+            return 0;
+        }
         // Export the same absolute-gated 400 ms windows used by the meter. Splitting
         // at its 100 ms hop keeps block boundaries independent of codec buffer sizes.
         let hop = (a.spectrum.rate as usize + 5) / 10;
@@ -226,8 +248,15 @@ pub unsafe extern "C" fn pm_finish(h: *mut Analyzer, out: *mut Output) -> i32 {
         {
             a.compressed = FingerprintCompressor::from(&Configuration::preset_test2()).compress(fp);
         }
+        let transition = a.transition.finish();
         *out = Output {
-            version: 1,
+            version: PM_RESULT_V3,
+            key: transition.key,
+            mode: transition.mode,
+            key_confidence: transition.confidence,
+            audible_start_ms: transition.start,
+            audible_end_ms: transition.end,
+            outro_start_ms: transition.outro,
             lufs,
             peak,
             band_hz: a.spectrum.limit(),

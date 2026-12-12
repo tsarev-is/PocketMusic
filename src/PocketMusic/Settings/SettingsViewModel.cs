@@ -294,6 +294,11 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     public int Crossfade => settings.Get(SettingsKeys.Crossfade);
 
     /// <summary>
+    /// Whether «Плавные переходы» is enabled.
+    /// </summary>
+    public bool Smooth => settings.Get(SettingsKeys.Smooth);
+
+    /// <summary>
     /// «Мягкая пауза и перемотка»: whether pause, resume, skips and seeks fade.
     /// </summary>
     public bool SoftFades => settings.Get(SettingsKeys.SoftFades);
@@ -627,6 +632,7 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
             var name when name == SettingsKeys.Theme.Name => nameof(Theme),
             var name when name == SettingsKeys.CoverAccent.Name => nameof(CoverAccent),
             var name when name == SettingsKeys.Autoplay.Name => nameof(Autoplay),
+            var name when name == SettingsKeys.Smooth.Name => nameof(Smooth),
             var name when name == SettingsKeys.Crossfade.Name => nameof(Crossfade),
             var name when name == SettingsKeys.SoftFades.Name => nameof(SoftFades),
             var name when name == SettingsKeys.ScrubExport.Name => nameof(Scrub),

@@ -28,6 +28,8 @@ public static class SoundTexts
         NotAnalyzed = "Звучание ещё не проанализировано",
         NoModel = "Скачайте модель анализа звучания",
         TooShort = "Слишком короткий для анализа звучания",
+        Tempo = "Темп",
+        Key = "Тональность",
         NoTempo = "Темп не определён",
         NoMood = "Настроение не определено",
         Unreadable = "Звучание не определено: файл не читается",
@@ -64,15 +66,25 @@ public static class SoundTexts
         _ => $"{Operation} (≈ {RuSize.Format(size)})",
     };
 
+    private static readonly string[] Notes =
+        ["до", "до-диез", "ре", "ми-бемоль", "ми", "фа", "фа-диез", "соль", "ля-бемоль", "ля", "си-бемоль", "си"];
+
+    internal static string KeyName(TransitionAnalysis facts) => Notes[facts.Key] + (facts.Minor ? " минор" : " мажор");
+
+    internal static string TempoValue(double bpm) => $"{RuNumber.Format((decimal)Math.Round(bpm))} BPM";
+
     internal static string Progress(long done, long total) => $"{Title}: {RuNumber.Format(done)} из {RuNumber.Format(total)}";
 
     /// <summary>
     /// How a track sounds in one line: «124 BPM · Энергичное · С вокалом · Synth-pop, Electro». What the models could not tell (no steady beat, no
     /// likely mood) is named, so that the line never looks unfinished.
     /// </summary>
-    internal static string Describe(TrackSound sound)
+    internal static string Describe(TrackSound sound, bool separateTempo = false)
     {
-        var parts = new List<string> { sound.Bpm is { } bpm ? $"{RuNumber.Format((decimal)Math.Round(bpm))} BPM" : NoTempo, Mood(sound) ?? NoMood };
+        var parts = new List<string>();
+        if (sound.Bpm is not > 0) parts.Add(NoTempo);
+        else if (!separateTempo) parts.Add(TempoValue(sound.Bpm.Value));
+        parts.Add(Mood(sound) ?? NoMood);
         if (sound.Voice is { } voice) parts.Add(voice >= 0.5 ? "С вокалом" : "Инструментал");
         // The surest style, and up to two more the model means as well.
         var styles = (sound.Styles ?? []).Where((style, i) => i == 0 || i < 3 && style.Score >= 0.1).Select(style => style.Name.Split("---")[^1]).ToList();
@@ -112,7 +124,7 @@ public static class SoundTexts
     /// </returns>
     internal static (string Text, bool NeedsModel) Line(TrackSound sound, bool hasModel, string? analysisState) => sound.State switch
     {
-        SoundState.Done => (Describe(sound), false),
+        SoundState.Done => (Describe(sound, separateTempo: true), false),
         SoundState.TooShort => (TooShort, false),
         SoundState.Failed or SoundState.Unsupported => (Unreadable, false),
         _ when analysisState is AnalysisState.Failed or AnalysisState.Unsupported => (Unreadable, false),

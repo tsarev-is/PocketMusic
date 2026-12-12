@@ -39,6 +39,21 @@ public enum TransitionStyle
 public sealed record TransitionPlan(TransitionStyle Style, long DurationMs = 0, long? FromEntryId = null, long? ToEntryId = null)
 {
     /// <summary>
+    /// Absolute start of the overlap, or null to count back from the measured file end.
+    /// </summary>
+    public long? StartMs { get; init; }
+
+    /// <summary>
+    /// Last sound of the outgoing track, for a seek past the planned start.
+    /// </summary>
+    public long? AudibleEndMs { get; init; }
+
+    /// <summary>
+    /// Position to prepare on the incoming player.
+    /// </summary>
+    public long IncomingStartMs { get; init; }
+
+    /// <summary>
     /// The plan while nothing plays.
     /// </summary>
     public static TransitionPlan None { get; } = new(TransitionStyle.Gapless);
@@ -115,27 +130,71 @@ public static class TransitionPlanner
     /// <param name="crossfadeSeconds">
     /// The setting «Кроссфейд»: 0 when it is off, otherwise from 1 to 12.
     /// </param>
+    /// <param name="smooth">
+    /// Whether to use the measured boundaries and compatibility of the pair.
+    /// </param>
     /// <returns>
     /// The plan for the pair.
     /// </returns>
-    public static TransitionPlan Plan(TransitionPair pair, int crossfadeSeconds)
+    public static TransitionPlan Plan(TransitionPair pair, int crossfadeSeconds, bool smooth = false)
     {
         var from = pair.Current.Entry.EntryId;
         var to = pair.Next?.Entry.EntryId;
         if (pair.Next is null || pair.StopAtEnd)
             return new(TransitionStyle.End, 0, from, null);
 
-        if (crossfadeSeconds <= 0 || pair.Preview || pair.RepeatOne || pair.NextUnavailable ||
+        if ((!smooth && crossfadeSeconds <= 0) || pair.Preview || pair.RepeatOne || pair.NextUnavailable ||
             !pair.Shuffled && !pair.MovedByHand && FollowsInRelease(pair.Current, pair.Next))
             return new(TransitionStyle.Gapless, 0, from, to);
 
-        var duration = Math.Min(crossfadeSeconds, MaximumSeconds) * 1_000L;
+        var current = pair.Current.Track;
+        var next = pair.Next.Track;
+        var seconds = crossfadeSeconds > 0 ? Math.Min(crossfadeSeconds, MaximumSeconds) : 4;
+        var analyzed = smooth && CanMix(current) && CanMix(next);
+        if (analyzed)
+        {
+            seconds = (TempoMatches(current.Bpm, next.Bpm), KeyMatches(current.Transition!, next.Transition!)) switch
+            {
+                (true, true) => 12,
+                (false, false) => 3,
+                _ => 6,
+            };
+        }
+        var duration = seconds * 1_000L;
         var shorter = Shorter(pair.CurrentDurationMs ?? pair.Current.Track.DurationMs, pair.Next.Track.DurationMs);
         if (shorter is { } length)
             duration = Math.Min(duration, length / 3);
-        return duration < MinimumMs
-            ? new(TransitionStyle.Gapless, 0, from, to)
-            : new(TransitionStyle.Crossfade, duration, from, to);
+        if (duration < MinimumMs) return new(TransitionStyle.Gapless, 0, from, to);
+
+        var plan = new TransitionPlan(TransitionStyle.Crossfade, duration, from, to);
+        if (!analyzed) return plan;
+        var outgoing = current.Transition!;
+        var end = Math.Min(outgoing.AudibleEndMs, pair.CurrentDurationMs ?? outgoing.AudibleEndMs);
+        return plan with
+        {
+            StartMs = Math.Max(0, Math.Min(outgoing.OutroStartMs, end - duration)),
+            AudibleEndMs = end,
+            IncomingStartMs = next.Transition!.AudibleStartMs,
+        };
+    }
+
+    private static bool CanMix(PlaybackTrack track) =>
+        track.Transition is { } facts && facts.AudibleEndMs > facts.AudibleStartMs;
+
+    private static bool? TempoMatches(double? current, double? next)
+    {
+        if (current is not > 0 || next is not > 0) return null;
+        bool Close(double bpm) => bpm >= current.Value * 0.94 && bpm <= current.Value * 1.06;
+        return Close(next.Value) || Close(next.Value / 2) || Close(next.Value * 2);
+    }
+
+    private static bool? KeyMatches(Analysis.TransitionAnalysis a, Analysis.TransitionAnalysis b)
+    {
+        if (!a.HasKey || !b.HasKey) return null;
+        if (a.Minor == b.Minor) return Math.Abs(a.Key - b.Key) is 0 or 5 or 7;
+        var minor = a.Minor ? a : b;
+        var major = a.Minor ? b : a;
+        return (minor.Key + 3) % 12 == major.Key;
     }
 
     /// <summary>

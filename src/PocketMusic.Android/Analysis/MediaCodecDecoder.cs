@@ -22,10 +22,14 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
         Background(() => Decode("analysis", path, token).Measurements!);
 
     /// <inheritdoc />
-    public SoundPass Decode(string path, IReadOnlyList<SpectrogramRecipe> inputs, bool measure, CancellationToken token) =>
+    public AudioMeasurements AnalyzeTransitions(string path, CancellationToken token) =>
+        Background(() => Decode("analysis", path, token, plan: new(SoundMeasurements.Transitions, [])).Measurements!);
+
+    /// <inheritdoc />
+    public SoundPass Decode(string path, IReadOnlyList<SpectrogramRecipe> inputs, SoundMeasurements measure, CancellationToken token) =>
         Background(() =>
         {
-            var decoded = Decode(measure ? "analysis" : "sound", path, token, plan: new(measure, inputs));
+            var decoded = Decode(measure == SoundMeasurements.None ? "sound" : "analysis", path, token, plan: new(measure, inputs));
             return new SoundPass(decoded.Measurements, decoded.DurationMs, decoded.Spectrograms);
         });
 
@@ -71,9 +75,9 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
     /// <summary>
     /// What a pass makes of the PCM.
     /// </summary>
-    private sealed record Plan(bool Measure, IReadOnlyList<SpectrogramRecipe> Spectrograms)
+    private sealed record Plan(SoundMeasurements Measure, IReadOnlyList<SpectrogramRecipe> Spectrograms)
     {
-        public static readonly Plan Measurements = new(true, []);
+        public static readonly Plan Measurements = new(SoundMeasurements.Full, []);
     }
 
     private Decoded Decode(string kind, string path, CancellationToken token, Action? checkpoint = null, int? limitMs = null, Plan? plan = null)
@@ -298,7 +302,8 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
             _channels = channels;
             try
             {
-                if (plan.Measure) _analyzer = new(rate, channels, compare);
+                if (plan.Measure != SoundMeasurements.None)
+                    _analyzer = new(rate, channels, compare, plan.Measure == SoundMeasurements.Transitions);
                 foreach (var recipe in plan.Spectrograms) _spectrograms.Add(new(recipe, rate, channels));
             }
             catch

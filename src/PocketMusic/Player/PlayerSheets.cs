@@ -229,6 +229,8 @@ internal static class PlayerSheets
         {
             if (sound is null) return;
             Caption(SoundTexts.Section);
+            Lines(sound.Measurements);
+            if (sound.Text.Length == 0) return;
             var text = Whole(Ui.Text(sound.Text, "Body", 3));
             text.Name = "TrackSound";
             Children.Add(text);

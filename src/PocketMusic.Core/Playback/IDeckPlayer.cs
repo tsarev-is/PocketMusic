@@ -106,7 +106,7 @@ public interface IDeckPlayer
     void Pause();
 
     /// <summary>
-    /// Replaces the list with one item of another player and prepares it at its beginning, paused.
+    /// Replaces the list with one item of another player and prepares it paused.
     /// </summary>
     /// <param name="source">
     /// The player that holds the item.
@@ -114,7 +114,10 @@ public interface IDeckPlayer
     /// <param name="index">
     /// The index of the item there.
     /// </param>
-    void PrepareFrom(IDeckPlayer source, int index);
+    /// <param name="positionMs">
+    /// Where the item starts.
+    /// </param>
+    void PrepareFrom(IDeckPlayer source, int index, long positionMs);
 
     /// <summary>
     /// Inserts items of another player without touching the item that plays.

@@ -306,4 +306,52 @@ public sealed class SoundStoreTests
         Assert.That((await store.ReadVectorsAsync("test-1")).Vectors, Has.Count.EqualTo(3));
         Assert.That(await store.NextDueAsync("test-1"), Is.Null);
     }
+
+    [Test]
+    public async Task UpgradingThreeThousandRecordingsKeepsTheirMeasurementsAndPrioritizesUpcomingTracks()
+    {
+        var library = TempLibrary.CreateUnmigrated();
+        var before = MigrationRunner.LoadEmbedded().TakeWhile(m => m.Name != "smooth_transitions");
+        await library.Writer.MigrateAsync(new MigrationRunner(before));
+        await UiCollection.Seed(library, 3000);
+        await library.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE file_analysis SET state='done',analyzer_version=1,loudness_lufs=-9,priority=1,fingerprint='old';
+            INSERT INTO track_vec(recording_id,model,state,bpm,emb_f16) SELECT id,'test-1','done',124,X'1234' FROM recording;
+            INSERT INTO queue_entry(entry_id,seq,track_id,part,source_index) VALUES(1,0,1,'source',0);
+            INSERT INTO generated_issue(id,generator,issue_date,visible_from,visible_utc,state,created_at)
+                VALUES(1,'mix','today','today',@now+3600000,'ready',@now),(2,'mix','later','later',@now+86400001,'ready',@now);
+            INSERT INTO generated_issue_item(issue_id,pos,track_id) VALUES(1,0,2),(2,0,3);
+            """, ("@now", library.Time.GetUtcNow().ToUnixTimeMilliseconds())));
+        await library.Writer.MigrateAsync(new MigrationRunner());
+        Assert.That(library.Read(MigrationRunner.GetVersion), Is.EqualTo(new MigrationRunner().LatestVersion));
+        Assert.That(library.Read(TableClasses.FindUnclassified), Is.Empty);
+        Assert.That(TableClasses.Classify("track_transition"), Is.EqualTo(TableClass.Open));
+
+        await using var rig = await SoundRig.CreateAsync(library: library);
+        rig.Plain.Measure = _ => AnalysisWorkTests.Measure() with { Transition = new(9, true, 0.9, 2000, 55000, 50000) };
+        Task<TimeSpan> Run() => rig.Queue.RunAsync(AnalysisJobQueue.Collection, Task.CompletedTask, Task.CompletedTask, default, default);
+        Assert.That(await rig.Queue.NextDueAsync(AnalysisJobQueue.Imports), Is.Null);
+        Assert.That(await rig.Queue.NextDueAsync(AnalysisJobQueue.Collection), Is.Zero);
+        rig.Device.Charging = false;
+        await Run();
+        rig.Device.Charging = true;
+        rig.Device.Hot = true;
+        await Run();
+        Assert.That(rig.Plain.TransitionCalls, Is.Empty);
+        rig.Device.Hot = false;
+        await Run();
+        var files = rig.Plain.TransitionCalls;
+        Assert.That(files, Has.Count.EqualTo(25));
+        Assert.That(files.Take(4).Select(Path.GetFileName), Is.EqualTo(new[] { "song 000002.mp3", "song 000001.mp3", "song 003000.mp3", "song 002999.mp3" }));
+        Assert.That(library.Count("SELECT count(*) FROM file_analysis WHERE state='done' AND transition_pending=1"), Is.EqualTo(2975));
+        for (var i = 1; i < 120; i++) await Run();
+        Assert.That(await rig.Queue.NextDueAsync(AnalysisJobQueue.Collection), Is.Null);
+        Assert.That(files, Has.Count.EqualTo(3000).And.Unique);
+        Assert.That(rig.Plain.Calls, Is.Empty);
+        Assert.That(rig.Decoded, Is.Empty);
+        Assert.That(rig.Opened, Is.Zero);
+        Assert.That(library.Count("SELECT count(*) FROM file_analysis WHERE analyzer_version=3 AND loudness_lufs=-9 AND fingerprint='old'"), Is.EqualTo(3000));
+        Assert.That(library.Count("SELECT count(*) FROM track_transition WHERE analyzer_version=3 AND audible_end_ms=55000"), Is.EqualTo(3000));
+        Assert.That(library.Count("SELECT count(*) FROM track_vec WHERE stale=0 AND bpm=124 AND emb_f16=X'1234'"), Is.EqualTo(3000));
+    }
 }

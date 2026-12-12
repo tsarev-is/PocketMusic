@@ -12,6 +12,26 @@ public interface IAudioAnalyzer
     /// Reads the complete file and returns measurements from the decoded PCM stream.
     /// </summary>
     AudioMeasurements Analyze(string path, CancellationToken token);
+
+    /// <summary>
+    /// Measures only the key and envelope of an already analyzed file.
+    /// </summary>
+    AudioMeasurements AnalyzeTransitions(string path, CancellationToken token) => Analyze(path, token);
+}
+
+/// <summary>
+/// Pitch class (C = 0), mode, confidence and timing measured for one audio file.
+/// </summary>
+public sealed record TransitionAnalysis(int Key, bool Minor, double Confidence, long AudibleStartMs, long AudibleEndMs, long OutroStartMs)
+{
+    /// <summary>
+    /// Whether the key is reliable enough for display and matching.
+    /// </summary>
+    public bool HasKey => Confidence >= 0.5;
+
+    internal static TransitionAnalysis? Read(Microsoft.Data.Sqlite.SqliteDataReader row, int i) =>
+        row.IsDBNull(i) ? null : new(row.GetInt32(i), row.GetString(i + 1) == "minor", row.GetDouble(i + 2),
+            row.GetInt64(i + 3), row.GetInt64(i + 4), row.GetInt64(i + 5));
 }
 
 /// <summary>
@@ -23,7 +43,12 @@ public sealed record AudioMeasurements(double? LoudnessLufs, double TruePeak, in
     /// <summary>
     /// Version of the measurement format returned by the analyzer.
     /// </summary>
-    public int AnalyzerVersion { get; init; } = 1;
+    public int AnalyzerVersion { get; init; } = AnalysisTuning.ResultVersion;
+
+    /// <summary>
+    /// Measurements used to overlap this file with another one.
+    /// </summary>
+    public TransitionAnalysis? Transition { get; init; }
 
     /// <summary>
     /// Effective bitrate and the nominal encoder profile.
@@ -48,6 +73,8 @@ public sealed record AudioMeasurements(double? LoudnessLufs, double TruePeak, in
 /// </summary>
 public static class AnalysisTuning
 {
+    internal const int ResultVersion = 3;
+
     /// <summary>
     /// ReplayGain 2.0 playback target in LUFS.
     /// </summary>

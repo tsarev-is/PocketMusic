@@ -82,9 +82,9 @@ public sealed class SoundAnalysis(IEmbeddingModel model, SoundModelInstaller ins
         /// Decodes a file for the models. A decode for the models alone ends when the model is deleted; one that measures the file as well is
         /// needed without them, too.
         /// </summary>
-        internal SoundPass Decode(string path, bool measure, CancellationToken token)
+        internal SoundPass Decode(string path, SoundMeasurements measure, CancellationToken token)
         {
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, measure ? CancellationToken.None : life);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, measure == SoundMeasurements.None ? life : CancellationToken.None);
             return owner.Decoder.Decode(path, owner.Embeddings.Spec.Inputs, measure, stop.Token);
         }
 

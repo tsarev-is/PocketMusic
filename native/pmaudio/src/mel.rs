@@ -127,7 +127,7 @@ fn filters(recipe: &Recipe) -> Vec<(usize, Vec<f32>)> {
 }
 
 /// Changes the sample rate of a mono stream, independently of how the stream is cut into blocks.
-enum Resampler {
+pub(super) enum Resampler {
     Same,
     /// A line between two neighbouring samples, one sample late: the linear converter of libsamplerate, which the page of the
     /// embedding model asks for. It folds what is above the new Nyquist limit back, and the model was run with exactly that.
@@ -160,7 +160,7 @@ fn gcd(a: u64, b: u64) -> u64 {
 }
 
 impl Resampler {
-    fn new(from: u32, to: u32, linear: bool) -> Self {
+    pub(super) fn new(from: u32, to: u32, linear: bool) -> Self {
         if from == to {
             return Self::Same;
         }
@@ -207,7 +207,7 @@ impl Resampler {
         }
     }
 
-    fn feed(&mut self, input: &[f32], out: &mut Vec<f32>) {
+    pub(super) fn feed(&mut self, input: &[f32], out: &mut Vec<f32>) {
         match self {
             Self::Same => out.extend_from_slice(input),
             Self::Linear {
@@ -269,7 +269,7 @@ impl Resampler {
     }
 
     /// The last samples, which need the silence after the end.
-    fn finish(&mut self, out: &mut Vec<f32>) {
+    pub(super) fn finish(&mut self, out: &mut Vec<f32>) {
         if let Self::Sinc { half, .. } = self {
             let silence = vec![0.; *half as usize];
             self.feed(&silence, out);

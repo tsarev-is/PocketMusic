@@ -207,6 +207,27 @@ public interface IEmbeddingModel
 public sealed record SoundPass(AudioMeasurements? Measurements, long DurationMs, IReadOnlyList<Spectrogram> Inputs);
 
 /// <summary>
+/// Which measurements to collect alongside the spectrograms.
+/// </summary>
+public enum SoundMeasurements
+{
+    /// <summary>
+    /// Stop once the spectrograms are full.
+    /// </summary>
+    None,
+
+    /// <summary>
+    /// Measure key and timing through the end of a previously analyzed file.
+    /// </summary>
+    Transitions,
+
+    /// <summary>
+    /// Run the full audio analyzer for a new file.
+    /// </summary>
+    Full,
+}
+
+/// <summary>
 /// Decodes a file once for the audio analyzer and for the models of the sound.
 /// </summary>
 public interface ISoundDecoder
@@ -221,7 +242,7 @@ public interface ISoundDecoder
     /// The spectrograms to make.
     /// </param>
     /// <param name="measure">
-    /// Whether to measure the loudness, the fingerprint and the band in the same pass. Without it the pass ends as soon as the spectrograms are full.
+    /// The measurements to collect in this pass.
     /// </param>
     /// <param name="token">
     /// Stops the pass.
@@ -229,5 +250,5 @@ public interface ISoundDecoder
     /// <returns>
     /// The pass.
     /// </returns>
-    SoundPass Decode(string path, IReadOnlyList<SpectrogramRecipe> inputs, bool measure, CancellationToken token);
+    SoundPass Decode(string path, IReadOnlyList<SpectrogramRecipe> inputs, SoundMeasurements measure, CancellationToken token);
 }

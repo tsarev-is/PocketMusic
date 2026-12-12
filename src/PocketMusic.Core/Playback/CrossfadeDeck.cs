@@ -112,7 +112,7 @@ public sealed class CrossfadeDeck : ICrossfadeDeck
     }
 
     /// <inheritdoc />
-    public void PrepareIncoming()
+    public void PrepareIncoming(long positionMs = 0)
     {
         if (_outgoingHeld || _incomingHeld)
             return;
@@ -124,7 +124,7 @@ public sealed class CrossfadeDeck : ICrossfadeDeck
         other.SetVolume(0);
         other.RepeatOne = false;
         other.PauseAtEnd = false;
-        other.PrepareFrom(Lead, index);
+        other.PrepareFrom(Lead, index, positionMs);
         _incomingHeld = true;
         Incoming = IncomingState.Preparing;
     }

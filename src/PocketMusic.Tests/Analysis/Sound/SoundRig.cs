@@ -51,9 +51,9 @@ internal sealed class SoundRig : IAsyncDisposable, ISoundDecoder, IEmbeddingMode
     internal AnalysisJobQueue Queue { get; private set; } = null!;
 
     /// <summary>
-    /// The decoded files: the name and whether the measurements were asked for in the same pass.
+    /// The decoded files: the name and the measurements requested in the same pass.
     /// </summary>
-    internal List<(string File, bool Measured)> Decoded { get; } = [];
+    internal List<(string File, SoundMeasurements Measurements)> Decoded { get; } = [];
 
     internal List<long> Announced { get; } = [];
     internal int Opened { get; private set; }
@@ -106,14 +106,16 @@ internal sealed class SoundRig : IAsyncDisposable, ISoundDecoder, IEmbeddingMode
         return new Session(this);
     }
 
-    SoundPass ISoundDecoder.Decode(string path, IReadOnlyList<SpectrogramRecipe> inputs, bool measure, CancellationToken token)
+    SoundPass ISoundDecoder.Decode(string path, IReadOnlyList<SpectrogramRecipe> inputs, SoundMeasurements measure, CancellationToken token)
     {
         Assert.That(inputs, Is.EqualTo(Spec.Inputs));
         Decoded.Add((Path.GetFileName(path), measure));
         BeforeDecode?.Invoke(path);
         WhileDecoding?.Invoke(token);
         token.ThrowIfCancellationRequested();
-        return new(measure ? AnalysisWorkTests.Measure() : null, 225000, [new(SpectrogramRecipe.MusiCnn, path.Length, [.. path.Select(c => (float)c)])]);
+        var measurements = measure == SoundMeasurements.None ? null
+            : AnalysisWorkTests.Measure() with { Transition = new(9, true, 0.9, 2000, 220000, 200000) };
+        return new(measurements, 225000, [new(SpectrogramRecipe.MusiCnn, path.Length, [.. path.Select(c => (float)c)])]);
     }
 
     private sealed class Session(SoundRig rig) : IEmbeddingSession

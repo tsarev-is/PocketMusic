@@ -96,10 +96,10 @@ internal sealed class CrossfadePlayer
         public void Play() => player.Play();
         public void Pause() => player.Pause();
 
-        public void PrepareFrom(IDeckPlayer source, int index)
+        public void PrepareFrom(IDeckPlayer source, int index, long positionMs)
         {
             player.PlayWhenReady = false;
-            player.SetMediaItem(((ExoDeckPlayer)source).Player.GetMediaItemAt(index), 0);
+            player.SetMediaItem(((ExoDeckPlayer)source).Player.GetMediaItemAt(index), positionMs);
             player.Prepare();
         }
 

@@ -8,21 +8,37 @@ namespace PocketMusic.Core.Analysis;
 /// </summary>
 public sealed class AnalysisStore(LibraryDbWriter writer, TimeProvider time, Library.LibraryEvents events, DecodeGuard? guard = null)
 {
-    internal Task<List<(long Id, string Path, long Generation)>> PendingAsync(bool priority, int limit) =>
-        writer.Database.ReadAsync(c => c.Query("""
-            SELECT a.file_id,f.path,a.generation FROM file_analysis a JOIN file f ON f.id=a.file_id
-            WHERE state='pending' AND a.waiting_file=0 AND a.decode_after<=@now AND priority=@priority AND publish_state='published'
-            ORDER BY file_id LIMIT @limit
-            """, r => (r.GetInt64(0), r.GetString(1), r.GetInt64(2)), ("@priority", priority), ("@limit", limit), ("@now", time.GetUtcNow().ToUnixTimeMilliseconds())));
+    private const string Waiting = """
+        ((a.state='pending' AND a.priority=@priority) OR (a.state='done' AND a.transition_pending=1 AND @priority=0))
+        AND a.waiting_file=0 AND f.publish_state='published'
+        """;
 
-    internal Task<long?> NextDueAsync(bool priority) => writer.Database.ReadAsync(c => c.Scalar<long?>("""
-        SELECT min(a.decode_after) FROM file_analysis a JOIN file f ON f.id=a.file_id
-        WHERE state='pending' AND waiting_file=0 AND priority=@priority AND publish_state='published'
+    internal Task<List<(long Id, string Path, long Generation, bool TransitionsOnly)>> PendingAsync(bool priority, int limit) =>
+        writer.Database.ReadAsync(c => c.Query($"""
+            WITH upcoming AS (
+                SELECT track_id FROM queue_entry
+                UNION
+                SELECT coalesce(i.track_id,t.id) FROM generated_issue g JOIN generated_issue_item i ON i.issue_id=g.id
+                LEFT JOIN track t ON i.track_id IS NULL AND t.recording_id=i.recording_id
+                WHERE g.state='ready' AND g.visible_utc BETWEEN @now AND @now+86400000
+            )
+            SELECT a.file_id,f.path,a.generation,a.transition_pending
+            FROM file_analysis a JOIN file f ON f.id=a.file_id
+            LEFT JOIN track_file tf ON tf.file_id=f.id LEFT JOIN track t ON t.id=tf.track_id
+            WHERE {Waiting} AND a.decode_after<=@now
+            GROUP BY a.file_id
+            ORDER BY max(CASE WHEN t.id IN upcoming THEN 1 ELSE 0 END) DESC,max(t.added_at) DESC,a.file_id
+            LIMIT @limit
+            """, r => (r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetBoolean(3)), ("@priority", priority), ("@limit", limit),
+            ("@now", time.GetUtcNow().ToUnixTimeMilliseconds())));
+
+    internal Task<long?> NextDueAsync(bool priority) => writer.Database.ReadAsync(c => c.Scalar<long?>($"""
+        SELECT min(a.decode_after) FROM file_analysis a JOIN file f ON f.id=a.file_id WHERE {Waiting}
         """, ("@priority", priority)));
 
     internal Task<int> BeginAsync(long file, long generation) => writer.ExecuteAsync(c => c.Scalar<int>("""
         UPDATE file_analysis SET decode_attempts=decode_attempts+1
-        WHERE file_id=@id AND generation=@generation AND state='pending' RETURNING decode_attempts
+        WHERE file_id=@id AND generation=@generation AND (state='pending' OR transition_pending=1) RETURNING decode_attempts
         """, ("@id", file), ("@generation", generation)));
 
     private const int FailureLimit = 5;
@@ -34,7 +50,7 @@ public sealed class AnalysisStore(LibraryDbWriter writer, TimeProvider time, Lib
             var failures = c.Scalar<int>("""
                 UPDATE file_analysis SET decode_attempts=0,transient_failures=transient_failures+@failed,
                     decode_after=CASE WHEN @delay=0 THEN 0 ELSE @now+60000*min(360,1<<min(transient_failures,9)) END
-                WHERE file_id=@id AND generation=@generation AND state='pending' RETURNING transient_failures
+                WHERE file_id=@id AND generation=@generation AND (state='pending' OR transition_pending=1) RETURNING transient_failures
                 """, ("@id", file), ("@generation", generation), ("@failed", countFailure), ("@delay", delay),
                 ("@now", time.GetUtcNow().ToUnixTimeMilliseconds()));
             if (!countFailure || failures < FailureLimit) return null;
@@ -58,6 +74,18 @@ public sealed class AnalysisStore(LibraryDbWriter writer, TimeProvider time, Lib
     internal static int Save(SqliteConnection c, long file, long generation, AudioMeasurements? result,
         string state, long now, string? error = null)
     {
+        // An upgrade must never replace prior measurements, even if the new pass fails.
+        if (c.Execute("""
+            UPDATE file_analysis SET transition_pending=0,decode_attempts=0,transient_failures=0,decode_after=0,
+                analyzer_version=coalesce(@version,analyzer_version)
+            WHERE file_id=@id AND generation=@generation AND transition_pending=1 AND state='done'
+                AND EXISTS(SELECT 1 FROM file WHERE id=@id AND publish_state='published')
+            """, ("@version", result?.AnalyzerVersion), ("@id", file), ("@generation", generation)) != 0)
+        {
+            SaveTransition(c, file, result);
+            return 1;
+        }
+
         int committed = c.Execute("""
             UPDATE file_analysis SET state=@state,analyzer_version=@version,decode_attempts=0,transient_failures=0,decode_after=0,loudness_lufs=@lufs,true_peak=@peak,
                 rg_track_gain_calc=@gain,r128_hist=@hist,fingerprint=CASE WHEN local_replacement=1 THEN NULL ELSE @fp END,
@@ -67,8 +95,24 @@ public sealed class AnalysisStore(LibraryDbWriter writer, TimeProvider time, Lib
                 ("@hist", result == null ? null : AlbumHistogram.Pack(result.Histogram)), ("@fp", result?.Fingerprint),
                 ("@duration", result?.DurationMs), ("@band", result?.BandLimitHz), ("@now", now),
                 ("@error", error), ("@version", result?.AnalyzerVersion), ("@id", file), ("@generation", generation));
-        if (committed != 0 && result?.Profile is { } profile) SaveProfile(c, file, profile);
+        if (committed != 0)
+        {
+            if (result?.Profile is { } profile) SaveProfile(c, file, profile);
+            SaveTransition(c, file, result);
+        }
         return committed;
+    }
+
+    private static void SaveTransition(SqliteConnection c, long file, AudioMeasurements? result)
+    {
+        if (result?.Transition is not { } transition) return;
+        c.Execute("""
+            INSERT OR REPLACE INTO track_transition
+                (file_id,key,mode,key_confidence,audible_start_ms,audible_end_ms,outro_start_ms,analyzer_version)
+            VALUES (@file,@key,@mode,@confidence,@start,@end,@outro,@version)
+            """, ("@file", file), ("@key", transition.Key), ("@mode", transition.Minor ? "minor" : "major"),
+            ("@confidence", transition.Confidence), ("@start", transition.AudibleStartMs), ("@end", transition.AudibleEndMs),
+            ("@outro", transition.OutroStartMs), ("@version", result.AnalyzerVersion));
     }
 
     internal static void SaveProfile(SqliteConnection c, long file, AudioFileProfile profile)
@@ -109,7 +153,7 @@ public sealed class AnalysisStore(LibraryDbWriter writer, TimeProvider time, Lib
         """, r => (r.GetInt64(0), r.GetInt64(1))).Single());
 
     internal Task WaitForScannerAsync(long file, string path, long generation) => writer.ExecuteAsync(c => c.Execute("""
-        UPDATE file_analysis SET waiting_file=1,decode_attempts=0 WHERE file_id=@id AND state='pending' AND generation=@generation
+        UPDATE file_analysis SET waiting_file=1,decode_attempts=0 WHERE file_id=@id AND (state='pending' OR transition_pending=1) AND generation=@generation
           AND EXISTS(SELECT 1 FROM file WHERE id=@id AND path=@path)
         """, ("@id", file), ("@path", path), ("@generation", generation)));
 
@@ -134,6 +178,7 @@ public sealed class AnalysisStore(LibraryDbWriter writer, TimeProvider time, Lib
                 if (files.Count == 0) missing.Add(path);
                 foreach (var file in files)
                 {
+                    c.Execute("UPDATE file_analysis SET transition_pending=0,decode_attempts=0 WHERE file_id=@id AND transition_pending=1", ("@id", file));
                     if (c.Execute("""
                         UPDATE file_analysis SET state='failed',error_code=@error,decode_attempts=0,transient_failures=0,decode_after=0,
                             analyzed_at=@now,retry_at=0

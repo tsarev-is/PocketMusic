@@ -4,6 +4,7 @@ using PocketMusic.Core.DataSafety;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Tests.DataSafety;
 using PocketMusic.Tests.Library;
@@ -36,6 +37,7 @@ public sealed class CopyVerificationStorageTests
             histogram[500] = 50;
             return CopyVerdictTests.Audio(lufs: -20) with
             {
+                Transition = new(9, true, 0.9, Math.Abs(Shift ?? 0), 180000, 160000),
                 Histogram = histogram, Profile = new(128, new("mp3", 320, AudioBitrateMode.Variable)), Fingerprint = "local",
             };
         }
@@ -69,6 +71,7 @@ public sealed class CopyVerificationStorageTests
         var adjusted = catalogue.GetTracks([track])[track];
         Assert.Multiple(() =>
         {
+            Assert.That(adjusted.Transition, Is.EqualTo(new TransitionAnalysis(9, true, 0.9, 2000, 180000, 160000)));
             Assert.That(adjusted.LyricsOffsetMs, Is.EqualTo(3000));
             Assert.That(adjusted.Gain?.TrackGain, Is.EqualTo(2));
             Assert.That(adjusted.Gain?.AlbumGain, Is.EqualTo(2).Within(0.1));
@@ -86,9 +89,14 @@ public sealed class CopyVerificationStorageTests
 
         decoder.Shift = -500;
         var second = await ReplaceAsync();
+        Assert.That(catalogue.GetTracks([track])[track].Transition?.AudibleStartMs, Is.EqualTo(500));
         Assert.That(catalogue.GetTracks([track])[track].LyricsOffsetMs, Is.EqualTo(2500));
         Assert.That((await swaps.UndoAsync(second)).Switched, Is.True);
-        Assert.That(catalogue.GetTracks([track])[track].LyricsOffsetMs, Is.EqualTo(3000));
+        var restored = catalogue.GetTracks([track])[track];
+        Assert.That(restored.LyricsOffsetMs, Is.EqualTo(3000));
+        Assert.That(restored.Transition, Is.EqualTo(adjusted.Transition));
+        Assert.That(library.Count($"SELECT count(*) FROM file_analysis WHERE file_id={details.FileId} AND state='done' AND transition_pending=0"),
+            Is.EqualTo(1), "undo can reuse the restored file's measurements immediately");
         Assert.That(library.Count($"SELECT verifier_version FROM file_swap WHERE id={first}"), Is.EqualTo(CopyVerdict.VerifierVersion));
 
         long Offset(long id) => library.Read(c => c.Scalar<long>("SELECT offset_ms FROM lyrics_offset WHERE file_id=@id", ("@id", id)));
@@ -110,6 +118,35 @@ public sealed class CopyVerificationStorageTests
             Assert.That(decoder.Staged, Does.Contain(staged));
             return waiting.Id;
         }
+    }
+
+    [Test]
+    public async Task UndoKeepsAnUnfinishedTransitionUpgradeInTheCollectionQueue()
+    {
+        await using var fixture = await DataSafetyFixture.CreateAsync();
+        var library = fixture.Library;
+        var decoder = new Decoder { Shift = 500 };
+        var verifier = new CopyVerifier(decoder, new Conditions(), library.Time, NullLogger<CopyVerifier>.Instance);
+        var swaps = fixture.Swaps(verifier: verifier, audio: decoder);
+        var old = await fixture.Publisher.PublishAsync(fixture.Share(fixture.Stage("Current")));
+        var track = old.TrackId!.Value;
+        var original = (await swaps.GetVersionAsync(track))!;
+        await library.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE file_analysis SET state='done',analyzer_version=1,transition_pending=1 WHERE file_id=@id
+            """, ("@id", original.FileId)));
+        var result = await swaps.ReplaceAsync(new(FileSwapKind.Manual, [new(track, original, fixture.Stage("Suggested"))]));
+        Assert.That((await swaps.ApproveReviewAsync(result.Id)).Switched, Is.True);
+        var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner, fixture.Files);
+        Assert.That(catalogue.GetTracks([track])[track].Transition?.AudibleStartMs, Is.EqualTo(500));
+
+        Assert.That((await swaps.UndoAsync(result.Id)).Switched, Is.True);
+        Assert.That(catalogue.GetTracks([track])[track].Transition, Is.Null);
+        var store = new AnalysisStore(library.Writer, library.Time, library.Events);
+        Assert.That((await store.PendingAsync(false, 25)).Any(job => job.Id == original.FileId && job.TransitionsOnly), Is.True);
+        decoder.Shift = 2000;
+        var work = new AnalysisWork(store, decoder, new Conditions(), new(new MemorySettings()), library.Time, NullLogger<AnalysisWork>.Instance);
+        await work.RunAsync(false, default);
+        Assert.That(catalogue.GetTracks([track])[track].Transition?.AudibleStartMs, Is.EqualTo(2000));
     }
 
     [Test]
