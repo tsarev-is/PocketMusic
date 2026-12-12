@@ -645,6 +645,8 @@ public sealed class JournalPrivacyTests
         public Task MoveUp(long entryId) => Task.CompletedTask;
         public Task MoveDown(long entryId) => Task.CompletedTask;
         public Task Move(long entryId, int upcomingIndex) => Task.CompletedTask;
+        public Task Refill(QueueRefill refill) => Task.CompletedTask;
+        public Task SetAutoplay(bool enabled) => Task.CompletedTask;
         public Task Clear() => Task.CompletedTask;
         public Task JumpTo(long entryId) => Task.CompletedTask;
         public Task Next() => Task.CompletedTask;

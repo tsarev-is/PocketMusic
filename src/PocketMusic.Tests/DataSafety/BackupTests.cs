@@ -5,6 +5,9 @@ using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Crypto;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Recommendations.Editions;
+using PocketMusic.Core.Recommendations.Evaluation;
+using PocketMusic.Core.Recommendations.Explanations;
 
 namespace PocketMusic.Tests.DataSafety;
 
@@ -85,6 +88,43 @@ public sealed class PartBuilderTests
             Assert.That(BackupFixture.Count(database, "SELECT COUNT(*) FROM publish_job"), Is.Zero);
             Assert.That(BackupFixture.Count(database, "SELECT COUNT(*) FROM app_state"), Is.Zero);
             Assert.That(BackupFixture.Count(database, "PRAGMA user_version"), Is.EqualTo(fixture.Data.Library.Read(c => c.Scalar<long>("PRAGMA user_version"))));
+        });
+    }
+
+    [Test]
+    public async Task Editions_StayInThePrivatePartAndASavedOneIsAPlaylistOfTheOwner()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var library = fixture.Data.Library;
+        var store = new EditionStore(library.Writer, library.Time);
+        var offer = new ReleaseOffer(0, "mbrg:g1", "Чужой", "Новинка") { Reason = new(ExplanationKind.NewBySimilar, "Группа", "Чужой") };
+        await store.PublishAsync([new EditionDraft(EditionCatalog.ReleaseRadar, 0, new DateOnly(2026, 2, 27),
+            [new DraftRow(new ExposureEntry("library", 1, null, new(ExplanationKind.AddedLately), 2), 1), new DraftRow(new ExposureEntry("listenbrainz", 1, null, offer.Reason), 0, offer)])]);
+        await library.Writer.ExecuteAsync(c => c.Execute("INSERT INTO fresh_release VALUES ('g1', 'm1', 'Чужой', 'Новинка', '2026-02-20', 'Album'); INSERT INTO discovery_shelf (week, searches) VALUES ('2026-02-23', 3)"));
+        var edition = (await store.OpenAsync((await store.StateAsync(EditionCatalog.ReleaseRadar, 0)).IssueId!.Value))!;
+        await new PocketMusic.Core.Library.Ui.PlaylistService(library.Writer, library.Time).CreateAsync(PocketMusic.Texts.EditionTexts.PlaylistName(edition), [2]);
+        await store.MarkOfferAsync(edition.Rows.Single(r => r.Offer is not null).Offer!.Id, OfferStatus.Queued, 77);
+        var work = fixture.Data.Directories.WorkDirectory;
+        Directory.CreateDirectory(work);
+        var (open, closed) = (Path.Combine(work, "open.db"), Path.Combine(work, "private.db"));
+
+        PartBuilder.BuildDatabase(library.Database.Path, TableClass.Open, open);
+        PartBuilder.BuildDatabase(library.Database.Path, TableClass.Private, closed);
+        await fixture.Playlists.ExportAsync(library.CollectionRoot);
+
+        Assert.Multiple(() =>
+        {
+            foreach (var table in new[] { "generated_issue", "generated_issue_item", "release_offer", "discovery_shelf", "fresh_release", "exposure" })
+            {
+                Assert.That(BackupFixture.Count(open, $"SELECT count(*) FROM {table}"), Is.Zero, table + " follows from the taste");
+            }
+
+            Assert.That(BackupFixture.Count(open, "SELECT count(*) FROM playlist WHERE name LIKE 'Радар релизов%'"), Is.EqualTo(1), "only the saved one");
+            Assert.That(BackupFixture.Text(open, "SELECT name FROM playlist WHERE name LIKE 'Радар релизов%'"), Is.EqualTo("Радар релизов · 27 февр."));
+            Assert.That(BackupFixture.Count(closed, "SELECT count(*) FROM generated_issue"), Is.EqualTo(1));
+            Assert.That(BackupFixture.Count(closed, "SELECT count(*) FROM release_offer WHERE status = 'offered' AND job_id IS NULL"), Is.EqualTo(1), "the download stays on this phone");
+            Assert.That(BackupFixture.Count(closed, "SELECT count(*) FROM fresh_release"), Is.Zero, "read again from the common feed");
+            Assert.That(Directory.GetFiles(fixture.PlaylistsDirectory, "Радар*"), Has.Length.EqualTo(1), "M3U8 of the saved one only");
         });
     }
 

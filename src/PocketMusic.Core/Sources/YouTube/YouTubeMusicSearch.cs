@@ -22,7 +22,7 @@ namespace PocketMusic.Core.Sources.YouTube;
 /// The log.
 /// </param>
 public sealed class YouTubeMusicSearch(YouTubeMusicClient client, YtDlpSearchFallback fallback, ExternalServices services, ILogger<YouTubeMusicSearch> logger)
-    : ISearchSource
+    : ISearchSource, ICandidateSource
 {
     // Filters of the search page: songs, videos, albums, artists (the same strings the music site sends).
     private const string AlbumFilter = "EgWKAQIYAWoMEA4QChADEAQQCRAF";
@@ -180,6 +180,17 @@ public sealed class YouTubeMusicSearch(YouTubeMusicClient client, YtDlpSearchFal
             throw new SourceSearchException(outcomes.Any(o => o.Failure == SourceFailure.Disabled) ? SourceFailure.Disabled
                 : outcomes.All(o => o.Failure == SourceFailure.Unreachable) ? SourceFailure.Unreachable : SourceFailure.Broken, outcomes[0].Error);
         return outcomes.SelectMany(o => o.Results ?? []).Where(r => r.Kind == RawKind.Track).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RawResult>> FindTracksAsync(string query, OutboundIntent intent, CancellationToken token)
+    {
+        CheckEnabled("tracks");
+        var result = await Fetch("tracks", Filters[0].Params, query, intent, token).ConfigureAwait(false);
+        Report([result]);
+        if (result.Results is null)
+            throw new SourceSearchException(result.Failure ?? SourceFailure.Broken, result.Error);
+        return result.Results.Where(r => r.Kind == RawKind.Track).ToList();
     }
 
     internal async Task<IReadOnlyList<RawResult>> FindAlbumsAsync(string query, OutboundIntent intent, CancellationToken token)

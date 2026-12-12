@@ -40,6 +40,23 @@ public sealed partial class NowPlayingViewModel
         }
     }
 
+    /// <summary>
+    /// Opens «Почему этот трек» of a track in the queue.
+    /// </summary>
+    internal void ShowWhy(SheetHost host, QueueEntry entry, Control returnTo)
+    {
+        if (Recommendations is { } recommendations)
+        {
+            recommendations.Run(async () =>
+            {
+                if (await recommendations.WhyAsync(entry) is { } why)
+                {
+                    await recommendations.ShowWhyAsync(host, entry.TrackId, why.Reason, why.Surface, returnTo);
+                }
+            });
+        }
+    }
+
     private void OnExcludedChanged() => UiThread.Run(() => OnPropertyChanged(nameof(IsSessionExcluded)));
 
     private void BindWhy()

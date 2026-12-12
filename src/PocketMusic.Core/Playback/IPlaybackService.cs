@@ -59,6 +59,14 @@ public interface IPlaybackService
     /// </summary>
     Task Clear();
     /// <summary>
+    /// Puts the next tracks of a radio or of «Автопродолжение» into the queue; a refill made for another moment of it changes nothing.
+    /// </summary>
+    Task Refill(QueueRefill refill);
+    /// <summary>
+    /// Switches «Автопродолжение» of the current queue.
+    /// </summary>
+    Task SetAutoplay(bool enabled);
+    /// <summary>
     /// Starts the given queue entry from the beginning.
     /// </summary>
     Task JumpTo(long entryId);

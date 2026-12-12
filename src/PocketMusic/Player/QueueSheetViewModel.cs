@@ -3,6 +3,8 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Recommendations;
+using PocketMusic.Core.Recommendations.Endless;
 using PocketMusic.Texts;
 
 namespace PocketMusic.Player;
@@ -51,6 +53,16 @@ public enum QueueRowKind
     /// The rest of the source.
     /// </summary>
     Source,
+
+    /// <summary>
+    /// «Автопродолжение» with its switch.
+    /// </summary>
+    AutoplayHeader,
+
+    /// <summary>
+    /// A track «Автопродолжение» plays after the end of the queue.
+    /// </summary>
+    Autoplay,
 
     /// <summary>
     /// «Дальше ничего нет» with the hint.
@@ -109,12 +121,27 @@ public sealed record QueueRow(QueueRowKind Kind, string Text, string? Secondary 
     /// <summary>
     /// Gets whether the row is a track.
     /// </summary>
-    public bool IsTrack => Kind is QueueRowKind.History or QueueRowKind.Current or QueueRowKind.Manual or QueueRowKind.Source;
+    public bool IsTrack => Kind is QueueRowKind.History or QueueRowKind.Current or QueueRowKind.Manual or QueueRowKind.Source or QueueRowKind.Autoplay;
 
     /// <summary>
     /// Gets whether the row can be dragged and has the menu «⋮».
     /// </summary>
-    public bool IsUpcoming => Kind is QueueRowKind.Manual or QueueRowKind.Source;
+    public bool IsUpcoming => Kind is QueueRowKind.Manual or QueueRowKind.Source or QueueRowKind.Autoplay;
+
+    /// <summary>
+    /// The entry of a track row, for the reason the app chose it.
+    /// </summary>
+    internal QueueEntry? Entry { get; init; }
+
+    /// <summary>
+    /// Whether «Умное перемешивание» put the track between the tracks of the owner.
+    /// </summary>
+    public bool IsInserted => Entry?.EffectiveOrigin.SurfaceType == RecommendationSurfaces.SmartShuffle;
+
+    /// <summary>
+    /// Whether the app chose the track and can say why.
+    /// </summary>
+    public bool HasReason => Entry?.EffectiveOrigin.ExposureId is not null;
 }
 
 /// <summary>
@@ -143,6 +170,12 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _canClear;
+
+    /// <summary>
+    /// Whether the queue goes on with similar tracks after its end.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isAutoplayOn;
 
     /// <summary>
     /// Creates the queue sheet.
@@ -227,7 +260,10 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
                 Rebuild();
                 _ = LoadTracksAsync();
                 break;
-            case QueueRowKind.History or QueueRowKind.Manual or QueueRowKind.Source:
+            case QueueRowKind.AutoplayHeader:
+                _ = _session.Playback.SetAutoplay(!_session.Queue.Autoplay);
+                break;
+            case QueueRowKind.History or QueueRowKind.Manual or QueueRowKind.Source or QueueRowKind.Autoplay:
                 _session.ManualChangePending = true;
                 _ = _session.Playback.JumpTo(row.EntryId);
                 break;
@@ -388,7 +424,7 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     private QueueRow Track(QueueEntry entry, QueueRowKind kind, int upcomingIndex = -1, bool up = false, bool down = false)
     {
         var track = _session.Track(entry.TrackId);
-        return new(kind, track?.Title ?? string.Empty, track?.Artist, entry.EntryId) { UpcomingIndex = upcomingIndex, CanMoveUp = up, CanMoveDown = down };
+        return new(kind, track?.Title ?? string.Empty, track?.Artist, entry.EntryId) { Entry = entry, UpcomingIndex = upcomingIndex, CanMoveUp = up, CanMoveDown = down };
     }
 
     private void Rebuild()
@@ -418,6 +454,11 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
         {
             var entry = upcoming[i];
             var index = queue.CurrentIndex + 1 + i;
+            if (entry.Part == QueuePart.Autoplay)
+            {
+                break;
+            }
+
             if (entry.Part == QueuePart.Source && !sourceShown)
             {
                 sourceShown = true;
@@ -433,9 +474,19 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
             rows.Add(new(QueueRowKind.Empty, ShellTexts.NothingNext, ShellTexts.NothingNextHint));
         }
 
+        // A radio goes on by itself: it has nothing to continue.
+        var own = upcoming.TakeWhile(entry => entry.Part != QueuePart.Autoplay).Count();
+        if (queue.Current is not null && RadioSeed.Of(queue.Source) is null)
+        {
+            rows.Add(Header(QueueRowKind.AutoplayHeader, EditionTexts.Autoplay));
+            rows.AddRange(upcoming.Skip(own).Select((entry, i) => Track(entry, QueueRowKind.Autoplay, own + i,
+                queue.CanMoveUp(queue.CurrentIndex + 1 + own + i), queue.CanMoveDown(queue.CurrentIndex + 1 + own + i))));
+        }
+
         Replace(rows);
-        CanClear = upcoming.Count > 0;
-        var remaining = queue.Entries.Skip(Math.Max(0, queue.CurrentIndex)).ToList();
+        IsAutoplayOn = queue.Autoplay;
+        CanClear = own > 0;
+        var remaining = queue.Entries.Skip(Math.Max(0, queue.CurrentIndex)).Take(queue.Current is null ? 0 : own + 1).ToList();
         var duration = TimeSpan.FromMilliseconds(remaining.Sum(entry => _session.Track(entry.TrackId)?.DurationMs ?? 0));
         TotalText = remaining.Count == 0 ? string.Empty : ShellTexts.QueueTotal(remaining.Count, duration);
         OnPropertyChanged(nameof(CanSave));

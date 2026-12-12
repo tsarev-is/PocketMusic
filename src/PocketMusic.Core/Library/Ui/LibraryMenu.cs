@@ -7,7 +7,7 @@ public enum LibraryAction
 {
     Play, Shuffle, Next, Append, Replace, ToPlaylist, Like, Unlike, Artist, Album, Lyrics, Details, Remove,
     Hide, Trash, Find, RemoveMissing, Unhide, Restore, Pin, Unpin, Edit, Delete, Earlier, Later, Up, Down,
-    LessLike, Never, ExcludeFromRecommendations,
+    LessLike, Never, ExcludeFromRecommendations, Radio, SmartShuffle,
 }
 
 public static class TrackMenuBuilder
@@ -24,7 +24,7 @@ public static class TrackMenuBuilder
         List<LibraryAction[]> menu = [
             [LibraryAction.Next, LibraryAction.Append], links.ToArray(),
             // «Текст» is there for every track: one without lyrics opens the screen with «Текста нет» and «Найти текст».
-            [LibraryAction.Lyrics, LibraryAction.Details],
+            reactions ? [LibraryAction.Radio, LibraryAction.Lyrics, LibraryAction.Details] : [LibraryAction.Lyrics, LibraryAction.Details],
             playlist ? [LibraryAction.Remove, LibraryAction.Hide, LibraryAction.Trash] : [LibraryAction.Hide, LibraryAction.Trash],
         ];
         if (reactions) menu.Insert(menu.Count - 1, [LibraryAction.LessLike]);
@@ -39,11 +39,13 @@ public static class ObjectMenuBuilder
     {
         var pin = pinned ? LibraryAction.Unpin : LibraryAction.Pin;
         LibraryAction[] queue = [LibraryAction.Play, LibraryAction.Shuffle, LibraryAction.Next, LibraryAction.Append, LibraryAction.Replace];
+        if (reactions && !favorites && !generated && section is (Section.Albums or Section.Playlists))
+            queue = [LibraryAction.Play, LibraryAction.Shuffle, LibraryAction.SmartShuffle, LibraryAction.Radio, LibraryAction.Next, LibraryAction.Append, LibraryAction.Replace];
         return section switch
         {
             Section.Albums => [queue, [LibraryAction.ToPlaylist, liked ? LibraryAction.Unlike : LibraryAction.Like, pin],
                 [LibraryAction.Artist], [LibraryAction.Hide, LibraryAction.Trash]],
-            Section.Artists when reactions => [[LibraryAction.Play, LibraryAction.Shuffle, LibraryAction.Replace], [pin], [LibraryAction.Never]],
+            Section.Artists when reactions => [[LibraryAction.Play, LibraryAction.Shuffle, LibraryAction.Radio, LibraryAction.Replace], [pin], [LibraryAction.Never]],
             Section.Artists => [[LibraryAction.Play, LibraryAction.Shuffle, LibraryAction.Replace], [pin]],
             Section.Playlists when favorites => [queue, [pin]],
             // A list the app made is replaced by its next edition: there is nothing to edit or to delete in it.

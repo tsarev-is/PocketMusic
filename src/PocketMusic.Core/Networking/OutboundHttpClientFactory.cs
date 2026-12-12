@@ -136,7 +136,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
                 var bandcampSearch = provider == OutboundProvider.Bandcamp && intent.Operation == OutboundOperation.SourceSearch;
                 var primarySearch = bandcampSearch && request.Method == HttpMethod.Post;
                 var response = await boundary.SendAsync(intent, provider.Value,
-                    () => SendHopAsync(dispatch, request, token), r => r.IsSuccessStatusCode || IsRedirect(r) ||
+                    () => SendHopAsync(dispatch, request, intent, token), r => r.IsSuccessStatusCode || IsRedirect(r) ||
                         provider is OutboundProvider.CoverArtArchive or OutboundProvider.Lrclib && r.StatusCode == HttpStatusCode.NotFound, token, ownerCancellation,
                     optional: bandcampSearch && !primarySearch, completesRun: primarySearch)
                     .ConfigureAwait(false);
@@ -161,9 +161,11 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
             }
         }
 
-        private async Task<HttpResponseMessage> SendHopAsync(HttpRequestMessage hop, HttpRequestMessage original, CancellationToken token)
+        private async Task<HttpResponseMessage> SendHopAsync(HttpRequestMessage hop, HttpRequestMessage original, OutboundIntent intent, CancellationToken token)
         {
             ThrowIfHeld(hop);
+            if (intent.BeforeRequest is { } before)
+                await before(hop.RequestUri!, token).ConfigureAwait(false);
             var response = await base.SendAsync(hop, token).ConfigureAwait(false);
             if (response.IsSuccessStatusCode && original.Options.TryGetValue(ReadBody, out var consume))
             {

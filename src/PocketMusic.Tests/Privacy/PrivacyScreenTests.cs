@@ -138,9 +138,9 @@ public sealed class PrivacyScreenTests
         try
         {
             var switches = view.GetVisualDescendants().OfType<SettingsRow>().ToList();
-            Assert.That(switches, Has.Count.EqualTo(8),
+            Assert.That(switches, Has.Count.EqualTo(9),
                 "MusicBrainz, Cover Art Archive, LRCLIB, the automatic check of yt-dlp, AcoustID, source covers, " +
-                "similar artists with new releases, and the downloads of the subscriptions");
+                "similar artists with new releases, the candidates of «Открытия недели», and the downloads of the subscriptions");
             Assert.That(switches.Select(row => row.Label), Is.Unique, "one switch for «Похожесть и новые релизы»");
             foreach (var row in switches)
             {
@@ -177,6 +177,12 @@ public sealed class PrivacyScreenTests
             Assert.That(new ExternalServices(settings).IsOperationEnabled(OutboundOperation.NewReleases), Is.False);
             Assert.That(new ExternalServices(settings).IsOperationEnabled(OutboundOperation.ArtistSimilarity), Is.False, "the switch is for both");
             Assert.That(releases.IsOn, Is.False);
+            var candidates = switches.Single(row => row.Name == "DiscoveryCandidatesSwitch");
+            Assert.That(AutomationProperties.GetName(candidates.FocusTarget), Does.StartWith("Кандидаты „Открытий“"));
+            Assert.That(candidates.Description, Does.Contain("по Wi-Fi").And.Contain("YouTube Music, Bandcamp и SoundCloud").And.Contain("только имена этих исполнителей и названия стилей"));
+            ((Button)candidates.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.That(new ExternalServices(settings).IsOperationEnabled(OutboundOperation.DiscoveryCandidates), Is.False);
+            Assert.That(candidates.IsOn, Is.False);
             var subscriptions = switches.Single(row => row.Name == "SubscriptionDownloadsSwitch");
             ((Button)subscriptions.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.That(new ExternalServices(settings).SubscriptionDownloadsEnabled, Is.False);

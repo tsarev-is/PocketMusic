@@ -188,7 +188,7 @@ public sealed class ExternalServices
     public event EventHandler<ServiceToggledEventArgs>? Toggled;
 
     /// <summary>
-    /// Whether one operation of an enabled service may run: «Похожесть и новые релизы» can be switched off on its
+    /// Whether one operation of an enabled service may run: «Похожесть и новые релизы» and «Кандидаты „Открытий“» can be switched off on their
     /// own in «Приватность → Внешние сервисы»; every other operation follows its service.
     /// </summary>
     /// <param name="operation">
@@ -200,10 +200,27 @@ public sealed class ExternalServices
     public bool IsOperationEnabled(OutboundOperation operation) => operation switch
     {
         OutboundOperation.NewReleases or OutboundOperation.ArtistSimilarity => settings.Get(NewReleasesKey) != "off",
+        OutboundOperation.DiscoveryCandidates => settings.Get(DiscoveryCandidatesKey) != "off",
         _ => true,
     };
 
     internal const string NewReleasesKey = "privacy.new-releases";
+
+    internal const string DiscoveryCandidatesKey = "privacy.discovery-candidates";
+
+    /// <summary>
+    /// Switches «Кандидаты „Открытий“»: without it nothing is searched for at night, and «Открытия недели» keep only the collection.
+    /// </summary>
+    /// <param name="enabled">
+    /// Whether the night search may run.
+    /// </param>
+    public void SetDiscoveryCandidatesEnabled(bool enabled)
+    {
+        var was = IsOperationEnabled(OutboundOperation.DiscoveryCandidates);
+        settings.Set(DiscoveryCandidatesKey, enabled ? "on" : "off");
+        if (was != enabled)
+            OperationToggled?.Invoke(this, EventArgs.Empty);
+    }
 
     internal const string SubscriptionDownloadsKey = "privacy.subscription-downloads";
 

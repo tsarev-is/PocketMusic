@@ -27,13 +27,20 @@ namespace PocketMusic.Core.Playback;
 /// </param>
 /// <param name="ExposureIds">
 /// The shown recommendations that correspond to each element of <paramref name="TrackIds"/> when the app chose the tracks
-/// (see <see cref="QueueOrigin.ExposureId"/>).
+/// (see <see cref="QueueOrigin.ExposureId"/>); 0 for a track without one.
 /// </param>
 /// <param name="ListId">
 /// The edition of the generated list the queue is started from (<c>exposure.list_id</c>), or <see langword="null"/>.
 /// </param>
 /// <param name="ListRows">
 /// The rows of that edition that correspond to each element of <paramref name="TrackIds"/>.
+/// </param>
+/// <param name="Order">
+/// Who chose the tracks and their order: a radio and the smart shuffle keep theirs whatever the shuffle button says.
+/// </param>
+/// <param name="Inserts">
+/// The elements of <paramref name="TrackIds"/> the smart shuffle put between the tracks of the list: they carry its surface, and only they
+/// have an exposure.
 /// </param>
 public sealed record QueueContext(
     QueueSource Source,
@@ -45,4 +52,27 @@ public sealed record QueueContext(
     IReadOnlyList<int>? SourceIndices = null,
     IReadOnlyList<long>? ExposureIds = null,
     string? ListId = null,
-    IReadOnlyList<int>? ListRows = null);
+    IReadOnlyList<int>? ListRows = null,
+    QueueOrder Order = QueueOrder.Owner,
+    IReadOnlyList<int>? Inserts = null);
+
+/// <summary>
+/// Who chose the first track and the order of a queue.
+/// </summary>
+public enum QueueOrder
+{
+    /// <summary>
+    /// The owner touched the first track; the shuffle button applies to the rest.
+    /// </summary>
+    Owner,
+
+    /// <summary>
+    /// The owner chose the first track, the app what follows («Радио по треку»).
+    /// </summary>
+    Seeded,
+
+    /// <summary>
+    /// The app chose the first track too.
+    /// </summary>
+    App,
+}

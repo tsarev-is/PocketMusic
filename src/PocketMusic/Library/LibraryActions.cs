@@ -12,6 +12,7 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
+using PocketMusic.Core.Recommendations.Endless;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem;
@@ -31,9 +32,11 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     IStorageAccess storage, IAppDirectories directories, IImagePicker picker, TimeProvider time, ILogger<LibraryActions> logger,
     IHaptics? haptics = null, IAccessibilityAnnouncer? speech = null, Core.Library.Data.LibraryDbWriter? writer = null, Core.Library.Artwork.ThumbnailCache? thumbnails = null,
     IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null, Core.Metadata.CoverArt.CoverPolicy? covers = null,
-    IAlbumFileActions? albumFiles = null, Recommendations.RecommendationActions? recommendations = null) : ITrackMenuPresenter
+    IAlbumFileActions? albumFiles = null, Recommendations.RecommendationActions? recommendations = null,
+    Editions.RadioActions? radio = null) : ITrackMenuPresenter
 {
     internal Recommendations.RecommendationActions? Recommendations => recommendations;
+    internal Editions.RadioActions? Radio => radio;
     internal IPublishFileSystem Files { get; } = files ?? new LocalFileSystem();
     internal LibraryMosaicCache? Mosaics { get; } = thumbnails == null ? null : new(thumbnails);
 
@@ -136,16 +139,18 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         };
     }
 
-    public void Show(long trackId, TrackMenuContext context) => Run(async () =>
+    public void Show(long trackId, TrackMenuContext context) => ShowTrackMenu(trackId, context switch
+    {
+        TrackMenuContext.NowPlaying => PlaybackSurfaces.NowPlaying,
+        TrackMenuContext.Queue => PlaybackSurfaces.QueueManual,
+        TrackMenuContext.Search => PlaybackSurfaces.Search,
+        _ => throw new ArgumentOutOfRangeException(nameof(context)),
+    });
+
+    internal void ShowTrackMenu(long trackId, string surface) => Run(async () =>
     {
         var row = (await catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: trackId)).GetPageAsync(0)).FirstOrDefault();
-        if (row != null) await MenuAsync(row, null, context switch
-        {
-            TrackMenuContext.NowPlaying => PlaybackSurfaces.NowPlaying,
-            TrackMenuContext.Queue => PlaybackSurfaces.QueueManual,
-            TrackMenuContext.Search => PlaybackSurfaces.Search,
-            _ => throw new ArgumentOutOfRangeException(nameof(context)),
-        });
+        if (row != null) await MenuAsync(row, null, surface);
     });
 
     internal void ShowAlbumMenu(long releaseId) => Run(async () =>
@@ -182,7 +187,10 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             excluded = row.Kind == Section.Playlists && row.Id != 0 && recommendations is not null && await playlists.IsExcludedAsync(row.Id);
         }
         var items = groups.Select(group => group.Select(action =>
-            Marked(Item(action, () => ExecuteAsync(action, row, model, surface)), action == ExcludeFromRecommendations && excluded))).ToList();
+        {
+            var item = Marked(Item(action, () => ExecuteAsync(action, row, model, surface)), action == ExcludeFromRecommendations && excluded);
+            return action == LibraryAction.Radio && row.Kind == Section.Tracks ? item with { Label = EditionTexts.TrackRadio } : item;
+        })).ToList();
         if (row.Kind == Section.Albums && covers is not null && Sheets is { } albumHost)
         {
             var details = new AlbumCoverDetailsViewModel(row.Id, covers);
@@ -241,7 +249,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     internal MenuAction Item(LibraryAction action, Func<Task> execute) => new(LibraryLabels.Action(action), action switch
     {
         Play => Icons.PlayArrow,
-        Shuffle => Icons.Shuffle,
+        Shuffle or SmartShuffle => Icons.Shuffle,
+        LibraryAction.Radio => Icons.GraphicEq,
         Like or Unlike => Icons.Favorite,
         Trash or Delete => Icons.Delete,
         LibraryAction.Pin or Unpin => Icons.PushPin,
@@ -264,6 +273,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     }
 
     internal Task AppendFromSwipeAsync(long track) => playback.AddToEnd([track]);
+
+    internal Task PlayQueueAsync(QueueContext queue) => playback.PlayContext(queue);
 
     private (long Track, ListSpec Spec, string Title)? lyricsOrigin;
 
@@ -314,6 +325,20 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             case Shuffle:
             case Replace:
                 await PlayAsync(spec, row.Title, track ? row.Id : null, action == Shuffle, action == Replace);
+                return;
+            case LibraryAction.Radio:
+                if (radio is not null && row.Kind is (Section.Tracks or Section.Artists or Section.Albums or Section.Playlists))
+                    await radio.StartAsync(new(row.Kind switch
+                    {
+                        Section.Tracks => RadioSeedKind.Track,
+                        Section.Artists => RadioSeedKind.Artist,
+                        Section.Albums => RadioSeedKind.Album,
+                        _ => RadioSeedKind.Playlist,
+                    }, row.Id), EditionTexts.RadioOf(row.Title));
+                return;
+            case SmartShuffle:
+                if (radio is not null)
+                    await radio.SmartShuffleAsync(LibraryScreenModel.Source(spec, row.Title), await catalogue.List(spec).IdsAsync(true));
                 return;
             case Next:
             case Append:

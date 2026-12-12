@@ -20,6 +20,7 @@ Pocket Music plays the music you keep in the phone's own folder `Music/PocketMus
 - Now Playing: cover, seek, sleep timer, sound output, track details; synced lyrics follow the current line (a tap seeks, up to five lines can be shared); the queue sheet shows the history and the upcoming tracks, reorders them and saves them as a playlist. Playback goes on in the background with a notification, headset and Bluetooth controls, volume leveling (ReplayGain) and a preamp.
 - Lyrics and credits: the text of a track comes from its tags or, for tracks imported after the install, from LRCLIB (never while music plays; the switch is in «Настройки → Приватность → Внешние сервисы»); «Текст» in a track menu opens it for any track; «О треке» shows the credits from MusicBrainz and the playlists of the track; the search finds lyric lines offline («В текстах») and plays from the found line.
 - Recommendations: reactions, reasons («Почему?»), similar artists, and settings for what the app chooses itself, computed on the phone (see "Recommendations").
+- Generated lists («Подборки»), a release radar, «Можно скачать», radios, «Умное перемешивание» and «Автопродолжение», made on the phone (see "Generated lists and radio").
 - Import: «Поделиться», «Добавить файлы», ZIP archives and the search for music elsewhere on the phone (see "Import").
 - Settings: playback, storage (usage, cache, trash, hidden tracks, «Найти музыку на телефоне», «Здоровье библиотеки»), backups, appearance (theme, color from the cover) and about (version, licenses, «Диагностика»: the latest ends of the app and the local log to share).
 - Backups: a daily two-part snapshot, restore after a reinstall, playlists as M3U8 (see "Backups, playlists and restore").
@@ -407,6 +408,38 @@ older one, whose task then ends with `OperationCanceledException`.
 - A surface that offers a track from outside the collection passes the exposure to `NetworkTrackDownloads.DownloadAsync`; the published
   track is credited to it once.
 - «Не сейчас» on the playing track skips with `IPlaybackService.SkipForReaction`, not `Next`: the skip itself is no signal.
+
+### Generated lists and radio
+
+`Recommendations/Editions` makes the generated lists. `EditionSchedule` knows the day and hour of each list by the clock of the phone;
+`EditionService.RunDueAsync` makes what is missing on a thread of the lowest priority; `EditionGenerators` choose and `EditionComposer`
+applies the common rules (at most 30 % of the previous edition, 50 % from a small pool, no edition when nothing is new, quotas, seven
+familiar tracks to three less played in a mix, no artist twice in a row).
+`EditionStore` writes an edition whole in one transaction and never changes it. `generated_issue` and `generated_issue_item` keep every
+edition for 120 days; only the last three of a list have a `playlist`. The night jobs make an edition from 03:00 (`RunDueAsync(ahead: true)`),
+and it is shown from its hour by the clock of the phone. After a flight `FollowZoneAsync` keeps what was out and moves what was not, so a
+day never has two editions. «Радар релизов» made before the feed of its day is `provisional`: `RefreshProvisionalAsync` makes it again when
+the feed comes before 06:00. `EditionTimer` refreshes the open pages at those hours; the edition on the screen stays.
+
+`release_offer` holds the releases and artists outside the collection, with what the owner did with them (`IReleaseOffers`).
+An edition keeps the name of a release as it was then (`offer_json`); the state and the download are shared. The row becomes a track when the
+download of the chosen edition has ended whole (`owned_track_id`), not when something of the same title is in the collection.
+`FreshReleases` reads the common feed of ListenBrainz once a day in job 7007, and again in the night of the radar, and keeps only the artists of the collection and the graph.
+`DiscoveryShelf` is the only part that searches: at night, on an unmetered network, while nothing plays, three requests for a candidate
+and 30 for a week. `OutboundIntent.BeforeRequest` counts every request a source sends, its repeats too, before it goes out (`discovery_search`). It asks `ICandidateSource` and `IStyleReleases` under `OutboundOperation.DiscoveryCandidates`.
+
+`Recommendations/Endless/EndlessQueue` feeds the queue: three tracks ahead of a radio, ten in the part `QueuePart.Autoplay`. It reads
+everything from the queue itself (`RadioSeed.Of(source)`), so it goes on after a restart, and changes only its own part through
+`IPlaybackService.Refill`; a refill made for another
+`PlaybackQueue.Revision` is dropped and asked for again. For a radio it also prepares what follows if the current track is skipped in its first
+30 seconds (`QueueRefill.OnSkip`), so that the player gets a successor that already knows of the skip. It never uses the network.
+
+`EditionScheduler` arms three jobs for the next night: on the charger (7011, 7012), while idle (7013, 7014; the first to run cancels the other)
+and on an unmetered network for the feed and the shelf (7015, 7016). Each has two numbers because Android counts a job that is just ending as
+pending: `EditionJobs` arms the next night under the other one. `TimeZoneReceiver` moves the jobs and the editions to another time zone.
+`MainActivity` makes up for a missed night when the app comes to the front, but only for editions whose hour has passed.
+
+### Jobs
 
 `RecommendationScheduler` runs three jobs: 7007 updates the graph daily on an unmetered network, 7008 recomputes the taste daily
 and saves the order the ranking and the baseline would give (`rec_guess`), which the weekly comparison is made with, 7009 computes the weekly measures on the charger. The requests contain only MusicBrainz IDs of the library's artists, in the order

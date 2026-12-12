@@ -809,6 +809,10 @@ public sealed class ContinueTests
             return Task.CompletedTask;
         }
 
+        public Task Refill(QueueRefill refill) => Task.CompletedTask;
+
+        public Task SetAutoplay(bool enabled) => Task.CompletedTask;
+
         public Task Clear()
         {
             coordinator.Clear();
@@ -1090,6 +1094,8 @@ public sealed class ContinueTests
         public Task MoveUp(long entryId) => _host.SubmitAsync(controller => controller.SendCustomCommandAsync(c => c.MoveBy(entryId, -1)));
         public Task MoveDown(long entryId) => _host.SubmitAsync(controller => controller.SendCustomCommandAsync(c => c.MoveBy(entryId, 1)));
         public Task Move(long entryId, int upcomingIndex) => _host.SubmitAsync(controller => controller.SendCustomCommandAsync(c => c.Move(entryId, upcomingIndex)));
+        public Task Refill(QueueRefill refill) => Task.CompletedTask;
+        public Task SetAutoplay(bool enabled) => Task.CompletedTask;
         public Task Clear() => _host.SubmitAsync(controller => controller.SendCustomCommandAsync(c => c.Clear()));
         public Task JumpTo(long entryId) => _host.SubmitAsync(controller => controller.SendCustomCommandAsync(c => c.JumpTo(entryId)));
         public Task Next() => _host.InvokeAsync(controller => _ = controller.SendCustomCommandAsync(c => c.Next()));

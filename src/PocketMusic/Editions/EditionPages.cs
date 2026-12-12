@@ -1,0 +1,33 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Recommendations.Editions;
+using PocketMusic.Health;
+using PocketMusic.Library;
+using PocketMusic.Shell;
+
+namespace PocketMusic.Editions;
+
+/// <summary>
+/// Registers the pages of the generated lists.
+/// </summary>
+public static class EditionPages
+{
+    /// <summary>
+    /// Adds «Подборки» and the page of an edition.
+    /// </summary>
+    /// <param name="pages">
+    /// The registry.
+    /// </param>
+    /// <param name="services">
+    /// The container.
+    /// </param>
+    public static void Register(PageRegistry pages, IServiceProvider services)
+    {
+        pages.Register<EditionsRef>(target => target, _ => new EditionsView(services.GetRequiredService<EditionStore>(), services.GetRequiredService<INavigator>(),
+            services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<EditionsView>>(), services.GetService<RadioActions>()));
+        pages.Register<EditionRef>(target => new EditionViewModel(target, services.GetRequiredService<EditionStore>(), services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILogger<EditionViewModel>>(), services.GetService<DiscoveryShelf>(), services.GetService<OfferActions>(), services.GetService<LibraryEvents>()),
+            model => new EditionView((EditionViewModel)model, services.GetRequiredService<LibraryActions>(), services.GetService<IHealthNavigation>()));
+    }
+}

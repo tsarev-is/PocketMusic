@@ -22,7 +22,7 @@ namespace PocketMusic.Core.Sources.SoundCloud;
 /// The names of the artists the phone knows, or <see langword="null"/>.
 /// </param>
 public sealed class SoundCloudSearch(SoundCloudClient client, ExternalServices services, ILogger<SoundCloudSearch> logger, IArtistAliases? aliases = null)
-    : ISearchSource
+    : ISearchSource, ICandidateSource
 {
     // The answers end a little before the time of the source, so that a late answer is not cut by the search in the middle.
     private static readonly TimeSpan Margin = TimeSpan.FromMilliseconds(250);
@@ -158,6 +158,15 @@ public sealed class SoundCloudSearch(SoundCloudClient client, ExternalServices s
         // What arrived was given; the source still says that it did not answer in full. The most telling reason wins.
         var worst = Worst(errors);
         throw new SourceSearchException(worst.Failure, worst);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RawResult>> FindTracksAsync(string query, OutboundIntent intent, CancellationToken token)
+    {
+        if (!IsEnabled)
+            throw new SourceSearchException(SourceFailure.Disabled);
+        var outcome = await FetchAsync(new("tracks", query.Trim()), intent, client.Deadline(client.Tuning.SearchTime - Margin), null, token).ConfigureAwait(false);
+        return outcome.Results ?? throw new SourceSearchException(outcome.Error!.Failure, outcome.Error);
     }
 
     private static SoundCloudException Worst(IEnumerable<SoundCloudException> errors) => errors.OrderBy(e => e.Error switch

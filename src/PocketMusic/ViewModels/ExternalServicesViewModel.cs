@@ -212,6 +212,15 @@ public sealed partial class ExternalServicesViewModel(ExternalServices services,
     }
 
     /// <summary>
+    /// «Кандидаты „Открытий“»: the weekly night search for artists and releases outside the collection.
+    /// </summary>
+    public bool DiscoveryCandidatesEnabled
+    {
+        get => services.IsOperationEnabled(OutboundOperation.DiscoveryCandidates);
+        set { services.SetDiscoveryCandidatesEnabled(value); OnPropertyChanged(); }
+    }
+
+    /// <summary>
     /// «Загрузки по подпискам»: the automatic downloads of new releases of the subscriptions.
     /// </summary>
     public bool SubscriptionDownloadsEnabled

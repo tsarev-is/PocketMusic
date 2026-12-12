@@ -137,39 +137,7 @@ internal sealed class FollowedArtistsView : UserControl
             next.AddRange(artists.Select(a => new ArtistItem("artist." + a.Id, a, FollowTexts.Summary(a) + "\n" + FollowTexts.Check(a, now))));
         }
 
-        Apply(next);
-    }
-
-    // The rows that did not change keep their controls: a row is replaced only where its content differs.
-    private void Apply(IReadOnlyList<FollowItem> next)
-    {
-        for (var i = 0; i < next.Count; i++)
-        {
-            if (i < _items.Count && _items[i].Equals(next[i]))
-                continue;
-            var existing = FindIndex(next[i].Key, i);
-            if (existing > i)
-            {
-                _items.Move(existing, i);
-                if (!_items[i].Equals(next[i]))
-                    _items[i] = next[i];
-            }
-            else if (existing == i)
-                _items[i] = next[i];
-            else
-                _items.Insert(i, next[i]);
-        }
-
-        while (_items.Count > next.Count)
-            _items.RemoveAt(_items.Count - 1);
-    }
-
-    private int FindIndex(string key, int from)
-    {
-        for (var i = from; i < _items.Count; i++)
-            if (_items[i].Key == key)
-                return i;
-        return -1;
+        KeyedRows.Apply(_items, next, item => item.Key);
     }
 
     // «Исполнители» of the empty list: the library at its section of artists, wherever the list was opened from.

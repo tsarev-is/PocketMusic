@@ -109,6 +109,14 @@ public static class RecommendationTexts
         (ExplanationKind.FavoriteArtist, { } subject) => $"Вы часто слушаете {subject}",
         (ExplanationKind.NewRelease, _) => "Новый релиз исполнителя, на которого вы подписаны",
         (ExplanationKind.OwnCollection, _) => "Из вашей коллекции",
+        (ExplanationKind.OnRepeat, _) => "Вы часто слушали его в последний месяц",
+        (ExplanationKind.LongSilent, _) => "Раньше вы часто его слушали, но давно не включали",
+        (ExplanationKind.AddedLately, _) => "Добавлено в коллекцию на этой неделе",
+        (ExplanationKind.NewByFavorite, { } subject) => $"Новый релиз: {subject}, вы часто слушаете этого исполнителя",
+        (ExplanationKind.NewBySimilar, { } subject) => $"Новый релиз исполнителя, близкого к {subject}",
+        (ExplanationKind.NewInStyle, _) => "Новинка в стиле, который вы слушаете",
+        (ExplanationKind.InCollection, { } subject) => $"В вашей коллекции много треков {subject} или они добавлены недавно",
+        (ExplanationKind.InCollection, _) => "Из вашей коллекции",
         _ => "Пробуем новое",
     };
 
@@ -131,8 +139,17 @@ public static class RecommendationTexts
         ExplanationKind.NewRelease => reason.Subject,
         ExplanationKind.Exploring => "Этого исполнителя вы почти не слушали",
         ExplanationKind.OwnCollection => "Отдельной причины выбрать именно его нет",
+        ExplanationKind.OnRepeat when Times(reason.Detail) is { } times => $"Прослушиваний за 30 дней: {times}",
+        ExplanationKind.LongSilent when Times(reason.Detail) is { } times => $"Прослушиваний: {times}, последнее больше двух месяцев назад",
+        ExplanationKind.AddedLately => reason.Subject,
+        ExplanationKind.NewByFavorite or ExplanationKind.NewBySimilar => "По данным ListenBrainz",
+        ExplanationKind.NewInStyle when reason.Detail is { } style => $"Стиль: {style}",
+        ExplanationKind.InCollection => "Пока прослушиваний мало, подборки собираются по составу коллекции",
         _ => null,
     };
+
+    private static string? Times(string? detail) =>
+        long.TryParse(detail, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count) ? Core.Text.RuNumber.Format(count) : null;
 
     /// <summary>
     /// Why an artist stands among the similar ones of another.

@@ -11,6 +11,8 @@ internal static class LibraryLabels
         LibraryAction.LessLike => RecommendationTexts.LessLike,
         LibraryAction.Never => RecommendationTexts.NeverPlay,
         LibraryAction.ExcludeFromRecommendations => RecommendationTexts.ExcludePlaylist,
+        LibraryAction.Radio => EditionTexts.Radio,
+        LibraryAction.SmartShuffle => EditionTexts.SmartShuffle,
         _ => Strings.ResourceManager.GetString("LibAction" + action)!,
     };
     public static string Sort(ListSort sort) => Strings.ResourceManager.GetString("LibSort" + sort)!;

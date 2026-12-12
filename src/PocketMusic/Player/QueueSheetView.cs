@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Settings;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 
@@ -318,6 +319,18 @@ public sealed class QueueSheetView : ItemsControl
                 return header;
             }
 
+            case QueueRowKind.AutoplayHeader:
+            {
+                var autoplay = SettingsView.Toggle(row.Text, () => _model.Tap(row));
+                autoplay.Name = "AutoplaySwitch";
+                autoplay.Description = EditionTexts.AutoplayHint;
+                ViewLifetime.Observe(autoplay, _model, _ => autoplay.IsOn = _model.IsAutoplayOn);
+                autoplay.IsOn = _model.IsAutoplayOn;
+                autoplay.Margin = new Thickness(0, 8, 0, 0);
+                AutomationProperties.SetHeadingLevel(autoplay.FocusTarget, 2);
+                return autoplay;
+            }
+
             case QueueRowKind.Empty:
             {
                 var title = Ui.Text(row.Text, "Body");
@@ -359,8 +372,15 @@ public sealed class QueueSheetView : ItemsControl
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4),
                 Children = { title, artist },
             };
+            if (row.IsInserted)
+            {
+                var mark = Ui.Badge(EditionTexts.Inserted);
+                mark.Name = "QueueInserted";
+                face.Children.Add(mark);
+            }
+
             var actions = row.IsUpcoming ? new StackPanel { Orientation = Orientation.Horizontal } : null;
-            var line = new ItemRow(string.IsNullOrEmpty(row.Secondary) ? row.Text : row.Text + ", " + row.Secondary,
+            var line = new ItemRow(string.Join(", ", new[] { row.Text, row.Secondary, row.IsInserted ? EditionTexts.Inserted : null }.Where(part => !string.IsNullOrEmpty(part))),
                 () => model.Tap(row), face, actions);
             line.Surface.Name = "QueuePlay";
             Children.Add(line);

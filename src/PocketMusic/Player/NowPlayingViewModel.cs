@@ -686,6 +686,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
             PlaybackSurfaces.Artist when id > 0 => new ArtistRef(id),
             PlaybackSurfaces.Folder when !string.IsNullOrEmpty(source.Id) => new FolderRef(source.Id),
             PlaybackSurfaces.Favorites => new FavoritesRef(),
+            _ when id > 0 && Core.Recommendations.Editions.EditionCatalog.Find(source.Type) is { } list => new Editions.EditionRef(list.Generator, PlaylistId: id),
             _ => null,
         };
     }

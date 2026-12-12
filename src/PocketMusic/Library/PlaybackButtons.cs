@@ -1,0 +1,40 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
+
+namespace PocketMusic.Library;
+
+/// <summary>
+/// «Играть» and «Перемешать» at the head of a list, side by side or one above the other at a large font.
+/// </summary>
+internal static class PlaybackButtons
+{
+    internal static Grid Create(bool stacked, Action<bool> play)
+    {
+        var grid = new Grid
+        {
+            ColumnDefinitions = new(stacked ? "*" : "*,*"), RowDefinitions = new(stacked ? "Auto,Auto" : "Auto"), ColumnSpacing = 8, RowSpacing = 8,
+        };
+        grid.Place(Button(false, play), 0);
+        grid.Place(Button(true, play), stacked ? 0 : 1, stacked ? 1 : 0);
+        return grid;
+    }
+
+    private static Button Button(bool shuffle, Action<bool> play)
+    {
+        var label = shuffle ? Strings.LibActionShuffle : Strings.LibActionPlay;
+        var button = Ui.Button(label, () => play(shuffle), shuffle ? "secondary" : "primary");
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        button.MinHeight = 48;
+        var icon = new PmIcon { Text = shuffle ? Icons.Shuffle : Icons.PlayArrow };
+        var text = Ui.Text(label);
+        icon.Bind(TextBlock.ForegroundProperty, button.GetObservable(Avalonia.Controls.Button.ForegroundProperty));
+        text.Bind(TextBlock.ForegroundProperty, button.GetObservable(Avalonia.Controls.Button.ForegroundProperty));
+        button.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { icon, text } };
+        AutomationProperties.SetName(button, label);
+        return button;
+    }
+}

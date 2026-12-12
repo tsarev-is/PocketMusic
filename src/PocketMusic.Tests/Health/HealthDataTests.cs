@@ -43,7 +43,7 @@ public sealed class HealthDataTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(41));
+            Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(new MigrationRunner().LatestVersion));
             foreach (var table in new[] { "unsupported_file", "health_dismissal", "replacement_rejection", "duplicate_merge", "duplicate_merge_move",
                          "health_batch_item", "clip_counterpart", "health_recognize" })
             {

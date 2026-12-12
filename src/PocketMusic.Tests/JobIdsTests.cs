@@ -28,8 +28,8 @@ public sealed partial class JobIdsTests
         var analysis = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Core", "Analysis", "AnalysisJobQueue.cs"));
         ids.AddRange(new[] { "Imports", "Collection", "Lookup" }.Select(name => ("AnalysisJobQueue." + name, int.Parse(Constant(name).Match(analysis).Groups[1].Value))));
 
-        Assert.That(ids.Select(id => id.Name), Does.Contain("DownloadJobService.JobId"));
-        Assert.That(ids.Select(id => id.Id), Is.SupersetOf(Enumerable.Range(7005, 6)));
+        Assert.That(ids.Select(id => id.Name), Does.Contain("DownloadJobService.JobId").And.Contain("EditionScheduler.ChargingJobId").And.Contain("EditionScheduler.NetworkNextJobId"));
+        Assert.That(ids.Select(id => id.Id), Is.SupersetOf(Enumerable.Range(7005, 12)));
         Assert.That(ids.Select(id => id.Id), Does.Not.Contain(7004), "Reserved for cancellation of the persisted 0.4.0 feed job.");
         var startup = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "MainApplication.cs"));
         Assert.That(startup, Does.Contain(".Cancel(7004)"));

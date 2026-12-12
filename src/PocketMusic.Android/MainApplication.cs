@@ -105,8 +105,11 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             Services.GetRequiredService<ILogger<MainApplication>>().LogWarning(exception, "Settings could not be loaded at startup.");
         }
         Services.GetRequiredService<PlaybackSettingsBridge>();
+        // A radio goes on also when the system started the process for its notification and no screen is open.
+        Services.GetRequiredService<PocketMusic.Core.Recommendations.Endless.EndlessQueue>().Start();
         PocketMusic.Stats.StatisticsView.Register(Services.GetRequiredService<PageRegistry>(),
             () => Services.GetRequiredService<PocketMusic.Stats.StatisticsViewModel>());
+        PocketMusic.Editions.EditionPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         SettingsPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Upgrades.UpgradePages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Health.HealthPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
@@ -383,14 +386,15 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton(_ => new ExcludedSession(AndroidElapsedClock.Instance));
         services.AddSingleton<PocketMusic.Core.Recommendations.Taste.AffinityStore>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Graph.ArtistGraphStore>();
+        services.AddSingleton(sp => new PocketMusic.Core.Metadata.ListenBrainz.ListenBrainzClient(
+            sp.GetRequiredService<PocketMusic.Core.Networking.OutboundHttpClientFactory>().CreateClient(),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataCache>(),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataUserAgent>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Metadata.ListenBrainz.ListenBrainzClient>>()));
         services.AddSingleton(sp => new PocketMusic.Core.Recommendations.Graph.ArtistGraphRefresh(
             sp.GetRequiredService<LibraryDbWriter>(),
-            new PocketMusic.Core.Metadata.ListenBrainz.ListenBrainzClient(
-                sp.GetRequiredService<PocketMusic.Core.Networking.OutboundHttpClientFactory>().CreateClient(),
-                sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataCache>(),
-                sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataUserAgent>(),
-                sp.GetRequiredService<TimeProvider>(),
-                sp.GetRequiredService<ILogger<PocketMusic.Core.Metadata.ListenBrainz.ListenBrainzClient>>()),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.ListenBrainz.ListenBrainzClient>(),
             sp.GetRequiredService<PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzClient>(),
             sp.GetRequiredService<ExternalServices>(),
             sp.GetRequiredService<TimeProvider>(),
@@ -404,6 +408,23 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Recommendations.Evaluation.IPopularityObserver, PocketMusic.Core.Recommendations.Evaluation.PopularityScale>();
         services.AddSingleton<PocketMusic.Recommendations.RecommendationActions>();
         services.AddTransient<PocketMusic.Recommendations.RecommendationSettingsViewModel>();
+
+        // Generated lists, radio, smart shuffle and «Автопродолжение». Only the feed of new releases and the night
+        // search for «Можно скачать» ask the network, each under its own operation.
+        services.AddSingleton<PocketMusic.Core.Recommendations.Editions.EditionStore>();
+        services.AddSingleton<PocketMusic.Core.Recommendations.Editions.EditionService>();
+        services.AddSingleton(sp => new PocketMusic.Core.Recommendations.Editions.FreshReleases(sp.GetRequiredService<LibraryDbWriter>(),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.ListenBrainz.ListenBrainzClient>(), sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Recommendations.Editions.FreshReleases>>(), sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.IPlayingTracks>()));
+        services.AddSingleton<PocketMusic.Core.Recommendations.Editions.DiscoveryShelf>();
+        services.AddSingleton<PocketMusic.Core.Sources.ICandidateSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>());
+        services.AddSingleton<PocketMusic.Core.Sources.ICandidateSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.Bandcamp.BandcampClient>());
+        services.AddSingleton<PocketMusic.Core.Sources.ICandidateSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.SoundCloud.SoundCloudSearch>());
+        services.AddSingleton<PocketMusic.Core.Sources.IStyleReleases>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.Bandcamp.BandcampClient>());
+        services.AddSingleton<PocketMusic.Core.Recommendations.Endless.EndlessQueue>();
+        services.AddSingleton<PocketMusic.Core.Recommendations.Editions.IReleaseOffers, PocketMusic.Core.Recommendations.Editions.ReleaseOffers>();
+        services.AddSingleton<PocketMusic.Editions.OfferActions>();
+        services.AddSingleton<PocketMusic.Editions.RadioActions>();
 
         // App shell: tabs, mini player, «Сейчас играет», queue, home, lyrics. ShellNavigator replaces NoImportNavigator.
         services.AddSingleton<AndroidAppLifecycle>();
@@ -770,6 +791,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             await downloads.ReconcileAtStartAsync().ConfigureAwait(false);
             await services.GetRequiredService<SoulseekSession>().Ready.ConfigureAwait(false);
             RecommendationScheduler.Start(services.GetRequiredService<Context>(), services);
+            EditionScheduler.Start(services.GetRequiredService<Context>(), services);
             StartFollowChecks(services);
 
             // A returned network, a granted access or a freed volume lets waiting jobs go on without a touch.

@@ -34,6 +34,11 @@ public sealed class OutboundIntent
 
     internal Func<bool>? MayDispatch { get; init; }
 
+    /// <summary>
+    /// Runs right before every request of the operation goes out, repeats and redirects included: it counts them, and throws to keep one back.
+    /// </summary>
+    internal Func<Uri, CancellationToken, Task>? BeforeRequest { get; init; }
+
     internal CancellationToken OwnerCancellation { get; set; }
 
     internal long? GrantEpoch { get; init; }
@@ -125,6 +130,21 @@ public sealed class OutboundIntent
     /// </returns>
     internal static OutboundIntent NewReleases(Func<bool>? mayDispatch) =>
         new(OutboundOperation.NewReleases, wifiOnly: true) { MayDispatch = mayDispatch };
+
+    /// <summary>
+    /// The night search for the shelf «Можно скачать»: on Wi-Fi only, and never while music plays.
+    /// </summary>
+    /// <param name="mayDispatch">
+    /// Tells whether a request may go out now.
+    /// </param>
+    /// <param name="beforeRequest">
+    /// Counts every request before it goes out.
+    /// </param>
+    /// <returns>
+    /// The intent of one run.
+    /// </returns>
+    internal static OutboundIntent DiscoveryCandidates(Func<bool>? mayDispatch, Func<Uri, CancellationToken, Task>? beforeRequest = null) =>
+        new(OutboundOperation.DiscoveryCandidates, wifiOnly: true) { MayDispatch = mayDispatch, BeforeRequest = beforeRequest };
 
     /// <summary>
     /// The automatic work the current flow runs for, or <see langword="null"/> for the work of the owner.

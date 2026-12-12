@@ -279,8 +279,14 @@ internal sealed class Explainer
             return null;
         }
 
-        var subject = _context.Names[from.Node];
-        return from.Main.Kind switch
+        return Connection(from, node, _context.Names[from.Node], artist);
+    }
+
+    /// <summary>
+    /// The reason a connection of the graph gives.
+    /// </summary>
+    internal static Explanation Connection(ArtistNeighbour from, string node, string subject, string artist) =>
+        from.Main.Kind switch
         {
             ArtistEdgeKind.Similar => new Explanation(ExplanationKind.ListenersAlsoPlay, subject, artist),
             ArtistEdgeKind.Member => new Explanation(from.Main.A == node ? ExplanationKind.MemberOf : ExplanationKind.GroupWith, subject, artist),
@@ -289,5 +295,4 @@ internal sealed class Explainer
             ArtistEdgeKind.Label => new Explanation(ExplanationKind.SameLabel, subject, artist, from.Main.Evidence),
             _ => new Explanation(ExplanationKind.OwnNeighbour, subject, artist),
         };
-    }
 }

@@ -27,7 +27,7 @@ public class MaintenanceJobService : JobService
     {
         if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId
                 or UpgradeJobs.JobId or FollowCheckScheduler.JobId or DownloadJobService.AutomaticJobId)
-            && !RecommendationScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
+            && !RecommendationScheduler.IsJob(parameters.JobId) && !EditionScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
             && parameters.JobId is not (>= AnalysisJobs.Imports and <= AnalysisJobs.Lookup)))
             return false;
 
@@ -66,16 +66,18 @@ public class MaintenanceJobService : JobService
         var reschedule = false;
         TimeSpan? analysisDelay = null;
         TimeSpan? upgradeDelay = null;
+        var editionsMade = false;
         IDisposable? turn = null;
         try
         {
             // One automatic load of the network at a time: the traffic of an upgrade is counted for the whole app. The upgrades take the turn
-            // for each of their steps, the batches and the AcoustID lookups for their own requests; the backup, the decoding and the
-            // taste of the recommendations need none.
+            // for each of their steps, the batches and the AcoustID lookups for their own requests; the backup, the decoding, the
+            // taste of the recommendations and the generated lists need none.
             if (parameters.JobId is not (UpgradeJobs.JobId or BackupScheduler.BackupJobId or DownloadJobService.AutomaticJobId
                     or >= AnalysisJobs.Imports and <= AnalysisJobs.Lookup
                     or RecommendationScheduler.ProfileJobId or RecommendationScheduler.MetricsJobId)
-                && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId))
+                && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
+                && (!EditionScheduler.IsJob(parameters.JobId) || EditionScheduler.UsesNetwork(parameters.JobId)))
                 turn = await services.GetRequiredService<PocketMusic.Core.Platform.BackgroundNetwork>().EnterAsync(cancellation.Token).ConfigureAwait(false);
             if (parameters.JobId == DownloadJobService.AutomaticJobId)
             {
@@ -92,6 +94,10 @@ public class MaintenanceJobService : JobService
             else if (RecommendationScheduler.IsJob(parameters.JobId))
             {
                 reschedule = await RecommendationScheduler.RunAsync(parameters.JobId, services, cancellation.Token).ConfigureAwait(false);
+            }
+            else if (EditionScheduler.IsJob(parameters.JobId))
+            {
+                editionsMade = await EditionScheduler.RunAsync(parameters.JobId, services, cancellation.Token).ConfigureAwait(false);
             }
             else if (parameters.JobId == FollowCheckScheduler.JobId)
             {
@@ -148,6 +154,7 @@ public class MaintenanceJobService : JobService
                 {
                     _jobs.Remove(parameters.JobId);
                     JobFinished(parameters, reschedule);
+                    if (EditionScheduler.IsJob(parameters.JobId)) EditionScheduler.Ended(this, services, parameters.JobId, editionsMade);
                     if (analysisDelay is { } delay) services.GetRequiredService<AnalysisJobs>().Refresh(parameters.JobId, delay);
                     if (upgradeDelay is { } next) services.GetRequiredService<UpgradeJobs>().Schedule(next);
                 }

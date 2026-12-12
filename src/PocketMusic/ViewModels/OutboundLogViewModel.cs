@@ -104,6 +104,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.Preview => Strings.PrivacyPreview,
             OutboundOperation.CoverFromSources => Strings.CoverSourcesTitle,
             OutboundOperation.NewReleases or OutboundOperation.ArtistSimilarity => Texts.FollowTexts.PrivacyNewReleases,
+            OutboundOperation.DiscoveryCandidates => Texts.EditionTexts.Candidates,
             _ => entry.OperationKey ?? Strings.PrivacyUnknownOperation,
         };
         var provider = entry.ProviderName ?? entry.Provider switch

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations.Control;
+using PocketMusic.Core.Recommendations.Endless;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Ranking;
 using PocketMusic.Core.Recommendations.Taste;
@@ -51,6 +52,26 @@ public sealed record RecommendationRequest(string Surface, int Count)
     public EventRoute? Route { get; init; }
 
     /// <summary>
+    /// What the tracks are similar to, or <see langword="null"/> (or «Моё радио») for the taste.
+    /// </summary>
+    public RadioSeed? Seed { get; init; }
+
+    /// <summary>
+    /// The tracks of a list or of the end of a queue as a seed.
+    /// </summary>
+    public IReadOnlyCollection<long>? SeedTracks { get; init; }
+
+    /// <summary>
+    /// What the reason names for <see cref="SeedTracks"/>.
+    /// </summary>
+    public string? SeedName { get; init; }
+
+    /// <summary>
+    /// A track to take as skipped at once, though it still plays: what would follow it then.
+    /// </summary>
+    public long? SkippedTrackId { get; init; }
+
+    /// <summary>
     /// The share of the new, 0 to 1, or <see langword="null"/> for the slider.
     /// </summary>
     public double? Novelty { get; init; }
@@ -80,6 +101,11 @@ public enum RecommendationOutcome
     /// Only tracks of the artist that plays now are left: the surface waits instead of putting them in a row.
     /// </summary>
     OnlySameArtist,
+
+    /// <summary>
+    /// The collection holds nothing connected with the seed except its own tracks: «Похожего в коллекции пока нет».
+    /// </summary>
+    NothingSimilar,
 }
 
 /// <summary>
@@ -196,8 +222,30 @@ public sealed class RecommendationService(LibraryDbWriter writer, AffinityStore 
                 return new RecommendationResult(onlyCooldown ? RecommendationOutcome.AllOnCooldown : RecommendationOutcome.NoCandidates, []);
             }
 
-            var context = input.Data.Context(input.Profile, input.Graph, request.Novelty ?? input.Preferences.Novelty, IsLive(request.Surface) ? MoodNow : MoodLater);
-            var ranked = Ranker.Rank(allowed, context, cancellationToken);
+            var profile = request.SkippedTrackId is { } skipped && input.Data.Pool.FirstOrDefault(t => t.TrackId == skipped) is { } gone
+                ? input.Profile.With(new TasteEvent(gone.RecordingId, TasteSignalKind.EarlySkipAutomatic, input.NowUtc)) : input.Profile;
+            var context = input.Data.Context(profile, input.Graph, request.Novelty ?? input.Preferences.Novelty, IsLive(request.Surface) ? MoodNow : MoodLater);
+            List<RankedTrack> ranked;
+            if (await SeedAsync(request, cancellationToken).ConfigureAwait(false) is { } seed)
+            {
+                ranked = SeedRanker.Rank(allowed, input.Data.Pool, seed, context, cancellationToken);
+                if (!IsEnough(ranked))
+                {
+                    // Nothing similar now is not nothing similar at all: the rest of four hours may hide it.
+                    var rested = RecommendationFilter.Apply(input.Data.Pool.Select(t => t with { LastStartedUtc = null }).ToArray(), input.Data.Never, input.Preferences, input.NowUtc, out _,
+                        request.Among, request.Except.ToHashSet());
+                    return new RecommendationResult(IsEnough(SeedRanker.Rank(rested, input.Data.Pool, seed, context, cancellationToken))
+                        ? RecommendationOutcome.AllOnCooldown : RecommendationOutcome.NothingSimilar, []);
+                }
+
+                // A radio that has nothing but its own seed is no radio; a list only wants something similar.
+                bool IsEnough(List<RankedTrack> similar) => request.Seed is null ? similar.Count > 0 : SeedRanker.HasOthers(similar, seed);
+            }
+            else
+            {
+                ranked = Ranker.Rank(allowed, context, cancellationToken);
+            }
+
             var previous = request.PreviousTrackId is { } id ? input.Data.Pool.FirstOrDefault(t => t.TrackId == id)?.ArtistIds : null;
             var tracks = Diversifier.Arrange(ranked, request.Count, request.PerArtist, request.PerAlbum, previous);
             logger.LogInformation("Recommendations for {Surface}: {Count} of {Allowed} tracks in {Milliseconds:F0} ms.", request.Surface, tracks.Count, allowed.Count,
@@ -208,6 +256,17 @@ public sealed class RecommendationService(LibraryDbWriter writer, AffinityStore 
         {
             _turn.Release();
         }
+    }
+
+    private async Task<SeedTracks?> SeedAsync(RecommendationRequest request, CancellationToken cancellationToken)
+    {
+        if (request.SeedTracks is { } tracks)
+        {
+            return await writer.Database.ReadAsync(c => Endless.SeedTracks.Read(c, tracks, request.SeedName), cancellationToken).ConfigureAwait(false);
+        }
+
+        return request.Seed is { Kind: not RadioSeedKind.Taste } seed
+            ? await writer.Database.ReadAsync(c => Endless.SeedTracks.Read(c, seed), cancellationToken).ConfigureAwait(false) : null;
     }
 
     private async Task<Input> LoadAsync(string? route, CancellationToken cancellationToken)

@@ -1344,7 +1344,7 @@ public sealed class ShellView : UserControl, IShellSurface
             case NowPlayingLayer.Queue:
             {
                 var list = new QueueSheetView(nowPlaying.Queue);
-                list.RowMenuRequested += (row, source) => ShowQueueRowMenu(nowPlaying.Queue, row, source);
+                list.RowMenuRequested += (row, source) => ShowQueueRowMenu(nowPlaying, row, source);
                 _sheets.Show(PlayerSheets.Queue(nowPlaying.Queue, _sheets, list), _nowPlaying?.FindControl<Button>("QueueButton"));
                 nowPlaying.Queue.Opened();
                 break;
@@ -1399,8 +1399,9 @@ public sealed class ShellView : UserControl, IShellSurface
         }
     }
 
-    private void ShowQueueRowMenu(QueueSheetViewModel queue, QueueRow row, Control source)
+    private void ShowQueueRowMenu(NowPlayingViewModel nowPlaying, QueueRow row, Control source)
     {
+        var queue = nowPlaying.Queue;
         // The action menu of the design system: the track as its header, one row per action; the edge items are hidden.
         if (_model?.Snackbars is not { } snackbars)
         {
@@ -1412,6 +1413,11 @@ public sealed class ShellView : UserControl, IShellSurface
             new MenuAction(ShellTexts.Remove, Icons.Remove, () => { queue.Remove(row); return null; }),
             new MenuAction(ShellTexts.MoveUp, Icons.KeyboardArrowUp, () => { queue.MoveUp(row); return null; }, row.CanMoveUp),
             new MenuAction(ShellTexts.MoveDown, Icons.KeyboardArrowDown, () => { queue.MoveDown(row); return null; }, row.CanMoveDown),
+            new MenuAction(RecommendationTexts.WhyTitle, Icons.Info, () =>
+            {
+                nowPlaying.ShowWhy(_rowSheets, row.Entry!, source);
+                return null;
+            }, row.HasReason && nowPlaying.Recommendations is not null),
         };
         var sheet = ActionMenu.Create(row.Text, row.Secondary ?? string.Empty, null, [actions], _rowSheets, snackbars);
         sheet.Name = "QueueRowActions";

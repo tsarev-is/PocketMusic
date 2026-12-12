@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
@@ -6,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Playback;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Shell;
@@ -32,7 +34,7 @@ public sealed class QueueSheetViewTests
         Assert.That(kinds, Is.EqualTo(new[]
         {
             QueueRowKind.HistoryHeader, QueueRowKind.CurrentHeader, QueueRowKind.Current, QueueRowKind.UpcomingHeader,
-            QueueRowKind.Manual, QueueRowKind.SourceHeader, QueueRowKind.Source,
+            QueueRowKind.Manual, QueueRowKind.SourceHeader, QueueRowKind.Source, QueueRowKind.AutoplayHeader,
         }));
         Assert.That(shell.Queue.Rows.Count(r => r.Kind == QueueRowKind.Manual), Is.EqualTo(2));
         Assert.That(shell.Get<TextBlock>("SourceSubheading").Text, Is.EqualTo("Из альбома „Альбом“"));
@@ -407,6 +409,60 @@ public sealed class QueueSheetViewTests
         Assert.That(summary.Bottom, Is.LessThanOrEqualTo(shell.BoundsInWindow(clear).Top));
         Assert.That(total.MaxLines, Is.Zero);
         Assert.That(total.TextTrimming, Is.EqualTo(Avalonia.Media.TextTrimming.None));
+    }
+
+    [AvaloniaTest]
+    public async Task AutoplayHasASwitchOverItsTracks_AndHigherKeepsOne()
+    {
+        await using var shell = ShellHarness.Create(tracks: 4);
+        shell.StartAlbum();
+        OpenQueue(shell);
+        SettingsRow Switch() => shell.View.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "AutoplaySwitch");
+        Assert.That(AutomationProperties.GetName(Switch().FocusTarget), Does.StartWith("Автопродолжение, переключатель, выключен"));
+        var total = shell.Get<TextBlock>("QueueTotal").Text;
+
+        shell.Click((Button)Switch().FocusTarget);
+        ShellHarness.PumpUntil(() => Switch().IsOn);
+        Assert.That(shell.Playback.Calls, Does.Contain("SetAutoplay(True)"));
+        Assert.That(AutomationProperties.GetName(Switch().FocusTarget), Does.StartWith("Автопродолжение, переключатель, включён"));
+
+        var queue = shell.Session.Queue;
+        await shell.Playback.Refill(new QueueRefill(QueuePart.Autoplay, queue.Source, queue.Current!.EntryId,
+            [new RefillTrack(11, new QueueOrigin("autoplay", ExposureId: 1)), new RefillTrack(12, new QueueOrigin("autoplay", ExposureId: 2))], false));
+        ShellHarness.PumpUntil(() => shell.Queue.Rows.Count(r => r.Kind == QueueRowKind.Autoplay) == 2);
+        Assert.That(shell.Get<TextBlock>("QueueTotal").Text, Is.EqualTo(total), "the total is of the queue of the owner");
+
+        var last = shell.Queue.Rows.Last();
+        shell.View.Sheets.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.Content is QueueSheetView).ScrollToEnd();
+        shell.Pump();
+        OpenMenu(shell, last.EntryId);
+        shell.Click(Menu(shell, "QueueMoveUp"));
+        ShellHarness.PumpUntil(() => shell.Queue.Rows.Count(r => r.Kind == QueueRowKind.Autoplay) == 1);
+        Assert.That(shell.Queue.Rows.Single(r => r.EntryId == last.EntryId).Kind, Is.EqualTo(QueueRowKind.Source));
+
+        shell.Click((Button)Switch().FocusTarget);
+        ShellHarness.PumpUntil(() => shell.Queue.Rows.All(r => r.Kind != QueueRowKind.Autoplay));
+        Assert.That(shell.Queue.Rows.Any(r => r.EntryId == last.EntryId), Is.True, "what was kept stays");
+    }
+
+    [AvaloniaTest]
+    public async Task ARadioHasNoAutoplay_AndInsertedTracksAreMarked()
+    {
+        await using var shell = ShellHarness.Create(tracks: 4, recommendations: true);
+        shell.Playback.Engine.PlayContext(new QueueContext(new QueueSource("playlist", "5", "Дорога"), [1, 2, 3], ExposureIds: [0, 7, 0], Order: QueueOrder.App, Inserts: [1]));
+        ShellHarness.PumpUntil(() => shell.Queue.Rows.Count(r => r.IsTrack) == 3 && shell.Session.Track(3) is not null);
+        OpenQueue(shell);
+        var inserted = shell.Queue.Rows.Single(r => r.IsInserted);
+        var row = Row(shell, inserted.EntryId);
+        Assert.That(row.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain("Подобрано приложением"));
+        Assert.That(AutomationProperties.GetName(row.GetVisualDescendants().OfType<Button>().First(b => b.Name == "QueuePlay")), Does.EndWith(", Подобрано приложением"));
+        OpenMenu(shell, inserted.EntryId);
+        Assert.That(shell.View.LastQueueRowMenu!.GetLogicalDescendants().OfType<Button>().Select(AutomationProperties.GetName), Does.Contain("Почему этот трек"));
+        shell.View.CloseTopSheet();
+
+        shell.Playback.Engine.PlayContext(new QueueContext(new QueueSource("my_radio", Title: "Моё радио"), [1, 2]));
+        ShellHarness.PumpUntil(() => shell.Queue.Rows.Count(r => r.IsTrack) == 2);
+        Assert.That(shell.Queue.Rows.Select(r => r.Kind), Has.None.EqualTo(QueueRowKind.AutoplayHeader));
     }
 
     private static Control Handle(ShellHarness shell, long entryId) =>

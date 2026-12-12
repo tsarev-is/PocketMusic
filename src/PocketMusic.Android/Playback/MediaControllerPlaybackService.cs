@@ -81,6 +81,26 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
     public Task MoveDown(long entryId) => Entry(PlaybackSessionCommand.MoveDown, entryId);
     public Task Move(long entryId, int upcomingIndex) =>
         Send(PlaybackSessionCommand.Move, args => { args.PutLong("entry", entryId); args.PutInt("index", upcomingIndex); });
+    public Task Refill(QueueRefill refill) => Send(PlaybackSessionCommand.Refill, args =>
+    {
+        args.PutInt("part", (int)refill.Part);
+        args.PutString("sourceType", refill.Source?.Type);
+        args.PutString("sourceId", refill.Source?.Id);
+        args.PutLong("entry", refill.CurrentEntryId);
+        args.PutBoolean("replace", refill.Replace);
+        args.PutBoolean("onSkip", refill.OnSkip);
+        if (refill.Revision is { } revision)
+            args.PutLong("revision", revision);
+        args.PutLongArray("tracks", refill.Tracks.Select(t => t.TrackId).ToArray());
+        args.PutLongArray("exposures", refill.Tracks.Select(t => t.Origin.ExposureId ?? 0).ToArray());
+        args.PutIntArray("listRows", refill.Tracks.Select(t => t.Origin.ListRow ?? -1).ToArray());
+
+        // All tracks of one refill come from one surface.
+        args.PutString("originSurface", refill.Tracks.FirstOrDefault()?.Origin.SurfaceType);
+        args.PutString("originId", refill.Tracks.FirstOrDefault()?.Origin.SurfaceId);
+        args.PutString("listId", refill.Tracks.FirstOrDefault()?.Origin.ListId);
+    });
+    public Task SetAutoplay(bool enabled) => Send(PlaybackSessionCommand.Autoplay, args => args.PutBoolean("enabled", enabled));
     public Task Clear() => Send(PlaybackSessionCommand.Clear);
 
     /// <summary>
@@ -152,6 +172,9 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
             args.PutString("listId", state.ListId);
             if (state.ListRows is { } rows)
                 args.PutIntArray("listRows", rows.ToArray());
+            args.PutInt("order", (int)state.Order);
+            if (state.Inserts is { } inserts)
+                args.PutIntArray("inserts", inserts.ToArray());
         });
     }
 

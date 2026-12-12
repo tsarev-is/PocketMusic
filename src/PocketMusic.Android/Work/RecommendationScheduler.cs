@@ -3,6 +3,7 @@ using Android.Content;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Taste;
@@ -10,7 +11,7 @@ using PocketMusic.Core.Recommendations.Taste;
 namespace PocketMusic.Android.Work;
 
 /// <summary>
-/// The periodic jobs of the recommendations in <see cref="MaintenanceJobService"/>: the daily update of the graph of artists on an
+/// The periodic jobs of the recommendations in <see cref="MaintenanceJobService"/>: the daily update of the graph of artists and of the feed of new releases on an
 /// unmetered network, the daily calculation of the taste from the journal with the orders the weekly comparison needs, and the weekly measures on the charger.
 /// </summary>
 internal static class RecommendationScheduler
@@ -84,7 +85,11 @@ internal static class RecommendationScheduler
         switch (jobId)
         {
             case GraphJobId:
-                return await services.GetRequiredService<ArtistGraphRefresh>().RunAsync(token).ConfigureAwait(false) == GraphRefreshOutcome.Deferred;
+                // The common feed is one request; it goes first, so that a long list of artists does not keep the radar waiting.
+                var feed = await services.GetRequiredService<FreshReleases>().RunAsync(token).ConfigureAwait(false);
+                await services.GetRequiredService<EditionService>().RefreshProvisionalAsync(token).ConfigureAwait(false);
+                return await services.GetRequiredService<ArtistGraphRefresh>().RunAsync(token).ConfigureAwait(false) == GraphRefreshOutcome.Deferred ||
+                    feed == GraphRefreshOutcome.Deferred;
             case ProfileJobId:
                 await services.GetRequiredService<AffinityStore>().RebuildAsync(token).ConfigureAwait(false);
                 await services.GetRequiredService<ArtistGraphStore>().RebuildLocalAsync(token).ConfigureAwait(false);

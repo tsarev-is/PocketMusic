@@ -97,6 +97,19 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback
 
     public Task Move(long entryId, int upcomingIndex) => Do($"Move({entryId}→{upcomingIndex})", () => Engine.Move(entryId, upcomingIndex));
 
+    /// <summary>
+    /// Runs while a refill is on its way to the player.
+    /// </summary>
+    public Action<QueueRefill>? Refilling { get; set; }
+
+    public Task Refill(QueueRefill refill) => Do("Refill", () =>
+    {
+        Refilling?.Invoke(refill);
+        Engine.Refill(refill);
+    });
+
+    public Task SetAutoplay(bool enabled) => Do($"SetAutoplay({enabled})", () => Engine.SetAutoplay(enabled));
+
     public Task Clear() => Do("Clear", Engine.Clear);
 
     public Task JumpTo(long entryId) => Do($"JumpTo({entryId})", () => Engine.JumpTo(entryId));

@@ -123,7 +123,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _fileLeases = services.GetRequiredService<PlaybackFileLeases>();
         _engine = new(_adapter, services.GetRequiredService<IPlaybackCatalogue>(), services.GetService<IPlaylistRepository>(),
             _store, AndroidElapsedClock.Instance, services.GetRequiredService<ILogger<PlaybackCoordinator>>(), mode, preamp,
-            _journal, _resumePoints, _previewMarker, _fileLeases)
+            _journal, _resumePoints, _previewMarker, _fileLeases, () => settings.Get(SettingsKeys.Autoplay))
         {
             PreviewAddressPolicy = address => PreviewStreamPolicy.IsAllowed(address) || PreviewStreamPolicy.IsBandcamp(address)
                 || PreviewStreamPolicy.IsStagedCopy(address, services.GetRequiredService<IAppDirectories>().StagingDirectory),
@@ -220,6 +220,21 @@ public sealed class PlaybackService : PlaybackLibraryService
         };
     }
 
+    private static QueueRefill ReadRefill(Bundle args, long entry, long[] tracks)
+    {
+        var exposures = args.GetLongArray("exposures") ?? [];
+        var rows = args.GetIntArray("listRows") ?? [];
+        var surface = args.GetString("originSurface") ?? PlaybackSurfaces.Tracks;
+        return new QueueRefill((QueuePart)args.GetInt("part"), args.GetString("sourceType") is { } type ? new QueueSource(type, args.GetString("sourceId")) : null, entry,
+            tracks.Select((track, i) => new RefillTrack(track, new QueueOrigin(surface, args.GetString("originId"), PlaybackInitiator.Auto,
+                exposures.ElementAtOrDefault(i) is > 0 and var exposure ? exposure : null, args.GetString("listId"), rows.ElementAtOrDefault(i)))).ToArray(),
+            args.GetBoolean("replace"))
+        {
+            OnSkip = args.GetBoolean("onSkip"),
+            Revision = args.ContainsKey("revision") ? args.GetLong("revision") : null,
+        };
+    }
+
     private async Task HandleCommandCoreAsync(PlaybackSessionCommand command, Bundle args)
     {
         var entry = args.GetLong("entry");
@@ -233,7 +248,7 @@ public sealed class PlaybackService : PlaybackLibraryService
                 var source = new QueueSource(args.GetString("sourceType") ?? "tracks", args.GetString("sourceId"), args.GetString("sourceTitle"));
                 _engine.PlayContext(
                     new(source, tracks, args.GetInt("index"), args.GetBoolean("shuffle"), args.GetLong("positionMs"), args.GetString("originSurface"), args.GetIntArray("sourceIndices"),
-                        args.GetLongArray("exposures"), args.GetString("listId"), args.GetIntArray("listRows")),
+                        args.GetLongArray("exposures"), args.GetString("listId"), args.GetIntArray("listRows"), (QueueOrder)args.GetInt("order"), args.GetIntArray("inserts")),
                     command == PlaybackSessionCommand.ReplaceQueue);
                 break;
             case PlaybackSessionCommand.PlayNext:
@@ -254,6 +269,12 @@ public sealed class PlaybackService : PlaybackLibraryService
                 break;
             case PlaybackSessionCommand.Clear:
                 _engine.Clear();
+                break;
+            case PlaybackSessionCommand.Refill:
+                _engine.Refill(ReadRefill(args, entry, tracks));
+                break;
+            case PlaybackSessionCommand.Autoplay:
+                _engine.SetAutoplay(args.GetBoolean("enabled"));
                 break;
             case PlaybackSessionCommand.Reset:
                 _engine.Reset();

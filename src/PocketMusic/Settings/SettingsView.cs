@@ -41,6 +41,7 @@ public sealed class SettingsView : UserControl
     private readonly SettingsRow _changePassword;
     private readonly SettingsRow _theme;
     private readonly SettingsRow _accent;
+    private readonly SettingsRow _autoplay;
     private readonly Button _clearCache;
     private readonly Button _access;
     private readonly ProgressBar _backupProgress = new() { Maximum = 1 };
@@ -65,7 +66,10 @@ public sealed class SettingsView : UserControl
         _loudness = Row(Strings.SettingsLoudness, Strings.SettingsChoice, OpenLoudness);
         _loudness.Description = Strings.SettingsLoudnessHint;
         _preamp = Row(Strings.SettingsPreamp, Strings.SettingsChoice, OpenPreamp);
-        var playback = Group(Strings.SettingsPlayback, _loudness, _preamp);
+        _autoplay = Toggle(Texts.EditionTexts.AutoplayDefault, async () => await _model.SetAsync(SettingsKeys.Autoplay, !_model.Autoplay));
+        _autoplay.Name = "AutoplayDefault";
+        _autoplay.Description = Texts.EditionTexts.AutoplayDefaultHint;
+        var playback = Group(Strings.SettingsPlayback, _loudness, _preamp, _autoplay);
 
         _collection = Row(Strings.SettingsCollection, Strings.SettingsInfo);
         _access = SettingsLayout.Button(Strings.SettingsGiveAccess, _model.RequestAccess);
@@ -282,6 +286,9 @@ public sealed class SettingsView : UserControl
             case nameof(SettingsViewModel.CoverAccent):
                 _accent.IsOn = _model.CoverAccent;
                 break;
+            case nameof(SettingsViewModel.Autoplay):
+                _autoplay.IsOn = _model.Autoplay;
+                break;
         }
     }
 
@@ -291,6 +298,7 @@ public sealed class SettingsView : UserControl
         _preamp.Value = SettingsText.Preamp(_model.Preamp);
         _theme.Value = ThemeLabel(_model.Theme);
         _accent.IsOn = _model.CoverAccent;
+        _autoplay.IsOn = _model.Autoplay;
     }
 
     private void UpdateLoudness()

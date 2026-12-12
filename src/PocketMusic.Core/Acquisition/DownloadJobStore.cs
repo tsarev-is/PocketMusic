@@ -995,6 +995,8 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                     FinishedAt = finished ? parent.FinishedAt ?? _time.GetUtcNow() : null,
                     StageTimes = state != parent.State ? Stamp(parent.StageTimes, state) : parent.StageTimes,
                 });
+                if (state == DownloadState.Imported && state != parent.State)
+                    Recommendations.Editions.EditionStore.Imported(c, parentId);
             }
 
             current = parent.ParentId;

@@ -35,6 +35,11 @@ internal static class TasteEvents
     /// </summary>
     internal static readonly string EligibleListen = Eligible("e");
 
+    // More than half of the track or more than four minutes. The journal of the phone has decided it already; an imported listen counts only
+    // when both its share and the length of the track are known, whatever the export calls «completed».
+    internal const string HeardListen =
+        "(e.counted = 1 OR e.surface_type = 'import' AND (e.played_ms > 240000 OR e.duration_ms > 0 AND e.played_ms * 2 > e.duration_ms))";
+
     internal static string Counted(string row) => $"{row}.signal_ignore IS NULL AND {Eligible(row)}";
 
     internal static string Eligible(string row) =>

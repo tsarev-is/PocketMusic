@@ -248,10 +248,15 @@ public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, Excl
     /// </param>
     internal static void Downloaded(SqliteConnection connection, long jobId, long trackId, long now)
     {
+        // A recommended release is an album with its tracks: the first of them to arrive stands for it.
         var found = connection.Query(
             """
-            SELECT x.id, x.surface, x.popularity_pct IS NULL, j.source, j.source_count, t.recording_id FROM download_job j JOIN exposure x ON x.id = j.exposure_id
-            JOIN track t ON t.id = @track WHERE j.id = @job
+            WITH RECURSIVE up (id, parent, exposure, level) AS (
+                SELECT id, parent_id, exposure_id, 0 FROM download_job WHERE id = @job
+                UNION ALL SELECT p.id, p.parent_id, p.exposure_id, up.level + 1 FROM up JOIN download_job p ON p.id = up.parent WHERE up.exposure IS NULL)
+            SELECT x.id, x.surface, x.popularity_pct IS NULL, j.source, j.source_count, t.recording_id FROM download_job j
+            JOIN up ON up.exposure IS NOT NULL JOIN exposure x ON x.id = up.exposure JOIN track t ON t.id = @track
+            WHERE j.id = @job AND (up.level = 0 OR x.track_id IS NULL)
             """,
             r => (Exposure: r.GetInt64(0), Surface: r.GetString(1), NoData: r.GetBoolean(2), Source: r.GetStringOrNull(3), Count: r.GetInt64OrNull(4), Recording: r.GetInt64(5)),
             ("@track", trackId), ("@job", jobId)).Select(r => ((long Exposure, string Surface, bool NoData, string? Source, long? Count, long Recording)?)r).FirstOrDefault();

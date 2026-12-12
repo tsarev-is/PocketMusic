@@ -6,6 +6,7 @@ namespace PocketMusic.Core.Sources.Bandcamp;
 internal static partial class BandcampAddresses
 {
     internal const string Search = "/api/bcsearch_public_api/1/autocomplete_elastic";
+    internal const string Discover = "/api/discover/1/discover_web";
     internal const string Release = "/api/mobile/25/tralbum_details";
     internal const string Band = "/api/mobile/25/band_details";
 

@@ -184,6 +184,18 @@ public sealed class LibraryEditTests
         Assert.That(ObjectMenuBuilder.Build(Section.Playlists, false, reactions: true)[1],
             Is.EqualTo(new[] { LibraryAction.Edit, LibraryAction.Pin, LibraryAction.ExcludeFromRecommendations }));
         Assert.That(ObjectMenuBuilder.Build(Section.Playlists, false, reactions: true, generated: true), Has.Length.EqualTo(1));
+        Assert.That(TrackMenuBuilder.Build("visible", false, true, false, false, false, reactions: true)[2], Is.EqualTo(new[] { LibraryAction.Radio, LibraryAction.Lyrics, LibraryAction.Details }),
+            "«Радио по треку»");
+        foreach (var list in new[] { Section.Albums, Section.Playlists })
+        {
+            Assert.That(ObjectMenuBuilder.Build(list, false, reactions: true)[0], Is.EqualTo(new[]
+            {
+                LibraryAction.Play, LibraryAction.Shuffle, LibraryAction.SmartShuffle, LibraryAction.Radio, LibraryAction.Next, LibraryAction.Append, LibraryAction.Replace,
+            }));
+        }
+
+        Assert.That(ObjectMenuBuilder.Build(Section.Artists, false, reactions: true)[0],
+            Is.EqualTo(new[] { LibraryAction.Play, LibraryAction.Shuffle, LibraryAction.Radio, LibraryAction.Replace }));
         var limited = TrackMenuBuilder.Build("visible", true, false, true, true, true);
         Assert.That(limited[1], Is.EqualTo(new[] { LibraryAction.ToPlaylist, LibraryAction.Unlike }));
         Assert.That(limited[2], Is.EqualTo(new[] { LibraryAction.Lyrics, LibraryAction.Details }),

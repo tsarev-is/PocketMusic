@@ -149,7 +149,7 @@ internal sealed class RankingData
         var result = new Dictionary<long, (bool Heard, long? Last, long? Held, double Fatigue)>();
         foreach (var listen in connection.Query(
             $"""
-            SELECT e.recording_id, e.started_at_utc, e.tz_offset_min, e.counted = 1 OR e.surface_type = 'import' AND e.end_reason = 'completed',
+            SELECT e.recording_id, e.started_at_utc, e.tz_offset_min, {TasteEvents.HeardListen},
                 e.counted = 1 OR e.played_ms >= 30000, e.loved_skip, e.surface_type = 'import', e.started_at_utc >= @reset AND {TasteEvents.EligibleListen}
             FROM play_event e WHERE e.started_at_utc <= @now
             """,

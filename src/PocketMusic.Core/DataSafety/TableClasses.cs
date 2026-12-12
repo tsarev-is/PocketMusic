@@ -174,6 +174,14 @@ public static class TableClasses
         ["rec_guess"] = TableClass.Private,
         ["taste_state"] = TableClass.Private,
         ["release_language"] = TableClass.Open,
+        // The editions, the candidates and what the search for them spent follow from the taste; the common feed of
+        // new releases is a cache of this phone.
+        ["generated_issue"] = TableClass.Private,
+        ["generated_issue_item"] = TableClass.Private,
+        ["release_offer"] = TableClass.Private,
+        ["discovery_shelf"] = TableClass.Private,
+        ["discovery_search"] = TableClass.Private,
+        ["fresh_release"] = TableClass.Excluded,
         ["affinity_dirty"] = TableClass.Excluded,
         ["graph_stale"] = TableClass.Excluded,
 

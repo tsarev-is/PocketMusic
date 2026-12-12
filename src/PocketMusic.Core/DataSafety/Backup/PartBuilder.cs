@@ -135,6 +135,12 @@ public static class PartBuilder
                 copy.Execute("DROP TABLE dropped_track");
             }
 
+            if (keep == TableClass.Private && existing.Contains("release_offer"))
+            {
+                // The downloads stay on this phone: a release that was still coming is offered again after a restore.
+                copy.Execute("UPDATE release_offer SET status = CASE WHEN status = 'queued' AND owned_track_id IS NULL THEN 'offered' ELSE status END, job_id = NULL WHERE job_id IS NOT NULL");
+            }
+
             if (keep == TableClass.Open)
             {
                 if (existing.Contains("source_account"))

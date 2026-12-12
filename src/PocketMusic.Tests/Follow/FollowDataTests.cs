@@ -35,7 +35,7 @@ public sealed class FollowDataTests
                     """, r => (r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.IsDBNull(3), r.GetString(4), r.GetString(5))).Single();
                 Assert.Multiple(() =>
                 {
-                    Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(41));
+                    Assert.That(MigrationRunner.GetVersion(connection), Is.EqualTo(new MigrationRunner().LatestVersion));
                     Assert.That(artist, Is.EqualTo((1L, 0L, 3L, true, "YouTubeMusic", "UCradiohead")), "radar only, albums and EP, the channel kept");
                     Assert.That(connection.Scalar<string>("SELECT follow_source FROM artist WHERE id = 2"), Is.Null);
                     Assert.That(connection.Scalar<string>("SELECT origin FROM external_item"), Is.EqualTo("discography"));

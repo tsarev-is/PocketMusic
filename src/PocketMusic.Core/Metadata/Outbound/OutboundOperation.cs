@@ -98,4 +98,10 @@ public enum OutboundOperation
     /// switch of <see cref="NewReleases"/>: for the owner both are one operation.
     /// </summary>
     ArtistSimilarity,
+
+    /// <summary>
+    /// «Кандидаты „Открытий“»: the names of artists and releases outside the collection and the name of a style, at night on Wi-Fi; the
+    /// owner can switch it off.
+    /// </summary>
+    DiscoveryCandidates,
 }

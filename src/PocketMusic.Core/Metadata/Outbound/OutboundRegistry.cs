@@ -37,7 +37,7 @@ internal static class OutboundRegistry
                 return OutboundProvider.YouTubeMusic;
             if (path == "/youtubei/v1/browse" && operation == OutboundOperation.CopyLookup)
                 return OutboundProvider.YouTubeMusic;
-            if (path == "/youtubei/v1/search" && operation is OutboundOperation.SourceSearch or OutboundOperation.CopyLookup ||
+            if (path == "/youtubei/v1/search" && operation is OutboundOperation.SourceSearch or OutboundOperation.CopyLookup or OutboundOperation.DiscoveryCandidates ||
                 path == "/youtubei/v1/browse" && operation == OutboundOperation.ArtistCatalog)
                 return OutboundProvider.YouTubeMusic;
         }
@@ -45,7 +45,10 @@ internal static class OutboundRegistry
         if (uri.IdnHost == "bandcamp.com" && !redirect)
         {
             if (method == HttpMethod.Post && uri.Query.Length == 0 && path == BandcampAddresses.Search &&
-                operation is OutboundOperation.SourceSearch or OutboundOperation.ArtistCatalog)
+                operation is OutboundOperation.SourceSearch or OutboundOperation.ArtistCatalog or OutboundOperation.DiscoveryCandidates)
+                return OutboundProvider.Bandcamp;
+            // New releases of a style: the name of the style is all that goes out.
+            if (method == HttpMethod.Post && uri.Query.Length == 0 && path == BandcampAddresses.Discover && operation == OutboundOperation.DiscoveryCandidates)
                 return OutboundProvider.Bandcamp;
             if (method == HttpMethod.Get && (path == BandcampAddresses.Band && operation == OutboundOperation.ArtistCatalog ||
                 path == BandcampAddresses.Release && operation is OutboundOperation.SourceSearch or OutboundOperation.ArtistCatalog or OutboundOperation.Download))
@@ -108,6 +111,11 @@ internal static class OutboundRegistry
             return uri.IdnHost == "musicbrainz.org" && path.Split('/') is ["", "ws", "2", "artist", var artist] && Guid.TryParseExact(artist, "D", out _) &&
                 uri.Query == MusicBrainz.MusicBrainzClient.RelationsQuery ? OutboundProvider.MusicBrainz : null;
         }
+
+        // The common feed of new releases: one fixed address for everybody, filtered on the phone.
+        if (operation == OutboundOperation.NewReleases && !redirect && uri.IdnHost == "api.listenbrainz.org" &&
+            path == ListenBrainz.ListenBrainzClient.FreshPath && uri.Query == ListenBrainz.ListenBrainzClient.FreshQuery)
+            return OutboundProvider.ListenBrainz;
 
         if (operation is OutboundOperation.ArtistCatalog or OutboundOperation.FileEnrichment or OutboundOperation.NewReleases)
         {
@@ -190,7 +198,8 @@ internal static class OutboundRegistry
     {
         var host = uri.IdnHost;
         var path = uri.AbsolutePath;
-        var asks = operation is OutboundOperation.SourceSearch or OutboundOperation.ArtistCatalog or OutboundOperation.Preview or OutboundOperation.Download;
+        var asks = operation is OutboundOperation.SourceSearch or OutboundOperation.ArtistCatalog or OutboundOperation.Preview or OutboundOperation.Download
+            or OutboundOperation.DiscoveryCandidates;
         if (asks && !redirect && uri.Query.Length == 0 &&
             (host == "soundcloud.com" && path == "/" ||
              host == "a-v2.sndcdn.com" && path.StartsWith("/assets/", StringComparison.Ordinal) && path.EndsWith(".js", StringComparison.Ordinal)))
@@ -202,6 +211,7 @@ internal static class OutboundRegistry
             var allowed = operation switch
             {
                 OutboundOperation.SourceSearch => parts is ["", "search", "tracks" or "users" or "albums" or "playlists"],
+                OutboundOperation.DiscoveryCandidates => parts is ["", "search", "tracks"],
                 OutboundOperation.ArtistCatalog => parts is ["", "users", var user] && IsNumber(user) ||
                     parts is ["", "users", var owner, "tracks" or "albums" or "playlists_without_albums"] && IsNumber(owner) ||
                     parts is ["", "playlists", var release] && IsNumber(release) ||

@@ -356,6 +356,12 @@ public sealed class SettingsViewTests
             Assert.That(ButtonNamed(shell.View.Sheets, "Увеличить предусилитель").IsEnabled, Is.False);
             shell.View.HandleBack();
 
+            var autoplay = Row(page, "Автопродолжение по умолчанию");
+            Assert.That(autoplay.IsOn, Is.False, "off until the owner asks for it");
+            shell.Click((Button)autoplay.FocusTarget);
+            Assert.That(settings.Store.Get(SettingsKeys.Autoplay), Is.True);
+            Assert.That(AutomationProperties.GetName(autoplay.FocusTarget), Does.StartWith("Автопродолжение по умолчанию, переключатель, включён"));
+
             var themeButton = (Button)Row(page, "Тема").FocusTarget;
             themeButton.BringIntoView();
             shell.Pump();
@@ -378,6 +384,7 @@ public sealed class SettingsViewTests
         {
             await settings.Store.SetAsync(SettingsKeys.Theme, ThemeChoice.System);
             await settings.Store.SetAsync(SettingsKeys.CoverAccent, true);
+            await settings.Store.SetAsync(SettingsKeys.Autoplay, false);
             await settings.Store.SetAsync(SettingsKeys.Preamp, 0);
         }
     }

@@ -348,6 +348,8 @@ public sealed class ScopedStorageTests
             "PlaybackService" => method.Name is "MakePlaceholder" or "PreparePlaceholders" && call.Name == "Create",
             "AndroidSettingsDiagnostics" => site.Contains("<ExportAsync>") && call.Name == "Delete",
             "DataSafetyDebug" => method.Name == "RenameProbe" || site.Contains("<StageAsync>") && call.Name == "CreateDirectory",
+            // The debug check of an upgrade works in a folder of its own inside the cache of the app.
+            "UpgradeTrafficDebug" => site.Contains("<RunAsync>") && (call.Name is "CreateDirectory" or "Delete") && call.DeclaringType.Name == "Directory",
             "AndroidExtractorHost" => type.Name == "PrefixFiles" || site.Contains("<RunChildAsync>") && call.Name == "CreateDirectory",
             _ => false,
         };

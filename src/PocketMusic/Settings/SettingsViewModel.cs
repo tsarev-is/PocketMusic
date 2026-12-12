@@ -275,6 +275,11 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     /// Whether artwork supplies the accent.
     /// </summary>
     public bool CoverAccent => settings.Get(SettingsKeys.CoverAccent);
+
+    /// <summary>
+    /// «Автопродолжение по умолчанию»: whether a new queue goes on with similar tracks of the collection.
+    /// </summary>
+    public bool Autoplay => settings.Get(SettingsKeys.Autoplay);
     /// <summary>
     /// Whether exports remove paths and names.
     /// </summary>
@@ -604,6 +609,7 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
             var name when name == SettingsKeys.Preamp.Name => nameof(Preamp),
             var name when name == SettingsKeys.Theme.Name => nameof(Theme),
             var name when name == SettingsKeys.CoverAccent.Name => nameof(CoverAccent),
+            var name when name == SettingsKeys.Autoplay.Name => nameof(Autoplay),
             var name when name == SettingsKeys.ScrubExport.Name => nameof(Scrub),
             _ => null,
         };

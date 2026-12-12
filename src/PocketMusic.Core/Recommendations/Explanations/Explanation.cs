@@ -72,6 +72,41 @@ public enum ExplanationKind
     /// Nothing particular speaks for the track: it is one of the owner's own.
     /// </summary>
     OwnCollection,
+
+    /// <summary>
+    /// The owner played the track often in the last 30 days; the detail is how many times.
+    /// </summary>
+    OnRepeat,
+
+    /// <summary>
+    /// The owner played the track often and has not for more than two months; the detail is how many times.
+    /// </summary>
+    LongSilent,
+
+    /// <summary>
+    /// The release was added to the collection within a week.
+    /// </summary>
+    AddedLately,
+
+    /// <summary>
+    /// A new release of an artist the owner often listens to.
+    /// </summary>
+    NewByFavorite,
+
+    /// <summary>
+    /// A new release of an artist close to the subject.
+    /// </summary>
+    NewBySimilar,
+
+    /// <summary>
+    /// The artist has many tracks in the collection or the track was added lately: the lists of the first weeks.
+    /// </summary>
+    InCollection,
+
+    /// <summary>
+    /// A new release of a style the owner listens to; the detail is the style.
+    /// </summary>
+    NewInStyle,
 }
 
 /// <summary>
@@ -131,4 +166,6 @@ public sealed record Explanation(ExplanationKind Kind, string? Subject = null, s
 [JsonSerializable(typeof(Ranking.ScoreParts))]
 [JsonSerializable(typeof(Evaluation.SavedScore))]
 [JsonSerializable(typeof(long[]))]
+[JsonSerializable(typeof(Sources.RawResult))]
+[JsonSerializable(typeof(Editions.OfferSnapshot))]
 internal sealed partial class RecommendationJson : JsonSerializerContext;

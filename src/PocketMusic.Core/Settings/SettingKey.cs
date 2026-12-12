@@ -75,6 +75,10 @@ public static class SettingsKeys
         value => decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var db) ? ClampPreamp(db) : 0,
         value => ClampPreamp(value).ToString("G29", CultureInfo.InvariantCulture));
     /// <summary>
+    /// Whether «Автопродолжение» is on in a new queue.
+    /// </summary>
+    public static readonly SettingKey<bool> Autoplay = new("playback.autoplay", false, value => value == "true", value => value ? "true" : "false");
+    /// <summary>
     /// Sets the app appearance.
     /// </summary>
     public static readonly SettingKey<ThemeChoice> Theme = EnumKey("appearance.theme", ThemeChoice.System);
@@ -110,6 +114,7 @@ public static class SettingsKeys
     {
         "playback.loudness_mode" => Normalize(LoudnessMode, value),
         "playback.preamp_db" => Normalize(Preamp, value),
+        "playback.autoplay" => Normalize(Autoplay, value),
         "appearance.theme" => Normalize(Theme, value),
         "appearance.cover_accent" => Normalize(CoverAccent, value),
         "diagnostics.export_scrub" => Normalize(ScrubExport, value),

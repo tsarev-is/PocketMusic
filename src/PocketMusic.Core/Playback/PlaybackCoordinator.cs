@@ -24,6 +24,7 @@ public sealed partial class PlaybackCoordinator
     private readonly SleepTimer _timer;
     private readonly PlaybackFileLeases? _fileLeases;
     private (long EntryId, string? Path)? _keptSuccessor;
+    private QueueRefill? _onSkip;
     private bool _installingWindow;
     private readonly Dictionary<long, PlaybackTrack?> _tracks = [];
     private readonly SemaphoreSlim _measurementRefresh = new(1, 1);
@@ -59,6 +60,8 @@ public sealed partial class PlaybackCoordinator
     private OutputDevice _output = new(OutputKind.Speaker);
     private float _volume = 1;
     private Task<bool>? _queueWrite;
+    private readonly Func<bool>? _autoplay;
+    private long _skips;
 
     /// <summary>
     /// Creates a coordinator for an application-thread player and its persistence ports.
@@ -67,8 +70,9 @@ public sealed partial class PlaybackCoordinator
         IPlaybackSnapshotStore store, TimeProvider clock, ILogger<PlaybackCoordinator> logger,
         LoudnessMode loudnessMode = LoudnessMode.Auto, double preampDb = 0,
         ListeningJournal? journal = null, ResumePointStore? resumePoints = null, IPreviewMarker? previewMarker = null,
-        PlaybackFileLeases? fileLeases = null)
+        PlaybackFileLeases? fileLeases = null, Func<bool>? autoplay = null)
     {
+        _autoplay = autoplay;
         _previewMarker = previewMarker;
         _fileLeases = fileLeases;
         _player = player;
@@ -223,7 +227,8 @@ public sealed partial class PlaybackCoordinator
         Remember(replace ? UndoRecord.Replace(_queue, outgoingPos, _player.WantsPlayback) : null);
         _issues = _issues.Clear();
         _reported.Clear();
-        _queue = next;
+        // «Автопродолжение по умолчанию» belongs to every new queue; its switch to this one.
+        _queue = next with { Autoplay = _autoplay?.Invoke() == true };
         _queueHasSounded = false;
         StartCurrent(Math.Max(0, context.StartPositionMs), play);
         Save(writeQueue: true);
@@ -280,6 +285,13 @@ public sealed partial class PlaybackCoordinator
         LeavePreview();
         OnMediaTransition();
         var index = _queue.IndexOf(entryId);
+        if (offset < 0 && index > _queue.CurrentIndex && _queue.Entries[index].Part == QueuePart.Autoplay)
+        {
+            // «Выше» keeps a track the app only guessed at.
+            EditQueue(_queue.Pin(index), UndoRecord.Move(_queue, index), PlaybackMessageKind.Moved);
+            return;
+        }
+
         Move(entryId, index + offset - _queue.CurrentIndex - 1);
     }
 
@@ -305,9 +317,51 @@ public sealed partial class PlaybackCoordinator
     {
         LeavePreview();
         OnMediaTransition();
-        var count = _queue.Entries.Length - _queue.CurrentIndex - 1;
+        var count = _queue.OwnUpcoming;
         if (count > 0)
             EditQueue(_queue.Clear(), UndoRecord.Remove(_queue, _queue.CurrentIndex + 1, count, clear: true), PlaybackMessageKind.Cleared);
+    }
+
+    /// <summary>
+    /// Puts the next tracks the app chose into the queue. The track that sounds and what was added by hand stay; a preview goes on, and the
+    /// refill is asked for again after it.
+    /// </summary>
+    public void Refill(QueueRefill refill)
+    {
+        if (_preview is not null)
+            return;
+        if (refill.OnSkip)
+        {
+            _onSkip = refill;
+            return;
+        }
+
+        OnMediaTransition();
+        var updated = _queue.Refill(refill, ExcludedTracks());
+        if (updated == _queue)
+            return;
+        _queue = updated;
+        if (refill.Replace)
+            _onSkip = null;
+        RefreshWindow();
+        Save(writeQueue: true);
+        Publish();
+    }
+
+    /// <summary>
+    /// Switches «Автопродолжение» of this queue.
+    /// </summary>
+    public void SetAutoplay(bool enabled)
+    {
+        LeavePreview();
+        OnMediaTransition();
+        var updated = _queue.SetAutoplay(enabled);
+        if (updated == _queue)
+            return;
+        _queue = updated;
+        RefreshWindow();
+        Save(writeQueue: true);
+        Publish();
     }
 
     /// <summary>
@@ -377,7 +431,7 @@ public sealed partial class PlaybackCoordinator
     }
 
     /// <summary>
-    /// Exports the current and upcoming entries to the installed playlist repository.
+    /// Exports the current and upcoming entries to the installed playlist repository. What «Автопродолжение» would add stays out: the owner did not put it there.
     /// </summary>
     public Task SaveQueueAsPlaylist(string name)
     {
@@ -388,7 +442,7 @@ public sealed partial class PlaybackCoordinator
         if (_playlists is null)
             throw new NotSupportedException("The playlist repository has not been registered.");
 
-        return _playlists.CreateAsync(name.Trim(), _queue.Entries.Skip(_queue.CurrentIndex).Select(entry => entry.TrackId).ToArray());
+        return _playlists.CreateAsync(name.Trim(), [_queue.Current.TrackId, .. _queue.Upcoming.Where(entry => entry.Part != QueuePart.Autoplay).Select(entry => entry.TrackId)]);
     }
 
     /// <summary>
@@ -413,7 +467,7 @@ public sealed partial class PlaybackCoordinator
         if (_preview is not null)
             return;
         OnMediaTransition();
-        Advance(automatic: false);
+        Skip(JournalTransitionIntent.SkipNext);
     }
 
     /// <summary>
@@ -428,7 +482,21 @@ public sealed partial class PlaybackCoordinator
             return;
         OnMediaTransition();
         if (_queue.Current?.EntryId == entryId)
-            Advance(automatic: false, intent: JournalTransitionIntent.Reaction);
+            Skip(JournalTransitionIntent.Reaction);
+    }
+
+    // A radio has told what follows when its track is skipped at once: the successor is chosen before the player gets it, and what the owner
+    // put into the queue still goes first.
+    private void Skip(JournalTransitionIntent intent)
+    {
+        var before = _queue;
+        if (_onSkip is { } refill && PositionMs < Recommendations.Taste.TasteTuning.EarlySkipMs &&
+            _queue.Refill(refill, ExcludedTracks()) is var updated && updated.Upcoming.Any())
+            _queue = updated;
+        _onSkip = null;
+        Advance(automatic: false, intent: intent);
+        if (!_queue.Entries.Equals(before.Entries))
+            Save(writeQueue: true);
     }
 
     /// <summary>
@@ -597,9 +665,10 @@ public sealed partial class PlaybackCoordinator
         OnMediaTransition();
         if (_queue.Repeat == repeat)
             return;
-        _queue = _queue with { Repeat = repeat, StopAfterCurrent = false };
+        // A queue that repeats has no end to go on from.
+        _queue = (repeat == RepeatMode.Off ? _queue : _queue.WithoutAutoplay()) with { Repeat = repeat, StopAfterCurrent = false };
         RefreshWindow();
-        Save();
+        Save(writeQueue: true);
         Publish();
     }
 
@@ -1056,7 +1125,10 @@ public sealed partial class PlaybackCoordinator
         var oldPos = PositionMs;
         _queue = _queue.Jump(index, userSelected);
         if (oldCurrent?.EntryId != _queue.Current?.EntryId)
+        {
             _journal?.Transition(_queue.Current, intent, finalPositionMs: oldPos);
+            _skips++;
+        }
         StartCurrent(0, play);
         Save(writeQueue: _queue.Entries != oldEntries);
         Publish();
@@ -1108,6 +1180,7 @@ public sealed partial class PlaybackCoordinator
             else
             {
                 _journal?.Transition(entry, intent, finalPositionMs: oldPos);
+                _skips++;
             }
 
             _queue = _queue with { CurrentIndex = index, StopAfterCurrent = false, UserSelectedEntryId = null };
@@ -1529,6 +1602,7 @@ public sealed partial class PlaybackCoordinator
             _issues, _sleep, _loudnessMode, info, _output, _undo?.Token)
         {
             Preview = _preview?.Info,
+            Skips = _skips,
             LyricsOffsetMs = _preview is null
                 ? _player.CurrentLyricsOffsetMs ?? CurrentPlayerItem()?.Track.LyricsOffsetMs ?? 0 : 0,
         };

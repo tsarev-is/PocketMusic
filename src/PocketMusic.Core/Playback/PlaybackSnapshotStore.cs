@@ -33,12 +33,13 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
         var selected = beforeListeningJournal ? "NULL" : "user_selected_entry_id";
         var origin = beforeListeningJournal ? "'tracks', NULL, 'auto'" : "origin_surface_type, origin_surface_id, origin_initiated_by";
         var recommendation = version < 38 ? "NULL, NULL, NULL" : "origin_exposure_id, origin_list_id, origin_list_row";
+        var autoplay = version < 39 ? "0" : "autoplay";
         var state = connection.Query(
-            $"SELECT current_entry_id, position_ms, shuffle, shuffle_seed, repeat_mode, source_type, source_id, source_title, ended, stop_after_current, {selected} FROM playback_state WHERE id = 1",
+            $"SELECT current_entry_id, position_ms, shuffle, shuffle_seed, repeat_mode, source_type, source_id, source_title, ended, stop_after_current, {selected}, {autoplay} FROM playback_state WHERE id = 1",
             r => (Current: r.GetInt64OrNull(0), Position: r.GetInt64(1), Shuffle: r.GetBoolean(2), Seed: r.GetInt32(3),
                 Repeat: (RepeatMode)r.GetInt32(4),
                 Source: r.IsDBNull(5) ? null : new QueueSource(r.GetString(5), r.GetStringOrNull(6), r.GetStringOrNull(7)),
-                Ended: r.GetBoolean(8), Stop: r.GetBoolean(9), UserSelected: r.GetInt64OrNull(10)));
+                Ended: r.GetBoolean(8), Stop: r.GetBoolean(9), UserSelected: r.GetInt64OrNull(10), Autoplay: r.GetBoolean(11)));
 
         if (state.Count == 0)
             return PlaybackSnapshot.Empty;
@@ -49,7 +50,7 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
             r => new QueueEntry(
                 r.GetInt64(0),
                 r.GetInt64(1),
-                r.GetString(2) == "manual" ? QueuePart.Manual : QueuePart.Source,
+                r.GetString(2) switch { "manual" => QueuePart.Manual, "autoplay" => QueuePart.Autoplay, _ => QueuePart.Source },
                 r.GetInt32(3),
                 new QueueOrigin(r.GetString(4), r.GetStringOrNull(5), PlaybackInitiatorCodes.Parse(r.GetString(6)), r.GetInt64OrNull(7),
                     r.GetStringOrNull(8), r.GetInt32OrNull(9)))).ToImmutableArray();
@@ -67,6 +68,7 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
             Repeat = row.Repeat,
             Source = row.Source,
             StopAfterCurrent = row.Stop,
+            Autoplay = row.Autoplay,
             UserSelectedEntryId = userSelected
         }, index >= 0 ? row.Position : 0, index >= 0 && row.Ended);
     }
@@ -91,18 +93,18 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
                 : null;
             connection.Execute("""
                 INSERT INTO playback_state(id, current_entry_id, position_ms, shuffle, shuffle_seed, repeat_mode,
-                    source_type, source_id, source_title, updated_at, ended, stop_after_current, user_selected_entry_id)
-                VALUES (1, @current, @position, @shuffle, @seed, @repeat, @type, @source, @title, @now, @ended, @stop, @userSelected)
+                    source_type, source_id, source_title, updated_at, ended, stop_after_current, user_selected_entry_id, autoplay)
+                VALUES (1, @current, @position, @shuffle, @seed, @repeat, @type, @source, @title, @now, @ended, @stop, @userSelected, @autoplay)
                 ON CONFLICT(id) DO UPDATE SET current_entry_id = excluded.current_entry_id, position_ms = excluded.position_ms,
                     shuffle = excluded.shuffle, shuffle_seed = excluded.shuffle_seed, repeat_mode = excluded.repeat_mode,
                     source_type = excluded.source_type, source_id = excluded.source_id, source_title = excluded.source_title,
                     updated_at = excluded.updated_at, ended = excluded.ended, stop_after_current = excluded.stop_after_current,
-                    user_selected_entry_id = excluded.user_selected_entry_id
+                    user_selected_entry_id = excluded.user_selected_entry_id, autoplay = excluded.autoplay
                 """, ("@current", rawCurrentId), ("@position", Math.Max(0, snapshot.PositionMs)),
                 ("@shuffle", queue.Shuffle), ("@seed", queue.ShuffleSeed), ("@repeat", (int)queue.Repeat),
                 ("@type", queue.Source?.Type), ("@source", queue.Source?.Id), ("@title", queue.Source?.Title),
                 ("@now", now), ("@ended", snapshot.Ended), ("@stop", queue.StopAfterCurrent),
-                ("@userSelected", userSelectedId));
+                ("@userSelected", userSelectedId), ("@autoplay", queue.Autoplay));
 
             if (refreshQueue)
                 logger.LogDebug("PM_PERF queue_write {Count} {Milliseconds:F1} ms", queue.Entries.Length, clock.GetElapsedTime(start).TotalMilliseconds);
@@ -138,7 +140,7 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
             id.Value = entry.EntryId;
             sequence.Value = index;
             track.Value = entry.TrackId;
-            part.Value = entry.Part == QueuePart.Manual ? "manual" : "source";
+            part.Value = entry.Part switch { QueuePart.Manual => "manual", QueuePart.Autoplay => "autoplay", _ => "source" };
             source.Value = entry.SourceIndex;
             originType.Value = origin.SurfaceType;
             originId.Value = (object?)origin.SurfaceId ?? DBNull.Value;

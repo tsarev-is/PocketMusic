@@ -48,6 +48,36 @@ internal static class BandcampJson
         return parsed;
     }
 
+    /// <summary>
+    /// The request for the newest albums of a tag.
+    /// </summary>
+    internal static string DiscoverRequest(string tag) =>
+        $$"""{"category_id":0,"tag_norm_names":[{{JsonSerializer.Serialize(tag, BandcampPayloadJson.Default.String)}}],"geoname_id":0,"slice":"new","time_facet_id":null,"cursor":"*","size":20,"include_result_types":["a"]}""";
+
+    internal static IReadOnlyList<StyleRelease> Discover(JsonElement root)
+    {
+        var releases = new List<StyleRelease>();
+        foreach (var item in Array(root, "results"))
+        {
+            // What cannot be listened to or is not out yet is no candidate.
+            if (Text(item, "resultType") != "a" || True(item, "isAlbumPreorder") || Id(item, "itemId") is not { } id || Id(item, "bandId") is not { } band ||
+                Text(item, "title") is not { } title || (Text(item, "albumArtist") ?? Text(item, "bandName")) is not { } artist ||
+                BandcampAddresses.Page(Text(item, "itemUrl")) is not { } url)
+                continue;
+            var track = Field(item, "playerData");
+            if (track.ValueKind != JsonValueKind.Object || True(track, "isStreamingDisabled") || Id(track, "id") is not { } trackId || Text(track, "title") is not { } trackTitle)
+                continue;
+            var date = Text(item, "releaseDate");
+            releases.Add(new(id, title, artist, url, date is { Length: >= 10 } ? date[..10] : null,
+                new RawResult(RawKind.Track, SourceIds.Bandcamp, trackId, trackTitle, [artist], title, Number(track, "duration") is > 0 and var seconds ? (long)(seconds * 1000) : null, 1)
+                {
+                    AlbumId = id, ArtistId = band, ReleaseUrl = url, Url = BandcampAddresses.Page(Text(track, "url")), ThumbnailUrl = BandcampAddresses.Artwork(Id(track, "artId")),
+                }));
+        }
+
+        return releases;
+    }
+
     internal static BandcampRelease Release(JsonElement root, string bandId)
     {
         var id = RequiredId(root, "id");

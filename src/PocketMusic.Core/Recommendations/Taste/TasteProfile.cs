@@ -123,22 +123,57 @@ public sealed class TasteProfile
 
         foreach (var signal in recent)
         {
-            var weight = TasteTuning.Of(signal.Kind);
-            var age = (nowUtc - signal.AtUtc) / DayMs;
-            if (age < 0 || age > TasteTuning.ShortWindow.TotalDays)
-            {
-                continue;
-            }
+            AddRecent(signal);
+        }
+    }
 
-            var sum = default(TasteSum);
-            sum.Add(weight.Reward, weight.Weight * signal.Factor * TasteSum.Decay(age, TasteTuning.ShortHalfLifeDays));
-            Entry(_recentTracks, signal.RecordingId).Add(sum);
+    private TasteProfile(TasteProfile known, TasteEvent signal)
+    {
+        NowUtc = known.NowUtc;
+        _links = known._links;
+        (_artists, _releases, _styles) = (new(known._artists), new(known._releases), new(known._styles, StringComparer.Ordinal));
+        (_recentArtists, _recentTracks, _recentStyles) = (new(known._recentArtists), new(known._recentTracks), new(known._recentStyles, StringComparer.Ordinal));
+        var recordings = new Dictionary<long, RecordingSums>(known._recordings);
+        foreach (var (recording, added) in Sum([signal], NowUtc))
+        {
+            ref var sums = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(recordings, recording, out _);
+            sums.Shared.Add(added.Shared);
+            sums.Own.Add(added.Own);
+            Spread(recording, added.Shared, _artists, _releases, _styles);
+        }
 
-            // What is said about the track alone («Не сейчас», the skip of a loved track) stays with the track.
-            if (!weight.Own)
-            {
-                Spread(signal.RecordingId, sum, _recentArtists, null, _recentStyles);
-            }
+        _recordings = recordings;
+        AddRecent(signal);
+    }
+
+    /// <summary>
+    /// The taste as it will be when one more thing happens.
+    /// </summary>
+    /// <param name="signal">
+    /// What happens.
+    /// </param>
+    /// <returns>
+    /// The other profile; this one stays.
+    /// </returns>
+    internal TasteProfile With(TasteEvent signal) => new(this, signal);
+
+    private void AddRecent(TasteEvent signal)
+    {
+        var weight = TasteTuning.Of(signal.Kind);
+        var age = (NowUtc - signal.AtUtc) / DayMs;
+        if (age < 0 || age > TasteTuning.ShortWindow.TotalDays)
+        {
+            return;
+        }
+
+        var sum = default(TasteSum);
+        sum.Add(weight.Reward, weight.Weight * signal.Factor * TasteSum.Decay(age, TasteTuning.ShortHalfLifeDays));
+        Entry(_recentTracks, signal.RecordingId).Add(sum);
+
+        // What is said about the track alone («Не сейчас», the skip of a loved track) stays with the track.
+        if (!weight.Own)
+        {
+            Spread(signal.RecordingId, sum, _recentArtists, null, _recentStyles);
         }
     }
 

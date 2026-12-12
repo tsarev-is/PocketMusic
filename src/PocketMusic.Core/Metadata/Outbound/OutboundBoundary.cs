@@ -65,10 +65,10 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
         {
             result = await send().ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is OutboundServiceDisabledException or OutboundWifiRequiredException or PlaybackDeferredException)
+        catch (Exception exception) when (exception is OutboundServiceDisabledException or OutboundWifiRequiredException or PlaybackDeferredException or RequestBudgetException)
         {
-            // The service was switched off, or music started, while the request waited for its turn: nothing was sent, so nothing
-            // is recorded.
+            // The service was switched off, or music started, while the request waited for its turn, or the operation has no request left:
+            // nothing was sent, so nothing is recorded.
             await journal.DiscardAsync(id, optional).ConfigureAwait(false);
             throw;
         }

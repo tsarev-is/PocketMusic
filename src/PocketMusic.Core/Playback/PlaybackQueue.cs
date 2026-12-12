@@ -42,6 +42,10 @@ public sealed record PlaybackQueue
     /// </summary>
     public bool StopAfterCurrent { get; init; }
     /// <summary>
+    /// Whether the app goes on with similar tracks after the end of the queue («Автопродолжение»).
+    /// </summary>
+    public bool Autoplay { get; init; }
+    /// <summary>
     /// Entry ID of a one-shot user selection override for the active occurrence, cleared when advancing or repeating.
     /// </summary>
     public long? UserSelectedEntryId { get; init; }
@@ -78,11 +82,12 @@ public sealed record PlaybackQueue
     /// <summary>
     /// Checks whether this index can move toward the current entry.
     /// </summary>
-    public bool CanMoveUp(int index) => index > CurrentIndex + 1 && index < Entries.Length;
+    public bool CanMoveUp(int index) => index < Entries.Length && (index > CurrentIndex + 1 || index > CurrentIndex && Entries[index].Part == QueuePart.Autoplay);
     /// <summary>
     /// Checks whether this index can move away from the current entry.
     /// </summary>
-    public bool CanMoveDown(int index) => index > CurrentIndex && index < Entries.Length - 1;
+    public bool CanMoveDown(int index) => index > CurrentIndex && index < Entries.Length - 1 &&
+        (Entries[index].Part == QueuePart.Autoplay || Entries[index + 1].Part != QueuePart.Autoplay);
 
     /// <summary>
     /// Finds an occurrence by entry ID or returns minus one.
@@ -111,6 +116,7 @@ public sealed record PlaybackQueue
             ? (string.IsNullOrWhiteSpace(context.Source.Type) ? PlaybackSurfaces.Tracks : context.Source.Type)
             : context.OriginSurface;
         var autoOrigin = new QueueOrigin(surfaceType, context.Source.Id, PlaybackInitiator.Auto);
+        var inserts = context.Inserts?.ToHashSet();
         var sourceIndices = context.SourceIndices;
         var lastId = LastEntryId;
         var entries = context.TrackIds
@@ -119,7 +125,8 @@ public sealed record PlaybackQueue
                 sourceIndex: sourceIndices is not null && index < sourceIndices.Count ? sourceIndices[index] : index,
                 origin: autoOrigin with
                 {
-                    ExposureId = context.ExposureIds is { } exposures && index < exposures.Count ? exposures[index] : null,
+                    SurfaceType = inserts?.Contains(index) == true ? Recommendations.RecommendationSurfaces.SmartShuffle : surfaceType,
+                    ExposureId = context.ExposureIds is { } exposures && index < exposures.Count && exposures[index] != 0 ? exposures[index] : null,
                     ListId = context.ListId,
                     ListRow = context.ListId is not null && context.ListRows is { } rows && index < rows.Count ? rows[index] : null,
                 }))
@@ -140,8 +147,8 @@ public sealed record PlaybackQueue
         }
         else
         {
-            userSelectedEntryId = entries[current].EntryId;
-            if (Shuffle)
+            userSelectedEntryId = context.Order == QueueOrder.App ? null : entries[current].EntryId;
+            if (Shuffle && context.Order == QueueOrder.Owner)
                 Permute(entries.AsSpan(current + 1), seed);
         }
 
@@ -151,7 +158,7 @@ public sealed record PlaybackQueue
             CurrentIndex = current,
             LastEntryId = lastId,
             Source = context.Source,
-            Shuffle = Shuffle || context.Shuffle,
+            Shuffle = context.Order == QueueOrder.Owner && (Shuffle || context.Shuffle),
             ShuffleSeed = seed,
             StopAfterCurrent = false,
             UserSelectedEntryId = userSelectedEntryId
@@ -216,6 +223,15 @@ public sealed record PlaybackQueue
             return this;
 
         var entry = Entries[from];
+        if (entry.Part != QueuePart.Autoplay && Entries[to].Part == QueuePart.Autoplay)
+        {
+            // What the owner put into the queue does not become a guess of the app: it stops before the section.
+            while (Entries[to].Part == QueuePart.Autoplay)
+                to--;
+            if (to == from)
+                return this;
+        }
+
         var part = Entries[to].Part;
         var entries = Entries.RemoveAt(from).Insert(to, entry with { Part = part });
         if (part == QueuePart.Source && (!Shuffle || entry.Part != part))
@@ -234,14 +250,103 @@ public sealed record PlaybackQueue
     }
 
     /// <summary>
-    /// Clears upcoming entries while keeping the current track and history.
+    /// Makes a track of «Автопродолжение» an ordinary entry at the end of «Далее»: the app no longer replaces it.
+    /// </summary>
+    public PlaybackQueue Pin(int index)
+    {
+        if (index <= CurrentIndex || index >= Entries.Length || Entries[index].Part != QueuePart.Autoplay)
+            return this;
+
+        var first = index;
+        while (first - 1 > CurrentIndex && Entries[first - 1].Part == QueuePart.Autoplay)
+            first--;
+        var afterSource = first - 1 > CurrentIndex && Entries[first - 1].Part == QueuePart.Source;
+        var pinned = Entries[index] with
+        {
+            Part = afterSource ? QueuePart.Source : QueuePart.Manual,
+            SourceIndex = afterSource ? Entries.Max(entry => entry.SourceIndex) + 1 : -1,
+        };
+        return this with { Entries = Entries.RemoveAt(index).Insert(first, pinned) };
+    }
+
+    /// <summary>
+    /// Gets how many upcoming entries stand before the section «Автопродолжение».
+    /// </summary>
+    /// <summary>
+    /// A number that changes with everything the next tracks depend on: what plays, what stands after it and how the queue goes on.
+    /// </summary>
+    public long Revision
+    {
+        get
+        {
+            // FNV-1a: the same in every process and on both sides of the session.
+            var hash = unchecked((long)14695981039346656037);
+            void Add(long value) => hash = unchecked((hash ^ value) * 1099511628211);
+            Add((long)Repeat);
+            Add(Autoplay ? 1 : 0);
+            Add(StopAfterCurrent ? 1 : 0);
+            foreach (var entry in Entries.Skip(Math.Max(0, CurrentIndex)))
+            {
+                Add(entry.EntryId);
+                Add((long)entry.Part);
+            }
+
+            return hash;
+        }
+    }
+
+    internal int OwnUpcoming => Upcoming.TakeWhile(entry => entry.Part != QueuePart.Autoplay).Count();
+
+    /// <summary>
+    /// Puts the next tracks the app chose into the queue. What was added by hand keeps its place; a refill made for another moment of the
+    /// queue changes nothing.
+    /// </summary>
+    public PlaybackQueue Refill(QueueRefill refill, IReadOnlySet<long> excluded)
+    {
+        if (Current is not { } current || current.EntryId != refill.CurrentEntryId || StopAfterCurrent || Source?.Type != refill.Source?.Type ||
+            Source?.Id != refill.Source?.Id || refill.Part == QueuePart.Autoplay && (!Autoplay || Repeat != RepeatMode.Off) ||
+            refill.Revision is { } revision && revision != Revision)
+            return this;
+
+        var lastId = LastEntryId;
+        var lastIndex = Entries.Select(entry => entry.SourceIndex).DefaultIfEmpty(-1).Max();
+        var added = refill.Tracks.Where(track => !excluded.Contains(track.TrackId))
+            .Select(track => new QueueEntry(++lastId, track.TrackId, refill.Part, refill.Part == QueuePart.Source ? ++lastIndex : -1, track.Origin)).ToArray();
+        var upcoming = Upcoming.Where(entry => !refill.Replace || entry.Part != refill.Part).Concat(added).OrderBy(entry => entry.Part);
+
+        // A radio goes on for hours: only the last hundreds of tracks stay in «Было».
+        var dropped = Math.Max(0, CurrentIndex - MaxEndlessHistory);
+        return this with
+        {
+            Entries = [.. Entries.Skip(dropped).Take(CurrentIndex + 1 - dropped), .. upcoming],
+            CurrentIndex = CurrentIndex - dropped,
+            LastEntryId = lastId,
+        };
+    }
+
+    /// <summary>
+    /// Switches «Автопродолжение»; without it the tracks of the section leave the queue.
+    /// </summary>
+    public PlaybackQueue SetAutoplay(bool enabled) => enabled == Autoplay ? this : WithoutAutoplay() with { Autoplay = enabled };
+
+    internal PlaybackQueue WithoutAutoplay() => !Upcoming.Any(entry => entry.Part == QueuePart.Autoplay) ? this
+        : this with { Entries = [.. Entries.Take(CurrentIndex + 1), .. Upcoming.Where(entry => entry.Part != QueuePart.Autoplay)] };
+
+    private const int MaxEndlessHistory = 300;
+
+    /// <summary>
+    /// Clears «Далее» while keeping the current track, the history and the section «Автопродолжение».
     /// </summary>
     public PlaybackQueue Clear()
     {
-        return Current is null ? this : this with
+        if (Current is null)
+            return this;
+
+        var rest = Upcoming.Skip(OwnUpcoming).ToArray();
+        return this with
         {
-            Entries = Entries[..(CurrentIndex + 1)],
-            StopAfterCurrent = true
+            Entries = [.. Entries.Take(CurrentIndex + 1), .. rest],
+            StopAfterCurrent = rest.Length == 0
         };
     }
 
@@ -291,7 +396,7 @@ public sealed record PlaybackQueue
             ? rawCurrent.SourceIndex
             : History.LastOrDefault(entry => entry.Part == QueuePart.Source)?.SourceIndex ?? -1;
         var before = sorted.Where(entry => entry.SourceIndex < sourceIndex ||
-            (rawCurrent.Part == QueuePart.Manual && entry.SourceIndex == sourceIndex)).ToArray();
+            (rawCurrent.Part != QueuePart.Source && entry.SourceIndex == sourceIndex)).ToArray();
         var after = sorted.Where(entry => entry.SourceIndex > sourceIndex);
         var history = new List<QueueEntry>();
         var nextSource = 0;
@@ -311,7 +416,8 @@ public sealed record PlaybackQueue
         history.AddRange(before.Skip(nextSource));
         return this with
         {
-            Entries = [.. history, rawCurrent, .. Upcoming.Where(entry => entry.Part == QueuePart.Manual), .. after],
+            Entries = [.. history, rawCurrent, .. Upcoming.Where(entry => entry.Part == QueuePart.Manual), .. after,
+                .. Upcoming.Where(entry => entry.Part == QueuePart.Autoplay)],
             CurrentIndex = history.Count,
             Shuffle = false
         };

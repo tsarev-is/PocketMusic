@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Added
 
 - Open «Из Spotify / YouTube Music» from «Исполнители» or the transfer result to browse transferred artists and channels offline. Follow individual artists in «Только в радаре» or remove entries and undo the removal with «Отменить».
-- Recommendation core computed on the phone: the taste from finished tracks, skips, ♥, playlists and reactions with decay, a graph of artists, a repeatable ranking without popularity, filters, a 4-hour cooldown and simple variety. The radio and generated lists that use it come with the next changes.
+- Recommendation core computed on the phone: the taste from finished tracks, skips, ♥, playlists and reactions with decay, a graph of artists, a repeatable ranking without popularity, filters, a 4-hour cooldown and simple variety.
 - Reactions «Меньше такого» and «Не играть никогда» (a track, an artist or a style) in the menus, and «Больше такого» and «Не сейчас» in «Почему этот трек»; every reaction has «Отменить».
 - «Почему?» in Now Playing and ⓘ in generated lists show the saved reason of a recommendation.
 - «Не учитывать эту сессию» on Home and in Now Playing: the listens do not change the taste until playback stops or 2 hours pass without music, and the history marks them «Не учитывалось».
@@ -20,6 +20,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Shared and pasted music links from Spotify, Apple Music, Deezer, Yandex Music and Shazam open track search, an online album or an artist discography. The outbound journal lists each public lookup. YouTube Music artist links open the discography.
 - Recording matching recognizes more derivative versions, including tributes, demos and piano versions. Soulseek and music link queries omit edition suffixes.
 - «Статистика» on Home shows listening totals, top tens and recommendation metrics.
+- «Подборки» in the library: daily «Микс 1–6» and «На повторе», «Любимое, микс» on Wednesdays, «Радар релизов» on Fridays, «Забытое любимое» on Sundays and «Открытия недели» on Mondays, made on the phone at night by its own time zone. Each track has its reason; an edition does not change until the next one, can be saved as a playlist, and the previous one stays open to look at.
+- «Радар релизов» shows new releases of followed and loved artists and of those close to them, also before they are downloaded: «Скачать релиз» takes the original edition, «Послушать фрагмент» looks for a copy on the touch. The common feed of new releases of ListenBrainz is the same request for everybody and is filtered on the phone.
+- «Можно скачать» under «Открытия недели»: up to ten artists and releases outside the collection with a copy found at night on Wi-Fi in YouTube Music, Bandcamp or SoundCloud, at most 30 requests a week, under the new switch «Кандидаты „Открытий“».
+- «Моё радио», a radio of a track, an artist, an album or a playlist, and «Умное перемешивание», which puts fitting tracks of the collection between those of a list and marks them. They need no network.
+- «Автопродолжение» in the queue goes on with similar tracks after its end; «Выше» or a drag keeps one of them. Settings have a default for new queues, off at first.
 - «Проба улучшений» under «Хранилище и место → Улучшения»: after a separate consent the app looks for better copies of a confirmed list of downloaded tracks in YouTube Music, only while charging on an unmetered network, at most 5 tracks and 50 MB a day, gives way to the owner's downloads, and reports the gain, the traffic, the download speed and the decision about each route. It becomes available once the copy check is calibrated.
 - «Искать лучше в Soulseek» in «О треке» and «Отметки Soulseek»: marked tracks are searched while the Soulseek client is connected for another reason, found copies wait in «Нужна проверка» and are downloaded only by a press; the searches switch off when they find almost nothing.
 - The outbound journal names «Улучшение копий» and «Список желаний Soulseek», each with its own consent.

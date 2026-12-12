@@ -427,6 +427,8 @@ public static class ShellTexts
     /// </returns>
     public static string PlayingFrom(QueueSource? source)
     {
+        if (EditionTexts.Source(source) is { } generated)
+            return "Играет из" + generated;
         var title = string.IsNullOrWhiteSpace(source?.Title) ? null : "„" + source!.Title + "“";
         return (source?.Type, title) switch
         {
@@ -451,6 +453,8 @@ public static class ShellTexts
     /// </returns>
     public static string FromSource(QueueSource? source)
     {
+        if (EditionTexts.Source(source) is { } generated)
+            return "Из" + generated;
         var title = string.IsNullOrWhiteSpace(source?.Title) ? null : "„" + source!.Title + "“";
         return (source?.Type, title) switch
         {

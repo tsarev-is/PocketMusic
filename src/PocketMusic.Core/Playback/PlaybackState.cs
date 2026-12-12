@@ -20,6 +20,11 @@ public sealed record PlaybackState(
     public PreviewInfo? Preview { get; init; }
 
     /// <summary>
+    /// How many tracks the owner has left by hand since the start of the process: a radio builds what follows again after each.
+    /// </summary>
+    public long Skips { get; init; }
+
+    /// <summary>
     /// The signed lyric offset of the file currently held by the player.
     /// </summary>
     public long LyricsOffsetMs { get; init; }

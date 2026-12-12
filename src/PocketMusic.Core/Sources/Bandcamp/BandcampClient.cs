@@ -14,7 +14,7 @@ namespace PocketMusic.Core.Sources.Bandcamp;
 /// Bandcamp search, release and page operations through the app's outbound boundary.
 /// </summary>
 public sealed class BandcampClient(OutboundHttpClientFactory factory, ExternalServices services, INetworkStatus network,
-    TimeProvider clock, ILogger<BandcampClient> logger) : ISearchSource
+    TimeProvider clock, ILogger<BandcampClient> logger) : ISearchSource, ICandidateSource, IStyleReleases
 {
     internal static readonly AudioFormat Mp3 = new("mp3", 128);
     private const int SearchDetailLimit = 8;
@@ -131,6 +131,19 @@ public sealed class BandcampClient(OutboundHttpClientFactory factory, ExternalSe
         string filter = "") => RequestAsync(BandcampAddresses.Search, intent, BandcampJson.Search, token,
             JsonSerializer.Serialize(new Dictionary<string, object?> { ["search_text"] = query, ["search_filter"] = filter,
                 ["full_page"] = true, ["fan_id"] = null }, BandcampPayloadJson.Default.DictionaryStringObject));
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RawResult>> FindTracksAsync(string query, OutboundIntent intent, CancellationToken token) =>
+        (await SearchResultsAsync(query, intent, token, "t").ConfigureAwait(false)).Where(r => r.Kind == RawKind.Track).ToList();
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StyleRelease>> NewReleasesAsync(string style, OutboundIntent intent, CancellationToken token)
+    {
+        // Bandcamp writes its tags with hyphens: «dream pop» is dream-pop.
+        var tag = string.Join('-', style.ToLowerInvariant().Split([' ', '/', '-', '_'], StringSplitOptions.RemoveEmptyEntries));
+        return tag.Length == 0 ? Task.FromResult<IReadOnlyList<StyleRelease>>([])
+            : RequestAsync(BandcampAddresses.Discover, intent, BandcampJson.Discover, token, BandcampJson.DiscoverRequest(tag));
+    }
 
     internal Task<BandcampRelease?> ReleaseAsync(string bandId, string id, string type, OutboundIntent intent, CancellationToken token,
         bool reportHealth = true)

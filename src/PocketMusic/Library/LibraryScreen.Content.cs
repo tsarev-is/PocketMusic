@@ -62,6 +62,13 @@ public sealed partial class LibraryScreen
         var likes = await actions.Catalogue.List(new(Section.Tracks, new(ListSort.Liked, true), Favorites: true)).CountAsync();
         if (!overview || likes > 0 || await actions.Catalogue.List(new(Section.Albums, new(ListSort.Liked, true), Favorites: true)).CountAsync() > 0)
             items.Add(ObjectRow(new(0, Strings.LibFavorites, likes == 0 ? Strings.LibNothingYet : RuPlural.Track.Count(likes), Section.Playlists), false));
+        if (Ui.Service<Core.Recommendations.Editions.EditionStore>() is not null)
+        {
+            items.Add(new SettingsRow(EditionTexts.Title, Strings.SettingsOpen, () => actions.Open(new Editions.EditionsRef()))
+            {
+                Name = "EditionsEntry", Description = EditionTexts.Subtitle,
+            });
+        }
         var create = Ui.Row(Strings.CreatePlaylist, () => actions.PlaylistSheets.NewPlaylist());
         create.Padding = new(0);
         create.MinHeight = 64;
@@ -254,25 +261,7 @@ public sealed partial class LibraryScreen
             var buttons = new WrapPanel();
             void Action(string text, Func<Task> run) => buttons.Children.Add(Ui.Button(text, () => actions.Run(run)));
             var stacked = GetValue(FontScaleProperty) >= 1.5;
-            var playback = new Grid { ColumnDefinitions = new(stacked ? "*" : "*,*"), RowDefinitions = new(stacked ? "Auto,Auto" : "Auto"), ColumnSpacing = 8, RowSpacing = 8 };
-            void PlayButton(bool shuffle)
-            {
-                var label = shuffle ? Strings.LibActionShuffle : Strings.LibActionPlay;
-                var button = Ui.Button(label, () => actions.Run(() => actions.PlayAsync(PlaySpec(), info.Title, shuffle: shuffle)),
-                    shuffle ? "secondary" : "primary");
-                button.HorizontalAlignment = HorizontalAlignment.Stretch;
-                button.MinHeight = 48;
-                var icon = new PmIcon { Text = shuffle ? Icons.Shuffle : Icons.PlayArrow };
-                var text = Ui.Text(label);
-                icon.Bind(TextBlock.ForegroundProperty, button.GetObservable(Button.ForegroundProperty));
-                text.Bind(TextBlock.ForegroundProperty, button.GetObservable(Button.ForegroundProperty));
-                button.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { icon, text } };
-                AutomationProperties.SetName(button, label);
-                playback.Place(button, shuffle && !stacked ? 1 : 0, shuffle && stacked ? 1 : 0);
-            }
-            PlayButton(false);
-            PlayButton(true);
-            header.Children.Add(playback);
+            header.Children.Add(PlaybackButtons.Create(stacked, shuffle => actions.Run(() => actions.PlayAsync(PlaySpec(), info.Title, shuffle: shuffle))));
             if (model.Target is AlbumRef or PlaylistRef)
             {
                 var type = model.Target is AlbumRef ? ResumeObjectType.Album : ResumeObjectType.Playlist;
@@ -294,6 +283,12 @@ public sealed partial class LibraryScreen
             if (model.Target is ArtistRef followed && PocketMusic.Discography.ArtistFollowUi.Button(
                     () => new(info.Title, followed.ArtistId), () => discography, () => discographySection) is { } follow)
                 buttons.Children.Add(follow);
+            if (model.Target is ArtistRef && actions.Radio is not null)
+            {
+                var radio = Ui.Button(EditionTexts.Radio, () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Radio, info, model)));
+                radio.Name = "ArtistRadio";
+                buttons.Children.Add(radio);
+            }
             if (model.Target is PlaylistRef p && !model.Generated)
             {
                 buttons.Children.Add(Ui.Button(Strings.LibActionEdit, BeginEdit));

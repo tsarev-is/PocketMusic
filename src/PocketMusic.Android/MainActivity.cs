@@ -81,6 +81,7 @@ public class MainActivity : AvaloniaMainActivity
 
         // Back in front: queued downloads can be scheduled again (only a visible app may start a user-initiated job).
         _ = Task.Run(() => MainApplication.RecheckDownloadsAsync(MainApplication.Services));
+        _ = Task.Run(() => Work.EditionScheduler.CatchUpAsync(ApplicationContext!, MainApplication.Services));
     }
 
     public override void OnWindowFocusChanged(bool hasFocus)

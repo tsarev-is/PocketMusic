@@ -145,6 +145,23 @@ public sealed class PlaybackStorageTests
         });
     }
 
+    [Test]
+    public async Task TheSectionAutoplayAndItsSwitchSurviveARestart()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var store = new PlaybackSnapshotStore(library.Writer, library.Time, NullLogger<PlaybackSnapshotStore>.Instance);
+        var source = new QueueSource("album", "7", "Album");
+        var queue = PlaybackQueue.Empty.Start(new(source, [1, 2]), new HashSet<long>(), false, 3) with { Autoplay = true };
+        queue = queue.Refill(new QueueRefill(QueuePart.Autoplay, source, queue.Current!.EntryId, [new RefillTrack(5, new QueueOrigin("autoplay", ExposureId: 8, ListId: "a", ListRow: 1))], false),
+            new HashSet<long>());
+        await store.SaveAsync(new(queue, 0), writeQueue: true);
+
+        var restored = (await store.ReadAsync()).Queue;
+        Assert.That(restored.Autoplay, Is.True);
+        Assert.That(restored.Entries, Is.EqualTo(queue.Entries));
+        Assert.That(restored.Entries[^1].Part, Is.EqualTo(QueuePart.Autoplay));
+    }
+
     [TestCase(null)]
     [TestCase(99L)]
     public async Task MissingCurrentEntryRestoresAtFirstTrackWithZeroPosition(long? savedEntry)

@@ -29,6 +29,9 @@ public sealed class ExternalServicesView : UserControl
         var newReleases = Toggle(Texts.FollowTexts.PrivacyNewReleases, Texts.FollowTexts.PrivacyNewReleasesHint,
             () => model.NewReleasesEnabled = !model.NewReleasesEnabled);
         newReleases.Name = "NewReleasesSwitch";
+        var candidates = Toggle(Texts.EditionTexts.Candidates, Texts.EditionTexts.CandidatesHint,
+            () => model.DiscoveryCandidatesEnabled = !model.DiscoveryCandidatesEnabled);
+        candidates.Name = "DiscoveryCandidatesSwitch";
         var subscriptionDownloads = Toggle(Texts.FollowTexts.PrivacySubscriptionDownloads, Texts.FollowTexts.PrivacySubscriptionDownloadsHint,
             () => model.SubscriptionDownloadsEnabled = !model.SubscriptionDownloadsEnabled);
         subscriptionDownloads.Name = "SubscriptionDownloadsSwitch";
@@ -44,7 +47,7 @@ public sealed class ExternalServicesView : UserControl
         AutomationProperties.SetName(save, Strings.SettingsSave);
         var key = new StackPanel { Spacing = 8, IsVisible = model.HasAccount, Children = { hint, edit, input, save } };
         Content = SettingsLayout.Page(model.Title, musicBrainz, coverArt, lrclib, automatic, acoustId, coverSources, newReleases,
-            subscriptionDownloads, key);
+            candidates, subscriptionDownloads, key);
         void Refresh(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => ReadStates();
         void ReadStates()
         {
@@ -65,6 +68,7 @@ public sealed class ExternalServicesView : UserControl
             lrclib.IsOn = model.LrclibEnabled;
             automatic.IsOn = model.AutomaticEnabled;
             newReleases.IsOn = model.NewReleasesEnabled;
+            candidates.IsOn = model.DiscoveryCandidatesEnabled;
             subscriptionDownloads.IsOn = model.SubscriptionDownloadsEnabled;
         }
 
