@@ -1,0 +1,182 @@
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Playback;
+using PocketMusic.Core.Playback.Journal;
+using PocketMusic.Core.Recommendations;
+using PocketMusic.Core.Recommendations.Control;
+using PocketMusic.Core.Recommendations.Evaluation;
+using PocketMusic.Core.Recommendations.Explanations;
+using PocketMusic.Core.Recommendations.Graph;
+using PocketMusic.Core.Recommendations.Signals;
+using PocketMusic.Core.Settings;
+using PocketMusic.DesignSystem;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Player;
+using PocketMusic.Texts;
+
+namespace PocketMusic.Recommendations;
+
+/// <summary>
+/// What the screens do with recommendations: the reactions with their «Отменить», the reason of a track, and the session that is not
+/// counted. Every menu and sheet goes through here, so a reaction behaves the same wherever it is given.
+/// </summary>
+/// <param name="reactions">
+/// Writes the reactions.
+/// </param>
+/// <param name="exposures">
+/// The shown recommendations and their reasons.
+/// </param>
+/// <param name="session">
+/// The session that is not counted.
+/// </param>
+/// <param name="settings">
+/// The settings with the slider.
+/// </param>
+/// <param name="playback">
+/// The playback.
+/// </param>
+/// <param name="messages">
+/// The snackbar.
+/// </param>
+/// <param name="logger">
+/// The log.
+/// </param>
+/// <param name="graph">
+/// The graph of artists, for the page of an artist.
+/// </param>
+public sealed class RecommendationActions(TasteReactions reactions, ExposureLog exposures, ExcludedSession session, ISettingsStore settings,
+    IPlaybackService playback, SnackbarQueue messages, ILogger<RecommendationActions> logger, ArtistGraphStore? graph = null)
+{
+    internal TasteReactions Reactions => reactions;
+
+    internal ExposureLog Exposures => exposures;
+
+    internal ExcludedSession Session => session;
+
+    internal ISettingsStore Settings => settings;
+
+    internal ArtistGraphStore? Graph => graph;
+
+    internal SnackbarQueue Messages => messages;
+
+    /// <summary>
+    /// Runs the work of a tap; a failure is logged and said in the snackbar.
+    /// </summary>
+    internal void Run(Func<Task> work) => _ = RunAsync(work);
+
+    internal async Task RunAsync(Func<Task> work)
+    {
+        try
+        {
+            await work();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning(exception, "A recommendation action failed.");
+            messages.Show(new(RecommendationTexts.Failed));
+        }
+    }
+
+    /// <summary>
+    /// The reason a track of the queue was chosen by the app.
+    /// </summary>
+    /// <returns>
+    /// The reason, or <see langword="null"/> when the owner chose the track.
+    /// </returns>
+    internal Task<(Explanation Reason, string Surface)?> WhyAsync(QueueEntry entry)
+    {
+        var origin = entry.EffectiveOrigin;
+        long? playlist = origin.SurfaceType == PlaybackSurfaces.Playlist && long.TryParse(origin.SurfaceId, out var id) ? id : null;
+        return origin.ExposureId is null && playlist is null ? Task.FromResult<(Explanation, string)?>(null)
+            : exposures.WhyAsync(origin.ExposureId, playlist, entry.TrackId);
+    }
+
+    internal async Task ReactAsync(long trackId, TasteReaction reaction, string surface)
+    {
+        // The track stops only when the app had put it on: what the owner chose plays to its end.
+        var current = playback.State.Queue.Current;
+        var skip = reaction == TasteReaction.NotNow && current?.TrackId == trackId && playback.State.Preview is null &&
+            (RecommendationSurfaces.IsAutomatic(current.EffectiveOrigin.SurfaceType) || await WhyAsync(current) is not null);
+        if (await reactions.ReactAsync(trackId, reaction, surface) is not { } receipt)
+        {
+            return;
+        }
+
+        if (skip)
+        {
+            await playback.SkipForReaction(current!.EntryId);
+        }
+
+        Say(reaction == TasteReaction.NotNow ? RecommendationTexts.NotNow : RecommendationTexts.Noted, receipt);
+    }
+
+    internal async Task NeverAsync(NeverTarget target, string surface, long? trackId = null) =>
+        Say(RecommendationTexts.Excluded(target.Type), await reactions.NeverAsync(target, surface, trackId));
+
+    /// <summary>
+    /// Opens «Меньше такого» of a track: the reaction itself and what can be excluded for good.
+    /// </summary>
+    internal async Task ShowLessLikeAsync(SheetHost host, long trackId, string surface)
+    {
+        if (await reactions.TargetsAsync(trackId) is not { } targets)
+        {
+            return;
+        }
+
+        host.Show(ActionMenu.Create(RecommendationTexts.LessLike, targets.Track.Name, null,
+            [[Item(RecommendationTexts.LessLike, Icons.Remove, () => ReactAsync(trackId, TasteReaction.LessLike, surface))], Excludable(targets, trackId, surface)],
+            host, messages, PlaceholderOf(trackId, targets)));
+    }
+
+    /// <summary>
+    /// Opens «Почему этот трек» with the saved reason and the reactions.
+    /// </summary>
+    internal async Task ShowWhyAsync(SheetHost host, long trackId, Explanation reason, string surface, Avalonia.Controls.Control? returnTo = null)
+    {
+        if (await reactions.TargetsAsync(trackId) is not { } targets)
+        {
+            return;
+        }
+
+        host.Show(WhySheet.Create(targets.Track, reason,
+        [
+            Item(RecommendationTexts.MoreLike, Icons.Add, () => ReactAsync(trackId, TasteReaction.MoreLike, surface)),
+            Item(RecommendationTexts.LessLike, Icons.Remove, () => ReactAsync(trackId, TasteReaction.LessLike, surface)),
+            Item(RecommendationTexts.NotNow, Icons.Timer, () => ReactAsync(trackId, TasteReaction.NotNow, surface)),
+            Item(RecommendationTexts.Never, Icons.Block, () =>
+            {
+                host.Show(ActionMenu.Create(RecommendationTexts.NeverPlay, targets.Track.Name, null, [Excludable(targets, trackId, surface)], host, messages,
+                    PlaceholderOf(trackId, targets)), returnTo);
+                return Task.CompletedTask;
+            }),
+        ], host, messages), returnTo);
+    }
+
+    /// <summary>
+    /// The menu item «Не учитывать эту сессию», marked while the mode is on.
+    /// </summary>
+    internal MenuAction SessionItem() => new(RecommendationTexts.ExcludeSession, session.IsActive ? Icons.CheckCircle : Icons.Block, () =>
+    {
+        session.Set(!session.IsActive);
+        return null;
+    }, State: session.IsActive ? RecommendationTexts.On : null);
+
+    private static Core.Presentation.PlaceholderArt? PlaceholderOf(long trackId, ReactionTargets targets) =>
+        Core.Presentation.ArtworkPlaceholders.ForTrack(trackId, targets.ReleaseId);
+
+    private IEnumerable<MenuAction> Excludable(ReactionTargets targets, long trackId, string surface) =>
+        new[] { targets.Track }.Concat(targets.Artists).Concat(targets.Styles)
+            .Select(target => Item(RecommendationTexts.NeverLabel(target), Icons.Block, () => NeverAsync(target, surface, trackId)));
+
+    private MenuAction Item(string label, string glyph, Func<Task> act) => new(label, glyph, () =>
+    {
+        Run(act);
+        return null;
+    });
+
+    private void Say(string text, ReactionReceipt receipt) => messages.Show(new(text, new Undoable(() => Run(() => reactions.UndoAsync(receipt)))));
+
+    private sealed class Undoable(Action undo) : IUndoableOperation
+    {
+        public void Undo() => undo();
+    }
+}

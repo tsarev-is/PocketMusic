@@ -353,7 +353,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<PlayEventRepository>(),
             AndroidElapsedClock.Instance,
             sp.GetRequiredService<ILogger<ListeningJournal>>(),
-            sp.GetRequiredService<JournalTuning>()));
+            sp.GetRequiredService<JournalTuning>(),
+            sp.GetRequiredService<ExcludedSession>()));
         services.AddSingleton<ResumePointStore>();
         services.AddSingleton<DatabaseContinuePlaylistSource>();
         services.AddSingleton<IContinuePlaylistSource>(sp => sp.GetRequiredService<DatabaseContinuePlaylistSource>());
@@ -364,6 +365,33 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         // After the playback participant: its reset closes the open event on the player thread before the journal is paused.
         services.AddSingleton<IRestoreParticipant, JournalRestoreParticipant>();
         services.AddTransient<FavoriteStateViewModel>();
+
+        // Recommendations v1: the taste, the graph of artists, the ranking, the reactions and the measures. Only the
+        // graph asks the network, about MusicBrainz IDs of the library.
+        services.AddSingleton(_ => new ExcludedSession(AndroidElapsedClock.Instance));
+        services.AddSingleton<PocketMusic.Core.Recommendations.Taste.AffinityStore>();
+        services.AddSingleton<PocketMusic.Core.Recommendations.Graph.ArtistGraphStore>();
+        services.AddSingleton(sp => new PocketMusic.Core.Recommendations.Graph.ArtistGraphRefresh(
+            sp.GetRequiredService<LibraryDbWriter>(),
+            new PocketMusic.Core.Metadata.ListenBrainz.ListenBrainzClient(
+                sp.GetRequiredService<PocketMusic.Core.Networking.OutboundHttpClientFactory>().CreateClient(),
+                sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataCache>(),
+                sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataUserAgent>(),
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ILogger<PocketMusic.Core.Metadata.ListenBrainz.ListenBrainzClient>>()),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzClient>(),
+            sp.GetRequiredService<ExternalServices>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Recommendations.Graph.ArtistGraphRefresh>>(),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.IPlayingTracks>()));
+        services.AddSingleton<PocketMusic.Core.Recommendations.RecommendationService>();
+        services.AddSingleton<PocketMusic.Core.Recommendations.Control.TasteReactions>();
+        services.AddSingleton<PocketMusic.Core.Recommendations.Control.TasteReset>();
+        services.AddSingleton<PocketMusic.Core.Recommendations.Evaluation.ExposureLog>();
+        services.AddSingleton<PocketMusic.Core.Recommendations.Evaluation.RecommendationMetrics>();
+        services.AddSingleton<PocketMusic.Core.Recommendations.Evaluation.IPopularityObserver, PocketMusic.Core.Recommendations.Evaluation.PopularityScale>();
+        services.AddSingleton<PocketMusic.Recommendations.RecommendationActions>();
+        services.AddTransient<PocketMusic.Recommendations.RecommendationSettingsViewModel>();
 
         // App shell: tabs, mini player, «Сейчас играет», queue, home, lyrics. ShellNavigator replaces NoImportNavigator.
         services.AddSingleton<AndroidAppLifecycle>();
@@ -727,6 +755,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             await downloads.ReconcileAtStartAsync().ConfigureAwait(false);
             await services.GetRequiredService<SoulseekSession>().Ready.ConfigureAwait(false);
             await StartTelegramAsync(services).ConfigureAwait(false);
+            RecommendationScheduler.Start(services.GetRequiredService<Context>(), services);
             StartFollowChecks(services);
 
             // A returned network, a granted access or a freed volume lets waiting jobs go on without a touch.

@@ -19,17 +19,20 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
             return await Task.Run(() => UpgradeDatabasePreview.Read(writer.Database, connection =>
             {
                 var version = MigrationRunner.GetVersion(connection);
-                return version < 2 ? PlaybackSnapshot.Empty : ReadSnapshot(connection, version < 5);
+                return version < 2 ? PlaybackSnapshot.Empty : ReadSnapshot(connection, version);
             })).ConfigureAwait(false);
 
         await writer.Ready.ConfigureAwait(false);
-        return await writer.Database.ReadAsync(connection => ReadSnapshot(connection, false)).ConfigureAwait(false);
+        return await writer.Database.ReadAsync(connection => ReadSnapshot(connection, int.MaxValue)).ConfigureAwait(false);
     }
 
-    private static PlaybackSnapshot ReadSnapshot(SqliteConnection connection, bool beforeListeningJournal)
+    private static PlaybackSnapshot ReadSnapshot(SqliteConnection connection, int version)
     {
+        // An older database is read before its migration (the folder still waits for the owner's grant).
+        var beforeListeningJournal = version < 5;
         var selected = beforeListeningJournal ? "NULL" : "user_selected_entry_id";
         var origin = beforeListeningJournal ? "'tracks', NULL, 'auto'" : "origin_surface_type, origin_surface_id, origin_initiated_by";
+        var recommendation = version < 38 ? "NULL, NULL, NULL" : "origin_exposure_id, origin_list_id, origin_list_row";
         var state = connection.Query(
             $"SELECT current_entry_id, position_ms, shuffle, shuffle_seed, repeat_mode, source_type, source_id, source_title, ended, stop_after_current, {selected} FROM playback_state WHERE id = 1",
             r => (Current: r.GetInt64OrNull(0), Position: r.GetInt64(1), Shuffle: r.GetBoolean(2), Seed: r.GetInt32(3),
@@ -42,13 +45,14 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
 
         var row = state[0];
         var entries = connection.Query(
-            $"SELECT entry_id, track_id, part, source_index, {origin} FROM queue_entry ORDER BY seq",
+            $"SELECT entry_id, track_id, part, source_index, {origin}, {recommendation} FROM queue_entry ORDER BY seq",
             r => new QueueEntry(
                 r.GetInt64(0),
                 r.GetInt64(1),
                 r.GetString(2) == "manual" ? QueuePart.Manual : QueuePart.Source,
                 r.GetInt32(3),
-                new QueueOrigin(r.GetString(4), r.GetStringOrNull(5), PlaybackInitiatorCodes.Parse(r.GetString(6))))).ToImmutableArray();
+                new QueueOrigin(r.GetString(4), r.GetStringOrNull(5), PlaybackInitiatorCodes.Parse(r.GetString(6)), r.GetInt64OrNull(7),
+                    r.GetStringOrNull(8), r.GetInt32OrNull(9)))).ToImmutableArray();
 
         var index = row.Current is { } current ? entries.FindIndex(current) : -1;
         var resolvedIndex = entries.IsEmpty ? -1 : Math.Max(0, index);
@@ -110,8 +114,9 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
         connection.Execute("DELETE FROM queue_entry");
         using var insert = connection.CreateCommand();
         insert.CommandText = """
-            INSERT INTO queue_entry(entry_id, seq, track_id, part, source_index, origin_surface_type, origin_surface_id, origin_initiated_by)
-            VALUES ($id, $seq, $track, $part, $source, $originType, $originId, $originInitiator)
+            INSERT INTO queue_entry(entry_id, seq, track_id, part, source_index, origin_surface_type, origin_surface_id, origin_initiated_by,
+                origin_exposure_id, origin_list_id, origin_list_row)
+            VALUES ($id, $seq, $track, $part, $source, $originType, $originId, $originInitiator, $originExposure, $originList, $originRow)
             """;
         var id = insert.Parameters.Add("$id", SqliteType.Integer);
         var sequence = insert.Parameters.Add("$seq", SqliteType.Integer);
@@ -121,6 +126,9 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
         var originType = insert.Parameters.Add("$originType", SqliteType.Text);
         var originId = insert.Parameters.Add("$originId", SqliteType.Text);
         var originInitiator = insert.Parameters.Add("$originInitiator", SqliteType.Text);
+        var originExposure = insert.Parameters.Add("$originExposure", SqliteType.Integer);
+        var originList = insert.Parameters.Add("$originList", SqliteType.Text);
+        var originRow = insert.Parameters.Add("$originRow", SqliteType.Integer);
         insert.Prepare();
 
         for (var index = 0; index < entries.Length; index++)
@@ -135,6 +143,9 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
             originType.Value = origin.SurfaceType;
             originId.Value = (object?)origin.SurfaceId ?? DBNull.Value;
             originInitiator.Value = origin.InitiatedBy.ToCode();
+            originExposure.Value = (object?)origin.ExposureId ?? DBNull.Value;
+            originList.Value = (object?)origin.ListId ?? DBNull.Value;
+            originRow.Value = (object?)origin.ListRow ?? DBNull.Value;
             insert.ExecuteNonQuery();
         }
     }

@@ -38,6 +38,15 @@ public sealed class PrivacyScreenTests
         }));
     }
 
+    [Test]
+    public void JournalNamesTheLookupOfSimilarArtists()
+    {
+        var row = OutboundLogViewModel.Format(new OutboundEntry(OutboundOperation.ArtistSimilarity, OutboundProvider.ListenBrainz, DateTimeOffset.UnixEpoch, true, false, false),
+            DateTimeOffset.UnixEpoch);
+
+        Assert.That(string.Join(" ", row.Text, row.Detail), Does.Contain("Похожесть и новые релизы").And.Contain("ListenBrainz"));
+    }
+
     [AvaloniaTest]
     public async Task JournalShowsEmptyStateThenGroupsResultsByLocalDay()
     {
@@ -131,7 +140,8 @@ public sealed class PrivacyScreenTests
             var switches = view.GetVisualDescendants().OfType<SettingsRow>().ToList();
             Assert.That(switches, Has.Count.EqualTo(9),
                 "MusicBrainz, Cover Art Archive, LRCLIB, the automatic check of yt-dlp, AcoustID, source covers, the Telegram feed, " +
-                "the new releases and the downloads of the subscriptions");
+                "similar artists with new releases, and the downloads of the subscriptions");
+            Assert.That(switches.Select(row => row.Label), Is.Unique, "one switch for «Похожесть и новые релизы»");
             foreach (var row in switches)
             {
                 Assert.That(row.IsOn, Is.True);
@@ -167,7 +177,9 @@ public sealed class PrivacyScreenTests
             var releases = switches.Single(row => row.Name == "NewReleasesSwitch");
             Assert.That(AutomationProperties.GetName(releases.FocusTarget), Does.StartWith("Похожесть и новые релизы").And.Contain("MusicBrainz"));
             ((Button)releases.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.That(releases.Description, Does.Contain("ListenBrainz").And.Contain("без истории и оценок").And.Contain("подписаны"));
             Assert.That(new ExternalServices(settings).IsOperationEnabled(OutboundOperation.NewReleases), Is.False);
+            Assert.That(new ExternalServices(settings).IsOperationEnabled(OutboundOperation.ArtistSimilarity), Is.False, "the switch is for both");
             Assert.That(releases.IsOn, Is.False);
             var subscriptions = switches.Single(row => row.Name == "SubscriptionDownloadsSwitch");
             ((Button)subscriptions.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

@@ -1,0 +1,311 @@
+using Microsoft.Data.Sqlite;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Recommendations.Signals;
+using PocketMusic.Core.Search.Text;
+
+namespace PocketMusic.Core.Recommendations.Control;
+
+/// <summary>
+/// What the owner says about a track the app offers.
+/// </summary>
+public enum TasteReaction
+{
+    /// <summary>
+    /// «Больше такого»: the artist and the styles.
+    /// </summary>
+    MoreLike,
+
+    /// <summary>
+    /// «Меньше такого»: strongly the track, weaker its artist and styles.
+    /// </summary>
+    LessLike,
+
+    /// <summary>
+    /// «Не сейчас»: the app does not put the track on for 24 hours.
+    /// </summary>
+    NotNow,
+
+    /// <summary>
+    /// «Не играть никогда»: the app never chooses the target itself.
+    /// </summary>
+    Never,
+}
+
+/// <summary>
+/// A thing that can be excluded with «Никогда».
+/// </summary>
+/// <param name="Type">
+/// A recording, an artist or a style.
+/// </param>
+/// <param name="Id">
+/// The row of the target; 0 for a style that was never excluded yet.
+/// </param>
+/// <param name="Name">
+/// The name to show.
+/// </param>
+/// <param name="Artist">
+/// The artist of a track.
+/// </param>
+public sealed record NeverTarget(FeedbackTargetType Type, long Id, string Name, string? Artist = null);
+
+/// <summary>
+/// What a menu can offer to exclude for one track.
+/// </summary>
+/// <param name="Track">
+/// The track itself.
+/// </param>
+/// <param name="Artists">
+/// Its main artists.
+/// </param>
+/// <param name="Styles">
+/// Its styles.
+/// </param>
+/// <param name="ReleaseId">
+/// Its album.
+/// </param>
+public sealed record ReactionTargets(NeverTarget Track, IReadOnlyList<NeverTarget> Artists, IReadOnlyList<NeverTarget> Styles, long? ReleaseId = null);
+
+/// <summary>
+/// One reaction as it was written: enough to take it back.
+/// </summary>
+/// <param name="Reaction">
+/// The reaction.
+/// </param>
+/// <param name="ActionId">
+/// The signals it wrote.
+/// </param>
+/// <param name="Target">
+/// What «Никогда» excluded.
+/// </param>
+/// <param name="Never">
+/// The record of «Никогда», or <see langword="null"/> when the target was excluded before.
+/// </param>
+public sealed record ReactionReceipt(TasteReaction Reaction, string ActionId, NeverTarget? Target = null, FeedbackRecord? Never = null);
+
+/// <summary>
+/// The reactions «Больше такого», «Меньше такого», «Не сейчас» and «Никогда». They stay on the phone; «Никогда» goes to the open part
+/// of a backup like ♥.
+/// </summary>
+public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
+{
+    /// <summary>
+    /// Raised after a reaction was written or taken back: a radio builds the tracks after the current one again.
+    /// </summary>
+    public event Action? Changed;
+
+    private long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
+
+    /// <summary>
+    /// What the owner can exclude beside a track.
+    /// </summary>
+    /// <param name="trackId">
+    /// <c>track.id</c>.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the reading.
+    /// </param>
+    /// <returns>
+    /// The targets, or <see langword="null"/> when the track is gone.
+    /// </returns>
+    public async Task<ReactionTargets?> TargetsAsync(long trackId, CancellationToken cancellationToken = default)
+    {
+        await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return await writer.Database.ReadAsync(c =>
+        {
+            var track = c.Query(
+                "SELECT t.recording_id, coalesce(t.title_override, r.title), t.release_id FROM track t JOIN recording r ON r.id = t.recording_id WHERE t.id = @id",
+                r => ((long Recording, string Title, long? Release)?)(r.GetInt64(0), r.GetString(1), r.GetInt64OrNull(2)), ("@id", trackId)).FirstOrDefault();
+            if (track is not { } found)
+            {
+                return null;
+            }
+
+            var artists = c.Query(
+                """
+                SELECT a.id, a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
+                WHERE ra.recording_id = @id AND ra.role = 'primary' AND a.kind = 'normal' ORDER BY ra.position
+                """,
+                r => new NeverTarget(FeedbackTargetType.Artist, r.GetInt64(0), r.GetString(1)), ("@id", found.Recording));
+            var styles = c.Query("SELECT genre FROM track_genre WHERE track_id = @id ORDER BY rowid", r => r.GetString(0), ("@id", trackId))
+                .DistinctBy(TextNormalizer.Normalize, StringComparer.Ordinal).Where(s => TextNormalizer.Normalize(s).Length > 0)
+                .Select(name => new NeverTarget(FeedbackTargetType.Style, 0, name)).ToArray();
+            return new ReactionTargets(new NeverTarget(FeedbackTargetType.Recording, found.Recording, found.Title, artists.FirstOrDefault()?.Name), artists, styles, found.Release);
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Writes «Больше такого», «Меньше такого» or «Не сейчас» for a track.
+    /// </summary>
+    /// <param name="trackId">
+    /// <c>track.id</c>.
+    /// </param>
+    /// <param name="reaction">
+    /// The reaction; «Никогда» has its own method.
+    /// </param>
+    /// <param name="surface">
+    /// Where it was given.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels while waiting for the writer.
+    /// </param>
+    /// <returns>
+    /// What «Отменить» takes back, or <see langword="null"/> when the track is gone.
+    /// </returns>
+    public async Task<ReactionReceipt?> ReactAsync(long trackId, TasteReaction reaction, string surface, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfEqual((int)reaction, (int)TasteReaction.Never);
+        if (await TargetsAsync(trackId, cancellationToken).ConfigureAwait(false) is not { } targets)
+        {
+            return null;
+        }
+
+        var kind = reaction switch { TasteReaction.MoreLike => "more_like", TasteReaction.LessLike => "less_like", _ => "not_now" };
+        var receipt = new ReactionReceipt(reaction, Guid.NewGuid().ToString("N"));
+        var now = Now;
+        await writer.ExecuteAsync(c =>
+        {
+            void Write(string type, long id, string? style) => c.Execute(
+                """
+                INSERT INTO taste_signal (action_id, kind, target_type, target_id, style_key, created_at_utc, surface, context_track_id)
+                VALUES (@action, @kind, @type, @id, @style, @now, @surface, @track)
+                """,
+                ("@action", receipt.ActionId), ("@kind", kind), ("@type", type), ("@id", id), ("@style", style), ("@now", now),
+                ("@surface", surface), ("@track", trackId));
+            if (reaction != TasteReaction.MoreLike)
+            {
+                Write("recording", targets.Track.Id, null);
+            }
+
+            if (reaction != TasteReaction.NotNow)
+            {
+                foreach (var artist in targets.Artists)
+                {
+                    Write("artist", artist.Id, null);
+                }
+
+                foreach (var style in targets.Styles)
+                {
+                    Write("style", 0, TextNormalizer.Normalize(style.Name));
+                }
+            }
+        }, cancellationToken).ConfigureAwait(false);
+        Changed?.Invoke();
+        return receipt;
+    }
+
+    /// <summary>
+    /// Excludes a track, an artist or a style from everything the app chooses itself.
+    /// </summary>
+    /// <param name="target">
+    /// The target.
+    /// </param>
+    /// <param name="surface">
+    /// Where the owner did it.
+    /// </param>
+    /// <param name="contextTrackId">
+    /// The track whose menu it was.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels while waiting for the writer.
+    /// </param>
+    /// <returns>
+    /// What «Отменить» takes back.
+    /// </returns>
+    public async Task<ReactionReceipt> NeverAsync(NeverTarget target, string surface, long? contextTrackId = null, CancellationToken cancellationToken = default)
+    {
+        await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var now = Now;
+        var (id, record, added) = await writer.ExecuteAsync(c =>
+        {
+            var id = target.Type == FeedbackTargetType.Style && target.Id == 0 ? StyleId(c, target.Name) : target.Id;
+            var (record, added) = FeedbackRepository.AddIfMissingCore(c, target.Type, id, FeedbackKind.Never, now, surface, contextTrackId);
+            return (id, record, added);
+        }, cancellationToken).ConfigureAwait(false);
+        Changed?.Invoke();
+        return new ReactionReceipt(TasteReaction.Never, string.Empty, target with { Id = id }, added ? record : null);
+    }
+
+    /// <summary>
+    /// Takes a reaction back: the affinities are as before it.
+    /// </summary>
+    /// <param name="receipt">
+    /// The reaction.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels while waiting for the writer.
+    /// </param>
+    /// <returns>
+    /// A task that completes with the signals removed.
+    /// </returns>
+    public async Task UndoAsync(ReactionReceipt receipt, CancellationToken cancellationToken = default)
+    {
+        await writer.ExecuteAsync(c =>
+        {
+            if (receipt.ActionId.Length > 0)
+            {
+                c.Execute("DELETE FROM taste_signal WHERE action_id = @action", ("@action", receipt.ActionId));
+            }
+
+            if (receipt.Never is { } never)
+            {
+                FeedbackRepository.RemoveCore(c, never.TargetType, never.TargetId, FeedbackKind.Never);
+            }
+        }, cancellationToken).ConfigureAwait(false);
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// The list «Не играть никогда», the newest first. A target stays excluded and listed when its files leave the
+    /// library.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Cancels the reading.
+    /// </param>
+    /// <returns>
+    /// The targets.
+    /// </returns>
+    public async Task<IReadOnlyList<NeverTarget>> NeverListAsync(CancellationToken cancellationToken = default)
+    {
+        await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return await writer.Database.ReadAsync(c => c.Query(
+            """
+            SELECT f.target_type, f.target_id, coalesce(a.name, s.name,
+                    (SELECT t.title_override FROM track t WHERE t.recording_id = f.target_id AND t.title_override IS NOT NULL ORDER BY t.id LIMIT 1), r.title),
+                (SELECT pa.name FROM recording_artist ra JOIN artist pa ON pa.id = ra.artist_id
+                    WHERE f.target_type = 'recording' AND ra.recording_id = f.target_id AND ra.role = 'primary' ORDER BY ra.position LIMIT 1)
+            FROM feedback f
+            LEFT JOIN artist a ON f.target_type = 'artist' AND a.id = f.target_id
+            LEFT JOIN style s ON f.target_type = 'style' AND s.id = f.target_id
+            LEFT JOIN recording r ON f.target_type = 'recording' AND r.id = f.target_id
+            WHERE f.kind = 'never' AND coalesce(a.name, s.name, r.title) IS NOT NULL ORDER BY f.created_at_utc DESC, f.id DESC
+            """,
+            r => new NeverTarget(FeedbackCodes.ParseTargetType(r.GetString(0)), r.GetInt64(1), r.GetString(2), r.GetStringOrNull(3))), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// «Вернуть»: the app may offer the target again. Its affinity is the one it had.
+    /// </summary>
+    /// <param name="target">
+    /// The target.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels while waiting for the writer.
+    /// </param>
+    /// <returns>
+    /// A task that completes with the exclusion removed.
+    /// </returns>
+    public async Task AllowAsync(NeverTarget target, CancellationToken cancellationToken = default)
+    {
+        await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await writer.ExecuteAsync(c => FeedbackRepository.RemoveCore(c, target.Type, target.Id, FeedbackKind.Never), cancellationToken).ConfigureAwait(false);
+        Changed?.Invoke();
+    }
+
+    private static long StyleId(SqliteConnection connection, string name)
+    {
+        var key = TextNormalizer.Normalize(name);
+        connection.Execute("INSERT INTO style (key, name) VALUES (@key, @name) ON CONFLICT (key) DO NOTHING", ("@key", key), ("@name", name));
+        return connection.Scalar<long>("SELECT id FROM style WHERE key = @key", ("@key", key));
+    }
+}

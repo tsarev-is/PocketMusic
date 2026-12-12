@@ -303,7 +303,7 @@ internal sealed class MetadataRig : IAsyncDisposable
         Services = new ExternalServices(Settings, library.Writer);
         Journal = new OutboundJournal(library.Writer, library.Time);
         Network = new FakeWeb(library.Time);
-        var boundary = new OutboundBoundary(Journal, Services, () => true, library.Log.For<OutboundBoundary>());
+        var boundary = new OutboundBoundary(Journal, Services, () => Wifi, library.Log.For<OutboundBoundary>());
         Tuning = tuning ?? new MetadataTuning { RequestInterval = TimeSpan.Zero, RetryPauses = [], UnavailableBackoff = TimeSpan.Zero };
         _http = new OutboundHttpClientFactory(boundary).CreateClient(new HostRequestSpacing(Network, Tuning.RequestInterval, library.Time, "musicbrainz.org"));
         Agent = new MetadataUserAgent("0.3.0", "https://example.org/pocketmusic");
@@ -343,6 +343,10 @@ internal sealed class MetadataRig : IAsyncDisposable
     public OutboundJournal Journal { get; }
 
     public FakeWeb Network { get; }
+
+    public bool Wifi { get; set; } = true;
+
+    public HttpClient Http => _http;
 
     public MetadataTuning Tuning { get; }
 

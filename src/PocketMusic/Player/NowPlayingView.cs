@@ -66,6 +66,8 @@ public sealed class NowPlayingView : Grid
     private readonly TextBlock _artistText = Ui.Text(string.Empty, "Body");
     private readonly TextBlock _sourceText = Ui.Text(string.Empty, "Subhead", 1);
     private readonly Button _source = new() { Name = "SourceButton" };
+    private readonly Button _why;
+    private readonly Border _excluded = new() { Name = "SessionExcludedLabel", IsVisible = false, CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 2), Margin = new Thickness(24, 0, 24, 8) };
     private readonly Button _favorite = new() { Name = "FavoriteToggle" };
     private readonly PmIcon _favoriteIcon = new() { Text = Icons.Favorite };
     private readonly SeekBar _seek = new() { Name = "NowPlayingSeek" };
@@ -161,11 +163,21 @@ public sealed class NowPlayingView : Grid
         _layout.Place(titleRow, 0, 2);
         _artist.Classes.AddRange(["flat", "text"]);
         _artist.Padding = new Thickness(0);
-        _artist.Margin = new Thickness(24, 0);
         _artist.HorizontalAlignment = HorizontalAlignment.Left;
         _artist.VerticalContentAlignment = VerticalAlignment.Top;
         _artist.Click += (_, _) => model.OpenArtist();
-        _layout.Place(_artist, 0, 3);
+        _why = Ui.Button(RecommendationTexts.Why, ShowWhy, "chip");
+        _why.Name = "WhyButton";
+        _why.IsVisible = false;
+        _why.VerticalAlignment = VerticalAlignment.Top;
+        var excluded = Ui.Text(RecommendationTexts.SessionExcluded, "Caption", 2);
+        _excluded.Child = excluded;
+        _excluded.HorizontalAlignment = HorizontalAlignment.Left;
+        _excluded.Role(Border.BackgroundProperty, "Surface2");
+        var artistRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(24, 0) };
+        artistRow.Place(_artist, 0);
+        artistRow.Place(_why, 1);
+        _layout.Place(new StackPanel { Children = { artistRow, _excluded } }, 0, 3);
 
         _seek.Margin = new Thickness(24, 4);
         _seek.SeekRequested += seconds => model.SeekTo((long)Math.Round(seconds * 1000));
@@ -453,6 +465,16 @@ public sealed class NowPlayingView : Grid
             SetRound(_output, ShellTexts.Output, _model.OutputName, _model.OutputGlyph);
         }
 
+        if (property is null or nameof(NowPlayingViewModel.Why))
+        {
+            _why.IsVisible = _model.Why is not null;
+        }
+
+        if (property is null or nameof(NowPlayingViewModel.IsSessionExcluded))
+        {
+            _excluded.IsVisible = _model.IsSessionExcluded;
+        }
+
         if (property is null or nameof(NowPlayingViewModel.HasLyrics))
         {
             _lyrics.IsVisible = _model.HasLyrics;
@@ -721,6 +743,14 @@ public sealed class NowPlayingView : Grid
             Timeout.InfiniteTimeSpan);
     }
 
+    private void ShowWhy()
+    {
+        if (this.FindAncestorOfType<SheetHost>() is { } sheets)
+        {
+            _model.ShowWhy(sheets, _why);
+        }
+    }
+
     private void ShowMenu()
     {
         if (this.FindAncestorOfType<SheetHost>() is not { } sheets || (Snackbars ?? Ui.Service<SnackbarQueue>()) is not { } snackbars)
@@ -749,6 +779,7 @@ public sealed class NowPlayingView : Grid
                 Go(ShellTexts.SeekBack, Icons.Replay10, () => model.SeekBy(false), true),
                 Go(ShellTexts.SeekForward, Icons.Forward10, () => model.SeekBy(true), true),
             },
+            model.Recommendations is { } recommendations ? [recommendations.SessionItem()] : [],
         };
         var sheet = ActionMenu.Create(model.Session.Title, model.Session.Artist, model.Session.Cover, actions, sheets, snackbars);
         sheets.Show(sheet, MenuButton);

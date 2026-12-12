@@ -9,6 +9,8 @@ namespace PocketMusic.Tests.Health;
 /// <summary>
 /// The first show of «Возможные дубликаты» on a library of 5 000 analysed files (the report shows in 1 s at most).
 /// </summary>
+// The time is measured alone: beside the other fixtures it would tell how busy the machine is, not how fast the search is.
+[NonParallelizable]
 public sealed class DuplicateScanTimingTests
 {
     private const int Files = 5_000;

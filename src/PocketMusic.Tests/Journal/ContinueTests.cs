@@ -821,6 +821,12 @@ public sealed class ContinueTests
             return Task.CompletedTask;
         }
 
+        public Task SkipForReaction(long entryId)
+        {
+            coordinator.SkipForReaction(entryId);
+            return Task.CompletedTask;
+        }
+
         public Task Next()
         {
             coordinator.Next();
@@ -1087,6 +1093,8 @@ public sealed class ContinueTests
         public Task Clear() => _host.SubmitAsync(controller => controller.SendCustomCommandAsync(c => c.Clear()));
         public Task JumpTo(long entryId) => _host.SubmitAsync(controller => controller.SendCustomCommandAsync(c => c.JumpTo(entryId)));
         public Task Next() => _host.InvokeAsync(controller => _ = controller.SendCustomCommandAsync(c => c.Next()));
+
+        public Task SkipForReaction(long entryId) => _host.InvokeAsync(controller => _ = controller.SendCustomCommandAsync(c => c.SkipForReaction(entryId)));
         public Task Previous() => _host.InvokeAsync(controller => _ = controller.SendCustomCommandAsync(c => c.Previous()));
         public Task SeekTo(long positionMs) => _host.InvokeAsync(controller => _ = controller.SendCustomCommandAsync(c => c.SeekTo(positionMs)));
         public Task Play() => _host.InvokeAsync(controller => _ = controller.SendCustomCommandAsync(c => c.Play()));

@@ -13,10 +13,22 @@ namespace PocketMusic.Core.Playback;
 /// <param name="InitiatedBy">
 /// Whether the owner explicitly picked this track.
 /// </param>
+/// <param name="ExposureId">
+/// The shown recommendation (<c>exposure.id</c>) that put the track into the queue, or <see langword="null"/> for a track the owner chose.
+/// </param>
+/// <param name="ListId">
+/// The edition of the generated list the track was started from (<c>exposure.list_id</c>), or <see langword="null"/>.
+/// </param>
+/// <param name="ListRow">
+/// The row of that edition (<c>exposure.position</c>).
+/// </param>
 public sealed record QueueOrigin(
     string SurfaceType,
     string? SurfaceId = null,
-    PlaybackInitiator InitiatedBy = PlaybackInitiator.Auto)
+    PlaybackInitiator InitiatedBy = PlaybackInitiator.Auto,
+    long? ExposureId = null,
+    string? ListId = null,
+    int? ListRow = null)
 {
     /// <summary>
     /// Default origin for source entries without an explicit context.

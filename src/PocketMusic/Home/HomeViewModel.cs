@@ -7,6 +7,7 @@ using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Imports;
 using PocketMusic.Library;
+using PocketMusic.Recommendations;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
@@ -69,8 +70,9 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// </param>
     public HomeViewModel(IHomeSource source, INavigator navigator, ImportEntryViewModel? importEntry = null, ILogger<HomeViewModel>? logger = null,
         HistoryImportService? historyImports = null, LibraryActions? library = null, IAppSettings? settings = null,
-        AccountTransferService? accountTransfers = null)
+        AccountTransferService? accountTransfers = null, RecommendationActions? recommendations = null)
     {
+        Recommendations = recommendations;
         _source = source;
         _navigator = navigator;
         ImportEntry = importEntry;
@@ -104,6 +106,8 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// Gets «Добавить файлы» and «Найти музыку на телефоне».
     /// </summary>
     public ImportEntryViewModel? ImportEntry { get; }
+
+    internal RecommendationActions? Recommendations { get; }
 
     /// <summary>
     /// Gets the screen title.

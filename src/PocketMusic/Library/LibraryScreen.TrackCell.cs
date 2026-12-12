@@ -136,6 +136,7 @@ public sealed partial class LibraryScreen
                 track.IsVisible = true;
             }
             UpdateModel();
+            screen.ShowReason(track, next);
             if (attached && next.Status == "missing") screen.actions.FindingChanged += UpdateModel;
             track.ArtworkFallback = Fallback(next);
             // Album tracks display the track number in place of a cover.

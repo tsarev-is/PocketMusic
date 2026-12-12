@@ -262,6 +262,34 @@ public sealed class MusicBrainzClient
         return new(MusicBrainzParser.ParseReleaseGroupPage(answer.Payload).Groups, answer.FromCache, answer.Refresh);
     }
 
+    internal const string RelationsProvider = "mb-relations";
+    internal const string RelationsQuery = "?inc=artist-rels&fmt=json";
+
+    /// <summary>
+    /// Asks for the groups, members and joint projects of an artist. The caller stores the answer together with what it makes of it.
+    /// </summary>
+    /// <param name="mbid">
+    /// The artist.
+    /// </param>
+    /// <param name="intent">
+    /// The declared operation.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the request.
+    /// </param>
+    /// <returns>
+    /// The relations, empty when MusicBrainz knows none, and the answer for <see cref="RelationsProvider"/>.
+    /// </returns>
+    internal async Task<(IReadOnlyList<MbArtistRelation> Relations, string Answer)> LoadArtistRelationsAsync(string mbid, OutboundIntent intent,
+        CancellationToken cancellationToken)
+    {
+        var uri = new Uri(Root + "artist/" + Uri.EscapeDataString(mbid) + RelationsQuery);
+
+        // An automatic request is not repeated after a refusal: the next run asks again, and the saved relations stay.
+        var json = await GetStringAsync(uri, intent, cancellationToken, intent.MayDispatch).ConfigureAwait(false) ?? "{}";
+        return (MusicBrainzParser.ParseArtistRelations(json), json);
+    }
+
     /// <summary>
     /// The name the credits are kept under in the cache of metadata answers.
     /// </summary>

@@ -12,6 +12,7 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Presentation.Color;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Recommendations;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
@@ -130,8 +131,10 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         ITrackCredits? credits = null,
         ITrackFileActions? fileActions = null,
         TimeProvider? clock = null,
-        Core.Analysis.AnalysisStore? analysis = null)
+        Core.Analysis.AnalysisStore? analysis = null,
+        RecommendationActions? recommendations = null)
     {
+        Recommendations = recommendations;
         _lyricsFinder = lyricsFinder;
         _credits = credits;
         _fileActions = fileActions;
@@ -155,6 +158,11 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         }
 
         Bind();
+        BindWhy();
+        if (recommendations is not null)
+        {
+            recommendations.Session.Changed += OnExcludedChanged;
+        }
     }
 
     /// <summary>
@@ -650,6 +658,11 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     public void Dispose()
     {
         Session.PropertyChanged -= OnSessionChanged;
+        if (Recommendations is not null)
+        {
+            Recommendations.Session.Changed -= OnExcludedChanged;
+        }
+
         if (_facts is not null)
         {
             _facts.LyricsChanged -= OnLyricsChanged;
@@ -690,6 +703,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
                 OnPropertyChanged(nameof(IsTimerActive));
                 OnPropertyChanged(nameof(OutputGlyph));
                 OnPropertyChanged(nameof(OutputName));
+                BindWhy();
                 if (Session.Queue.Current?.TrackId != Favorite.TrackId)
                 {
                     Bind();

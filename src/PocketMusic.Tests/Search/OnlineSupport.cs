@@ -123,9 +123,10 @@ internal static class OnlineRig
         Create(library, [source], network, tuning, artwork);
 
     public static OnlineSearch Create(TempLibrary library, IEnumerable<ISearchSource> sources, FakeNetwork? network = null, OnlineSearchTuning? tuning = null,
-        IArtworkSource? artwork = null, IArtistAliases? aliases = null) =>
+        IArtworkSource? artwork = null, IArtistAliases? aliases = null,
+        PocketMusic.Core.Recommendations.Evaluation.IPopularityObserver? popularity = null) =>
         new(sources, new CollectionMatcher(library.Database, new AlbumTotals()), network, library.Time, NullLogger<OnlineSearch>.Instance, null,
-            tuning ?? new OnlineSearchTuning(TimeSpan.FromSeconds(5)), artwork, aliases);
+            tuning ?? new OnlineSearchTuning(TimeSpan.FromSeconds(5)), artwork, aliases, popularity);
 
     /// <summary>
     /// Runs one search to its end and returns the last snapshot.

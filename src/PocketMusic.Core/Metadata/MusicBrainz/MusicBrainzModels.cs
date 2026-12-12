@@ -195,3 +195,38 @@ public static class MbCreditText
         return text.Trim();
     }
 }
+
+/// <summary>
+/// How an artist is related to another one.
+/// </summary>
+internal enum MbArtistRelationKind
+{
+    /// <summary>
+    /// The artist is a member of the other one.
+    /// </summary>
+    MemberOf,
+
+    /// <summary>
+    /// The other one is a member of the artist.
+    /// </summary>
+    HasMember,
+
+    /// <summary>
+    /// They made music together.
+    /// </summary>
+    WorkedWith,
+}
+
+/// <summary>
+/// One relation of an artist.
+/// </summary>
+/// <param name="ArtistId">
+/// The MusicBrainz ID of the other artist.
+/// </param>
+/// <param name="Name">
+/// The name of the other artist.
+/// </param>
+/// <param name="Kind">
+/// The relation.
+/// </param>
+internal sealed record MbArtistRelation(string ArtistId, string Name, MbArtistRelationKind Kind);

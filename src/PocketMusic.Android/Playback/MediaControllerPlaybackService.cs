@@ -89,6 +89,7 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
     public Task StopAndClearQueueAsync() => Send(PlaybackSessionCommand.Reset);
     public Task JumpTo(long entryId) => Entry(PlaybackSessionCommand.JumpTo, entryId);
     public Task Next() => _host.InvokeAsync(controller => controller.SeekToNext());
+    public Task SkipForReaction(long entryId) => Entry(PlaybackSessionCommand.SkipForReaction, entryId);
     public Task Previous() => _host.InvokeAsync(controller => controller.SeekToPrevious());
     public Task SeekTo(long positionMs) => _host.InvokeAsync(controller => controller.SeekTo(positionMs));
     public Task Play()
@@ -146,6 +147,11 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
             {
                 args.PutIntArray("sourceIndices", sourceIndices.ToArray());
             }
+            if (state.ExposureIds is { } exposures)
+                args.PutLongArray("exposures", exposures.ToArray());
+            args.PutString("listId", state.ListId);
+            if (state.ListRows is { } rows)
+                args.PutIntArray("listRows", rows.ToArray());
         });
     }
 

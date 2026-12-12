@@ -178,6 +178,12 @@ public sealed class LibraryEditTests
         Assert.That(track[1], Is.EqualTo(new[] { LibraryAction.ToPlaylist, LibraryAction.Like, LibraryAction.Artist, LibraryAction.Album }));
         Assert.That(track[2], Is.EqualTo(new[] { LibraryAction.Lyrics, LibraryAction.Details }));
         Assert.That(track[3], Is.EqualTo(new[] { LibraryAction.Hide, LibraryAction.Trash }));
+        Assert.That(TrackMenuBuilder.Build("visible", false, true, false, false, false, reactions: true)[3], Is.EqualTo(new[] { LibraryAction.LessLike }),
+            "«Меньше такого» stands before «Скрыть» and «В корзину»");
+        Assert.That(ObjectMenuBuilder.Build(Section.Artists, false, reactions: true)[^1], Is.EqualTo(new[] { LibraryAction.Never }));
+        Assert.That(ObjectMenuBuilder.Build(Section.Playlists, false, reactions: true)[1],
+            Is.EqualTo(new[] { LibraryAction.Edit, LibraryAction.Pin, LibraryAction.ExcludeFromRecommendations }));
+        Assert.That(ObjectMenuBuilder.Build(Section.Playlists, false, reactions: true, generated: true), Has.Length.EqualTo(1));
         var limited = TrackMenuBuilder.Build("visible", true, false, true, true, true);
         Assert.That(limited[1], Is.EqualTo(new[] { LibraryAction.ToPlaylist, LibraryAction.Unlike }));
         Assert.That(limited[2], Is.EqualTo(new[] { LibraryAction.Lyrics, LibraryAction.Details }),

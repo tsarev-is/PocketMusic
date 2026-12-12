@@ -163,6 +163,8 @@ public sealed class PlaybackService : PlaybackLibraryService
     public override void OnDestroy()
     {
         _destroyed = true;
+        // The service is gone with its music: «Не учитывать эту сессию» ends here too.
+        MainApplication.Services.GetRequiredService<ExcludedSession>().Stopped();
         _measurementLifetime.Cancel();
         _measurementLifetime.Dispose();
         _handler.RemoveCallbacks(_tick);
@@ -230,7 +232,8 @@ public sealed class PlaybackService : PlaybackLibraryService
             case PlaybackSessionCommand.ReplaceQueue:
                 var source = new QueueSource(args.GetString("sourceType") ?? "tracks", args.GetString("sourceId"), args.GetString("sourceTitle"));
                 _engine.PlayContext(
-                    new(source, tracks, args.GetInt("index"), args.GetBoolean("shuffle"), args.GetLong("positionMs"), args.GetString("originSurface"), args.GetIntArray("sourceIndices")),
+                    new(source, tracks, args.GetInt("index"), args.GetBoolean("shuffle"), args.GetLong("positionMs"), args.GetString("originSurface"), args.GetIntArray("sourceIndices"),
+                        args.GetLongArray("exposures"), args.GetString("listId"), args.GetIntArray("listRows")),
                     command == PlaybackSessionCommand.ReplaceQueue);
                 break;
             case PlaybackSessionCommand.PlayNext:
@@ -257,6 +260,9 @@ public sealed class PlaybackService : PlaybackLibraryService
                 await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
                 await _journal.FlushAsync().ConfigureAwait(false);
                 await _resumePoints.FlushAsync().ConfigureAwait(false);
+                break;
+            case PlaybackSessionCommand.SkipForReaction:
+                _engine.SkipForReaction(entry);
                 break;
             case PlaybackSessionCommand.JumpTo:
                 _engine.JumpTo(entry);

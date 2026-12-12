@@ -28,6 +28,10 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     [ObservableProperty]
     private bool _isContentCovered;
 
+    // Set by the host: another app or the lock screen is in front, and nothing of this one can be seen.
+    [ObservableProperty]
+    private bool _isInBackground;
+
     /// <summary>
     /// Creates the shell.
     /// </summary>

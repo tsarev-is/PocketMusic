@@ -32,6 +32,11 @@ public enum JournalTransitionIntent
     /// Explicit switch to another track via tap, JumpTo, PlayContext, ReplaceQueue, Continue, or Undo.
     /// </summary>
     SeekAway,
+
+    /// <summary>
+    /// «Не сейчас» on the playing track. Closes the listen like <see cref="SkipNext"/>, but the reaction is the only signal.
+    /// </summary>
+    Reaction,
 }
 
 /// <summary>
@@ -104,6 +109,7 @@ public sealed class ListeningJournal
     private readonly TimeProvider _clock;
     private readonly ILogger<ListeningJournal> _logger;
     private readonly JournalTuning _tuning;
+    private readonly ExcludedSession? _excluded;
 
     private ActiveEvent? _open;
     private InterruptedSnapshot? _interrupted;
@@ -139,12 +145,17 @@ public sealed class ListeningJournal
     /// <param name="tuning">
     /// Threshold configuration, or <see cref="JournalTuning.Default"/> when <see langword="null"/>.
     /// </param>
+    /// <param name="excluded">
+    /// The mode «Не учитывать эту сессию»: the journal tells it when music sounds and stops, and marks the listens it covers.
+    /// </param>
     public ListeningJournal(
         PlayEventRepository repository,
         TimeProvider clock,
         ILogger<ListeningJournal> logger,
-        JournalTuning? tuning = null)
+        JournalTuning? tuning = null,
+        ExcludedSession? excluded = null)
     {
+        _excluded = excluded;
         _repository = repository;
         _clock = clock;
         _logger = logger;
@@ -484,6 +495,13 @@ public sealed class ListeningJournal
             _open.DurationMs = durationMs.Value;
         }
 
+        _excluded?.Sounded();
+        if (!_open.Excluded && _excluded?.IsActive == true)
+        {
+            _open.Excluded = true;
+            EnqueueExclusion(_open);
+        }
+
         _open.Intervals.AdvanceTo(positionMs);
         _open.LastPositionMs = Math.Max(0, positionMs);
 
@@ -579,7 +597,6 @@ public sealed class ListeningJournal
         MediaTransitionReason? mediaReason = null,
         long? finalPositionMs = null)
     {
-        _ = nextEntry;
         CheckPauseTimeout();
         _interrupted = null;
 
@@ -599,7 +616,12 @@ public sealed class ListeningJournal
 
         var endReason = ResolveReason(effectiveIntent, mediaReason);
         var ignore = ComputeCloseSignalIgnore(endReason);
-        CloseOpen(endReason, ignore);
+        CloseOpen(endReason, ignore, reactionSkip: effectiveIntent == JournalTransitionIntent.Reaction);
+        if (nextEntry is null)
+        {
+            // The queue has ended: the music stopped by itself.
+            _excluded?.Stopped();
+        }
     }
 
     /// <summary>
@@ -620,6 +642,7 @@ public sealed class ListeningJournal
 
         if (_open is null)
         {
+            _excluded?.Stopped();
             return;
         }
 
@@ -630,6 +653,7 @@ public sealed class ListeningJournal
         }
 
         CloseOpen(PlayEndReason.Stop, signalIgnore: null);
+        _excluded?.Stopped();
     }
 
     private async Task RecoverCoreAsync()
@@ -682,6 +706,8 @@ public sealed class ListeningJournal
 
         var (sessionId, prevTrackId) = ResolveSession(startedUtcMs);
         var origin = entry.EffectiveOrigin;
+        var excluded = _excluded?.IsActive == true;
+        _excluded?.Sounded();
         var route = _currentRoute;
         var routeName = _currentRouteName;
 
@@ -698,7 +724,11 @@ public sealed class ListeningJournal
             InitiatedBy: origin.InitiatedBy.ToCode(),
             Route: route,
             RouteName: routeName,
-            PrevTrackId: prevTrackId);
+            PrevTrackId: prevTrackId,
+            ExposureId: origin.ExposureId,
+            Excluded: excluded,
+            ListId: origin.ListId,
+            ListRow: origin.ListRow);
 
         var idSource = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
         _open = new ActiveEvent(
@@ -708,7 +738,10 @@ public sealed class ListeningJournal
             startedAtUtc,
             startedTs,
             startPositionMs,
-            idSource.Task);
+            idSource.Task)
+        {
+            Excluded = excluded,
+        };
 
         EnqueueWrite(async () =>
         {
@@ -759,7 +792,8 @@ public sealed class ListeningJournal
         PlayEndReason endReason,
         SignalIgnoreReason? signalIgnore,
         long? overrideEndedAtUtc = null,
-        long? overrideEndedTimestamp = null)
+        long? overrideEndedTimestamp = null,
+        bool reactionSkip = false)
     {
         if (_open is not { } ev)
         {
@@ -767,6 +801,8 @@ public sealed class ListeningJournal
         }
 
         _open = null;
+        // The mode covers a listen that it met at any moment, also when it was switched on in the middle of the track.
+        var excluded = ev.Excluded || !ev.IsPaused && _excluded?.IsActive == true;
         var endedAtUtc = overrideEndedAtUtc ?? CurrentEventUtcMs(ev);
         var lastSoundUtc = overrideEndedAtUtc ?? (ev.IsPaused && ev.PausedAtUtcMs.HasValue ? ev.PausedAtUtcMs.Value : endedAtUtc);
         var soundEndedTs = overrideEndedTimestamp ?? (ev.IsPaused && ev.PausedTimestamp.HasValue ? ev.PausedTimestamp.Value : _clock.GetTimestamp());
@@ -799,7 +835,9 @@ public sealed class ListeningJournal
                 signalIgnore,
                 durationMs,
                 closingPauseReason,
-                closingPausedAtUtc).ConfigureAwait(false);
+                closingPausedAtUtc,
+                excluded: excluded,
+                reactionSkip: reactionSkip).ConfigureAwait(false);
         });
     }
 
@@ -823,6 +861,18 @@ public sealed class ListeningJournal
         });
     }
 
+    private void EnqueueExclusion(ActiveEvent ev)
+    {
+        var idTask = ev.EventIdTask;
+        EnqueueWrite(async () =>
+        {
+            if (await idTask.ConfigureAwait(false) is > 0 and var id)
+            {
+                await _repository.ExcludeAsync(id).ConfigureAwait(false);
+            }
+        });
+    }
+
     private SignalIgnoreReason? ComputeCloseSignalIgnore(PlayEndReason reason)
     {
         if (reason == PlayEndReason.Killed)
@@ -843,7 +893,7 @@ public sealed class ListeningJournal
     private static PlayEndReason ResolveReason(JournalTransitionIntent intent, MediaTransitionReason? mediaReason) => intent switch
     {
         JournalTransitionIntent.Completed => PlayEndReason.Completed,
-        JournalTransitionIntent.SkipNext => PlayEndReason.SkipNext,
+        JournalTransitionIntent.SkipNext or JournalTransitionIntent.Reaction => PlayEndReason.SkipNext,
         JournalTransitionIntent.SkipPrev => PlayEndReason.SkipPrev,
         JournalTransitionIntent.SeekAway => PlayEndReason.SeekAway,
         _ => mediaReason is MediaTransitionReason.Auto or MediaTransitionReason.Repeat
@@ -924,6 +974,8 @@ public sealed class ListeningJournal
         public Task<long> EventIdTask { get; }
 
         public bool IsPaused { get; set; }
+
+        public bool Excluded { get; set; }
 
         public PauseReason? PauseReason { get; set; }
 

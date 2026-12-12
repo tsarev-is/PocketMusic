@@ -209,11 +209,12 @@ internal sealed class ListQuery
 
     private void Playlists(ListSpec s)
     {
-        conditions.Add("p.kind IN ('manual','imported')");
-        if (s.Playlist != null) conditions.Add("p.id=" + Param(s.Playlist));
+        // A generated list never stands among the playlists of the owner; its own page finds it by its ID.
+        conditions.Add(s.Playlist != null ? "p.id=" + Param(s.Playlist) : "p.kind IN ('manual','imported')");
         Search(s, "p.id");
         body = $"""
-            SELECT p.id,p.name title,coalesce(p.description,'') subtitle,'Playlists' kind,0 duration,'visible' status,
+            SELECT p.id,p.name title,coalesce(p.description,'') subtitle,'Playlists' kind,0 duration,
+                CASE WHEN p.kind='generated' THEN 'generated' ELSE 'visible' END status,
                 NULL release_id,NULL album,NULL album_artist,0 disc,0 number,p.cover_path cover,
                 (SELECT count(*) FROM playlist_item pi
                     WHERE pi.playlist_id=p.id AND (
@@ -248,7 +249,8 @@ internal sealed class ListQuery
         body = $"""
             SELECT cast(e.surface_id AS INTEGER) id,coalesce(r.title,p.name,a.name) title,'' subtitle,
                 CASE e.surface_type WHEN 'album' THEN 'Albums' WHEN 'playlist' THEN 'Playlists' ELSE 'Artists' END kind,
-                0 duration,'visible' status,NULL release_id,NULL album,NULL album_artist,0 disc,0 number,art.sha256 cover,
+                0 duration,CASE WHEN e.excluded=1 THEN 'excluded' ELSE 'visible' END status,NULL release_id,NULL album,NULL album_artist,
+                0 disc,0 number,art.sha256 cover,
                 CASE e.surface_type
                     WHEN 'artist' THEN (SELECT count(DISTINCT t.id) FROM recording_artist ra JOIN v_track_visible t ON t.recording_id=ra.recording_id
                         WHERE ra.artist_id=a.id)
@@ -257,7 +259,8 @@ internal sealed class ListQuery
                     ELSE 0 END tracks,
                 CASE e.surface_type WHEN 'artist' THEN (SELECT count(DISTINCT t.release_id) FROM recording_artist ra
                     JOIN v_track_visible t ON t.recording_id=ra.recording_id WHERE ra.artist_id=a.id) ELSE 0 END albums,
-                NULL path,NULL date,max(e.ended_at_utc) stamp,NULL release_type,'' sort_key,'' alpha_bucket,a.mbid artist_mbid
+                NULL path,NULL date,max(e.ended_at_utc) stamp,
+                NULL release_type,'' sort_key,'' alpha_bucket,a.mbid artist_mbid
             FROM play_event e LEFT JOIN release r ON e.surface_type='album' AND r.id=cast(e.surface_id AS INTEGER)
               AND EXISTS(SELECT 1 FROM v_track_visible t WHERE t.release_id=r.id)
             LEFT JOIN playlist p ON e.surface_type='playlist' AND p.id=cast(e.surface_id AS INTEGER)
@@ -266,6 +269,7 @@ internal sealed class ListQuery
             LEFT JOIN artwork art ON art.id=r.artwork_id
             {Where} GROUP BY e.surface_type,e.surface_id
             """;
+        // e.excluded is the one of the last listen: SQLite takes a bare column from the row of max().
         order = "stamp DESC,kind,id";
     }
 }

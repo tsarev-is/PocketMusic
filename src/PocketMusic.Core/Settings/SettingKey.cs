@@ -113,6 +113,9 @@ public static class SettingsKeys
         "appearance.theme" => Normalize(Theme, value),
         "appearance.cover_accent" => Normalize(CoverAccent, value),
         "diagnostics.export_scrub" => Normalize(ScrubExport, value),
+        "recommendations.novelty" => Normalize(Recommendations.Control.RecommendationSettings.Novelty, value),
+        "recommendations.year_from" => Normalize(Recommendations.Control.RecommendationSettings.YearFrom, value),
+        "recommendations.year_to" => Normalize(Recommendations.Control.RecommendationSettings.YearTo, value),
         _ => value,
     };
 

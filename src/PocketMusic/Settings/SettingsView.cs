@@ -12,6 +12,7 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Core.Settings;
 using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Recommendations;
 using PocketMusic.Resources;
 using PocketMusic.Player;
 using PocketMusic.Shell;
@@ -205,7 +206,10 @@ public sealed class SettingsView : UserControl
             Link(Strings.PrivacyServicesTitle, new SettingsExternalServicesRef()),
             Link(Strings.PrivacyLogTitle, new SettingsOutboundLogRef()));
 
-        Content = SettingsLayout.Page(Strings.SettingsTitle, playback, storage, backups, appearance, sources, privacy, about);
+        Control[] groups = model.Recommendations is { } recommendations
+            ? [playback, new RecommendationSettingsGroup(recommendations), storage, backups, appearance, sources, privacy, about]
+            : [playback, storage, backups, appearance, sources, privacy, about];
+        Content = SettingsLayout.Page(Strings.SettingsTitle, groups);
         UpdatePreferences();
         UpdateStorage();
         UpdateBackup();

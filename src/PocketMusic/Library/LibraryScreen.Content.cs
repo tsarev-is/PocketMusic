@@ -235,6 +235,8 @@ public sealed partial class LibraryScreen
                 if (info.Subtitle.Length > 0) header.Children.Add(Ui.Text(info.Subtitle, "Body", 4));
                 var date = new RuRelativeDate(actions.Time, TimeZoneInfo.Local).Format(DateTimeOffset.FromUnixTimeMilliseconds(info.Timestamp));
                 header.Children.Add(Ui.Text(string.Format(Strings.LibPlaylistMetadata, total.Format(Section.Tracks), date), "Subhead", 3));
+                if (actions.Recommendations is not null && await actions.Playlists.IsExcludedAsync(info.Id))
+                    header.Children.Add(Ui.Text(RecommendationTexts.PlaylistExcluded, "Subhead", 3));
                 break;
             case ArtistRef:
                 var artist = new StackPanel { MinHeight = 280, VerticalAlignment = VerticalAlignment.Center, Spacing = 8 };
@@ -292,7 +294,7 @@ public sealed partial class LibraryScreen
             if (model.Target is ArtistRef followed && PocketMusic.Discography.ArtistFollowUi.Button(
                     () => new(info.Title, followed.ArtistId), () => discography, () => discographySection) is { } follow)
                 buttons.Children.Add(follow);
-            if (model.Target is PlaylistRef p)
+            if (model.Target is PlaylistRef p && !model.Generated)
             {
                 buttons.Children.Add(Ui.Button(Strings.LibActionEdit, BeginEdit));
                 buttons.Children.Add(Ui.Button(Strings.LibAddTracks, () => actions.Open(new AddTracksRef(p.PlaylistId, info.Title))));
@@ -527,6 +529,7 @@ public sealed partial class LibraryScreen
         void Menu() => actions.Run(() => actions.MenuAsync(row, model));
         string subtitle = row.Kind switch
         {
+            _ when row.Status == "excluded" => RecommendationTexts.NotCounted,
             Section.Artists => $"{RuPlural.Album.Count(row.Albums)} · {RuPlural.Track.Count(row.Tracks)}",
             Section.Folders => RuPlural.Track.Count(row.Tracks),
             Section.Playlists when row.Id != 0 => RuPlural.Track.Count(row.Tracks),
@@ -621,6 +624,7 @@ public sealed partial class LibraryScreen
             if (await actions.Picker.PickCoverAsync(info.Id) is { } path) await SaveCover(path);
         })));
         header.Children.Add(Ui.Button(Strings.LibRestoreMosaic, () => actions.Run(() => SaveCover(null))));
+        AddExcludeSwitch(header, info.Id);
     }
 
     private async Task SaveCover(string? path)

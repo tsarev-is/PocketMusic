@@ -50,6 +50,26 @@ public static class ActionMenu
         header.Place(artwork, 0);
         header.Place(new StackPanel { Children = { Ui.Text(title, "Headline", 2), Ui.Text(subtitle, "Subhead", 2) } }, 1);
         AutomationProperties.SetName(header, title + ", " + subtitle);
+        return new BottomSheet(header, Rows(actions, host, messages));
+    }
+
+    /// <summary>
+    /// Creates the rows of commands alone, for a sheet that shows something above them.
+    /// </summary>
+    /// <param name="actions">
+    /// The groups of commands; a divider stands between two groups.
+    /// </param>
+    /// <param name="host">
+    /// The host whose top sheet a command closes before it runs.
+    /// </param>
+    /// <param name="messages">
+    /// Shows the message a command returns.
+    /// </param>
+    /// <returns>
+    /// The rows.
+    /// </returns>
+    internal static StackPanel Rows(IEnumerable<IEnumerable<MenuAction>> actions, SheetHost host, SnackbarQueue messages)
+    {
         var items = new StackPanel();
         foreach (var group in ActionMenuSpec.Build(actions))
         {
@@ -76,10 +96,10 @@ public static class ActionMenu
                 content.Place(icon, 0);
                 content.Place(label, 1);
                 row.Content = content;
-                AutomationProperties.SetName(row, action.Label);
+                AutomationProperties.SetName(row, action.State is { } state ? action.Label + ", " + state : action.Label);
                 items.Children.Add(row);
             }
         }
-        return new BottomSheet(header, items);
+        return items;
     }
 }

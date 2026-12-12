@@ -676,12 +676,15 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 ("@r", id));
         }
 
-        c.Execute("DELETE FROM recording WHERE NOT EXISTS (SELECT 1 FROM track WHERE recording_id = recording.id)");
+        // «Никогда» outlives the files: a recording or an artist that returns is still excluded.
+        var reactions = c.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'feedback'") > 0;
+        string Kept(string type) => reactions
+            ? $" AND NOT EXISTS (SELECT 1 FROM feedback WHERE kind = 'never' AND target_type = '{type}' AND target_id = {type}.id)" : string.Empty;
+        c.Execute("DELETE FROM recording WHERE NOT EXISTS (SELECT 1 FROM track WHERE recording_id = recording.id)" + Kept("recording"));
         if (HasLocalKeyColumn(c))
         {
-            var hasFeedback = c.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'feedback'") > 0;
             c.Execute(
-                hasFeedback
+                reactions
                     ? """
                       DELETE FROM release_group
                       WHERE local_key IS NOT NULL
@@ -696,11 +699,12 @@ public sealed class LibraryIndexer : ILibraryIndexer
         }
 
         c.Execute(
-            """
+            $"""
             DELETE FROM artist WHERE followed = 0
                 AND NOT EXISTS (SELECT 1 FROM release WHERE album_artist_id = artist.id)
                 AND NOT EXISTS (SELECT 1 FROM recording_artist WHERE artist_id = artist.id)
                 AND NOT EXISTS (SELECT 1 FROM release_group WHERE artist_id = artist.id)
+                {Kept("artist")}
             """);
     }
 

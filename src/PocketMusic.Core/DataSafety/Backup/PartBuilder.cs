@@ -99,8 +99,16 @@ public static class PartBuilder
         using var copy = Open(destination, create: false);
         copy.Execute("PRAGMA foreign_keys = OFF");
         var outside = TableClasses.TablesOutside(copy, keep);
+        var triggers = copy.Query("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'", r => (Name: r.GetString(0), Sql: r.GetString(1)));
         using (var transaction = copy.BeginTransaction())
         {
+            // Removing rows must not leave traces of them in another table (a trigger notes every deleted listen for the affinity
+            // cache, also in the open part): the copy is cut down without triggers, and they come back at the end.
+            foreach (var trigger in triggers)
+            {
+                copy.Execute($"DROP TRIGGER \"{trigger.Name}\"");
+            }
+
             var existing = TableClasses.ListTables(copy).ToHashSet(StringComparer.Ordinal);
             if (existing.Contains("track"))
             {
@@ -171,6 +179,11 @@ public static class PartBuilder
             foreach (var table in outside)
             {
                 copy.Execute($"DELETE FROM \"{table}\"");
+            }
+
+            foreach (var trigger in triggers)
+            {
+                copy.Execute(trigger.Sql);
             }
 
             transaction.Commit();

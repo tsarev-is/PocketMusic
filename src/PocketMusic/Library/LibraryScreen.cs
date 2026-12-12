@@ -130,6 +130,7 @@ public sealed partial class LibraryScreen : Grid
         {
             if (e.Source is not ScrollViewer scroll || scroll != listScroller) return;
             UpdateTitle(scroll);
+            if (e.OffsetDelta.Y != 0) WatchRows();
             if (e.OffsetDelta.Y != 0 && scroll.Extent.Height > scroll.Viewport.Height)
             {
                 scrollRevision++;
@@ -156,6 +157,8 @@ public sealed partial class LibraryScreen : Grid
             actions.Favorites.Changed += OnFavorites;
             actions.Changed += Schedule;
             model.ScrollRequested += ScrollToTop;
+            coveringSheets = actions.Sheets;
+            if (coveringSheets is not null) coveringSheets.Closed += OnSheetClosed;
             if (actions.Shell is { } shell)
             {
                 shell.PropertyChanged += OnShell;
@@ -172,6 +175,9 @@ public sealed partial class LibraryScreen : Grid
             attached = false;
             generation++;
             refreshTimer.Stop();
+            StopWatchingRows();
+            if (coveringSheets is not null) coveringSheets.Closed -= OnSheetClosed;
+            coveringSheets = null;
             actions.Changes.Changed -= OnLibrary;
             actions.Playlists.Changed -= PlaylistChanged;
             actions.Favorites.Changed -= OnFavorites;
@@ -216,7 +222,12 @@ public sealed partial class LibraryScreen : Grid
 
     private void OnShell(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(ShellViewModel.SelectedTab) or nameof(ShellViewModel.IsNowPlayingOpen)) RegisterMode();
+        if (e.PropertyName is nameof(ShellViewModel.SelectedTab) or nameof(ShellViewModel.IsNowPlayingOpen))
+        {
+            RegisterMode();
+            WatchRows();
+        }
+        else if (e.PropertyName is nameof(ShellViewModel.IsInBackground) or nameof(ShellViewModel.IsContentCovered)) WatchRows();
     }
     private void ScrollToTop() => list.ScrollIntoView(0);
     private void Schedule()
@@ -565,6 +576,8 @@ public sealed partial class LibraryScreen : Grid
             if (generation != version) return;
             if (model.Target is ArtistRef && info == null) total = new(0, 0);
             owner = info;
+            await LoadReasonsAsync(info);
+            if (generation != version) return;
             var items = new PagedItems();
             if (model.Overview || model.RootSection == Section.Playlists) await AddOverview(items, model.Overview);
             else if (model.Target != null) await AddHeader(items, spec, total, info);
@@ -601,6 +614,7 @@ public sealed partial class LibraryScreen : Grid
                     items.Add(discographySection);
             }
             await AddTail(items);
+            await AddSimilarArtists(items);
             // The album heading already shows the track count and duration.
             if (!model.Overview && !model.Selecting && model.Target is not (AddTracksRef or AlbumRef))
                 items.Add(Ui.Text(total.Format(spec.Section), "Caption", 2));
@@ -648,6 +662,7 @@ public sealed partial class LibraryScreen : Grid
                 else { BuildTools(); RegisterMode(); }
             }
             UpdateTitle(listScroller);
+            WatchRows();
             BuildBottom(spec, total);
             if (!preserve || lettersChanged)
             {

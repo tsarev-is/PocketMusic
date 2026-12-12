@@ -116,9 +116,15 @@ public sealed record PlaybackQueue
         var entries = context.TrackIds
             .Select((track, index) => (
                 track,
-                sourceIndex: sourceIndices is not null && index < sourceIndices.Count ? sourceIndices[index] : index))
+                sourceIndex: sourceIndices is not null && index < sourceIndices.Count ? sourceIndices[index] : index,
+                origin: autoOrigin with
+                {
+                    ExposureId = context.ExposureIds is { } exposures && index < exposures.Count ? exposures[index] : null,
+                    ListId = context.ListId,
+                    ListRow = context.ListId is not null && context.ListRows is { } rows && index < rows.Count ? rows[index] : null,
+                }))
             .Where(item => !excluded.Contains(item.track))
-            .Select(item => new QueueEntry(++lastId, item.track, QueuePart.Source, item.sourceIndex, autoOrigin))
+            .Select(item => new QueueEntry(++lastId, item.track, QueuePart.Source, item.sourceIndex, item.origin))
             .ToArray();
         var expectedSourceIndex = sourceIndices is not null && context.StartIndex < sourceIndices.Count
             ? sourceIndices[context.StartIndex]

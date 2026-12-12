@@ -157,6 +157,23 @@ public static class TableClasses
         // The subscriptions are columns of artist; the snapshot of a followed artist's catalog goes with them, so that a
         // restored phone neither takes the whole catalog for new releases nor downloads what came out before the last known release.
         ["follow_release"] = TableClass.Open,
+
+        // Everything that tells the owner's taste goes only to the encrypted part. A style has a row only for
+        // its «Никогда» (filtered below), which the open part keeps like the other exclusions.
+        ["style"] = TableClass.Open,
+        ["taste_signal"] = TableClass.Private,
+        ["affinity_cache"] = TableClass.Private,
+        ["artist_edge"] = TableClass.Private,
+        ["graph_artist"] = TableClass.Private,
+        ["exposure"] = TableClass.Private,
+        ["popularity_bucket"] = TableClass.Private,
+        ["rec_metric"] = TableClass.Private,
+        ["rec_baseline"] = TableClass.Private,
+        ["rec_guess"] = TableClass.Private,
+        ["taste_state"] = TableClass.Private,
+        ["release_language"] = TableClass.Open,
+        ["affinity_dirty"] = TableClass.Excluded,
+        ["graph_stale"] = TableClass.Excluded,
     };
 
     /// <summary>
@@ -175,6 +192,8 @@ public static class TableClasses
         new("playlist", "kind <> 'generated'"),
         new("playlist_item", "playlist_id IN (SELECT id FROM playlist)"),
         new("feedback", "kind IN ('like', 'never')"),
+        new("style", "id IN (SELECT target_id FROM feedback WHERE target_type = 'style')"),
+        new("release_language", "mbid IN (SELECT mbid FROM release WHERE mbid IS NOT NULL)"),
         new("transfer_batch", "state = 'applied'"),
     ];
 

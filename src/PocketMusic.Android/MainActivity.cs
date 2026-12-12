@@ -50,6 +50,16 @@ public class MainActivity : AvaloniaMainActivity
 {
     internal volatile bool IsResumed;
 
+    // The shell outlives the activity, and the first start does not create it only to say that it is in front.
+    private static bool s_inBackground;
+
+    private static void SetInBackground(bool value)
+    {
+        if (s_inBackground == value) return;
+        s_inBackground = value;
+        MainApplication.Services.GetRequiredService<PocketMusic.Shell.ShellViewModel>().IsInBackground = value;
+    }
+
     protected override void OnPause()
     {
         IsResumed = false;
@@ -60,6 +70,7 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnResume();
         IsResumed = true;
+        SetInBackground(false);
         MainApplication.Services.GetRequiredService<PocketMusic.Core.Sources.Soulseek.SoulseekSession>().SetForeground(true);
 
         // Refresh the collection grant when returning from the system picker or the background.
@@ -362,6 +373,7 @@ public class MainActivity : AvaloniaMainActivity
         MainApplication.Services.GetRequiredService<PocketMusic.Core.Sources.Soulseek.SoulseekSession>().SetForeground(false);
         // Listening does not go on in the background.
         MainApplication.Services.GetService<PocketMusic.Android.Search.AndroidSpeechInput>()?.CancelAttempt();
+        SetInBackground(true);
         base.OnStop();
     }
 

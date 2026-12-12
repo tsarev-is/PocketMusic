@@ -226,7 +226,7 @@ public sealed class TrackRow : TemplatedControl
     /// <param name="action">
     /// What the action does.
     /// </param>
-    public void SetInlineAction(string? label, Action? action)
+    public void SetInlineAction(string? label, Action? action, string? glyph = null)
     {
         if (label is null || action is null)
         {
@@ -236,7 +236,7 @@ public sealed class TrackRow : TemplatedControl
         }
 
         if (inline is not null) layout.Children.Remove(inline);
-        inline = Ui.Button(label, action);
+        inline = glyph is null ? Ui.Button(label, action) : Ui.IconButton(glyph, label, action);
         inline.Name = "TrackRowInlineAction";
         inline.RenderTransform = translate;
         AutomationProperties.SetName(inline, $"{label}, {Model.Title}");

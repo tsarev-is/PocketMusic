@@ -186,6 +186,36 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
     }
 
     /// <summary>
+    /// Whether «Не учитывать в рекомендациях» is on for a playlist.
+    /// </summary>
+    /// <param name="id">
+    /// The playlist.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when its listens and its order say nothing about the taste.
+    /// </returns>
+    public Task<bool> IsExcludedAsync(long id) => writer.Database.ReadAsync(c =>
+        c.Scalar<long>("SELECT exclude_from_recs FROM playlist WHERE id=@id", ("@id", id)) != 0);
+
+    /// <summary>
+    /// Switches «Не учитывать в рекомендациях». The listens stay in the history; triggers mark what the profile computes again.
+    /// </summary>
+    /// <param name="id">
+    /// The playlist.
+    /// </param>
+    /// <param name="excluded">
+    /// The new state.
+    /// </param>
+    /// <returns>
+    /// A task that completes with the state written.
+    /// </returns>
+    public async Task SetExcludedAsync(long id, bool excluded)
+    {
+        await writer.ExecuteAsync(c => c.Execute("UPDATE playlist SET exclude_from_recs=@on WHERE id=@id", ("@on", excluded), ("@id", id)));
+        Notify();
+    }
+
+    /// <summary>
     /// Deletes a playlist and retains its metadata, members, cover and pin for undo.
     /// </summary>
     public async Task<LibraryUndo> DeleteAsync(long id, string undoDirectory)
@@ -198,13 +228,13 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
             {
                 var info = c.Query("""
                     SELECT name,name_norm,description,cover_path,created_at,modified_at,kind,source,
-                        history_import_id,import_batch,import_origin,source_title,composition_hash,origin_label
+                        history_import_id,import_batch,import_origin,source_title,composition_hash,origin_label,exclude_from_recs
                     FROM playlist WHERE id=@id AND kind IN ('manual','imported')
                     """,
                     r => (Name: r.GetString(0), Norm: r.GetStringOrNull(1), Description: r.GetStringOrNull(2), Cover: r.GetStringOrNull(3),
                         Created: r.GetInt64OrNull(4), Modified: r.GetInt64(5), Kind: r.GetString(6), Source: r.GetStringOrNull(7),
                         ImportId: r.GetInt64OrNull(8), Batch: r.GetStringOrNull(9), Origin: r.GetStringOrNull(10), SourceTitle: r.GetStringOrNull(11),
-                        Hash: r.GetStringOrNull(12), OriginLabel: r.GetStringOrNull(13)), ("@id", id)).Single();
+                        Hash: r.GetStringOrNull(12), OriginLabel: r.GetStringOrNull(13), Excluded: r.GetBoolean(14)), ("@id", id)).Single();
                 var tracks = Items(c, id);
                 var pin = PinService.Remove(c, new("playlist", id));
                 original = info.Cover;
@@ -222,13 +252,13 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
                 {
                     db.Execute("""
                         INSERT INTO playlist(id,name,name_norm,description,cover_path,created_at,modified_at,kind,source,
-                            history_import_id,import_batch,import_origin,source_title,composition_hash,origin_label)
+                            history_import_id,import_batch,import_origin,source_title,composition_hash,origin_label,exclude_from_recs)
                         VALUES(@id,@name,@norm,@description,@cover,@created,@modified,@kind,@source,
-                            @import,@batch,@origin,@sourceTitle,@hash,@originLabel)
+                            @import,@batch,@origin,@sourceTitle,@hash,@originLabel,@excluded)
                         """, ("@id", id), ("@name", info.Name), ("@norm", info.Norm), ("@description", info.Description),
                         ("@cover", info.Cover), ("@created", info.Created), ("@modified", info.Modified), ("@kind", info.Kind), ("@source", info.Source),
                         ("@import", info.ImportId), ("@batch", info.Batch), ("@origin", info.Origin), ("@sourceTitle", info.SourceTitle),
-                        ("@hash", info.Hash), ("@originLabel", info.OriginLabel));
+                        ("@hash", info.Hash), ("@originLabel", info.OriginLabel), ("@excluded", info.Excluded));
                     if (binding is long transfer)
                         db.Execute("UPDATE transfer_playlist SET playlist_id=@id WHERE id=@binding AND playlist_id IS NULL",
                             ("@id", id), ("@binding", transfer));

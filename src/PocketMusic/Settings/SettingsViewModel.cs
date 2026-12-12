@@ -11,6 +11,7 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Core.Settings;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Recommendations;
 using PocketMusic.Resources;
 using PocketMusic.Shell;
 using PocketMusic.ViewModels;
@@ -27,8 +28,10 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     Core.Sources.Bandcamp.BandcampClient? bandcamp = null, Core.Preview.PreviewController? preview = null, INetworkStatus? network = null,
     Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null,
     CoverPolicy? covers = null, ExternalServices? externalServices = null, Core.Sources.SoundCloud.SoundCloudHealth? soundCloud = null,
-    IAppSettings? appSettings = null) : ObservableObject
+    IAppSettings? appSettings = null, RecommendationSettingsViewModel? recommendations = null) : ObservableObject
 {
+    internal RecommendationSettingsViewModel? Recommendations => recommendations;
+
     /// <summary>
     /// «Приоритет источников для альбомов»: «официальные» or «качество».
     /// </summary>

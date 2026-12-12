@@ -648,6 +648,8 @@ public sealed class JournalPrivacyTests
         public Task Clear() => Task.CompletedTask;
         public Task JumpTo(long entryId) => Task.CompletedTask;
         public Task Next() => Task.CompletedTask;
+
+        public Task SkipForReaction(long entryId) => Task.CompletedTask;
         public Task Previous() => Task.CompletedTask;
         public Task SeekTo(long positionMs) => Task.CompletedTask;
         public Task Play()

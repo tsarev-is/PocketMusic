@@ -150,7 +150,11 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                     ? "YouTubeMusic:" + list : request.Item.TargetRef), ("@k", KindName(request.Kind)));
             var root = existing ?? Insert(c, request, null);
             if (existing is not null)
+            {
                 SaveCover(c, root, request.Item.Cover);
+                SaveRecommendation(c, root, request.Recommendation);
+            }
+
             if (wishlistId is long wish)
                 WishlistStore.AttachDownload(c, wish, root, request.Item.Discography?.Edition);
             queued?.Invoke(c, root);
@@ -716,6 +720,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             ("@expected_file", replacement?.Expected.FileId), ("@expected_sha", replacement?.Expected.Sha256),
             ("@swap_kind", replacement is null ? null : DownloadReplacement.KindName(replacement.SwapKind)));
         SaveCover(c, id, item.Cover);
+        SaveRecommendation(c, id, request.Recommendation);
         if (parentId is { } parent && importedTrack is { } track && item.Index is { } index)
             IncludeInPlaylist(c, parent, index, track);
         foreach (var child in request.Children ?? [])
@@ -751,6 +756,14 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         UPDATE download_cover SET bytes=NULL WHERE job_id=@job AND EXISTS (
             SELECT 1 FROM download_job WHERE id=@job AND state='imported')
         """, ("@job", jobId)));
+
+    // The same download may be asked for from several lists: the first recommendation that led to it is remembered.
+    private static void SaveRecommendation(SqliteConnection connection, long id, RecommendedDownload? recommendation)
+    {
+        if (recommendation is not null)
+            connection.Execute("UPDATE download_job SET exposure_id=@exposure, source_count=@count WHERE id=@id AND exposure_id IS NULL",
+                ("@exposure", recommendation.ExposureId), ("@count", recommendation.SourceCount), ("@id", id));
+    }
 
     private static void SaveCover(SqliteConnection connection, long id, Metadata.CoverArt.DownloadCoverReference? cover)
     {
@@ -788,11 +801,11 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, wifi_only,
                 candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, stage_times, created_at, updated_at,
                 link_json, discography_json, track_id, target_recording_mbid, target_kind, target_track_id, expected_file_id,
-                expected_sha256, swap_kind)
+                expected_sha256, swap_kind, exposure_id, source_count)
             SELECT parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, 'queued', wifi_only,
                 candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, @stages, @now, @now,
                 link_json, discography_json, @track, target_recording_mbid, target_kind, target_track_id, expected_file_id,
-                expected_sha256, swap_kind
+                expected_sha256, swap_kind, exposure_id, source_count
             FROM download_job WHERE id = @id
             """,
             ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(DownloadState.Queued)] = now }, DownloadJson.Default.DictionaryStringInt64)),
@@ -856,7 +869,10 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             if (next.ParentId is { } list && next.ItemIndex is { } index)
                 IncludeInPlaylist(c, list, index, track);
             if (trigger == DownloadTrigger.Published)
+            {
                 WriteProvenance(c, next, next.PublishJobId);
+                Recommendations.Evaluation.ExposureLog.Downloaded(c, next.Id, track, _time.GetUtcNow().ToUnixTimeMilliseconds());
+            }
         }
         if (next.ParentId is { } parent)
         {

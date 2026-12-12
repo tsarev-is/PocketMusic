@@ -585,8 +585,22 @@ public sealed record DownloadItem(
 /// <param name="Candidates">
 /// Copies for «Нужен ваш выбор»: with two or more, the job waits for the owner's choice before it downloads.
 /// </param>
+/// <param name="Recommendation">
+/// The shown recommendation the owner downloads, or <see langword="null"/> for what the owner found.
+/// </param>
 public sealed record DownloadRequest(DownloadKind Kind, DownloadItem Item, IReadOnlyList<DownloadRequest>? Children = null, bool WifiOnly = false,
-    IReadOnlyList<DownloadCandidate>? Candidates = null);
+    IReadOnlyList<DownloadCandidate>? Candidates = null, RecommendedDownload? Recommendation = null);
+
+/// <summary>
+/// A recommendation from outside the collection that the owner downloads.
+/// </summary>
+/// <param name="ExposureId">
+/// Its row in the journal of shown recommendations (<c>exposure.id</c>).
+/// </param>
+/// <param name="SourceCount">
+/// How often the source says the track was played, or <see langword="null"/> when it says nothing.
+/// </param>
+public sealed record RecommendedDownload(long ExposureId, long? SourceCount = null);
 
 /// <summary>
 /// One copy offered in «Нужен ваш выбор».

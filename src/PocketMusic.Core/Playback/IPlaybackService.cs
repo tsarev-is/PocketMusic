@@ -66,6 +66,17 @@ public interface IPlaybackService
     /// Selects the next playable entry.
     /// </summary>
     Task Next();
+
+    /// <summary>
+    /// Moves on from a track the owner answered with «Не сейчас»; the skip itself is not a signal about the taste.
+    /// </summary>
+    /// <param name="entryId">
+    /// The entry the reaction was given to; nothing happens when another one plays by now.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the player has taken the command.
+    /// </returns>
+    Task SkipForReaction(long entryId);
     /// <summary>
     /// Selects the previous playable entry within the first three seconds, or restarts the current entry.
     /// </summary>

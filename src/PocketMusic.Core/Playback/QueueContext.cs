@@ -25,6 +25,16 @@ namespace PocketMusic.Core.Playback;
 /// Optional original zero-based indices within the underlying source object corresponding to each element of <paramref name="TrackIds"/>
 /// when unavailable tracks were filtered out before starting playback.
 /// </param>
+/// <param name="ExposureIds">
+/// The shown recommendations that correspond to each element of <paramref name="TrackIds"/> when the app chose the tracks
+/// (see <see cref="QueueOrigin.ExposureId"/>).
+/// </param>
+/// <param name="ListId">
+/// The edition of the generated list the queue is started from (<c>exposure.list_id</c>), or <see langword="null"/>.
+/// </param>
+/// <param name="ListRows">
+/// The rows of that edition that correspond to each element of <paramref name="TrackIds"/>.
+/// </param>
 public sealed record QueueContext(
     QueueSource Source,
     IReadOnlyList<long> TrackIds,
@@ -32,4 +42,7 @@ public sealed record QueueContext(
     bool Shuffle = false,
     long StartPositionMs = 0,
     string? OriginSurface = null,
-    IReadOnlyList<int>? SourceIndices = null);
+    IReadOnlyList<int>? SourceIndices = null,
+    IReadOnlyList<long>? ExposureIds = null,
+    string? ListId = null,
+    IReadOnlyList<int>? ListRows = null);

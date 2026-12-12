@@ -16,6 +16,11 @@ public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = 
     public NavRef? Target => target;
     public Section? RootSection { get; internal set; }
     public bool FavoriteAlbums { get; internal set; }
+    /// <summary>
+    /// The page shows a list the app made: it has reasons, and nothing in it can be edited.
+    /// </summary>
+    public bool Generated { get; internal set; }
+
     public bool Editing { get; internal set; }
     public bool Searching { get; internal set; }
     public bool Selecting { get; internal set; } = target is AddTracksRef;

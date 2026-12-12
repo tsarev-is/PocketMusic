@@ -1,0 +1,263 @@
+using PocketMusic.Core.Recommendations.Control;
+using PocketMusic.Core.Recommendations.Explanations;
+using PocketMusic.Core.Recommendations.Graph;
+using PocketMusic.Core.Recommendations.Signals;
+
+namespace PocketMusic.Texts;
+
+/// <summary>
+/// The texts of the recommendations: the reasons, the reactions, the session that is not counted and the settings.
+/// </summary>
+public static class RecommendationTexts
+{
+    /// <summary>
+    /// The sheet «Почему этот трек» and the reactions.
+    /// </summary>
+    internal const string Why = "Почему?",
+        WhyTitle = "Почему этот трек",
+        MoreLike = "Больше такого",
+        LessLike = "Меньше такого",
+        NotNow = "Не сейчас",
+        Never = "Никогда",
+        NeverPlay = "Не играть никогда",
+        NeverTrack = "Не играть никогда этот трек",
+        Noted = "Учтём",
+        TrackExcluded = "Трек исключён",
+        ArtistExcluded = "Исполнитель исключён",
+        StyleExcluded = "Стиль исключён",
+        Failed = "Не удалось сохранить. Попробуйте ещё раз";
+
+    /// <summary>
+    /// The session that is not counted and the playlist that is not counted.
+    /// </summary>
+    internal const string ExcludeSession = "Не учитывать эту сессию",
+        SessionExcluded = "Сессия не учитывается",
+        NotCounted = "Не учитывалось",
+        On = "включено",
+        ExcludePlaylist = "Не учитывать в рекомендациях",
+        ExcludePlaylistHint = "Прослушивания и порядок треков не влияют на ваш вкус",
+        PlaylistExcluded = "Плейлист не учитывается в рекомендациях",
+        PlaylistCounted = "Плейлист снова учитывается в рекомендациях";
+
+    /// <summary>
+    /// Similar artists on the page of an artist.
+    /// </summary>
+    internal const string SimilarArtists = "Похожие исполнители",
+        InCollection = "В коллекции";
+
+    /// <summary>
+    /// The settings section and its sheets.
+    /// </summary>
+    internal const string Title = "Рекомендации",
+        NoveltyTitle = "Знакомое и новое",
+        NoveltyHint = "Для того, что приложение выбирает само",
+        Less = "Меньше нового",
+        More = "Больше нового",
+        Versions = "Не предлагать версии",
+        Languages = "Языки",
+        AllLanguages = "Все",
+        NothingExcluded = "Предлагать все",
+        Years = "Годы выпуска",
+        AnyYears = "Любые",
+        YearFrom = "С года",
+        YearTo = "По год",
+        YearsInvalid = "Укажите годы четырьмя цифрами, первый не позже второго",
+        UnknownLanguageHint = "Треки, язык которых не понять по названию, остаются",
+        UnknownYearHint = "Треки без года остаются",
+        NeverEmpty = "Пока пусто",
+        NeverEmptyHint = "Здесь будут исполнители, треки и стили, которые вы исключили",
+        Return = "Вернуть",
+        Returned = "Возвращено",
+        Reset = "Сбросить профиль",
+        ResetQuestion = "Сбросить профиль?",
+        ResetText = "Приложение забудет, что вам нравится. История, любимое, плейлисты и список «Не играть никогда» останутся.",
+        ResetDone = "Профиль сброшен",
+        Cancel = "Отмена",
+        Save = "Сохранить";
+
+    /// <summary>
+    /// The value of the slider.
+    /// </summary>
+    /// <param name="percent">
+    /// The share of the new.
+    /// </param>
+    /// <returns>
+    /// «Знакомое 70 %, новое 30 %».
+    /// </returns>
+    public static string Novelty(int percent) => $"Знакомое\u00a0{100 - percent}\u00a0%, новое\u00a0{percent}\u00a0%";
+
+    /// <summary>
+    /// The reason in one sentence.
+    /// </summary>
+    /// <param name="reason">
+    /// The saved reason.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string Reason(Explanation reason) => (reason.Kind, reason.Subject) switch
+    {
+        (ExplanationKind.SimilarTo, { } subject) => $"Похоже на {subject}",
+        (ExplanationKind.ListenersAlsoPlay, { } subject) => $"Слушатели {subject} часто слушают и {reason.Artist ?? "этого исполнителя"} (ListenBrainz)",
+        (ExplanationKind.MemberOf, { } subject) => $"Участник группы {subject}",
+        (ExplanationKind.GroupWith, { } subject) => $"Группа, в которой играет {subject}",
+        (ExplanationKind.WorkedWith, { } subject) => $"Есть совместные записи с {subject}",
+        (ExplanationKind.Producer, { } subject) => $"Общая работа над записями: {subject}",
+        (ExplanationKind.SameLabel, { } subject) => $"Тот же лейбл, что у {subject}",
+        (ExplanationKind.OwnNeighbour, { } subject) => $"Часто стоит рядом с {subject} в ваших плейлистах и сессиях",
+        (ExplanationKind.FavoriteTrack, _) => "Вам нравится этот трек",
+        (ExplanationKind.FavoriteArtist, { } subject) => $"Вы часто слушаете {subject}",
+        (ExplanationKind.NewRelease, _) => "Новый релиз исполнителя, на которого вы подписаны",
+        (ExplanationKind.TelegramChannel, { } subject) => $"Из канала Telegram {subject}",
+        (ExplanationKind.OwnCollection, _) => "Из вашей коллекции",
+        _ => "Пробуем новое",
+    };
+
+    /// <summary>
+    /// The evidence under the reason.
+    /// </summary>
+    /// <param name="reason">
+    /// The saved reason.
+    /// </param>
+    /// <returns>
+    /// The text, or <see langword="null"/> when the reason says everything.
+    /// </returns>
+    public static string? Evidence(Explanation reason) => reason.Kind switch
+    {
+        ExplanationKind.SimilarTo when reason.Detail is { } style => $"Общий стиль: {style}",
+        ExplanationKind.SameLabel when reason.Detail is { } label => $"Лейбл: {label}",
+        ExplanationKind.MemberOf or ExplanationKind.GroupWith or ExplanationKind.WorkedWith => "По данным MusicBrainz",
+        ExplanationKind.Producer => "Продюсер, по данным MusicBrainz",
+        ExplanationKind.FavoriteTrack => "По вашим прослушиваниям и отметкам",
+        ExplanationKind.NewRelease => reason.Subject,
+        ExplanationKind.Exploring => "Этого исполнителя вы почти не слушали",
+        ExplanationKind.OwnCollection => "Отдельной причины выбрать именно его нет",
+        _ => null,
+    };
+
+    /// <summary>
+    /// Why an artist stands among the similar ones of another.
+    /// </summary>
+    /// <param name="artist">
+    /// The similar artist.
+    /// </param>
+    /// <param name="self">
+    /// The artist of the page.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string Similar(SimilarArtist artist, string self) => artist.Kind switch
+    {
+        ArtistEdgeKind.Similar => $"Слушатели {self} часто слушают и {artist.Name}",
+        ArtistEdgeKind.Member => artist.Forward ? $"Участник группы {self}" : $"Группа, в которой играет {self}",
+        ArtistEdgeKind.Collaboration => "Есть совместные записи",
+        ArtistEdgeKind.Producer => artist.Forward ? $"Продюсер записей {self}" : $"{self} продюсирует записи",
+        ArtistEdgeKind.Label => "Тот же лейбл",
+        _ => "Часто рядом в ваших плейлистах и сессиях",
+    };
+
+    /// <summary>
+    /// The menu item that excludes a target.
+    /// </summary>
+    /// <param name="target">
+    /// The target.
+    /// </param>
+    /// <returns>
+    /// The label.
+    /// </returns>
+    public static string NeverLabel(NeverTarget target) => target.Type switch
+    {
+        FeedbackTargetType.Artist => $"Не играть никогда исполнителя {target.Name}",
+        FeedbackTargetType.Style => $"Не играть никогда стиль {target.Name}",
+        _ => NeverTrack,
+    };
+
+    /// <summary>
+    /// What an excluded thing is.
+    /// </summary>
+    /// <param name="target">
+    /// The target.
+    /// </param>
+    /// <returns>
+    /// «Исполнитель», «Стиль», or «Трек» with its artist.
+    /// </returns>
+    public static string NeverKind(NeverTarget target) => target.Type switch
+    {
+        FeedbackTargetType.Artist => "Исполнитель",
+        FeedbackTargetType.Style => "Стиль",
+        _ => target.Artist is { Length: > 0 } artist ? "Трек · " + artist : "Трек",
+    };
+
+    /// <summary>
+    /// The message after a target was excluded.
+    /// </summary>
+    /// <param name="type">
+    /// The kind of the target.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string Excluded(FeedbackTargetType type) => type switch
+    {
+        FeedbackTargetType.Artist => ArtistExcluded,
+        FeedbackTargetType.Style => StyleExcluded,
+        _ => TrackExcluded,
+    };
+
+    /// <summary>
+    /// The name of a version of a recording.
+    /// </summary>
+    /// <param name="version">
+    /// <c>recording.version</c>.
+    /// </param>
+    /// <returns>
+    /// The name in the plural.
+    /// </returns>
+    public static string Version(string version) => version switch
+    {
+        "live" => "Концертные",
+        "remix" => "Ремиксы",
+        "cover" => "Каверы",
+        "sped" => "Sped up",
+        "karaoke" => "Караоке",
+        "instrumental" => "Инструментальные",
+        _ => version,
+    };
+
+    /// <summary>
+    /// The name of a language.
+    /// </summary>
+    /// <param name="language">
+    /// The language as the names of a track tell it.
+    /// </param>
+    /// <returns>
+    /// The name.
+    /// </returns>
+    public static string Language(TrackLanguage language) => language switch
+    {
+        TrackLanguage.Russian => "Русский",
+        TrackLanguage.Latin => "Английский и другие на латинице",
+        _ => "Остальные",
+    };
+
+    /// <summary>
+    /// The chosen years.
+    /// </summary>
+    /// <param name="from">
+    /// The first year, or <see langword="null"/>.
+    /// </param>
+    /// <param name="to">
+    /// The last year, or <see langword="null"/>.
+    /// </param>
+    /// <returns>
+    /// «1990–2005», «с 1990», «по 2005» or «Любые».
+    /// </returns>
+    public static string YearRange(int? from, int? to) => (from, to) switch
+    {
+        ({ } a, { } b) => $"{a}–{b}",
+        ({ } a, null) => $"с {a}",
+        (null, { } b) => $"по {b}",
+        _ => AnyYears,
+    };
+}

@@ -417,6 +417,21 @@ public sealed partial class PlaybackCoordinator
     }
 
     /// <summary>
+    /// Moves on from a track the owner answered with «Не сейчас». The skip itself is not a signal about the taste.
+    /// </summary>
+    /// <param name="entryId">
+    /// The entry the reaction was given to; nothing happens when another one plays by now.
+    /// </param>
+    public void SkipForReaction(long entryId)
+    {
+        if (_preview is not null || _queue.Current?.EntryId != entryId)
+            return;
+        OnMediaTransition();
+        if (_queue.Current?.EntryId == entryId)
+            Advance(automatic: false, intent: JournalTransitionIntent.Reaction);
+    }
+
+    /// <summary>
     /// Restarts the current entry or selects the preceding playable entry.
     /// </summary>
     public void Previous()
@@ -1057,7 +1072,7 @@ public sealed partial class PlaybackCoordinator
         Publish();
     }
 
-    private void Advance(bool automatic, bool? play = null)
+    private void Advance(bool automatic, bool? play = null, JournalTransitionIntent intent = JournalTransitionIntent.SkipNext)
     {
         if (_queue.Current is null)
             return;
@@ -1092,7 +1107,7 @@ public sealed partial class PlaybackCoordinator
             }
             else
             {
-                _journal?.Transition(entry, JournalTransitionIntent.SkipNext, finalPositionMs: oldPos);
+                _journal?.Transition(entry, intent, finalPositionMs: oldPos);
             }
 
             _queue = _queue with { CurrentIndex = index, StopAfterCurrent = false, UserSelectedEntryId = null };

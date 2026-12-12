@@ -7,6 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- Recommendation core computed on the phone: the taste from finished tracks, skips, ♥, playlists and reactions with decay, a graph of artists, a repeatable ranking without popularity, filters, a 4-hour cooldown and simple variety. The radio and generated lists that use it come with the next changes.
+- Reactions «Меньше такого» and «Не играть никогда» (a track, an artist or a style) in the menus, and «Больше такого» and «Не сейчас» in «Почему этот трек»; every reaction has «Отменить».
+- «Почему?» in Now Playing and ⓘ in generated lists show the saved reason of a recommendation.
+- «Не учитывать эту сессию» on Home and in Now Playing: the listens do not change the taste until playback stops or 2 hours pass without music, and the history marks them «Не учитывалось».
+- «Не учитывать в рекомендациях» for a playlist.
+- Settings section «Рекомендации»: the slider between familiar and new (also in the Home menu), versions, languages (by the release in MusicBrainz, otherwise by the letters of the tags) and years to offer, the list «Не играть никогда» and «Сбросить профиль».
+- «Похожие исполнители» on the artist page with the reason for each.
+- Daily update of similar artists from ListenBrainz and MusicBrainz on unmetered Wi-Fi, by MusicBrainz ID only, with the switch «Похожесть и новые релизы» under external services and a record in the outbound journal.
+- Local journal of shown recommendations with weekly measures and a comparison with a simple baseline; it goes only into the encrypted part of a backup.
 - Shared and pasted music links from Spotify, Apple Music, Deezer, Yandex Music and Shazam open track search, an online album or an artist discography. The outbound journal lists each public lookup. YouTube Music artist links open the discography.
 - Recording matching recognizes more derivative versions, including tributes, demos and piano versions. Soulseek and music link queries omit edition suffixes.
 - «Статистика» on Home shows listening totals, top tens and recommendation metrics.

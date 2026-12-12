@@ -179,7 +179,7 @@ public sealed class ExternalServices
     public bool IsOperationEnabled(OutboundOperation operation) => operation switch
     {
         OutboundOperation.TelegramFeed => settings.Get(TelegramFeedKey) != "off",
-        OutboundOperation.NewReleases => settings.Get(NewReleasesKey) != "off",
+        OutboundOperation.NewReleases or OutboundOperation.ArtistSimilarity => settings.Get(NewReleasesKey) != "off",
         _ => true,
     };
 
@@ -188,18 +188,13 @@ public sealed class ExternalServices
     internal const string SubscriptionDownloadsKey = "privacy.subscription-downloads";
 
     /// <summary>
-    /// Switches «Похожесть и новые релизы»: the daily check of the followed artists stops with it.
+    /// Switches «Похожесть и новые релизы», one operation: without it the daily check of the
+    /// followed artists stops, and the recommendations use only what the phone knows itself.
     /// </summary>
     /// <param name="enabled">
-    /// Whether the check may run.
+    /// Whether both daily requests may run.
     /// </param>
-    public void SetNewReleasesEnabled(bool enabled)
-    {
-        var was = IsOperationEnabled(OutboundOperation.NewReleases);
-        settings.Set(NewReleasesKey, enabled ? "on" : "off");
-        if (was != enabled)
-            OperationToggled?.Invoke(this, EventArgs.Empty);
-    }
+    public void SetNewReleasesEnabled(bool enabled) => SetOperation(OutboundOperation.NewReleases, NewReleasesKey, enabled);
 
     /// <summary>
     /// Gets whether new releases of the followed artists may be downloaded without the owner («Загрузки по подпискам»,
@@ -232,10 +227,12 @@ public sealed class ExternalServices
     /// <param name="enabled">
     /// Whether the feed may be requested.
     /// </param>
-    public void SetTelegramFeedEnabled(bool enabled)
+    public void SetTelegramFeedEnabled(bool enabled) => SetOperation(OutboundOperation.TelegramFeed, TelegramFeedKey, enabled);
+
+    private void SetOperation(OutboundOperation operation, string key, bool enabled)
     {
-        var was = IsOperationEnabled(OutboundOperation.TelegramFeed);
-        settings.Set(TelegramFeedKey, enabled ? "on" : "off");
+        var was = IsOperationEnabled(operation);
+        settings.Set(key, enabled ? "on" : "off");
         if (was != enabled)
             OperationToggled?.Invoke(this, EventArgs.Empty);
     }

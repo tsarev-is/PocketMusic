@@ -5,10 +5,12 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Recommendations;
 using PocketMusic.Shell;
 using PocketMusic.Resources;
 using PocketMusic.Texts;
@@ -33,7 +35,7 @@ public sealed class HomeView : Grid
     private readonly Skeleton _favoritesSkeleton = new() { Height = 64, Margin = new Thickness(16, 0), IsHitTestVisible = false };
     private readonly SettingsRow _transfer;
     private readonly Control _empty;
-    private readonly Button _settings;
+    private readonly Button _settings, _more;
     private readonly PointerInteraction _recentInteraction;
     private readonly RecentAlbumOrder _recentOrder = new();
     private IReadOnlyList<RecentAlbum> _shownRecent = [];
@@ -59,8 +61,11 @@ public sealed class HomeView : Grid
         _settings.Name = "SettingsButton";
         var stats = Ui.IconButton(Icons.BarChart, Stats.StatsText.Title, model.OpenStatistics);
         stats.Name = "StatisticsButton";
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { stats, _settings } };
-        _header = new RootHeader(ShellTexts.Home, "RootHeader", actions) { Name = "HomeHeader" };
+        _more = Ui.IconButton(Icons.MoreVert, ShellTexts.More, ShowMenu);
+        _more.Name = "HomeMenuButton";
+        _more.IsVisible = model.Recommendations is not null;
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { stats, _settings, _more } };
+        _header = new RootHeader(ShellTexts.Home, "RootHeader", buttons) { Name = "HomeHeader" };
         _header.RenderTransform = _headerShift;
         _header.VerticalAlignment = VerticalAlignment.Top;
         _header.ZIndex = 1;
@@ -128,6 +133,26 @@ public sealed class HomeView : Grid
     {
         _scroll.Offset = default;
         _headerShift.Y = 0;
+    }
+
+    // The slider applies while it moves; the switch closes the sheet like every item of a menu.
+    private void ShowMenu()
+    {
+        if (_model.Recommendations is not { } recommendations || this.FindAncestorOfType<SheetHost>() is not { } sheets)
+        {
+            return;
+        }
+
+        var heading = Ui.Text(RecommendationTexts.NoveltyTitle, "Title2", 2);
+        AutomationProperties.SetHeadingLevel(heading, 1);
+        var slider = new NoveltySlider(recommendations.Settings, recommendations.Run);
+        var sheet = new BottomSheet(heading, new StackPanel
+        {
+            Spacing = 12,
+            Children = { slider, ActionMenu.Rows([[recommendations.SessionItem()]], sheets, recommendations.Messages) },
+        });
+        slider.StandIn(sheet);
+        sheets.Show(sheet, _more);
     }
 
     private void OnScrolled()

@@ -19,6 +19,7 @@ Pocket Music plays the music you keep in the phone's own folder `Music/PocketMus
 - Privacy: the 30-day journal «Что приложение отправляло» records outbound operations by purpose and service (see "Privacy and outbound requests").
 - Now Playing: cover, seek, sleep timer, sound output, track details; synced lyrics follow the current line (a tap seeks, up to five lines can be shared); the queue sheet shows the history and the upcoming tracks, reorders them and saves them as a playlist. Playback goes on in the background with a notification, headset and Bluetooth controls, volume leveling (ReplayGain) and a preamp.
 - Lyrics and credits: the text of a track comes from its tags or, for tracks imported after the install, from LRCLIB (never while music plays; the switch is in «Настройки → Приватность → Внешние сервисы»); «Текст» in a track menu opens it for any track; «О треке» shows the credits from MusicBrainz and the playlists of the track; the search finds lyric lines offline («В текстах») and plays from the found line.
+- Recommendations: reactions, reasons («Почему?»), similar artists, and settings for what the app chooses itself, computed on the phone (see "Recommendations").
 - Import: «Поделиться», «Добавить файлы», ZIP archives and the search for music elsewhere on the phone (see "Import").
 - Settings: playback, storage (usage, cache, trash, hidden tracks, «Найти музыку на телефоне», «Здоровье библиотеки»), backups, appearance (theme, color from the cover) and about (version, licenses, «Диагностика»: the latest ends of the app and the local log to share).
 - Backups: a daily two-part snapshot, restore after a reinstall, playlists as M3U8 (see "Backups, playlists and restore").
@@ -363,6 +364,34 @@ mirrors them as pending, done, partial, failed).
 - The app keeps the chosen artwork and its provenance separately from the audio. It records the hash of each album
   folder copy and checks that hash before replacing it. Backup restores can recover artwork from the folder or local cache.
 - WebM files are identified but their tags stay as they are (ATL does not write them).
+
+## Recommendations
+
+The core lives in `PocketMusic.Core/Recommendations` and works without the network on saved data. A surface asks
+`RecommendationService.RecommendAsync`; the answer carries the tracks with their scores and reasons, or says why there are none.
+One calculation runs at a time. A newer request for a surface that feeds the queue (a radio, autoplay, smart shuffle) cancels the
+older one, whose task then ends with `OperationCanceledException`.
+
+- `Signals/ListenOutcomes` classifies each listen when the journal closes it. `Taste/AffinityStore` keeps the decayed signals of
+  every recording in `affinity_cache`; triggers mark the recordings whose signals changed (`affinity_dirty`).
+- `Graph` holds the edges between artists: ListenBrainz similarity, MusicBrainz members and collaborations, producers from saved
+  credits, labels, and neighbours in the owner's playlists and sessions. With «Похожесть и новые релизы» off only the local edges count.
+  Leaving a playlist out or resetting the profile marks the local edges in `graph_stale`; they are found again before the next read.
+- `Ranking` filters, scores and arranges the candidates. The same data give the same order; popularity is recorded for diagnostics only.
+  The language of a track is the one MusicBrainz gives for its release (`release_language`), otherwise the script of the names.
+- `Control` writes the reactions and reads the settings. A surface that keeps a queue ahead rebuilds it on `TasteReactions.Changed`
+  and on a changed `recommendations.*` setting.
+- `Evaluation/ExposureLog` records what was shown. A surface records queued tracks with `QueuedAsync` and passes the IDs in
+  `QueueContext.ExposureIds`. A generated list is a `playlist` with `kind = 'generated'`, the surface in `source`, and
+  `reason_json` and `score_json` on its items; its rows are recorded after one second on the screen. `EditionAsync` gives the edition
+  and the rows for `QueueContext.ListId` and `ListRows`. An exposure keeps the outcome of the first listen that was not interrupted.
+- A surface that offers a track from outside the collection passes the exposure to `NetworkTrackDownloads.DownloadAsync`; the published
+  track is credited to it once.
+- «Не сейчас» on the playing track skips with `IPlaybackService.SkipForReaction`, not `Next`: the skip itself is no signal.
+
+`RecommendationScheduler` runs three jobs: 7007 updates the graph daily on an unmetered network, 7008 recomputes the taste daily
+and saves the order the ranking and the baseline would give (`rec_guess`), which the weekly comparison is made with, 7009 computes the weekly measures on the charger. The requests contain only MusicBrainz IDs of the library's artists, in the order
+in which the saved answers expire. Taste, reactions (except «Никогда»), exposures and measures go only into the encrypted part of a backup.
 
 ## Audio analysis
 

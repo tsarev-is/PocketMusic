@@ -7,11 +7,13 @@ public enum LibraryAction
 {
     Play, Shuffle, Next, Append, Replace, ToPlaylist, Like, Unlike, Artist, Album, Lyrics, Details, Remove,
     Hide, Trash, Find, RemoveMissing, Unhide, Restore, Pin, Unpin, Edit, Delete, Earlier, Later, Up, Down,
+    LessLike, Never, ExcludeFromRecommendations,
 }
 
 public static class TrackMenuBuilder
 {
-    public static List<LibraryAction[]> Build(string status, bool liked, bool lyrics, bool playlist, bool atAlbum, bool atSoleArtist)
+    public static List<LibraryAction[]> Build(string status, bool liked, bool lyrics, bool playlist, bool atAlbum, bool atSoleArtist,
+        bool reactions = false)
     {
         if (status == "missing") return [[LibraryAction.Find, playlist ? LibraryAction.Remove : LibraryAction.RemoveMissing]];
         if (status == "hidden") return [[LibraryAction.Unhide]];
@@ -19,18 +21,21 @@ public static class TrackMenuBuilder
         List<LibraryAction> links = [LibraryAction.ToPlaylist, liked ? LibraryAction.Unlike : LibraryAction.Like];
         if (!atSoleArtist) links.Add(LibraryAction.Artist);
         if (!atAlbum) links.Add(LibraryAction.Album);
-        return [
+        List<LibraryAction[]> menu = [
             [LibraryAction.Next, LibraryAction.Append], links.ToArray(),
             // «Текст» is there for every track: one without lyrics opens the screen with «Текста нет» and «Найти текст».
             [LibraryAction.Lyrics, LibraryAction.Details],
             playlist ? [LibraryAction.Remove, LibraryAction.Hide, LibraryAction.Trash] : [LibraryAction.Hide, LibraryAction.Trash],
         ];
+        if (reactions) menu.Insert(menu.Count - 1, [LibraryAction.LessLike]);
+        return menu;
     }
 }
 
 public static class ObjectMenuBuilder
 {
-    public static LibraryAction[][] Build(Section section, bool pinned, bool liked = false, bool favorites = false)
+    public static LibraryAction[][] Build(Section section, bool pinned, bool liked = false, bool favorites = false, bool reactions = false,
+        bool generated = false)
     {
         var pin = pinned ? LibraryAction.Unpin : LibraryAction.Pin;
         LibraryAction[] queue = [LibraryAction.Play, LibraryAction.Shuffle, LibraryAction.Next, LibraryAction.Append, LibraryAction.Replace];
@@ -38,8 +43,12 @@ public static class ObjectMenuBuilder
         {
             Section.Albums => [queue, [LibraryAction.ToPlaylist, liked ? LibraryAction.Unlike : LibraryAction.Like, pin],
                 [LibraryAction.Artist], [LibraryAction.Hide, LibraryAction.Trash]],
+            Section.Artists when reactions => [[LibraryAction.Play, LibraryAction.Shuffle, LibraryAction.Replace], [pin], [LibraryAction.Never]],
             Section.Artists => [[LibraryAction.Play, LibraryAction.Shuffle, LibraryAction.Replace], [pin]],
             Section.Playlists when favorites => [queue, [pin]],
+            // A list the app made is replaced by its next edition: there is nothing to edit or to delete in it.
+            Section.Playlists when generated => [queue],
+            Section.Playlists when reactions => [queue, [LibraryAction.Edit, pin, LibraryAction.ExcludeFromRecommendations], [LibraryAction.Delete]],
             Section.Playlists => [queue, [LibraryAction.Edit, pin], [LibraryAction.Delete]],
             Section.Folders => [[LibraryAction.Play, LibraryAction.Shuffle, LibraryAction.Append, LibraryAction.Replace]],
             _ => [],

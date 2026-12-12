@@ -212,7 +212,7 @@ public sealed partial class ExternalServicesViewModel(ExternalServices services,
     }
 
     /// <summary>
-    /// «Похожесть и новые релизы»: the daily check of new releases of the subscriptions.
+    /// «Похожесть и новые релизы»: the daily questions about similar artists of the library and about new releases of the subscriptions.
     /// </summary>
     public bool NewReleasesEnabled
     {

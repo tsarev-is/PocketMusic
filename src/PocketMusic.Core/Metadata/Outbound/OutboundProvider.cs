@@ -88,4 +88,9 @@ public enum OutboundProvider
     /// Public Shazam music pages.
     /// </summary>
     Shazam,
+
+    /// <summary>
+    /// ListenBrainz: artists that the same people listen to.
+    /// </summary>
+    ListenBrainz,
 }

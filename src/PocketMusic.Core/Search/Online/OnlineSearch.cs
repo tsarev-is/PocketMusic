@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Sources;
 
 namespace PocketMusic.Core.Search.Online;
@@ -106,6 +107,9 @@ public interface IRecordingIdentity
 /// <param name="aliases">
 /// The names of the artists the phone knows, for the variant of a Cyrillic query with the Latin name; <see langword="null"/> sends none.
 /// </param>
+/// <param name="popularity">
+/// Receives the counts of plays the results carry, for the journal of recommendations; <see langword="null"/> keeps none.
+/// </param>
 public sealed class OnlineSearch(
     IEnumerable<ISearchSource> sources,
     CollectionMatcher collection,
@@ -115,7 +119,8 @@ public sealed class OnlineSearch(
     IRecordingIdentity? identity = null,
     OnlineSearchTuning? tuning = null,
     IArtworkSource? artwork = null,
-    IArtistAliases? aliases = null)
+    IArtistAliases? aliases = null,
+    IPopularityObserver? popularity = null)
 {
     private readonly List<ISearchSource> _sources = sources.ToList();
     private readonly OnlineSearchTuning _tuning = tuning ?? OnlineSearchTuning.Default;
@@ -490,10 +495,16 @@ public sealed class OnlineSearch(
     private async Task<VariantOutcome> VariantAsync(long sequence, ISearchSource source, string query, OutboundIntent intent, ChannelWriter<Signal> writer,
         CancellationToken limited, CancellationToken token)
     {
+        var counts = new List<long>();
         try
         {
             await foreach (var result in source.SearchAsync(query, intent, limited).ConfigureAwait(false))
+            {
+                if (result is { Kind: RawKind.Track, Popularity: { } count })
+                    counts.Add(count);
                 await writer.WriteAsync(new Found(sequence, source, result), token).ConfigureAwait(false);
+            }
+            popularity?.Observe(source.Id, counts);
             return new(null);
         }
         catch (Exception) when (token.IsCancellationRequested)

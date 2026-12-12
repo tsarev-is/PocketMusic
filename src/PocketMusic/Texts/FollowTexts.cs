@@ -41,8 +41,8 @@ public static class FollowTexts
         OfferToggle = "Скачивать новые релизы автоматически по Wi-Fi",
         Later = "Не сейчас",
         PrivacyNewReleases = "Похожесть и новые релизы",
-        PrivacyNewReleasesHint = "Раз в сутки по Wi-Fi приложение спрашивает MusicBrainz о новых релизах исполнителей, на которых вы подписаны. " +
-            "Отправляется только идентификатор исполнителя",
+        PrivacyNewReleasesHint = "Раз в сутки по Wi-Fi приложение спрашивает ListenBrainz и MusicBrainz о похожих исполнителях, а MusicBrainz и о новых релизах " +
+            "исполнителей, на которых вы подписаны. Отправляются только идентификаторы исполнителей, без истории и оценок",
         PrivacySubscriptionDownloads = "Загрузки по подпискам",
         PrivacySubscriptionDownloadsHint = "Новые релизы подписок с автозагрузкой скачиваются сами, только по Wi-Fi",
         WishlistOrigin = "из подписки",

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Networking;
 using PocketMusic.Core.Platform;
@@ -27,7 +28,8 @@ public sealed class NetworkTrackDownloadsTests
         return ResultNormalizer.Normalize(InnerTubeSearchParser.Parse(document.RootElement).Where(r => r.Kind == RawKind.Track).ElementAt(index));
     }
 
-    private static async Task<(long Id, DownloadJob Job, List<string> Searches)> RunAsync(NormalizedCopy shown, bool songsKnown = true)
+    private static async Task<(long Id, DownloadJob Job, List<string> Searches)> RunAsync(NormalizedCopy shown, bool songsKnown = true,
+        long? exposure = null, Action<DownloadHarness>? check = null)
     {
         await using var library = await TempLibrary.CreateAsync();
         await using var harness = await DownloadHarness.CreateAsync();
@@ -50,7 +52,8 @@ public sealed class NetworkTrackDownloadsTests
         var downloads = new NetworkTrackDownloads(search, new YouTubeAlbums(client, NullLogger<YouTubeAlbums>.Instance), harness.Coordinator,
             NullLogger<NetworkTrackDownloads>.Instance);
 
-        var id = await downloads.DownloadAsync(shown);
+        var id = await downloads.DownloadAsync(shown, exposureId: exposure);
+        check?.Invoke(harness);
         return (id, (await harness.Store.GetAsync(id))!, searches);
     }
 
@@ -86,6 +89,17 @@ public sealed class NetworkTrackDownloadsTests
             Assert.That(job.Title, Does.Not.Contain("Official").And.Not.Contain("4K").And.Not.Contain("Remaster").And.Not.Contain("("));
             Assert.That(job.Link!.Matched, Is.True);
         });
+    }
+
+    [Test]
+    public async Task ARecommendedCopyTakesItsExposureAndItsCountIntoTheJob()
+    {
+        var song = Shown("hold-songs.json");
+        song = song with { Raw = song.Raw with { Popularity = 1234 } };
+
+        await RunAsync(song, exposure: 7, check: h => Assert.That(
+            h.Library.Read(c => c.Query("SELECT exposure_id, source_count FROM download_job", r => (r.GetInt64(0), r.GetInt64(1)))), Is.EqualTo(new[] { (7L, 1234L) })));
+        await RunAsync(song, check: h => Assert.That(h.Library.Count("SELECT count(exposure_id) FROM download_job"), Is.Zero, "a track of the search is no recommendation"));
     }
 
     [Test]

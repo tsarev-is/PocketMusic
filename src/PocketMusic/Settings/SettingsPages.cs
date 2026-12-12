@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using PocketMusic.Recommendations;
 using PocketMusic.Shell;
 using PocketMusic.ViewModels;
 using PocketMusic.Views;
@@ -105,6 +106,8 @@ public static class SettingsPages
             model => new ExtractorSettingsView { DataContext = model }, availableWithoutCollection: true);
         pages.Register<SettingsExternalServicesRef>(_ => services.GetRequiredService<ExternalServicesViewModel>(),
             model => new ExternalServicesView((ExternalServicesViewModel)model), availableWithoutCollection: true);
+        pages.Register<NeverListRef>(_ => services.GetRequiredService<RecommendationSettingsViewModel>(),
+            model => new NeverListView((RecommendationSettingsViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsOutboundLogRef>(_ => services.GetRequiredService<OutboundLogViewModel>(),
             model => new OutboundLogView { DataContext = model }, availableWithoutCollection: true);
     }

@@ -18,9 +18,9 @@ namespace PocketMusic.Tests.Shell;
 /// </summary>
 internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback
 {
-    public CoordinatorPlayback(int trackCount = 0)
+    public CoordinatorPlayback(int trackCount = 0, PocketMusic.Core.Playback.Journal.ListeningJournal? journal = null)
     {
-        Engine = new PlaybackCoordinator(Player, Catalogue, Playlists, new MemorySnapshots(), Clock, NullLogger<PlaybackCoordinator>.Instance);
+        Engine = new PlaybackCoordinator(Player, Catalogue, Playlists, new MemorySnapshots(), Clock, NullLogger<PlaybackCoordinator>.Instance, journal: journal);
         Engine.StateChanged += (_, state) => StateChanged?.Invoke(this, state);
         Engine.Message += (_, message) => Message?.Invoke(this, message);
         Tracks = Enumerable.Range(1, trackCount).Select(i => (long)i).ToArray();
@@ -102,6 +102,8 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback
     public Task JumpTo(long entryId) => Do($"JumpTo({entryId})", () => Engine.JumpTo(entryId));
 
     public Task Next() => Do("Next", Engine.Next);
+
+    public Task SkipForReaction(long entryId) => Do($"SkipForReaction({entryId})", () => Engine.SkipForReaction(entryId));
 
     public Task Previous() => Do("Previous", Engine.Previous);
 

@@ -64,18 +64,23 @@ public sealed class PlayEventRepository
                     """,
                     ("@t", entry.TrackId)) ?? 0;
 
+            var (listId, listRow) = ListRowOf(connection, entry);
+            var exposure = entry.ExposureId ?? connection.Scalar<long?>(
+                "SELECT id FROM exposure WHERE list_id = @list AND position = @row AND track_id = @track", ("@list", listId), ("@row", listRow), ("@track", entry.TrackId));
             return connection.Insert(
                 """
                 INSERT INTO play_event (
                     track_id, recording_id, session_id, started_at_utc, tz_offset_min, ended_at_utc,
                     duration_ms, played_ms, max_pos_ms, end_reason, surface_type, surface_id,
                     initiated_by, route, route_name, prev_track_id, signal_ignore,
-                    pause_reason, paused_at_utc, last_checkpoint_at_utc, counted, exposure_id)
+                    pause_reason, paused_at_utc, last_checkpoint_at_utc, counted, exposure_id, excluded, list_id, list_row, rec_surface)
                 VALUES (
                     @track, @recording, @session, @started, @tz, NULL,
                     @duration, 0, @maxPos, NULL, @surfaceType, @surfaceId,
                     @initiatedBy, @route, @routeName, @prevTrack, NULL,
-                    NULL, NULL, @started, 0, @exposure)
+                    NULL, NULL, @started, 0, @exposure, @excluded, @list, @row, coalesce(
+                        (SELECT surface FROM exposure WHERE id = @exposure),
+                        (SELECT coalesce(source, kind) FROM playlist WHERE kind = 'generated' AND @surfaceType = 'playlist' AND CAST(id AS TEXT) = @surfaceId)))
                 """,
                 ("@track", entry.TrackId),
                 ("@recording", recordingId),
@@ -90,7 +95,10 @@ public sealed class PlayEventRepository
                 ("@route", entry.Route.ToCode()),
                 ("@routeName", entry.RouteName),
                 ("@prevTrack", entry.PrevTrackId),
-                ("@exposure", entry.ExposureId));
+                ("@exposure", exposure),
+                ("@list", listId),
+                ("@row", listRow),
+                ("@excluded", entry.Excluded));
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -159,6 +167,26 @@ public sealed class PlayEventRepository
     }
 
     /// <summary>
+    /// Writes at once that an open listen met «Не учитывать эту сессию»: the mode is kept only in memory, and the process may end
+    /// before the listen does.
+    /// </summary>
+    /// <param name="eventId">
+    /// Primary key of the open event.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels while waiting for the writer.
+    /// </param>
+    /// <returns>
+    /// A task that completes after the commit.
+    /// </returns>
+    internal async Task ExcludeAsync(long eventId, CancellationToken cancellationToken = default)
+    {
+        await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _writer.ExecuteAsync(
+            connection => connection.Execute("UPDATE play_event SET excluded = 1 WHERE id = @id AND excluded = 0", ("@id", eventId)), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Closes an open listening event and, if it qualifies as a counted play, updates <c>listen_stats</c> in the same transaction.
     /// </summary>
     /// <param name="eventId">
@@ -191,6 +219,12 @@ public sealed class PlayEventRepository
     /// <param name="cancellationToken">
     /// Cancels while waiting for the writer.
     /// </param>
+    /// <param name="excluded">
+    /// The listen belongs to a session with «Не учитывать эту сессию»: it stays in the history and tells nothing about the taste.
+    /// </param>
+    /// <param name="reactionSkip">
+    /// «Не сейчас» ended the listen: the reaction is written by itself, and the skip says nothing more about the taste.
+    /// </param>
     /// <returns>
     /// <see langword="true"/> if the closed event counted as a play; otherwise <see langword="false"/>.
     /// </returns>
@@ -204,7 +238,9 @@ public sealed class PlayEventRepository
         long? durationMs = null,
         PauseReason? pauseReason = null,
         long? pausedAtUtc = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool excluded = false,
+        bool reactionSkip = false)
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         return await _writer.ExecuteAsync(connection =>
@@ -248,6 +284,17 @@ public sealed class PlayEventRepository
                 ("@pausedAt", pausedAtUtc),
                 ("@counted", counted ? 1 : 0),
                 ("@id", eventId));
+            if (excluded)
+            {
+                connection.Execute("UPDATE play_event SET excluded = 1 WHERE id = @id", ("@id", eventId));
+            }
+
+            if (reactionSkip)
+            {
+                connection.Execute("UPDATE play_event SET reaction_skip = 1 WHERE id = @id", ("@id", eventId));
+            }
+
+            Recommendations.Signals.ListenOutcomes.Record(connection, eventId);
 
             if (counted)
             {
@@ -298,6 +345,7 @@ public sealed class PlayEventRepository
                     ("@ended", item.EndedAt),
                     ("@counted", counted ? 1 : 0),
                     ("@id", item.Id));
+                Recommendations.Signals.ListenOutcomes.Record(connection, item.Id);
 
                 if (counted)
                 {
@@ -381,6 +429,24 @@ public sealed class PlayEventRepository
         return await _writer.Database.ReadAsync<IReadOnlyList<PlayEventRecord>>(
             connection => connection.Query(SelectColumns + " ORDER BY id ASC", ReadRecord),
             cancellationToken).ConfigureAwait(false);
+    }
+
+    // The queue may have been started from an edition that was replaced since: then only what the queue itself knows is used.
+    private static (string? List, int? Row) ListRowOf(SqliteConnection connection, NewPlayEvent entry)
+    {
+        if (entry.ListRow is not null || entry.SurfaceType != PlaybackSurfaces.Playlist || entry.SurfaceId is null)
+        {
+            return (entry.ListId, entry.ListRow);
+        }
+
+        return connection.Query(
+            """
+            SELECT 'playlist:' || p.id || ':' || p.modified_at, i.pos FROM playlist p JOIN playlist_item i ON i.playlist_id = p.id
+            WHERE p.kind = 'generated' AND CAST(p.id AS TEXT) = @id AND i.track_id = @track
+                AND (@list IS NULL OR 'playlist:' || p.id || ':' || p.modified_at = @list) ORDER BY i.pos LIMIT 1
+            """,
+            r => ((string?)r.GetString(0), (int?)r.GetInt32(1)), ("@id", entry.SurfaceId), ("@track", entry.TrackId), ("@list", entry.ListId))
+            .DefaultIfEmpty((entry.ListId, null)).First();
     }
 
     private static PlayEventRecord ReadRecord(SqliteDataReader r) => new(

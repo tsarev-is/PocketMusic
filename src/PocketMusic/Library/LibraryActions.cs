@@ -12,6 +12,7 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
+using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
@@ -30,8 +31,9 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     IStorageAccess storage, IAppDirectories directories, IImagePicker picker, TimeProvider time, ILogger<LibraryActions> logger,
     IHaptics? haptics = null, IAccessibilityAnnouncer? speech = null, Core.Library.Data.LibraryDbWriter? writer = null, Core.Library.Artwork.ThumbnailCache? thumbnails = null,
     IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null, Core.Metadata.CoverArt.CoverPolicy? covers = null,
-    IAlbumFileActions? albumFiles = null) : ITrackMenuPresenter
+    IAlbumFileActions? albumFiles = null, Recommendations.RecommendationActions? recommendations = null) : ITrackMenuPresenter
 {
+    internal Recommendations.RecommendationActions? Recommendations => recommendations;
     internal IPublishFileSystem Files { get; } = files ?? new LocalFileSystem();
     internal LibraryMosaicCache? Mosaics { get; } = thumbnails == null ? null : new(thumbnails);
 
@@ -162,19 +164,25 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     {
         await favorites.EnsureLoadedAsync();
         LibraryAction[][] groups;
+        var excluded = false;
         if (row.Kind == Section.Tracks)
         {
             var artists = await catalogue.ArtistsAsync(row.Id);
             var menu = TrackMenuBuilder.Build(row.Status, favorites.IsTrackFavorite(row.Id), await catalogue.HasLyricsAsync(row.Id),
-                model?.Target is PlaylistRef, model?.Target is AlbumRef || row.ReleaseId == null,
-                artists.Count == 0 || (model?.Target is ArtistRef a && artists.Count == 1 && artists[0].Id == a.ArtistId));
+                model is { Target: PlaylistRef, Generated: false }, model?.Target is AlbumRef || row.ReleaseId == null,
+                artists.Count == 0 || (model?.Target is ArtistRef a && artists.Count == 1 && artists[0].Id == a.ArtistId),
+                recommendations is not null);
             if (model?.Editing == true) menu.Insert(0, [Up, Down]);
             groups = menu.ToArray();
         }
-        else groups = ObjectMenuBuilder.Build(row.Kind, (await pins.ReadAsync()).Any(p => p.Target == PinOf(row)),
-            favorites.IsReleaseFavorite(row.Id), row.Kind == Section.Playlists && row.Id == 0);
+        else
+        {
+            groups = ObjectMenuBuilder.Build(row.Kind, (await pins.ReadAsync()).Any(p => p.Target == PinOf(row)),
+                favorites.IsReleaseFavorite(row.Id), row.Kind == Section.Playlists && row.Id == 0, recommendations is not null, row.Status == "generated");
+            excluded = row.Kind == Section.Playlists && row.Id != 0 && recommendations is not null && await playlists.IsExcludedAsync(row.Id);
+        }
         var items = groups.Select(group => group.Select(action =>
-            Item(action, () => ExecuteAsync(action, row, model, surface)))).ToList();
+            Marked(Item(action, () => ExecuteAsync(action, row, model, surface)), action == ExcludeFromRecommendations && excluded))).ToList();
         if (row.Kind == Section.Albums && covers is not null && Sheets is { } albumHost)
         {
             var details = new AlbumCoverDetailsViewModel(row.Id, covers);
@@ -242,9 +250,13 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         Next or Append or Replace => Icons.QueueMusic,
         ToPlaylist => Icons.PlaylistAdd,
         Lyrics => Icons.Lyrics,
-        Hide => Icons.Block,
+        LessLike => Icons.Remove,
+        Hide or Never or ExcludeFromRecommendations => Icons.Block,
         _ => Icons.ChevronRight,
     }, () => { Run(execute); return null; }, IsDestructive: action is Trash or Delete);
+
+    private static MenuAction Marked(MenuAction item, bool on) =>
+        on ? item with { Glyph = Icons.CheckCircle, State = RecommendationTexts.On } : item;
 
     internal void Menu(string title, string subtitle, IEnumerable<IEnumerable<MenuAction>> groups)
     {
@@ -284,6 +296,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         var index = start == null ? 0 : ids.IndexOf(start.Value);
         if (index < 0) return false;
         var context = new QueueContext(LibraryScreenModel.Source(spec, title), ids, index, shuffle, Math.Max(0, startPositionMs));
+        if (spec.Playlist is { } list && recommendations is not null && await recommendations.Exposures.EditionAsync(list, ids) is { } edition)
+            context = context with { ListId = edition.ListId, ListRows = edition.Rows };
         if (replace) await playback.ReplaceQueue(context);
         else await playback.PlayContext(context);
         return true;
@@ -383,6 +397,15 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 if (Shell?.SelectedTab.Stack.Top.Target == new PlaylistRef(row.Id)) Shell.SelectedTab.Stack.Pop();
                 Notice(string.Format(Strings.LibPlaylistDeleted, row.Title), undo);
                 return;
+            case LessLike:
+                if (recommendations is not null && Sheets is { } reactionHost) await recommendations.ShowLessLikeAsync(reactionHost, row.Id, surface);
+                return;
+            case Never:
+                if (recommendations is not null) await recommendations.NeverAsync(new(FeedbackTargetType.Artist, row.Id, row.Title), surface);
+                return;
+            case ExcludeFromRecommendations:
+                await SetExcludedAsync(row.Id, !await playlists.IsExcludedAsync(row.Id));
+                return;
             case Up:
             case Down:
                 if (spec.Playlist is long playlist)
@@ -396,6 +419,13 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 }
                 return;
         }
+    }
+
+    internal async Task SetExcludedAsync(long playlist, bool excluded)
+    {
+        await playlists.SetExcludedAsync(playlist, excluded);
+        Notice(excluded ? RecommendationTexts.PlaylistExcluded : RecommendationTexts.PlaylistCounted,
+            new(() => playlists.SetExcludedAsync(playlist, !excluded)));
     }
 
     internal event Action? FindingChanged;

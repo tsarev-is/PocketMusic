@@ -35,10 +35,13 @@ public sealed class NetworkTrackDownloads(YouTubeMusicSearch search, YouTubeAlbu
     /// <param name="token">
     /// Cancels the look-ups that come before the job.
     /// </param>
+    /// <param name="exposureId">
+    /// The shown recommendation the copy stands for (<c>exposure.id</c>); the finished download is credited to it.
+    /// </param>
     /// <returns>
     /// The job.
     /// </returns>
-    public async Task<long> DownloadAsync(NormalizedCopy shown, CancellationToken token = default)
+    public async Task<long> DownloadAsync(NormalizedCopy shown, CancellationToken token = default, long? exposureId = null)
     {
         var copy = shown.Raw.Officiality < 1.0 ? await ReleaseAudioAsync(shown, token).ConfigureAwait(false) ?? shown : shown;
         var request = NetworkDownloads.Track(copy with { TargetIsrc = shown.TargetIsrc });
@@ -55,6 +58,9 @@ public sealed class NetworkTrackDownloads(YouTubeMusicSearch search, YouTubeAlbu
             };
         }
 
+        // The count belongs to the copy that was recommended; another source counts differently.
+        if (exposureId is { } exposure)
+            request = request with { Recommendation = new RecommendedDownload(exposure, shown.Raw.Source == copy.Raw.Source ? shown.Raw.Popularity : null) };
         return await downloads.EnqueueAsync(request).ConfigureAwait(false);
     }
 

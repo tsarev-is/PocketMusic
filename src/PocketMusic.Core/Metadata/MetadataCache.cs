@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
 
@@ -111,14 +112,37 @@ public sealed class MetadataCache(LibraryDbWriter writer, TimeProvider time, ILo
     /// </returns>
     public Task PutAsync(string provider, string key, string payload, TimeSpan? ttl, CancellationToken cancellationToken = default)
     {
-        var now = time.GetUtcNow().ToUnixTimeMilliseconds();
-        return writer.ExecuteAsync(c => c.Execute(
-            """
-            INSERT INTO metadata_cache (provider, key, payload, fetched_at, ttl) VALUES (@p, @k, @v, @at, @ttl)
-            ON CONFLICT (provider, key) DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at, ttl = excluded.ttl
-            """,
-            ("@p", provider), ("@k", key), ("@v", payload), ("@at", now), ("@ttl", ttl is { } t ? (long)t.TotalSeconds : null)), cancellationToken);
+        var now = time.GetUtcNow();
+        return writer.ExecuteAsync(c => Put(c, provider, key, payload, ttl, now), cancellationToken);
     }
+
+    /// <summary>
+    /// Stores an answer inside a transaction that also writes what was made of it: the answer is not fresh without its results.
+    /// </summary>
+    /// <param name="connection">
+    /// The write connection.
+    /// </param>
+    /// <param name="provider">
+    /// The service.
+    /// </param>
+    /// <param name="key">
+    /// The key of the request.
+    /// </param>
+    /// <param name="payload">
+    /// The answer.
+    /// </param>
+    /// <param name="ttl">
+    /// How long it is current; <see langword="null"/> keeps it for good.
+    /// </param>
+    /// <param name="now">
+    /// The time of the answer.
+    /// </param>
+    internal static void Put(SqliteConnection connection, string provider, string key, string payload, TimeSpan? ttl, DateTimeOffset now) => connection.Execute(
+        """
+        INSERT INTO metadata_cache (provider, key, payload, fetched_at, ttl) VALUES (@p, @k, @v, @at, @ttl)
+        ON CONFLICT (provider, key) DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at, ttl = excluded.ttl
+        """,
+        ("@p", provider), ("@k", key), ("@v", payload), ("@at", now.ToUnixTimeMilliseconds()), ("@ttl", ttl is { } t ? (long)t.TotalSeconds : null));
 
     /// <summary>
     /// Removes an answer.

@@ -102,6 +102,13 @@ public sealed class OutboundIntent
     public static OutboundIntent TrackDetails => new(OutboundOperation.FileEnrichment);
 
     /// <summary>
+    /// The daily batch of «Похожесть и новые релизы»: over Wi-Fi only, and not while music plays, so that the time of a request does not
+    /// tell what is being listened to.
+    /// </summary>
+    internal static OutboundIntent Similarity(Func<bool> mayDispatch) =>
+        new(OutboundOperation.ArtistSimilarity, wifiOnly: true) { MayDispatch = mayDispatch };
+
+    /// <summary>
     /// The daily check of the new releases of the followed artists: on Wi-Fi only, and never while music plays.
     /// </summary>
     /// <param name="mayDispatch">

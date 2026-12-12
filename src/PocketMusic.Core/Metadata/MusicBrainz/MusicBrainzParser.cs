@@ -96,6 +96,35 @@ public static class MusicBrainzParser
         return (releases, Number(document.RootElement, "release-count") ?? releases.Count);
     }
 
+    internal static IReadOnlyList<MbArtistRelation> ParseArtistRelations(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var result = new List<MbArtistRelation>();
+        foreach (var relation in List(document.RootElement, "relations"))
+        {
+            if (!relation.TryGetProperty("artist", out var artist) || Text(artist, "id") is not { Length: > 0 } id || Text(artist, "name") is not { Length: > 0 } name)
+            {
+                continue;
+            }
+
+            var forward = Text(relation, "direction") != "backward";
+            MbArtistRelationKind? kind = Text(relation, "type") switch
+            {
+                "member of band" or "subgroup" => forward ? MbArtistRelationKind.MemberOf : MbArtistRelationKind.HasMember,
+                "collaboration" or "supporting musician" or "instrumental supporting musician" or "vocal supporting musician" => MbArtistRelationKind.WorkedWith,
+                _ => null,
+            };
+
+            // A member who left and came back, or plays several instruments, is listed once for each.
+            if (kind is { } known && !result.Any(r => r.ArtistId == id && r.Kind == known))
+            {
+                result.Add(new MbArtistRelation(id, name, known));
+            }
+        }
+
+        return result;
+    }
+
     internal static MbReleaseGroup ReleaseGroup(JsonElement element)
     {
         var secondary = element.TryGetProperty("secondary-types", out var types) && types.ValueKind == JsonValueKind.Array
