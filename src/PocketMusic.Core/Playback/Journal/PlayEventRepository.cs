@@ -135,7 +135,7 @@ public sealed class PlayEventRepository
         CancellationToken cancellationToken = default)
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        await _writer.ExecuteAsync(connection =>
+        await _writer.SavePlaybackCheckpointAsync(connection =>
         {
             connection.Execute(
                 """

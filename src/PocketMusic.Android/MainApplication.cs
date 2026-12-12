@@ -95,6 +95,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             Services.GetRequiredService<ILogger<MainApplication>>().LogWarning(exception, "Settings could not be loaded at startup.");
         }
         Services.GetRequiredService<PlaybackSettingsBridge>();
+        PocketMusic.Stats.StatisticsView.Register(Services.GetRequiredService<PageRegistry>(),
+            () => Services.GetRequiredService<PocketMusic.Stats.StatisticsViewModel>());
         SettingsPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Health.HealthPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         Services.GetRequiredService<PocketMusic.Health.BetterCopyFlow>();
@@ -389,6 +391,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PlaybackMessagePresenter>();
         services.AddSingleton<IHomeSource, LibraryHomeSource>();
         services.AddSingleton<HomeViewModel>();
+        services.AddSingleton<PocketMusic.Core.Recommendations.Stats.IStatistics, PocketMusic.Core.Recommendations.Stats.StatisticsReader>();
+        services.AddTransient<PocketMusic.Stats.StatisticsViewModel>();
         // Local search: the FTS5 index, the search service, the history, on-device voice input and the tab root.
         services.AddSingleton<PocketMusic.Core.Search.Index.SearchIndexMaintainer>();
         services.AddSingleton<PocketMusic.Core.Search.Index.ISearchIndexStatus>(sp => sp.GetRequiredService<PocketMusic.Core.Search.Index.SearchIndexMaintainer>());

@@ -140,6 +140,8 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// </summary>
     public bool CanOpenSettings => _navigator.CanOpen(new SettingsRef());
 
+    internal void OpenStatistics() => _navigator.Open(new Stats.StatisticsRef());
+
     /// <summary>
     /// Gets whether the empty state offers «Импорт истории». The page is registered by this change; older hosts do not show the button.
     /// </summary>

@@ -21,6 +21,13 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     private TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task? _consumer;
     private readonly Action<SqliteConnection>[] _afterWrite;
+    private long _listeningRevision;
+
+    /// <summary>
+    /// Version of the library and listening journal for cached reports. Playback progress
+    /// checkpoints leave this unchanged until the play closes.
+    /// </summary>
+    internal long ListeningRevision => Interlocked.Read(ref _listeningRevision);
 
     public LibraryDbWriter(LibraryDatabase database, ILogger<LibraryDbWriter> logger, IEnumerable<Action<SqliteConnection>>? afterWrite = null)
     {
@@ -104,7 +111,10 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     /// <returns>
     /// The result of <paramref name="work"/> after the commit.
     /// </returns>
-    public Task<T> ExecuteAsync<T>(Func<SqliteConnection, T> work, CancellationToken cancellationToken = default)
+    public Task<T> ExecuteAsync<T>(Func<SqliteConnection, T> work, CancellationToken cancellationToken = default) =>
+        WriteAsync(work, cancellationToken, playbackCheckpoint: false);
+
+    private Task<T> WriteAsync<T>(Func<SqliteConnection, T> work, CancellationToken cancellationToken, bool playbackCheckpoint)
     {
         return EnqueueAsync(connection =>
         {
@@ -121,6 +131,7 @@ public sealed class LibraryDbWriter : IAsyncDisposable
             }
 
             transaction.Commit();
+            if (!playbackCheckpoint) Interlocked.Increment(ref _listeningRevision);
             return Task.FromResult(result);
         }, cancellationToken);
     }
@@ -137,14 +148,22 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     /// <returns>
     /// A task that completes after the commit.
     /// </returns>
-    public Task ExecuteAsync(Action<SqliteConnection> work, CancellationToken cancellationToken = default)
-    {
-        return ExecuteAsync(connection =>
+    public Task ExecuteAsync(Action<SqliteConnection> work, CancellationToken cancellationToken = default) =>
+        WriteAsync(work, cancellationToken, playbackCheckpoint: false);
+
+    /// <summary>
+    /// Persists transient playback progress without expiring listening reports. Use the regular
+    /// write path for event closure and changes to the library.
+    /// </summary>
+    internal Task SavePlaybackCheckpointAsync(Action<SqliteConnection> work, CancellationToken cancellationToken = default) =>
+        WriteAsync(work, cancellationToken, playbackCheckpoint: true);
+
+    private Task WriteAsync(Action<SqliteConnection> work, CancellationToken cancellationToken, bool playbackCheckpoint) =>
+        WriteAsync(connection =>
         {
             work(connection);
             return true;
-        }, cancellationToken);
-    }
+        }, cancellationToken, playbackCheckpoint);
 
     /// <summary>
     /// Runs <paramref name="work"/> while the writing connection is closed: the queue is paused behind it, the WAL is merged
@@ -170,6 +189,7 @@ public sealed class LibraryDbWriter : IAsyncDisposable
                 try
                 {
                     await work().ConfigureAwait(false);
+                    Interlocked.Increment(ref _listeningRevision);
                     completion.TrySetResult();
                 }
                 catch (Exception exception)

@@ -7,7 +7,7 @@ using PocketMusic.DesignSystem.Controls;
 namespace PocketMusic.Shell;
 
 /// <summary>
-/// The header of a tab page: a left-aligned <c>title1</c> 16 dp under the status bar, an optional action at the right edge
+/// The header of a tab page: a left-aligned <c>title1</c> 16 dp under the status bar, optional actions at the right edge
 /// («⋮» or the settings), and under it the slot where the shell shows the scan and import strips of the current screen.
 /// </summary>
 public sealed class RootHeader : StackPanel
@@ -22,12 +22,12 @@ public sealed class RootHeader : StackPanel
     /// The name of the title element.
     /// </param>
     /// <param name="action">
-    /// The action at the right edge, if the root has one.
+    /// The actions at the right edge, if any.
     /// </param>
     /// <param name="back">
     /// Optional back button for a page pushed on the tab stack.
     /// </param>
-    public RootHeader(string title, string titleName, Button? action = null, Button? back = null)
+    public RootHeader(string title, string titleName, Control? action = null, Button? back = null)
     {
         Name = "RootHeaderBar";
         Title = Ui.Text(title, "Title1");

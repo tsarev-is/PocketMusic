@@ -26,6 +26,11 @@ public static class Icons
     public const string AudioFile = "\ueb82";
 
     /// <summary>
+    /// Material symbol bar_chart (U+E26B).
+    /// </summary>
+    public const string BarChart = "\ue26b";
+
+    /// <summary>
     /// Material symbol block (U+F08C).
     /// </summary>
     public const string Block = "\uf08c";

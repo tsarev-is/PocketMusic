@@ -57,7 +57,10 @@ public sealed class HomeView : Grid
 
         _settings = Ui.IconButton(Icons.Settings, ShellTexts.Settings, model.OpenSettings);
         _settings.Name = "SettingsButton";
-        _header = new RootHeader(ShellTexts.Home, "RootHeader", _settings) { Name = "HomeHeader" };
+        var stats = Ui.IconButton(Icons.BarChart, Stats.StatsText.Title, model.OpenStatistics);
+        stats.Name = "StatisticsButton";
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { stats, _settings } };
+        _header = new RootHeader(ShellTexts.Home, "RootHeader", actions) { Name = "HomeHeader" };
         _header.RenderTransform = _headerShift;
         _header.VerticalAlignment = VerticalAlignment.Top;
         _header.ZIndex = 1;

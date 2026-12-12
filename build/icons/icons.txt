@@ -2,6 +2,7 @@ add e145
 album e019
 arrow_back e5c4
 audio_file eb82
+bar_chart e26b
 block f08c
 bluetooth e1a7
 check e668

@@ -72,7 +72,7 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
     {
         await writer.Ready.ConfigureAwait(false);
         var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
-        await writer.ExecuteAsync(connection =>
+        await writer.SavePlaybackCheckpointAsync(connection =>
         {
             var start = clock.GetTimestamp();
             var queue = snapshot.Queue;

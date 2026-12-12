@@ -50,7 +50,7 @@ public sealed class ResumePointRepository
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         var json = writeSourceTracks ? SerializeTrackIds(point.SourceTrackIds) : null;
-        await _writer.ExecuteAsync(connection =>
+        await _writer.SavePlaybackCheckpointAsync(connection =>
         {
             connection.Execute(
                 """
