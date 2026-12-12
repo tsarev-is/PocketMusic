@@ -232,8 +232,8 @@ public static class NetworkPolicy
             return DownloadReason.NoNetwork;
         }
 
-        // An upgrade waits for a network without a tariff; «Только по Wi-Fi» of its source, when it has one, holds as well.
-        if (job.IsUpgrade && !network.IsTariffFree)
+        // An upgrade and a nightly find wait for a network without a tariff; «Только по Wi-Fi» of its source, when it has one, holds as well.
+        if ((job.IsUpgrade || job.RunsAtNight) && !network.IsTariffFree)
             return DownloadReason.WifiRequired;
         return job.WifiOnly && !network.IsUnmetered ? DownloadReason.WifiRequired : DownloadReason.None;
     }

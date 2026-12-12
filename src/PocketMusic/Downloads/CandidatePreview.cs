@@ -17,9 +17,14 @@ public sealed class CandidatePreview(PreviewController preview) : ICandidatePrev
     /// <inheritdoc />
     public void Play(DownloadCandidate candidate)
     {
+        if (!PreviewController.CanPreview(candidate.Source))
+            return;
         var prefix = candidate.Source + ":";
         var id = candidate.Ref.StartsWith(prefix, StringComparison.Ordinal) ? candidate.Ref[prefix.Length..] : candidate.Ref;
-        var raw = new RawResult(RawKind.Track, candidate.Source, id, candidate.Title, [], null, candidate.DurationMs, 0.5);
+        var raw = new RawResult(RawKind.Track, candidate.Source, id, candidate.Title, [], null, candidate.DurationMs, 0.5)
+        {
+            ArtistId = candidate.PageId, AlbumId = candidate.ReleaseId,
+        };
         _ = preview.StartAsync(ResultNormalizer.Normalize(raw));
     }
 }

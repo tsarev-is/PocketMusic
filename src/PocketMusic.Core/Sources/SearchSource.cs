@@ -367,6 +367,40 @@ public interface ISearchSource
     /// Whether the source sends its own Latin variant of a Cyrillic query (SoundCloud); the search then gives it only the owner's text.
     /// </summary>
     bool PlansOwnVariants => false;
+
+    /// <summary>
+    /// Looks for the copies of one known recording with as few requests as the source allows: work without a press of the owner asks for
+    /// nothing it does not need. By default the tracks of the whole search.
+    /// </summary>
+    /// <param name="query">
+    /// The artist and the title.
+    /// </param>
+    /// <param name="suits">
+    /// Tells whether a result may be the recording: a source that needs one more request per result makes it only for such ones.
+    /// </param>
+    /// <param name="intent">
+    /// The permission of the requests.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the look-up.
+    /// </param>
+    /// <returns>
+    /// The tracks found.
+    /// </returns>
+    /// <exception cref="SourceSearchException">
+    /// The source is switched off or did not answer.
+    /// </exception>
+    async Task<IReadOnlyList<RawResult>> FindTracksAsync(string query, Func<RawResult, bool> suits, OutboundIntent intent, CancellationToken token)
+    {
+        var found = new List<RawResult>();
+        await foreach (var result in SearchAsync(query, intent, token).ConfigureAwait(false))
+        {
+            if (result.Kind == RawKind.Track)
+                found.Add(result);
+        }
+
+        return found;
+    }
 }
 
 /// <summary>

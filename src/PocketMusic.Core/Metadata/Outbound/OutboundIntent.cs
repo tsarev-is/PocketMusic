@@ -32,7 +32,62 @@ public sealed class OutboundIntent
     /// </summary>
     internal bool TariffFreeOnly { get; init; }
 
-    internal Func<bool>? MayDispatch { get; init; }
+    internal Func<bool>? MayDispatch { get; set; }
+
+    /// <summary>
+    /// Tells whether the work may still ask a service: one that limited the rate is left alone. <see langword="null"/> asks every one.
+    /// </summary>
+    internal Func<OutboundProvider, bool>? MayAsk { get; set; }
+
+    /// <summary>
+    /// Hears that a service limits the rate of the requests, with the wait it asked for.
+    /// </summary>
+    internal Action<OutboundProvider, TimeSpan?>? Limited { get; set; }
+
+    /// <summary>
+    /// Keeps the pace of work without a press: every request and every process waits here for the turn of its source.
+    /// </summary>
+    internal Func<OutboundProvider, CancellationToken, Task>? Pace { get; set; }
+
+    /// <summary>
+    /// Whether the requests wait for the pace of their source. Such work repeats nothing by itself within one look-up: the next night does.
+    /// </summary>
+    internal bool IsPaced => Pace is not null;
+
+    // The turns taken before the time of a request began to run.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<OutboundProvider, int> _turns = new();
+
+    /// <summary>
+    /// Takes the turn of the next request to a source ahead, before the time of the request begins to run.
+    /// </summary>
+    internal async Task WaitForTurnAsync(OutboundProvider provider, CancellationToken token)
+    {
+        if (Pace is not { } pace)
+            return;
+        await pace(provider, token).ConfigureAwait(false);
+        _turns.AddOrUpdate(SourceOf(provider), 1, (_, taken) => taken + 1);
+    }
+
+    /// <summary>
+    /// The turn of a request or a process that leaves now: one taken ahead, or the next one of the source.
+    /// </summary>
+    internal async Task TakeTurnAsync(OutboundProvider provider, CancellationToken token)
+    {
+        if (Pace is not { } pace)
+            return;
+        var source = SourceOf(provider);
+        while (_turns.TryGetValue(source, out var taken) && taken > 0)
+        {
+            if (_turns.TryUpdate(source, taken - 1, taken))
+                return;
+        }
+
+        await pace(provider, token).ConfigureAwait(false);
+    }
+
+    // Both hosts of YouTube are one source.
+    internal static OutboundProvider SourceOf(OutboundProvider provider) =>
+        provider == OutboundProvider.YouTube ? OutboundProvider.YouTubeMusic : provider;
 
     /// <summary>
     /// Runs right before every request of the operation goes out, repeats and redirects included: it counts them, and throws to keep one back.
@@ -43,7 +98,7 @@ public sealed class OutboundIntent
 
     internal long? GrantEpoch { get; init; }
 
-    internal Guid RunId { get; } = Guid.NewGuid();
+    internal Guid RunId { get; init; } = Guid.NewGuid();
 
     internal OutboundIntent ForCoverAlbum() => new(Operation, WifiOnly)
     {
@@ -81,12 +136,12 @@ public sealed class OutboundIntent
     /// <summary>
     /// Opening or retrying the selected artist’s discography.
     /// </summary>
-    public static OutboundIntent ArtistDiscography => new(OutboundOperation.ArtistCatalog);
+    public static OutboundIntent ArtistDiscography => CurrentAutomatic?.Intent ?? new(OutboundOperation.ArtistCatalog);
 
     /// <summary>
     /// An explicit request to find copies for the selection.
     /// </summary>
-    public static OutboundIntent FindSelectedCopies => new(OutboundOperation.CopyLookup);
+    public static OutboundIntent FindSelectedCopies => CurrentAutomatic?.Intent ?? new(OutboundOperation.CopyLookup);
 
     /// <summary>
     /// A user-selected download with its original network constraint.
@@ -184,7 +239,14 @@ public sealed class OutboundIntent
 /// <param name="MayDispatch">
 /// Tells whether a request may go out now (no music plays).
 /// </param>
-internal sealed record AutomaticWork(Func<bool> Allowed, Func<bool>? MayDispatch = null);
+internal sealed record AutomaticWork(Func<bool> Allowed, Func<bool>? MayDispatch = null)
+{
+    /// <summary>
+    /// The label of the look-ups the work makes through the code of the owner's actions: they go out as this work, under its consent, and
+    /// not as a press of the owner. <see langword="null"/> keeps their own labels.
+    /// </summary>
+    internal OutboundIntent? Intent { get; init; }
+}
 
 internal sealed class AutomaticScope(AutomaticWork? previous) : IDisposable
 {

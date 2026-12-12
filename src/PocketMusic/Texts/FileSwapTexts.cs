@@ -95,6 +95,8 @@ public static class FileSwapTexts
             return RecordingConflict;
         if (review.Status.Reason == FileSwapService.IsrcConflict)
             return IsrcConflict;
+        if (review.Candidates.Any(c => c.Decision is { Decision: PocketMusic.Core.Analysis.CopyDecision.DifferentRecording }))
+            return RecheckTexts.Mismatch;
         if (review.Candidates.Select(c => c.Decision).OfType<CopyCheck>().FirstOrDefault(c => c.Decision == PocketMusic.Core.Analysis.CopyDecision.NeedsReview)
             is not { } check)
             return null;

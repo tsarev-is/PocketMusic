@@ -101,10 +101,13 @@ public sealed class OperationGrant
     /// <param name="tariffFree">
     /// Whether the requests need a network without a tariff.
     /// </param>
+    /// <param name="run">
+    /// The entry of the journal the requests belong to, for work that goes on after a stop; a new one when it is <see langword="null"/>.
+    /// </param>
     /// <returns>
     /// The label of the requests, cancelled by a withdrawal; <see langword="null"/> without the consent.
     /// </returns>
-    internal async Task<OutboundIntent?> StartAsync(bool wifiOnly, CancellationToken token, bool tariffFree = false)
+    internal async Task<OutboundIntent?> StartAsync(bool wifiOnly, CancellationToken token, bool tariffFree = false, Guid? run = null)
     {
         if (_writer is null)
             return null;
@@ -113,7 +116,10 @@ public sealed class OperationGrant
         try
         {
             var grant = await _writer.Database.ReadAsync(Read, token).ConfigureAwait(false);
-            return grant.Enabled ? new OutboundIntent(Operation, wifiOnly) { GrantEpoch = grant.Epoch, OwnerCancellation = _lifetime.Token, TariffFreeOnly = tariffFree } : null;
+            return grant.Enabled ? new OutboundIntent(Operation, wifiOnly)
+            {
+                GrantEpoch = grant.Epoch, OwnerCancellation = _lifetime.Token, TariffFreeOnly = tariffFree, RunId = run ?? Guid.NewGuid(),
+            } : null;
         }
         finally
         {

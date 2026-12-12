@@ -70,6 +70,41 @@ public sealed record WishlistItem(long Id, string Source, string SourceId, strin
     public int CopyCount { get; init; }
 
     /// <summary>
+    /// Which copies the nightly recheck downloads for the item.
+    /// </summary>
+    public WishlistMode Mode { get; init; }
+
+    /// <summary>
+    /// The last nightly check.
+    /// </summary>
+    public DateTimeOffset? RecheckedAt { get; init; }
+
+    /// <summary>
+    /// The nights in a row in which a source did not answer.
+    /// </summary>
+    internal int RecheckFailures { get; init; }
+
+    /// <summary>
+    /// The quality of the best sure copy below the target («MP3 128»), for <see cref="WishlistSearchState.BelowTarget"/>.
+    /// </summary>
+    public string? FoundBelowTarget { get; init; }
+
+    internal long? ActiveDownloadId { get; init; }
+
+    /// <summary>
+    /// The track a download of this wish published.
+    /// </summary>
+    internal long? OwnedTrackId { get; init; }
+
+    // The refused copies go with the item through «Убрано · Отменить».
+    internal string Rejections { get; init; } = "[]";
+
+    /// <summary>
+    /// Whether the last search was the nightly one («искали ночью»).
+    /// </summary>
+    public bool SearchedAtNight => RecheckedAt is { } night && (LastSearchedAt is not { } day || night > day);
+
+    /// <summary>
     /// Creates a wishlist entry for the selected edition of an album.
     /// </summary>
     public static WishlistItem ForEdition(DiscographyEdition edition) => new(0, "Edition", edition.Id, null,
@@ -78,7 +113,23 @@ public sealed record WishlistItem(long Id, string Source, string SourceId, strin
 
 public enum WishlistKind { Recording, Release }
 
-public enum WishlistSearchState { New, Found, NoSource, NeedsChoice, Unavailable }
+public enum WishlistSearchState { New, Found, NoSource, NeedsChoice, Unavailable, BelowTarget }
+
+/// <summary>
+/// Which copies the nightly recheck downloads for a track of «Желаемое».
+/// </summary>
+public enum WishlistMode
+{
+    /// <summary>
+    /// «Любая копия»: any sure copy.
+    /// </summary>
+    Any,
+
+    /// <summary>
+    /// «Копия лучше»: only a sure copy that reaches the quality target.
+    /// </summary>
+    Better,
+}
 
 /// <summary>
 /// The wishlist in the library database (<c>external_item</c>, part of the open backup).
@@ -89,20 +140,25 @@ public enum WishlistSearchState { New, Found, NoSource, NeedsChoice, Unavailable
 /// <param name="time">
 /// The clock.
 /// </param>
-public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
+public sealed partial class WishlistStore(LibraryDbWriter writer, TimeProvider time)
 {
     private const string Columns = """
         id, source, source_id, url, title, artist, album, duration_ms, created_at, edition_json,
         origin, last_searched_at, search_state, copy_count, import_batches,
         (SELECT group_concat(value, ' · ') FROM (SELECT DISTINCT value FROM json_each(import_batches))),
         (SELECT json_group_array(key) FROM json_each(import_batches)
-         WHERE key NOT IN (SELECT batch_key FROM history_import UNION SELECT batch_key FROM transfer_batch)), kind
+         WHERE key NOT IN (SELECT batch_key FROM history_import UNION SELECT batch_key FROM transfer_batch)), kind,
+        recheck_mode, recheck_at, recheck_failures, found_below_target,
+        (SELECT json_group_array(json_array(source, source_id)) FROM wishlist_rejection WHERE item_id=external_item.id),
+        active_download_id, owned_track_id
         """;
 
     /// <summary>
     /// Raised when the list changed.
     /// </summary>
     public event Action? Changed;
+
+    internal TimeProvider Time => time;
 
     /// <summary>
     /// Adds a recording; a copy that is already in the list is not added twice.
@@ -178,7 +234,14 @@ public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
             if (!Insert(c, item))
                 return false;
             if (restoring)
-                RestoreContributions(c, item, c.Scalar<long>("SELECT last_insert_rowid()"));
+            {
+                var id = c.Scalar<long>("SELECT last_insert_rowid()");
+                c.Execute("""
+                    INSERT OR IGNORE INTO wishlist_rejection (item_id, source, source_id)
+                    SELECT @id, json_extract(value,'$[0]'), json_extract(value,'$[1]') FROM json_each(@rejections)
+                    """, ("@id", id), ("@rejections", item.Rejections));
+                RestoreContributions(c, item, id);
+            }
             return true;
         }).ConfigureAwait(false);
         if (added)
@@ -196,8 +259,9 @@ public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
     private static bool Insert(SqliteConnection c, WishlistItem item) => c.Execute(
             """
             INSERT INTO external_item
-                (source,source_id,url,title,artist,album,duration_ms,created_at,kind,edition_json,origin,last_searched_at,search_state,copy_count,import_batches,recording_key,release_key)
-            VALUES (@source,@sid,@url,@title,@artist,@album,@duration,@now,@kind,@edition,@origin,@last,@state,@count,@batches,@key,@release)
+                (source,source_id,url,title,artist,album,duration_ms,created_at,kind,edition_json,origin,last_searched_at,search_state,copy_count,import_batches,recording_key,release_key,
+                 recheck_mode,recheck_at,recheck_failures,found_below_target,owned_track_id)
+            VALUES (@source,@sid,@url,@title,@artist,@album,@duration,@now,@kind,@edition,@origin,@last,@state,@count,@batches,@key,@release,@mode,@recheck,@failures,@below,@owned)
             ON CONFLICT(source, source_id) DO NOTHING
             """,
             ("@source", item.Source), ("@sid", item.SourceId), ("@url", item.Url), ("@title", item.Title), ("@artist", item.Artist),
@@ -207,7 +271,9 @@ public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
             ("@origin", item.Origin), ("@last", item.LastSearchedAt?.ToUnixTimeMilliseconds()),
             ("@state", item.SearchState.ToString()), ("@count", item.CopyCount), ("@batches", item.ImportBatches),
             ("@key", item.Kind == WishlistKind.Recording ? RecordingKey(item.Artist, item.Title) : null),
-            ("@release", item.Kind == WishlistKind.Release ? ReleaseKey(item.Artist, item.Title) : null)) > 0;
+            ("@release", item.Kind == WishlistKind.Release ? ReleaseKey(item.Artist, item.Title) : null),
+            ("@mode", ModeName(item.Mode)), ("@recheck", item.RecheckedAt?.ToUnixTimeMilliseconds()), ("@failures", item.RecheckFailures),
+            ("@below", item.FoundBelowTarget), ("@owned", item.OwnedTrackId)) > 0;
 
     private static string? EditionJson(DiscographyEdition? edition) =>
         edition is null ? null : JsonSerializer.Serialize(edition, DiscographyJson.Default.DiscographyEdition);
@@ -348,7 +414,7 @@ public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
     internal async Task SaveSearchAsync(long id, WishlistSearchState state, int count, WishlistItem? expected = null)
     {
         await writer.ExecuteAsync(c => c.Execute("""
-            UPDATE external_item SET last_searched_at=@time, search_state=@state, copy_count=@count
+            UPDATE external_item SET last_searched_at=@time, search_state=@state, copy_count=@count, recheck_failures=0, recheck_failed_on=NULL, found_below_target=NULL
             WHERE id=@id AND (@source IS NULL OR (source=@source AND source_id=@sid))
             """, ("@source", expected?.Source), ("@sid", expected?.SourceId), ("@id", id), ("@time", time.GetUtcNow().ToUnixTimeMilliseconds()), ("@state", state.ToString()), ("@count", count))).ConfigureAwait(false);
         Changed?.Invoke();
@@ -386,6 +452,13 @@ public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
                 ImportLabels = r.GetStringOrNull(15) ?? "",
                 ArchivedBatches = r.GetString(16),
                 Kind = r.GetString(17) == "release" ? WishlistKind.Release : WishlistKind.Recording,
+                Mode = r.GetString(18) == BetterMode ? WishlistMode.Better : WishlistMode.Any,
+                RecheckedAt = r.GetInt64OrNull(19) is { } night ? DateTimeOffset.FromUnixTimeMilliseconds(night) : null,
+                RecheckFailures = r.GetInt32(20),
+                FoundBelowTarget = r.GetStringOrNull(21),
+                Rejections = r.GetString(22),
+                ActiveDownloadId = r.GetInt64OrNull(23),
+                OwnedTrackId = r.GetInt64OrNull(24),
             };
 
     internal Task<WishlistItem?> GetAsync(long id) => writer.Database.ReadAsync(c =>
@@ -430,11 +503,25 @@ public sealed class WishlistStore(LibraryDbWriter writer, TimeProvider time)
 
     internal Task RemoveAcquiredAsync(long id) => RemoveCoreAsync(id, owner: false);
 
-    private async Task RemoveCoreAsync(long id, bool owner)
+    /// <summary>
+    /// Removes a wish whose track is in the collection, unless the owner chose another mode since it was judged.
+    /// </summary>
+    internal Task RemoveAcquiredAsync(long id, WishlistMode mode) => RemoveCoreAsync(id, owner: false,
+        c => c.Scalar<long>("SELECT count(*) FROM external_item WHERE id=@id AND recheck_mode=@mode", ("@id", id), ("@mode", ModeName(mode))) != 0);
+
+    /// <summary>
+    /// Removes a wish «Любая копия» whose own download was published.
+    /// </summary>
+    internal Task RemovePublishedAsync(long id, long job) => RemoveCoreAsync(id, owner: false,
+        c => c.Scalar<long>("SELECT count(*) FROM external_item WHERE id=@id AND recheck_mode='any' AND active_download_id=@job", ("@id", id), ("@job", job)) != 0);
+
+    private async Task RemoveCoreAsync(long id, bool owner, Func<SqliteConnection, bool>? still = null)
     {
         await writer.Ready.ConfigureAwait(false);
         if (await writer.ExecuteAsync(c =>
         {
+            if (still?.Invoke(c) == false)
+                return 0;
             if (owner)
                 c.Execute("""
                     UPDATE transfer_item SET state='removed_by_owner'

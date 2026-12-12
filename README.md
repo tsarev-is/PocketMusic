@@ -493,6 +493,18 @@ The Android part of the traffic count (`TrafficStats` with the yt-dlp of the pho
 
 Migration `0039_quality_upgrades` adds the consents, the budget, the pilot, the marks and the measured times. The marks and the states of the tracks are in the open part of a backup; the consents and the measurements stay on the phone.
 
+## Wishlist recheck
+
+«Перепроверять ночью» in «Загрузки → Желаемое» (the same switch as «Перепроверка желаемого» under «Внешние сервисы») searches copies for the wishlist without a press. It is off until «Включить» on the sheet «Что уходит наружу», and off again after a restore. Its operation `WishlistRecheck` sends the artist and the title of an item, then the ID of the chosen copy, to YouTube Music, SoundCloud and Bandcamp; the journal keeps one entry for a night and a service. Plays, ♥, the collection and the search history take no part, neither in the requests nor in the order.
+
+The JobScheduler job 7017 runs `RecheckPass` from 01:00 to 06:00 by the clock of the phone, on a network without a tariff, on the charger and 15 minutes after the last music. A night checks at most 50 items, each item at most once in 7 days (a search by the owner counts), with at most 5 requests or yt-dlp runs a minute to a source (a redirect belongs to its request), each counted where it leaves. «Дневной лимит» ends it: 5 items and 50 MB, or 20 items and 250 MB, the presets of the quality upgrades. An outcome is saved after every item, so a stopped pass goes on with the next one. A source that answers 429 or blocks the request is left for a day, or longer when it names a longer `Retry-After`.
+
+A sure copy is downloaded; a derived version, close variants and an album without all its tracks wait as «Нужен ваш выбор», and «Ни один не подходит» keeps the refused copies out of the next checks. A track in the mode «Копия лучше» takes only a copy that reaches the quality target, also as a replacement for a file of the collection. YouTube Music does not name the format of its results, so the pass looks at the streams of at most two copies first; a copy of an unknown format is only offered. Soulseek is asked only while its client is already connected, and its copies are only offered.
+
+What the owner does during a check (a search, a download, another mode) wins: the outcome of the check is dropped with its copies and counters. A find the day has no room for is kept for the next night.
+
+A find is a row of `download_job` with `origin = 'recheck'`. While it has a `grant_epoch`, only the pass runs it («Продолжится ночью»); a press of the owner takes the number away and makes it an ordinary download. A file whose length is not that of the copy waits in «Нужна проверка». Switching the recheck off cancels the job, the requests and the unfinished downloads; files already downloaded and copies that wait for a choice stay. Migration `0043_wishlist_recheck` adds the consent, the modes, the refused copies, the budget and the outcomes of the last 30 nights.
+
 ## Backups, playlists and restore
 
 Once a day (and at the start of the app when the last one is older than 36 hours; «Сделать сейчас» does it on demand) the

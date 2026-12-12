@@ -371,7 +371,7 @@ public sealed partial class SoundCloudClient
                     // A protection of the site (DataDome, a check of the TLS print) or a block of the region answers 403.
                     throw new SoundCloudException(SoundCloudError.Blocked, "http_" + (int)status);
                 case HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError:
-                    if (Pause(ref attempt, deadline) is not { } wait)
+                    if (intent.IsPaced || Pause(ref attempt, deadline) is not { } wait)
                         throw new SoundCloudException(SoundCloudError.NoAnswer, status == HttpStatusCode.TooManyRequests ? "rate_limited" : "http_" + (int)status);
                     await Task.Delay(wait, _clock, token).ConfigureAwait(false);
                     continue;
@@ -402,11 +402,19 @@ public sealed partial class SoundCloudClient
         {
             // A failed load is shared by the requests of the action that started it; the next action of the owner tries again.
             if (_keyState is null || _keyState.Task.IsFaulted && _keyState.Owner != intent || _keyState.Task.IsCanceled)
-                _keyState = new KeyState(LoadKeyAsync(intent, deadline), (_keyState?.Generation ?? 0) + 1, intent);
+                _keyState = new KeyState(LoadKeyAsync(intent, deadline, Lifetime(intent, token)), (_keyState?.Generation ?? 0) + 1, intent);
             state = _keyState;
         }
 
-        return new Key(await state.Task.WaitAsync(token).ConfigureAwait(false), state.Generation);
+        try
+        {
+            return new Key(await state.Task.WaitAsync(token).ConfigureAwait(false), state.Generation);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested && state.Task.IsCanceled && state.Owner != intent)
+        {
+            // Work without a press began the reading and was stopped: this action reads the key itself.
+            return await KeyAsync(intent, deadline, token).ConfigureAwait(false);
+        }
     }
 
     private async Task<Key> RenewAsync(Key rejected, OutboundIntent intent, DateTimeOffset deadline, CancellationToken token)
@@ -414,25 +422,36 @@ public sealed partial class SoundCloudClient
         KeyState state;
         lock (_keyLock)
         {
-            if (_keyState is null || _keyState.Generation == rejected.Generation || _keyState.Task.IsFaulted && _keyState.Owner != intent)
-                _keyState = new KeyState(RefreshKeyAsync(intent, deadline), (_keyState?.Generation ?? 0) + 1, intent);
+            if (_keyState is null || _keyState.Generation == rejected.Generation || _keyState.Task.IsFaulted && _keyState.Owner != intent
+                || _keyState.Task.IsCanceled)
+                _keyState = new KeyState(RefreshKeyAsync(intent, deadline, Lifetime(intent, token)), (_keyState?.Generation ?? 0) + 1, intent);
             state = _keyState;
         }
 
-        return new Key(await state.Task.WaitAsync(token).ConfigureAwait(false), state.Generation);
+        try
+        {
+            return new Key(await state.Task.WaitAsync(token).ConfigureAwait(false), state.Generation);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested && state.Task.IsCanceled && state.Owner != intent)
+        {
+            return await RenewAsync(new Key(rejected.Value, state.Generation), intent, deadline, token).ConfigureAwait(false);
+        }
     }
 
-    private async Task<string> LoadKeyAsync(OutboundIntent intent, DateTimeOffset deadline)
+    // The key is shared by several requests, so no single action of the owner cancels its reading; the time of the operation bounds it.
+    // Work under a consent has no such time: its reading ends with it.
+    private static CancellationToken Lifetime(OutboundIntent intent, CancellationToken token) => intent.GrantEpoch is null ? CancellationToken.None : token;
+
+    private async Task<string> LoadKeyAsync(OutboundIntent intent, DateTimeOffset deadline, CancellationToken token)
     {
         if (await _cache.TryGetAsync(KeyProvider, KeyName).ConfigureAwait(false) is { } stored)
             return stored.Payload;
-        return await RefreshKeyAsync(intent, deadline).ConfigureAwait(false);
+        return await RefreshKeyAsync(intent, deadline, token).ConfigureAwait(false);
     }
 
-    private async Task<string> RefreshKeyAsync(OutboundIntent intent, DateTimeOffset deadline)
+    private async Task<string> RefreshKeyAsync(OutboundIntent intent, DateTimeOffset deadline, CancellationToken token)
     {
-        // Shared by several requests, so no single caller cancels it; the time of the operation bounds it.
-        var fresh = await ExtractKeyAsync(intent, deadline, CancellationToken.None).ConfigureAwait(false);
+        var fresh = await ExtractKeyAsync(intent, deadline, token).ConfigureAwait(false);
         await _cache.PutAsync(KeyProvider, KeyName, fresh, null).ConfigureAwait(false);
         _logger.LogInformation("SRC-SC-KEY The key of the SoundCloud web API was read from the site.");
         return fresh;
@@ -487,7 +506,8 @@ public sealed partial class SoundCloudClient
             {
                 return await SendOnceAsync(uri, intent, deadline, browser, token, range).ConfigureAwait(false);
             }
-            catch (SoundCloudException ex) when (ex is { Error: SoundCloudError.Blocked, Code: "connection" } && Pause(ref attempt, deadline) is { } pause)
+            catch (SoundCloudException ex) when (ex is { Error: SoundCloudError.Blocked, Code: "connection" } && !intent.IsPaced
+                && Pause(ref attempt, deadline) is { } pause)
             {
                 _logger.LogInformation("SRC-SC The connection to SoundCloud broke; it is tried again.");
                 broken = ex;
@@ -505,9 +525,11 @@ public sealed partial class SoundCloudClient
         bool browser, CancellationToken token, bool range)
     {
         var client = _http.Value;
-        var left = deadline - _clock.GetUtcNow();
+        // Paced work waits for its turn as long as it takes: only the answer has a time then.
+        await intent.WaitForTurnAsync(OutboundProvider.SoundCloud, token).ConfigureAwait(false);
+        var left = intent.IsPaced ? Tuning.RequestTimeout : deadline - _clock.GetUtcNow();
         // When the time of the operation ends before the time of one answer, a timeout means that the source did not answer in time.
-        var lastChance = left < Tuning.RequestTimeout;
+        var lastChance = intent.IsPaced || left < Tuning.RequestTimeout;
         // The wait for the answer runs on the clock of the operation, the same one its deadline and its retries are measured by.
         using var expiry = new CancellationTokenSource(lastChance ? left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1) : Tuning.RequestTimeout, _clock);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, expiry.Token);

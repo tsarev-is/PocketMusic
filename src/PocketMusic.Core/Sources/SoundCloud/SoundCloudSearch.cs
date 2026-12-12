@@ -161,6 +161,29 @@ public sealed class SoundCloudSearch(SoundCloudClient client, ExternalServices s
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<RawResult>> FindTracksAsync(string query, Func<RawResult, bool> suits, OutboundIntent intent, CancellationToken token)
+    {
+        if (!IsEnabled)
+            throw new SourceSearchException(SourceFailure.Disabled);
+        var names = aliases is null ? null : new Lazy<Task<ArtistNames>>(() => aliases.LoadAsync(token));
+        var found = new List<RawResult>();
+        // The Latin spelling is asked for only when the text itself found nothing that suits.
+        foreach (var variant in Variants(query))
+        {
+            var outcome = await FetchAsync(new("tracks", variant), intent, client.Deadline(client.Tuning.SearchTime - Margin), names, token)
+                .ConfigureAwait(false);
+            await client.RecordAsync(outcome.Error?.Error).ConfigureAwait(false);
+            if (outcome.Error is { } error)
+                throw new SourceSearchException(error.Failure, error);
+            found.AddRange(outcome.Results ?? []);
+            if (found.Any(suits))
+                break;
+        }
+
+        return found.DistinctBy(result => result.Id).ToList();
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<RawResult>> FindTracksAsync(string query, OutboundIntent intent, CancellationToken token)
     {
         if (!IsEnabled)

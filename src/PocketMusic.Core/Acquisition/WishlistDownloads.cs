@@ -1,8 +1,12 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Search.Matching;
@@ -68,13 +72,28 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
     MetadataCache cache, DiscographyDownloads albums, CollectionMatcher matcher, YouTubeAlbums? albumPages = null)
 {
     private const string Provider = "wishlist";
+    private const string OptionsProvider = "wishlist-options";
 
     private readonly ConcurrentDictionary<(long Id, string Reference), Lazy<Task>> _activeSearches = new();
     public event Action? SearchActivityChanged;
 
     public bool IsFinding(WishlistItem item) => _activeSearches.ContainsKey((item.Id, Key(item)));
 
-    private sealed record RecordingCopies(DownloadRequest? Request, TargetOutcome Outcome, int Count);
+    // The tracks of «Копия лучше» whose file in the collection does not reach the target yet.
+    private volatile IReadOnlySet<long> _ownedBelow = new HashSet<long>();
+
+    /// <summary>
+    /// Whether the track of a wish «Копия лучше» is in the collection with a file below the quality target («в коллекции ниже цели»).
+    /// </summary>
+    /// <param name="item">
+    /// The wish.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the wish waits for a better copy only.
+    /// </returns>
+    public bool IsOwnedBelowTarget(WishlistItem item) => item.Mode == WishlistMode.Better && _ownedBelow.Contains(item.Id);
+
+    private sealed record RecordingCopies(DownloadRequest? Request, TargetOutcome Outcome, int Count, IReadOnlyList<WishlistOption> Options);
 
     private static string Key(WishlistItem item) => item.Source + ":" + item.SourceId;
 
@@ -102,18 +121,25 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
                 throw new SourceSearchException(SourceFailure.Disabled);
             var known = new DownloadItem(item.Source, item.SourceId, item.Url, item.Title, item.Artist, item.Album,
                 ExpectedDurationMs: item.DurationMs);
-            return new(new DownloadRequest(DownloadKind.Track, known), TargetOutcome.Accept, 1);
+            return new(new DownloadRequest(DownloadKind.Track, known), TargetOutcome.Accept, 1, []);
         }
 
         var raws = await search.FindCopiesAsync(string.Join(' ', new[] { item.Artist, item.Title }.Where(s => !string.IsNullOrWhiteSpace(s))),
             OutboundIntent.FindSelectedCopies, token).ConfigureAwait(false);
-        var query = new MatchQuery(item.Title, item.Artist is { } artist ? [artist] : [], item.DurationMs);
-        var copies = raws.Select(ResultNormalizer.Normalize).DistinctBy(c => c.Ref).ToList();
+        var query = QueryOf(item);
+        var refused = await wishlist.RejectedAsync(item.Id).ConfigureAwait(false);
+        var copies = raws.Where(raw => !refused.Contains((raw.Source, raw.Id))).Select(ResultNormalizer.Normalize).DistinctBy(c => c.Ref).ToList();
         var decision = KnownTargetMatcher.Decide(query, copies);
         var count = copies.Count(c => RecordingMatcher.Score(query,
             new MatchCandidate<NormalizedCopy>(c, c.Raw.Title, c.Artists, c.Raw.DurationMs)) is { Identity: >= KnownTargetMatcher.ChoiceFloor });
-        return new(NetworkDownloads.Target(item.Title, item.Artist, item.Album, item.DurationMs, decision), decision.Outcome, count);
+        return new(NetworkDownloads.Target(item.Title, item.Artist, item.Album, item.DurationMs, decision), decision.Outcome, count,
+            decision.Outcome == TargetOutcome.Choose ? decision.Options.Select(option => WishlistOption.Of(item, option.Copy, option.Version)).ToList() : []);
     }
+
+    /// <summary>
+    /// What a wish asks for, for the matching.
+    /// </summary>
+    internal static MatchQuery QueryOf(WishlistItem item) => new(item.Title, item.Artist is { } artist ? [artist] : [], item.DurationMs);
 
     public Task FindAsync(WishlistItem item, CancellationToken token = default) =>
         _activeSearches.GetOrAdd((item.Id, Key(item)), _ => new Lazy<Task>(() => SearchAsync(item, token))).Value;
@@ -125,12 +151,11 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
         {
             if (item.Edition is { } edition)
             {
-                var ready = await albums.PrepareAsync(edition, missingSingles: false, token).ConfigureAwait(false);
-                var state = ready.SearchFailed ? WishlistSearchState.Unavailable : ready.Candidates.Count > 0
-                    ? WishlistSearchState.Found : WishlistSearchState.NoSource;
-                await cache.PutAsync(Provider, Key(item), JsonSerializer.Serialize(ready.Candidates, DiscographyJson.Default.IReadOnlyListAlbumCandidate), null, token)
+                var ready = await albums.PrepareAsync(edition, missingSingles: false, token, partial: true).ConfigureAwait(false);
+                var (state, copies) = Judge(edition, ready, await wishlist.RejectedAsync(item.Id).ConfigureAwait(false));
+                await cache.PutAsync(Provider, Key(item), JsonSerializer.Serialize(copies, DiscographyJson.Default.IReadOnlyListAlbumCandidate), null, token)
                     .ConfigureAwait(false);
-                await wishlist.SaveSearchAsync(item.Id, state, ready.Candidates.Count, item).ConfigureAwait(false);
+                await wishlist.SaveSearchAsync(item.Id, state, copies.Count, item).ConfigureAwait(false);
                 return;
             }
 
@@ -149,12 +174,13 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
                 await cache.PutAsync(Provider, Key(item), JsonSerializer.Serialize(request, DiscographyJson.Default.DownloadRequest), null, token).ConfigureAwait(false);
             else
                 await cache.DeleteAsync(Provider, Key(item)).ConfigureAwait(false);
+            await SaveOptionsAsync(item, result.Options, token).ConfigureAwait(false);
             await wishlist.SaveSearchAsync(item.Id, result.Outcome switch
             {
                 TargetOutcome.Accept => WishlistSearchState.Found,
                 TargetOutcome.Choose => WishlistSearchState.NeedsChoice,
                 _ => WishlistSearchState.NoSource,
-            }, result.Count, item).ConfigureAwait(false);
+            }, result.Options.Count > 0 ? result.Options.Count : result.Count, item).ConfigureAwait(false);
         }
         catch (Exception ex) when (DiscographyDownloads.IsSourceFailure(ex))
         {
@@ -167,12 +193,28 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
         }
     }
 
-    private async Task<IReadOnlyList<DiscographyEdition>> FindEditionsAsync(WishlistItem item, CancellationToken token)
+    /// <summary>
+    /// What a search of an album means for its wish, by day and at night: only a copy with every track of the edition is found for sure, one
+    /// that lacks some waits for the choice, and a refused one is not there.
+    /// </summary>
+    internal static (WishlistSearchState State, IReadOnlyList<AlbumCandidate> Copies) Judge(DiscographyEdition edition, PreparedAlbum ready,
+        IReadOnlySet<(string Source, string SourceId)> refused)
+    {
+        var copies = ready.Candidates.Concat(ready.Partial).Where(candidate => !refused.Contains((candidate.Copy.Source, candidate.Copy.Id))).ToList();
+        var whole = copies.Where(candidate => edition.Tracks.All(track => candidate.Matches.ContainsKey(track.Position))).ToList();
+        if (whole.Count > 0)
+            return (WishlistSearchState.Found, whole);
+        return copies.Count > 0 ? (WishlistSearchState.NeedsChoice, copies.Take(KnownTargetMatcher.MaxOptions).ToList())
+            : (ready.SearchFailed ? WishlistSearchState.Unavailable : WishlistSearchState.NoSource, []);
+    }
+
+    internal async Task<IReadOnlyList<DiscographyEdition>> FindEditionsAsync(WishlistItem item, CancellationToken token)
     {
         if (albumPages is null || item.Artist is not { } artist)
             return [];
+        var refused = await wishlist.RejectedAsync(item.Id).ConfigureAwait(false);
         var results = await search.FindAlbumsAsync(artist + " " + item.Title, OutboundIntent.FindSelectedCopies, token).ConfigureAwait(false);
-        var candidates = results.Where(result => DiscographyMatching.AlbumKey(result.Title) == DiscographyMatching.AlbumKey(item.Title) &&
+        var candidates = results.Where(result => !refused.Contains(("YouTubeMusic", result.Id)) && DiscographyMatching.AlbumKey(result.Title) == DiscographyMatching.AlbumKey(item.Title) &&
                 RecordingMatcher.ArtistSimilarity([artist], result.Artists) >= 0.9)
             .OrderByDescending(result => result.Officiality).DistinctBy(result => result.Id).Take(5);
         var editions = new List<DiscographyEdition>();
@@ -189,6 +231,148 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
         }
         return editions;
     }
+
+    // The nightly check keeps its copies in the transaction of its outcome: a stale outcome leaves those of the owner's search alone.
+    internal static void KeepFound(SqliteConnection c, WishlistItem item, DownloadRequest? request, DateTimeOffset now) =>
+        Keep(c, Provider, item, request is null ? null : JsonSerializer.Serialize(request, DiscographyJson.Default.DownloadRequest), now);
+
+    internal static void KeepFound(SqliteConnection c, WishlistItem item, IReadOnlyList<AlbumCandidate> candidates, DateTimeOffset now) =>
+        Keep(c, Provider, item, JsonSerializer.Serialize(candidates, DiscographyJson.Default.IReadOnlyListAlbumCandidate), now);
+
+    internal static void KeepFound(SqliteConnection c, WishlistItem item, IReadOnlyList<DiscographyEdition> editions, DateTimeOffset now) =>
+        Keep(c, Provider, item, JsonSerializer.Serialize(editions, DiscographyJson.Default.IReadOnlyListDiscographyEdition), now);
+
+    internal static void KeepOptions(SqliteConnection c, WishlistItem item, IReadOnlyList<WishlistOption> options, DateTimeOffset now) =>
+        Keep(c, OptionsProvider, item, options.Count == 0 ? null : JsonSerializer.Serialize(options, DiscographyJson.Default.IReadOnlyListWishlistOption), now);
+
+    private static void Keep(SqliteConnection c, string provider, WishlistItem item, string? payload, DateTimeOffset now)
+    {
+        if (payload is null)
+            c.Execute("DELETE FROM metadata_cache WHERE provider=@p AND key=@k", ("@p", provider), ("@k", Key(item)));
+        else
+            MetadataCache.Put(c, provider, Key(item), payload, null, now);
+    }
+
+    /// <summary>
+    /// Reads the replacement a nightly check kept for the next night.
+    /// </summary>
+    internal async Task<WishlistOption?> FoundReplacementAsync(WishlistItem item) =>
+        item is { Kind: WishlistKind.Recording, SearchState: WishlistSearchState.Found }
+            ? (await KeptOptionsAsync(item).ConfigureAwait(false)).FirstOrDefault(option => option.Replacement is not null) : null;
+
+    /// <summary>
+    /// Reads the sure copy a check kept.
+    /// </summary>
+    internal async Task<DownloadRequest?> FoundAsync(WishlistItem item) =>
+        item.Kind == WishlistKind.Recording && await cache.TryGetAsync(Provider, Key(item)).ConfigureAwait(false) is { } kept
+            ? JsonSerializer.Deserialize(kept.Payload, DiscographyJson.Default.DownloadRequest) : null;
+
+    /// <summary>
+    /// Reads the copies of an album a check kept.
+    /// </summary>
+    internal async Task<IReadOnlyList<AlbumCandidate>> FoundAlbumAsync(WishlistItem item) =>
+        item.Edition is not null && await cache.TryGetAsync(Provider, Key(item)).ConfigureAwait(false) is { } kept
+            ? JsonSerializer.Deserialize(kept.Payload, DiscographyJson.Default.IReadOnlyListAlbumCandidate) ?? [] : [];
+
+    private Task SaveOptionsAsync(WishlistItem item, IReadOnlyList<WishlistOption> options, CancellationToken token) => options.Count == 0
+        ? cache.DeleteAsync(OptionsProvider, Key(item))
+        : cache.PutAsync(OptionsProvider, Key(item), JsonSerializer.Serialize(options, DiscographyJson.Default.IReadOnlyListWishlistOption), null, token);
+
+    private async Task<IReadOnlyList<WishlistOption>> KeptOptionsAsync(WishlistItem item) =>
+        await cache.TryGetAsync(OptionsProvider, Key(item)).ConfigureAwait(false) is { } kept
+            ? JsonSerializer.Deserialize(kept.Payload, DiscographyJson.Default.IReadOnlyListWishlistOption) ?? [] : [];
+
+    /// <summary>
+    /// Reads the copies the owner chooses from for a track of «Желаемое».
+    /// </summary>
+    /// <param name="item">
+    /// The wish.
+    /// </param>
+    /// <returns>
+    /// At most three copies; none when nothing waits for a choice.
+    /// </returns>
+    public async Task<IReadOnlyList<WishlistOption>> OptionsAsync(WishlistItem item) =>
+        item is { Kind: WishlistKind.Recording, SearchState: WishlistSearchState.NeedsChoice } ? await KeptOptionsAsync(item).ConfigureAwait(false) : [];
+
+    /// <summary>
+    /// Downloads the copy the owner chose: an ordinary download of the owner.
+    /// </summary>
+    /// <param name="item">
+    /// The wish.
+    /// </param>
+    /// <param name="option">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// What happened.
+    /// </returns>
+    public async Task<WishlistOutcome> DownloadOptionAsync(WishlistItem item, WishlistOption option)
+    {
+        if (await wishlist.GetAsync(item.Id).ConfigureAwait(false) is not { } current || Key(current) != Key(item))
+            return WishlistOutcome.NoSource;
+        if (option.Replacement is { } target)
+        {
+            // The collection has the track: the copy replaces its file once the copy check tells «та же версия».
+            var now = wishlist.Time.GetUtcNow().ToUnixTimeMilliseconds();
+            if (await downloads.EnqueueReplacementAsync(target.TrackId, new FileSwapVersion(target.FileId, target.Sha256), FileSwapKind.Manual, option.Request,
+                created: (c, job) =>
+                {
+                    BetterCopySearch.Remember(c, job, target.TrackId, target.Candidate, null, now);
+                    WishlistStore.AttachDownload(c, item.Id, job, null);
+                }).ConfigureAwait(false) is null)
+                return WishlistOutcome.NoSource;
+        }
+        else
+            await downloads.EnqueueWishlistAsync(option.Request, item.Id).ConfigureAwait(false);
+        wishlist.NotifyChanged();
+        return WishlistOutcome.Started;
+    }
+
+    /// <summary>
+    /// «Ни один не подходит»: the offered copies are not offered again.
+    /// </summary>
+    /// <param name="item">
+    /// The wish.
+    /// </param>
+    /// <returns>
+    /// A task that completes when they are remembered.
+    /// </returns>
+    public async Task RejectOptionsAsync(WishlistItem item)
+    {
+        IReadOnlyCollection<(string, string)> refused = item.Kind == WishlistKind.Release
+            ? item.Edition is null ? [.. (await AlbumChoicesAsync(item).ConfigureAwait(false)).Select(edition => (edition.Source, edition.Id))]
+                : [.. (await AlbumOptionsAsync(item).ConfigureAwait(false)).Select(candidate => (candidate.Copy.Source, candidate.Copy.Id))]
+            : [.. (await OptionsAsync(item).ConfigureAwait(false)).Select(option => (option.Source, option.SourceId))];
+        await wishlist.RejectAsync(item.Id, refused).ConfigureAwait(false);
+        await SaveOptionsAsync(item, [], CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The copies of an album with an edition the recheck left to the owner: each lacks some of its tracks.
+    /// </summary>
+    /// <param name="item">
+    /// The wish.
+    /// </param>
+    /// <returns>
+    /// The copies, the best one first; none when nothing waits for a choice.
+    /// </returns>
+    public async Task<IReadOnlyList<AlbumCandidate>> AlbumOptionsAsync(WishlistItem item) =>
+        item.SearchState == WishlistSearchState.NeedsChoice ? await FoundAlbumAsync(item).ConfigureAwait(false) : [];
+
+    /// <summary>
+    /// Downloads the copy of an album the owner chose: an ordinary download of the owner.
+    /// </summary>
+    /// <param name="item">
+    /// The wish.
+    /// </param>
+    /// <param name="copy">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// What came of the press.
+    /// </returns>
+    public async Task<WishlistOutcome> DownloadAlbumOptionAsync(WishlistItem item, AlbumCandidate copy) => item.Edition is { } edition
+        ? await StartAlbumAsync(item, edition, [copy]).ConfigureAwait(false) : WishlistOutcome.NoSource;
 
     public async Task<IReadOnlyList<DiscographyEdition>> AlbumChoicesAsync(WishlistItem item)
     {
@@ -222,6 +406,19 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
         return WishlistOutcome.Started;
     }
 
+    private async Task<WishlistOutcome> StartAlbumAsync(WishlistItem item, DiscographyEdition edition, IReadOnlyList<AlbumCandidate> candidates)
+    {
+        var presence = await albums.PresenceAsync(edition).ConfigureAwait(false);
+        if (presence.Complete)
+        {
+            await wishlist.RemoveAcquiredAsync(item.Id).ConfigureAwait(false);
+            return WishlistOutcome.Started;
+        }
+
+        return await albums.StartAsync(new(edition.Artist), edition.ArtistMbid, [new(edition, presence, candidates)], downloads.WifiOnly, true, item.Id)
+            .ConfigureAwait(false) is not null ? WishlistOutcome.Started : WishlistOutcome.NoSpace;
+    }
+
     public async Task<WishlistOutcome> DownloadFoundAsync(WishlistItem item, bool allowChoice = false)
     {
         if (item.Kind == WishlistKind.Release && item.Edition is null && item.SearchState == WishlistSearchState.NeedsChoice)
@@ -230,7 +427,7 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
             return WishlistOutcome.Unavailable;
         if (item.SearchState == WishlistSearchState.NeedsChoice && !allowChoice)
             return WishlistOutcome.NeedsChoice;
-        if (item.SearchState is not (WishlistSearchState.Found or WishlistSearchState.NeedsChoice) ||
+        if (item.SearchState is not (WishlistSearchState.Found or WishlistSearchState.NeedsChoice or WishlistSearchState.BelowTarget) ||
             await cache.TryGetAsync(Provider, Key(item)).ConfigureAwait(false) is not { } result)
             return WishlistOutcome.NoSource;
         if (item.Edition is { } edition)
@@ -238,14 +435,7 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
             var candidates = JsonSerializer.Deserialize(result.Payload, DiscographyJson.Default.IReadOnlyListAlbumCandidate) ?? [];
             if (candidates.Count == 0)
                 return WishlistOutcome.NoSource;
-            var presence = await albums.PresenceAsync(edition).ConfigureAwait(false);
-            if (presence.Complete)
-            {
-                await wishlist.RemoveAcquiredAsync(item.Id).ConfigureAwait(false);
-                return WishlistOutcome.Started;
-            }
-            return await albums.StartAsync(new(edition.Artist), edition.ArtistMbid, [new(edition, presence, candidates)], downloads.WifiOnly, true, item.Id)
-                .ConfigureAwait(false) is not null ? WishlistOutcome.Started : WishlistOutcome.NoSpace;
+            return await StartAlbumAsync(item, edition, candidates).ConfigureAwait(false);
         }
         if (JsonSerializer.Deserialize(result.Payload, DiscographyJson.Default.DownloadRequest) is not { } request)
             return WishlistOutcome.NoSource;
@@ -253,23 +443,51 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
         return item.SearchState == WishlistSearchState.NeedsChoice ? WishlistOutcome.NeedsChoice : WishlistOutcome.Started;
     }
 
+    /// <summary>
+    /// Removes the wishes the collection has. A track «Копия лучше» stays until its file reaches the quality target.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the list is checked.
+    /// </returns>
     public async Task RemoveAcquiredAsync()
     {
+        var below = new HashSet<long>();
         foreach (var item in await wishlist.ListAsync().ConfigureAwait(false))
         {
             var owned = false;
             if (item.Edition is { } edition)
                 owned = (await albums.PresenceAsync(edition).ConfigureAwait(false)).Complete;
-            else if (item.Kind == WishlistKind.Recording)
+            else if (await OwnedTrackAsync(item).ConfigureAwait(false) is { } track)
             {
-                var copy = ResultNormalizer.Normalize(new(RawKind.Track, item.Source, item.SourceId, item.Title,
-                    item.Artist is { } artist ? [artist] : [], item.Album, item.DurationMs, 1));
-                var mark = await matcher.TrackAsync(copy).ConfigureAwait(false);
-                owned = mark is { State: OwnedState.Yes, TrackId: { } id } && await wishlist.TrackAvailableAsync(id).ConfigureAwait(false);
+                owned = item.Mode == WishlistMode.Any
+                    || await wishlist.TrackAsync(track).ConfigureAwait(false) is { State: Upgrades.UpgradeTrackState.Reached };
+                if (!owned)
+                    below.Add(item.Id);
             }
             if (owned)
-                await wishlist.RemoveAcquiredAsync(item.Id).ConfigureAwait(false);
+                await wishlist.RemoveAcquiredAsync(item.Id, item.Mode).ConfigureAwait(false);
         }
+
+        if (_ownedBelow.SetEquals(below))
+            return;
+        _ownedBelow = below;
+        wishlist.NotifyChanged();
+    }
+
+    /// <summary>
+    /// The track of the collection that is the recording of a wish.
+    /// </summary>
+    internal async Task<long?> OwnedTrackAsync(WishlistItem item)
+    {
+        if (item.Kind != WishlistKind.Recording)
+            return null;
+        // What a download of the wish published is its track, whatever the source called it and however long it is.
+        if (item.OwnedTrackId is { } published && await wishlist.TrackAvailableAsync(published).ConfigureAwait(false))
+            return published;
+        var copy = ResultNormalizer.Normalize(new(RawKind.Track, item.Source, item.SourceId, item.Title,
+            item.Artist is { } artist ? [artist] : [], item.Album, item.DurationMs, 1));
+        return await matcher.TrackAsync(copy).ConfigureAwait(false) is { State: OwnedState.Yes, TrackId: { } id }
+            && await wishlist.TrackAvailableAsync(id).ConfigureAwait(false) ? id : null;
     }
 }
 

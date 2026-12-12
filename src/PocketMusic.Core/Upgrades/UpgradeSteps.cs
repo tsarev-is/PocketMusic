@@ -31,33 +31,50 @@ public sealed class UpgradeSteps(UpgradeBudget budget, ITrafficMeter meter, IUpg
     /// </returns>
     internal async Task<UpgradeStep?> StartAsync(UpgradeLimits limits, UpgradeItemKey? item, CancellationToken token)
     {
-        var turn = await network.EnterAsync(token).ConfigureAwait(false);
-        try
-        {
-            if (conditions.Blocker != UpgradeBlocker.None)
-                return null;
-            if (meter.TotalBytes is not { } start)
-            {
-                logger.LogWarning("The system does not count the traffic of the app: the upgrades do not run.");
-                return null;
-            }
+        return await UpgradeStep.StartAsync(new ItemTraffic(budget, item), limits.Bytes, meter, conditions, network, time, logger, token).ConfigureAwait(false);
+    }
 
-            var left = limits.Bytes - (await budget.TodayAsync(token).ConfigureAwait(false)).Bytes;
-            if (left <= 0)
-                return null;
-            var step = new UpgradeStep(budget, meter, conditions, limits, item, turn, start, left, time, logger, token);
-            turn = null;
-            return step;
-        }
-        finally
-        {
-            turn?.Dispose();
-        }
+    private sealed class ItemTraffic(UpgradeBudget budget, UpgradeItemKey? item) : IDayTraffic
+    {
+        public Task AddAsync(long bytes, bool metered) => budget.AddAsync(bytes, metered, item);
+
+        public async Task<long> SpentTodayAsync(CancellationToken token) => (await budget.TodayAsync(token).ConfigureAwait(false)).Bytes;
     }
 }
 
 /// <summary>
-/// A running step: it counts its traffic to the day it arrives on and stops itself at the limit of the day or when the phone leaves the
+/// Where the traffic of work without a press is kept by calendar days: the upgrades and the nightly recheck each have a limit of their own.
+/// </summary>
+internal interface IDayTraffic
+{
+    /// <summary>
+    /// Counts traffic to the day it arrived on.
+    /// </summary>
+    /// <param name="bytes">
+    /// The bytes.
+    /// </param>
+    /// <param name="metered">
+    /// Whether the network is metered.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the bytes are saved.
+    /// </returns>
+    Task AddAsync(long bytes, bool metered);
+
+    /// <summary>
+    /// Reads the bytes today has spent.
+    /// </summary>
+    /// <param name="token">
+    /// Stops the read.
+    /// </param>
+    /// <returns>
+    /// The bytes.
+    /// </returns>
+    Task<long> SpentTodayAsync(CancellationToken token);
+}
+
+/// <summary>
+/// A running step of the upgrades or of the nightly recheck: it counts its traffic to the day it arrives on and stops itself at the limit of the day or when the phone leaves the
 /// charger or the unmetered network.
 /// </summary>
 internal sealed class UpgradeStep : ITransferBudget, IAsyncDisposable
@@ -65,11 +82,10 @@ internal sealed class UpgradeStep : ITransferBudget, IAsyncDisposable
     // The database is written at most this often by the reports of a transfer.
     private const long FlushBytes = 1_000_000;
 
-    private readonly UpgradeBudget _budget;
+    private readonly IDayTraffic _traffic;
     private readonly ITrafficMeter _meter;
     private readonly IUpgradeConditions _conditions;
-    private readonly UpgradeLimits _limits;
-    private readonly UpgradeItemKey? _item;
+    private readonly long _dayBytes;
     private readonly IDisposable _turn;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
@@ -81,14 +97,46 @@ internal sealed class UpgradeStep : ITransferBudget, IAsyncDisposable
     private long _lastFlush;
     private bool _ended;
 
-    internal UpgradeStep(UpgradeBudget budget, ITrafficMeter meter, IUpgradeConditions conditions, UpgradeLimits limits, UpgradeItemKey? item,
-        IDisposable turn, long start, long left, TimeProvider time, ILogger logger, CancellationToken token)
+    /// <summary>
+    /// Starts a step once the other background work of the app has left the network.
+    /// </summary>
+    /// <returns>
+    /// The step, or <see langword="null"/> when the day is spent, the conditions do not hold, or the system does not count traffic.
+    /// </returns>
+    internal static async Task<UpgradeStep?> StartAsync(IDayTraffic traffic, long dayBytes, ITrafficMeter meter, IUpgradeConditions conditions,
+        BackgroundNetwork network, TimeProvider time, ILogger logger, CancellationToken token)
     {
-        _budget = budget;
+        var turn = await network.EnterAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (conditions.Blocker != UpgradeBlocker.None)
+                return null;
+            if (meter.TotalBytes is not { } start)
+            {
+                logger.LogWarning("The system does not count the traffic of the app: the work without a press does not run.");
+                return null;
+            }
+
+            var left = dayBytes - await traffic.SpentTodayAsync(token).ConfigureAwait(false);
+            if (left <= 0)
+                return null;
+            var step = new UpgradeStep(traffic, meter, conditions, dayBytes, turn, start, left, time, logger, token);
+            turn = null;
+            return step;
+        }
+        finally
+        {
+            turn?.Dispose();
+        }
+    }
+
+    private UpgradeStep(IDayTraffic traffic, ITrafficMeter meter, IUpgradeConditions conditions, long dayBytes, IDisposable turn, long start, long left,
+        TimeProvider time, ILogger logger, CancellationToken token)
+    {
+        _traffic = traffic;
         _meter = meter;
         _conditions = conditions;
-        _limits = limits;
-        _item = item;
+        _dayBytes = dayBytes;
         _turn = turn;
         _counted = start;
         _left = left;
@@ -173,12 +221,12 @@ internal sealed class UpgradeStep : ITransferBudget, IAsyncDisposable
             if (_meter.TotalBytes is { } now && now > _counted)
             {
                 var bytes = now - _counted;
-                await _budget.AddAsync(bytes, _conditions.Metered, _item).ConfigureAwait(false);
+                await _traffic.AddAsync(bytes, _conditions.Metered).ConfigureAwait(false);
                 Interlocked.Exchange(ref _counted, now);
             }
 
             // The day is read again: after midnight the traffic goes to a new one.
-            Interlocked.Exchange(ref _left, _limits.Bytes - (await _budget.TodayAsync().ConfigureAwait(false)).Bytes);
+            Interlocked.Exchange(ref _left, _dayBytes - await _traffic.SpentTodayAsync(CancellationToken.None).ConfigureAwait(false));
             if (last)
                 return;
             if (_left <= 0)

@@ -68,6 +68,12 @@ public sealed record FileSwapRequest(FileSwapKind Kind, IReadOnlyList<FileSwapCa
     internal long? DownloadJobId { get; init; }
     internal long? ExpectedMtime { get; init; }
     internal AudioMeasurements? RepairMeasurements { get; init; }
+
+    /// <summary>
+    /// Whether a candidate the check found to be another recording waits for the owner too, instead of leaving staging: nobody chose the
+    /// copies of the nightly recheck, so the owner hears what came.
+    /// </summary>
+    internal bool ReviewsOtherRecording { get; init; }
 }
 
 /// <summary>

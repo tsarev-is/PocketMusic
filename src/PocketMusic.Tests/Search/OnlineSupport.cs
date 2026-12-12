@@ -18,7 +18,7 @@ internal sealed class FakeSource : ISearchSource
 
     public string DisplayName { get; init; } = "YouTube Music";
 
-    public OutboundProvider Provider => OutboundProvider.YouTubeMusic;
+    public OutboundProvider Provider { get; init; } = OutboundProvider.YouTubeMusic;
 
     public bool IsEnabled { get; set; } = true;
 
@@ -44,6 +44,16 @@ internal sealed class FakeSource : ISearchSource
     public SourceFailure? Failure { get; set; }
 
     /// <summary>
+    /// The refusal of the server behind <see cref="Failure"/>, when the test tells it.
+    /// </summary>
+    public Exception? Refusal { get; set; }
+
+    /// <summary>
+    /// Runs before an answer, with the permission of the request.
+    /// </summary>
+    public Func<OutboundIntent, CancellationToken, Task>? BeforeAnswer { get; set; }
+
+    /// <summary>
     /// Results given before the source fails (a partial answer).
     /// </summary>
     public IReadOnlyList<RawResult> Partial { get; set; } = [];
@@ -58,10 +68,12 @@ internal sealed class FakeSource : ISearchSource
         Calls.Add((query, intent.Operation));
         if (Gate is { } gate)
             await gate.Task.WaitAsync(token);
+        if (BeforeAnswer is { } before)
+            await before(intent, token);
         foreach (var result in Partial)
             yield return result;
         if (Failure is { } failure)
-            throw new SourceSearchException(failure);
+            throw new SourceSearchException(failure, Refusal);
         foreach (var result in Results(query))
             yield return result;
     }

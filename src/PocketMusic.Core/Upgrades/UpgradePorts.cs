@@ -29,6 +29,16 @@ public enum UpgradeBlocker
     /// The folder of the collection cannot be written.
     /// </summary>
     Access,
+
+    /// <summary>
+    /// Music plays, or played a moment ago (the nightly recheck only).
+    /// </summary>
+    Music,
+
+    /// <summary>
+    /// The night is over (the nightly recheck only).
+    /// </summary>
+    Window,
 }
 
 /// <summary>

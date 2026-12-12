@@ -190,6 +190,7 @@ internal sealed partial class ExtractorRuntime : IExtractorRuntime
         {
             try
             {
+                await operation.TakeTurnAsync(provider, stop.Token).ConfigureAwait(false);
                 var exit = await _boundary.SendAsync(operation, provider,
                     () => _host.RunAsync(_store.DirectoryOf(version), true, command, stagingDir, RelayLine, stop.Token,
                         () => _boundary.CheckPreferences(operation, provider)),

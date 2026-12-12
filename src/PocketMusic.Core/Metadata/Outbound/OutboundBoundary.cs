@@ -25,12 +25,15 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
     {
         if (!services.IsEnabled(provider) || !services.IsOperationEnabled(intent.Operation) ||
             intent.Automatic && !services.AutomaticUpdates ||
-            !services.HasCurrentGrant(intent))
+            !services.HasCurrentGrant(intent) || intent.MayAsk?.Invoke(provider) == false)
             throw new OutboundServiceDisabledException();
         if (intent.WifiOnly && !hasWifi())
             throw new OutboundWifiRequiredException();
         if (intent.TariffFreeOnly && !(isTariffFree ?? hasWifi)())
             throw new OutboundWifiRequiredException();
+        // Work under a consent starts no process while music plays either; an HTTP request is asked once more right before it leaves.
+        if (intent.GrantEpoch is not null)
+            PlaybackDeferredException.ThrowIfHeld(intent.MayDispatch);
         // Automatic work carries its conditions to every request it makes, also to those it makes through the actions of the owner.
         if (OutboundIntent.CurrentAutomatic is { } automatic)
         {

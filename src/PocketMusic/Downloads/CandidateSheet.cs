@@ -47,7 +47,7 @@ public static class CandidateSheet
             var text = DownloadTexts.CandidateLine(candidate);
             var label = Ui.Text(text, "Body", 2);
             label.Margin = new Thickness(12, 0);
-            var play = preview is null ? null : Ui.IconButton(Icons.PlayArrow, DownloadTexts.Preview, () => preview.Play(candidate));
+            var play = preview?.CanPlay(candidate) != true ? null : Ui.IconButton(Icons.PlayArrow, DownloadTexts.Preview, () => preview.Play(candidate));
             var row = new ItemRow(text, async () =>
             {
                 host.TryCloseTop();

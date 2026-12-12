@@ -48,9 +48,38 @@ public sealed partial class DownloadJobStore
         await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
         return await _writer.Database.ReadAsync(c => c.Scalar<long>(
             $"""
-            SELECT EXISTS(SELECT 1 FROM download_job WHERE superseded=0 AND {NotUpgrade} AND kind IN ('track','link')
+            SELECT EXISTS(SELECT 1 FROM download_job WHERE superseded=0 AND {NotUpgrade} AND {NotAtNight} AND kind IN ('track','link')
                 AND (state IN ('resolving','downloading','verifying','publishing') OR state='queued' AND swap_kind IS NOT 'repair'))
             """) != 0, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Waits until no download of the owner runs or is about to: work without a press starts nothing before it.
+    /// </summary>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the network is free of the owner's downloads.
+    /// </returns>
+    internal async Task WaitForOwnerAsync(CancellationToken token)
+    {
+        while (true)
+        {
+            var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnChanged() => changed.TrySetResult();
+            Changed += OnChanged;
+            try
+            {
+                if (!await HasOwnerWorkAsync(token).ConfigureAwait(false))
+                    return;
+                await changed.Task.WaitAsync(token).ConfigureAwait(false);
+            }
+            finally
+            {
+                Changed -= OnChanged;
+            }
+        }
     }
 
     /// <summary>

@@ -68,6 +68,7 @@ internal sealed partial class ExtractorRuntime
         (Uri Page, Uri Stream) result;
         try
         {
+            await intent.TakeTurnAsync(provider, stop.Token).ConfigureAwait(false);
             result = await _boundary.SendAsync(intent, provider, async () =>
             {
                 string? urls = null;

@@ -18,6 +18,7 @@ public sealed class BandcampClient(OutboundHttpClientFactory factory, ExternalSe
 {
     internal static readonly AudioFormat Mp3 = new("mp3", 128);
     private const int SearchDetailLimit = 8;
+    private const int KnownTrackDetails = 3;
     private static readonly TimeSpan Spacing = TimeSpan.FromMilliseconds(200);
     private readonly object _pacing = new();
     private DateTimeOffset _nextRequest;
@@ -127,6 +128,26 @@ public sealed class BandcampClient(OutboundHttpClientFactory factory, ExternalSe
         }
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RawResult>> FindTracksAsync(string query, Func<RawResult, bool> suits, OutboundIntent intent, CancellationToken token)
+    {
+        // The answer of the search names no duration and no stream: the release is read for the results that may be the recording.
+        var found = new List<RawResult>();
+        var read = 0;
+        foreach (var item in (await SearchResultsAsync(query, intent, token, "t").ConfigureAwait(false)).Where(i => i.Kind == RawKind.Track && suits(i)))
+        {
+            if (read++ == KnownTrackDetails)
+                break;
+            var album = item.AlbumId;
+            var release = item.ArtistId is null ? null
+                : await ReleaseAsync(item.ArtistId, album ?? item.Id, album is null ? "t" : "a", intent, token).ConfigureAwait(false);
+            if (release?.Tracks.FirstOrDefault(t => t.Id == item.Id) is { Available: true } track)
+                found.Add(item with { DurationMs = track.DurationMs, StreamAvailable = true, Format = Mp3, ReleaseUrl = release.Url });
+        }
+
+        return found;
+    }
+
     internal Task<IReadOnlyList<RawResult>> SearchResultsAsync(string query, OutboundIntent intent, CancellationToken token,
         string filter = "") => RequestAsync(BandcampAddresses.Search, intent, BandcampJson.Search, token,
             JsonSerializer.Serialize(new Dictionary<string, object?> { ["search_text"] = query, ["search_filter"] = filter,
@@ -174,6 +195,7 @@ public sealed class BandcampClient(OutboundHttpClientFactory factory, ExternalSe
         Func<HttpResponseMessage, CancellationToken, Task>? consume = null)
     {
         CheckAvailable();
+        await intent.WaitForTurnAsync(Provider, token).ConfigureAwait(false);
         using var request = new HttpRequestMessage(HttpMethod.Get, address);
         request.Options.Set(OutboundHttpClientFactory.Operation, intent);
         request.Options.Set(OutboundHttpClientFactory.OwnerCancellation, token);
@@ -196,6 +218,9 @@ public sealed class BandcampClient(OutboundHttpClientFactory factory, ExternalSe
         string? payload = null, bool reportHealth = true)
     {
         CheckAvailable();
+        await intent.WaitForTurnAsync(Provider, token).ConfigureAwait(false);
+        // Paced work sends one request a look-up; a failure is left for another night.
+        var last = intent.IsPaced ? 0 : 2;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4.5), clock);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
         var ct = cancellation.Token;
@@ -219,7 +244,7 @@ public sealed class BandcampClient(OutboundHttpClientFactory factory, ExternalSe
                 });
 
                 // Reserve part of the endpoint budget for a fresh attempt if the first request stalls.
-                using var firstAttempt = attempt == 0 ? new CancellationTokenSource(TimeSpan.FromSeconds(2), clock) : null;
+                using var firstAttempt = attempt == 0 && last > 0 ? new CancellationTokenSource(TimeSpan.FromSeconds(2), clock) : null;
                 using var attemptCancellation = firstAttempt is null ? null : CancellationTokenSource.CreateLinkedTokenSource(ct, firstAttempt.Token);
                 try
                 {
@@ -241,10 +266,10 @@ public sealed class BandcampClient(OutboundHttpClientFactory factory, ExternalSe
                         var delay = response.Headers.RetryAfter?.Delta ??
                             response.Headers.RetryAfter?.Date - clock.GetUtcNow() ?? Backoff(attempt);
                         DelayNext(delay);
-                        if (attempt < 2)
+                        if (attempt < last)
                             continue;
                     }
-                    if ((int)response.StatusCode >= 500 && attempt < 2)
+                    if ((int)response.StatusCode >= 500 && attempt < last)
                     {
                         await Task.Delay(Backoff(attempt), clock, ct).ConfigureAwait(false);
                         continue;
@@ -255,7 +280,7 @@ public sealed class BandcampClient(OutboundHttpClientFactory factory, ExternalSe
                 {
                     logger.LogDebug("The first Bandcamp API attempt timed out. Retrying within the endpoint deadline.");
                 }
-                catch (Exception ex) when (attempt < 2 &&
+                catch (Exception ex) when (attempt < last &&
                     (ex is IOException || ex is HttpRequestException { HttpRequestError: not HttpRequestError.SecureConnectionError }))
                 {
                     await Task.Delay(Backoff(attempt), clock, ct).ConfigureAwait(false);

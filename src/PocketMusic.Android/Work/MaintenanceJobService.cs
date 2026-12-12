@@ -26,7 +26,7 @@ public class MaintenanceJobService : JobService
     public override bool OnStartJob(JobParameters? parameters)
     {
         if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId
-                or UpgradeJobs.JobId or FollowCheckScheduler.JobId or DownloadJobService.AutomaticJobId)
+                or UpgradeJobs.JobId or WishlistRecheckJobs.JobId or FollowCheckScheduler.JobId or DownloadJobService.AutomaticJobId)
             && !RecommendationScheduler.IsJob(parameters.JobId) && !EditionScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
             && parameters.JobId is not (>= AnalysisJobs.Imports and <= AnalysisJobs.Lookup)))
             return false;
@@ -66,14 +66,15 @@ public class MaintenanceJobService : JobService
         var reschedule = false;
         TimeSpan? analysisDelay = null;
         TimeSpan? upgradeDelay = null;
+        TimeSpan? recheckDelay = null;
         var editionsMade = false;
         IDisposable? turn = null;
         try
         {
-            // One automatic load of the network at a time: the traffic of an upgrade is counted for the whole app. The upgrades take the turn
-            // for each of their steps, the batches and the AcoustID lookups for their own requests; the backup, the decoding, the
-            // taste of the recommendations and the generated lists need none.
-            if (parameters.JobId is not (UpgradeJobs.JobId or BackupScheduler.BackupJobId or DownloadJobService.AutomaticJobId
+            // One automatic load of the network at a time: the traffic of an upgrade is counted for the whole app. The upgrades and the recheck
+            // of the wishlist take the turn for each of their steps, the batches and the AcoustID lookups for their own requests; the backup,
+            // the decoding, the taste of the recommendations and the generated lists need none.
+            if (parameters.JobId is not (UpgradeJobs.JobId or WishlistRecheckJobs.JobId or BackupScheduler.BackupJobId or DownloadJobService.AutomaticJobId
                     or >= AnalysisJobs.Imports and <= AnalysisJobs.Lookup
                     or RecommendationScheduler.ProfileJobId or RecommendationScheduler.MetricsJobId)
                 && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
@@ -90,6 +91,12 @@ public class MaintenanceJobService : JobService
                 // Until the work tells otherwise the job comes back: a failure must not stop the pilot until the next start of the app.
                 upgradeDelay = PocketMusic.Core.Upgrades.UpgradePilotWork.ConditionsRetry;
                 upgradeDelay = await services.GetRequiredService<UpgradeJobs>().RunAsync(cancellation.Token).ConfigureAwait(false);
+            }
+            else if (parameters.JobId == WishlistRecheckJobs.JobId)
+            {
+                // The system may stop the job at any item: the rest of the night belongs to it all the same.
+                recheckDelay = services.GetRequiredService<PocketMusic.Core.Acquisition.WishlistRecheck.RecheckNight>().UntilRetry;
+                recheckDelay = await services.GetRequiredService<WishlistRecheckJobs>().RunAsync(cancellation.Token).ConfigureAwait(false);
             }
             else if (RecommendationScheduler.IsJob(parameters.JobId))
             {
@@ -157,6 +164,8 @@ public class MaintenanceJobService : JobService
                     if (EditionScheduler.IsJob(parameters.JobId)) EditionScheduler.Ended(this, services, parameters.JobId, editionsMade);
                     if (analysisDelay is { } delay) services.GetRequiredService<AnalysisJobs>().Refresh(parameters.JobId, delay);
                     if (upgradeDelay is { } next) services.GetRequiredService<UpgradeJobs>().Schedule(next);
+                    if (recheckDelay is { } night)
+                        services.GetRequiredService<PocketMusic.Core.Acquisition.WishlistRecheck.WishlistRecheckService>().ScheduleNext(night);
                 }
             }
 

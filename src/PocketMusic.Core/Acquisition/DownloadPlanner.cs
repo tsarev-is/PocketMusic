@@ -125,15 +125,18 @@ public static class DownloadPlanner
     /// <param name="busy">
     /// Track jobs already in a running process.
     /// </param>
+    /// <param name="night">
+    /// Whether the nightly recheck plans: it gets its own jobs (<see cref="DownloadJob.RunsAtNight"/>) and the queue every other one.
+    /// </param>
     /// <returns>
     /// The processes, oldest first.
     /// </returns>
-    public static IReadOnlyList<DownloadUnit> Plan(IReadOnlyList<DownloadJob> jobs, IReadOnlySet<long>? busy = null)
+    public static IReadOnlyList<DownloadUnit> Plan(IReadOnlyList<DownloadJob> jobs, IReadOnlySet<long>? busy = null, bool night = false)
     {
         var byId = jobs.ToDictionary(j => j.Id);
         var units = new List<DownloadUnit>();
         var ready = jobs
-            .Where(j => j.IsWorkItem && j.State == DownloadState.Queued && busy?.Contains(j.Id) != true)
+            .Where(j => j.IsWorkItem && j.State == DownloadState.Queued && j.RunsAtNight == night && busy?.Contains(j.Id) != true)
             .OrderBy(j => j.CreatedAt).ThenBy(j => j.ParentId ?? j.Id).ThenBy(j => j.ItemIndex ?? 0).ThenBy(j => j.Id);
         var grouped = new Dictionary<(long, string?), List<DownloadJob>>();
         // One transfer per recording: a track that another job (another album, a single request) is already getting waits, and

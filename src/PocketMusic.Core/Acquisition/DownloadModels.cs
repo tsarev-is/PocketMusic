@@ -345,6 +345,12 @@ public enum DownloadReason
     /// when all its tracks are there.
     /// </summary>
     AlbumWaiting,
+
+    /// <summary>
+    /// A find of the nightly recheck came as another recording than its source promised: nothing is published, the owner listens and
+    /// decides in «Нужна проверка».
+    /// </summary>
+    RecheckMismatch,
 }
 
 /// <summary>
@@ -616,7 +622,18 @@ public sealed record RecommendedDownload(long ExposureId, long? SourceCount = nu
 /// <param name="Url">
 /// Address of the copy.
 /// </param>
-public sealed record DownloadCandidate(string Ref, string Title, string? Version, string? Quality, string Source, long? DurationMs, string? Url = null);
+public sealed record DownloadCandidate(string Ref, string Title, string? Version, string? Quality, string Source, long? DurationMs, string? Url = null)
+{
+    /// <summary>
+    /// The page of the source the copy is read from (the band of Bandcamp), when its ID alone does not name it.
+    /// </summary>
+    public string? PageId { get; init; }
+
+    /// <summary>
+    /// The release on that page.
+    /// </summary>
+    public string? ReleaseId { get; init; }
+}
 
 /// <summary>
 /// A row of <c>download_job</c>.
@@ -819,9 +836,20 @@ public sealed record DownloadJob
     public bool IsUpgrade => Replacement is { SwapKind: DataSafety.Publishing.FileSwapKind.Upgrade };
 
     /// <summary>
-    /// The number of the permission an upgrade was queued with.
+    /// The number of the permission an upgrade or a find of the nightly recheck was queued with.
     /// </summary>
     internal long? GrantEpoch { get; init; }
+
+    /// <summary>
+    /// Whether «Перепроверка желаемого» found the copy («Перепроверка» on the row).
+    /// </summary>
+    public bool FromRecheck { get; init; }
+
+    /// <summary>
+    /// Whether only the nightly pass runs the job, under the consent it was queued with: the queue of the owner's downloads leaves it alone
+    /// until the owner takes it over with a press («Продолжить сейчас», «Повторить»).
+    /// </summary>
+    public bool RunsAtNight => FromRecheck && GrantEpoch is not null;
 
     /// <summary>
     /// Gets the chosen copy.

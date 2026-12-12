@@ -72,7 +72,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
     }
 
     public async Task<IReadOnlyDictionary<string, PreparedAlbum>> PrepareBatchAsync(string artist,
-        IReadOnlyList<(DiscographyEdition Edition, string ReleaseTitle)> selections, CancellationToken token, bool owned = false)
+        IReadOnlyList<(DiscographyEdition Edition, string ReleaseTitle)> selections, CancellationToken token, bool owned = false, bool partial = false)
     {
         var albums = new Dictionary<string, PreparedAlbum>(StringComparer.Ordinal);
         foreach (var (edition, _) in selections.DistinctBy(s => s.Edition.Id))
@@ -98,6 +98,9 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
 
         async Task<IReadOnlyList<CatalogRelease>> ChannelAsync(CancellationToken ct)
         {
+            // The artist alone is asked for only by a press of the owner; the recheck names an album with its artist.
+            if (OutboundIntent.CurrentAutomatic?.Intent is not null)
+                return [];
             try
             {
                 return await catalog.ChannelAsync(artist, OutboundIntent.ArtistDiscography, ct).ConfigureAwait(false);
@@ -117,7 +120,10 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             {
                 var result = copies.GetValueOrDefault(edition.Id);
                 var candidates = WithOtherSources(edition, RankWithOpenedAlbum(edition, result?.Copies ?? []), others);
-                albums[edition.Id] = albums[edition.Id] with { Candidates = candidates, SearchFailed = candidates.Count == 0 && result?.SearchFailed == true };
+                var incomplete = candidates.Count > 0 || !partial ? []
+                    : DiscographyMatching.RankPartial(edition, [.. result?.Copies ?? [], .. others.GetValueOrDefault(edition.Id) ?? []], Priority);
+                albums[edition.Id] = albums[edition.Id] with { Candidates = candidates, Partial = incomplete,
+                    SearchFailed = candidates.Count == 0 && result?.SearchFailed == true };
             }
         }
         catch (Exception ex) when (IsSourceFailure(ex))
@@ -129,7 +135,8 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
                 albums[edition.Id] = albums[edition.Id] with { Candidates = direct, SearchFailed = direct.Count == 0 };
             }
         }
-        if (soulseek?.IsEnabled == true)
+        // The nightly recheck never opens a connection to Soulseek.
+        if (soulseek?.IsEnabled == true && OutboundIntent.CurrentAutomatic?.Intent is null)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(42), downloads.Store.Time);
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, token);
@@ -201,10 +208,10 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             : AlbumSourcePolicy.Apply(candidates.Concat(DiscographyMatching.Rank(edition, others, Priority)), Priority);
     }
 
-    public async Task<PreparedAlbum> PrepareAsync(DiscographyEdition edition, bool missingSingles, CancellationToken token)
+    public async Task<PreparedAlbum> PrepareAsync(DiscographyEdition edition, bool missingSingles, CancellationToken token, bool partial = false)
     {
         if (!missingSingles || edition.Source == SourceIds.Bandcamp || IsSoundCloud(edition))
-            return (await PrepareBatchAsync(edition.Artist, [(edition, edition.Title)], token).ConfigureAwait(false))[edition.Id];
+            return (await PrepareBatchAsync(edition.Artist, [(edition, edition.Title)], token, partial: partial).ConfigureAwait(false))[edition.Id];
 
         var presence = await PresenceAsync(edition).ConfigureAwait(false);
         var missing = edition.Tracks.Where(track => !presence.Tracks.ContainsKey(track.Position)).ToArray();
@@ -470,28 +477,38 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
     /// <returns>
     /// The album job, or <see langword="null"/> when the subscription no longer downloads the release.
     /// </returns>
-    internal Task<long?> StartSubscriptionAsync(PreparedAlbum album, Func<SqliteConnection, bool> guard, Action<SqliteConnection, long> queued)
+    internal Task<long?> StartSubscriptionAsync(PreparedAlbum album, Func<SqliteConnection, bool> guard, Action<SqliteConnection, long> queued) =>
+        downloads.EnqueueGuardedAsync(AutomaticRequest(album, subscription: true), guard, queued);
+
+    /// <summary>
+    /// Queues an album the nightly recheck of the wishlist found whole: one item of its daily limit, run by its pass only. Without the space
+    /// for the whole album its tracks wait with «Мало места».
+    /// </summary>
+    internal Task<(long Id, bool Created)?> StartRecheckAsync(PreparedAlbum album, WishlistItem wish, long grant, Func<SqliteConnection, bool> hasRoom,
+        Action<SqliteConnection> take) => downloads.EnqueueRecheckAsync(AutomaticRequest(album, subscription: false), wish, grant, hasRoom, take);
+
+    private DownloadRequest AutomaticRequest(PreparedAlbum album, bool subscription)
     {
-        var request = Request(album with { Edition = album.Edition with { CachedCover = catalog.CachedEditionCover(album.Edition) } }, wifiOnly: true, coverSource);
+        var request = Request(album with { Edition = album.Edition with { CachedCover = catalog.CachedEditionCover(album.Edition) } }, wifiOnly: subscription, coverSource);
         var lowSpace = ReserveShortfall(album.Estimate, FreeSpace) > 0;
         request = request with
         {
             Item = request.Item with
             {
-                Discography = (request.Item.Discography ?? new()) with { Budget = BudgetFor(request.Item.Discography?.EstimatedBytes ?? album.Estimate), Subscription = true },
+                Discography = (request.Item.Discography ?? new()) with { Budget = BudgetFor(request.Item.Discography?.EstimatedBytes ?? album.Estimate), Subscription = subscription },
             },
             Children = request.Children?.Select(child => child with
             {
                 Item = child.Item with
                 {
-                    Discography = (child.Item.Discography ?? new()) with { Subscription = true },
+                    Discography = subscription ? (child.Item.Discography ?? new()) with { Subscription = true } : child.Item.Discography,
                     // The tracks wait from the start: none of them takes the space the album needs before the owner frees it.
                     InitialReason = lowSpace && child.Item.InitialReason == DownloadReason.None ? DownloadReason.LowSpace : child.Item.InitialReason,
                 },
-                WifiOnly = true,
+                WifiOnly = subscription,
             }).ToList(),
         };
-        return downloads.EnqueueGuardedAsync(request, guard, queued);
+        return request;
     }
 
     public async Task<long> RetryAsync(DownloadJob album, bool missingTracks = false, CancellationToken token = default)

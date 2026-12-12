@@ -260,6 +260,21 @@ public static class YtDlpProtocol
     }
 
     /// <summary>
+    /// The limit of the day of work without a press: a file the server declares larger is not started. The transfer is read in small steps
+    /// at a low rate, so that the process has about a second to end before 1 MB over the limit arrives; the work in the background needs no
+    /// more.
+    /// </summary>
+    /// <param name="unit">
+    /// The process.
+    /// </param>
+    /// <returns>
+    /// The arguments; none for a download of the owner.
+    /// </returns>
+    internal static IReadOnlyList<string> BudgetArguments(DownloadUnit unit) => unit.Upgrade is not { } upgrade ? [] :
+        ["--max-filesize", Math.Max(0, upgrade.LargestFile).ToString(CultureInfo.InvariantCulture),
+            "--buffer-size", "64K", "--no-resize-buffer", "--limit-rate", "1M"];
+
+    /// <summary>
     /// The arguments of a process.
     /// </summary>
     /// <param name="unit">
@@ -292,13 +307,7 @@ public static class YtDlpProtocol
             "--print", "after_move:" + Done + "\t%(playlist_index|0)d\t%(id)s\t%(format_id)s\t%(filepath)s",
             "--progress-template", "download:PMTRANSFER\t%(info.playlist_index|0)d\t%(info.id)s\t%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j",
         };
-        if (unit.Upgrade is { } upgrade)
-        {
-            // The limit of the day: a file the server declares larger is not started. The transfer is read in small steps at a low rate, so
-            // that the process has about a second to end before 1 MB over the limit arrives; the work in the background needs no more.
-            args.AddRange(["--max-filesize", Math.Max(0, upgrade.LargestFile).ToString(CultureInfo.InvariantCulture),
-                "--buffer-size", "64K", "--no-resize-buffer", "--limit-rate", "1M"]);
-        }
+        args.AddRange(BudgetArguments(unit));
 
         if (unit.IsPlaylist)
         {

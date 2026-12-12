@@ -166,7 +166,7 @@ public sealed class SoundCloudSource(IExtractorRuntime runtime, SoundCloudClient
         var index = unit.IsPlaylist ? job.ItemIndex ?? 0 : 0;
         yield return Started(track, stream, job) with { Index = index == 0 ? null : index, SourceId = id };
         var folder = YtDlpProtocol.TrackFolder(unit, stagingRoot, job with { SourceId = job.SourceId ?? id });
-        var args = Arguments(address, folder, id, index, stream);
+        IReadOnlyList<string> args = [.. YtDlpProtocol.BudgetArguments(unit), .. Arguments(address, folder, id, index, stream)];
         await foreach (var item in YtDlpDownloadEngine.RunExtractorAsync(runtime, logger, unit, stagingRoot, version, token,
             recordHealth: RecordAsync, arguments: args).ConfigureAwait(false))
         {

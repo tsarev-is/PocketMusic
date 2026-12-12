@@ -487,9 +487,11 @@ public sealed class SoulseekMarks : IDisposable
     }
 
     // What is left of the interval of the server since the last search, also one of a process before this one.
-    private TimeSpan? Wait(TimeSpan interval) =>
-        _settings.Get(LastSearchKey) is { } saved && long.TryParse(saved, NumberStyles.None, CultureInfo.InvariantCulture, out var last)
-            && last + (long)interval.TotalMilliseconds - Now is > 0 and var wait && wait <= interval.TotalMilliseconds
+    private TimeSpan? Wait(TimeSpan interval) => Wait(_settings, interval, _time);
+
+    internal static TimeSpan? Wait(IAppSettings settings, TimeSpan interval, TimeProvider time) =>
+        settings.Get(LastSearchKey) is { } saved && long.TryParse(saved, NumberStyles.None, CultureInfo.InvariantCulture, out var last)
+            && last + (long)interval.TotalMilliseconds - time.GetUtcNow().ToUnixTimeMilliseconds() is > 0 and var wait && wait <= interval.TotalMilliseconds
             ? TimeSpan.FromMilliseconds(wait) : null;
 
     // The mark searched longest ago. A track at the target, one not measured yet and one with a copy on its way or waiting get no request.
@@ -544,16 +546,27 @@ public sealed class SoulseekMarks : IDisposable
     private async Task SendAsync(ISoulseekWire wire, (TrackCopyFacts Track, string Text, SoulseekQuery Query) next, OutboundIntent intent,
         CancellationToken unmarked, CancellationToken token)
     {
+        var found = await SearchAsync(_session, wire, next.Text, _settings, intent, _time, token, unmarked).ConfigureAwait(false);
+        await JudgeAsync(next.Track, next.Query, found).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sends one search of a wishlist over the open connection and collects its answers. The marks and the nightly recheck share the interval
+    /// of the server.
+    /// </summary>
+    internal static async Task<List<SoulseekHit>> SearchAsync(SoulseekSession session, ISoulseekWire wire, string text, IAppSettings settings,
+        OutboundIntent intent, TimeProvider time, CancellationToken token, CancellationToken unmarked = default)
+    {
         // The moment is saved first: a search that breaks off still counts against the interval of the server.
-        _settings.Set(LastSearchKey, Now.ToString(CultureInfo.InvariantCulture));
+        settings.Set(LastSearchKey, time.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture));
         var hits = new List<SoulseekHit>();
-        using var window = new CancellationTokenSource(SoulseekSearch.Window, _time);
+        using var window = new CancellationTokenSource(SoulseekSearch.Window, time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(window.Token, token, intent.OwnerCancellation, unmarked);
-        await _session.SendAsync(intent, async () =>
+        await session.SendAsync(intent, async () =>
         {
             try
             {
-                await wire.WishlistSearchAsync(next.Text, SoulseekSearch.Window, hit =>
+                await wire.WishlistSearchAsync(text, SoulseekSearch.Window, hit =>
                 {
                     lock (hits)
                         hits.Add(hit);
@@ -567,10 +580,8 @@ public sealed class SoulseekMarks : IDisposable
             return true;
         }, ok => ok, linked.Token).ConfigureAwait(false);
 
-        List<SoulseekHit> found;
         lock (hits)
-            found = [.. hits];
-        await JudgeAsync(next.Track, next.Query, found).ConfigureAwait(false);
+            return [.. hits];
     }
 
     private async Task JudgeAsync(TrackCopyFacts track, SoulseekQuery query, List<SoulseekHit> hits)

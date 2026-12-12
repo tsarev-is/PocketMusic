@@ -476,7 +476,7 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
     public static CopyCandidate Candidate(NormalizedCopy copy, TrackCopyFacts track, string source)
     {
         var raw = copy.Raw;
-        var format = raw.Format ?? FormatOf(raw);
+        var format = FormatOf(raw);
         var quality = new QualityFacts(format?.Codec ?? "", format?.BitrateKbps)
         {
             Evidence = QualityEvidence.Declared,
@@ -512,9 +512,9 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
 
     // The profile of the audio the source gives when its result names none: a Soulseek file by its name and bitrate, YouTube Music by
     // what its downloads are.
-    private static AudioFormat? FormatOf(RawResult raw) => raw.Soulseek is { } soulseek
+    internal static AudioFormat? FormatOf(RawResult raw) => raw.Format ?? (raw.Soulseek is { } soulseek
         ? new AudioFormat(Path.GetExtension(soulseek.Hit.File.Path).TrimStart('.').ToLowerInvariant(), soulseek.Hit.File.Bitrate)
-        : raw.Source == "YouTubeMusic" ? Acquisition.Discography.AlbumSourcePolicy.YouTubeMusicFormat : null;
+        : raw.Source == "YouTubeMusic" ? Acquisition.Discography.AlbumSourcePolicy.YouTubeMusicFormat : null);
 
     /// <summary>
     /// Remembers that the file of a track is the sound of a clip and which album track it has.

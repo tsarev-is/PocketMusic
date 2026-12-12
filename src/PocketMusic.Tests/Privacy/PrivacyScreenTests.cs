@@ -47,6 +47,18 @@ public sealed class PrivacyScreenTests
         Assert.That(string.Join(" ", row.Text, row.Detail), Does.Contain("Похожесть и новые релизы").And.Contain("ListenBrainz"));
     }
 
+    [TestCase(OutboundProvider.YouTubeMusic, "YouTube Music")]
+    [TestCase(OutboundProvider.SoundCloud, "SoundCloud")]
+    [TestCase(OutboundProvider.Bandcamp, "Bandcamp")]
+    [TestCase(OutboundProvider.Soulseek, "Soulseek")]
+    public void JournalNamesTheRecheckOfTheWishlistWithItsService(OutboundProvider provider, string service)
+    {
+        var row = OutboundLogViewModel.Format(new OutboundEntry(OutboundOperation.WishlistRecheck, provider, DateTimeOffset.UnixEpoch, true, false, false),
+            DateTimeOffset.UnixEpoch);
+
+        Assert.That((row.Text, row.Detail), Is.EqualTo(("Перепроверка желаемого", service + " · 00:00 · успешно")));
+    }
+
     [AvaloniaTest]
     public async Task JournalShowsEmptyStateThenGroupsResultsByLocalDay()
     {

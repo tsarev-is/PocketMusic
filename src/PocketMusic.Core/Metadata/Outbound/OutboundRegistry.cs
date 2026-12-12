@@ -25,6 +25,13 @@ internal static class OutboundRegistry
             return !redirect && method == HttpMethod.Post && uri.IdnHost == "music.youtube.com" && uri.Query.Length == 0 &&
                 path == "/youtubei/v1/search" ? OutboundProvider.YouTubeMusic : null;
 
+        // «Перепроверка желаемого»: what a search of the owner and a download of the chosen copy may reach in the three sources, and nothing
+        // else: no catalog of music data and no archive of covers.
+        if (operation == OutboundOperation.WishlistRecheck)
+            return HttpProvider(OutboundOperation.SourceSearch, uri, method, redirect) ??
+                (HttpProvider(OutboundOperation.Download, uri, method, redirect) is
+                    (OutboundProvider.YouTubeMusic or OutboundProvider.SoundCloud or OutboundProvider.Bandcamp) and var provider ? provider : null);
+
         if (operation == OutboundOperation.RestoredSearchArtwork)
             return method == HttpMethod.Get ? SearchArtworkProvider(uri, redirect) : null;
         if (operation == OutboundOperation.SourceSearch && method == HttpMethod.Get &&
@@ -271,7 +278,7 @@ internal static class OutboundRegistry
                 host.EndsWith(".soundcloud.com", StringComparison.Ordinal));
         return stream
             ? operation is OutboundOperation.Download or OutboundOperation.Preview or OutboundOperation.ExtractorUpdate or OutboundOperation.CopyLookup
-                  or OutboundOperation.QualityUpgrade &&
+                  or OutboundOperation.QualityUpgrade or OutboundOperation.WishlistRecheck &&
               host.EndsWith(".googlevideo.com", StringComparison.Ordinal)
             : host is "youtube.com" or "youtu.be" || host.EndsWith(".youtube.com", StringComparison.Ordinal);
     }
@@ -284,6 +291,7 @@ internal static class OutboundRegistry
     {
         OutboundOperation.SourceSearch or OutboundOperation.CopyLookup => provider == OutboundProvider.YouTubeMusic,
         OutboundOperation.CoverFromSources or OutboundOperation.QualityUpgrade => provider == OutboundProvider.YouTubeMusic,
+        OutboundOperation.WishlistRecheck => provider is OutboundProvider.YouTubeMusic or OutboundProvider.YouTube or OutboundProvider.SoundCloud,
         OutboundOperation.ExtractorUpdate => provider == OutboundProvider.YouTubeMusic,
         OutboundOperation.ArtistCatalog =>
             provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,

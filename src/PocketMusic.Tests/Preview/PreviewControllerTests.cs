@@ -64,6 +64,23 @@ public sealed class PreviewControllerTests
     }
 
     [Test]
+    public async Task AFileOfASoulseekPeerIsNeverGivenToAnotherService()
+    {
+        var candidate = new Core.Acquisition.DownloadCandidate("Soulseek:cGVlcg|TXVzaWM", "Creep", null, "FLAC", SourceIds.Soulseek, 239_000, "soulseek://peer/file");
+        Downloads.ICandidatePreview preview = new Downloads.CandidatePreview(_controller);
+
+        preview.Play(candidate);
+        await _controller.StartAsync(ResultNormalizer.Normalize(new RawResult(RawKind.Track, SourceIds.Soulseek, "peer|Creep.flac", "Creep", ["Radiohead"], null, 239_000, 0.5)));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(preview.CanPlay(candidate), Is.False, "the sheet offers no fragment");
+            Assert.That((_resolver.Resolved, _preview.Calls.Count, _unavailable), Is.EqualTo((0, 0, 1)));
+            Assert.That(preview.CanPlay(candidate with { Source = "SoundCloud" }), Is.True);
+        });
+    }
+
+    [Test]
     public async Task FragmentOfTheShownCopyHasNoOtherSource()
     {
         await _controller.StartAsync(Copy());

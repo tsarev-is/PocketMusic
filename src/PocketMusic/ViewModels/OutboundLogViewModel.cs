@@ -92,6 +92,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.SoulseekShare => "Soulseek: раздача",
             OutboundOperation.SoulseekWishlist => "Список желаний Soulseek",
             OutboundOperation.QualityUpgrade => "Улучшение копий",
+            OutboundOperation.WishlistRecheck => Texts.RecheckTexts.Operation,
             OutboundOperation.AcoustIdLookup => Strings.PrivacyAcoustIdLookup,
             OutboundOperation.MusicLinkResolve => "Разбор музыкальной ссылки",
             OutboundOperation.SourceSearch => Strings.PrivacySourceSearch,

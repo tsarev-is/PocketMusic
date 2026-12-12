@@ -16,6 +16,8 @@ public sealed class SourcePreviewResolver(YouTubeStreamResolver youtube, Bandcam
     /// <inheritdoc />
     public async Task<PreviewItem> ResolveAsync(NormalizedCopy copy, CancellationToken token)
     {
+        if (!PreviewController.CanPreview(copy.Raw.Source))
+            throw new NotSupportedException("The source has no fragments.");
         if (copy.Raw.Source != SourceIds.Bandcamp)
             return await youtube.ResolveAsync(copy, token).ConfigureAwait(false);
         var raw = copy.Raw;

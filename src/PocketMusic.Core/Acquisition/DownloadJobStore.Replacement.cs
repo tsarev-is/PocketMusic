@@ -30,14 +30,18 @@ public sealed partial class DownloadJobStore
     /// Stops the wait for the writer.
     /// </param>
     /// <param name="grant">
-    /// The number of the permission of «Улучшение копий» an upgrade is queued with; it must be the stored one.
+    /// The number of the permission a candidate without a press of the owner is queued with; it must be the stored one.
+    /// </param>
+    /// <param name="operation">
+    /// The operation of that permission: «Улучшение копий» unless it is told otherwise.
     /// </param>
     /// <returns>
     /// The job and whether it was created now; <see langword="null"/> when the track is gone or its primary file is no longer
     /// the expected version.
     /// </returns>
     public async Task<(long Id, bool Created)?> EnqueueReplacementAsync(long trackId, FileSwapVersion expected, FileSwapKind kind,
-        DownloadRequest request, Action<SqliteConnection, long>? created = null, CancellationToken token = default, long? grant = null)
+        DownloadRequest request, Action<SqliteConnection, long>? created = null, CancellationToken token = default, long? grant = null,
+        string operation = UpgradeOperation, Func<SqliteConnection, bool>? guard = null)
     {
         // Repairs are queued by the damaged-file check. An upgrade is queued together with the privacy grant the journal verifies at
         // the switch.
@@ -51,9 +55,10 @@ public sealed partial class DownloadJobStore
         {
             // An unhashed primary file cannot confirm the version: the caller reads it again (FileSwapService.GetVersionAsync).
             if (TargetState(c, target) != ReplacementTargetState.Current) return null;
-            if (kind == FileSwapKind.Upgrade && c.Scalar<long>(
+            if (grant is not null && c.Scalar<long>(
                 "SELECT count(*) FROM operation_grant WHERE operation=@op AND enabled=1 AND grant_epoch=@epoch",
-                ("@op", UpgradeOperation), ("@epoch", grant)) == 0) return null;
+                ("@op", operation), ("@epoch", grant)) == 0) return null;
+            if (guard?.Invoke(c) == false) return null;
             // One candidate at a time per track and version (file ID and bytes): a repeated request finds the unfinished job.
             // A candidate that waits for review in «Нужна проверка» is unfinished for this purpose too. An upgrade still on its way
             // never stands in for the copy the owner chose: the coordinator withdraws it.

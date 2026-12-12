@@ -173,7 +173,7 @@ public sealed class YouTubeMusicSearch(YouTubeMusicClient client, YtDlpSearchFal
         var outcomes = await Task.WhenAll(Filters.Take(2).Select(f => Fetch("copies", f.Params, query, intent, token))).ConfigureAwait(false);
         Report(outcomes);
         // Work without a press stops at the first sign of a limit, also when the other request was answered.
-        if (intent.Operation == OutboundOperation.QualityUpgrade
+        if (intent.Operation is OutboundOperation.QualityUpgrade or OutboundOperation.WishlistRecheck
             && outcomes.Select(o => SourceRateLimitException.Find(o.Error)).OfType<SourceRateLimitException>().MaxBy(e => e.RetryAfter ?? TimeSpan.Zero) is { } limited)
             throw new SourceSearchException(SourceFailure.Unreachable, limited);
         if (outcomes.All(o => o.Results is null))
@@ -181,6 +181,10 @@ public sealed class YouTubeMusicSearch(YouTubeMusicClient client, YtDlpSearchFal
                 : outcomes.All(o => o.Failure == SourceFailure.Unreachable) ? SourceFailure.Unreachable : SourceFailure.Broken, outcomes[0].Error);
         return outcomes.SelectMany(o => o.Results ?? []).Where(r => r.Kind == RawKind.Track).ToList();
     }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<RawResult>> FindTracksAsync(string query, Func<RawResult, bool> suits, OutboundIntent intent, CancellationToken token) =>
+        FindCopiesAsync(query, intent, token);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<RawResult>> FindTracksAsync(string query, OutboundIntent intent, CancellationToken token)

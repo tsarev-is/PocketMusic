@@ -27,6 +27,7 @@ public sealed class ExternalServices
         _initialization = writer is null ? Task.CompletedTask : LoadCoverGrantAsync(writer);
         QualityUpgrades = new OperationGrant(OutboundOperation.QualityUpgrade, writer);
         SoulseekWishlist = new OperationGrant(OutboundOperation.SoulseekWishlist, writer);
+        WishlistRecheck = new OperationGrant(OutboundOperation.WishlistRecheck, writer);
     }
 
     /// <summary>
@@ -40,6 +41,11 @@ public sealed class ExternalServices
     public OperationGrant SoulseekWishlist { get; }
 
     /// <summary>
+    /// The consent to «Перепроверка желаемого».
+    /// </summary>
+    public OperationGrant WishlistRecheck { get; }
+
+    /// <summary>
     /// Tells whether an operation under a numbered consent still has the one its request was started with; any other operation has none.
     /// </summary>
     internal bool HasCurrentGrant(OutboundIntent intent) => intent.Operation switch
@@ -47,6 +53,7 @@ public sealed class ExternalServices
         OutboundOperation.CoverFromSources => IsCurrentCoverGrant(intent),
         OutboundOperation.QualityUpgrade => QualityUpgrades.IsCurrent(intent),
         OutboundOperation.SoulseekWishlist => SoulseekWishlist.IsCurrent(intent),
+        OutboundOperation.WishlistRecheck => WishlistRecheck.IsCurrent(intent),
         _ => true,
     };
 

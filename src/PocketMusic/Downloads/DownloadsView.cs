@@ -39,7 +39,11 @@ public sealed class DownloadsView : Grid
     private readonly SettingsRow _wifiOnly;
     private readonly EmptyState _empty;
     private readonly EmptyState _wishlistEmpty;
-    private readonly StackPanel _wishlist = new() { Name = "WishlistList", Spacing = 0 };
+    private readonly Control? _recheck;
+    private readonly ItemsControl _wishlist;
+    private readonly WrapPanel _wishlistActions;
+    private readonly Button _findAll;
+    private readonly Button _downloadAll;
 
     /// <summary>
     /// Creates the view.
@@ -122,7 +126,24 @@ public sealed class DownloadsView : Grid
                 _ => new Control(),
             }, supportsRecycling: false),
         };
-        _scroll.Content = new StackPanel { Children = { _list, _empty, _wishlistEmpty, _wishlist }, Margin = new Thickness(0, 0, 0, 24) };
+        var content = new StackPanel { Children = { _list, _empty }, Margin = new Thickness(0, 0, 0, 24) };
+        if (model.Recheck is { } recheck)
+            content.Children.Add(_recheck = WishlistRecheckControls.Header(recheck));
+        _findAll = Ui.Button("Найти копии для всех", () => _ = model.FindAllWishlistAsync(), "text");
+        _downloadAll = Ui.Button("Скачать всё найденное", () => _ = DownloadAllWishedAsync(), "secondary");
+        _wishlistActions = new WrapPanel { Name = "WishlistActions", Margin = new Thickness(12, 0), Children = { _findAll, _downloadAll } };
+        // As the list of the downloads: only the rows in sight exist, and a nightly check of one wish changes its row alone.
+        _wishlist = new ItemsControl
+        {
+            Name = "WishlistList",
+            ItemsSource = model.WishRows,
+            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
+            ItemTemplate = new FuncDataTemplate<WishRow>((row, _) => row is null ? new Control() : WishedRow(row), supportsRecycling: false),
+        };
+        content.Children.Add(_wishlistEmpty);
+        content.Children.Add(_wishlistActions);
+        content.Children.Add(_wishlist);
+        _scroll.Content = content;
         this.Place(_scroll, 0, 1);
 
         ViewLifetime.Observe(this, model, OnModelChanged);
@@ -172,62 +193,73 @@ public sealed class DownloadsView : Grid
         _wifiOnly.IsOn = _model.WifiOnly;
         _list.IsVisible = downloads;
         _empty.IsVisible = downloads && _model.IsLoaded && _model.IsEmpty;
-        RebuildWishlist(downloads);
+        UpdateWishlist(downloads);
     }
 
-    private void RebuildWishlist(bool downloads)
+    private void UpdateWishlist(bool downloads)
     {
-        _wishlist.IsVisible = !downloads && _model.WishlistItems.Count > 0;
-        _wishlistEmpty.IsVisible = !downloads && _model.WishlistItems.Count == 0;
-        _wishlist.Children.Clear();
+        var any = _model.WishlistItems.Count > 0;
+        if (_recheck is not null)
+            _recheck.IsVisible = !downloads;
+        _wishlist.IsVisible = _wishlistActions.IsVisible = !downloads && any;
+        _wishlistEmpty.IsVisible = !downloads && !any;
         if (downloads)
-        {
             return;
-        }
+        // «искали вчера» moves on with the day.
+        _model.RefreshWishRows();
+        _findAll.IsEnabled = !_model.IsFindingAll;
+        _downloadAll.IsEnabled = !_model.IsDownloadingAll && _model.WishlistItems.Any(i => i.SearchState == WishlistSearchState.Found);
+    }
 
-        if (_model.WishlistItems.Count > 0)
+    internal static string WishlistSubtitle(WishlistItem item)
+    {
+        var origin = item.Origin switch
         {
-            var find = Ui.Button("Найти копии для всех", () => _ = _model.FindAllWishlistAsync(), "text");
-            find.IsEnabled = !_model.IsFindingAll;
-            var download = Ui.Button("Скачать всё найденное", () => _ = DownloadAllWishedAsync(), "secondary");
-            download.IsEnabled = !_model.IsDownloadingAll && _model.WishlistItems.Any(i => i.SearchState == WishlistSearchState.Found);
-            _wishlist.Children.Add(new WrapPanel { Margin = new Thickness(12, 0), Children = { find, download } });
-        }
+            "discography" => "из дискографии",
+            "import" => "",
+            "playlist" => "из плейлиста",
+            "subscription" => Texts.FollowTexts.WishlistOrigin,
+            _ => "из поиска",
+        };
+        return string.Join(" · ", new[] { item.Kind == WishlistKind.Release ? "Альбом" : null, item.Artist, origin, item.ImportLabels }.Where(p => !string.IsNullOrEmpty(p)));
+    }
 
-        foreach (var wished in _model.WishlistItems)
+    private Control WishedRow(WishRow row)
+    {
+        var id = row.Item.Id;
+        var title = Ui.Text(row.Title, "Headline", 2);
+        var subtitle = Ui.Text(row.Subtitle, "Subhead");
+        var status = Ui.Text(row.Status, "Caption", 2);
+        var description = new StackPanel
         {
-            var item = wished;
-            var origin = item.Origin switch
-            {
-                "discography" => "из дискографии",
-                "import" => "",
-                "playlist" => "из плейлиста",
-                "subscription" => Texts.FollowTexts.WishlistOrigin,
-                _ => "из поиска",
-            };
-            var subtitle = string.Join(" · ", new[] { item.Kind == WishlistKind.Release ? "Альбом" : null, item.Artist, origin, item.ImportLabels }.Where(p => !string.IsNullOrEmpty(p)));
-            var status = WishlistStatus(item, _model.IsFinding(item), DateTimeOffset.Now);
-            var description = new StackPanel
-            {
-                VerticalAlignment = VerticalAlignment.Center,
-                IsHitTestVisible = false,
-                Margin = new Thickness(16, 4, 0, 0),
-                Children = { Ui.Text(item.Title, "Headline", 2), Ui.Text(subtitle, "Subhead"), Ui.Text(status, "Caption", 2) },
-            };
-            var find = Ui.Button(DiscographyText.FindCopies, () => _ = _model.FindWishlistAsync(item), "text");
-            find.Margin = new Thickness(16, 0, 0, 0);
-            find.IsEnabled = !_model.IsFinding(item);
-            var more = Ui.IconButton(Icons.MoreVert, item.Title + ": " + PocketMusic.Search.OnlineSearchTexts.Actions, () => OpenWishlistMenu(item));
-            more.Name = "WishedMenu." + item.Id;
-            var name = item.Title + " · " + subtitle + " · " + status;
-            var line = new ItemRow(name, () => OpenWishlistMenu(item), description, more, find)
-            {
-                MinHeight = 64,
-                Name = "Wished." + item.Id,
-            };
-            line.Surface.MenuRequested += () => OpenWishlistMenu(item);
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+            Margin = new Thickness(16, 4, 0, 0),
+            Children = { title, subtitle, status },
+        };
+        var find = Ui.Button(DiscographyText.FindCopies, () => _ = _model.FindWishlistAsync(row.Item), "text");
+        find.Margin = new Thickness(16, 0, 0, 0);
+        var more = Ui.IconButton(Icons.MoreVert, row.Title + ": " + PocketMusic.Search.OnlineSearchTexts.Actions, () => OpenWishlistMenu(row.Item));
+        more.Name = "WishedMenu." + id;
+        var line = new ItemRow(row.Title, () => OpenWishlistMenu(row.Item), description, more, find)
+        {
+            MinHeight = 64,
+            Name = "Wished." + id,
+        };
+        line.Surface.MenuRequested += () => OpenWishlistMenu(row.Item);
+        Update();
+        ViewLifetime.Observe(line, row, _ => Update());
+        return line;
+
+        void Update()
+        {
+            title.Text = row.Title;
+            subtitle.Text = row.Subtitle;
+            status.Text = row.Status;
+            find.IsEnabled = !row.IsFinding;
+            var name = row.Title + " · " + row.Subtitle + " · " + row.Status;
             AutomationProperties.SetName(line, name);
-            _wishlist.Children.Add(line);
+            AutomationProperties.SetName(line.Surface, name);
         }
     }
 
@@ -247,15 +279,43 @@ public sealed class DownloadsView : Grid
                 return null;
             }),
         };
-        if (item.SearchState is WishlistSearchState.Found or WishlistSearchState.NeedsChoice)
+        if (item.SearchState is WishlistSearchState.Found or WishlistSearchState.NeedsChoice or WishlistSearchState.BelowTarget)
             actions.Add(new(item.SearchState == WishlistSearchState.NeedsChoice ? "Нужен ваш выбор" : PocketMusic.Search.OnlineSearchTexts.WishlistDownload,
                 Icons.Download, () => { _ = DownloadWished(item, messages); return null; }));
+        // An album is checked at night only for a whole copy: it has no choice of the quality.
+        if (_model.Recheck is not null && item.Kind == WishlistKind.Recording)
+            actions.Add(new(RecheckTexts.Mode + ": " + ModeText(item.Mode), Icons.GraphicEq, () => { OpenMode(host, item); return null; }));
         actions.Add(new(PocketMusic.Search.OnlineSearchTexts.WishlistRemove, Icons.Delete, () =>
         {
             _ = RemoveWishedAsync(item, messages);
             return null;
         }, true, true));
         host.Show(ActionMenu.Create(item.Title, item.Artist ?? "", null, [actions], host, messages));
+    }
+
+    private static string ModeText(WishlistMode mode) => mode == WishlistMode.Better ? RecheckTexts.Better : RecheckTexts.Any;
+
+    private void OpenMode(SheetHost host, WishlistItem item)
+    {
+        var body = new StackPanel { Name = "WishMode" };
+        foreach (var mode in new[] { WishlistMode.Any, WishlistMode.Better })
+        {
+            var option = new RadioButton
+            {
+                Content = Ui.Text(ModeText(mode), "Body", 2), IsChecked = item.Mode == mode, GroupName = "WishMode", MinHeight = 48,
+                HorizontalAlignment = HorizontalAlignment.Stretch, Name = "WishMode." + mode,
+            };
+            option.Classes.Add("choice");
+            AutomationProperties.SetName(option, ModeText(mode));
+            option.Click += (_, _) =>
+            {
+                host.TryCloseTop();
+                _ = _model.SetWishModeAsync(item, mode);
+            };
+            body.Children.Add(option);
+        }
+
+        host.Show(new BottomSheet(Ui.Text(RecheckTexts.Mode, "Title2", 2), body));
     }
 
     private async Task DownloadAllWishedAsync()
@@ -275,51 +335,91 @@ public sealed class DownloadsView : Grid
         public void Undo() => undo();
     }
 
-    internal static string WishlistStatus(WishlistItem item, bool finding, DateTimeOffset now)
+    internal static string WishlistStatus(WishlistItem item, bool finding, DateTimeOffset now, bool ownedBelow = false)
     {
+        var mode = item.Mode == WishlistMode.Better ? RecheckTexts.Better + " · " : "";
         if (finding)
-            return "ищем копию";
+            return mode + "ищем копию";
         var copies = new PocketMusic.Core.Text.RuPlural("копия", "копии", "копий");
         var found = new PocketMusic.Core.Text.RuPlural("найдена", "найдено", "найдено");
+        var variants = new PocketMusic.Core.Text.RuPlural("вариант", "варианта", "вариантов");
         var n = item.CopyCount;
         var state = item.SearchState switch
         {
             WishlistSearchState.Found => $"{found.Form(n)} {copies.Count(n)}",
             WishlistSearchState.NoSource => "нет источника",
-            WishlistSearchState.NeedsChoice => "нужен ваш выбор",
+            WishlistSearchState.NeedsChoice => "нужен ваш выбор" + (n > 0 ? " · " + variants.Count(n) : ""),
             WishlistSearchState.Unavailable => "источник недоступен",
+            WishlistSearchState.BelowTarget => "есть копия ниже цели" + (item.FoundBelowTarget is { } quality ? ": " + quality : ""),
             _ => "ещё не искали",
         };
-        if (item.LastSearchedAt is not { } at)
-            return state;
+        // What the owner can do about it stays in sight: a choice, or a source that did not answer.
+        if (ownedBelow)
+            state = RecheckTexts.OwnedBelow + (item.SearchState is WishlistSearchState.NeedsChoice or WishlistSearchState.Unavailable ? " · " + state : "");
+        if (item.SearchState == WishlistSearchState.New && !ownedBelow || (item.SearchedAtNight ? item.RecheckedAt : item.LastSearchedAt) is not { } at)
+            return mode + state;
         var date = at.ToLocalTime().Date;
         var today = now.ToLocalTime().Date;
-        return state + " · искали " + (date == today ? "сегодня" : date == today.AddDays(-1) ? "вчера" : date.ToString("dd.MM.yyyy"));
+        // The night of today is «ночью»; an earlier one is told with its date.
+        var when = date == today ? item.SearchedAtNight ? "" : "сегодня" : date == today.AddDays(-1) ? "вчера" : date.ToString("dd.MM.yyyy");
+        return mode + state + " · искали " + string.Join(' ', new[] { when, item.SearchedAtNight ? "ночью" : "" }.Where(part => part.Length > 0));
     }
 
     private async Task DownloadWished(PocketMusic.Core.Acquisition.WishlistItem item, SnackbarQueue messages)
     {
-        if (item.Kind == WishlistKind.Release && item.Edition is null &&
+        if (item.Kind == WishlistKind.Release && item.SearchState == WishlistSearchState.NeedsChoice &&
             this.FindAncestorOfType<SheetHost>() is { } host)
         {
-            var candidates = await _model.AlbumWishChoicesAsync(item);
-            if (candidates.Count > 0)
+            var total = item.Edition?.Tracks.Count ?? 0;
+            var choices = (await _model.AlbumWishChoicesAsync(item)).Select(edition => (
+                    Line: DownloadTexts.AlbumLine(edition),
+                    Sample: edition.Tracks.Where(track => track.VideoId is not null).Select(track => new DownloadCandidate(edition.Source + ":" + track.VideoId, track.Title,
+                        null, null, edition.Source, track.DurationMs, null)).FirstOrDefault(),
+                    Download: (Func<Task<string?>>)(() => _model.DownloadAlbumWishChoiceAsync(item, edition.Id))))
+                .Concat((await _model.AlbumWishOptionsAsync(item)).Select(copy => (
+                    Line: DownloadTexts.AlbumLine(copy, total),
+                    Sample: copy.Matches.OrderBy(match => match.Key).Select(match => DownloadTexts.SampleOf(copy.Copy, match.Value)).FirstOrDefault(),
+                    Download: (Func<Task<string?>>)(() => _model.DownloadAlbumWishOptionAsync(item, copy))))).ToList();
+            if (choices.Count > 0)
             {
-                var body = new StackPanel();
-                foreach (var candidate in candidates)
+                var body = new StackPanel { Name = "AlbumChoices", Spacing = 4 };
+                foreach (var choice in choices)
                 {
-                    body.Children.Add(new SettingsRow(candidate.Title, Strings.SettingsOpen, async () =>
+                    var label = Ui.Text(choice.Line, "Body", 3);
+                    label.Margin = new Thickness(12, 4);
+                    var play = choice.Sample is { } sample && _model.Preview is { } preview && preview.CanPlay(sample)
+                        ? Ui.IconButton(Icons.PlayArrow, DownloadTexts.Preview, () => preview.Play(sample)) : null;
+                    body.Children.Add(new ItemRow(choice.Line, async () =>
                     {
                         host.TryCloseTop();
-                        if (await _model.DownloadAlbumWishChoiceAsync(item, candidate.Id) is { } notice)
+                        if (await choice.Download() is { } notice)
                             messages.Show(new SnackbarMessage(notice));
-                    }) { Description = string.Join(" · ", new[] { candidate.Artist, candidate.Date, RuPlural.Track.Count(candidate.Tracks.Count) }
-                        .Where(part => !string.IsNullOrEmpty(part))) });
+                    }, label, play));
                 }
-                host.Show(new BottomSheet(PlayerSheets.Header("Выберите копию альбома"), body));
+
+                var none = Ui.Button(DownloadTexts.NoneFits, () =>
+                {
+                    host.TryCloseTop();
+                    _ = _model.RejectWishOptionsAsync(item);
+                });
+                none.Name = "NoneFitsButton";
+                host.Show(new BottomSheet(PlayerSheets.Header("Выберите копию альбома"), body, none));
                 return;
             }
         }
+
+        if (item is { Kind: WishlistKind.Recording, SearchState: WishlistSearchState.NeedsChoice } && this.FindAncestorOfType<SheetHost>() is { } sheets
+            && await _model.WishOptionsAsync(item) is { Count: > 0 } options)
+        {
+            var title = item.Artist is { Length: > 0 } artist ? artist + " - " + item.Title : item.Title;
+            sheets.Show(CandidateSheet.Create(sheets, title, options.Select(option => option.Candidate).ToList(), _model.Preview, async candidate =>
+            {
+                if (await _model.DownloadWishOptionAsync(item, options.First(option => option.Candidate == candidate)) is { } notice)
+                    messages.Show(new SnackbarMessage(notice));
+            }, () => _model.RejectWishOptionsAsync(item)));
+            return;
+        }
+
         if (await _model.DownloadWishlistAsync(item) is { } text)
         {
             messages.Show(new SnackbarMessage(text));

@@ -11,5 +11,6 @@ namespace PocketMusic.Core.Acquisition.Discography;
 [JsonSerializable(typeof(IReadOnlyList<CatalogRelease>))]
 [JsonSerializable(typeof(IReadOnlyList<AlbumCandidate>))]
 [JsonSerializable(typeof(DownloadRequest))]
+[JsonSerializable(typeof(IReadOnlyList<WishlistOption>))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 internal sealed partial class DiscographyJson : JsonSerializerContext;

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using PocketMusic.Core.Acquisition.Discography;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
@@ -15,13 +16,120 @@ public sealed partial class DownloadsViewModel
     internal bool IsDownloadingAll { get; private set; }
     private int _wishlistRefresh;
 
+    /// <summary>
+    /// The switch «Перепроверять ночью» with the last pass, when the app has the nightly recheck.
+    /// </summary>
+    internal WishlistRecheckViewModel? Recheck { get; }
+
     internal bool IsFindingAll => _findingAll;
+
+    /// <summary>
+    /// Whether the track of a wish «Копия лучше» is in the collection below the target.
+    /// </summary>
+    internal bool IsOwnedBelowTarget(WishlistItem item) => _wishlistDownloads?.IsOwnedBelowTarget(item) == true;
+
+    internal Task SetWishModeAsync(WishlistItem item, WishlistMode mode) =>
+        _wishlistStore is { } store ? ChangeWishAsync(() => store.SetModeAsync(item.Id, mode)) : Task.CompletedTask;
+
+    /// <summary>
+    /// Reads the copies the owner chooses from for a track of «Желаемое».
+    /// </summary>
+    internal async Task<IReadOnlyList<WishlistOption>> WishOptionsAsync(WishlistItem item) =>
+        _wishlistDownloads is { } downloads ? await downloads.OptionsAsync(item).ConfigureAwait(true) : [];
+
+    internal async Task<string?> DownloadWishOptionAsync(WishlistItem item, WishlistOption option)
+    {
+        if (_wishlistDownloads is not { } downloads)
+            return null;
+        try
+        {
+            return OnlineSearchTexts.WishlistNotice(await downloads.DownloadOptionAsync(item, option).ConfigureAwait(true));
+        }
+        catch (Exception exception) when (exception is IOException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            _logger.LogWarning(exception, "A chosen wishlist copy could not be queued.");
+            return OnlineSearchTexts.Unreachable;
+        }
+    }
+
+    /// <summary>
+    /// Reads the copies of an album with an edition the owner chooses from: each lacks some tracks.
+    /// </summary>
+    internal async Task<IReadOnlyList<AlbumCandidate>> AlbumWishOptionsAsync(WishlistItem item) =>
+        _wishlistDownloads is { } downloads ? await downloads.AlbumOptionsAsync(item).ConfigureAwait(true) : [];
+
+    internal async Task<string?> DownloadAlbumWishOptionAsync(WishlistItem item, AlbumCandidate copy)
+    {
+        if (_wishlistDownloads is not { } downloads)
+            return null;
+        try
+        {
+            return OnlineSearchTexts.WishlistNotice(await downloads.DownloadAlbumOptionAsync(item, copy).ConfigureAwait(true));
+        }
+        catch (Exception exception) when (exception is IOException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            _logger.LogWarning(exception, "A chosen album copy could not be queued.");
+            return OnlineSearchTexts.Unreachable;
+        }
+    }
+
+    internal Task RejectWishOptionsAsync(WishlistItem item) =>
+        _wishlistDownloads is { } downloads ? ChangeWishAsync(() => downloads.RejectOptionsAsync(item)) : Task.CompletedTask;
+
+    private async Task ChangeWishAsync(Func<Task> change)
+    {
+        try
+        {
+            await change().ConfigureAwait(true);
+            await LoadWishlistAsync().ConfigureAwait(true);
+        }
+        catch (Exception exception) when (exception is IOException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            _logger.LogWarning(exception, "A wishlist item could not be changed.");
+        }
+    }
     internal bool IsFinding(WishlistItem item) => _wishlistDownloads?.IsFinding(item) == true;
 
     /// <summary>
     /// The items of the segment «Желаемое», the newest first.
     /// </summary>
     public IReadOnlyList<WishlistItem> WishlistItems { get; private set; } = [];
+
+    /// <summary>
+    /// The rows of «Желаемое». A change of one wish changes only its row.
+    /// </summary>
+    public ObservableCollection<WishRow> WishRows { get; } = [];
+
+    private void RaiseWishlist()
+    {
+        RefreshWishRows();
+        OnPropertyChanged(nameof(WishlistItems));
+    }
+
+    internal void RefreshWishRows()
+    {
+        var now = DateTimeOffset.Now;
+        var listed = WishlistItems.Select(item => item.Id).ToHashSet();
+        for (var i = WishRows.Count - 1; i >= 0; i--)
+        {
+            if (!listed.Contains(WishRows[i].Item.Id))
+                WishRows.RemoveAt(i);
+        }
+
+        var known = WishRows.ToDictionary(row => row.Item.Id);
+        for (var i = 0; i < WishlistItems.Count; i++)
+        {
+            var item = WishlistItems[i];
+            if (!known.TryGetValue(item.Id, out var row))
+            {
+                row = new WishRow(item);
+                WishRows.Insert(i, row);
+            }
+            else if (!ReferenceEquals(WishRows[i], row))
+                WishRows.Move(WishRows.IndexOf(row), i);
+            row.Update(item, IsFinding(item), IsOwnedBelowTarget(item), now);
+        }
+    }
 
     /// <summary>
     /// <see langword="true"/> when the segment «Желаемое» keeps a list.
@@ -45,7 +153,7 @@ public sealed partial class DownloadsViewModel
 
     private void OnWishlistChanged() => UiThread.Run(() => _ = LoadWishlistAsync());
 
-    private void OnWishlistSearchActivity() => UiThread.Run(() => OnPropertyChanged(nameof(WishlistItems)));
+    private void OnWishlistSearchActivity() => UiThread.Run(() => RaiseWishlist());
 
     /// <summary>
     /// Reads the list of the wishlist.
@@ -67,7 +175,7 @@ public sealed partial class DownloadsViewModel
             if (_wishlistRefresh == revision)
             {
                 WishlistItems = items;
-                OnPropertyChanged(nameof(WishlistItems));
+                RaiseWishlist();
             }
         }
         catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or IOException)
@@ -96,7 +204,7 @@ public sealed partial class DownloadsViewModel
         if (_findingAll)
             return;
         _findingAll = true;
-        OnPropertyChanged(nameof(WishlistItems));
+        RaiseWishlist();
         try
         {
             foreach (var item in WishlistItems)
@@ -105,7 +213,7 @@ public sealed partial class DownloadsViewModel
         finally
         {
             _findingAll = false;
-            OnPropertyChanged(nameof(WishlistItems));
+            RaiseWishlist();
         }
     }
 
@@ -118,7 +226,7 @@ public sealed partial class DownloadsViewModel
         var noSpace = 0;
         var failed = 0;
         IsDownloadingAll = true;
-        OnPropertyChanged(nameof(WishlistItems));
+        RaiseWishlist();
         try
         {
             foreach (var item in WishlistItems.Where(i => i.SearchState == WishlistSearchState.Found))
@@ -142,7 +250,7 @@ public sealed partial class DownloadsViewModel
         finally
         {
             IsDownloadingAll = false;
-            OnPropertyChanged(nameof(WishlistItems));
+            RaiseWishlist();
         }
 
         var summary = new List<string> { $"В очереди: {started}" };

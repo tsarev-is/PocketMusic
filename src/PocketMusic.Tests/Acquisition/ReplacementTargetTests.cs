@@ -58,7 +58,7 @@ public sealed class ReplacementTargetTests
                 {
                     (30, "download_target"), (31, "download_artwork"), (32, "recheck_youtube_album_artwork"), (33, "repair_collection_path_case"),
                     (34, "telegram_source"), (35, "library_health"), (36, "library_health_replace"), (37, "artist_follow"),
-                    (38, "recommendations"), (39, "quality_upgrades"), (40, "remove_telegram"), (41, "m3_leftovers"), (42, "generated_playlists"),
+                    (38, "recommendations"), (39, "quality_upgrades"), (40, "remove_telegram"), (41, "m3_leftovers"), (42, "generated_playlists"), (43, "wishlist_recheck"),
                 }));
                 await runner.ApplyAsync(connection, CancellationToken.None);
 

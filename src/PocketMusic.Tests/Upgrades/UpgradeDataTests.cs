@@ -24,7 +24,7 @@ public sealed class UpgradeDataTests
     ];
 
     [Test]
-    public async Task ADatabaseBeforeThemGetsTheTables_WithBothConsentsOff()
+    public async Task ADatabaseBeforeThemGetsTheTables_WithEveryConsentOff()
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
@@ -39,7 +39,7 @@ public sealed class UpgradeDataTests
         Assert.Multiple(() =>
         {
             Assert.That(connection.Query("SELECT operation, grant_epoch, enabled FROM operation_grant ORDER BY operation", r => (r.GetString(0), r.GetInt64(1), r.GetInt64(2))),
-                Is.EqualTo(new[] { ("CoverFromSources", 4L, 0L), ("QualityUpgrade", 0L, 0L), ("SoulseekWishlist", 0L, 0L) }));
+                Is.EqualTo(new[] { ("CoverFromSources", 4L, 0L), ("QualityUpgrade", 0L, 0L), ("SoulseekWishlist", 0L, 0L), ("WishlistRecheck", 0L, 0L) }));
             Assert.That(TableClasses.ListTables(connection), Is.SupersetOf(Tables));
             Assert.That(Tables.Sum(table => connection.Scalar<long>("SELECT count(*) FROM " + table)), Is.Zero, "no mark, no list and no budget of its own");
             Assert.That(connection.Query("SELECT state, grant_epoch IS NULL FROM download_job", r => (r.GetString(0), r.GetBoolean(1))),

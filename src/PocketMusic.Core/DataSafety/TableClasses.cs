@@ -197,6 +197,11 @@ public static class TableClasses
         ["upgrade_pilot_candidate"] = TableClass.Excluded,
         ["upgrade_pilot_route"] = TableClass.Excluded,
         ["download_latency"] = TableClass.Excluded,
+
+        // The refused copies go with the wishlist; the budget of the day and the passes belong to this phone.
+        ["wishlist_rejection"] = TableClass.Open,
+        ["wishlist_recheck_budget"] = TableClass.Excluded,
+        ["wishlist_recheck_run"] = TableClass.Excluded,
     };
 
     /// <summary>

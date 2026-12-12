@@ -36,7 +36,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 WHERE tf.track_id=download_job.track_id AND tf.is_primary=1)
         END
         """;
-    private const string TargetColumns = ", CASE WHEN target_kind='replacement' THEN target_track_id END, expected_file_id, expected_sha256, swap_kind, grant_epoch";
+    private const string TargetColumns = ", CASE WHEN target_kind='replacement' THEN target_track_id END, expected_file_id, expected_sha256, swap_kind, grant_epoch, origin";
     private const string Columns = BaseColumns + ", discography_json, artwork_json, " + CoverMissingColumn + RepairCodecColumn + TargetColumns;
 
     private readonly Library.Ui.PlaylistService? _playlists;
@@ -564,6 +564,8 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
     {
         var count = await _writer.ExecuteAsync(c =>
         {
+            // «Повторить» is a press of the owner: the rest of a nightly find goes on in the ordinary queue.
+            TakeOver(c, rootId);
             var tree = Tree(c, rootId);
             var now = _time.GetUtcNow();
             foreach (var parent in tree.Where(j => j.Kind != DownloadKind.Track && j.State == DownloadState.Cancelled))
@@ -808,11 +810,11 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, wifi_only,
                 candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, stage_times, created_at, updated_at,
                 link_json, discography_json, track_id, target_recording_mbid, target_kind, target_track_id, expected_file_id,
-                expected_sha256, swap_kind, exposure_id, source_count)
+                expected_sha256, swap_kind, exposure_id, source_count, origin)
             SELECT parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, 'queued', wifi_only,
                 candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, @stages, @now, @now,
                 link_json, discography_json, @track, target_recording_mbid, target_kind, target_track_id, expected_file_id,
-                expected_sha256, swap_kind, exposure_id, source_count
+                expected_sha256, swap_kind, exposure_id, source_count, origin
             FROM download_job WHERE id = @id
             """,
             ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(DownloadState.Queued)] = now }, DownloadJson.Default.DictionaryStringInt64)),
@@ -1097,6 +1099,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 ? new DownloadReplacement(target, new FileSwapVersion(expected, sha), DownloadReplacement.ParseKind(swap))
                 : null,
             GrantEpoch = r.GetInt64OrNull(48),
+            FromRecheck = r.GetStringOrNull(49) == RecheckOrigin,
         };
     }
 

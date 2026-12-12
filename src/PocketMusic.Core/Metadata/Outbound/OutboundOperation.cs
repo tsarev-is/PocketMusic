@@ -104,4 +104,10 @@ public enum OutboundOperation
     /// owner can switch it off.
     /// </summary>
     DiscoveryCandidates,
+
+    /// <summary>
+    /// «Перепроверка желаемого»: the artist and the title of the wishes whose turn came, at night, then the ID of the sure copy that is
+    /// downloaded; under a numbered consent of its own.
+    /// </summary>
+    WishlistRecheck,
 }

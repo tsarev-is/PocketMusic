@@ -234,6 +234,12 @@ public sealed record AlbumCandidate(AlbumCopy Copy, IReadOnlyDictionary<int, Alb
 public sealed record PreparedAlbum(DiscographyEdition Edition, EditionPresence Presence, IReadOnlyList<AlbumCandidate> Candidates,
     IReadOnlyDictionary<int, DownloadRequest>? Singles = null, int Selected = 0, bool SearchFailed = false)
 {
+    /// <summary>
+    /// The copies that lack more tracks than a candidate may, filled for «Желаемое» alone: they are offered and never
+    /// downloaded by themselves.
+    /// </summary>
+    public IReadOnlyList<AlbumCandidate> Partial { get; init; } = [];
+
     public AlbumCandidate? Candidate => Candidates.ElementAtOrDefault(Selected);
     public IEnumerable<int> Missing => Edition.Tracks.Select(t => t.Position).Where(p => !Presence.Tracks.ContainsKey(p));
     public long Estimate => Candidate?.Estimate(Missing) ?? Singles?.Values.Sum(r => r.Item.ExpectedSize ?? 0) ?? 0;
@@ -344,7 +350,19 @@ public static partial class DiscographyMatching
     /// <returns>
     /// The candidates, the one to choose first.
     /// </returns>
-    public static IReadOnlyList<AlbumCandidate> Rank(DiscographyEdition edition, IEnumerable<AlbumCopy> copies, AlbumSourcePriority priority)
+    public static IReadOnlyList<AlbumCandidate> Rank(DiscographyEdition edition, IEnumerable<AlbumCopy> copies, AlbumSourcePriority priority) =>
+        Rank(edition, copies, priority, LeastPercent);
+
+    // The part of the tracks a copy of the album has at least.
+    private const int LeastPercent = 90;
+
+    // The part a copy has at least to be offered to the owner at all.
+    private const int OfferPercent = 50;
+
+    internal static IReadOnlyList<AlbumCandidate> RankPartial(DiscographyEdition edition, IEnumerable<AlbumCopy> copies, AlbumSourcePriority priority) =>
+        Rank(edition, copies, priority, OfferPercent);
+
+    private static IReadOnlyList<AlbumCandidate> Rank(DiscographyEdition edition, IEnumerable<AlbumCopy> copies, AlbumSourcePriority priority, int percent)
     {
         var results = new List<AlbumCandidate>();
         foreach (var copy in copies)
@@ -394,7 +412,7 @@ public static partial class DiscographyMatching
                 }
             }
 
-            if (edition.Tracks.Count > 0 && matches.Count * 10 >= edition.Tracks.Count * 9)
+            if (edition.Tracks.Count > 0 && matches.Count * 100 >= edition.Tracks.Count * percent)
                 results.Add(new(copy, matches, edition.Tracks.Count, durations));
         }
 

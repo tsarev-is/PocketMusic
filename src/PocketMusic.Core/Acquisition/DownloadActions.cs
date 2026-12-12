@@ -137,7 +137,17 @@ public enum DownloadAction
     /// <summary>
     /// «Подписаться»: the offer of a subscription to the artist of a downloaded discography.
     /// </summary>
-    Follow
+    Follow,
+
+    /// <summary>
+    /// «Добавить в библиотеку» of a nightly find that came as another recording.
+    /// </summary>
+    AddAnyway,
+
+    /// <summary>
+    /// «Послушать новую» of such a find.
+    /// </summary>
+    ListenNew,
 }
 
 /// <summary>
@@ -220,6 +230,7 @@ public static class DownloadActions
         DownloadReason.NoMatchingCopy => DownloadAction.AddToWishlist,
         DownloadReason.AlreadyInCollection or DownloadReason.AlreadyThisCopy or DownloadReason.TargetChanged => DownloadAction.Open,
         DownloadReason.AwaitingReview => DownloadAction.OpenReview,
+        DownloadReason.RecheckMismatch => DownloadAction.AddAnyway,
         DownloadReason.DifferentRecording or DownloadReason.ReviewReplaced or DownloadReason.ReviewKept
             or DownloadReason.QualityNotConfirmed or DownloadReason.AlbumWaiting => DownloadAction.Open,
         DownloadReason.TargetRemoved or DownloadReason.TargetRevoked => DownloadAction.Remove,
@@ -269,6 +280,8 @@ public static class DownloadActions
         // A candidate the copy check left for the owner leads to its row in «Нужна проверка», not to the track.
         if (job is { State: DownloadState.Imported, Reason: DownloadReason.AwaitingReview })
             return [DownloadAction.OpenReview];
+        if (job is { State: DownloadState.WaitingForUser, Reason: DownloadReason.RecheckMismatch })
+            return [DownloadAction.ListenNew, DownloadAction.AddAnyway, DownloadAction.Cancel];
         var actions = new List<DownloadAction>();
         switch (job.State)
         {
@@ -292,7 +305,7 @@ public static class DownloadActions
                 actions.Add(DownloadAction.Resume);
                 actions.Add(DownloadAction.Cancel);
                 return actions;
-            case DownloadState.Queued when job.StopKind == StopKind.SystemStopped:
+            case DownloadState.Queued when job.StopKind == StopKind.SystemStopped || job.RunsAtNight:
                 actions.Add(DownloadAction.ContinueNow);
                 actions.Add(DownloadAction.Pause);
                 actions.Add(DownloadAction.Cancel);
@@ -361,6 +374,8 @@ public static class DownloadActions
             DownloadState.Cancelled => IsListedCancel(job) ? DownloadSection.Done : null,
             DownloadState.Failed => DownloadSection.Errors,
             DownloadState.WaitingForUser when job.Reason == DownloadReason.LowSpace => DownloadSection.Waiting,
+            // Listed under «Нужна проверка», with the copies that wait for the owner there.
+            DownloadState.WaitingForUser when job is { IsWorkItem: true, Reason: DownloadReason.RecheckMismatch } => null,
             DownloadState.WaitingForUser => DownloadSection.NeedsAction,
             DownloadState.Downloading when job.Reason == DownloadReason.PeerQueued => DownloadSection.Waiting,
             DownloadState.Resolving or DownloadState.Downloading or DownloadState.Verifying or DownloadState.Publishing => DownloadSection.Active,

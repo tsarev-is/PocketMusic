@@ -17,6 +17,7 @@ public sealed class YouTubeMusicClient(OutboundHttpClientFactory clients, YouTub
         string? searchParams = null, Action<int>? onStatus = null)
     {
         using var client = decorate is null ? clients.CreateClient() : clients.CreateClient(decorate);
+        await intent.WaitForTurnAsync(OutboundProvider.YouTubeMusic, token).ConfigureAwait(false);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(endpoint == "browse" ? 30 : 15));
         var body = new JsonObject

@@ -124,6 +124,33 @@ public sealed class ExtractorRuntimeTests
     }
 
     [Test]
+    public async Task AProcessOfPacedWorkWaitsForTheTurnOfItsSourceBeforeItStarts()
+    {
+        var turn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = new List<OutboundProvider>();
+        var intent = new OutboundIntent(OutboundOperation.CopyLookup)
+        {
+            Pace = (provider, _) =>
+            {
+                asked.Add(provider);
+                return turn.Task;
+            },
+        };
+        var runtime = CreateRuntime();
+        async Task Run()
+        {
+            await foreach (var _ in runtime.RunAsync(intent, OutboundProvider.YouTubeMusic, ["--simulate"], _root, BundledId)) { }
+        }
+
+        var run = Run();
+        await Task.Delay(100);
+        Assert.That((asked.Count, _host.Runs.Count), Is.EqualTo((1, 0)));
+        turn.SetResult();
+        await run.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.That((asked.Count, _host.Runs.Count), Is.EqualTo((1, 1)));
+    }
+
+    [Test]
     public async Task DisabledSourcePreventsDownloadProcess()
     {
         new ExternalServices(_settings).SetEnabled(OutboundProvider.YouTubeMusic, false);

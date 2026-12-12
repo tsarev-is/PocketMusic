@@ -81,6 +81,17 @@ public interface ICandidatePreview
     /// The copy.
     /// </param>
     void Play(DownloadCandidate candidate);
+
+    /// <summary>
+    /// Whether the source of a copy has fragments: a file of a Soulseek peer has none.
+    /// </summary>
+    /// <param name="candidate">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when «Послушать фрагмент» is offered.
+    /// </returns>
+    bool CanPlay(DownloadCandidate candidate) => PocketMusic.Core.Preview.PreviewController.CanPreview(candidate.Source);
 }
 
 /// <summary>
@@ -184,8 +195,10 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         ICandidatePreview? preview = null, ILogger<DownloadsViewModel>? logger = null, ITrackInfoSource? covers = null,
         WishlistStore? wishlistStore = null, WishlistDownloads? wishlistDownloads = null, DiscographyPages? discographyPages = null,
         ITrackDetailsPresenter? details = null, LibraryEvents? libraryEvents = null, FileSwapService? swaps = null,
-        ArtistFollows? follows = null, PocketMusic.Core.Upgrades.SoulseekMarks? marks = null)
+        ArtistFollows? follows = null, PocketMusic.Core.Upgrades.SoulseekMarks? marks = null,
+        WishlistRecheckViewModel? recheck = null)
     {
+        Recheck = recheck;
         _marks = marks;
         if (marks is not null)
             marks.Changed += OnStoreChanged;
@@ -546,6 +559,16 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                 case DownloadAction.Retry or DownloadAction.RetryLater or DownloadAction.RetryAlbum or DownloadAction.DownloadAgain:
                     await _coordinator.RetryAsync(job.Id).ConfigureAwait(true);
                     break;
+                case DownloadAction.ContinueNow when job.RunsAtNight:
+                    await _coordinator.ContinueNowAsync(job.Id).ConfigureAwait(true);
+                    break;
+                case DownloadAction.AddAnyway:
+                    await _coordinator.AcceptMismatchAsync(job.Id).ConfigureAwait(true);
+                    break;
+                case DownloadAction.ListenNew:
+                    if (job.StagedFile is { } staged)
+                        PocketMusic.DesignSystem.Controls.Ui.Service<IStagedCopyPreview>()?.Play(staged, row.Title);
+                    return;
                 case DownloadAction.StartAgain or DownloadAction.ContinueNow:
                     await _coordinator.StartAgainAsync().ConfigureAwait(true);
                     break;
@@ -968,13 +991,17 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         var children = jobs.Where(j => j.ParentId is not null).ToLookup(j => j.ParentId!.Value);
         var items = new List<object>();
         if (_comparing) items.Add(ComparingCopy.Instance);
-        if (_reviews.Count + _finds.Count > 0)
+        var seen = new HashSet<long>();
+        // A nightly find that came as another recording waits for the owner with the other copies to check.
+        var mismatches = jobs.Where(j => j is { IsWorkItem: true, State: DownloadState.WaitingForUser, Reason: DownloadReason.RecheckMismatch }).ToList();
+        if (_reviews.Count + _finds.Count + mismatches.Count > 0)
         {
             items.Add(ReviewHeading.Instance);
             items.AddRange(_reviews);
             items.AddRange(_finds);
+            foreach (var job in mismatches)
+                AddRow(items, seen, job, children, 0);
         }
-        var seen = new HashSet<long>();
         var now = _time.GetUtcNow();
         foreach (var (section, sectionJobs) in DownloadActions.Group(jobs, now))
         {

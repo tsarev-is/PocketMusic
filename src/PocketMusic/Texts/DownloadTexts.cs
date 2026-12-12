@@ -217,6 +217,8 @@ public static class DownloadTexts
         DownloadAction.Open or DownloadAction.OpenReview => "Открыть",
         DownloadAction.Cancel => "Отменить",
         DownloadAction.Follow => FollowTexts.Follow,
+        DownloadAction.AddAnyway => RecheckTexts.AddAnyway,
+        DownloadAction.ListenNew => RecheckTexts.Listen,
         _ => Details,
     };
 
@@ -274,6 +276,7 @@ public static class DownloadTexts
     public static string SourceLine(DownloadJob job) =>
         (job.RepairFileId is not null ? "Исправление файла · " : "")
         + (job is { Kind: DownloadKind.Album, Discography.Subscription: true } ? FollowTexts.DownloadLabel + " · " : "")
+        + (job is { FromRecheck: true, ParentId: null } ? RecheckTexts.Label + " · " : "")
         + (job.Quality is { Length: > 0 } quality ? SourceLabel(job.Source) + " · " + quality : SourceLabel(job.Source))
         + (job.Link?.EditionMismatch == true ? " · Расхождение с изданием" : "");
 
@@ -302,14 +305,51 @@ public static class DownloadTexts
 
         if (candidate.DurationMs is { } ms && ms > 0)
         {
-            var length = TimeSpan.FromMilliseconds(ms);
-            parts.Add(length.TotalHours >= 1
-                ? length.ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture)
-                : length.ToString(@"m\:ss", CultureInfo.InvariantCulture));
+            parts.Add(Length(ms));
         }
 
         return string.Join(" · ", parts);
     }
+
+    private static string Length(long ms)
+    {
+        var length = TimeSpan.FromMilliseconds(ms);
+        return length.ToString(length.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// An edition offered for an album of «Желаемое»: the version, the artist, the source, the tracks, the quality and the length.
+    /// </summary>
+    internal static string AlbumLine(Core.Acquisition.Discography.DiscographyEdition edition) => AlbumLine(edition.Title, edition.Artist, edition.Date,
+        edition.Source, RuPlural.Track.Count(edition.Tracks.Count), null, edition.Tracks.Select(track => track.DurationMs));
+
+    /// <summary>
+    /// A copy that lacks some tracks of the edition the owner chose.
+    /// </summary>
+    internal static string AlbumLine(Core.Acquisition.Discography.AlbumCandidate copy, int total) => AlbumLine(copy.Copy.Title, copy.Copy.Artist, null, copy.Copy.Source,
+        $"{copy.Matches.Count} из {RuPlural.Track.Count(total)}", copy.Copy.Format, copy.Matches.Values.Select(track => track.DurationMs));
+
+    private static string AlbumLine(string title, string? artist, string? date, string source, string tracks, Core.Sources.AudioFormat? format,
+        IEnumerable<long?> lengths)
+    {
+        var versions = PocketMusic.Core.Search.Online.VersionLabels.Of(PocketMusic.Core.Search.Matching.RecordingMatcher.VersionOf(title));
+        var known = lengths.ToList();
+        return string.Join(" · ", new[]
+        {
+            title, versions.Count > 0 ? string.Join(" · ", versions) : null, artist, date, SourceLabel(source), tracks,
+            format is null ? "качество не указано" : new PocketMusic.Core.Search.Matching.QualityFacts(format.Codec, format.BitrateKbps).Caption,
+            known.Count > 0 && known.All(length => length > 0) ? Length(known.Sum(length => length!.Value)) : null,
+        }.Where(part => !string.IsNullOrEmpty(part)));
+    }
+
+    /// <summary>
+    /// The track whose fragment stands for an album copy.
+    /// </summary>
+    internal static DownloadCandidate SampleOf(Core.Acquisition.Discography.AlbumCopy copy, Core.Acquisition.Discography.AlbumCopyTrack track) =>
+        new(copy.Source + ":" + track.Id, track.Title, null, null, copy.Source, track.DurationMs, track.Url)
+        {
+            PageId = copy.Page?.PageId, ReleaseId = copy.Page?.ReleaseId,
+        };
 
     /// <summary>
     /// The short status of a row, without bytes and speed.
@@ -351,6 +391,7 @@ public static class DownloadTexts
         _ when job is { Kind: DownloadKind.Album, Discography: not null, Reason: DownloadReason.NoMatchingCopy } => "Нет источника",
         _ when job is { Kind: DownloadKind.Album, Discography: not null, Reason: DownloadReason.PartialAlbum }
             && progress is { } partial => job.Source == SourceIds.Soulseek ? $"Скачано {partial.Imported} из {partial.Total}" : $"{partial.Imported} из {partial.Total}",
+        DownloadState.Queued when job.RunsAtNight => RecheckTexts.NextNight,
         DownloadState.Queued when job.StopKind == StopKind.SystemStopped => "Приостановлено системой, продолжится само",
         DownloadState.Queued or DownloadState.Downloading or DownloadState.Failed or DownloadState.Imported when job.Reason != DownloadReason.EmptyPlaylist && job.Link is { Available: int available, Total: int total } && available < total =>
             $"Частичный плейлист: {available} из {total} доступны",
@@ -419,6 +460,7 @@ public static class DownloadTexts
         DownloadReason.NoNetwork when source is SourceIds.Bandcamp or SourceIds.Soulseek => "Ждёт сети",
         DownloadReason.NoNetwork => "Нет сети",
         DownloadReason.LowSpace => "Мало места",
+        DownloadReason.RecheckMismatch => RecheckTexts.Mismatch,
         DownloadReason.SignInRequired => "Нужен вход",
         DownloadReason.FileAccessRequired => "Нужен доступ к файлам",
         DownloadReason.ChoiceRequired => "Нужен ваш выбор",
@@ -683,6 +725,12 @@ public static class DownloadTexts
 
     private static bool InRun(DownloadJob root, DateTimeOffset? runStarted)
     {
+        // The nightly pass works through its own finds; the notification tells the queue of the owner.
+        if (root.RunsAtNight)
+        {
+            return false;
+        }
+
         if (DownloadStateMachine.IsUnfinished(root.State))
         {
             return root.State is not (DownloadState.Paused or DownloadState.WaitingForUser);

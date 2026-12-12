@@ -150,6 +150,8 @@ public sealed partial class DownloadJobStore
     {
         var changed = await _writer.ExecuteAsync(c =>
         {
+            // «Повторить» and another copy are presses of the owner: an album of the nightly recheck goes on in the ordinary queue.
+            TakeOver(c, id);
             if (Load(c, id) is not { Kind: DownloadKind.Album, Discography: not null } album ||
                 album.State is not (DownloadState.Failed or DownloadState.WaitingForUser or DownloadState.Cancelled) ||
                 Children(c, id).Any(c => DownloadStateMachine.IsActive(c.State)))
@@ -235,6 +237,9 @@ public sealed partial class DownloadJobStore
                 : child;
             Insert(c, next, album.Id, request.Item.Discography?.Edition);
         }
+        // An album of the nightly recheck stays with its pass, also with its next candidate.
+        if (album is { RunsAtNight: true, GrantEpoch: { } grant })
+            MarkRecheck(c, album.Id, grant);
         RefreshAncestors(c, album.Id);
     }
 

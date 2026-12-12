@@ -70,6 +70,11 @@ internal enum UpgradeRunEnd
     /// The phone, the system or the owner stopped it.
     /// </summary>
     Stopped,
+
+    /// <summary>
+    /// The process ended by itself, and something of the job is left: a track that waits, or one that is tried again.
+    /// </summary>
+    Ended,
 }
 
 public sealed partial class DownloadRunner
@@ -96,10 +101,18 @@ public sealed partial class DownloadRunner
         if (await _store.HasOwnerWorkAsync(token).ConfigureAwait(false))
             return UpgradeRunEnd.Preempted;
 
+        var end = await RunBudgetedAsync(new DownloadUnit(job, [job]), transfer, token).ConfigureAwait(false);
+        return await _store.GetAsync(id).ConfigureAwait(false) is not { IsFinished: false } ? UpgradeRunEnd.Finished
+            : end == UpgradeRunEnd.Ended ? UpgradeRunEnd.Stopped : end;
+    }
+
+    // One process of work without a press: it spends the budget of the day, and a download of the owner stops it at once.
+    private async Task<UpgradeRunEnd> RunBudgetedAsync(DownloadUnit plan, UpgradeTransfer transfer, CancellationToken token)
+    {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, transfer.Intent.OwnerCancellation);
         var run = new UnitRun(new ExecutorRun(stop));
-        var partial = _files.SizeOf(DownloadStaging.Of(_directories.StagingDirectory, id));
-        var unit = new DownloadUnit(job, [job]) { Upgrade = transfer with { LargestFile = partial + transfer.Budget.Remaining } };
+        var partial = _files.SizeOf(DownloadStaging.Of(_directories.StagingDirectory, plan.Owner.Id));
+        var unit = plan with { Upgrade = transfer with { LargestFile = partial + transfer.Budget.Remaining } };
         _running[unit] = run;
         var checking = 0;
         void GiveWay() => _ = CheckOwnerWorkAsync();
@@ -138,9 +151,8 @@ public sealed partial class DownloadRunner
         }
 
         transfer.RetryAfter = unit.Upgrade.RetryAfter;
-        if (await _store.GetAsync(id).ConfigureAwait(false) is not { IsFinished: false })
-            return UpgradeRunEnd.Finished;
-        return run.BudgetStop ? UpgradeRunEnd.Budget : run.Preempted ? UpgradeRunEnd.Preempted : UpgradeRunEnd.Stopped;
+        return run.BudgetStop ? UpgradeRunEnd.Budget : run.Preempted ? UpgradeRunEnd.Preempted
+            : stop.IsCancellationRequested ? UpgradeRunEnd.Stopped : run.IsReplan ? UpgradeRunEnd.Stopped : UpgradeRunEnd.Ended;
     }
 
     // The first bytes of the file are there: the download counts as started, once.

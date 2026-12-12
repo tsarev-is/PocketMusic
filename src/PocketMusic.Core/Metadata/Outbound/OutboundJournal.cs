@@ -41,6 +41,7 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
         "soulseek.download" => OutboundOperation.SoulseekDownload,
         "soulseek.share" => OutboundOperation.SoulseekShare,
         "soulseek.wishlist" => OutboundOperation.SoulseekWishlist,
+        "wishlist.recheck" => OutboundOperation.WishlistRecheck,
         _ => Parse<OutboundOperation>(operation),
     };
 
@@ -51,6 +52,7 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
         OutboundOperation.SoulseekDownload => "soulseek.download",
         OutboundOperation.SoulseekShare => "soulseek.share",
         OutboundOperation.SoulseekWishlist => "soulseek.wishlist",
+        OutboundOperation.WishlistRecheck => "wishlist.recheck",
         { } op when Enum.IsDefined(op) => op.ToString(),
         _ => "Unknown",
     };

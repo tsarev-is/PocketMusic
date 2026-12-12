@@ -167,6 +167,12 @@ public sealed class PreviewController : IDisposable
     public async Task StartAsync(NormalizedCopy copy, NormalizedCopy? shown, CancellationToken token = default)
     {
         _resolving?.Cancel();
+        if (!CanPreview(copy.Raw.Source))
+        {
+            Unavailable?.Invoke();
+            return;
+        }
+
         using var source = _resolving = CancellationTokenSource.CreateLinkedTokenSource(token);
         _resolvingCopy = copy;
         SetPending(copy.Ref);
@@ -238,6 +244,18 @@ public sealed class PreviewController : IDisposable
             _ = CloseAsync();
         }
     }
+
+    /// <summary>
+    /// Whether the app can play a fragment of a copy of a source. A file of a Soulseek peer has none: its name and its path are never given to
+    /// another service.
+    /// </summary>
+    /// <param name="source">
+    /// The source of the copy.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> for a source with streams.
+    /// </returns>
+    public static bool CanPreview(string? source) => source is "YouTubeMusic" or "YouTube" or "SoundCloud" or Sources.SourceIds.Bandcamp;
 
     private static OutboundProvider ProviderOf(NormalizedCopy copy) => copy.Raw.Source switch
     {

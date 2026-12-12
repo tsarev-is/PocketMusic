@@ -681,6 +681,18 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Upgrades.UpgradePilot>();
         services.AddSingleton<PocketMusic.Core.Upgrades.UpgradePilotWork>();
         services.AddSingleton<PocketMusic.Core.Upgrades.SoulseekMarks>();
+        // The nightly recheck of the wishlist, with the traffic count and the conditions of the upgrades.
+        services.AddSingleton<PocketMusic.Core.Acquisition.WishlistRecheck.RecheckNight>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.WishlistRecheck.RecheckConditions>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.WishlistRecheck.RecheckBudget>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.WishlistRecheck.RecheckRuns>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.WishlistRecheck.RecheckSources>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.WishlistRecheck.RecheckSearch>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.WishlistRecheck.RecheckPass>();
+        services.AddSingleton<WishlistRecheckJobs>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.WishlistRecheck.IRecheckScheduler>(sp => sp.GetRequiredService<WishlistRecheckJobs>());
+        services.AddSingleton<PocketMusic.Core.Acquisition.WishlistRecheck.WishlistRecheckService>();
+        services.AddSingleton<PocketMusic.Downloads.WishlistRecheckViewModel>();
         services.AddTransient<PocketMusic.Upgrades.UpgradesViewModel>();
         services.AddTransient<PocketMusic.Upgrades.UpgradePilotViewModel>();
         services.AddTransient<PocketMusic.Upgrades.SoulseekMarksViewModel>();
@@ -814,6 +826,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             // The pilot of the upgrades: what a withdrawn consent left unfinished is rolled back, then its job is asked for again.
             await services.GetRequiredService<PocketMusic.Core.Upgrades.UpgradePilot>().ResumeAsync().ConfigureAwait(false);
             services.GetRequiredService<PocketMusic.Core.Upgrades.SoulseekMarks>().Start();
+            // The recheck of the wishlist: its job follows the consent; the start of the app never begins a pass.
+            await services.GetRequiredService<PocketMusic.Core.Acquisition.WishlistRecheck.WishlistRecheckService>().ResumeAsync().ConfigureAwait(false);
             var maintenance = services.GetRequiredService<MaintenanceBatchScheduler>();
             var storage = services.GetRequiredService<IStorageAccess>();
             var hadAccess = storage.HasCollectionAccess;

@@ -18,7 +18,7 @@ public sealed record UpgradeLimits(int Tracks, long Bytes)
     /// <summary>
     /// The limits of the pilot: 5 tracks and 50 MB a day.
     /// </summary>
-    public static UpgradeLimits Pilot { get; } = new(5, 50_000_000);
+    public static UpgradeLimits Pilot { get; } = new(DailyLimitPreset.Economy.Items, DailyLimitPreset.Economy.Bytes);
 }
 
 /// <summary>

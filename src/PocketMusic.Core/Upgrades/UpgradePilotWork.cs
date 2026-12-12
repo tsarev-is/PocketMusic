@@ -158,7 +158,7 @@ public sealed class UpgradePilotWork(LibraryDbWriter writer, UpgradePilot pilot,
                 return due > now ? TimeSpan.FromMilliseconds(due.Value - now) : budget.UntilTomorrow;
             }
 
-            await WaitForOwnerAsync(token).ConfigureAwait(false);
+            await jobs.WaitForOwnerAsync(token).ConfigureAwait(false);
             Step step;
             try
             {
@@ -226,26 +226,6 @@ public sealed class UpgradePilotWork(LibraryDbWriter writer, UpgradePilot pilot,
         var open = pending.Where(row => row.Started || !onlyStarted).ToList();
         return (open.FirstOrDefault(row => row.Due <= now).Item, open.Count == 0 ? now : open.Min(row => row.Due));
     }, token);
-
-    private async Task WaitForOwnerAsync(CancellationToken token)
-    {
-        while (true)
-        {
-            var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            void OnChanged() => changed.TrySetResult();
-            jobs.Changed += OnChanged;
-            try
-            {
-                if (!await jobs.HasOwnerWorkAsync(token).ConfigureAwait(false))
-                    return;
-                await changed.Task.WaitAsync(token).ConfigureAwait(false);
-            }
-            finally
-            {
-                jobs.Changed -= OnChanged;
-            }
-        }
-    }
 
     private async Task<Step> ProcessAsync(Item item, OutboundIntent intent, CancellationToken token)
     {
@@ -432,7 +412,7 @@ public sealed class UpgradePilotWork(LibraryDbWriter writer, UpgradePilot pilot,
 
     private async Task<T> StepAsync<T>(Item item, CancellationToken token, Func<UpgradeStep, Task<T>> work)
     {
-        await WaitForOwnerAsync(token).ConfigureAwait(false);
+        await jobs.WaitForOwnerAsync(token).ConfigureAwait(false);
         await using var step = await steps.StartAsync(UpgradeLimits.Pilot, item.Key, token).ConfigureAwait(false) ?? throw new StepRefusedException();
         await BeginRequestAsync(item).ConfigureAwait(false);
         return await work(step).ConfigureAwait(false);
@@ -484,7 +464,7 @@ public sealed class UpgradePilotWork(LibraryDbWriter writer, UpgradePilot pilot,
         var staging = DownloadStaging.Of(directories.StagingDirectory, job.Id);
         while (true)
         {
-            await WaitForOwnerAsync(token).ConfigureAwait(false);
+            await jobs.WaitForOwnerAsync(token).ConfigureAwait(false);
             // The size may have become known, or the owner may have taken the track, since the last look.
             job = await jobs.GetAsync(job.Id).ConfigureAwait(false) ?? job;
             if (job.IsFinished)

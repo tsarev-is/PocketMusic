@@ -60,7 +60,7 @@ public sealed class BandcampSource(BandcampClient client, IDownloadFiles files) 
             var path = Path.Combine(folder, track.Id + ".fmp3-128.mp3");
             var updates = Channel.CreateUnbounded<EngineEvent>();
             using var transfer = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var work = TransferAsync(address, path, job, release, track, album, intent, updates.Writer, transfer.Token);
+            var work = TransferAsync(address, path, job, release, track, album, intent, unit.Upgrade, updates.Writer, transfer.Token);
             try
             {
                 await foreach (var update in updates.Reader.ReadAllAsync(token).ConfigureAwait(false))
@@ -75,7 +75,7 @@ public sealed class BandcampSource(BandcampClient client, IDownloadFiles files) 
     }
 
     private async Task TransferAsync(string address, string path, DownloadJob job, BandcampRelease release, BandcampTrack track, BandcampRelease? album,
-        OutboundIntent intent, ChannelWriter<EngineEvent> updates, CancellationToken token)
+        OutboundIntent intent, UpgradeTransfer? budget, ChannelWriter<EngineEvent> updates, CancellationToken token)
     {
         try
         {
@@ -114,6 +114,10 @@ public sealed class BandcampSource(BandcampClient client, IDownloadFiles files) 
 
                 var size = reply.StatusCode == HttpStatusCode.OK ? reply.Content.Headers.ContentLength : range?.Length;
                 ReportStarted(size);
+                // The reader of the updates may be behind: nothing of the body is read before the budget allows it. The reader stops the
+                // transfer once it sees the same report.
+                if (budget is not null && size > budget.LargestFile)
+                    await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
                 await using var input = await reply.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
                 await using var output = new FileStream(path, offset > 0 ? FileMode.Append : FileMode.Create,
                     FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous);
@@ -124,6 +128,12 @@ public sealed class BandcampSource(BandcampClient client, IDownloadFiles files) 
                     await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                     offset += read;
                     updates.TryWrite(new ItemProgress(offset, size, null, null) { SourceId = track.Id, Index = job.ItemIndex });
+                    if (budget is not null && offset != size && (offset >= budget.LargestFile || !await budget.Budget.ObserveAsync().ConfigureAwait(false)))
+                    {
+                        // The part is whole on the disk before the transfer waits for its stop: the next night goes on from it.
+                        await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+                        await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+                    }
                 }
                 if (size is { } expected && expected != offset)
                     throw new EngineFailedException(EngineError.Transient, "bandcamp_incomplete_body");

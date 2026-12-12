@@ -34,6 +34,9 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
         }
     }
 
+    // The service the audit recognized, for the check of the permission right before the request leaves.
+    private static readonly HttpRequestOptionsKey<OutboundProvider> Provider = new("PocketMusic.Provider");
+
     internal static readonly HttpRequestOptionsKey<CancellationToken> OwnerCancellation = new("PocketMusic.OwnerCancellation");
 
     // A streaming consumer can finish reading within the audit so a truncated body records an error.
@@ -78,7 +81,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (request.Options.TryGetValue(Operation, out var intent) && intent.GrantEpoch is not null)
-                boundary.CheckPreferences(intent, OutboundProvider.YouTubeMusic);
+                boundary.CheckPreferences(intent, request.Options.TryGetValue(Provider, out var provider) ? provider : OutboundProvider.YouTubeMusic);
 
             token.ThrowIfCancellationRequested();
             return await base.SendAsync(request, token).ConfigureAwait(false);
@@ -124,10 +127,15 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
                         redirected.Headers.UserAgent.ParseAdd(request.Headers.UserAgent.ToString());
                     else
                         redirected.Headers.UserAgent.ParseAdd("PocketMusic/1");
-                    if (provider == OutboundProvider.Bandcamp && intent.Operation is OutboundOperation.Download or OutboundOperation.Preview)
+                    if (provider == OutboundProvider.Bandcamp && intent.Operation is OutboundOperation.Download or OutboundOperation.Preview
+                        or OutboundOperation.WishlistRecheck)
                         redirected.Headers.Range = request.Headers.Range;
                 }
+                // Every request of paced work waits for its source here, whoever sends it; a redirect is the answer to the same request.
+                if (hop == 0)
+                    await intent.TakeTurnAsync(provider.Value, token).ConfigureAwait(false);
                 var dispatch = redirected ?? request;
+                dispatch.Options.Set(Provider, provider.Value);
                 if (intent.MayDispatch is { } mayDispatch && !dispatch.Options.TryGetValue(MayAsk, out _))
                     dispatch.Options.Set(MayAsk, mayDispatch);
 
@@ -140,6 +148,9 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
                         provider is OutboundProvider.CoverArtArchive or OutboundProvider.Lrclib && r.StatusCode == HttpStatusCode.NotFound, token, ownerCancellation,
                     optional: bandcampSearch && !primarySearch, completesRun: primarySearch)
                     .ConfigureAwait(false);
+                if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                    intent.Limited?.Invoke(provider.Value,
+                        response.Headers.RetryAfter is { } wait ? wait.Delta ?? wait.Date - DateTimeOffset.UtcNow : null);
                 if (intent.Operation == OutboundOperation.MusicLinkResolve && IsRedirect(response))
                 {
                     if (Uri.TryCreate(uri, response.Headers.Location, out var destination) && OutboundRegistry.MusicDestination(uri, destination))

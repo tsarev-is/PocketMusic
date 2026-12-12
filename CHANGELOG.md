@@ -28,6 +28,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - «Проба улучшений» under «Хранилище и место → Улучшения»: after a separate consent the app looks for better copies of a confirmed list of downloaded tracks in YouTube Music, only while charging on an unmetered network, at most 5 tracks and 50 MB a day, gives way to the owner's downloads, and reports the gain, the traffic, the download speed and the decision about each route. It becomes available once the copy check is calibrated.
 - «Искать лучше в Soulseek» in «О треке» and «Отметки Soulseek»: marked tracks are searched while the Soulseek client is connected for another reason, found copies wait in «Нужна проверка» and are downloaded only by a press; the searches switch off when they find almost nothing.
 - The outbound journal names «Улучшение копий» and «Список желаний Soulseek», each with its own consent.
+- «Перепроверять ночью» in «Желаемое»: after a separate consent the app searches copies for the wishlist at night, only while charging on an unmetered network without music, within a daily limit (5 items and 50 MB, or 20 items and 250 MB). Sure copies are downloaded with the label «Перепроверка», the others wait for your choice.
+- Modes «Любая копия» and «Копия лучше» for a track in «Желаемое», and «Ни один не подходит» for the offered copies.
 
 ### Removed
 

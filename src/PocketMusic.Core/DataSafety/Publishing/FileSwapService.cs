@@ -219,7 +219,7 @@ public sealed partial class FileSwapService
                 var verification = request.Kind == FileSwapKind.Repair || _verifier is null ? null
                     : await VerifyCandidateAsync(candidate, current, sniff, token).ConfigureAwait(false);
                 candidates.Add(new(candidate, hash, stamp, current, verification));
-                if (verification?.Verification.Decision == CopyDecision.DifferentRecording) break;
+                if (verification?.Verification.Decision == CopyDecision.DifferentRecording && !request.ReviewsOtherRecording) break;
             }
         }
         finally
@@ -241,7 +241,7 @@ public sealed partial class FileSwapService
                 if (prepared.Verification is not null && prepared.Current is not null && !await _writer.Database.ReadAsync(c =>
                     CurrentMatches(c, prepared), token).ConfigureAwait(false))
                     return new(0, "cancelled", Changed, index + 1);
-                if (prepared.Verification?.Verification.Decision == CopyDecision.DifferentRecording)
+                if (prepared.Verification?.Verification.Decision == CopyDecision.DifferentRecording && !request.ReviewsOtherRecording)
                 {
                     var rejected = await RecordRejectionAsync(request, prepared, index + 1, token).ConfigureAwait(false);
                     if (rejected.Reason == DifferentRecording) _crash.Reach("file-swap-rejected");
@@ -249,7 +249,7 @@ public sealed partial class FileSwapService
                 }
             }
             var state = candidates.Any(row => row.Candidate.NeedsReview
-                || row.Verification?.Verification.Decision == CopyDecision.NeedsReview) ? "review" : "pending";
+                || row.Verification?.Verification.Decision is CopyDecision.NeedsReview or CopyDecision.DifferentRecording) ? "review" : "pending";
             var reason = candidates.Any(row => row.Verification?.Verification.Reason == CopyReason.IsrcConflict) ? IsrcConflict
                 : candidates.Any(row => row.Verification?.Verification.Reason == CopyReason.RecordingConflict) ? RecordingConflict : null;
             _crash.Reach("file-swap-recording");

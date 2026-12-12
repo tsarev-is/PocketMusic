@@ -31,8 +31,9 @@ public static class DownloadLatency
     /// </param>
     internal static void Record(SqliteConnection c, DownloadJob job, long now)
     {
-        // A replacement never brings the first playable copy: the track already plays. A download of a subscription has no press to count from.
-        if (job.IsReplacement || job.Discography?.Subscription == true)
+        // A replacement never brings the first playable copy: the track already plays. A download of a subscription or of the
+        // nightly recheck has no press to count from.
+        if (job.IsReplacement || job.Discography?.Subscription == true || job.FromRecheck)
             return;
 
         var root = c.Query(

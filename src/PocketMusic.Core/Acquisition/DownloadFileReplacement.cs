@@ -376,6 +376,7 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
             upgrade ? job.GrantEpoch ?? -1 : null)
         {
             DownloadJobId = job.Id,
+            ReviewsOtherRecording = job.FromRecheck,
         };
         return await ResultAsync(await swaps.ReplaceAsync(request, token).ConfigureAwait(false), replacement.TrackId, token)
             .ConfigureAwait(false);

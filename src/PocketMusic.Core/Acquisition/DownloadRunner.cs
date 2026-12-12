@@ -79,7 +79,8 @@ public sealed partial class DownloadRunner
     private readonly DownloadTuning _tuning;
     private readonly ILogger<DownloadRunner> _logger;
     private readonly Func<CancellationToken, Task>? _startupGate;
-    private readonly ConcurrentDictionary<DownloadUnit, UnitRun> _running = new();
+    // By reference: the permission and the progress of a transfer change inside its unit, and its hash with them.
+    private readonly ConcurrentDictionary<DownloadUnit, UnitRun> _running = new(ReferenceEqualityComparer.Instance);
     private readonly Lock _lock = new();
     private readonly SemaphoreSlim _recovery = new(1, 1);
     // Publication of a recording known by its source ID: one job at a time checks the collection and publishes (see PublishAsync).
@@ -524,7 +525,7 @@ public sealed partial class DownloadRunner
             try
             {
                 var jobs = await _store.GetAllAsync(token).ConfigureAwait(false);
-                foreach (var orphan in jobs.Where(j => j.IsWorkItem && DownloadStateMachine.IsActive(j.State)))
+                foreach (var orphan in jobs.Where(j => j is { IsWorkItem: true, RunsAtNight: false } && DownloadStateMachine.IsActive(j.State)))
                 {
                     await RecoverAsync(orphan, DownloadTrigger.Recover, token).ConfigureAwait(false);
                 }
@@ -547,7 +548,7 @@ public sealed partial class DownloadRunner
 
                 var busy = _running.Keys.SelectMany(u => u.Tracks).Select(t => t.Id).ToHashSet();
                 var advanced = false;
-                foreach (var album in jobs.Where(j => j is { Kind: DownloadKind.Album, State: DownloadState.Failed, Discography.Candidates.Count: > 1 }
+                foreach (var album in jobs.Where(j => j is { Kind: DownloadKind.Album, State: DownloadState.Failed, RunsAtNight: false, Discography.Candidates.Count: > 1 }
                     && !jobs.Any(t => t.ParentId == j.Id && busy.Contains(t.Id))))
                     advanced |= await _store.AdvanceDiscographyCandidateAsync(album.Id).ConfigureAwait(false);
                 if (advanced)
@@ -635,7 +636,7 @@ public sealed partial class DownloadRunner
 
     private async Task<bool> FollowNetworkAsync(IReadOnlyList<DownloadJob> jobs)
     {
-        var tracks = jobs.Where(j => j.IsWorkItem).ToList();
+        var tracks = jobs.Where(j => j is { IsWorkItem: true, RunsAtNight: false }).ToList();
         var back = tracks.Where(j => j.State == DownloadState.WaitingForNetwork && NetworkPolicy.Blocker(j, _network) == DownloadReason.None)
             .Select(j => j.Id).ToList();
         var changed = (await _store.ApplyManyAsync(back, DownloadTrigger.NetworkBack).ConfigureAwait(false)).Count > 0;
@@ -664,7 +665,7 @@ public sealed partial class DownloadRunner
     }
 
     // A job the running executor waits for instead of ending the system job.
-    private static bool KeepsExecutor(DownloadJob job) => job.IsWorkItem &&
+    private static bool KeepsExecutor(DownloadJob job) => job is { IsWorkItem: true, RunsAtNight: false } &&
         job.State == DownloadState.WaitingForNetwork;
 
     private void Wake()
@@ -745,6 +746,11 @@ public sealed partial class DownloadRunner
             // the tracks of this process get their stop kind here, so none is left in a working state without an executor.
             await StoppedAsync(plan, run).ConfigureAwait(false);
             await SaveSoulseekOffsetsAsync(plan).ConfigureAwait(false);
+        }
+        catch (Metadata.PlaybackDeferredException)
+        {
+            // Music started between two requests of work without a press: the tracks go on from what staging holds once it is quiet.
+            await StoppedAsync(plan, run).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -950,7 +956,9 @@ public sealed partial class DownloadRunner
                             BytesDone = switched ? 0 : j.BytesDone,
                             Artwork = DownloadArtwork.Combine(j.Artwork, started.Artwork),
                             ExpectedSize = started.Size ?? (long?)(started.Metadata?.Bitrate * started.DurationMs / 8) ?? j.ExpectedSize,
-                            ExpectedDurationMs = j.Discography is not null ? j.ExpectedDurationMs : started.DurationMs ?? j.ExpectedDurationMs,
+                            // What the matcher compared stays the measure of a nightly find: the address may have led to another recording since.
+                            ExpectedDurationMs = j.Discography is not null || j is { FromRecheck: true, ExpectedDurationMs: not null } ? j.ExpectedDurationMs
+                                : started.DurationMs ?? j.ExpectedDurationMs,
                         }).ConfigureAwait(false);
                         if (unit.Upgrade is { } upgrade && started.Size > upgrade.LargestFile)
                             run.StopForBudget();
@@ -1143,9 +1151,9 @@ public sealed partial class DownloadRunner
 
         _logger.LogInformation("Track {Job} failed: {Error} ({Code}).", track.Id, error, code.Split('\n')[0]);
         Func<DownloadJob, DownloadJob> detail = j => j with { ErrorDetail = code, Speed = null };
-        if (track.IsUpgrade && error == EngineError.Transient && NetworkPolicy.Blocker(track, _network) == DownloadReason.None)
+        if ((track.IsUpgrade || track.RunsAtNight) && error == EngineError.Transient && NetworkPolicy.Blocker(track, _network) == DownloadReason.None)
         {
-            // The upgrades wait hours between their attempts, and stop asking at once when the source limits the rate; a condition of the
+            // The upgrades and the nightly recheck wait hours between their attempts, and stop asking at once when the source limits the rate; a condition of the
             // network that came back meanwhile is no attempt.
             if (code == "wifi_required")
                 await _store.ApplyAsync(track.Id, DownloadTrigger.Recover, update: detail).ConfigureAwait(false);
@@ -1341,6 +1349,20 @@ public sealed partial class DownloadRunner
                 return;
             }
             var verdict = FileVerification.Judge(probe, job.ExpectedDurationMs);
+            // A nightly find that came as something else is not an error of the file: for a replacement the copy check tells it, for a new
+            // track the owner does.
+            if (job.FromRecheck && verdict.Code == "duration" && !FileVerification.IsSnippet(probe, job.ExpectedDurationMs))
+            {
+                if (!job.IsReplacement)
+                {
+                    _logger.LogInformation("Track {Job} of the nightly recheck is another recording than its source told: it waits for the owner.", id);
+                    await _store.HoldMismatchAsync(id, verdict.Code).ConfigureAwait(false);
+                    return;
+                }
+
+                verdict = new VerificationResult(true, null);
+            }
+
             if (!verdict.Passed)
             {
                 // A SoundCloud stream of about 30 s for a track of minutes is the snippet of a subscription, not a broken file: it is never
@@ -1638,6 +1660,10 @@ public sealed partial class DownloadRunner
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 // Publication is already committed to finish. A cover already in staging can still be used.
+            }
+            catch (Metadata.PlaybackDeferredException)
+            {
+                // Music plays: the album gets its cover later, from the refresh of missing covers.
             }
 
             if (cover is null && !alreadyCovered && job.Source == SourceIds.Soulseek &&

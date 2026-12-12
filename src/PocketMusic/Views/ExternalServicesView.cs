@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Settings;
+using PocketMusic.Shell;
 using PocketMusic.Resources;
 using PocketMusic.ViewModels;
 
@@ -46,8 +47,24 @@ public sealed class ExternalServicesView : UserControl
         save.Classes.Add("primary");
         AutomationProperties.SetName(save, Strings.SettingsSave);
         var key = new StackPanel { Spacing = 8, IsVisible = model.HasAccount, Children = { hint, edit, input, save } };
+        // The nightly recheck of the wishlist: the same switch as in «Желаемое», and its limit.
+        var recheck = new StackPanel { Name = "RecheckSection", IsVisible = model.Recheck is not null };
+        if (model.Recheck is { } wishlist)
+        {
+            var toggle = Downloads.WishlistRecheckControls.Switch(wishlist, Texts.RecheckTexts.Operation, "WishlistRecheckSwitch");
+            toggle.Description = Texts.RecheckTexts.ServiceHint;
+            var limit = Downloads.WishlistRecheckControls.Limit(wishlist);
+            recheck.Children.Add(toggle);
+            recheck.Children.Add(limit);
+            ViewLifetime.Observe(recheck, wishlist, _ =>
+            {
+                toggle.IsOn = wishlist.IsOn;
+                limit.Value = Texts.RecheckTexts.LimitOf(wishlist.Limit);
+            });
+        }
+
         Content = SettingsLayout.Page(model.Title, musicBrainz, coverArt, lrclib, automatic, acoustId, coverSources, newReleases,
-            candidates, subscriptionDownloads, key);
+            candidates, subscriptionDownloads, recheck, key);
         void Refresh(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => ReadStates();
         void ReadStates()
         {
