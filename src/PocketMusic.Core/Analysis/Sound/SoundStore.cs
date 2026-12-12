@@ -51,7 +51,10 @@ public static class SoundState
 /// <param name="Generation">
 /// The content of the file: a result for another one is dropped.
 /// </param>
-internal sealed record SoundJob(long Recording, long File, string Path, long Generation);
+/// <param name="DurationMs">
+/// The decoded length of this content, once the audio analysis has measured it.
+/// </param>
+internal sealed record SoundJob(long Recording, long File, string Path, long Generation, long? DurationMs = null);
 
 /// <summary>
 /// The stored description of a track, for the sheet «О треке».
@@ -152,10 +155,24 @@ public sealed class SoundStore(LibraryDbWriter writer, TimeProvider time, Librar
 
     internal Task<List<SoundJob>> PendingAsync(string model, int limit) => writer.Database.ReadAsync(c => c.Query($"""
         {Subjects}
-        SELECT s.recording_id, s.file_id, s.path, a.generation FROM subject s JOIN file_analysis a ON a.file_id = s.file_id
+        SELECT s.recording_id, s.file_id, s.path, a.generation, a.fp_duration_ms FROM subject s JOIN file_analysis a ON a.file_id = s.file_id
         LEFT JOIN track_vec v ON v.recording_id = s.recording_id AND v.model = @model
         WHERE {Waiting} AND coalesce(v.retry_at, 0) <= @now ORDER BY s.recording_id LIMIT @limit
         """, ReadJob, ("@model", model), ("@now", Now), ("@limit", limit)));
+
+    /// <summary>
+    /// Any analyzed recordings, heard or not, for a measurement of the time: those of 3 to 5 minutes first, and the formats of the collection take turns.
+    /// </summary>
+    internal Task<List<(SoundJob Job, string Format)>> SampleAsync(int limit) => writer.Database.ReadAsync(c => c.Query($"""
+        {Subjects}
+        , sample AS (
+            SELECT s.recording_id, s.file_id, s.path, a.generation, a.fp_duration_ms, f.container || '/' || f.codec AS format,
+                a.fp_duration_ms BETWEEN 180000 AND 300000 AS usual
+            FROM subject s JOIN file_analysis a ON a.file_id = s.file_id JOIN file f ON f.id = s.file_id
+            WHERE a.state = 'done' AND a.fp_duration_ms > 0)
+        SELECT recording_id, file_id, path, generation, fp_duration_ms, format FROM sample
+        ORDER BY usual DESC, row_number() OVER (PARTITION BY usual, format ORDER BY random()), format LIMIT @limit
+        """, r => (ReadJob(r), r.GetString(5)), ("@limit", limit)));
 
     internal Task<long?> NextDueAsync(string model) => writer.Database.ReadAsync(c => c.Scalar<long?>($"""
         {Subjects}
@@ -167,13 +184,13 @@ public sealed class SoundStore(LibraryDbWriter writer, TimeProvider time, Librar
     /// The recordings to describe in the same pass as the audio analysis of a file, whatever the state of that analysis is.
     /// </summary>
     internal Task<List<SoundJob>> ForFileAsync(string model, long file) => writer.Database.ReadAsync(c => c.Query("""
-        SELECT DISTINCT t.recording_id, f.id, f.path, a.generation FROM track t
+        SELECT DISTINCT t.recording_id, f.id, f.path, a.generation, a.fp_duration_ms FROM track t
         JOIN v_track_playable_file p ON p.track_id = t.id AND p.file_id = @file JOIN file f ON f.id = p.file_id JOIN file_analysis a ON a.file_id = f.id
         LEFT JOIN track_vec v ON v.recording_id = t.recording_id AND v.model = @model
         WHERE t.state = 'active' AND (v.recording_id IS NULL OR v.state = 'pending' OR v.stale = 1)
         """, ReadJob, ("@file", file), ("@model", model)));
 
-    private static SoundJob ReadJob(SqliteDataReader r) => new(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetInt64(3));
+    private static SoundJob ReadJob(SqliteDataReader r) => new(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetInt64(3), r.GetInt64OrNull(4));
 
     /// <summary>
     /// Notes an attempt before it starts, so that a recording that ends the process is not taken for ever.

@@ -55,9 +55,21 @@ internal sealed class SoundRig : IAsyncDisposable, ISoundDecoder, IEmbeddingMode
     /// </summary>
     internal List<(string File, SoundMeasurements Measurements)> Decoded { get; } = [];
 
+    /// <summary>
+    /// The parts asked for with each decoded file; <see langword="null"/> for a whole one.
+    /// </summary>
+    internal List<SoundWindows?> Windows { get; } = [];
+
     internal List<long> Announced { get; } = [];
     internal int Opened { get; private set; }
     internal int Closed { get; private set; }
+    internal TimeSpan FrontEnd { get; set; }
+
+    /// <summary>
+    /// The decoder cannot read files in parts.
+    /// </summary>
+    internal bool FallsBack { get; set; }
+
     internal bool CannotOpen { get; set; }
     internal Action<string>? BeforeDecode { get; set; }
     internal Action<CancellationToken>? WhileDecoding { get; set; }
@@ -73,6 +85,12 @@ internal sealed class SoundRig : IAsyncDisposable, ISoundDecoder, IEmbeddingMode
         Sound = new(sound, Store, Work, Device, Preferences, Library.Time, NullLogger<SoundWork>.Instance);
         Queue = new(Work, Analysis, null!, Device, sound: Sound);
     }
+
+    /// <summary>
+    /// A measurement on this library.
+    /// </summary>
+    internal SoundMeasure Measure(Microsoft.Extensions.Logging.ILogger<SoundMeasure> logger) =>
+        new(new(this, Installer, Store, this, NullLogger<SoundAnalysis>.Instance), Store, Work, Device, Library.Time, logger);
 
     internal static SoundDescription Describe(string path, double bpm = 124)
     {
@@ -106,16 +124,17 @@ internal sealed class SoundRig : IAsyncDisposable, ISoundDecoder, IEmbeddingMode
         return new Session(this);
     }
 
-    SoundPass ISoundDecoder.Decode(string path, IReadOnlyList<SpectrogramRecipe> inputs, SoundMeasurements measure, CancellationToken token)
+    SoundPass ISoundDecoder.Decode(string path, IReadOnlyList<SpectrogramRecipe> inputs, SoundMeasurements measure, SoundWindows? windows, CancellationToken token)
     {
         Assert.That(inputs, Is.EqualTo(Spec.Inputs));
         Decoded.Add((Path.GetFileName(path), measure));
+        Windows.Add(windows);
         BeforeDecode?.Invoke(path);
         WhileDecoding?.Invoke(token);
         token.ThrowIfCancellationRequested();
         var measurements = measure == SoundMeasurements.None ? null
             : AnalysisWorkTests.Measure() with { Transition = new(9, true, 0.9, 2000, 220000, 200000) };
-        return new(measurements, 225000, [new(SpectrogramRecipe.MusiCnn, path.Length, [.. path.Select(c => (float)c)])]);
+        return new(measurements, 225000, [new(SpectrogramRecipe.MusiCnn, path.Length, [.. path.Select(c => (float)c)])]) { FrontEnd = FrontEnd, Windowed = windows is not null && !FallsBack };
     }
 
     private sealed class Session(SoundRig rig) : IEmbeddingSession

@@ -35,6 +35,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - «Поделиться картинкой» draws a card of «Итоги» as a picture and opens the system share sheet, only by a press.
 - Android Auto: «Главная» with «Продолжить», «Моё радио» and the generated lists, «Плейлисты» and «Библиотека», covers, «Играть» and «Перемешать» for a list, and ♥, shuffle and repeat beside the transport. Voice requests and search look only in the collection and send nothing. Other apps still control only the transport. The README tells how to switch on «Неизвестные источники».
 
+### Fixed
+
+- Audio analysis of FLAC takes the sound the system has decoded already as it is, without sending every packet through a codec again.
+- «Анализ звучания» of a track that was measured before decodes only the parts the models hear, not the whole file.
+
 ## [0.5.0] — 2026-12-12
 
 ### Added

@@ -32,7 +32,11 @@ public sealed class SoundAnalysis(IEmbeddingModel model, SoundModelInstaller ins
     /// </summary>
     internal sealed class Portion(SoundAnalysis owner, CancellationToken life) : IDisposable
     {
-        private const int AttemptLimit = 3;
+        /// <summary>
+        /// The attempts in a row that may end with the process.
+        /// </summary>
+        internal const int AttemptLimit = 3;
+
         private IEmbeddingSession? _session;
         private bool _opened;
 
@@ -87,10 +91,27 @@ public sealed class SoundAnalysis(IEmbeddingModel model, SoundModelInstaller ins
         /// Decodes a file for the models. A decode for the models alone ends when the model is deleted; one that measures the file as well is
         /// needed without them, too.
         /// </summary>
-        internal SoundPass Decode(string path, SoundMeasurements measure, CancellationToken token)
+        /// <param name="path">
+        /// The file.
+        /// </param>
+        /// <param name="measure">
+        /// The measurements to collect in the same pass. They need the whole file, and the models take their windows from it.
+        /// </param>
+        /// <param name="token">
+        /// Stops the pass.
+        /// </param>
+        /// <param name="durationMs">
+        /// The decoded length of the file, when it is known: a pass for the models alone then decodes only their windows.
+        /// </param>
+        /// <returns>
+        /// The pass.
+        /// </returns>
+        internal SoundPass Decode(string path, SoundMeasurements measure, CancellationToken token, long? durationMs = null)
         {
+            var windows = measure == SoundMeasurements.None ? SoundWindows.Plan(owner.Embeddings.Spec, durationMs) : null;
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, measure == SoundMeasurements.None ? life : CancellationToken.None);
-            return owner.Decoder.Decode(path, owner.Embeddings.Spec.Inputs, measure, stop.Token);
+            var pass = owner.Decoder.Decode(path, owner.Embeddings.Spec.Inputs, measure, windows, stop.Token);
+            return pass with { Inputs = [.. pass.Inputs.Select(input => SoundWindows.Align(input, pass.DurationMs))] };
         }
 
         /// <summary>

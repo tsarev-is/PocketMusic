@@ -78,7 +78,11 @@ public sealed record SoundModelFile(string Name, Uri Source, OutboundProvider Pr
 /// <param name="Files">
 /// The files.
 /// </param>
-public sealed record SoundModelSpec(string Id, IReadOnlyList<SpectrogramRecipe> Inputs, int VectorSize, IReadOnlyList<SoundModelFile> Files)
+/// <param name="Rows">
+/// The first row and the number of rows of each window the models read of a spectrogram with that many rows; without it every track is decoded whole.
+/// </param>
+public sealed record SoundModelSpec(string Id, IReadOnlyList<SpectrogramRecipe> Inputs, int VectorSize, IReadOnlyList<SoundModelFile> Files,
+    Func<SpectrogramRecipe, int, IReadOnlyList<(int Start, int Length)>>? Rows = null)
 {
     /// <summary>
     /// The size of all files in bytes.
@@ -202,9 +206,20 @@ public interface IEmbeddingModel
 /// The decoded length.
 /// </param>
 /// <param name="Inputs">
-/// The spectrograms, of at most <see cref="SoundTuning.LongestSeconds"/> from the start.
+/// The spectrograms, of at most <see cref="SoundTuning.LongestSeconds"/> from the start. After a pass over windows the rows outside them are empty.
 /// </param>
-public sealed record SoundPass(AudioMeasurements? Measurements, long DurationMs, IReadOnlyList<Spectrogram> Inputs);
+public sealed record SoundPass(AudioMeasurements? Measurements, long DurationMs, IReadOnlyList<Spectrogram> Inputs)
+{
+    /// <summary>
+    /// The part of the pass that made the spectrograms; the rest was the decoder.
+    /// </summary>
+    public TimeSpan FrontEnd { get; init; }
+
+    /// <summary>
+    /// Whether only the windows were decoded; <see langword="false"/> also when they were asked for and the file had to be read whole.
+    /// </summary>
+    public bool Windowed { get; init; }
+}
 
 /// <summary>
 /// Which measurements to collect alongside the spectrograms.
@@ -244,11 +259,15 @@ public interface ISoundDecoder
     /// <param name="measure">
     /// The measurements to collect in this pass.
     /// </param>
+    /// <param name="windows">
+    /// The only parts of the track the models hear, for a pass without measurements; <see langword="null"/> to read all of it. A file that cannot be
+    /// read in parts is read whole.
+    /// </param>
     /// <param name="token">
     /// Stops the pass.
     /// </param>
     /// <returns>
     /// The pass.
     /// </returns>
-    SoundPass Decode(string path, IReadOnlyList<SpectrogramRecipe> inputs, SoundMeasurements measure, CancellationToken token);
+    SoundPass Decode(string path, IReadOnlyList<SpectrogramRecipe> inputs, SoundMeasurements measure, SoundWindows? windows, CancellationToken token);
 }

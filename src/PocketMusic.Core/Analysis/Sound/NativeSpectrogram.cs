@@ -6,7 +6,7 @@ namespace PocketMusic.Core.Analysis.Sound;
 /// <summary>
 /// Owns the native state of one spectrogram on the decoding thread.
 /// </summary>
-internal sealed unsafe partial class NativeSpectrogram : SafeHandleZeroOrMinusOneIsInvalid
+internal sealed unsafe partial class NativeSpectrogram : SafeHandleZeroOrMinusOneIsInvalid, ISpectrogramMaker
 {
     private readonly SpectrogramRecipe _recipe;
     private readonly int _channels;
@@ -27,7 +27,7 @@ internal sealed unsafe partial class NativeSpectrogram : SafeHandleZeroOrMinusOn
     /// </summary>
     internal bool IsFull { get; private set; }
 
-    internal void Feed(ReadOnlySpan<float> pcm)
+    public void Feed(ReadOnlySpan<float> pcm)
     {
         if (IsFull) return;
         if (pcm.Length % _channels != 0) throw new InvalidDataException("Incomplete PCM frame.");
@@ -39,7 +39,7 @@ internal sealed unsafe partial class NativeSpectrogram : SafeHandleZeroOrMinusOn
         }
     }
 
-    internal Spectrogram Finish()
+    public Spectrogram Finish()
     {
         if (pm_mel_finish(this, out var output) != 0 || output.Bands == 0 || output.Frames > 1 << 20)
             throw new InvalidOperationException("Incomplete spectrogram.");

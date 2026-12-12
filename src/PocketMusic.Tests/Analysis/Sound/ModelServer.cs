@@ -35,7 +35,9 @@ internal sealed class ModelServer : HttpMessageHandler
             return pinned with { Source = source, Size = size, Sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)) };
         }
         Spec = new(id, [SpectrogramRecipe.MusiCnn], 4,
-            [File(DiscogsEffNet.Spec.Files[0], 300_000), File(DiscogsEffNet.Spec.Files[1], 200_000), File(DiscogsEffNet.Spec.Files[^1], 100_000)]);
+            [File(DiscogsEffNet.Spec.Files[0], 300_000), File(DiscogsEffNet.Spec.Files[1], 200_000), File(DiscogsEffNet.Spec.Files[^1], 100_000)],
+            // A second at the start and one in the middle of every track.
+            (_, frames) => [(0, 63), (frames / 2, 63)]);
         _storage = "https://us.aws.cdn.hf.co/xet/" + id;
         _files[_storage] = _files[Spec.Files[^1].Source.AbsoluteUri];
     }

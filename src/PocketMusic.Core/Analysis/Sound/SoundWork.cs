@@ -74,7 +74,7 @@ internal sealed class SoundWork(SoundAnalysis sound, SoundStore store, AnalysisW
         SoundPass pass;
         try
         {
-            pass = await Task.Run(() => portion.Decode(job.Path, SoundMeasurements.None, stop), stop).ConfigureAwait(false);
+            pass = await Task.Run(() => portion.Decode(job.Path, SoundMeasurements.None, stop, job.DurationMs), stop).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {

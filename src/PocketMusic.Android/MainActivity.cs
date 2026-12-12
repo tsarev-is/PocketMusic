@@ -165,6 +165,9 @@ public class MainActivity : AvaloniaMainActivity
         PocketMusic.Android.Work.UpgradeTrafficDebug.Handle(Intent);
         PocketMusic.Android.Work.RecapDebug.Handle(Intent);
 #endif
+#if DEBUG || SOUND_MEASURE
+        PocketMusic.Android.Work.SoundDebug.Handle(Intent);
+#endif
     }
 
     private static bool s_opened;
@@ -384,6 +387,9 @@ public class MainActivity : AvaloniaMainActivity
         ReceiveFiles(intent);
         OpenDownloads(intent);
         OpenWidget(intent);
+#if DEBUG || SOUND_MEASURE
+        PocketMusic.Android.Work.SoundDebug.Handle(intent);
+#endif
 #if DEBUG
         PlaybackDebug.Handle(intent);
         DataSafetyDebug.Handle(intent);

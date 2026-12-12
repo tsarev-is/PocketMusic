@@ -185,6 +185,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
                 .FirstOrDefault(a => a.Key == "SoundModelDownload")?.Value == "true"));
         services.AddSingleton<PocketMusic.Core.Analysis.Sound.SoundAnalysis>();
         services.AddSingleton<PocketMusic.Core.Analysis.Sound.SoundWork>();
+#if DEBUG || SOUND_MEASURE
+        services.AddSingleton<PocketMusic.Core.Analysis.Sound.SoundMeasure>();
+#endif
         services.AddSingleton<PocketMusic.Core.Analysis.AnalysisWork>();
         services.AddSingleton<PocketMusic.Core.Analysis.AnalysisJobQueue>();
         services.AddSingleton<Analysis.AnalysisJobs>();

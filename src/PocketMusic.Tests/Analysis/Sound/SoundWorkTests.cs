@@ -44,6 +44,21 @@ public sealed class SoundWorkTests
     }
 
     [Test]
+    public async Task AMeasuredTrackIsHeardOnlyInTheWindowsOfTheModel()
+    {
+        await _rig.AddAsync(1, analyzed: true);
+
+        await Run();
+
+        Assert.That(_rig.Decoded, Is.EqualTo(new[] { ("1.mp3", SoundMeasurements.None) }));
+        var windows = _rig.Windows.Single()!;
+        Assert.That(windows.DurationMs, Is.EqualTo(AnalysisWorkTests.Measure().DurationMs), "the length the analysis has decoded");
+        Assert.That(windows.Intervals, Has.Count.EqualTo(2));
+        Assert.That(windows.Intervals.Sum(i => i.EndMs - i.StartMs), Is.LessThan(3000));
+        Assert.That(_rig.State(1), Is.EqualTo(SoundState.Done));
+    }
+
+    [Test]
     public async Task EveryPartOfTheDescriptionIsKept()
     {
         var item = await _rig.AddAsync(7, analyzed: true);
@@ -70,6 +85,7 @@ public sealed class SoundWorkTests
         await _rig.Work.RunAsync(priority: true, default);
 
         Assert.That(_rig.Decoded, Is.EqualTo(new[] { ("1.mp3", SoundMeasurements.Full) }), "one decode for both");
+        Assert.That(_rig.Windows, Is.EqualTo(new SoundWindows?[] { null }), "the loudness needs the whole file");
         Assert.That(_rig.Plain.Calls, Is.Empty);
         Assert.That(_rig.State(1), Is.EqualTo(SoundState.Done));
         Assert.That(_rig.Library.Count("SELECT count(*) FROM file_analysis WHERE state='done' AND loudness_lufs IS NOT NULL"), Is.EqualTo(1));

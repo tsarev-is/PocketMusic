@@ -63,7 +63,7 @@ internal sealed class OnnxEmbeddingModel : IEmbeddingModel
         public SoundDescription? Describe(IReadOnlyList<Spectrogram> inputs, CancellationToken token)
         {
             var sound = inputs.Single(i => i.Recipe == SpectrogramRecipe.MusiCnn);
-            var windows = SoundMath.Windows(sound.Frames, DiscogsEffNet.PatchFrames, DiscogsEffNet.PatchStep, DiscogsEffNet.MostPatches);
+            var windows = DiscogsEffNet.Patches(sound.Frames);
             if (windows.Length == 0) return null;
 
             var size = DiscogsEffNet.Spec.VectorSize;
@@ -99,7 +99,7 @@ internal sealed class OnnxEmbeddingModel : IEmbeddingModel
         private (double Valence, double Arousal) ArousalValence(Spectrogram track, CancellationToken token)
         {
             var sound = SoundMath.Fill(track, DiscogsEffNet.MoodPatchFrames);
-            var windows = SoundMath.Windows(sound.Frames, DiscogsEffNet.MoodPatchFrames, DiscogsEffNet.MoodPatchStep, DiscogsEffNet.MostMoodPatches);
+            var windows = DiscogsEffNet.MoodPatches(sound.Frames);
             token.ThrowIfCancellationRequested();
             var vectors = Run(_musiCnn, Cut(sound, windows, DiscogsEffNet.MoodPatchFrames), [windows.Length, DiscogsEffNet.MoodPatchFrames, sound.Bands], "embeddings")[0];
             var pairs = Run(_arousalValence, vectors, [windows.Length, vectors.Length / windows.Length], "model/Identity:0")[0];
@@ -110,7 +110,7 @@ internal sealed class OnnxEmbeddingModel : IEmbeddingModel
         private double? Tempo(Spectrogram beats, CancellationToken token)
         {
             var found = new List<IReadOnlyList<int>>();
-            foreach (var (start, length) in SoundMath.Middle(beats.Frames, DiscogsEffNet.TempoFrames, DiscogsEffNet.TempoWindows))
+            foreach (var (start, length) in DiscogsEffNet.TempoParts(beats.Frames))
             {
                 token.ThrowIfCancellationRequested();
                 // The model takes one window at a time.

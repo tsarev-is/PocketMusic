@@ -9,6 +9,8 @@
     <PropertyGroup>
         <!-- «Скачать модель» stays out of the app until the licence of the models is confirmed and the checks on a phone pass. -->
         <SoundModelDownload Condition="'$(SoundModelDownload)' == ''">false</SoundModelDownload>
+        <!-- A release build that can time the sound analysis by an intent (SoundDebug). Debug builds always can, a build for the owner never. -->
+        <DefineConstants Condition="'$(SoundMeasure)' == 'true'">$(DefineConstants);SOUND_MEASURE</DefineConstants>
     </PropertyGroup>
     <ItemGroup>
         <AssemblyMetadata Include="SoundModelDownload" Value="$(SoundModelDownload)" />

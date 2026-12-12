@@ -36,7 +36,8 @@ public static class DiscogsEffNet
     internal const int PatchFrames = 128, PatchStep = 62, MostPatches = 30;
 
     /// <summary>
-    /// The same for MusiCNN (about 3 s). A window costs ten times one of the embedding model, and ten of them give the mean of a track well.
+    /// The same for MusiCNN (about 3 s). A window costs ten times one of the embedding model, and ten of them give the mean of a track well. When there
+    /// are more, ten windows of the embedding model are heard a second longer instead (<see cref="MoodPatches"/>).
     /// </summary>
     internal const int MoodPatchFrames = 187, MoodPatchStep = 93, MostMoodPatches = 10;
 
@@ -50,7 +51,7 @@ public static class DiscogsEffNet
     /// <summary>
     /// The set. The version grows with any change of a file, of the recipe of the input or of the choice of the windows.
     /// </summary>
-    public static SoundModelSpec Spec { get; } = new("discogs-effnet-1.linear-1", [SpectrogramRecipe.MusiCnn, SpectrogramRecipe.BeatThis], 1280,
+    public static SoundModelSpec Spec { get; } = new("discogs-effnet-1.linear-2", [SpectrogramRecipe.MusiCnn, SpectrogramRecipe.BeatThis], 1280,
     [
         File("feature-extractors/discogs-effnet/", Embeddings, 18_027_718, "a280825b334797cf677939db8cd5762c0392aedd0ca6415dbc1cd083f045e43c"),
         File("classification-heads/mood_aggressive/", Aggressive, 514_107, "de36550b5d1660791ad732ed6de6ebfdc3e65dcf50b928b2578ddf103dbfb400"),
@@ -64,7 +65,33 @@ public static class DiscogsEffNet
         File("classification-heads/deam/", ArousalValence, 82_032, "2cb8f33f188d73fcb651f7c065b049959166c7852f454a59c13e66fe2c092bde"),
         new(BeatThis, new Uri("https://huggingface.co/jenila-ai/beat-this-small0-onnx/resolve/a1e1e4a99a55e167f4a7dc2df254ae404c2729ec/" + BeatThis),
             OutboundProvider.HuggingFace, 10_401_066, "1dbbac9e2410debf083d4002f2c2b12b61a42b3cde9b0f6fb27cc9e1b61e7517", "MIT"),
-    ]);
+    ], Rows);
+
+    /// <summary>
+    /// The first rows of the windows of the embedding model.
+    /// </summary>
+    internal static int[] Patches(int frames) => SoundMath.Windows(frames, PatchFrames, PatchStep, MostPatches);
+
+    /// <summary>
+    /// The first rows of the windows of MusiCNN. In a long track they begin with windows of the embedding model, so that a pass over windows
+    /// decodes no place of its own for them.
+    /// </summary>
+    internal static int[] MoodPatches(int frames)
+    {
+        if (frames < MoodPatchFrames) return [];
+        if ((frames - MoodPatchFrames) / MoodPatchStep + 1 <= MostMoodPatches) return SoundMath.Windows(frames, MoodPatchFrames, MoodPatchStep, MostMoodPatches);
+        var patches = Patches(frames);
+        return [.. SoundMath.Windows(patches.Length, 1, 1, MostMoodPatches).Select(i => Math.Min(patches[i], frames - MoodPatchFrames)).Distinct()];
+    }
+
+    /// <summary>
+    /// The windows of the tempo model.
+    /// </summary>
+    internal static (int Start, int Length)[] TempoParts(int frames) => SoundMath.Middle(frames, TempoFrames, TempoWindows);
+
+    private static IReadOnlyList<(int Start, int Length)> Rows(SpectrogramRecipe recipe, int frames) => recipe == SpectrogramRecipe.BeatThis
+        ? TempoParts(frames)
+        : [.. Patches(frames).Select(start => (start, PatchFrames)), .. MoodPatches(frames).Select(start => (start, MoodPatchFrames))];
 
     private static SoundModelFile File(string folder, string name, long size, string sha256) =>
         new(name, new Uri(Essentia + folder + name), OutboundProvider.Essentia, size, sha256, EssentiaLicense);

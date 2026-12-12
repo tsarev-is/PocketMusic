@@ -57,8 +57,11 @@ public sealed class SoundModelReferenceTests
         return spectrogram.Finish();
     }
 
+    // As SoundAnalysis hands a whole track to the models.
     private static SoundDescription? Describe(IEmbeddingSession session, float[] pcm, int rate, int channels) =>
-        session.Describe([.. DiscogsEffNet.Spec.Inputs.Select(recipe => Hear(recipe, pcm, rate, channels))], default);
+        session.Describe([.. DiscogsEffNet.Spec.Inputs.Select(recipe => SoundWindows.Align(Hear(recipe, pcm, rate, channels), Milliseconds(pcm, rate, channels)))], default);
+
+    private static long Milliseconds(float[] pcm, int rate, int channels) => (long)Math.Round(pcm.Length / channels * 1000d / rate);
 
     [Test]
     public void TheSpectrogramIsTheOneOfTheModelPage()
@@ -89,6 +92,87 @@ public sealed class SoundModelReferenceTests
 
         Assert.That(Hear(SpectrogramRecipe.MusiCnn, pcm[..(rate * channels * 3 / 2)], rate, channels).Frames, Is.LessThan(DiscogsEffNet.PatchFrames), "1,5 s");
         Assert.Throws<NotSupportedException>(() => _ = new NativeSpectrogram(SpectrogramRecipe.MusiCnn, 1000, 2));
+    }
+
+    /// <summary>
+    /// Decoded samples that can be read in parts. After a jump their times may be off by some frames, as those of the codecs are.
+    /// </summary>
+    private sealed class PcmSource(float[] pcm, int rate, int channels, int shift = 0) : IPcmSource
+    {
+        private long _at, _end;
+        private int _shift;
+
+        public int Rate => rate;
+
+        public int Channels => channels;
+
+        public void Select(SoundInterval interval)
+        {
+            _end = interval.EndMs * rate / 1000;
+            if (interval.StartMs == 0) return;
+            _at = (interval.StartMs - SoundWindows.PrerollMs) * rate / 1000;
+            _shift = shift;
+        }
+
+        public bool Read(PcmSink sink)
+        {
+            var count = (int)Math.Min(1152, pcm.Length / channels - _at);
+            if (count <= 0 || _at >= _end + Math.Abs(shift)) return false;
+            sink((long)Math.Round((_at + _shift) * 1e6 / rate), pcm.AsSpan((int)_at * channels, count * channels));
+            _at += count;
+            return true;
+        }
+    }
+
+    private static SoundWindows PlanFor(float[] pcm, int rate, int channels) => SoundWindows.Plan(DiscogsEffNet.Spec, Milliseconds(pcm, rate, channels))!;
+
+    [TestCase(44100, 2)]
+    [TestCase(48000, 1)]
+    [TestCase(22050, 1)]
+    public void TheRowsOfTheWindowsAreThoseOfTheWholeTrack(int rate, int channels)
+    {
+        RequireHostLibrary();
+        var pcm = GeneratedAudio.Music(7, 130, rate, channels);
+        var plan = PlanFor(pcm, rate, channels);
+
+        var inputs = WindowedDecode.Run(new PcmSource(pcm, rate, channels), plan, default)!.Value.Inputs;
+
+        Assert.That(plan.Intervals, Has.Count.GreaterThan(10));
+        foreach (var (input, windowed) in plan.Inputs.Zip(inputs))
+        {
+            var whole = SoundWindows.Align(Hear(input.Recipe, pcm, rate, channels), plan.DurationMs);
+            Assert.That((windowed.Frames, windowed.Bands), Is.EqualTo((whole.Frames, whole.Bands)));
+            var (worst, sum, count) = (0d, 0d, 0);
+            foreach (var (start, length) in input.Parts)
+                for (var i = start * whole.Bands; i < (start + length) * whole.Bands; i++, count++)
+                {
+                    var difference = Math.Abs(whole.Data[i] - windowed.Data[i]);
+                    worst = Math.Max(worst, difference);
+                    sum += difference;
+                }
+            TestContext.Out.WriteLine(FormattableString.Invariant($"{input.Recipe}: worst {worst:0.0000}, mean {sum / count:0.000000}"));
+            // The linear resampler keeps its step in single precision, so the two passes drift apart by a fraction of a sample.
+            Assert.That(sum / count, Is.LessThan(0.001), input.Recipe.ToString());
+            Assert.That(worst, Is.LessThan(0.1), input.Recipe.ToString());
+        }
+    }
+
+    [Test]
+    public void ATrackWhoseRoundedLengthHasARowMoreKeepsItsVector()
+    {
+        RequireHostLibrary();
+        using var session = new OnnxEmbeddingModel().Open(Folder("POCKETMUSIC_SOUND_MODELS"));
+        // The whole track has 15 007 rows, its length in milliseconds means 15 008: without Align half of the windows lie elsewhere.
+        var pcm = GeneratedAudio.Music(11, 241, 48000, 1)[..11_525_364];
+        Assert.That(Hear(SpectrogramRecipe.MusiCnn, pcm, 48000, 1).Frames, Is.EqualTo(15007));
+        var plan = PlanFor(pcm, 48000, 1);
+        Assert.That(plan.Inputs[0].Frames, Is.EqualTo(15008));
+
+        var windowed = session.Describe(WindowedDecode.Run(new PcmSource(pcm, 48000, 1), plan, default)!.Value.Inputs, default)!;
+
+        var cosine = SoundMath.Cosine(windowed.Vector, Describe(session, pcm, 48000, 1)!.Vector);
+        TestContext.Out.WriteLine(FormattableString.Invariant($"cosine {cosine:0.000000}"));
+        Assert.That(cosine, Is.GreaterThan(0.999));
     }
 
     [Test]
@@ -232,6 +316,36 @@ public sealed class SoundModelReferenceTests
             if (!(double.IsFinite(cosine) && cosine >= 0.99)) missed.Add(track.Name);
             // The reference hears every window of the track, the app thirty: the answers of the heads may differ by that much.
             AssertDescription(sound, track.Value, 0.15);
+        }
+        Assert.That(missed, Is.Empty);
+    }
+
+    // After a jump the times of a codec may be off by its delay and that of the encoder: 1105 samples of MP3, 2112 of AAC. Every fourth track is enough
+    // for that: three runs over the corpus are longer than a test may take.
+    [TestCase(0, 1)]
+    [TestCase(1105, 4)]
+    [TestCase(-2112, 4)]
+    public void TheCorpusSoundsTheSameByItsWindows(int shift, int every)
+    {
+        RequireHostLibrary();
+        var models = Folder("POCKETMUSIC_SOUND_MODELS");
+        var corpus = Folder("POCKETMUSIC_SOUND_REFERENCE");
+        GeneratedAudio.Require("ffmpeg", "-version");
+        using var session = new OnnxEmbeddingModel().Open(models);
+        var missed = new List<string>();
+        foreach (var path in Directory.EnumerateFiles(Path.Combine(corpus, "corpus")).Order().Where((_, i) => i % every == 0))
+        {
+            var (pcm, rate, channels, _) = GeneratedAudio.Decode(path);
+            var plan = PlanFor(pcm, rate, channels);
+            var windowed = session.Describe(WindowedDecode.Run(new PcmSource(pcm, rate, channels, shift), plan, default)!.Value.Inputs, default)!;
+            var whole = Describe(session, pcm, rate, channels)!;
+            var cosine = SoundMath.Cosine(windowed.Vector, whole.Vector);
+            TestContext.Out.WriteLine(FormattableString.Invariant(
+                $"{Path.GetFileName(path)}\t{cosine:0.000000}\t{whole.Bpm} {windowed.Bpm}\t{whole.Arousal:0.00} {windowed.Arousal:0.00}\t{plan.Intervals.Count} windows\t{plan.Intervals.Sum(i => i.EndMs - i.StartMs) / 1000d:0} of {plan.DurationMs / 1000d:0} s"));
+            if (!(cosine >= 0.99)) missed.Add(Path.GetFileName(path));
+            Assert.That(plan.Intervals, Has.Count.LessThanOrEqualTo(30));
+            // On a scale from 1 to 9.
+            Assert.That(windowed.Arousal, Is.EqualTo(whole.Arousal).Within(shift == 0 ? 0.05 : 0.5));
         }
         Assert.That(missed, Is.Empty);
     }
