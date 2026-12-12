@@ -71,7 +71,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
 
     internal void RequestLibraryStart() => _libraryRequested.TrySetResult();
 
-    protected override void AttachBaseContext(Context? @base) => base.AttachBaseContext(Shell.AndroidLanguage.Wrap(@base));
+    // No AttachBaseContext override here: Application.attachBaseContext runs before the .NET runtime registers its natives, so a
+    // managed override crashes the start (UnsatisfiedLinkError, 0.6.4 on the phone, 12.12.2026). Android 13+ already gives the
+    // application context the per-app language; OnCreate sets the .NET culture from it.
 
     public override void OnConfigurationChanged(global::Android.Content.Res.Configuration newConfig)
     {

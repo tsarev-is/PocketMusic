@@ -150,7 +150,9 @@ public sealed class NetworkSearchActions : IDisposable
     /// <param name="copy">
     /// The copy.
     /// </param>
-    /// <returns><see langword="true"/> when its source gives a stream.</returns>
+    /// <returns>
+    /// <see langword="true"/> when its source gives a stream.
+    /// </returns>
     public bool CanPreview(NormalizedCopy copy) => CanDownload(copy) && _search.CanPreview(copy.Raw.Source);
 
     /// <summary>
@@ -244,7 +246,9 @@ public sealed class NetworkSearchActions : IDisposable
     /// <param name="card">
     /// The card.
     /// </param>
-    /// <returns>The job, or <see langword="null"/>.</returns>
+    /// <returns>
+    /// The job, or <see langword="null"/>.
+    /// </returns>
     public DownloadJob? JobOf(TrackCard card)
     {
         foreach (var copy in card.Alternatives.Prepend(card.Primary))

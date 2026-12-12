@@ -42,7 +42,9 @@ public sealed class NetworkTrackRow : Grid
     /// <param name="card">
     /// The card.
     /// </param>
-    /// <param name="actions">The actions, for the state of the button; <see langword="null"/> shows «Скачать».</param>
+    /// <param name="actions">
+    /// The actions, for the state of the button; <see langword="null"/> shows «Скачать».
+    /// </param>
     /// <param name="open">
     /// Opens the menu of the card.
     /// </param>

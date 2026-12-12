@@ -41,8 +41,12 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// <param name="menu">
     /// The track menu of a long press.
     /// </param>
-    /// <param name="preview">The preview of a found copy, or <see langword="null"/>.</param>
-    /// <param name="network">Downloads the copy that plays as a preview, or <see langword="null"/>.</param>
+    /// <param name="preview">
+    /// The preview of a found copy, or <see langword="null"/>.
+    /// </param>
+    /// <param name="network">
+    /// Downloads the copy that plays as a preview, or <see langword="null"/>.
+    /// </param>
     public MiniPlayerViewModel(PlaybackSession session, TimeProvider clock, IHaptics? haptics = null, ITrackMenuPresenter? menu = null,
         PreviewController? preview = null, NetworkSearchActions? network = null)
     {

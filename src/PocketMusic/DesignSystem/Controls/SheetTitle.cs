@@ -12,9 +12,15 @@ public sealed class SheetTitle : StackPanel
     /// <summary>
     /// Creates the heading.
     /// </summary>
-    /// <param name="title">The title.</param>
-    /// <param name="line">The line under the title.</param>
-    /// <param name="spoken">What a screen reader says for both.</param>
+    /// <param name="title">
+    /// The title.
+    /// </param>
+    /// <param name="line">
+    /// The line under the title.
+    /// </param>
+    /// <param name="spoken">
+    /// What a screen reader says for both.
+    /// </param>
     public SheetTitle(Control title, Control line, string spoken)
     {
         Children.Add(title);

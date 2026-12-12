@@ -79,7 +79,9 @@ public sealed class DownloadButton : Button
     /// <param name="state">
     /// The state.
     /// </param>
-    /// <param name="progress">The share from 0 to 1 for <see cref="DownloadButtonState.Progress"/>.</param>
+    /// <param name="progress">
+    /// The share from 0 to 1 for <see cref="DownloadButtonState.Progress"/>.
+    /// </param>
     /// <param name="title">
     /// The title of the track, for the accessible name.
     /// </param>

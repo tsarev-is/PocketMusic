@@ -25,7 +25,9 @@ public static class CandidateSheet
     /// <param name="candidates">
     /// The copies.
     /// </param>
-    /// <param name="preview">Plays a fragment of a copy, or <see langword="null"/> when the app cannot.</param>
+    /// <param name="preview">
+    /// Plays a fragment of a copy, or <see langword="null"/> when the app cannot.
+    /// </param>
     /// <param name="choose">
     /// Takes the chosen copy.
     /// </param>
