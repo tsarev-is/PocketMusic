@@ -454,7 +454,12 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     {
         if (State.IsPlaying && _poll is null)
         {
-            _poll = _clock.CreateTimer(_ => OnUi(() => PositionMs = Playback.PositionMs), null, PositionInterval, PositionInterval);
+            _poll = _clock.CreateTimer(_ => OnUi(() =>
+            {
+                // A tick already queued on the dispatcher can outlive a pause.
+                if (IsPlaying)
+                    PositionMs = Playback.PositionMs;
+            }), null, PositionInterval, PositionInterval);
         }
         else if (!State.IsPlaying && _poll is not null)
         {

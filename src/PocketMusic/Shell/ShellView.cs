@@ -429,8 +429,8 @@ public sealed class ShellView : UserControl, IShellSurface
     }
 
     /// <summary>
-    /// The scan and import strips stand under the title of the current screen: in the header of a tab's root, or at the top of
-    /// the content for a page without one. The slot keeps its height while the strip is hidden, so nothing moves when it goes.
+    /// The scan and import strips normally sit below the title, with the scan height reserved even when idle.
+    /// Library health hosts the slot in its bottom margin so hiding the scan leaves no gap above the rows.
     /// </summary>
     private void HostStatus()
     {
@@ -581,6 +581,7 @@ public sealed class ShellView : UserControl, IShellSurface
         }
 
         model.AccessGate.PropertyChanged += OnOverlayChanged;
+        model.ScanStatus.PropertyChanged += OnScanStatusChanged;
         if (model.ImportStatus is { } importStatus)
         {
             importStatus.PropertyChanged += OnOverlayChanged;
@@ -635,6 +636,7 @@ public sealed class ShellView : UserControl, IShellSurface
         }
 
         model.AccessGate.PropertyChanged -= OnOverlayChanged;
+        model.ScanStatus.PropertyChanged -= OnScanStatusChanged;
         if (model.ImportStatus is { } importStatus)
         {
             importStatus.PropertyChanged -= OnOverlayChanged;
@@ -749,10 +751,22 @@ public sealed class ShellView : UserControl, IShellSurface
     /// </summary>
     private bool IsFullScreenOnTop => _model?.SelectedTab.Stack.Top.View is { } page && FullScreenPage.GetIsFullScreen(page);
 
+    private void OnScanStatusChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ScanStatusStripViewModel.IsVisible))
+            UpdateScanLocation();
+    }
+
     private void UpdateScanLocation()
     {
-        if (_scanStatus != null)
-            _scanStatus.IsVisible = _model?.SelectedTab.Stack.Top.ViewModel is not PocketMusic.Library.LibraryScreenModel { Target: null };
+        if (_scanStatus is null || _model is null)
+            return;
+        _scanStatus.IsVisible = _model.SelectedTab.Stack.Top.ViewModel switch
+        {
+            PocketMusic.Library.LibraryScreenModel { Target: null } => false,
+            Health.HealthReportViewModel => _model.ScanStatus.IsVisible,
+            _ => true,
+        };
     }
 
     private void OnStackChanged(StackChange change)

@@ -20,7 +20,10 @@ namespace PocketMusic.Core.Sources.YouTube;
 /// <param name="Type">
 /// «Album», «Single» or «EP».
 /// </param>
-public sealed record ArtistRelease(string BrowseId, string Title, int? Year, string Type);
+/// <param name="CoverUrl">
+/// A thumbnail of this release on the artist page.
+/// </param>
+public sealed record ArtistRelease(string BrowseId, string Title, int? Year, string Type, string? CoverUrl = null);
 
 /// <summary>
 /// The entry page of an artist: the name and the discography.
@@ -87,6 +90,34 @@ public sealed class YouTubeArtistPage(YouTubeMusicClient client, ILogger<YouTube
         }
     }
 
+    // Both the artist page and flat channel playlists offer a list of sizes, sometimes just a single URL.
+    internal static string? ReleaseThumbnail(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object)
+            return null;
+
+        static string? Allowed(string? url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var address))
+                return null;
+            // The video still is available without the size and signature parameters in flat listings.
+            if (address.IdnHost == "i.ytimg.com" && DownloadArtworkAddresses.IsYouTubeThumbnail(address.AbsolutePath))
+                address = new Uri(address.GetLeftPart(UriPartial.Path));
+            return OutboundRegistry.HttpProvider(OutboundOperation.ArtistCatalog, address, HttpMethod.Get, redirect: false)
+                == OutboundProvider.YouTubeMusic ? address.AbsoluteUri : null;
+        }
+
+        var thumbnails = YouTubeAlbums.Properties(item, "thumbnails")
+            .Where(list => list.ValueKind == JsonValueKind.Array)
+            .SelectMany(list => list.EnumerateArray())
+            .Where(t => t.ValueKind == JsonValueKind.Object && t.TryGetProperty("url", out var url) && url.ValueKind == JsonValueKind.String)
+            .OrderBy(t => t.TryGetProperty("width", out var width) && width.ValueKind == JsonValueKind.Number &&
+                width.TryGetInt32(out var pixels) ? pixels : 0);
+        return thumbnails.Select(t => Allowed(t.GetProperty("url").GetString())).LastOrDefault(url => url is not null)
+            ?? (item.TryGetProperty("thumbnail", out var single) && single.ValueKind == JsonValueKind.String
+                ? Allowed(single.GetString()) : null);
+    }
+
     internal static ArtistPage Parse(JsonElement root)
     {
         var header = YouTubeAlbums.Properties(root, "musicImmersiveHeaderRenderer").Concat(YouTubeAlbums.Properties(root, "musicVisualHeaderRenderer")).FirstOrDefault();
@@ -108,7 +139,7 @@ public sealed class YouTubeArtistPage(YouTubeMusicClient client, ILogger<YouTube
             int? year = parts.Select(p => int.TryParse(p, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is >= 1000 and <= 9999 ? (int?)n : null)
                 .FirstOrDefault(n => n.HasValue);
             var type = parts.FirstOrDefault(p => p is "Single" or "EP" or "Album") ?? "Album";
-            releases.Add(new ArtistRelease(id, text, year, type));
+            releases.Add(new ArtistRelease(id, text, year, type, ReleaseThumbnail(item)));
         }
 
         var description = YouTubeAlbums.Properties(header, "description")

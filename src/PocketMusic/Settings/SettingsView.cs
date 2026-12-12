@@ -553,13 +553,13 @@ internal static class SettingsLayout
         return PageWithList(title, new ScrollViewer { Content = list });
     }
 
-    internal static Control PageWithList(string title, ScrollViewer scroller)
+    internal static Control PageWithList(string title, ScrollViewer scroller, bool statusAtBottom = false)
     {
         ScrollIndicator.ShowWhileScrolling(scroller);
-        return PageWithContent(title, scroller);
+        return PageWithContent(title, scroller, statusAtBottom);
     }
 
-    internal static Control PageWithContent(string title, Control content)
+    internal static Control PageWithContent(string title, Control content, bool statusAtBottom = false)
     {
         var back = new Button { IsVisible = false };
         back.Classes.Add("icon");
@@ -574,6 +574,17 @@ internal static class SettingsLayout
         header.Title.TextTrimming = TextTrimming.None;
         header.Title.MaxLines = 0;
         DockPanel.SetDock(header, Dock.Top);
-        return new DockPanel { Children = { header, content } };
+        var page = new DockPanel { Children = { header } };
+        if (statusAtBottom)
+        {
+            // Use the report's bottom margin for the scan strip so a background scan cannot move the rows.
+            header.Children.Remove(header.StatusSlot);
+            header.StatusSlot.VerticalAlignment = VerticalAlignment.Top;
+            var footer = new Border { MinHeight = 32, Child = header.StatusSlot };
+            DockPanel.SetDock(footer, Dock.Bottom);
+            page.Children.Add(footer);
+        }
+        page.Children.Add(content);
+        return page;
     }
 }

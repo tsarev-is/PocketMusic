@@ -315,6 +315,49 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task PausedPlaybackStaysQuietThroughTabsAlbumNavigationAndScrolling()
+    {
+        await using var h = Start(90);
+        h.StartAlbum();
+        h.Playback.Player.PositionMs = 12_345;
+        var buffered = h.Session.Queue.Upcoming.First().EntryId;
+        h.Click("MiniPlayPause");
+        ShellHarness.RunUntil(() => !h.Session.IsPlaying);
+        var calls = h.Playback.Calls.Count;
+        h.Shell.SelectTab(TabId.Home);
+        h.View.FinishTransitions();
+        h.Shell.SelectTab(TabId.Library);
+        h.View.FinishTransitions();
+        Rendered(h, "Недавно добавлено");
+        h.Click(Find<AlbumCard>(Screen(h), _ => true)!);
+        ShellHarness.RunUntil(() => h.Shell.SelectedTab.Stack.Top.Target is AlbumRef);
+        // A failure of the buffered successor was reported while playing and delivered after the pause.
+        h.Playback.Engine.OnPlayerError(Core.Playback.PlaybackIssue.DecodeFailed, buffered, play: true);
+        Assert.That(h.Playback.Player.WantsPlayback, Is.False);
+        h.View.FinishTransitions();
+        ShellHarness.RunUntil(() => Find<TextBlock>(Screen(h), t => t.Name == "AlbumHeading") is not null);
+        var list = h.Get<ListBox>("LibraryList");
+        list.ScrollIntoView(list.ItemCount - 1);
+        h.Pump();
+        var scroll = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+        ShellHarness.RunUntil(() => scroll.VerticalScrollBarVisibility == ScrollBarVisibility.Hidden);
+        var line = (ScaleTransform)h.Get<Border>("MiniProgress").RenderTransform!;
+        var changes = 0;
+        line.PropertyChanged += (_, _) => changes++;
+        // A paused session must not even sample the platform position.
+        h.Playback.Player.PositionMs++;
+        h.Playback.Clock.Advance(TimeSpan.FromSeconds(30));
+        h.Pump();
+        Assert.Multiple(() =>
+        {
+            Assert.That(h.Playback.Calls.Skip(calls), Is.Empty);
+            Assert.That(h.Playback.Player.WantsPlayback, Is.False);
+            Assert.That(h.Session.PositionMs, Is.EqualTo(12_345));
+            Assert.That(changes, Is.Zero);
+        });
+    }
+
+    [AvaloniaTest]
     public async Task AlbumHeroScrollsIntoToolbarAndFooterEndsList()
     {
         await using var h = Start(90);
@@ -1405,6 +1448,24 @@ public sealed partial class LibraryScreenTests
         h.Click(Button(shelf, "Все"));
         Rendered(h, "64 альбома");
         Assert.That(Screen(h).Model.Target, Is.TypeOf<RecentlyAddedRef>());
+    }
+
+    [AvaloniaTest]
+    public async Task RecentlyPlayedCardsEndAfterTheirTitle()
+    {
+        await using var h = Start(journal: true, height: 1500, arrange: shell => shell.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO play_event(track_id,recording_id,session_id,started_at_utc,tz_offset_min,surface_type,surface_id,initiated_by,route,counted,ended_at_utc,last_checkpoint_at_utc)
+            VALUES(1,1,'a',1,0,'album','1','user','speaker',1,2,2),(2,2,'b',3,0,'album','2','user','speaker',1,4,4)
+            """)).GetAwaiter().GetResult());
+        Rendered(h, "Недавно игравшее");
+        var shelf = Find<Shelf>(Screen(h), s => VisibleTexts(s).Contains("Недавно игравшее"))!;
+        var cards = shelf.GetVisualDescendants().OfType<AlbumCard>().ToList();
+        Assert.That(cards, Has.Count.EqualTo(2));
+        foreach (var card in cards)
+        {
+            var title = Find<TextBlock>(card, t => t.Text?.StartsWith("Album ") == true)!;
+            Assert.That(h.BoundsInWindow(card).Bottom - h.BoundsInWindow(title).Bottom, Is.InRange(0, 12));
+        }
     }
 
     [AvaloniaTest]

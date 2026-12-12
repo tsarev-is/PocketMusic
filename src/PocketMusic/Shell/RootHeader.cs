@@ -63,7 +63,7 @@ public sealed class RootHeader : StackPanel
     public TextBlock Title { get; }
 
     /// <summary>
-    /// Gets the slot of the status strips; the shell moves its strips here while this root is on screen.
+    /// Gets the slot for the shell's status strips. Library health places it in the footer.
     /// </summary>
     public Panel StatusSlot { get; } = new Grid { Name = "RootStatusSlot" };
 }

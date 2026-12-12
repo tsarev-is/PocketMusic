@@ -632,6 +632,24 @@ public sealed class PlaybackCoordinatorTests
         Assert.That(setup.Player.PositionMs, Is.EqualTo(3210));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ADeferredEndOrErrorCannotResumeAfterPause(bool ended)
+    {
+        var setup = new Setup(3);
+        setup.Start();
+        setup.Engine.Pause();
+        if (ended)
+            setup.Engine.OnEnded();
+        else
+            setup.Engine.OnPlayerError(PlaybackIssue.DecodeFailed, play: true);
+
+        Assert.That(setup.Player.WantsPlayback, Is.False);
+        Assert.That(setup.Engine.State.IsPlaying, Is.False);
+        setup.Engine.Play();
+        Assert.That(setup.Player.IsPlaying, Is.True);
+    }
+
     [Test]
     public void TheEndedEventOfTheTimelineEmptiedByStopDoesNotAdvance()
     {

@@ -172,12 +172,40 @@ public sealed class MiniPlayerViewTests
     }
 
     [AvaloniaTest]
+    public async Task PositionPollQueuedBeforePauseCannotMoveTheSessionOrMiniPlayer()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+        var line = (ScaleTransform)shell.Get<Border>("MiniProgress").RenderTransform!;
+        shell.Playback.Player.PositionMs = 12_345;
+
+        // The timer runs off the UI thread. Keep the dispatcher occupied until the tick is queued and pause is applied.
+        var timer = new Thread(() => shell.Playback.Clock.Advance(PlaybackSession.PositionInterval));
+        timer.Start();
+        Assert.That(timer.Join(TimeSpan.FromSeconds(5)), Is.True);
+        Assert.That(shell.Session.PositionMs, Is.Zero);
+        shell.Playback.Engine.Pause();
+        Assert.That(shell.Session.IsPlaying, Is.False);
+        Assert.That(shell.Session.PositionMs, Is.EqualTo(12_345));
+        var paused = line.ScaleX;
+        Assert.That(paused, Is.EqualTo(shell.Session.Progress).Within(1e-6));
+
+        shell.Playback.Player.PositionMs = 22_345;
+        shell.Pump();
+        Assert.That(shell.Session.PositionMs, Is.EqualTo(12_345));
+        Assert.That(line.ScaleX, Is.EqualTo(paused));
+    }
+
+    [AvaloniaTest]
     public async Task PlaybackTicks_MoveTheLineWithoutLayout_AndTheSeekBarStaysQuiet()
     {
         await using var shell = ShellHarness.Create();
         shell.StartAlbum();
         var line = shell.Get<Border>("MiniProgress");
         var width = line.Bounds.Width;
+        var transform = (ScaleTransform)line.RenderTransform!;
+        var paints = 0;
+        transform.PropertyChanged += (_, e) => paints += e.Property == ScaleTransform.ScaleXProperty ? 1 : 0;
 
         for (var i = 1; i <= 8; i++)
         {
@@ -186,7 +214,8 @@ public sealed class MiniPlayerViewTests
             shell.Pump();
         }
 
-        Assert.That(((ScaleTransform)line.RenderTransform!).ScaleX, Is.EqualTo(shell.Session.Progress).Within(1e-6));
+        Assert.That(paints, Is.EqualTo(2), "the mini player uses one update per second");
+        Assert.That(transform.ScaleX, Is.EqualTo(shell.Session.Progress).Within(1e-6));
         Assert.That(line.Bounds.Width, Is.EqualTo(width), "the line's box stays: no layout per tick");
 
         // The seek bar of Now Playing: playback renames the slider at most every five seconds, never as a live region.

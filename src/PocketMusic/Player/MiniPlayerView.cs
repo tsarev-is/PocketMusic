@@ -45,6 +45,8 @@ public sealed class MiniPlayerView : Border
     private readonly TextBlock _increment = new() { Name = "MiniIncrement", IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
     private TrackSwipe? _entering;
     private int _incrementVersion;
+    private long _progressSecond;
+    private bool? _previewShown;
 
     /// <summary>
     /// Creates the mini player.
@@ -280,7 +282,11 @@ public sealed class MiniPlayerView : Border
             _cover.Source = session.CoverPlaceholder is null ? session.Cover : null;
         }
 
-        if (property is null or nameof(PlaybackSession.PositionMs) or nameof(PlaybackSession.Current))
+        // Lyrics and the full seek bar follow quarter-second samples. The mini player is often
+        // the only moving part on a settled page, so paint once per second and snap on pause.
+        if (property is null or nameof(PlaybackSession.Current) ||
+            property == nameof(PlaybackSession.PositionMs) && (!session.IsPlaying || session.PositionMs / 1000 != _progressSecond) ||
+            property == nameof(PlaybackSession.State) && !session.IsPlaying)
         {
             UpdateProgress();
         }
@@ -295,10 +301,13 @@ public sealed class MiniPlayerView : Border
     // In a preview the cover is a placeholder, «Скачать» takes the place of «следующий» and «Закрыть превью» appears.
     private void ShowPreview(bool preview)
     {
+        _badge.Text = _model.PreviewLabel;
+        if (_previewShown == preview)
+            return;
+        _previewShown = preview;
         _open.MenuRequested -= ShowTrackMenu;
         if (_model.HasMenu && !preview) _open.MenuRequested += ShowTrackMenu;
         _badge.IsVisible = preview;
-        _badge.Text = _model.PreviewLabel;
         _close.IsVisible = preview;
         if (_next is { } next)
         {
@@ -309,6 +318,7 @@ public sealed class MiniPlayerView : Border
 
     private void UpdateProgress()
     {
+        _progressSecond = _model.Session.PositionMs / 1000;
         _progressScale.ScaleX = _model.Session.Progress;
     }
 }

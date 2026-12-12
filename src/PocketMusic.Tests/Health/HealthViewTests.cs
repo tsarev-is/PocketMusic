@@ -43,6 +43,33 @@ public sealed class HealthViewTests
     }
 
     [AvaloniaTest]
+    public async Task TheHealthHeaderOnlyReservesScanSpaceWhileScanning()
+    {
+        await using var shell = PocketMusic.Tests.Shell.ShellHarness.Create(tracks: 0);
+        await shell.Library.TrackAsync("Song");
+        using var fixture = new Fixture(shell.Library);
+        shell.Navigator.Pages.Register<HealthReportRef>(_ => fixture.Report(), m => new HealthReportView((HealthReportViewModel)m));
+        shell.Navigator.Open(new HealthReportRef());
+        shell.View.FinishTransitions();
+        await fixture.SettleAsync();
+        shell.Pump();
+        var report = shell.View.GetVisualDescendants().OfType<HealthReportView>().Single();
+        var header = report.GetVisualDescendants().OfType<RootHeader>().Single();
+        var rows = Places(report);
+        Assert.That(rows, Has.Count.EqualTo(9));
+        Assert.That(header.StatusSlot.Bounds.Height, Is.Zero);
+        shell.Shell.ScanStatus.Text = "Сканирование: 10 из ~100";
+        shell.Shell.ScanStatus.IsVisible = true;
+        shell.Pump();
+        Assert.That(header.StatusSlot.Bounds.Height, Is.Positive);
+        Assert.That(Places(report), Is.EqualTo(rows));
+        shell.Shell.ScanStatus.IsVisible = false;
+        shell.Pump();
+        Assert.That(header.StatusSlot.Bounds.Height, Is.Zero);
+        Assert.That(Places(report), Is.EqualTo(rows));
+    }
+
+    [AvaloniaTest]
     public async Task ProblemsComeFirstOkCategoriesLastAndATouchOpensTheList()
     {
         await using var library = await TempLibrary.CreateAsync();
@@ -57,6 +84,10 @@ public sealed class HealthViewTests
         try
         {
             await fixture.SettleAsync();
+            window.UpdateLayout();
+            var header = view.GetVisualDescendants().OfType<RootHeader>().Single();
+            var gap = Places(view).First().Top - header.TranslatePoint(new Point(0, header.Bounds.Height), view)!.Value.Y;
+            Assert.That(gap, Is.InRange(0, 12), "only the page margin separates the report from its header");
             var names = Names(view).ToList();
             Assert.Multiple(() =>
             {
@@ -204,6 +235,38 @@ public sealed class HealthViewTests
             error.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Повторить").Command!.Execute(null);
             await fixture.SettleAsync();
             Assert.That(Names(error).ToList(), Has.Count.EqualTo(9));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task ReopeningAfterAnalysisFinishesKeepsTheSkeletonsAtTheRowPositions()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var track = await library.TrackAsync("Song");
+        using var fixture = new Fixture(library);
+        await fixture.Report().LoadAsync();
+        await library.AnalysedAsync(track.File);
+        await fixture.Report().LoadAsync();
+        var model = fixture.Report();
+        var pending = new TaskCompletionSource<HealthReport>();
+        model.ReadOverride = () => pending.Task;
+        var view = new HealthReportView(model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(150));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.That(model.ShowSkeleton, Is.True);
+            var skeletons = Places(view);
+            Assert.That(skeletons, Has.Count.EqualTo(9));
+            pending.SetResult(await new HealthQueries(library.Database).ReadReportAsync());
+            await fixture.SettleAsync();
+            window.UpdateLayout();
+            Assert.That(model.AnalysisLine, Is.Null);
+            Assert.That(Places(view).Select(r => r.Top), Is.EqualTo(skeletons.Select(r => r.Top)).Within(0.5));
         }
         finally { window.Close(); }
     }

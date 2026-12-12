@@ -184,13 +184,13 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback
     {
         public PreviewItem? Preview { get; private set; }
 
-        public void PlayPreview(PreviewItem item, long positionMs)
+        public void PlayPreview(PreviewItem item, long positionMs, bool play)
         {
             Preview = item;
             Items = [];
             CurrentIndex = -1;
             PositionMs = positionMs;
-            IsPlaying = WantsPlayback = true;
+            IsPlaying = WantsPlayback = play;
         }
 
         public List<WindowItem> Items { get; private set; } = [];

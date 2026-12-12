@@ -108,6 +108,23 @@ public sealed class PreviewPlaybackTests
     }
 
     [Test]
+    public void PauseDuringStreamRefreshAlsoKeepsTheRestoredAlbumPaused()
+    {
+        var rig = new Rig();
+        rig.StartAlbum();
+        rig.Player.PositionMs = 12_000;
+        rig.Engine.StartPreview(Stream);
+        rig.Engine.OnPlayerError(PlaybackIssue.StreamExpired);
+        rig.Engine.Pause();
+        rig.Engine.ReplacePreviewStream(Stream with { StreamUrl = "https://stream.example/b" });
+        Assert.That(rig.Player.WantsPlayback, Is.False);
+
+        rig.Engine.EndPreview();
+        Assert.That(rig.Player.WantsPlayback, Is.False);
+        Assert.That(rig.Player.PositionMs, Is.EqualTo(12_000));
+    }
+
+    [Test]
     public void ThePreviewItselfStartsAtTheBeginning()
     {
         var rig = new Rig();
@@ -342,14 +359,14 @@ public sealed class PreviewPlaybackTests
 
         public long PreviewPosition { get; private set; }
 
-        public void PlayPreview(PreviewItem item, long positionMs)
+        public void PlayPreview(PreviewItem item, long positionMs, bool play)
         {
             Preview = item;
             PreviewPosition = positionMs;
             Items = [];
             CurrentIndex = -1;
             PositionMs = positionMs;
-            IsPlaying = WantsPlayback = true;
+            IsPlaying = WantsPlayback = play;
         }
     }
 

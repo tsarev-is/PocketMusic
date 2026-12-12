@@ -107,12 +107,16 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
     /// </summary>
     internal static IReadOnlyList<HealthCategory> LastOrder { get; private set; } = Enum.GetValues<HealthCategory>();
 
+    // On the first open allow for pending work. Later skeletons follow the last successful count.
+    internal static bool LastAnalysisPending { get; private set; } = true;
+
     /// <summary>
     /// Forgets the report read in this process, as at the first open after a start (tests of the cold report).
     /// </summary>
     internal static void ForgetLast()
     {
         LastOrder = Enum.GetValues<HealthCategory>();
+        LastAnalysisPending = true;
     }
 
     /// <summary>
@@ -291,6 +295,7 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
             _batches = batches;
             Failed = false;
             LastOrder = Rows.Select(row => row.Count.Category).ToList();
+            LastAnalysisPending = !report.Analysis.Complete;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -374,12 +379,12 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
 }
 
 /// <summary>
-/// The screen of the report: one row per category, built once and moved, so that a new count never makes the rows jump.
+/// The report reuses one row per category as the counts and their order change.
 /// </summary>
 public sealed class HealthReportView : UserControl
 {
     private readonly HealthReportViewModel _model;
-    private readonly StackPanel _list = new() { Margin = new Thickness(16, 8, 16, 24), Spacing = 0 };
+    private readonly StackPanel _list = new() { Margin = new Thickness(16, 8, 16, 0), Spacing = 0 };
     private readonly TextBlock _analysis = SettingsLayout.Text(string.Empty, "Subhead");
     private readonly TextRoom _analysisRoom;
     private readonly Dictionary<HealthCategory, (SettingsRow Open, SettingsRow Info)> _rows = [];
@@ -404,8 +409,7 @@ public sealed class HealthReportView : UserControl
         _analysis.Name = "HealthAnalysisLine";
         _analysis.Margin = new Thickness(0, 0, 0, 8);
 
-        // Every row keeps the room of the longest texts any row can show, and the analysis line the room of its longest line: the first
-        // count of the process moves the categories with problems up and may show the line, and still nothing moves.
+        // Reserve space while analysis is pending so changing the wait reason does not shift the rows.
         _analysisRoom = new TextRoom(_analysis, AnalysisReserves());
         var (names, descriptions, values) = RowReserves();
         foreach (var category in Enum.GetValues<HealthCategory>())
@@ -432,7 +436,7 @@ public sealed class HealthReportView : UserControl
             Name = "HealthEmpty",
         };
         _error = new ErrorState(HealthTexts.LoadFailed, HealthTexts.LoadFailedHint, string.Empty, model.RetryCommand) { Name = "HealthError" };
-        Content = SettingsLayout.PageWithList(HealthTexts.Title, new ScrollViewer { Content = _list });
+        Content = SettingsLayout.PageWithList(HealthTexts.Title, new ScrollViewer { Content = _list }, statusAtBottom: true);
         Update();
         AttachedToVisualTree += (_, _) =>
         {
@@ -467,8 +471,8 @@ public sealed class HealthReportView : UserControl
             case HealthReportState.Loading:
                 if (_model.ShowSkeleton)
                 {
-                    // The place of the analysis line is kept, and the rows stand in the order of the last report: nothing moves after the count.
-                    SetAnalysisLine(null);
+                    // Match both the analysis line and the row order of the previous report.
+                    SetAnalysisLine(null, reserve: HealthReportViewModel.LastAnalysisPending);
                     children.Add(_analysisRoom);
                     foreach (var category in HealthReportViewModel.LastOrder)
                     {
@@ -534,13 +538,11 @@ public sealed class HealthReportView : UserControl
     }
 
     /// <summary>
-    /// The line «Анализ библиотеки: …» keeps its place when it is gone, so that the rows under it never move; an empty line is silent.
+    /// Collapse the entire reservation when analysis finishes. Clear hidden text for TalkBack.
     /// </summary>
-    /// <remarks>
-    /// The room holds the place: a hidden line keeps no text, as TalkBack reads a text the bridge exposes even when it is raw.
-    /// </remarks>
-    private void SetAnalysisLine(string? line)
+    private void SetAnalysisLine(string? line, bool reserve = false)
     {
+        _analysisRoom.IsVisible = line is not null || reserve;
         _analysis.Text = line ?? string.Empty;
         _analysis.Opacity = line is null ? 0 : 1;
         AutomationProperties.SetName(_analysis, line ?? string.Empty);

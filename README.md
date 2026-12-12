@@ -224,8 +224,10 @@ The segment «Найти и скачать» under the field searches YouTube Mu
 - A new search starts only after an explicit action: typing of 3 or more characters followed by a pause of 500 ms, «Найти» (or the search key of the keyboard), «Найти „…“ в сети» in an empty collection result, and «Найти исполнителя» in «Загрузки». Pasted text and voice results wait for «Найти». The four filtered requests of one search (songs, videos, albums, artists) are one row of the journal. A new search without a network shows «Нет сети».
 - Returning to Search or reopening the app restores the query, results and scroll position without repeating the search. Visible rows and cards load their pictures from the artwork cache or the saved image addresses as they scroll into view. Offline, uncached pictures show placeholders.
 - One card per recording: the shown copy is fixed, later copies go to «Другие копии» and a better one only sets «Есть копия лучше». «Скачать» uses the copy the card showed at the tap. The ring, the check and «?» (the choice of a copy) follow the job of «Загрузки». «есть» marks what the collection already has (a track by the copy of a download, MBID, or artist, title and length within 3 seconds).
-- «Послушать фрагмент» plays the stream in the main player. The queue, the position and the modes are kept in memory and in `preview_snapshot`, the mini player shows «ПРЕВЬЮ» with «Скачать» and «Закрыть превью», and the queue comes back as it was (paused if it was paused). A preview never enters the listening journal. The address is resolved by yt-dlp (one row «Загрузка» in the journal); when it expires it is resolved once more, then «Фрагмент недоступен».
+- «Послушать фрагмент» plays the stream in the main player. The queue, the position and the modes are kept in memory and in `preview_snapshot`, the mini player shows «ПРЕВЬЮ» with «Скачать» and «Закрыть превью», and the queue returns to its saved position. It stays paused if you paused the queue or the preview. A preview never enters the listening journal. The address is resolved by yt-dlp (one row «Загрузка» in the journal); when it expires it is resolved once more, then «Фрагмент недоступен».
 - «В список желаний» keeps a copy in `external_item` (part of the open backup); «Загрузки» → «Желаемое» downloads it after a search for copies, or asks to choose when several fit.
+
+When a discography comes from YouTube Music, visible cards load release thumbnails from the artist page or channel listing. If the channel lists only a playlist ID and title, the visible card looks up the playlist header or the first track’s thumbnail. Both the resolved address and the image are cached.
 
 On an online album page, tap a track to play its local copy or preview the available stream. The row menu can download one track into the selected edition. The row follows the shared download queue, including when the track downloads as part of the album.
 
@@ -360,6 +362,8 @@ The device decoder matrix includes HE-AAC with an early output-format change and
 The desktop references in `tests/data/analysis/` contain 16-second mono 11.025 kHz and stereo 48 kHz extracts of generated audio with their FFmpeg EBU R128 summary and raw fpcalc fingerprint. Acceptance is within 0.1 LU and 0.2 dBTP, with at least 95% of fingerprint bits matching. For Opus true peak, compare measurements on the same Android-decoded PCM. The decoder's treatment of clipped peaks can differ from FFmpeg.
 
 ## Library health
+
+The report shows scan progress in a fixed footer so starting or ending a scan leaves the rows in place. While a report loads, its placeholders follow the previous report’s row order and analysis status.
 
 «Настройки → Хранилище и место → Здоровье библиотеки» counts the problems of the collection by category: «Без тегов», «Теги в старой кодировке», «Без обложки», «Возможные дубликаты», «Битые файлы», «Подозрение на апскейл», «Ниже цели качества», «Неподдерживаемые форматы» and «Нет текста». The counts are queries of the library database, so a fix shows as soon as it is saved. Categories that depend on the audio analysis show «проверено N из M» until every file is analyzed.
 

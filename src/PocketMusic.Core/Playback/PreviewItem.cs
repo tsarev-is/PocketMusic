@@ -91,7 +91,7 @@ public interface IPreviewPlayback
 public interface IPreviewPlayer
 {
     /// <summary>
-    /// Replaces the timeline with the stream and starts it.
+    /// Replaces the timeline with the stream.
     /// </summary>
     /// <param name="item">
     /// The stream.
@@ -99,7 +99,10 @@ public interface IPreviewPlayer
     /// <param name="positionMs">
     /// Where to start.
     /// </param>
-    void PlayPreview(PreviewItem item, long positionMs);
+    /// <param name="play">
+    /// Start a new preview or preserve the current play request when refreshing a stream.
+    /// </param>
+    void PlayPreview(PreviewItem item, long positionMs, bool play);
 }
 
 /// <summary>

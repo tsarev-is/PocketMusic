@@ -274,7 +274,10 @@ public sealed class CoverArtClient
         if (bytes is not null && ImageProbe.TryRead(bytes) is { } header && !IsComplete(bytes, header.Mime))
             throw new MetadataUnavailableException("The cover was cut off.");
 
-        var facts = bytes is null ? null : CoverImageFacts.Read(bytes, provider == "ytmusic" ? 600 : 1);
+        // A catalog video still is often 480 by 360. Only the display thumbnail may be rectangular.
+        var videoStill = provider == "youtube-album-art" && uri.IdnHost == "i.ytimg.com" &&
+            DownloadArtworkAddresses.IsYouTubeThumbnail(uri.AbsolutePath);
+        var facts = bytes is null ? null : CoverImageFacts.Read(bytes, provider == "ytmusic" ? 600 : 1, requireSquare: !videoStill);
         if (facts is null)
         {
             await _cache.PutAsync(missProvider, key, "none", _tuning.MissingCoverTtl, token).ConfigureAwait(false);

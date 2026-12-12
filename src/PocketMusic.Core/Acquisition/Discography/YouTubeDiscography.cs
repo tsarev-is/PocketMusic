@@ -36,10 +36,10 @@ public sealed class YouTubeDiscography(IExtractorRuntime runtime, IAppDirectorie
     }
 
     private static IReadOnlyList<CatalogRelease> ParseReleases(IEnumerable<JsonElement> entries) => entries
-        .Select(e => (Id: Text(e, "id"), Title: Text(e, "title")))
+        .Select(e => (Id: Text(e, "id"), Title: Text(e, "title"), Entry: e))
         .Where(e => e.Id?.StartsWith("OLAK5uy", StringComparison.Ordinal) == true && !string.IsNullOrWhiteSpace(e.Title))
         .DistinctBy(e => e.Id)
-        .Select(e => new CatalogRelease(e.Id!, e.Title!, ReleaseTypes.None)).ToList();
+        .Select(e => new CatalogRelease(e.Id!, e.Title!, ReleaseTypes.None, CoverUrl: YouTubeArtistPage.ReleaseThumbnail(e.Entry))).ToList();
 
     private const int CandidateLimit = 5;
     private const string PlaylistCache = "youtube-discography-playlist";

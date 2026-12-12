@@ -133,8 +133,7 @@ internal sealed class DiscographySection : StackPanel
         {
             var bounds = card.TranslatePoint(default, scroll) is { } origin ? new Rect(origin, card.Bounds.Size) : default;
             card.KeepCoverDecoded(bounds.Height > 0 && imageWindow.Intersects(bounds));
-            if (card.Row is { Cover: null } row && (row.Release.IsMusicBrainz || row.Release.ArtworkUrl is not null) &&
-                bounds.Height > 0 && viewport.Intersects(bounds))
+            if (card.Row is { Cover: null } row && bounds.Height > 0 && viewport.Intersects(bounds))
                 _ = _model.LoadVisibleCoverAsync(row.Release.Id);
         }
     }
@@ -373,11 +372,11 @@ internal sealed class DiscographySection : StackPanel
             _section = section;
             Row = row;
             _cover.Art.FillWidth();
-            _cover.Art.HorizontalAlignment = HorizontalAlignment.Center;
+            _cover.Art.MaxWidth = double.PositiveInfinity;
             _cover.Art.Fallback = ArtworkPlaceholders.ForAlbum(row.Release.Artist ?? section._model.Artist.Name, row.Release.Title);
             var content = new StackPanel
             {
-                Spacing = 4, Margin = new Thickness(0, 4),
+                Spacing = 4, Margin = new Thickness(0, 0, 0, 8),
                 Children = { new Grid { Children = { _cover.Art, _progress } }, Ui.Text(row.Release.Title, "Headline", 2) },
             };
             // A release of several catalogs names every source; one that matches another catalog only without the note of its edition says
@@ -403,7 +402,7 @@ internal sealed class DiscographySection : StackPanel
             _open = new MediaCard(row.Release.Title)
             {
                 Content = content, Name = "DiscographyRelease." + row.Release.Id, HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(4),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = default, Margin = new Thickness(4),
             };
             _open.Click += (_, _) => _section.Open(Row);
             _retry = Ui.Button("Ещё раз", () => { if (Row.Job is { } job) _ = _section._pages.RetryAsync(job); }, "text");

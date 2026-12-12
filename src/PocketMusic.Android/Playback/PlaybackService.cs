@@ -681,9 +681,25 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     private sealed class QueueCommands(PlaybackService service) : Java.Lang.Object, QueueForwardingPlayer.IQueueCommands
     {
-        public void Play() => service.Transport(engine => engine.Play());
-        public void Pause() => service.Transport(engine => engine.Pause());
-        public void Stop() => service.Transport(engine => engine.Stop());
+        // Phone round 2, issue 5. Lower these transport diagnostics to Debug once the unexpected resume is traced.
+        public void Play()
+        {
+            service._log.LogInformation("Media session received a play command");
+            service.Transport(engine => engine.Play());
+        }
+
+        public void Pause()
+        {
+            service._log.LogInformation("Media session received a pause command");
+            service.Transport(engine => engine.Pause());
+        }
+
+        public void Stop()
+        {
+            service._log.LogInformation("Media session received a stop command");
+            service.Transport(engine => engine.Stop());
+        }
+
         public void Next() => service.Transport(engine => engine.Next());
         public void Previous() => service.Transport(engine => engine.Previous());
         public void Seek(long positionMs) => service.Transport(engine => engine.SeekTo(Math.Max(0, positionMs)));
@@ -736,6 +752,8 @@ public sealed class PlaybackService : PlaybackLibraryService
 
         public void PlayWhenReadyChanged(bool playWhenReady, int reason)
         {
+            // Phone round 2, issue 5. Lower to Debug with the media session command diagnostics.
+            service._log.LogInformation("Media3 play request changed to {Play} (reason {Reason})", playWhenReady, reason);
             _pendingPauseReason = playWhenReady
                 ? null
                 : reason switch

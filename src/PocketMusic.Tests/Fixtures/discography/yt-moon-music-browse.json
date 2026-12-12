@@ -1,0 +1,23 @@
+{
+  "musicPlaylistShelfRenderer": {
+    "contents": [
+      {
+        "musicResponsiveListItemRenderer": {
+          "thumbnail": {
+            "musicThumbnailRenderer": {
+              "thumbnail": {
+                "thumbnails": [
+                  {
+                    "url": "https://i.ytimg.com/vi/caiHvJbLC-w/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3m4pz3Y2rvPjo7UYqaWDaEvZzLZvw",
+                    "width": 400,
+                    "height": 225
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

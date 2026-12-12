@@ -844,6 +844,99 @@ public sealed class DiscographyViewTests
     }
 
     [AvaloniaTest]
+    public async Task CatalogCardsDecodeTheirOwnThumbnailsAndReuseTheCache()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), """
+            {"contents":[{"musicTwoRowItemRenderer":{
+              "title":{"runs":[{"text":"Red Alert"}]},"browseId":"MPREb_red",
+              "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                {"url":"https://lh3.googleusercontent.com/red","width":512},
+                {"url":"https://lh3.googleusercontent.com/tiny","width":64},
+                {"url":"https://invalid.example/other","width":800}]}}}}}]}
+            """);
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/artist"), """{"artists":[]}""");
+        rig.Runtime.Reply = args => args[^1].Contains("/results?", StringComparison.Ordinal)
+            ? ["""{"entries":[{"id":"UCdessar","title":"Dessar"}]}"""]
+            : ["""
+                {"entries":[{"id":"OLAK5uyRed","title":"Red Alert","thumbnail":"https://lh3.googleusercontent.com/alias"},
+                            {"id":"OLAK5uyBlue","title":"Blue","thumbnails":[{"url":"https://lh3.googleusercontent.com/blue"}]}]}
+                """];
+        rig.Metadata.Network.Route(u => u.Host == "lh3.googleusercontent.com", _ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(File.ReadAllBytes(AudioFiles.Fixture("cover-blue.png"))),
+        });
+        for (var visit = 0; visit < 2; visit++)
+        {
+            await using var view = new Screen(rig);
+            view.Shell.Window.Height = 1200;
+            view.Shell.Window.Width = 430;
+            view.Shell.Navigator.Open(new NetworkArtistRef("UCdessar", "Dessar"));
+            view.WaitFor(() => ReleaseCards(view).Count == 2);
+            ShellHarness.RunUntil(() => view.Controls<MediaCard>().Count(c => c.Name?.StartsWith("DiscographyRelease.") == true &&
+                c.GetVisualDescendants().OfType<Artwork>().Single().Source is not null) == 2);
+            var card = view.Controls<MediaCard>().Single(c => c.Name == "DiscographyRelease.MPREb_red");
+            var cover = view.Shell.BoundsInWindow(card.GetVisualDescendants().OfType<Artwork>().Single());
+            var label = view.Shell.BoundsInWindow(card.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Red Alert"));
+            var bounds = view.Shell.BoundsInWindow(card);
+            Assert.Multiple(() =>
+            {
+                Assert.That(cover.Left, Is.EqualTo(bounds.Left).Within(1));
+                Assert.That(cover.Right, Is.EqualTo(bounds.Right).Within(1));
+                Assert.That(cover.Height, Is.EqualTo(cover.Width).Within(1));
+                Assert.That(label.Left, Is.EqualTo(cover.Left).Within(1));
+                Assert.That(rig.Metadata.Network.Requests.Where(r => r.Uri.Host == "lh3.googleusercontent.com").Select(r => r.Uri.AbsolutePath),
+                    Is.EquivalentTo(new[] { "/red", "/blue" }));
+            });
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task AFlatChannelEntryWithoutArtworkLoadsTheFirstPlaylistThumbnailOnce()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        const string playlist = "OLAK5uy_ls-Jp267iVcWv1PI-C0Nlz-9r004aXwYQ";
+        var playlistReads = 0;
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/artist"), """{"artists":[]}""");
+        rig.Metadata.Network.Route(FakeWeb.Path("/youtubei/v1/browse"), request =>
+        {
+            var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            if (!body.Contains("VL" + playlist, StringComparison.Ordinal))
+                return FakeWeb.JsonAnswer("{}");
+            Interlocked.Increment(ref playlistReads);
+            return FakeWeb.JsonAnswer(DiscographyRig.Read("yt-moon-music-browse.json"));
+        });
+        rig.Runtime.Reply = args => args[^1].Contains("/results?", StringComparison.Ordinal)
+            ? ["""{"entries":[{"id":"UCDPM_n1atn2ijUwHd0NNRQw","title":"Coldplay"}]}"""]
+            : [DiscographyRig.Read("yt-coldplay-releases.json")];
+        rig.Metadata.Network.Route(u => u.Host == "i.ytimg.com", _ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(CoverFixtures.Image(480, 360)),
+        });
+
+        for (var visit = 0; visit < 2; visit++)
+        {
+            await using var view = new Screen(rig);
+            view.Shell.Navigator.Open(new NetworkArtistRef("UCDPM_n1atn2ijUwHd0NNRQw", "Coldplay"));
+            view.WaitFor(() => view.Controls<MediaCard>().Any(c => c.Name == "DiscographyRelease." + playlist &&
+                c.GetVisualDescendants().OfType<Artwork>().Single().Source is not null));
+            Assert.That(playlistReads, Is.EqualTo(1));
+            Assert.That(rig.Metadata.Network.Requests.Where(r => r.Uri.Host == "i.ytimg.com").Select(r => r.Uri.AbsoluteUri),
+                Is.EqualTo(new[] { "https://i.ytimg.com/vi/caiHvJbLC-w/hqdefault.jpg" }));
+        }
+    }
+
+    [TestCase("https://i.ytimg.com/vi/caiHvJbLC-w/hqdefault.jpg?sqp=x&rs=y", "https://i.ytimg.com/vi/caiHvJbLC-w/hqdefault.jpg")]
+    [TestCase("https://lh3.googleusercontent.com/cover?sqp=x", null)]
+    [TestCase("https://invalid.example/vi/caiHvJbLC-w/hqdefault.jpg?sqp=x", null)]
+    [TestCase("http://i.ytimg.com/vi/caiHvJbLC-w/hqdefault.jpg?sqp=x", null)]
+    public void OnlyYouTubeVideoThumbnailsDropQueryParameters(string address, string? expected)
+    {
+        using var entry = JsonDocument.Parse($$"""{"thumbnail":"{{address}}"}""");
+        Assert.That(YouTubeArtistPage.ReleaseThumbnail(entry.RootElement), Is.EqualTo(expected));
+    }
+
+    [AvaloniaTest]
     public async Task ArtistUnknownToMusicBrainzShowsTheSixReleasesOfYouTubeMusic()
     {
         await using var rig = await DiscographyRig.CreateAsync();

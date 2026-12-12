@@ -96,7 +96,7 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
             entries.Select(pair => pair.Value.GainDb).ToArray(), entries.Select(pair => pair.Value.RequiresLimiter).ToArray());
     }
 
-    public void PlayPreview(PreviewItem item, long positionMs)
+    public void PlayPreview(PreviewItem item, long positionMs, bool play)
     {
         InvalidateLyricsOffset();
         using var metadata = new MediaMetadata.Builder()
@@ -136,7 +136,8 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
             }
         }
         player.Prepare();
-        player.Play();
+        if (play)
+            player.Play();
     }
 
     public MediaItem[] Items(IEnumerable<WindowItem> items) => items.Select(Item).ToArray();

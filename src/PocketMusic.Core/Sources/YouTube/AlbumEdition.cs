@@ -33,6 +33,16 @@ public sealed class YouTubeAlbums(YouTubeMusicClient client, ILogger<YouTubeAlbu
     /// <returns>The album with its tracks, or <see langword="null"/> when it could not be read.</returns>
     public Task<AlbumEdition?> OpenAsync(string browseId, CancellationToken token) => ReadAsync(browseId, OutboundIntent.ArtistDiscography, token);
 
+    // Some releases tabs contain only playlist IDs and titles. Their playlist page can have the
+    // album image on the first track even when there is no header or link to an edition.
+    internal async Task<string?> PlaylistThumbnailAsync(string id, CancellationToken token)
+    {
+        using var page = await client.PostAsync("browse", "browseId", "VL" + id, OutboundIntent.ArtistDiscography, token)
+            .ConfigureAwait(false);
+        return YouTubeArtistPage.ReleaseThumbnail(Header(page.RootElement))
+            ?? YouTubeArtistPage.ReleaseThumbnail(Rows(page.RootElement).FirstOrDefault());
+    }
+
     internal async Task<AlbumEdition?> ReadAsync(string id, OutboundIntent intent, CancellationToken token)
     {
         try

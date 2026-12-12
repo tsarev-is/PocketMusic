@@ -9,6 +9,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - «Статистика» on Home shows listening totals, top tens and recommendation metrics.
 
+### Fixed
+
+- YouTube Music discography cards use cached release thumbnails and align their titles with the full-width covers.
+- «Недавно игравшее» skips empty subtitles. «Здоровье библиотеки» no longer leaves a blank strip above the report.
+- Playback stays paused when browsing the library and opening an album.
+- Album pages stop redrawing after scrolling stops with playback paused.
+
 ## [0.4.0] — 2026-12-12
 
 ### Added

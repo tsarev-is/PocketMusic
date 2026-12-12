@@ -132,7 +132,7 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         // The releases the page of YouTube Music already gave are the catalog of YouTube Music, whatever the search of the channel finds;
         // each page release is one card (a deluxe edition and a single of an album's title stay apart).
         var pageReleases = (network?.Releases ?? []).DistinctBy(r => r.BrowseId).Select(r => new CatalogRelease(r.BrowseId, r.Title,
-                ReleaseTypes.None, r.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture), PrimaryType: r.Type))
+                ReleaseTypes.None, r.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture), PrimaryType: r.Type, CoverUrl: r.CoverUrl))
             .ToList();
         var channelTask = ChannelAsync(artist.Name, OutboundIntent.ArtistDiscography, token);
         var bandcampTask = bandcampPage is not null ? BandcampPageAsync(bandcampPage, token) : FindBandcampAsync(artist.Name, token);
@@ -177,7 +177,11 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
             if (same < 0)
                 youtubeReleases.Add(release);
             else
-                youtubeReleases[same] = youtubeReleases[same] with { Aliases = [.. youtubeReleases[same].Aliases, release.Id] };
+                youtubeReleases[same] = youtubeReleases[same] with
+                {
+                    Aliases = [.. youtubeReleases[same].Aliases, release.Id],
+                    CoverUrl = youtubeReleases[same].CoverUrl ?? release.CoverUrl,
+                };
         }
         var youtubeFailed = youtubeReleases.Count == 0 && (channelTask.IsFaulted &&
             channelTask.Exception?.InnerException is not (OutboundServiceDisabledException or SourceSearchException { Failure: SourceFailure.Disabled }) ||
@@ -497,15 +501,24 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     {
         if (release.IsMusicBrainz)
             return await CoverAsync(release.Id, token).ConfigureAwait(false);
-        if (!Uri.TryCreate(release.ArtworkUrl, UriKind.Absolute, out var url))
-            return null;
         try
         {
+            var image = release.ArtworkUrl ?? release.CoverUrl;
+            if (image is null && release.AllIds.FirstOrDefault(id => id.StartsWith("OLAK5uy", StringComparison.Ordinal)) is { } playlist &&
+                YouTubeCoverSource.IsAlbumId(playlist))
+            {
+                var answer = await cache.GetAsync("youtube-playlist-thumbnail", playlist, TimeSpan.FromDays(7),
+                    async ct => await albums.PlaylistThumbnailAsync(playlist, ct).ConfigureAwait(false) ?? string.Empty, token).ConfigureAwait(false);
+                image = answer.Payload;
+            }
+            if (!Uri.TryCreate(image, UriKind.Absolute, out var url))
+                return null;
             return release.Source == SourceIds.Bandcamp
                 ? await covers.GetArtistPictureAsync(release.Id, url, token).ConfigureAwait(false)
                 : await covers.GetOpenedAlbumArtAsync(release.Id, url, token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException or OutboundBlockedException)
+        catch (Exception ex) when (ex is MetadataUnavailableException || DiscographyDownloads.IsSourceFailure(ex) ||
+            ex is OperationCanceledException && !token.IsCancellationRequested)
         {
             logger.LogDebug("The release cover could not be opened ({Error}).", ex.GetType().Name);
             return null;

@@ -794,7 +794,9 @@ public sealed partial class PlaybackCoordinator
             return;
         }
 
-        Advance(automatic: true, play: true);
+        // Media3 posts the end of a timeline even when it was prepared paused. A pause can
+        // also overtake the posted callback. Only continue an existing playback request.
+        Advance(automatic: true);
     }
 
     /// <summary>
@@ -834,6 +836,8 @@ public sealed partial class PlaybackCoordinator
             return;
         }
 
+        // The player may have been paused after the error was reported on the native thread.
+        play &= _player.WantsPlayback;
         var index = entryId is { } id ? _queue.IndexOf(id) : _queue.CurrentIndex;
         if (index < 0)
             return;

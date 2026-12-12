@@ -62,7 +62,7 @@ public sealed partial class PlaybackCoordinator
 
         // A fragment of a track never loops, whatever the repeat mode of the queue is; restoring the queue sets the mode again.
         _player.SetRepeatOne(false);
-        previewer.PlayPreview(item, 0);
+        previewer.PlayPreview(item, 0, play: true);
         UpdateTimer();
         Publish();
     }
@@ -85,7 +85,7 @@ public sealed partial class PlaybackCoordinator
 
         var position = Math.Max(0, _player.PositionMs);
         _preview = _preview with { Item = item };
-        previewer.PlayPreview(item, position);
+        previewer.PlayPreview(item, position, _player.WantsPlayback);
         Publish();
     }
 
@@ -104,7 +104,7 @@ public sealed partial class PlaybackCoordinator
         Fire(_previewMarker?.ClearAsync());
         if (restore)
         {
-            StartCurrent(session.PositionMs, session.WasPlaying);
+            StartCurrent(session.PositionMs, session.WasPlaying && _player.WantsPlayback);
             Save();
         }
         else

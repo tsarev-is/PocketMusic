@@ -42,7 +42,9 @@ public sealed class AlbumCard : MediaCard
             AutomationProperties.SetName(this, string.Format(Strings.NewAlbum, title));
         }
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        var labels = new StackPanel { Children = { Ui.Text(title), Ui.Text(subtitle, "Subhead") } };
+        var labels = new StackPanel { Children = { Ui.Text(title) } };
+        if (!string.IsNullOrWhiteSpace(subtitle))
+            labels.Children.Add(Ui.Text(subtitle, "Subhead"));
         layout.Children.AddRange([art, labels]);
         Content = layout;
         SetWide(false);
