@@ -339,7 +339,11 @@ public sealed record Edition(long Id, EditionList List, int Slot, DateOnly Day, 
     /// <summary>
     /// «Инди-рок · X, Y и Z» of a mix, the name of «Настроение недели».
     /// </summary>
-    public string? Subtitle { get; init; }
+    public string? Subtitle
+    {
+        get => List == EditionCatalog.Mix ? MixSubtitle.Display(field) : field;
+        init;
+    }
 
     /// <summary>
     /// It was made while there were too few listens for the taste.
@@ -412,7 +416,11 @@ public sealed record EditionState(EditionList List, int Slot, long? IssueId, Edi
     /// <summary>
     /// The style and the artists of a mix.
     /// </summary>
-    public string? Subtitle { get; init; }
+    public string? Subtitle
+    {
+        get => List == EditionCatalog.Mix ? MixSubtitle.Display(field) : field;
+        init;
+    }
 
     /// <summary>
     /// Whether it was made before the app knew the taste.

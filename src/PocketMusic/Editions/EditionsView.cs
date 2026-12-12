@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Analysis.Sound;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
@@ -30,6 +31,7 @@ public sealed class EditionsView : UserControl
     private readonly TimeProvider _clock;
     private readonly ILogger<EditionsView> _logger;
     private readonly RadioActions? _radio;
+    private readonly SoundModelInstaller? _soundModel;
     private readonly ObservableCollection<Item> _items = [];
     private int _version;
 
@@ -51,9 +53,13 @@ public sealed class EditionsView : UserControl
     /// <param name="radio">
     /// Starts «Моё радио».
     /// </param>
-    public EditionsView(EditionStore store, INavigator navigator, TimeProvider clock, ILogger<EditionsView> logger, RadioActions? radio = null)
+    /// <param name="soundModel">
+    /// Availability of the analysis required by the weekly mood.
+    /// </param>
+    public EditionsView(EditionStore store, INavigator navigator, TimeProvider clock, ILogger<EditionsView> logger, RadioActions? radio = null,
+        SoundModelInstaller? soundModel = null)
     {
-        (_store, _navigator, _clock, _logger, _radio) = (store, navigator, clock, logger, radio);
+        (_store, _navigator, _clock, _logger, _radio, _soundModel) = (store, navigator, clock, logger, radio, soundModel);
         var list = new RowListBox
         {
             Name = "Editions", Margin = new Thickness(16, 8, 16, 24), ItemsSource = _items,
@@ -65,12 +71,14 @@ public sealed class EditionsView : UserControl
         ViewLifetime.While(this, () =>
         {
             store.Changed += OnChanged;
+            if (_soundModel is { MayDownload: false }) _soundModel.Changed += OnChanged;
             timer.Start();
             Pending = LoadAsync();
         }, () =>
         {
             timer.Stop();
             store.Changed -= OnChanged;
+            if (_soundModel is { MayDownload: false }) _soundModel.Changed -= OnChanged;
         });
     }
 
@@ -99,7 +107,9 @@ public sealed class EditionsView : UserControl
                 items.Add(new Item("radio", EditionTexts.MyRadio, EditionTexts.MyRadioHint, null));
             }
 
-            items.AddRange(states.Select(s => new Item(s.List.Generator + "." + s.Slot, EditionTexts.Name(s), EditionTexts.Line(s, today), new EditionRef(s.List.Generator, s.Slot))));
+            var soundModelOffered = _soundModel?.IsOffered == true;
+            items.AddRange(states.Select(s => new Item(s.List.Generator + "." + s.Slot, EditionTexts.Name(s),
+                EditionTexts.Line(s, today, soundModelOffered), new EditionRef(s.List.Generator, s.Slot))));
             KeyedRows.Apply(_items, items, item => item.Key);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)

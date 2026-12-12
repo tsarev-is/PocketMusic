@@ -442,10 +442,6 @@ internal sealed partial class DiscographyAlbumView : Grid
                 _rows.Add(track.Position, row);
                 _body.Children.Add(row);
                 UpdateTrack(row, edition, track);
-                if (track.StreamAvailable == false && Owned(track) is null)
-                {
-                    row.WrapTitle();
-                }
             }
         }
     }

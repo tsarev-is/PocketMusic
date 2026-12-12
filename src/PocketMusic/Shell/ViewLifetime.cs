@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Avalonia.Controls;
+using PocketMusic.Core.Text;
 
 namespace PocketMusic.Shell;
 
@@ -32,6 +33,9 @@ internal static class ViewLifetime
         };
         view.DetachedFromVisualTree += (_, _) => source.PropertyChanged -= OnChanged;
     }
+
+    internal static void ObserveLanguage(Control view, Action render) =>
+        While(view, () => UiLanguage.Changed += render, () => UiLanguage.Changed -= render);
 
     /// <summary>
     /// Subscribes to an event while <paramref name="view"/> is attached.

@@ -203,6 +203,7 @@ public sealed record Explanation(ExplanationKind Kind, string? Subject = null, s
 [JsonSerializable(typeof(Sources.RawResult))]
 [JsonSerializable(typeof(Editions.ReleaseOffer))]
 [JsonSerializable(typeof(Editions.OfferSnapshot))]
+[JsonSerializable(typeof(Editions.MixSubtitle))]
 [JsonSerializable(typeof(NetworkTracks.NetworkSnapshot))]
 [JsonSerializable(typeof(Recaps.RecapData))]
 internal sealed partial class RecommendationJson : JsonSerializerContext;

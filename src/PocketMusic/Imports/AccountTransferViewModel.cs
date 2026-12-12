@@ -22,20 +22,22 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
     private readonly HashSet<(string Kind, string Key)> _items = [];
     private readonly Dictionary<string, long> _albumChoices = [];
 
+    private Func<string>? _message;
+
     [ObservableProperty] private AccountTransferPhase _phase;
-    [ObservableProperty] private string _message = "";
     [ObservableProperty] private int _progress;
     [ObservableProperty] private string? _source;
     [ObservableProperty] private bool _hearts = true;
     [ObservableProperty] private bool _wishlist = true;
     [ObservableProperty] private IReadOnlyList<PastTransfer> _past = [];
     [ObservableProperty] private bool _interrupted;
+    [ObservableProperty] private string _searchNote = "";
 
+    public string Message => _message?.Invoke() ?? "";
     public AccountTransferPlan? Plan { get; private set; }
     public PastTransfer? Result { get; private set; }
     internal VkArchiveReport? Report { get; private set; }
     internal string? OtherSource { get; private set; }
-    [ObservableProperty] private string _searchNote = "";
     public bool CanUseHistory { get; private set; }
     public int SelectionCount => _tracks.Count + _items.Count + _playlists.Count;
     public int Questions => Plan?.Playlists.Count(list => list.RequiresAnswer) ?? 0;
@@ -44,6 +46,12 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         plan.Playlists.Any(list => list.RequiresAnswer || list.Rows().Count > 0 || IsEmptyCandidate(list) || list.HasBindingChange));
 
     internal HistoryFileChoice? Choice { get; private set; }
+
+    private void SetMessage(Func<string>? message)
+    {
+        _message = message;
+        OnPropertyChanged(nameof(Message));
+    }
 
     internal void AttachPicker(Avalonia.Controls.TopLevel? top)
     {
@@ -82,7 +90,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not pick an account export.");
-            Message = Strings.Transfer_OpenFailed;
+            SetMessage(() => Strings.Transfer_OpenFailed);
             Phase = AccountTransferPhase.Error;
         }
     }
@@ -96,7 +104,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         _reading = reading;
         Phase = AccountTransferPhase.Reading;
         Progress = 0;
-        Message = "";
+        SetMessage(null);
         CanUseHistory = false;
         OtherSource = null;
         Report = null;
@@ -113,15 +121,17 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
             Report = export.Skipped;
             if (Source == "vk" && export.Kind is ExportArchiveKind.SpotifyAccount or ExportArchiveKind.Takeout)
             {
-                OtherSource = AccountTransferService.Source(export.Kind);
-                Message = Loc.Format(Strings.Transfer_OtherExport, AccountTransferService.SourceName(OtherSource));
+                var other = AccountTransferService.Source(export.Kind);
+                OtherSource = other;
+                SetMessage(() => Loc.Format(Strings.Transfer_OtherExport, AccountTransferService.SourceName(other)));
                 Phase = AccountTransferPhase.Error;
                 return;
             }
             if (export.Problem != ExportProblem.None || export.Empty)
             {
                 CanUseHistory = export.HasHistory && export.Problem == ExportProblem.None;
-                Message = AccountTransferTexts.Problem(export, Source == "vk");
+                var vk = Source == "vk";
+                SetMessage(() => AccountTransferTexts.Problem(export, vk));
                 Phase = AccountTransferPhase.Error;
                 return;
             }
@@ -137,7 +147,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not read an account export.");
-            Message = Strings.Transfer_ReadFailed;
+            SetMessage(() => Strings.Transfer_ReadFailed);
             Phase = AccountTransferPhase.Error;
         }
         finally
@@ -247,7 +257,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not finish an account transfer.");
-            Message = Strings.Transfer_ApplyFailed;
+            SetMessage(() => Strings.Transfer_ApplyFailed);
             Phase = AccountTransferPhase.Error;
         }
     }
@@ -288,7 +298,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not read the effects of removing an account transfer.");
-            Message = Strings.Transfer_RemovalPreviewFailed;
+            SetMessage(() => Strings.Transfer_RemovalPreviewFailed);
             return null;
         }
     }
@@ -303,7 +313,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not remove an account transfer.");
-            Message = Strings.Transfer_RemoveFailed;
+            SetMessage(() => Strings.Transfer_RemoveFailed);
         }
     }
 
@@ -335,7 +345,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         Result = null;
         OtherSource = null;
         Report = null;
-        Message = "";
+        SetMessage(null);
         Phase = AccountTransferPhase.Intro;
     }
 

@@ -405,7 +405,7 @@ internal static partial class EditionGenerators
             drafts.Add(new EditionDraft(EditionCatalog.Mix, slots[i], day, rows)
             {
                 Hint = hint,
-                Subtitle = string.Join(" · ", new[] { facets[group.Facet].Label, Names(data, artists) }.Where(part => part.Length > 0)),
+                Subtitle = new MixSubtitle(facets[group.Facet].Label, Names(data, artists)).Save(),
                 Artists = artists,
                 ColdStart = data.ColdStart,
                 Facet = (data.Ranking.Sounds.Model!, centers[group.Facet]),
@@ -450,15 +450,12 @@ internal static partial class EditionGenerators
     {
         var style = tracks.SelectMany(t => t.Styles).GroupBy(s => s, StringComparer.Ordinal).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => data.Ranking.StyleNames.GetValueOrDefault(g.Key, g.Key)).FirstOrDefault();
-        var list = Names(data, artists.Select(a => a.Id));
-        return string.IsNullOrEmpty(style) ? list : char.ToUpper(style[0], CultureInfo.InvariantCulture) + style[1..] + " · " + list;
+        var label = string.IsNullOrEmpty(style) ? null : char.ToUpper(style[0], CultureInfo.InvariantCulture) + style[1..];
+        return new MixSubtitle(label, Names(data, artists.Select(a => a.Id))).Save();
     }
 
-    private static string Names(EditionData data, IEnumerable<long> artists)
-    {
-        var names = artists.Take(3).Select(id => data.Ranking.Names[data.Ranking.Nodes[id]]).ToArray();
-        return names.Length < 2 ? names.FirstOrDefault() ?? string.Empty : CoreText.Format(CoreStrings.Editions_ArtistsAnd, string.Join(", ", names[..^1]), names[^1]);
-    }
+    private static string[] Names(EditionData data, IEnumerable<long> artists) =>
+        artists.Take(3).Select(id => data.Ranking.Names[data.Ranking.Nodes[id]]).ToArray();
 
     // «Радар релизов»: what the subscriptions and the common feed found, and what came into the collection this week.
     private static (List<DraftRow>, EditionHint) Radar(SqliteConnection connection, EditionData data, DateTime at)

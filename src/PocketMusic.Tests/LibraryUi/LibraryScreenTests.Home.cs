@@ -114,7 +114,7 @@ public sealed partial class LibraryScreenTests
     [AvaloniaTest]
     public async Task HomePutsTheMoodAndTheHourAfterTheFavoritesAndAHintUntilTheyComeOut()
     {
-        await using var h = StartEditions(home: true);
+        await using var h = StartEditions(home: true, soundModelOffered: true);
         h.Library.Time.Advance(TimeSpan.FromHours(20));
         await offers.Store.PublishAsync(Enumerable.Range(1, 6).Select(n => new EditionDraft(EditionCatalog.Mix, n, Day(2), MixRows(n))).ToArray());
         await PublishAsync(EditionCatalog.OnRepeat, Day(2), 1, 2);
@@ -165,7 +165,7 @@ public sealed partial class LibraryScreenTests
     [AvaloniaTest]
     public async Task AWeekWithoutAnAnalyzedListenShowsTheHintAndKeepsTheOlderMoodOnItsPage()
     {
-        await using var h = StartEditions(home: true);
+        await using var h = StartEditions(home: true, soundModelOffered: true);
         h.Library.Time.Advance(TimeSpan.FromHours(20));
         await PublishAsync(EditionCatalog.OnRepeat, Day(2), 1, 2);
         await PublishAsync(EditionCatalog.WeeklyMood, Day(2), 0, [Row(5), Row(6)], "Медленные вечера · пост-рок");
@@ -370,7 +370,7 @@ public sealed partial class LibraryScreenTests
     [AvaloniaTest]
     public async Task HomeHintsOpenImportAndLibraryArtistsAndLeaveHistoryOnlyHintsWithoutButtons()
     {
-        await using var h = StartEditions(home: true);
+        await using var h = StartEditions(home: true, soundModelOffered: true);
         h.Navigator.Pages.Register<HistoryImportRef>(target => target, _ => new Panel());
         var home = ShowHome(h);
         Assert.That(Texts(home), Does.Contain("Послушайте немного, и здесь появятся миксы"));

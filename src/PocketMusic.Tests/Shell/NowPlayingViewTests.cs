@@ -73,6 +73,105 @@ public sealed class NowPlayingViewTests
     }
 
     [AvaloniaTest]
+    public async Task StreamUpdatesKeepBothCoversUntilTheNextCoverIsReady()
+    {
+        await using var shell = ShellHarness.Create(network: true);
+        shell.Playback.Catalogue.WithArtwork = true;
+        shell.Network!.Add("First stream", "Artist");
+        shell.Network.Add("Second stream", "Artist");
+        await shell.Playback.PlayContext(new(new(PlaybackSurfaces.Tracks), [-1, -2]));
+        shell.OpenNowPlaying();
+        Settle(shell);
+
+        var mini = shell.Get<MiniPlayerView>("MiniPlayer").Cover;
+        var player = shell.Get<NowPlayingView>("NowPlaying").Cover;
+        ShellHarness.PumpUntil(() => mini.Source is not null && player.Source is not null);
+        var first = mini.Source;
+        var sources = new List<IImage?>();
+        void Record(object? _, AvaloniaPropertyChangedEventArgs change)
+        {
+            if (change.Property == Artwork.SourceProperty)
+                sources.Add(((Artwork)change.Sender).Source);
+        }
+        mini.PropertyChanged += Record;
+        player.PropertyChanged += Record;
+        await UpdateStreamAsync();
+
+        var nextCover = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        shell.TrackInfo.CoverGate = nextCover;
+        await shell.Playback.Next();
+        await UpdateStreamAsync();
+        Assert.That(sources, Is.Empty);
+        Assert.That(mini.Source, Is.SameAs(first));
+        Assert.That(player.Source, Is.SameAs(first));
+        Assert.That(mini.Fallback, Is.Null);
+
+        nextCover.SetResult();
+        ShellHarness.PumpUntil(() => sources.Count >= 2);
+        Assert.That(sources, Is.EqualTo(new[] { mini.Source, mini.Source }));
+        Assert.That(mini.Source, Is.Not.Null.And.Not.SameAs(first));
+        Assert.That(shell.TrackInfo.Loaded, Has.Count.EqualTo(2));
+
+        async Task UpdateStreamAsync()
+        {
+            for (var i = 0; i < 20; i++)
+            {
+                if (i % 2 == 0) await shell.Playback.Pause();
+                else await shell.Playback.Play();
+                shell.Playback.Player.PositionMs += 250;
+                shell.Playback.Clock.Advance(PlaybackSession.PositionInterval);
+                shell.Playback.RaiseState();
+                shell.Pump();
+            }
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task AStreamWithoutArtworkKeepsTheSamePlaceholderThroughStateAndPositionUpdates()
+    {
+        await using var shell = ShellHarness.Create(network: true);
+        var track = shell.Network!.Add("A stream without artwork", "Artist");
+        await shell.Playback.PlayContext(new(new(PlaybackSurfaces.Tracks), [track]));
+        shell.OpenNowPlaying();
+        Settle(shell);
+
+        var mini = shell.Get<MiniPlayerView>("MiniPlayer").Cover;
+        var player = shell.Get<NowPlayingView>("NowPlaying").Cover;
+        ShellHarness.PumpUntil(() => mini.FallbackSource is not null && player.Source is not null);
+        Assert.That(shell.Session.Current!.ArtworkHash, Is.Null);
+        Assert.That(mini.Source, Is.Null);
+        var placeholder = mini.Fallback;
+        var small = mini.FallbackSource;
+        var large = shell.Session.Cover;
+        var changes = 0;
+        mini.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Artwork.FallbackProperty || e.Property == Artwork.SourceProperty)
+                changes++;
+        };
+        shell.Session.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PlaybackSession.Cover))
+                changes++;
+        };
+
+        for (var tick = 0; tick < 20; tick++)
+        {
+            shell.Playback.Player.PositionMs += 250;
+            shell.Playback.Clock.Advance(PlaybackSession.PositionInterval);
+            shell.Playback.RaiseState();
+            shell.Pump();
+        }
+
+        Assert.That(placeholder, Is.Not.Null);
+        Assert.That(mini.Fallback, Is.EqualTo(placeholder));
+        Assert.That(mini.FallbackSource, Is.SameAs(small));
+        Assert.That(player.Source, Is.SameAs(large));
+        Assert.That(shell.Session.Cover, Is.SameAs(large));
+        Assert.That(changes, Is.Zero);
+    }
+
+    [AvaloniaTest]
     public async Task ATrackOfTheNetworkHasItsMarkTheHeartAndTheDownload()
     {
         await using var shell = ShellHarness.Create(network: true, recommendations: true);

@@ -63,9 +63,9 @@ public static class EditionTexts
     /// <summary>
     /// Radio and smart shuffle.
     /// </summary>
-    internal static string MyRadio => Strings.Editions_MyRadio;
+    internal static string MyRadio => RadioSeed.MyRadioTitle;
     internal static string MyRadioHint => Strings.Editions_MyRadioHint;
-    internal static string Radio => Strings.Editions_Radio;
+    internal static string Radio => RadioSeed.SeedRadioLabel;
     internal static string TrackRadio => Strings.Editions_TrackRadio;
     internal static string SmartShuffle => Strings.Editions_SmartShuffle;
     internal static string NothingSimilar => Strings.Editions_NothingSimilar;
@@ -217,6 +217,11 @@ public static class EditionTexts
         _ => (Strings.Editions_Hint_NotReady, Strings.Editions_Hint_NotReadyText),
     };
 
+    internal static (string Title, string Text) Hint(EditionState state, bool soundModelOffered) =>
+        state.List == EditionCatalog.WeeklyMood && !soundModelOffered
+            ? (Strings.Editions_Hint_NoMoodEdition, Strings.Editions_Hint_SoundUnavailable)
+            : Hint(state.Hint ?? EditionHint.NotReady);
+
     /// <summary>
     /// One line about a list on the page «Подборки».
     /// </summary>
@@ -226,14 +231,17 @@ public static class EditionTexts
     /// <param name="today">
     /// Today.
     /// </param>
+    /// <param name="soundModelOffered">
+    /// Whether sound analysis has an installed model or the build offers the download.
+    /// </param>
     /// <returns>
     /// The style and artists of a mix, the hint, or when it is updated.
     /// </returns>
-    public static string Line(EditionState state, DateOnly today)
+    public static string Line(EditionState state, DateOnly today, bool soundModelOffered = false)
     {
         if (state.IssueId is null)
         {
-            return Hint(state.Hint ?? EditionHint.NotReady).Text;
+            return Hint(state, soundModelOffered).Text;
         }
 
         var update = state.Delayed ? Delayed : Next(state, today);
@@ -328,8 +336,8 @@ public static class EditionTexts
     internal static string? Source(QueueSource? source) => source switch
     {
         { Type: RecommendationSurfaces.MyRadio } => ": " + (RadioSeed.Of(source)?.Mood is { } mood ? MoodRadio(mood) : MyRadio),
-        { Type: RecommendationSurfaces.Radio, Title: { Length: > 0 } title } => ": " + title,
-        { Type: { } type, Title: { Length: > 0 } title } when EditionCatalog.Find(type) is not null => " " + Loc.Format(Strings.Editions_SourceMix, title),
+        { Type: RecommendationSurfaces.Radio, Title: { Length: > 0 } title } => ": " + RadioSeed.LocalRadioTitle(title),
+        { } edition when EditionCatalog.QueueTitle(edition) is { } title => " " + Loc.Format(Strings.Editions_SourceMix, title),
         _ => null,
     };
 }

@@ -11,6 +11,8 @@ using PocketMusic.Core.Settings;
 using PocketMusic.DesignSystem;
 using PocketMusic.Player;
 using PocketMusic.Views;
+using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 
 namespace PocketMusic;
 
@@ -54,10 +56,21 @@ public partial class App : Application
     {
         var services = HostServices;
         AvaloniaXamlLoader.Load(this);
+        ApplyScrollNames();
+        UiLanguage.Changed += ApplyScrollNames;
         Motion = new(services.GetService<IMotionPreferences>());
         Theme = new ThemeService(this, services.GetRequiredService<ISettingsStore>(),
             services.GetService<HostAppearance>()?.ApplyTheme, services.GetRequiredService<TimeProvider>());
         if (services.GetService<IFontScale>() is { } font) Typography.Apply(Resources, font);
+    }
+
+    private void ApplyScrollNames()
+    {
+        foreach (var part in new[] { "LineUp", "PageUp", "PageDown", "LineDown", "LineLeft", "PageLeft", "PageRight", "LineRight", "Position" })
+        {
+            var key = "A11y.Scroll" + part;
+            Resources[key] = Strings.ResourceManager.GetString(key, System.Globalization.CultureInfo.CurrentUICulture);
+        }
     }
 
     /// <summary>
@@ -77,16 +90,18 @@ public partial class App : Application
                 services.GetRequiredService<ILogger<PlaybackSession>>());
 
             // The view models are singletons: a recreated activity gets the same state.
-            activityLifetime.MainViewFactory = () =>
-            {
-                var host = HostServices.GetRequiredService<HostAppearance>();
-                Control root = CreateStartView(host.Screen());
-                ThemeService.FollowSystemBars(root, host.ApplyBars);
-                return root;
-            };
+            activityLifetime.MainViewFactory = () => CreateActivityView(HostServices.GetRequiredService<HostAppearance>());
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    internal Control CreateActivityView(HostAppearance host)
+    {
+        var root = CreateStartView(host.Screen());
+        if (root is not Shell.ShellView)
+            ThemeService.FollowSystemBars(root, host.ApplyBars);
+        return root;
     }
 
     internal Control CreateStartView(string? screen)

@@ -578,7 +578,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         var rows = connection.Query(
             $"""
             WITH issues AS (
-                SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, first_by_sound, {Counts("i")} AS counts, max(issue_date) OVER () AS last_run
+                SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, first_by_sound, artists_json, {Counts("i")} AS counts, max(issue_date) OVER () AS last_run
                 FROM generated_issue i WHERE generator = @list AND {Visible}
             ),
             visible_issues AS (
@@ -589,12 +589,12 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             ranked_issues AS (
                 SELECT *, row_number() OVER (PARTITION BY slot ORDER BY eligible DESC, issue_date DESC) AS slot_rank FROM visible_issues
             )
-            SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, last_run, slot_run = last_run, first_by_sound
+            SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, last_run, slot_run = last_run, first_by_sound, artists_json
             FROM ranked_issues WHERE {latest} ORDER BY slot
             """,
             r => (Id: r.GetInt64(0), Slot: r.GetInt32(1), At: EditionSchedule.ParseKey(list, r.GetString(2)), Ready: r.GetString(3) == "ready", Hint: r.GetStringOrNull(4),
                 Subtitle: r.GetStringOrNull(5), Cold: r.GetBoolean(6), Unseen: r.IsDBNull(7),
-                LastRun: EditionSchedule.ParseKey(list, r.GetString(8)), InLastRun: r.GetBoolean(9), First: r.GetBoolean(10)), [("@list", list.Generator), Moment()]);
+                LastRun: EditionSchedule.ParseKey(list, r.GetString(8)), InLastRun: r.GetBoolean(9), First: r.GetBoolean(10), ArtistsJson: r.GetStringOrNull(11)), [("@list", list.Generator), Moment()]);
 
         // The line of a run without mixes stands for the mixes only while none of them is shown.
         if (rows.Any(r => r.Slot > 0))
@@ -619,22 +619,38 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             Hour = list.Every is null ? null : row.At.Hour,
             Next = DateOnly.FromDateTime(next),
             NextHour = nextHour,
-            Subtitle = row.Subtitle,
+            Subtitle = ReadSubtitle(connection, list, row.Subtitle, row.ArtistsJson),
             ColdStart = row.Cold,
             FirstBySound = row.First,
             LastIssueId = row.Ready ? row.Id : LastReady(connection, list, row.Slot),
         }).ToArray();
     }
 
+    private static string? ReadSubtitle(SqliteConnection connection, EditionList list, string? subtitle, string? artistsJson)
+    {
+        if (list != EditionCatalog.Mix || subtitle is null || subtitle.StartsWith("mix:{", StringComparison.Ordinal) || artistsJson is null)
+            return subtitle;
+
+        // Verify the original list against the saved artist IDs before interpreting a conjunction inside an artist name.
+        var artists = connection.Query(
+            """
+            SELECT a.name FROM json_each(CASE WHEN json_valid(@artists) THEN @artists ELSE '[]' END) ids
+            LEFT JOIN artist a ON a.id = ids.value
+            ORDER BY ids.key LIMIT 3
+            """, row => row.GetStringOrNull(0), ("@artists", artistsJson));
+        return artists.Any(name => name is null) ? subtitle
+            : MixSubtitle.Recover(subtitle, artists.OfType<string>().ToArray())?.Save() ?? subtitle;
+    }
+
     private static Edition? Open(SqliteConnection connection, long issueId)
     {
         var head = connection.Query(
             """
-            SELECT i.generator, i.slot, i.issue_date, i.subtitle, i.cold_start, p.id, i.first_by_sound FROM generated_issue i
+            SELECT i.generator, i.slot, i.issue_date, i.subtitle, i.cold_start, p.id, i.first_by_sound, i.artists_json FROM generated_issue i
             LEFT JOIN playlist p ON p.id = i.playlist_id AND p.kind = 'generated' AND p.created_at = i.created_at WHERE i.id = @id AND i.state = 'ready'
             """,
             r => (Generator: r.GetString(0), Slot: r.GetInt32(1), Day: r.GetString(2), Subtitle: r.GetStringOrNull(3), Cold: r.GetBoolean(4), Playlist: r.GetInt64OrNull(5),
-                First: r.GetBoolean(6)), ("@id", issueId));
+                First: r.GetBoolean(6), ArtistsJson: r.GetStringOrNull(7)), ("@id", issueId));
         if (head.Count == 0 || EditionCatalog.Find(head[0].Generator) is not { } list)
         {
             return null;
@@ -677,7 +693,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         return new Edition(issueId, list, head[0].Slot, DateOnly.FromDateTime(at), rows)
         {
             Hour = list.Every is null ? null : at.Hour,
-            Subtitle = head[0].Subtitle,
+            Subtitle = ReadSubtitle(connection, list, head[0].Subtitle, head[0].ArtistsJson),
             ColdStart = head[0].Cold,
             FirstBySound = head[0].First,
             PlaylistId = head[0].Playlist,

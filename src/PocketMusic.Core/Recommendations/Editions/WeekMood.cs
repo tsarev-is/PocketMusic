@@ -121,16 +121,26 @@ internal sealed class WeekMood
     /// </returns>
     internal static string Localize(string stored)
     {
-        var split = stored.IndexOf(StyleSeparator, StringComparison.Ordinal);
-        var (mood, style) = split < 0 ? (stored, string.Empty) : (stored[..split], stored[split..]);
-        foreach (var key in MoodKeys)
-        {
-            if (Languages.Any(culture => CoreStrings.ResourceManager.GetString(key, culture) == mood))
-                return (CoreStrings.ResourceManager.GetString(key, System.Globalization.CultureInfo.CurrentUICulture) ?? mood) + style;
-        }
-
-        return stored;
+        var (mood, style) = SplitTitle(stored);
+        return MoodKey(mood) is { } key
+            ? (CoreStrings.ResourceManager.GetString(key, System.Globalization.CultureInfo.CurrentUICulture) ?? mood) + style
+            : stored;
     }
+
+    internal static string QueueTitleKey(string title)
+    {
+        var (mood, style) = SplitTitle(title);
+        return (MoodKey(mood) ?? mood) + style;
+    }
+
+    private static (string Mood, string Style) SplitTitle(string title)
+    {
+        var split = title.IndexOf(StyleSeparator, StringComparison.Ordinal);
+        return split < 0 ? (title, string.Empty) : (title[..split], title[split..]);
+    }
+
+    private static string? MoodKey(string mood) => MoodKeys.FirstOrDefault(key => key == mood ||
+        Languages.Any(culture => CoreStrings.ResourceManager.GetString(key, culture) == mood));
 
     private const string StyleSeparator = " · ";
 

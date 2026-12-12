@@ -1,6 +1,7 @@
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Library.Artwork;
@@ -29,11 +30,16 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     private readonly ITrackInfoSource _tracks;
     private readonly TimeProvider _clock;
     private readonly LibraryEvents? _events;
+    private readonly ILogger<PlaybackSession>? _logger;
     private readonly Dictionary<long, PlaybackTrack> _known = [];
     private readonly Dictionary<long, long> _changedAt = [];
     private long _libraryRevision;
     private ITimer? _poll;
+    private long _trackGeneration;
+    private bool _readingCurrent;
     private long _coverGeneration;
+    private (long TrackId, string? NetworkId, string? Hash, PlaceholderArt? Placeholder)? _trackCover;
+    private (string Ref, string? Path)? _shownPreviewCover;
     private (string Ref, string Path)? _previewCover;
     private readonly Core.Preview.PreviewController? _previews;
     private (string Title, string Artist)? _pending;
@@ -77,10 +83,14 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// <param name="previews">
     /// The previews: one pressed and still looking for its stream is shown as loading from the press.
     /// </param>
+    /// <param name="logger">
+    /// Records failed reads of track facts and artwork.
+    /// </param>
     public PlaybackSession(IPlaybackService playback, ITrackInfoSource tracks, TimeProvider clock, LibraryEvents? events = null,
-        Core.Preview.PreviewController? previews = null)
+        Core.Preview.PreviewController? previews = null, ILogger<PlaybackSession>? logger = null)
     {
         _events = events;
+        _logger = logger;
         _previews = previews;
         if (previews is not null)
         {
@@ -99,7 +109,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
             _events.Changed += OnLibraryChanged;
         }
 
-        Apply(playback.State, automatic: false);
+        Apply(playback.State, initial: true);
     }
 
     /// <summary>
@@ -227,7 +237,17 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
             return;
         }
 
-        var found = await _tracks.GetTracksAsync(missing).ConfigureAwait(false);
+        IReadOnlyDictionary<long, PlaybackTrack> found;
+        try
+        {
+            found = await _tracks.GetTracksAsync(missing).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger?.LogWarning(exception, "Could not read playback tracks.");
+            return;
+        }
+
         await OnUi(() =>
         {
             foreach (var (id, track) in found)
@@ -275,7 +295,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
 
     private void OnStateChanged(object? sender, PlaybackState state)
     {
-        _ = OnUi(() => Apply(state, automatic: true));
+        _ = OnUi(() => Apply(state));
     }
 
     private void OnLibraryChanged(object? sender, LibraryChange change)
@@ -300,7 +320,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
             // During a preview the queue's cover comes back when the preview ends, read afresh then.
             if (State.Episode is null && State.Preview is null && State.Radio is null && State.Queue.Current?.TrackId is { } current && change.TrackIds.Contains(current))
             {
-                _ = LoadCurrentAsync(current, ++_coverGeneration);
+                ReadCurrent(current);
             }
         });
     }
@@ -310,87 +330,72 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
         _ = OnUi(() => Message?.Invoke(message));
     }
 
-    private void Apply(PlaybackState state, bool automatic)
+    private void Apply(PlaybackState state, bool initial = false)
     {
         var previous = State.Queue.Current?.TrackId;
-        var previewChanged = (State.Preview is null) != (state.Preview is null);
-        var previewReplaced = state.Preview is not null && State.Preview is not null && state.Preview.Ref != State.Preview.Ref;
-        var radioChanged = (State.Radio is null) != (state.Radio is null) || (State.Episode is null) != (state.Episode is null);
+        var current = state.Queue.Current?.TrackId;
+        var wasWithoutCover = State.Episode is not null || State.Radio is not null;
+        var withoutCover = state.Episode is not null || state.Radio is not null;
+        var wasPreview = State.Preview is not null;
         State = state;
         PositionMs = state.PositionMs;
-        var current = state.Queue.Current?.TrackId;
         UpdatePoll();
-        if (state.Episode is not null || state.Radio is not null)
+
+        if (withoutCover)
         {
-            // A station has no cover of its own in the player: the cover of the saved queue comes back when the radio ends.
-            if (radioChanged)
+            if (!wasWithoutCover)
             {
-                ++_coverGeneration;
+                ResetCoverRequest();
                 ReplaceCover(null);
             }
-
             return;
         }
 
-        if (radioChanged && current is { } resumed)
+        if (state.Preview is { } preview)
         {
-            _ = LoadCurrentAsync(resumed, ++_coverGeneration);
-            return;
-        }
-        if (previewChanged && current == previous && Current is not null)
-        {
-            // A preview shows the cover its page gave, or none; the queue's own cover comes back when it ends.
-            var generation0 = ++_coverGeneration;
-            if (state.Preview is not null)
-            {
-                ShowPreviewCover(state.Preview, generation0);
-            }
-            else if (current is { } restored)
-            {
-                _ = LoadCurrentAsync(restored, generation0);
-            }
-
+            if (!wasPreview || wasWithoutCover)
+                ResetCoverRequest();
+            ShowPreviewCover(preview);
             return;
         }
 
-        if (current == previous && Current is not null)
+        if (!initial && !wasWithoutCover && !wasPreview && current == previous)
         {
-            if (previewReplaced)
-            {
-                ShowPreviewCover(state.Preview!, ++_coverGeneration);
-            }
+            if (current is { } retry && !_readingCurrent && (Current is null || Current != _known.GetValueOrDefault(retry)))
+                ReadCurrent(retry);
+            return;
+        }
 
+        ResetCoverRequest();
+        if (current is not { } id)
+        {
+            Current = null;
+            ReplaceCover(null);
             return;
         }
 
         var manual = ManualChangePending;
         ManualChangePending = false;
-
-        // Every change of the current track starts a new cover request here, on the UI thread: an older request that
-        // finishes later is dropped.
-        var generation = ++_coverGeneration;
-        if (current is not { } id)
-        {
-            Current = null;
-            if (state.Preview is not null)
-            {
-                ShowPreviewCover(state.Preview, generation);
-            }
-            else
-            {
-                ReplaceCover(null);
-            }
-
-            return;
-        }
-
         Current = _known.GetValueOrDefault(id);
-        if (previous is not null && previous != current)
-        {
-            TrackChanged?.Invoke(automatic && !manual);
-        }
+        if (!wasWithoutCover && !wasPreview && previous is not null && previous != id)
+            TrackChanged?.Invoke(!initial && !manual);
 
-        _ = LoadCurrentAsync(id, generation);
+        ReadCurrent(id);
+    }
+
+    private void ReadCurrent(long trackId)
+    {
+        _readingCurrent = true;
+        _ = LoadCurrentAsync(trackId, ++_trackGeneration);
+    }
+
+    private void ResetCoverRequest()
+    {
+        ++_trackGeneration;
+        ++_coverGeneration;
+        _readingCurrent = false;
+        _trackCover = null;
+        _shownPreviewCover = null;
     }
 
     /// <summary>
@@ -407,17 +412,24 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
         _previewCover = path is null ? null : (reference, path);
         if (State.Preview is { } preview && preview.Ref == reference)
         {
-            ShowPreviewCover(preview, ++_coverGeneration);
+            ShowPreviewCover(preview);
         }
     }
 
-    private void ShowPreviewCover(PreviewInfo preview, long generation)
+    private void ShowPreviewCover(PreviewInfo preview)
     {
-        ReplaceCover(null);
-        if (_previewCover is { } known && known.Ref == preview.Ref)
-        {
-            _ = LoadPreviewCoverAsync(known.Path, preview.Ref, generation);
-        }
+        var path = _previewCover is { } known && known.Ref == preview.Ref ? known.Path : null;
+        var key = (preview.Ref, path);
+        if (_shownPreviewCover == key)
+            return;
+
+        _trackCover = null;
+        _shownPreviewCover = key;
+        var generation = ++_coverGeneration;
+        if (path is null)
+            ReplaceCover(null);
+        else
+            _ = LoadPreviewCoverAsync(path, preview.Ref, generation);
     }
 
     private async Task LoadPreviewCoverAsync(string path, string reference, long generation)
@@ -450,25 +462,39 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     private async Task LoadCurrentAsync(long trackId, long generation)
     {
         await EnsureTracksAsync([trackId]).ConfigureAwait(false);
-        string? artwork = null;
-        PlaceholderArt? placeholder = null;
-        var stillCurrent = false;
         await OnUi(() =>
         {
-            stillCurrent = _coverGeneration == generation && State.Episode is null && State.Preview is null && State.Radio is null && State.Queue.Current?.TrackId == trackId;
-            if (stillCurrent)
-            {
-                Current = _known.GetValueOrDefault(trackId);
-                artwork = Current?.ArtworkHash;
-                placeholder = Current is { } track ? ArtworkPlaceholders.ForTrack(track.TrackId, track.ReleaseId) : null;
-            }
+            if (_trackGeneration != generation)
+                return;
+
+            _readingCurrent = false;
+            if (!_known.TryGetValue(trackId, out var track))
+                return;
+
+            Current = track;
+            var placeholder = ArtworkPlaceholders.ForTrack(trackId, track.ReleaseId);
+            var artwork = track.ArtworkHash;
+            var key = (trackId, track.NetworkId, artwork, artwork is null ? (PlaceholderArt?)placeholder : null);
+            if (_trackCover == key)
+                return;
+
+            _trackCover = key;
+            _ = LoadTrackCoverAsync(artwork, placeholder, ++_coverGeneration);
         }).ConfigureAwait(false);
-        if (!stillCurrent)
+    }
+
+    private async Task LoadTrackCoverAsync(string? artwork, PlaceholderArt? placeholder, long generation)
+    {
+        Bitmap? cover = null;
+        try
         {
-            return;
+            cover = await _tracks.LoadCoverAsync(artwork, ThumbnailSizes.Large).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger?.LogWarning(exception, "Could not load playback cover {Hash}.", artwork);
         }
 
-        var cover = await _tracks.LoadCoverAsync(artwork, ThumbnailSizes.Large).ConfigureAwait(false);
         CoverImage? image = null;
         if (cover is not null)
         {
@@ -477,21 +503,29 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
         }
         else if (placeholder is { } art)
         {
-            // An album without a cover plays with its placeholder picture: the cover, the backdrop and the accent follow it. The
-            // picture is the shared one, decoded once for every track.
-            image = new CoverImage(await PlaceholderImages.GetAsync(art, PlaceholderImages.FullPixels).ConfigureAwait(false), owned: false);
+            // The picture is shared by the album, its backdrop and its accent.
+            try
+            {
+                image = new CoverImage(await PlaceholderImages.GetAsync(art, PlaceholderImages.FullPixels).ConfigureAwait(false), owned: false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                _logger?.LogWarning(exception, "Could not load playback placeholder {Placeholder}.", art);
+            }
         }
 
         await OnUi(() =>
         {
-            if (_coverGeneration == generation && State.Episode is null && State.Preview is null && State.Radio is null && State.Queue.Current?.TrackId == trackId)
-            {
-                ReplaceCover(image, placeholder);
-            }
-            else
+            if (_coverGeneration != generation)
             {
                 image?.Dispose();
+                return;
             }
+
+            // A later library update can retry a thumbnail that was temporarily unavailable.
+            if (image is null || artwork is not null && cover is null)
+                _trackCover = null;
+            ReplaceCover(image, placeholder);
         }).ConfigureAwait(false);
     }
 

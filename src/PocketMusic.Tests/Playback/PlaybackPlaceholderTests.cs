@@ -1,3 +1,4 @@
+using PocketMusic.Tests.Library;
 using Avalonia;
 using Avalonia.Headless.NUnit;
 using Avalonia.Media;
@@ -129,6 +130,9 @@ public sealed class PlaybackPlaceholderTests
         // The first read of the track takes the facts from before the cover and stays open across the update.
         playback.StartAlbum();
         ShellHarness.PumpUntil(() => tracks.Reads >= 1);
+        for (var i = 0; i < 20; i++)
+            playback.RaiseState();
+        Assert.That(tracks.Reads, Is.EqualTo(1), "state changes do not restart a pending track read");
         var current = playback.State.Queue.Current!.TrackId;
         playback.Catalogue.WithArtwork = true;
         events.Raise(new LibraryChange([current], LibraryChangeKind.Updated));
@@ -140,6 +144,46 @@ public sealed class PlaybackPlaceholderTests
         Assert.That(session.Current!.ArtworkHash, Is.EqualTo("art" + current), "the stale first read does not overwrite the new facts");
         Assert.That(session.CoverPlaceholder, Is.Null);
         Assert.That(session.Cover!.Bitmap!.PixelSize.Width, Is.EqualTo(4), "the album's cover, not its picture");
+    }
+
+    [AvaloniaTest]
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TheSameTrackIsRetriedAfterAFailedOrEmptyRead(bool throws)
+    {
+        var playback = new CoordinatorPlayback(1);
+        var tracks = new GatedTrackInfo(playback.Catalogue) { ThrowFirstRead = throws, SkipFirstRead = !throws };
+        using var log = new TestLog();
+        using var session = new PlaybackSession(playback, tracks, playback.Clock, logger: log.For<PlaybackSession>());
+        playback.StartAlbum();
+        ShellHarness.PumpUntil(() => tracks.Reads == 1);
+        Assert.That(session.Current, Is.Null);
+
+        playback.RaiseState();
+        ShellHarness.PumpUntil(() => session.Current is not null && session.Cover is not null);
+        Assert.That(session.Title, Is.EqualTo("Трек 1"));
+        Assert.That(tracks.Reads, Is.EqualTo(2));
+        if (throws)
+            Assert.That(log.Entries.Select(entry => entry.Message), Does.Contain("Could not read playback tracks."));
+    }
+
+    [AvaloniaTest]
+    public void ATrackUpdateRetriesTheSameHashAfterTheThumbnailWasUnavailable()
+    {
+        var playback = new CoordinatorPlayback(1);
+        playback.Catalogue.WithArtwork = true;
+        var events = new LibraryEvents();
+        var tracks = new GatedTrackInfo(playback.Catalogue) { SkipFirstCover = true };
+        using var session = new PlaybackSession(playback, tracks, playback.Clock, events);
+        playback.StartAlbum();
+        ShellHarness.PumpUntil(() => session.CoverPlaceholder is not null);
+        Assert.That(session.Current!.ArtworkHash, Is.EqualTo("art1"));
+        Assert.That(tracks.CoverReads, Is.EqualTo(1));
+
+        events.Raise(new LibraryChange([1], LibraryChangeKind.Updated));
+        ShellHarness.PumpUntil(() => session.CoverPlaceholder is null);
+        Assert.That(session.Cover, Is.Not.Null);
+        Assert.That(tracks.CoverReads, Is.EqualTo(2));
     }
 
     [AvaloniaTest]
@@ -199,11 +243,21 @@ public sealed class PlaybackPlaceholderTests
 
         public TaskCompletionSource? Gate { get; set; }
 
+        public bool ThrowFirstRead { get; init; }
+        public bool SkipFirstRead { get; init; }
+        public bool SkipFirstCover { get; init; }
+
         public int Reads => Volatile.Read(ref reads);
+        public int CoverReads { get; private set; }
 
         public async Task<IReadOnlyDictionary<long, PlaybackTrack>> GetTracksAsync(IReadOnlyList<long> trackIds)
         {
-            Interlocked.Increment(ref reads);
+            var attempt = Interlocked.Increment(ref reads);
+            if (attempt == 1 && ThrowFirstRead)
+                throw new IOException("Track facts are temporarily unavailable.");
+            if (attempt == 1 && SkipFirstRead)
+                return new Dictionary<long, PlaybackTrack>();
+
             var read = catalogue.GetTracks(trackIds);
             if (Interlocked.Exchange(ref gateTaken, 1) == 0 && Gate is { } gate)
             {
@@ -213,7 +267,12 @@ public sealed class PlaybackPlaceholderTests
             return read;
         }
 
-        public Task<Avalonia.Media.Imaging.Bitmap?> LoadCoverAsync(string? artworkHash, int size) => covers.LoadCoverAsync(artworkHash, size);
+        public Task<Avalonia.Media.Imaging.Bitmap?> LoadCoverAsync(string? artworkHash, int size)
+        {
+            if (++CoverReads == 1 && SkipFirstCover)
+                return Task.FromResult<Avalonia.Media.Imaging.Bitmap?>(null);
+            return covers.LoadCoverAsync(artworkHash, size);
+        }
     }
 }
 

@@ -1,3 +1,4 @@
+using PocketMusic.Core.Analysis.Sound;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -90,13 +91,17 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// <param name="moods">
     /// The chips of the moods of «Моё радио».
     /// </param>
+    /// <param name="soundModel">
+    /// Availability of the sound model required by the weekly mood.
+    /// </param>
     public HomeViewModel(IHomeSource source, INavigator navigator, ImportEntryViewModel? importEntry = null, ILogger<HomeViewModel>? logger = null,
         HistoryImportService? historyImports = null, LibraryActions? library = null, IAppSettings? settings = null,
         AccountTransferService? accountTransfers = null, RecommendationActions? recommendations = null,
         EditionStore? editions = null, AffinityStore? affinities = null, TimeProvider? clock = null, HomeArtwork? artwork = null,
-        MoodChipsViewModel? moods = null)
+        MoodChipsViewModel? moods = null, SoundModelInstaller? soundModel = null)
     {
         Moods = moods;
+        _soundModel = soundModel;
         Clock = clock ?? TimeProvider.System;
         Artwork = artwork;
         _editions = editions;

@@ -421,6 +421,20 @@ public sealed class EndlessQueueTests
 
         var items = await resume.GetRecentAsync();
         Assert.That(items.Select(i => i.Title), Is.EqualTo(new[] { "Радио · Рок 0", "Моё радио · Спокойное", "Моё радио" }));
+        var culture = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = TestLanguage.English;
+            using var reopened = new ContinueService(library.Database, repo, points, library.Events,
+                new DatabaseContinuePlaylistSource(library.Database), rig.Playback.Catalogue, rig.Playback,
+                library.Log.For<ContinueService>(), radio: rig.Endless);
+            var english = await reopened.GetRecentAsync();
+            Assert.That(english.Select(i => i.Title), Is.EqualTo(new[] { "Radio · Рок 0", "My Radio · Calm", "My Radio" }));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = culture;
+        }
         foreach (var item in items.Reverse())
         {
             var before = rig.Playback.LastContext!.ListId;

@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.InternetRadio;
 using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
@@ -85,6 +86,17 @@ public sealed class MiniPlayerViewTests
         Assert.That(shell.Session.IsPlaying, Is.False);
         Assert.That(shell.Get<PlayPauseButton>("MiniPlayPause").Playing, Is.False);
         Assert.That(shell.Playback.Calls, Does.Not.Contain("Play"));
+    }
+
+    [AvaloniaTest]
+    public async Task PausedRadioSaysPausedOnce()
+    {
+        await using var shell = ShellHarness.Create();
+        await shell.Playback.StartRadio(new RadioStation(RadioSource.Url, null, "Local Test FM", "https://example.test/stream"));
+        await shell.Playback.Pause();
+        shell.Pump();
+        Assert.That(AutomationProperties.GetName(shell.Get<MiniPlayerView>("MiniPlayer").OpenButton),
+            Is.EqualTo("Сейчас играет: „Local Test FM“, на паузе"));
     }
 
     [AvaloniaTest]
@@ -221,21 +233,17 @@ public sealed class MiniPlayerViewTests
         Assert.That(transform.ScaleX, Is.EqualTo(shell.Session.Progress).Within(1e-6));
         Assert.That(line.Bounds.Width, Is.EqualTo(width), "the line's box stays: no layout per tick");
 
-        // The seek bar of Now Playing: playback renames the slider at most every five seconds, never as a live region.
-        var seek = new SeekBar(new MemorySettings()) { Duration = 200 };
-        var window = new Window { Content = seek, Width = 360, Height = 200 };
-        window.Show();
+        // Position follows the same paint as the visible time, with live announcements off during playback.
+        var seek = new SeekBar(new MemorySettings()) { Duration = 40 };
+        var window = DesignTestApp.Show(seek);
         var track = (Control)seek.Children[0];
         var names = 0;
         track.PropertyChanged += (_, e) => names += e.Property == AutomationProperties.NameProperty ? 1 : 0;
-        seek.Position = 1;
-        for (var i = 0; i < 12; i++)
-        {
-            ShellHarness.Wait(TimeSpan.FromMilliseconds(260));
-            seek.Position = 2 + i * .25;
-        }
-
-        Assert.That(names, Is.LessThanOrEqualTo(1), "playback renames the slider at most every five seconds");
+        seek.Position = 6;
+        ShellHarness.RunUntil(() => AutomationProperties.GetName(track)?.Contains("6 секунд из 40 секунд") == true);
+        seek.Position = 11;
+        ShellHarness.RunUntil(() => AutomationProperties.GetName(track)?.Contains("11 секунд из 40 секунд") == true);
+        Assert.That(seek.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "0:11"), Is.True);
         Assert.That(AutomationProperties.GetLiveSetting(track), Is.EqualTo(AutomationLiveSetting.Off));
 
         // The owner's own seek speaks at once, as a live region.

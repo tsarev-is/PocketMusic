@@ -89,7 +89,7 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// Gets the name TalkBack reads for the mini player.
     /// </summary>
     public string AccessibleName => (Session.IsPreview ? PreviewLabel.ToLowerInvariant() + ": " : "")
-        + ShellTexts.MiniPlayerName(Session.Title, Session.Artist, Session.ShowsPause) + (RadioLabel is { } label ? ", " + label : "")
+        + ShellTexts.MiniPlayerName(Session.Title, Session.Radio?.Status == Core.Playback.RadioStatus.Paused ? null : Session.Artist, Session.ShowsPause) + (RadioLabel is { } label ? ", " + label : "")
         + (Session.IsLoading ? ", " + Session.ArtistLine : "");
 
     /// <summary>

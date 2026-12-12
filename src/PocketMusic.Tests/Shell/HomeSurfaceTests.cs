@@ -1,4 +1,8 @@
+using PocketMusic.Core.Analysis.Sound;
+using PocketMusic.Tests.Analysis.Sound;
 using Avalonia;
+using Avalonia.Automation;
+using PocketMusic.Core.Playback.Journal;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.Media;
@@ -49,9 +53,40 @@ public sealed class HomeSurfaceTests
         return string.Join(",", tracks.Select((track, pos) => $"({issue},{pos},{track})"));
     }
 
-    private static HomeViewModel Model(TempLibrary library, LibraryDbWriter writer, FakeHomeSource? source = null) =>
+    private static HomeViewModel Model(TempLibrary library, LibraryDbWriter writer, FakeHomeSource? source = null, SoundModelInstaller? soundModel = null) =>
         new(source ?? new FakeHomeSource(), new ShellNavigator(new PageRegistry()), editions: new(writer, library.Time),
-            affinities: new(writer, library.Time, library.Log.For<AffinityStore>()), clock: library.Time);
+            affinities: new(writer, library.Time, library.Log.For<AffinityStore>()), clock: library.Time, soundModel: soundModel);
+
+    [AvaloniaTest]
+    public async Task HomeLocalizesTheSameSavedRadioAfterRecreationAndHidesTheUnavailableMoodCard()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        await SeedAsync(library);
+        var item = new ContinueItem(ResumeObjectType.MyRadio, 0, "Моё радио", null, null, 1, 0, false, 0);
+        var source = new FakeHomeSource { Snapshot = new HomeSnapshot(24, [item], [], 0) };
+        using var installer = new ModelServer(library).Installer(mayDownload: false);
+        using var model = Model(library, library.Writer, source, installer);
+        var window = DesignTestApp.Show(new HomeView(model));
+        try
+        {
+            ShellHarness.PumpUntil(() => model.Slot(HomeSection.ForYou).State == SlotState.Data);
+            ShellHarness.PumpUntil(() => ShellHarness.Find<ContinueTile>(window, "ContinueTile0") is not null);
+            Assert.That(AutomationProperties.GetName(ShellHarness.Find<ContinueTile>(window, "ContinueTile0")!), Does.Contain("Моё радио"));
+            Assert.That(model.Slot(HomeSection.ForYou).Awaited, Does.Contain(EditionCatalog.RightNow).And.Not.Contain(EditionCatalog.WeeklyMood));
+            var hints = window.GetVisualDescendants().OfType<EditionHintCard>().Select(AutomationProperties.GetName).ToArray();
+            Assert.That(hints, Has.None.Contains("Настроение недели"));
+
+            using var english = TestLanguage.Use("en");
+            window.Content = new HomeView(model);
+            window.UpdateLayout();
+            ShellHarness.PumpUntil(() => ShellHarness.Find<ContinueTile>(window, "ContinueTile0") is not null);
+            Assert.That(AutomationProperties.GetName(ShellHarness.Find<ContinueTile>(window, "ContinueTile0")!), Does.Contain("My Radio"));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 
     [AvaloniaTest]
     public async Task SlowReadReservesTheSlotsBeforeTheDelayAndReducedMotionDisablesShimmer()

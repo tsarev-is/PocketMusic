@@ -1,3 +1,4 @@
+using PocketMusic.Core.Recommendations.Endless;
 using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Facets;
@@ -105,15 +106,7 @@ public static class RecommendationTexts
     /// <returns>
     /// The label of its chip.
     /// </returns>
-    public static string Mood(RadioMood mood) => mood switch
-    {
-        RadioMood.Calm => Strings.Recommendations_MoodCalm,
-        RadioMood.Energetic => Strings.Recommendations_MoodEnergetic,
-        RadioMood.Sad => Strings.Recommendations_MoodSad,
-        RadioMood.Dance => Strings.Recommendations_MoodDance,
-        RadioMood.Focus => Strings.Recommendations_MoodFocus,
-        _ => Strings.Recommendations_MoodRun,
-    };
+    public static string Mood(RadioMood mood) => RadioSeed.MoodTitle(mood);
 
     /// <summary>
     /// What the screen reader says on a chip of a mood.

@@ -1,3 +1,5 @@
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
@@ -55,6 +57,27 @@ public sealed class EqualizerViewTests
         }
 
         public void Dispose() => _window.Close();
+    }
+
+    [AvaloniaTest]
+    public void BandThumbAndFilledTrackFollowTheCoverAccent()
+    {
+        using var fixture = new Fixture();
+        var panel = fixture.View.Panel;
+        var band = fixture.Get<Slider>("EqualizerBand0");
+        var first = Color.Parse("#FF7733");
+        var next = Color.Parse("#2EBE80");
+
+        foreach (var color in new[] { first, next })
+        {
+            panel.Resources["Accent"] = new SolidColorBrush(color);
+            Fixture.Pump();
+            var thumb = band.GetVisualDescendants().OfType<Thumb>().Single();
+            Assert.That(thumb.GetVisualDescendants().OfType<Border>().Select(part => (part.Background as ISolidColorBrush)?.Color),
+                Does.Contain(color));
+            Assert.That(band.GetVisualDescendants().OfType<Border>().Where(part => !thumb.IsVisualAncestorOf(part))
+                .Select(part => (part.Background as ISolidColorBrush)?.Color), Does.Contain(color));
+        }
     }
 
     [AvaloniaTest]

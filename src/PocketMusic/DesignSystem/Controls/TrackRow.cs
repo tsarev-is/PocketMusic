@@ -27,6 +27,9 @@ public sealed class TrackRow : TemplatedControl
     private readonly TextBlock title = Ui.Text(""), subtitle = Ui.Text("", "Subhead"), time = Ui.Text("", "Caption");
     private readonly TextBlock number = Ui.Text("", "Caption");
     private readonly CollectionMark? collectionMark;
+    private readonly Control timing;
+    private readonly StackPanel? albumMetadata;
+    private bool metadataBelow;
     private readonly StackPanel badges = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private readonly Artwork artwork = new();
     private readonly Equalizer equalizer = new();
@@ -193,7 +196,7 @@ public sealed class TrackRow : TemplatedControl
         layout.Place(badges, 3, 1);
         layout.Place(subtitle, 2, 2);
         Grid.SetColumnSpan(subtitle, 2);
-        Control timing = time;
+        timing = time;
         if (showCollectionMark)
         {
             collectionMark = new CollectionMark { IsMarked = false };
@@ -206,6 +209,17 @@ public sealed class TrackRow : TemplatedControl
                 Children = { collectionMark, time },
             };
             AutomationProperties.SetAccessibilityView(timing, AccessibilityView.Raw);
+            albumMetadata = new StackPanel { Name = "AlbumTrackMetadata", Orientation = Orientation.Horizontal, Spacing = 8, IsVisible = false };
+            layout.Place(albumMetadata, 2, 3);
+            Grid.SetColumnSpan(albumMetadata, 4);
+            layout.Height = double.NaN;
+            layout.RowDefinitions = new("*,Auto,Auto,Auto,*");
+            layout.RowDefinitions[0].MinHeight = layout.RowDefinitions[4].MinHeight = 8;
+            foreach (var visual in new Control[] { play, stripe, number, artwork, equalizer, more })
+                Grid.SetRowSpan(visual, 5);
+            title.Name = "AlbumTrackTitle";
+            title.MaxLines = 2;
+            title.TextWrapping = TextWrapping.Wrap;
         }
         layout.Place(timing, showCollectionMark ? 5 : 4);
         layout.Place(more, 6);
@@ -219,7 +233,7 @@ public sealed class TrackRow : TemplatedControl
         }
         more.RenderTransform = translate;
         timing.RenderTransform = translate;
-        time.Role(TextBlock.ForegroundProperty, "Text.Tertiary");
+        time.Role(TextBlock.ForegroundProperty, albumMetadata is null ? "Text.Tertiary" : "Text.Secondary");
         subtitle.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         play.AddHandler(PointerPressedEvent, Press, RoutingStrategies.Tunnel);
         play.AddHandler(PointerMovedEvent, Move, RoutingStrategies.Tunnel);
@@ -260,7 +274,12 @@ public sealed class TrackRow : TemplatedControl
     {
         if (label is null || action is null)
         {
-            if (inline is not null) inline.IsVisible = false;
+            if (inline is { IsVisible: true })
+            {
+                inline.IsVisible = false;
+                UpdateAlbumSpans();
+                InvalidateMeasure();
+            }
             (ControlAutomationPeer.FromElement(this) as RowPeer)?.Refresh();
             return;
         }
@@ -283,16 +302,60 @@ public sealed class TrackRow : TemplatedControl
         inline = control;
         inline.RenderTransform = translate;
         layout.Place(inline, collectionMark is null ? 5 : 4);
-        Grid.SetRowSpan(inline, 4);
+        Grid.SetRowSpan(inline, albumMetadata is null ? 4 : 5);
+        UpdateAlbumSpans();
+        InvalidateMeasure();
         (ControlAutomationPeer.FromElement(this) as RowPeer)?.Refresh();
     }
 
-    internal void WrapTitle()
+    internal void SetFullAlbumTrackTitle(bool full)
     {
-        layout.Height = double.NaN;
-        title.MaxLines = 0;
-        title.TextWrapping = TextWrapping.Wrap;
-        title.TextTrimming = TextTrimming.None;
+        title.MaxLines = full ? 0 : 2;
+        title.TextTrimming = full ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (albumMetadata is not null)
+        {
+            var width = availableSize.Width - 32;
+            foreach (var control in new[] { number, timing, badges, inline, more })
+            {
+                if (control is not { IsVisible: true }) continue;
+                control.Measure(Size.Infinity);
+                width -= control.DesiredSize.Width;
+            }
+
+            // Reserve room for roughly twelve title characters at the rendered font size.
+            var below = width < title.FontSize * 7;
+            if (below != metadataBelow)
+            {
+                metadataBelow = below;
+                var from = below ? layout.Children : albumMetadata.Children;
+                var to = below ? albumMetadata.Children : layout.Children;
+                foreach (var control in new[] { timing, badges })
+                {
+                    from.Remove(control);
+                    to.Add(control);
+                }
+                albumMetadata.IsVisible = below;
+            }
+
+            UpdateAlbumSpans();
+        }
+        return base.MeasureOverride(availableSize);
+    }
+
+    private void UpdateAlbumSpans()
+    {
+        if (albumMetadata is null)
+            return;
+
+        // The inline action owns column four even in the stacked layout.
+        var span = inline is { IsVisible: true } ? 2 : 4;
+        Grid.SetColumnSpan(title, metadataBelow ? span : 1);
+        Grid.SetColumnSpan(subtitle, metadataBelow ? span : 2);
+        Grid.SetColumnSpan(albumMetadata, span);
     }
 
     private void Refresh()

@@ -1,3 +1,5 @@
+using PocketMusic.Core.Analysis.Sound;
+using PocketMusic.Tests.Analysis.Sound;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -50,7 +52,7 @@ public sealed partial class LibraryScreenTests
     private DiscoveryShelf shelf = null!;
     private EndlessQueue? endless;
 
-    private ShellHarness StartEditions(int tracks = 24, bool home = false, double scale = 1, bool network = false, FakeSource[]? sources = null)
+    private ShellHarness StartEditions(int tracks = 24, bool home = false, double scale = 1, bool network = false, FakeSource[]? sources = null, bool? soundModelOffered = null)
     {
         offers = new FakeOffers();
         find = new RecordingFind();
@@ -68,11 +70,14 @@ public sealed partial class LibraryScreenTests
             if (!home) return;
             shell.Home = new Home.HomeViewModel(shell.HomeSource, shell.Navigator, library: actions, recommendations: shell.Recommendations,
                 editions: offers.Store, affinities: new(library.Writer, library.Time, library.Log.For<AffinityStore>()), clock: library.Time,
-                artwork: new(shell.HomeSource, services.GetRequiredService<BackgroundCache>(), library.Log.For<Home.HomeArtwork>()));
+                artwork: new(shell.HomeSource, services.GetRequiredService<BackgroundCache>(), library.Log.For<Home.HomeArtwork>()),
+                soundModel: services.GetService<SoundModelInstaller>());
             ShellRoots.Register(roots, shell.Home, null);
         }, register: (shell, collection) =>
         {
             var library = shell.Library;
+            if (soundModelOffered is { } offered)
+                collection.AddSingleton(_ => new ModelServer(library).Installer(mayDownload: offered));
             var store = new EditionStore(library.Writer, library.Time);
             offers.Store = store;
             var services = new PocketMusic.Core.Metadata.Outbound.ExternalServices(new HookedSettings(), library.Writer);
@@ -86,6 +91,27 @@ public sealed partial class LibraryScreenTests
         h.Navigator.Pages.Register<NetworkArtistRef>(target => target, _ => new Panel { Name = "ArtistPage" });
         h.Navigator.Pages.Register<DiscographyAlbumRef>(target => target, _ => new Panel { Name = "ReleasePage" });
         return h;
+    }
+
+    [AvaloniaTest]
+    [TestCase(false, "Анализ звучания недоступен")]
+    [TestCase(true, "Появится после недели прослушиваний с анализом звучания")]
+    public async Task WeeklyMoodDescribesModelAvailabilityOnBothEditionPages(bool offered, string expected)
+    {
+        await using var h = StartEditions(soundModelOffered: offered);
+        h.Library.Time.Advance(TimeSpan.FromHours(20));
+        await PublishAsync(EditionCatalog.WeeklyMood, Day(2), 0, [], hint: EditionHint.NoSoundOfWeek);
+        Assert.That(h.Navigator.Open(new EditionsRef()), Is.True);
+        h.View.FinishTransitions();
+        ShellHarness.PumpUntil(() => h.Find<SettingsRow>("Edition.weekly_mood.0") is not null);
+        var row = h.Get<SettingsRow>("Edition.weekly_mood.0");
+        Assert.That(row.Description, Is.EqualTo(expected));
+
+        h.Click((Button)row.FocusTarget);
+        h.View.FinishTransitions();
+        ShellHarness.PumpUntil(() => Texts(Page(h)).Contains(expected));
+        if (!offered)
+            Assert.That(Texts(Page(h)), Has.None.Contains("Появится после недели"));
     }
 
     private RadioActions Radio(ShellHarness h)
@@ -147,7 +173,7 @@ public sealed partial class LibraryScreenTests
         ShellHarness.PumpUntil(() => h.Playback.State.Queue.Current is not null);
         Assert.That(h.Playback.LastContext!.TrackIds, Is.EqualTo(Enumerable.Range(1, 15).Select(i => (long)i)));
         Assert.That(h.Playback.LastContext.ListRows, Is.EqualTo(Enumerable.Range(0, 15)));
-        Assert.That(h.Playback.LastContext.Source, Is.EqualTo(new QueueSource("mix", "issue:1", "Микс 2")));
+        Assert.That(h.Playback.LastContext.Source, Is.EqualTo(new QueueSource("mix", "issue:1", "slot:2")));
         ShellHarness.PumpUntil(() => h.NowPlaying.SourceTarget is not null);
         Assert.That(h.NowPlaying.PlayingFrom, Is.EqualTo("Играет из подборки „Микс 2“"));
         Assert.That(h.NowPlaying.SourceTarget, Is.InstanceOf<EditionRef>());

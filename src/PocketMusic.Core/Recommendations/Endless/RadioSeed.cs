@@ -1,3 +1,5 @@
+using PocketMusic.Core.Resources;
+using PocketMusic.Core.Text;
 using System.Globalization;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Recommendations.Facets;
@@ -66,6 +68,54 @@ public sealed record RadioSeed(RadioSeedKind Kind, long Id = 0)
     /// The mood the tracks of «Моё радио» have to fit, or <see langword="null"/> for any.
     /// </summary>
     public RadioMood? Mood => Kind == RadioSeedKind.Taste && Enum.IsDefined((RadioMood)Id) ? (RadioMood)Id : null;
+
+    internal static RadioSeed OfMoodId(long id) => new(RadioSeedKind.Taste, id);
+
+    /// <summary>
+    /// The name of «Моё радио» in the current language.
+    /// </summary>
+    public static string MyRadioTitle => CoreStrings.Car_MyRadio;
+
+    /// <summary>
+    /// The label for radio based on a track, artist, album or playlist.
+    /// </summary>
+    public static string SeedRadioLabel => CoreStrings.Radio_Seed;
+
+    /// <summary>
+    /// Gets the display name for a radio mood in the current language.
+    /// </summary>
+    /// <param name="mood">
+    /// The mood of the radio.
+    /// </param>
+    public static string MoodTitle(RadioMood mood) => mood switch
+    {
+        RadioMood.Calm => CoreStrings.Radio_MoodCalm,
+        RadioMood.Energetic => CoreStrings.Radio_MoodEnergetic,
+        RadioMood.Sad => CoreStrings.Radio_MoodSad,
+        RadioMood.Dance => CoreStrings.Radio_MoodDance,
+        RadioMood.Focus => CoreStrings.Radio_MoodFocus,
+        _ => CoreStrings.Radio_MoodRun,
+    };
+
+    internal string TitleFor(string savedTitle) => Kind != RadioSeedKind.Taste ? LocalRadioTitle(savedTitle)
+        : Mood is { } mood ? MyRadioTitle + " · " + MoodTitle(mood) : MyRadioTitle;
+
+    /// <summary>
+    /// Localizes a saved radio label while keeping its track, artist, album or playlist name.
+    /// </summary>
+    /// <param name="title">
+    /// The saved label in either interface language.
+    /// </param>
+    public static string LocalRadioTitle(string title)
+    {
+        foreach (var language in new[] { UiLanguage.English, UiLanguage.Russian })
+        {
+            var prefix = CoreStrings.ResourceManager.GetString("Radio.Seed", UiLanguage.Culture(language)) + " · ";
+            if (title.StartsWith(prefix, StringComparison.Ordinal))
+                return SeedRadioLabel + " · " + title[prefix.Length..];
+        }
+        return title;
+    }
 
     /// <summary>
     /// The surface its tracks are recorded under.

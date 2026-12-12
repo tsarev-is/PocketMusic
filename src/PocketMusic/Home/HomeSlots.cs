@@ -1,3 +1,4 @@
+using PocketMusic.Core.Analysis.Sound;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Recommendations.Editions;
@@ -36,6 +37,7 @@ public sealed partial class HomeViewModel
     private readonly EditionStore? _editions;
     private readonly AffinityStore? _affinities;
     private readonly EditionTimer? _timer;
+    private readonly SoundModelInstaller? _soundModel;
     internal HomeArtwork? Artwork { get; }
     internal TimeProvider Clock { get; }
     internal bool HasSurfaces => _editions is not null;
@@ -75,6 +77,7 @@ public sealed partial class HomeViewModel
     {
         if (_editions is null) return;
         _editions.Changed += EditionsChanged;
+        if (_soundModel is { MayDownload: false }) _soundModel.Changed += EditionsChanged;
         if (Recommendations is not null) Recommendations.Reactions.Changed += TasteChanged;
         _timer?.Start();
         ReloadEditions();
@@ -84,6 +87,7 @@ public sealed partial class HomeViewModel
     internal void StopSurfaces()
     {
         if (_editions is not null) _editions.Changed -= EditionsChanged;
+        if (_soundModel is { MayDownload: false }) _soundModel.Changed -= EditionsChanged;
         if (Recommendations is not null) Recommendations.Reactions.Changed -= TasteChanged;
         _timer?.Stop();
     }
@@ -135,7 +139,8 @@ public sealed partial class HomeViewModel
             return new(section, cards.Count == 0 ? SlotState.Hint : SlotState.Data)
             {
                 Editions = cards,
-                Awaited = lists.Where(list => (list == EditionCatalog.WeeklyMood || list == EditionCatalog.RightNow) && cards.All(card => card.List != list)).ToArray(),
+                Awaited = lists.Where(list => (list == EditionCatalog.RightNow || list == EditionCatalog.WeeklyMood && _soundModel?.IsOffered == true)
+                    && cards.All(card => card.List != list)).ToArray(),
                 Today = DateOnly.FromDateTime(Clock.GetLocalNow().DateTime),
             };
         }

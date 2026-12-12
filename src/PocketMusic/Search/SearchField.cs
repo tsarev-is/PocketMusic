@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -5,6 +6,8 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Search;
 
@@ -27,7 +30,8 @@ public sealed class SearchField : Border
     private readonly Button _clear;
     private readonly Button _voice;
     private bool _listening;
-    private string _placeholder = SearchTexts.Placeholder;
+    private bool _online;
+    private readonly TextBlock _hint = Ui.Text("");
 
     /// <summary>
     /// Creates the field.
@@ -53,7 +57,20 @@ public sealed class SearchField : Border
         // The pill alone shows focus, with the outline of the design system; the box inside has no border and no background.
         _box.GotFocus += (_, _) => this.Role(BorderBrushProperty, "Accent");
         _box.LostFocus += (_, _) => BorderBrush = Brushes.Transparent;
-        _box.PlaceholderText = SearchTexts.Placeholder;
+        _box.Classes.Add("search-query");
+        _hint.Name = "SearchPlaceholder";
+        _hint.IsHitTestVisible = false;
+        _hint.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        _hint.Bind(MarginProperty, _box.GetObservable(TextBox.PaddingProperty));
+        _hint.Bind(TextBlock.TextProperty, _box.GetObservable(TextBox.PlaceholderTextProperty));
+        AutomationProperties.SetAccessibilityView(_hint, AccessibilityView.Raw);
+        _box.SizeChanged += (_, _) => UpdatePlaceholder();
+        _box.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == TextBox.FontSizeProperty)
+                UpdatePlaceholder();
+        };
+        UpdatePlaceholder();
         AutomationProperties.SetName(_box, SearchTexts.FieldName);
         _box.KeyDown += (_, e) =>
         {
@@ -87,7 +104,8 @@ public sealed class SearchField : Border
         var magnifier = new PmIcon { Text = Icons.Search, Margin = new Thickness(16, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         var row = new Grid { ColumnDefinitions = new("Auto,*,Auto") };
         row.Place(magnifier, 0);
-        row.Place(_box, 1);
+        // The text box scrolls its contents horizontally. Keep the visual hint constrained by the input column.
+        row.Place(new Grid { Children = { _box, _hint } }, 1);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { _clear, _voice } };
         row.Place(actions, 2);
         Child = row;
@@ -214,12 +232,9 @@ public sealed class SearchField : Border
     /// </param>
     public void SetMode(bool online)
     {
-        _placeholder = online ? OnlineSearchTexts.Placeholder : SearchTexts.Placeholder;
+        _online = online;
         AutomationProperties.SetName(_box, online ? OnlineSearchTexts.FieldName : SearchTexts.FieldName);
-        if (!_listening)
-        {
-            _box.PlaceholderText = _placeholder;
-        }
+        UpdatePlaceholder();
     }
 
     /// <summary>
@@ -231,7 +246,7 @@ public sealed class SearchField : Border
     public void SetListening(bool listening)
     {
         _listening = listening;
-        _box.PlaceholderText = listening ? SearchTexts.Listening : _placeholder;
+        UpdatePlaceholder();
         Update();
     }
 
@@ -272,11 +287,26 @@ public sealed class SearchField : Border
         }
     }
 
+    private void UpdatePlaceholder()
+    {
+        var hint = _listening ? SearchTexts.Listening : _online ? OnlineSearchTexts.Placeholder : SearchTexts.Placeholder;
+        var width = Math.Max(0, _box.Bounds.Width - _box.Padding.Left - _box.Padding.Right);
+        if (!_listening && !_online && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == UiLanguage.Russian && width > 0)
+        {
+            var text = new FormattedText(hint, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                new Typeface(_box.FontFamily, _box.FontStyle, _box.FontWeight, _box.FontStretch), _box.FontSize, Brushes.Transparent);
+            if (text.Width > width)
+                hint = Strings.Search_ShortPlaceholder;
+        }
+        _box.PlaceholderText = hint;
+    }
+
     private bool _silent;
 
     private void Update()
     {
         var hasText = !string.IsNullOrEmpty(_box.Text);
+        _hint.IsVisible = !hasText;
         _clear.IsVisible = hasText;
         _voice.IsVisible = !hasText && CanListen;
     }

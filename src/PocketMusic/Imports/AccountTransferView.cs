@@ -81,6 +81,7 @@ public sealed class AccountTransferView : UserControl
             else if (model.Phase != AccountTransferPhase.Applying)
                 model.ReleaseChoice();
         };
+        ViewLifetime.ObserveLanguage(this, Render);
         Render();
     }
 

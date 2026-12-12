@@ -12,6 +12,7 @@ using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Sources;
+using PocketMusic.Core.Text;
 using PocketMusic.Core.Upgrades;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Downloads;
@@ -149,6 +150,33 @@ public sealed class WishlistRecheckViewTests
         ShellHarness.PumpUntil(() => scene.Model.WishlistItems is [{ SearchState: WishlistSearchState.NoSource }]);
 
         Assert.That((await rig.Wishlist.RejectedAsync(item.Id)).Select(copy => copy.SourceId), Is.EquivalentTo(new[] { "a", "b" }));
+    }
+
+    [AvaloniaTest]
+    public async Task AnOpenRecheckSummaryFollowsEveryLanguageChange()
+    {
+        await using var scene = await Scene.CreateAsync();
+        await scene.Rig.WishAsync("Song");
+        await Task.Run(() => scene.Rig.RunAsync());
+        scene.OpenWishlist();
+        await scene.Recheck.RefreshAsync();
+        var summary = scene.Shell.Get<TextBlock>("RecheckSummary");
+        ShellHarness.PumpUntil(() => summary.IsVisible);
+
+        var previous = UiLanguage.Of(System.Globalization.CultureInfo.CurrentUICulture.Name) ?? UiLanguage.Russian;
+        try
+        {
+            UiLanguage.Apply(UiLanguage.English);
+            Assert.That(summary.Text, Does.StartWith("Last recheck:").And.Contain("checked 1"));
+            UiLanguage.Apply(UiLanguage.Russian);
+            Assert.That(summary.Text, Does.StartWith("Последняя перепроверка:").And.Contain("проверено 1"));
+            UiLanguage.Apply(UiLanguage.English);
+            Assert.That(summary.Text, Does.StartWith("Last recheck:").And.Contain("checked 1"));
+        }
+        finally
+        {
+            UiLanguage.Apply(previous);
+        }
     }
 
     [AvaloniaTest]

@@ -49,6 +49,33 @@ public sealed class LocalizedNamesTests
     public void Close() => _connection.Dispose();
 
     [Test]
+    public void MixSubtitlesFormatStoredArtistsForTheCurrentLanguage()
+    {
+        var day = new DateOnly(2026, 12, 1);
+        var saved = new MixSubtitle("Rock", ["Earth, Wind & Fire", "Iron Mirrors", "Echo and the Bunnymen"]).Save();
+        var mix = new Edition(1, EditionCatalog.Mix, 1, day, []) { Subtitle = saved };
+        var legacy = new EditionState(EditionCatalog.Mix, 1, 1, null)
+            { Subtitle = "Rock · Frozen Foxes, Iron Mirrors and Amber Tides" };
+        Assert.That(mix.Subtitle, Is.EqualTo("Rock · Earth, Wind & Fire, Iron Mirrors и Echo and the Bunnymen"));
+        Assert.That(legacy.Subtitle, Is.EqualTo("Rock · Frozen Foxes, Iron Mirrors и Amber Tides"));
+        var recovered = MixSubtitle.Recover("Rock · Iron Mirrors and Echo and the Bunnymen", ["Iron Mirrors", "Echo and the Bunnymen"]);
+        Assert.That(MixSubtitle.Display(recovered?.Save()), Is.EqualTo("Rock · Iron Mirrors и Echo and the Bunnymen"));
+
+        var previous = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = TestLanguage.English;
+            Assert.That(mix.Subtitle, Is.EqualTo("Rock · Earth, Wind & Fire, Iron Mirrors and Echo and the Bunnymen"));
+            Assert.That(mix.Title, Is.EqualTo("Mix 1"));
+            Assert.That(legacy.Subtitle, Is.EqualTo("Rock · Frozen Foxes, Iron Mirrors and Amber Tides"));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = previous;
+        }
+    }
+
+    [Test]
     public void InEnglishTheAppsNamesAreEnglishAndTheOwnersStay()
     {
         LocalizedNames.Refresh(_connection, TestLanguage.English);

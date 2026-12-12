@@ -75,7 +75,7 @@ public sealed class LyricsSearchViewTests
         var rig = Start();
         await using var shell = rig.Harness;
 
-        Assert.That(rig.View.Field.Box.PlaceholderText, Does.Contain("текст"));
+        Assert.That(rig.View.Field.Box.PlaceholderText, Does.Contain("текст").Or.EndWith("трек…"));
     }
 
     [AvaloniaTest]

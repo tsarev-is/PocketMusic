@@ -1,3 +1,4 @@
+using Avalonia.Styling;
 using System.Net;
 using System.Text.Json;
 using Avalonia;
@@ -41,10 +42,10 @@ public sealed class DiscographyViewTests
         private readonly ServiceProvider _provider;
         private readonly IServiceProvider? _original = App.Services;
 
-        internal Screen(DiscographyRig rig, SoundCloudRig? soundCloud = null, ISourceLinkLauncher? links = null)
+        internal Screen(DiscographyRig rig, SoundCloudRig? soundCloud = null, ISourceLinkLauncher? links = null, double fontScale = 1, ThemeVariant? theme = null)
         {
             DownloadsViewModel? downloadModel = null;
-            Shell = ShellHarness.Create(configureRoots: (h, roots) =>
+            Shell = ShellHarness.Create(fontScale: fontScale, theme: theme, configureRoots: (h, roots) =>
             {
                 downloadModel = new DownloadsViewModel(rig.Work.Coordinator, h.Navigator, h.Settings, rig.Work.Library.Storage,
                     announcer: h.Announcer, time: rig.Work.Library.Time, wishlist: new WishlistSink(rig.Wishlist, rig.Work.Library.Time),
@@ -600,6 +601,43 @@ public sealed class DiscographyViewTests
         Assert.That(trackRow.Model.Number, Is.EqualTo(1));
         Assert.That(trackRow.Model.Duration, Is.GreaterThan(TimeSpan.Zero));
         Assert.That(await rig.Work.Store.GetAllAsync(), Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task NetworkAlbumKeepsAtLeastTwelveTitleCharactersAndPutsMetadataBelowAtDoubleScale()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        const string titleText = "Whenever You Need Somebody";
+        var fixture = DiscographyRig.SearchPage("ok-computer-album-page.json").Replace("Airbag", titleText, StringComparison.Ordinal);
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), fixture);
+        using var json = JsonDocument.Parse(fixture);
+        var first = YouTubeAlbums.Parse(json.RootElement).Tracks[0];
+        await rig.SeedAlbumAsync(Edition(1) with { Tracks = [new(1, 1, 1, first.Title!, first.DurationMs)] }, 1, tagged: false);
+        await using var view = new Screen(rig, fontScale: 2);
+
+        view.Shell.Navigator.Open(new NetworkAlbumRef("MPREb_okcomputer", "OK Computer", "Radiohead"));
+        view.WaitFor(() => view.Controls<TrackRow>().Any(row => row.Name == "EditionTrack.1"));
+        var row = view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack.1");
+        var title = ShellHarness.Find<TextBlock>(row, "AlbumTrackTitle")!;
+        var duration = ShellHarness.Find<TextBlock>(row, "TrackDuration")!;
+        var check = row.GetVisualDescendants().OfType<PmIcon>().Single(icon => icon.Text == Icons.DownloadDone);
+        Assert.That(title.Text, Is.EqualTo(titleText));
+        Assert.That(title.TextLayout.TextLines, Has.Count.EqualTo(2));
+        Assert.That(title.TextLayout.TextLines.TakeWhile(line => !line.HasCollapsed).Sum(line => line.Length), Is.GreaterThanOrEqualTo(12));
+        Assert.That(view.Shell.BoundsInWindow(title).Bottom, Is.LessThanOrEqualTo(view.Shell.BoundsInWindow(duration).Top + .5));
+        Assert.That(view.Shell.BoundsInWindow(check).Right, Is.LessThanOrEqualTo(view.Shell.BoundsInWindow(duration).Left));
+        Assert.That(view.Shell.BoundsInWindow(check).Top, Is.GreaterThanOrEqualTo(view.Shell.BoundsInWindow(title).Bottom - .5));
+    }
+
+    internal static async Task CheckNetworkAlbumContrast(ThemeVariant theme, Action<ShellHarness, Visual, string[]> check)
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), DiscographyRig.SearchPage("ok-computer-album-page.json"));
+        await using var view = new Screen(rig, theme: theme);
+        view.Shell.Navigator.Open(new NetworkAlbumRef("MPREb_okcomputer", "OK Computer", "Radiohead"));
+        view.WaitFor(() => view.Controls<TrackRow>().Any(row => row.Name == "EditionTrack.1"));
+        var row = view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack.1");
+        check(view.Shell, row, ["нет", ShellHarness.Find<TextBlock>(row, "TrackDuration")!.Text!]);
     }
 
     [AvaloniaTest]
@@ -1551,6 +1589,36 @@ public sealed class DiscographyViewTests
             Assert.That(view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack.1").GetVisualDescendants().OfType<Button>()
                 .Any(b => b.Name == "TrackRowInlineAction" && b.IsEffectivelyVisible), Is.False, "a track of the library has none");
         });
+    }
+
+    [AvaloniaTest]
+    public async Task CompletionRowKeepsItsTitleAndMetadataClearOfTheDownloadButtonAtDoubleScale()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var original = Edition(3, id: "original");
+        original = original with { Tracks = [original.Tracks[0], original.Tracks[1], original.Tracks[2] with { Title = "Whenever You Need Somebody" }] };
+        RouteEditions(rig, original);
+        await rig.SeedAlbumAsync(original, 2);
+        await using var view = new Screen(rig, fontScale: 2);
+        view.Shell.Navigator.Open(Completing(original, original.Id));
+        view.WaitFor(() => view.Controls<Button>().Any(b => b.Name == "TrackRowInlineAction"));
+        var row = view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack.3");
+        var title = ShellHarness.Find<TextBlock>(row, "AlbumTrackTitle")!;
+        var metadata = ShellHarness.Find<StackPanel>(row, "AlbumTrackMetadata")!;
+        var download = ShellHarness.Find<Button>(row, "TrackRowInlineAction")!;
+
+        var button = view.Shell.BoundsInWindow(download);
+        Assert.That(title.TextLayout.TextLines, Has.Count.EqualTo(2));
+        Assert.That(metadata.IsVisible, Is.True);
+        Assert.That(view.Shell.BoundsInWindow(title).Right, Is.LessThanOrEqualTo(button.Left));
+        Assert.That(view.Shell.BoundsInWindow(metadata).Right, Is.LessThanOrEqualTo(button.Left));
+
+        row.SetInlineAction(null, null);
+        view.Shell.Pump();
+        row.SetInlineAction("Скачать", () => { }, Icons.Download);
+        view.Shell.Pump();
+        var shownAgain = row.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "TrackRowInlineAction" && b.IsVisible);
+        Assert.That(view.Shell.BoundsInWindow(title).Right, Is.LessThanOrEqualTo(view.Shell.BoundsInWindow(shownAgain).Left));
     }
 
     [AvaloniaTest]

@@ -1094,13 +1094,7 @@
   <data name="Recommendations.Languages" xml:space="preserve"><value>Languages</value></data>
   <data name="Recommendations.Less" xml:space="preserve"><value>Less new</value></data>
   <data name="Recommendations.LessLike" xml:space="preserve"><value>Less like this</value></data>
-  <data name="Recommendations.MoodCalm" xml:space="preserve"><value>Calm</value></data>
-  <data name="Recommendations.MoodDance" xml:space="preserve"><value>Dance</value></data>
-  <data name="Recommendations.MoodEnergetic" xml:space="preserve"><value>Energetic</value></data>
-  <data name="Recommendations.MoodFocus" xml:space="preserve"><value>Focus</value></data>
   <data name="Recommendations.MoodNotSelected" xml:space="preserve"><value>{0}, radio mood, not selected</value></data>
-  <data name="Recommendations.MoodRun" xml:space="preserve"><value>Running</value></data>
-  <data name="Recommendations.MoodSad" xml:space="preserve"><value>Sad</value></data>
   <data name="Recommendations.MoodSelected" xml:space="preserve"><value>{0}, radio mood, selected</value></data>
   <data name="Recommendations.Moods" xml:space="preserve"><value>Radio mood</value></data>
   <data name="Recommendations.More" xml:space="preserve"><value>More new</value></data>
@@ -1412,6 +1406,8 @@
   <data name="Editions.Hint.NoListensText" xml:space="preserve"><value>Listen a little and tracks will appear here</value></data>
   <data name="Editions.Hint.NoReleases" xml:space="preserve"><value>No new releases</value></data>
   <data name="Editions.Hint.NoReleasesText" xml:space="preserve"><value>Follow artists to see their new releases</value></data>
+  <data name="Editions.Hint.NoMoodEdition" xml:space="preserve"><value>No edition yet</value></data>
+  <data name="Editions.Hint.SoundUnavailable" xml:space="preserve"><value>Sound analysis is unavailable</value></data>
   <data name="Editions.Hint.NotReady" xml:space="preserve"><value>The edition is still being put together</value></data>
   <data name="Editions.Hint.NotReadyText" xml:space="preserve"><value>It will appear here on its own</value></data>
   <data name="Editions.Hint.NothingForgotten" xml:space="preserve"><value>No forgotten tracks</value></data>
@@ -1428,7 +1424,6 @@
   <data name="Editions.Loading" xml:space="preserve"><value>Loading</value></data>
   <data name="Editions.Mixes" xml:space="preserve"><value>Mixes</value></data>
   <data name="Editions.MoodHint" xml:space="preserve"><value>Will appear after a week of listening with sound analysis</value></data>
-  <data name="Editions.MyRadio" xml:space="preserve"><value>My Radio</value></data>
   <data name="Editions.MyRadioHint" xml:space="preserve"><value>Your whole collection, to your taste</value></data>
   <data name="Editions.NoSource" xml:space="preserve"><value>Source not found</value></data>
   <data name="Editions.NoSpace" xml:space="preserve"><value>Low on space</value></data>
@@ -1446,7 +1441,6 @@
   <data name="Editions.PreviewPending" xml:space="preserve"><value>Looking for a preview</value></data>
   <data name="Editions.Previous" xml:space="preserve"><value>Previous edition</value></data>
   <data name="Editions.Queued" xml:space="preserve"><value>Queued</value></data>
-  <data name="Editions.Radio" xml:space="preserve"><value>Radio</value></data>
   <data name="Editions.RadioEnded" xml:space="preserve"><value>No more similar tracks</value></data>
   <data name="Editions.ReadFailed" xml:space="preserve"><value>Couldn't read data on the phone.</value></data>
   <data name="Editions.Refuse" xml:space="preserve"><value>Not interested</value></data>
@@ -3039,4 +3033,14 @@
   <data name="Upgrades.WontTurnOnNoData" xml:space="preserve"><value>Won't turn on, no data: {0}</value></data>
   <data name="Upgrades.Yield" xml:space="preserve"><value>{0}% of tracks upgraded</value></data>
   <data name="Downloads.Episode" xml:space="preserve"><value>Downloading episode “{0}”</value></data>
+  <data name="A11y.ScrollLineUp" xml:space="preserve"><value>Line up</value></data>
+  <data name="A11y.ScrollPageUp" xml:space="preserve"><value>Page up</value></data>
+  <data name="A11y.ScrollPageDown" xml:space="preserve"><value>Page down</value></data>
+  <data name="A11y.ScrollLineDown" xml:space="preserve"><value>Line down</value></data>
+  <data name="A11y.ScrollLineLeft" xml:space="preserve"><value>Column left</value></data>
+  <data name="A11y.ScrollPageLeft" xml:space="preserve"><value>Page left</value></data>
+  <data name="A11y.ScrollPageRight" xml:space="preserve"><value>Page right</value></data>
+  <data name="A11y.ScrollLineRight" xml:space="preserve"><value>Column right</value></data>
+  <data name="A11y.ScrollPosition" xml:space="preserve"><value>Position</value></data>
+  <data name="Search.ShortPlaceholder" xml:space="preserve"><value>Artist, album, track…</value></data>
 </root>

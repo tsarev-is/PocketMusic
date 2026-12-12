@@ -87,6 +87,11 @@ public static class UiLanguage
         CultureInfo.GetCultureInfo(language == Russian ? "ru-RU" : "en-US");
 
     /// <summary>
+    /// Raised after the active interface language changes.
+    /// </summary>
+    public static event Action? Changed;
+
+    /// <summary>
     /// Makes a language the interface language of the process: the resources, the formatters and the number formats of
     /// every thread.
     /// </summary>
@@ -96,9 +101,12 @@ public static class UiLanguage
     public static void Apply(string language)
     {
         var culture = Culture(language);
+        var changed = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != culture.TwoLetterISOLanguageName;
         CultureInfo.DefaultThreadCurrentCulture = culture;
         CultureInfo.DefaultThreadCurrentUICulture = culture;
         CultureInfo.CurrentCulture = culture;
         CultureInfo.CurrentUICulture = culture;
+        if (changed)
+            Changed?.Invoke();
     }
 }

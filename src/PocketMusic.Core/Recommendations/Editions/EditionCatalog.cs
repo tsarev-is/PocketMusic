@@ -1,4 +1,7 @@
+using System.Globalization;
 using PocketMusic.Core.Resources;
+using PocketMusic.Core.Text;
+
 namespace PocketMusic.Core.Recommendations.Editions;
 
 /// <summary>
@@ -64,7 +67,56 @@ public static class EditionCatalog
     /// A queue source tied to the issue ID.
     /// </returns>
     public static Playback.QueueSource Source(Edition edition) =>
-        new(edition.List.Generator, FormattableString.Invariant($"issue:{edition.Id}"), edition.Title);
+        new(edition.List.Generator, FormattableString.Invariant($"issue:{edition.Id}"), edition.List switch
+        {
+            var list when list == Mix => FormattableString.Invariant($"slot:{edition.Slot}"),
+            var list when list == WeeklyMood && edition.Subtitle is { Length: > 0 } mood => WeekMood.QueueTitleKey(mood),
+            var list => list.TitleKey,
+        });
+
+    /// <summary>
+    /// Formats the title of a generated queue in the interface language.
+    /// </summary>
+    /// <param name="source">
+    /// The saved queue source, whose title may come from an earlier release.
+    /// </param>
+    /// <returns>
+    /// The display title, or <see langword="null"/> for a source outside the edition catalog.
+    /// </returns>
+    public static string? QueueTitle(Playback.QueueSource source)
+    {
+        var list = Find(source.Type);
+        if (list is null)
+            return null;
+        if (list == Mix && source.Title is { } mix)
+            return list.TitleOf(MixSlot(mix));
+        if (list == WeeklyMood && source.Title is { Length: > 0 } mood && mood != list.TitleKey
+            && !SavedTitles(list).Contains(mood, StringComparer.Ordinal))
+            return WeekMood.Localize(mood);
+        return list.Title;
+    }
+
+    private static int MixSlot(string title)
+    {
+        const string slotKey = "slot:";
+        if (title.StartsWith(slotKey, StringComparison.Ordinal))
+            return ParseSlot(title.AsSpan(slotKey.Length));
+
+        foreach (var listTitle in SavedTitles(Mix))
+        {
+            var prefix = listTitle + " ";
+            if (title.StartsWith(prefix, StringComparison.Ordinal))
+                return ParseSlot(title.AsSpan(prefix.Length));
+        }
+        return 0;
+    }
+
+    private static int ParseSlot(ReadOnlySpan<char> slot) =>
+        int.TryParse(slot, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number is >= 1 and <= MaxMixes ? number : 0;
+
+    private static IEnumerable<string> SavedTitles(EditionList list) =>
+        new[] { UiLanguage.English, UiLanguage.Russian }.Select(language =>
+            CoreStrings.ResourceManager.GetString(list.TitleKey, UiLanguage.Culture(language)) ?? list.TitleKey);
 
     /// <summary>
     /// Reads an edition ID. Numeric source IDs from earlier queues refer to a temporary playlist.

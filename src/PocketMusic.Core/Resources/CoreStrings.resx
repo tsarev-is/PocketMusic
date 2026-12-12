@@ -95,4 +95,11 @@
   <data name="Library.Folders.Other" xml:space="preserve"><value>folders</value></data>
   <data name="Car.Back15" xml:space="preserve"><value>Back 15 s</value></data>
   <data name="Car.Forward30" xml:space="preserve"><value>Forward 30 s</value></data>
+  <data name="Radio.MoodCalm" xml:space="preserve"><value>Calm</value></data>
+  <data name="Radio.MoodDance" xml:space="preserve"><value>Dance</value></data>
+  <data name="Radio.MoodEnergetic" xml:space="preserve"><value>Energetic</value></data>
+  <data name="Radio.MoodFocus" xml:space="preserve"><value>Focus</value></data>
+  <data name="Radio.MoodRun" xml:space="preserve"><value>Running</value></data>
+  <data name="Radio.MoodSad" xml:space="preserve"><value>Sad</value></data>
+  <data name="Radio.Seed" xml:space="preserve"><value>Radio</value></data>
 </root>

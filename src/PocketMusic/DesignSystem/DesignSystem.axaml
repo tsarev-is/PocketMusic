@@ -9,4 +9,34 @@
     <StyleInclude Source="Styles/Typography.axaml" />
     <StyleInclude Source="Styles/Buttons.axaml" />
     <StyleInclude Source="Styles/Choices.axaml" />
+    <Style Selector="TextBox.search-query /template/ TextBlock#PART_Placeholder">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="ScrollBar:vertical /template/ RepeatButton#PART_LineUpButton">
+        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollLineUp}" />
+    </Style>
+    <Style Selector="ScrollBar:vertical /template/ RepeatButton#PART_PageUpButton">
+        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollPageUp}" />
+    </Style>
+    <Style Selector="ScrollBar:vertical /template/ RepeatButton#PART_PageDownButton">
+        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollPageDown}" />
+    </Style>
+    <Style Selector="ScrollBar:vertical /template/ RepeatButton#PART_LineDownButton">
+        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollLineDown}" />
+    </Style>
+    <Style Selector="ScrollBar:horizontal /template/ RepeatButton#PART_LineUpButton">
+        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollLineLeft}" />
+    </Style>
+    <Style Selector="ScrollBar:horizontal /template/ RepeatButton#PART_PageUpButton">
+        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollPageLeft}" />
+    </Style>
+    <Style Selector="ScrollBar:horizontal /template/ RepeatButton#PART_PageDownButton">
+        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollPageRight}" />
+    </Style>
+    <Style Selector="ScrollBar:horizontal /template/ RepeatButton#PART_LineDownButton">
+        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollLineRight}" />
+    </Style>
+    <Style Selector="ScrollBar:vertical /template/ Thumb, ScrollBar:horizontal /template/ Thumb">
+        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollPosition}" />
+    </Style>
 </Styles>

@@ -69,6 +69,30 @@ public sealed record ContinueItem(
     /// Identity key of the object.
     /// </summary>
     public ContinueObjectRef Target => new(ObjectType, ObjectId);
+
+    private readonly string _title = Title;
+
+    /// <summary>
+    /// The display title in the current language, evaluated each time the item is shown.
+    /// </summary>
+    public string Title
+    {
+        get => ObjectType switch
+        {
+            ResumeObjectType.MyRadio => RadioSeed.OfMoodId(ObjectId).TitleFor(_title),
+            ResumeObjectType.TrackRadio or ResumeObjectType.ArtistRadio or ResumeObjectType.AlbumRadio or ResumeObjectType.PlaylistRadio
+                => RadioSeed.LocalRadioTitle(_title),
+            ResumeObjectType.Edition when GeneratedList is { } list => list == EditionCatalog.WeeklyMood && GeneratedSubtitle is { } mood
+                ? WeekMood.Localize(mood) : list.TitleOf(GeneratedSlot),
+            ResumeObjectType.Queue => CoreStrings.Queue_Title,
+            _ => _title,
+        };
+        init => _title = value;
+    }
+
+    internal EditionList? GeneratedList { get; init; }
+    internal int GeneratedSlot { get; init; }
+    internal string? GeneratedSubtitle { get; init; }
 }
 
 /// <summary>
@@ -356,7 +380,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
     {
         if (_catalogue.CanReadFiles &&
             await _repository.GetAsync(target.ObjectType, target.ObjectId, cancellationToken).ConfigureAwait(false) is { Radio: { } seed, RadioTitle: { } title })
-            return _radio is not null && await _radio.PlayAsync(seed, title, cancellationToken).ConfigureAwait(false) == RecommendationOutcome.Ready;
+            return _radio is not null && await _radio.PlayAsync(seed, seed.TitleFor(title), cancellationToken).ConfigureAwait(false) == RecommendationOutcome.Ready;
 
         if (await ContextAsync(target, cancellationToken: cancellationToken).ConfigureAwait(false) is not { } context)
         {
@@ -590,7 +614,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                 // A shelf read needs neither the reasons nor the external offers of the edition.
                 var head = await _database.ReadAsync(c => c.Query(
                     $"""
-                    SELECT g.generator, g.slot, {Sql.HomeCover}, p.path
+                    SELECT g.generator, g.slot, {Sql.HomeCover}, p.path, g.subtitle
                     FROM generated_issue g JOIN generated_issue_item i ON i.issue_id = g.id
                     LEFT JOIN release_offer o ON o.id = i.offer_id
                     JOIN v_track_visible t ON t.id = coalesce(i.track_id, o.owned_track_id)
@@ -598,10 +622,11 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                     JOIN file f ON f.id = p.file_id LEFT JOIN release r ON r.id = t.release_id
                     WHERE g.id = @id ORDER BY i.pos
                     """, r => (List: EditionCatalog.Find(r.GetString(0)), Slot: r.GetInt32(1),
-                        Art: r.GetInt64OrNull(2), Path: r.GetString(3)), ("@id", point.ObjectId)), cancellationToken).ConfigureAwait(false);
+                        Art: r.GetInt64OrNull(2), Path: r.GetString(3), Subtitle: r.GetStringOrNull(4)), ("@id", point.ObjectId)), cancellationToken).ConfigureAwait(false);
                 var row = head.FirstOrDefault(r => IsPlayable("visible", r.Path));
-                return row.List is null ? null : new(point.ObjectType, point.ObjectId, row.List.TitleOf(row.Slot), null,
-                    row.Art, point.TrackId, point.PositionMs, point.Finished, point.UpdatedAtUtc);
+                return row.List is null ? null : new(point.ObjectType, point.ObjectId, "", null,
+                    row.Art, point.TrackId, point.PositionMs, point.Finished, point.UpdatedAtUtc)
+                    { GeneratedList = row.List, GeneratedSlot = row.Slot, GeneratedSubtitle = row.Subtitle };
             }
 
             case ResumeObjectType.Album:

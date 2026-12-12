@@ -54,10 +54,10 @@ internal sealed partial class DiscographyAlbumView
             RowVariant.Album, AlbumArtist: edition.Artist, Number: track.Number, Badges: !owned && status is null ? [DiscographyText.Missing] : [])
             { Status = status, CanQueue = owned };
         row.SetOwned(owned);
-        row.Opacity = owned ? 1 : 0.65;
+        row.SetFullAlbumTrackTitle(closed);
         AutomationProperties.SetName(row, $"{track.Title} · {mark}");
         // «Дополнить альбом»: a missing track that can be downloaded has «Скачать» on its row, not only in its menu.
-        row.SetInlineAction(CanDownload(edition, track, job) ? DiscographyText.Download : null, () => Run(() => DownloadTrackAsync(edition, track)));
+        row.SetInlineAction(CanDownload(edition, track, job) ? DiscographyText.Download : null, () => Run(() => DownloadTrackAsync(edition, track)), Icons.Download);
     }
 
     private bool CanDownload(DiscographyEdition edition, DiscographyTrack track, DownloadJob? job) =>

@@ -53,9 +53,15 @@ public sealed partial class SearchView
     {
         var (header, detail, action) = MusicLinkTexts.Describe(state);
         var phrase = string.Join(", ", new[] { header, detail, action }.Where(part => !string.IsNullOrEmpty(part)));
-        var lines = new StackPanel { Spacing = 6, Children = { Ui.Paragraph(header, "Headline") } };
+        var service = Ui.Paragraph(header, "Headline");
+        service.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        var lines = new StackPanel { Spacing = 6, Children = { service } };
         if (detail.Length > 0)
-            lines.Children.Add(Ui.Paragraph(detail, "Body"));
+        {
+            var metadata = Ui.Paragraph(detail, "Body");
+            metadata.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+            lines.Children.Add(metadata);
+        }
         if (action is not null)
         {
             var label = Ui.Paragraph(action, "Headline");
@@ -67,6 +73,7 @@ public sealed partial class SearchView
             Name = "MusicLinkCard", Margin = new Thickness(16, 0), Padding = new Thickness(16),
             HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = lines,
             IsEnabled = action is not null,
+            Opacity = 1,
         };
         AutomationProperties.SetAccessibilityView(lines, AccessibilityView.Raw);
         AutomationProperties.SetLiveSetting(card, AutomationLiveSetting.Polite);

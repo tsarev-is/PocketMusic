@@ -1,3 +1,6 @@
+using PocketMusic.Core.Text;
+using Avalonia.Controls.Primitives;
+using Avalonia.Automation;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -115,6 +118,31 @@ public sealed partial class DesignResourceTests
 
         static string AutomationName(Button button) =>
             Avalonia.Automation.AutomationProperties.GetName(button) ?? button.Content?.ToString() ?? button.GetType().Name;
+    }
+
+    [AvaloniaTest]
+    public void FluentScrollBarNamesFollowTheActiveLanguage()
+    {
+        var vertical = new ScrollBar { Orientation = Orientation.Vertical, Minimum = 0, Maximum = 100, ViewportSize = 10, Height = 200 };
+        var horizontal = new ScrollBar { Orientation = Orientation.Horizontal, Minimum = 0, Maximum = 100, ViewportSize = 10 };
+        var window = DesignTestApp.Show(new StackPanel { Children = { vertical, horizontal } });
+        var previous = UiLanguage.Of(System.Globalization.CultureInfo.CurrentUICulture.Name) ?? UiLanguage.Russian;
+        try
+        {
+            string?[] Names(ScrollBar bar) => bar.GetVisualDescendants().OfType<Control>()
+                .Where(part => part.IsEffectivelyVisible && part is Thumb or RepeatButton)
+                .Select(AutomationProperties.GetName).ToArray();
+            UiLanguage.Apply(UiLanguage.English);
+            Assert.That(Names(vertical), Is.EquivalentTo(new[] { "Line up", "Page up", "Position", "Page down", "Line down" }));
+            UiLanguage.Apply(UiLanguage.Russian);
+            Assert.That(Names(vertical), Is.EquivalentTo(new[] { "На строку вверх", "На страницу вверх", "Положение прокрутки", "На страницу вниз", "На строку вниз" }));
+            Assert.That(Names(horizontal), Is.EquivalentTo(new[] { "На столбец влево", "На страницу влево", "Положение прокрутки", "На страницу вправо", "На столбец вправо" }));
+        }
+        finally
+        {
+            window.Close();
+            UiLanguage.Apply(previous);
+        }
     }
 
     [AvaloniaTest]

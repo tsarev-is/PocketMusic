@@ -261,7 +261,8 @@ public sealed class ShellView : UserControl, IShellSurface
         _insets.Attach(_topLevel);
 
         // Drawing behind the bars changes the window flags; the bars get their look again after that.
-        Ui.Service<HostAppearance>()?.ApplyBars(_model?.IsNowPlayingOpen == true || _fullScreen || ActualThemeVariant == ThemeVariant.Dark);
+        ActualThemeVariantChanged += OnBarsThemeChanged;
+        ApplySystemBars();
         (Ui.Service<IImportPicker>() as AvaloniaImportPicker)?.Attach(_topLevel);
         (Ui.Service<PocketMusic.Imports.IHistoryFilePicker>() as AvaloniaHistoryFilePicker)?.Attach(_topLevel);
         Connect();
@@ -270,6 +271,7 @@ public sealed class ShellView : UserControl, IShellSurface
     /// <inheritdoc />
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        ActualThemeVariantChanged -= OnBarsThemeChanged;
         Disconnect();
         if (_topLevel is not null)
         {
@@ -895,6 +897,11 @@ public sealed class ShellView : UserControl, IShellSurface
         }
     }
 
+    private void OnBarsThemeChanged(object? sender, EventArgs e) => ApplySystemBars();
+
+    private void ApplySystemBars() =>
+        Ui.Service<HostAppearance>()?.ApplyBars(_model?.IsNowPlayingOpen == true || _fullScreen || ActualThemeVariant == ThemeVariant.Dark);
+
     private void ToggleNowPlaying()
     {
         if (_model is not { } model) return;
@@ -907,7 +914,7 @@ public sealed class ShellView : UserControl, IShellSurface
             _finishLyrics?.Invoke();
         }
         PlayerSheet?.Settle();
-        Ui.Service<HostAppearance>()?.ApplyBars(open || _fullScreen || ActualThemeVariant == ThemeVariant.Dark);
+        ApplySystemBars();
         if (open) _nowPlaying?.MenuButton.Focus();
         else _mini?.OpenButton.Focus();
     }
@@ -938,7 +945,7 @@ public sealed class ShellView : UserControl, IShellSurface
             // A full-screen page reaches under the system bars: it gets the safe area, and the bars its dark look.
             _fullScreen = full;
             ApplyInsets();
-            Ui.Service<HostAppearance>()?.ApplyBars(full || model.IsNowPlayingOpen || ActualThemeVariant == ThemeVariant.Dark);
+            ApplySystemBars();
         }
         if (_importStatus is not null)
         {

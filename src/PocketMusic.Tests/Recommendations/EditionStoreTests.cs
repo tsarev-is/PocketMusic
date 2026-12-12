@@ -12,6 +12,43 @@ namespace PocketMusic.Tests.Recommendations;
 /// </summary>
 public sealed class EditionStoreTests
 {
+    [SetUICulture("ru-RU")]
+    public Task LegacyRussianMixSubtitlesUseTheSavedArtistOrderWhenReadFromTheDatabase() => LegacyMixSubtitles(" и ");
+
+    [Test]
+    [SetUICulture("en-US")]
+    public Task LegacyEnglishMixSubtitlesUseTheSavedArtistOrderWhenReadFromTheDatabase() => LegacyMixSubtitles(" and ");
+
+    private static async Task LegacyMixSubtitles(string conjunction)
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        var echo = await rig.ArtistAsync("Echo and the Bunnymen", EditionGenerators.MixMinimum);
+        await rig.ArtistAsync("Iron Mirrors", 1);
+        rig.At(3, 2, 12);
+        var day = new DateOnly(2026, 3, 2);
+        var artistIds = await rig.Taste.Library.Database.ReadAsync(c =>
+            c.Query("SELECT id FROM artist WHERE name IN ('Iron Mirrors', 'Echo and the Bunnymen') ORDER BY name DESC", r => r.GetInt64(0)));
+        var rows = echo.Select(track => new DraftRow(new ExposureEntry("library", 1, null, null, track), track)).ToArray();
+        Assert.That(await rig.Store.PublishAsync([
+            new EditionDraft(EditionCatalog.Mix, 1, day, rows)
+            {
+                Subtitle = "Rock · Iron Mirrors and Echo and the Bunnymen",
+                Artists = artistIds,
+            },
+            new EditionDraft(EditionCatalog.Mix, 2, day, rows)
+            {
+                Subtitle = "Echo and the Bunnymen",
+                Artists = [artistIds[1]],
+            },
+        ]), Is.True);
+
+        var states = (await rig.Store.StatesAsync()).Where(state => state.List == EditionCatalog.Mix).ToArray();
+        var expected = new[] { "Rock · Iron Mirrors" + conjunction + "Echo and the Bunnymen", "Echo and the Bunnymen" };
+        Assert.That(states.Select(state => state.Subtitle), Is.EqualTo(expected));
+        var editions = await Task.WhenAll(states.Select(state => rig.Store.OpenAsync(state.IssueId!.Value)));
+        Assert.That(editions.Select(edition => edition!.Subtitle), Is.EqualTo(expected));
+    }
+
     [Test]
     public async Task TheNextNightBringsANewEditionAndThePreviousOneStaysWithinReach()
     {

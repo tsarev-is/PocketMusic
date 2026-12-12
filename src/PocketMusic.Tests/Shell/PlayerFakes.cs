@@ -200,7 +200,7 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
         /// A number below zero is a track outside the collection, as in the app.
         /// </summary>
         public PlaybackTrack Track(long id) => Core.NetworkTracks.NetworkTrackIds.IsNetwork(id)
-            ? new(id, $"Трек сети {-id}", Core.NetworkTracks.NetworkTrackIds.UriOf(NetworkId(id)), Artist: "Чужой", DurationMs: 240_000, RecordingId: id) { NetworkId = NetworkId(id), IsRefused = Refused.Contains(id) } : new(id, $"Трек {id}", FileVersions.TryGetValue(id, out var file) ? file.Path : id.ToString(), ReleaseId: Releases.GetValueOrDefault(id, 7),
+            ? new(id, $"Трек сети {-id}", Core.NetworkTracks.NetworkTrackIds.UriOf(NetworkId(id)), Artist: "Чужой", ArtworkHash: WithArtwork ? "art" + id : null, DurationMs: 240_000, RecordingId: id) { NetworkId = NetworkId(id), IsRefused = Refused.Contains(id) } : new(id, $"Трек {id}", FileVersions.TryGetValue(id, out var file) ? file.Path : id.ToString(), ReleaseId: Releases.GetValueOrDefault(id, 7),
             Artist: "Исполнитель", Album: "Альбом", ArtworkHash: WithArtwork ? "art" + id : null, DurationMs: 240_000)
             { IsDownloadedWebm = DownloadedWebm.Contains(id), LyricsOffsetMs = file.OffsetMs };
 

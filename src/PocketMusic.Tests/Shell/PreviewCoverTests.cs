@@ -42,7 +42,20 @@ public sealed class PreviewCoverTests
         session.SetPreviewCover("YouTubeMusic:creep", AudioFiles.Fixture("cover-blue.png"));
         await playback.StartPreview(Item("YouTubeMusic:creep"));
         ShellHarness.PumpUntil(() => session.Cover is not null);
-        Assert.That(session.Cover, Is.Not.Null);
+        var first = session.Cover;
+        var changes = new List<CoverImage?>();
+        session.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(PlaybackSession.Cover))
+                changes.Add(session.Cover);
+        };
+        Assert.That(session.Queue.Current, Is.Null);
+        for (var i = 0; i < 20; i++)
+            playback.RaiseState();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.That(session.Cover, Is.SameAs(first));
+        Assert.That(changes, Is.Empty);
+
         await playback.EndPreview();
         ShellHarness.PumpUntil(() => session.Cover is null);
         Assert.That(session.Cover, Is.Null);

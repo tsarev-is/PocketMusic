@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Reactive;
 using PocketMusic.Core.Playback;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Texts;
@@ -117,6 +118,18 @@ internal sealed class EqualizerPanel : StackPanel
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
+
+        // The Fluent slider reads these brushes from its nearest resource scope.
+        this.GetResourceObservable("Accent").Subscribe(new AnonymousObserver<object?>(accent =>
+        {
+            if (accent is not Avalonia.Media.IBrush brush) return;
+            foreach (var key in new[] { "SliderThumbBackground", "SliderTrackValueFill" })
+            {
+                _bandStrip.Resources[key] = brush;
+                _bandStrip.Resources[key + "PointerOver"] = brush;
+                _bandStrip.Resources[key + "Pressed"] = brush;
+            }
+        }));
 
         _reset = SettingsLayout.Button(EqualizerTexts.Reset, () => _ = _model.ResetAsync());
         _reset.Name = "EqualizerReset";

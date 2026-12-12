@@ -524,7 +524,7 @@ public sealed class ResumePointStore
                 RadioSeedKind.Playlist => ResumeObjectType.PlaylistRadio,
                 _ => throw new ArgumentOutOfRangeException(nameof(queue)),
             };
-            return new(type, seed.Id, true, queue.Source?.Title);
+            return new(type, seed.Id, true, seed.Kind == RadioSeedKind.Taste ? "" : queue.Source?.Title);
         }
 
         var hasSourceEntries = queue.Source is not null;

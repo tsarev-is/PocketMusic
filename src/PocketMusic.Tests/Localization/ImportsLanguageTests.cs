@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.IO.Compression;
+using PocketMusic.Core.Text;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
@@ -62,6 +64,39 @@ public sealed class ImportsLanguageTests
         finally
         {
             window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task AnOpenVkArchiveErrorFollowsTheLanguageWithoutReadingTheFileAgain()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var model = new AccountTransferViewModel(Service(library), new Picker(), new LocalFileSystem(), new TestLog().For<AccountTransferViewModel>());
+        var target = new AccountTransferRef(Source: "vk");
+        model.Initialize(target);
+        var path = Path.Combine(library.Root, "wrong.zip");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        using (var entry = new StreamWriter(zip.CreateEntry("wrong.txt").Open()))
+            entry.WriteLine("wrong archive");
+
+        var previous = UiLanguage.Of(CultureInfo.CurrentUICulture.Name) ?? UiLanguage.Russian;
+        UiLanguage.Apply(UiLanguage.English);
+        var window = DesignTestApp.Show(new AccountTransferView(model, target, new Navigator()));
+        try
+        {
+            await model.ReadAsync(new HistoryFileChoice("wrong.zip", path));
+            File.Delete(path);
+            Assert.That(model.Phase, Is.EqualTo(AccountTransferPhase.Error));
+            Assert.That(Texts(window), Does.Contain("Doesn't look like a VK data archive"));
+            UiLanguage.Apply(UiLanguage.Russian);
+            Assert.That(Texts(window), Does.Contain("Не похоже на архив данных VK"));
+            UiLanguage.Apply(UiLanguage.English);
+            Assert.That(Texts(window), Does.Contain("Doesn't look like a VK data archive"));
+        }
+        finally
+        {
+            window.Close();
+            UiLanguage.Apply(previous);
         }
     }
 

@@ -96,4 +96,11 @@
   <data name="Library.Folders.Many" xml:space="preserve"><value>папок</value></data>
   <data name="Car.Back15" xml:space="preserve"><value>Назад 15 с</value></data>
   <data name="Car.Forward30" xml:space="preserve"><value>Вперёд 30 с</value></data>
+  <data name="Radio.MoodCalm" xml:space="preserve"><value>Спокойное</value></data>
+  <data name="Radio.MoodDance" xml:space="preserve"><value>Танцевальное</value></data>
+  <data name="Radio.MoodEnergetic" xml:space="preserve"><value>Энергичное</value></data>
+  <data name="Radio.MoodFocus" xml:space="preserve"><value>Для работы</value></data>
+  <data name="Radio.MoodRun" xml:space="preserve"><value>Бег</value></data>
+  <data name="Radio.MoodSad" xml:space="preserve"><value>Грустное</value></data>
+  <data name="Radio.Seed" xml:space="preserve"><value>Радио</value></data>
 </root>

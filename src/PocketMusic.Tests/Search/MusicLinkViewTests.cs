@@ -1,3 +1,5 @@
+using Avalonia;
+using Avalonia.Styling;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
@@ -60,13 +62,13 @@ public sealed class MusicLinkViewTests
         internal Button? Card => Rig.View.GetVisualDescendants().OfType<Button>().FirstOrDefault(c => c.Name == "MusicLinkCard");
         internal string? Label => Card is { } card ? AutomationProperties.GetName(card) : null;
 
-        internal Screen(double scale = 1, SearchSessionStore? store = null, bool online = true, FakeArtwork? artwork = null)
+        internal Screen(double scale = 1, SearchSessionStore? store = null, bool online = true, FakeArtwork? artwork = null, ThemeVariant? theme = null)
         {
             var settings = new MemorySettings();
             if (online)
                 settings.Set(SearchViewModel.ModeKey, nameof(SearchMode.FindAndDownload));
             Rig = SearchRig.Start(golden: false, scale: scale, online: library => OnlineRig.Create(library, Source, Network, artwork: artwork),
-                settings: settings, resolver: Resolver, session: library => Store = store ?? new(library.Writer, library.Time));
+                settings: settings, resolver: Resolver, session: library => Store = store ?? new(library.Writer, library.Time), theme: theme);
             Shell.Navigator.Pages.Register<NetworkAlbumRef>(album => album, _ => new Border());
             Shell.Navigator.Pages.Register<NetworkArtistRef>(artist => artist, _ => new Border());
         }
@@ -79,6 +81,14 @@ public sealed class MusicLinkViewTests
         }
 
         public ValueTask DisposeAsync() => Shell.DisposeAsync();
+    }
+
+    internal static async Task CheckResolvedAlbumContrast(ThemeVariant theme, Action<ShellHarness, Visual, string[]> check)
+    {
+        await using var screen = new Screen(theme: theme);
+        await screen.Model.SetQueryAsync(Album, SearchInput.Pasted);
+        screen.Wait(() => screen.Label?.Contains("Radiohead · OK Computer", StringComparison.Ordinal) == true);
+        check(screen.Shell, screen.Card!, ["Apple Music · альбом", "Radiohead · OK Computer"]);
     }
 
     [AvaloniaTest]

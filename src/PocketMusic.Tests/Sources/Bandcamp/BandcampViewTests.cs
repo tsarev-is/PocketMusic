@@ -175,6 +175,7 @@ public sealed class BandcampViewTests
                 Is.EqualTo(closedTitle.TranslatePoint(default, paidAlbum)!.Value.X).Within(1));
             Assert.That(closedTitle.TextWrapping, Is.EqualTo(TextWrapping.Wrap));
             Assert.That(closedTitle.TextTrimming, Is.EqualTo(TextTrimming.None));
+            Assert.That(closedTitle.MaxLines, Is.Zero, "purchase-only tracks can show their full title");
             Assert.That(paidAlbum.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == OnlineSearchTexts.BandcampFree), Is.False);
             Assert.That(paidAlbum.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == OnlineSearchTexts.BandcampPurchase), Is.True);
         });

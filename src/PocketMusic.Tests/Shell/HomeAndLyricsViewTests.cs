@@ -277,7 +277,7 @@ public sealed class HomeAndLyricsViewTests
         var kinds = new[] { ResumeObjectType.Queue, ResumeObjectType.MyRadio, ResumeObjectType.ArtistRadio,
             ResumeObjectType.AlbumRadio, ResumeObjectType.PlaylistRadio, ResumeObjectType.TrackRadio };
         var titles = new[] { "Очередь", "Моё радио", "Радио · Группа", "Радио · Альбом", "Радио · Дорога", "Радио · Песня" };
-        shell.HomeSource.Snapshot = new(10, kinds.Select((kind, i) => FakeHomeSource.Item(i, titles[i]) with { ObjectType = kind }).ToList(), [], 0);
+        shell.HomeSource.Snapshot = new(10, kinds.Select((kind, i) => FakeHomeSource.Item(kind == ResumeObjectType.MyRadio ? 0 : i, titles[i]) with { ObjectType = kind }).ToList(), [], 0);
         await shell.Home.RefreshAsync();
         shell.Pump();
         var tiles = shell.Get<UniformGrid>("ContinueTiles").Children.OfType<ContinueTile>().ToArray();

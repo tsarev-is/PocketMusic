@@ -21,6 +21,7 @@ public sealed partial class WishlistRecheckViewModel : ObservableObject
     private readonly TimeProvider _time;
     private readonly ILogger<WishlistRecheckViewModel> _logger;
     private bool _saving;
+    private RecheckRun? _lastRun;
 
     /// <summary>
     /// Creates the model.
@@ -48,8 +49,7 @@ public sealed partial class WishlistRecheckViewModel : ObservableObject
     /// <summary>
     /// The last pass, or <see langword="null"/> before the first one.
     /// </summary>
-    [ObservableProperty]
-    public partial string? Summary { get; private set; }
+    public string? Summary => _lastRun is { } run ? RecheckTexts.Summary(run, _recheck.IsRunning, _time.GetLocalNow()) : null;
 
     /// <summary>
     /// The limit of the day.
@@ -93,7 +93,8 @@ public sealed partial class WishlistRecheckViewModel : ObservableObject
             {
                 IsOn = _recheck.Enabled;
                 Limit = _recheck.Limit;
-                Summary = run is null ? null : RecheckTexts.Summary(run, _recheck.IsRunning, _time.GetLocalNow());
+                _lastRun = run;
+                OnPropertyChanged(nameof(Summary));
             });
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)

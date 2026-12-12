@@ -31,8 +31,6 @@ public sealed class SeekBar : StackPanel
     private readonly Stopwatch lastPaint = new();
     private readonly DispatcherTimer positionTimer = new();
     private static readonly TimeSpan PlaybackInterval = TimeSpan.FromMilliseconds(250);
-    private static readonly TimeSpan SpokenInterval = TimeSpan.FromSeconds(5);
-    private readonly Stopwatch spokenName = new();
     private bool ownSeek;
 
     /// <summary>
@@ -212,16 +210,13 @@ public sealed class SeekBar : StackPanel
         thumb.IsVisible = bubble.IsVisible = gesture.Active;
         thumb.Margin = new(Math.Clamp(edge - 8, 0, Math.Max(0, track.Bounds.Width - 16)), 0, 0, 0);
         bubble.Margin = new(Math.Clamp(edge - bubble.DesiredSize.Width / 2, 0, Math.Max(0, track.Bounds.Width - bubble.DesiredSize.Width)), 0, 0, 0);
-        // Playback moves the bar four times a second. The slider's name follows at most every five seconds and is a live region only
-        // for the owner's own seek, so the screen reader is not flooded with changes nobody asked for.
+        // Refresh the accessible position with the label. Only an explicit seek is announced as a live update.
         if (!ownSeek && !gesture.Active)
-        {
             AutomationProperties.SetLiveSetting(track, AutomationLiveSetting.Off);
-            if (spokenName.IsRunning && spokenName.Elapsed < SpokenInterval) return;
-        }
         ownSeek = false;
-        spokenName.Restart();
-        AutomationProperties.SetName(track, string.Format(Strings.SeekPosition, Strings.Seek, TextFormat.SpokenTime(time), TextFormat.SpokenTimeGenitive(total)));
+        var name = string.Format(Strings.SeekPosition, Strings.Seek, TextFormat.SpokenTime(time), TextFormat.SpokenTimeGenitive(total));
+        if (AutomationProperties.GetName(track) != name)
+            AutomationProperties.SetName(track, name);
     }
 
     private sealed class RangeTrack(SeekBar owner) : Grid

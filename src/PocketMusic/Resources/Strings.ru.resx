@@ -1100,13 +1100,7 @@
   <data name="Recommendations.Languages" xml:space="preserve"><value>Языки</value></data>
   <data name="Recommendations.Less" xml:space="preserve"><value>Меньше нового</value></data>
   <data name="Recommendations.LessLike" xml:space="preserve"><value>Меньше такого</value></data>
-  <data name="Recommendations.MoodCalm" xml:space="preserve"><value>Спокойное</value></data>
-  <data name="Recommendations.MoodDance" xml:space="preserve"><value>Танцевальное</value></data>
-  <data name="Recommendations.MoodEnergetic" xml:space="preserve"><value>Энергичное</value></data>
-  <data name="Recommendations.MoodFocus" xml:space="preserve"><value>Для работы</value></data>
   <data name="Recommendations.MoodNotSelected" xml:space="preserve"><value>{0}, настроение радио, не выбрано</value></data>
-  <data name="Recommendations.MoodRun" xml:space="preserve"><value>Бег</value></data>
-  <data name="Recommendations.MoodSad" xml:space="preserve"><value>Грустное</value></data>
   <data name="Recommendations.MoodSelected" xml:space="preserve"><value>{0}, настроение радио, выбрано</value></data>
   <data name="Recommendations.Moods" xml:space="preserve"><value>Настроение радио</value></data>
   <data name="Recommendations.More" xml:space="preserve"><value>Больше нового</value></data>
@@ -1418,6 +1412,8 @@
   <data name="Editions.Hint.NoListensText" xml:space="preserve"><value>Послушайте немного, и здесь появятся треки</value></data>
   <data name="Editions.Hint.NoReleases" xml:space="preserve"><value>Новинок нет</value></data>
   <data name="Editions.Hint.NoReleasesText" xml:space="preserve"><value>Подпишитесь на исполнителей, чтобы видеть их новинки</value></data>
+  <data name="Editions.Hint.NoMoodEdition" xml:space="preserve"><value>Выпуска пока нет</value></data>
+  <data name="Editions.Hint.SoundUnavailable" xml:space="preserve"><value>Анализ звучания недоступен</value></data>
   <data name="Editions.Hint.NotReady" xml:space="preserve"><value>Выпуск ещё собирается</value></data>
   <data name="Editions.Hint.NotReadyText" xml:space="preserve"><value>Он появится здесь сам</value></data>
   <data name="Editions.Hint.NothingForgotten" xml:space="preserve"><value>Забытых треков нет</value></data>
@@ -1434,7 +1430,6 @@
   <data name="Editions.Loading" xml:space="preserve"><value>Загрузка</value></data>
   <data name="Editions.Mixes" xml:space="preserve"><value>Миксы</value></data>
   <data name="Editions.MoodHint" xml:space="preserve"><value>Появится после недели прослушиваний с анализом звучания</value></data>
-  <data name="Editions.MyRadio" xml:space="preserve"><value>Моё радио</value></data>
   <data name="Editions.MyRadioHint" xml:space="preserve"><value>Вся коллекция по вашему вкусу</value></data>
   <data name="Editions.NoSource" xml:space="preserve"><value>Источник не найден</value></data>
   <data name="Editions.NoSpace" xml:space="preserve"><value>Мало места</value></data>
@@ -1452,7 +1447,6 @@
   <data name="Editions.PreviewPending" xml:space="preserve"><value>Ищем фрагмент</value></data>
   <data name="Editions.Previous" xml:space="preserve"><value>Прошлый выпуск</value></data>
   <data name="Editions.Queued" xml:space="preserve"><value>В очереди</value></data>
-  <data name="Editions.Radio" xml:space="preserve"><value>Радио</value></data>
   <data name="Editions.RadioEnded" xml:space="preserve"><value>Похожие треки закончились</value></data>
   <data name="Editions.ReadFailed" xml:space="preserve"><value>Не удалось прочитать данные на телефоне.</value></data>
   <data name="Editions.Refuse" xml:space="preserve"><value>Не интересно</value></data>
@@ -3069,4 +3063,14 @@
   <data name="Upgrades.WontTurnOnNoData" xml:space="preserve"><value>Не включится, нет данных: {0}</value></data>
   <data name="Upgrades.Yield" xml:space="preserve"><value>Улучшены {0} % треков</value></data>
   <data name="Downloads.Episode" xml:space="preserve"><value>Скачивается эпизод „{0}“</value></data>
+  <data name="A11y.ScrollLineUp" xml:space="preserve"><value>На строку вверх</value></data>
+  <data name="A11y.ScrollPageUp" xml:space="preserve"><value>На страницу вверх</value></data>
+  <data name="A11y.ScrollPageDown" xml:space="preserve"><value>На страницу вниз</value></data>
+  <data name="A11y.ScrollLineDown" xml:space="preserve"><value>На строку вниз</value></data>
+  <data name="A11y.ScrollLineLeft" xml:space="preserve"><value>На столбец влево</value></data>
+  <data name="A11y.ScrollPageLeft" xml:space="preserve"><value>На страницу влево</value></data>
+  <data name="A11y.ScrollPageRight" xml:space="preserve"><value>На страницу вправо</value></data>
+  <data name="A11y.ScrollLineRight" xml:space="preserve"><value>На столбец вправо</value></data>
+  <data name="A11y.ScrollPosition" xml:space="preserve"><value>Положение прокрутки</value></data>
+  <data name="Search.ShortPlaceholder" xml:space="preserve"><value>Исполнитель, альбом, трек…</value></data>
 </root>

@@ -4,9 +4,17 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
+using Avalonia.Styling;
+using Microsoft.Extensions.DependencyInjection;
 using Avalonia.VisualTree;
+using PocketMusic.Core.Playback;
+using PocketMusic.Core.Recommendations.Editions;
+using PocketMusic.Core.Recommendations.Endless;
+using PocketMusic.Player;
 using PocketMusic.Resources;
+using PocketMusic.Texts;
 using PocketMusic.Shell;
+using PocketMusic.Tests.LibraryUi;
 using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests.Localization;
@@ -58,6 +66,100 @@ public sealed class ShellLanguageSwitchTests
                 Assert.That(AutomationProperties.GetName(Find<Button>(view, "TabButton.Library")),
                     Does.StartWith(Strings.ResourceManager.GetString("Shell.Library", TestLanguage.English)!));
             });
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task ARecreatedActivityRequestsLightIconsOverTheRestoredPlayerInLightTheme()
+    {
+        await using var harness = ShellHarness.Create(theme: ThemeVariant.Light);
+        harness.StartAlbum();
+        harness.OpenNowPlaying();
+        var previous = App.Services;
+        var requested = new List<bool>();
+        var host = new HostAppearance(_ => { }, requested.Add, () => null, () => TimeSpan.FromMilliseconds(400));
+        using var services = new ServiceCollection().AddSingleton(harness.Shell).AddSingleton(host).BuildServiceProvider();
+        App.Services = services;
+        try
+        {
+            using var language = TestLanguage.Use("en");
+            harness.Shell.DropPageViews();
+            harness.Window.Content = ((App)Application.Current!).CreateActivityView(host);
+            harness.Pump();
+            Assert.That(requested, Is.Not.Empty.And.All.True);
+            Assert.That(harness.Shell.IsNowPlayingOpen, Is.True);
+
+            harness.Shell.CloseNowPlaying();
+            harness.Pump();
+            Assert.That(requested.Last(), Is.False);
+        }
+        finally
+        {
+            App.Services = previous;
+        }
+    }
+
+    [AvaloniaTest]
+    [TestCase("track", "Радио · Трек", "Radio · Трек")]
+    [TestCase("artist", "Радио · Исполнитель", "Radio · Исполнитель")]
+    [TestCase("album", "Радио · Альбом", "Radio · Альбом")]
+    [TestCase("playlist", "Радио · Плейлист", "Radio · Плейлист")]
+    [TestCase("mine", "Моё радио", "My Radio")]
+    [TestCase("mix", "Микс 2", "Mix 2")]
+    [TestCase("old mix", "Микс 2", "Mix 2")]
+    [TestCase("weekly mood", "Медленные вечера · пост-рок", "Slow evenings · пост-рок")]
+    [TestCase("old weekly mood", "Медленные вечера · пост-рок", "Slow evenings · пост-рок")]
+    [TestCase("discoveries", "Открытия недели", "Weekly Discoveries")]
+    public async Task PlayingSourcesFollowTheNewLanguageAcrossActivityAndSnapshotRestoration(string kind, string russian, string english)
+    {
+        using var language = TestLanguage.Use("ru");
+        await using var harness = ShellHarness.Create();
+        await UiCollection.Seed(harness.Library);
+        var day = new DateOnly(2026, 12, 1);
+        var source = kind switch
+        {
+            "mine" => RadioSeed.MyRadio.ToSource(russian),
+            "mix" => EditionCatalog.Source(new Edition(8, EditionCatalog.Mix, 2, day, [])),
+            "old mix" => new QueueSource(EditionCatalog.Mix.Generator, "issue:8", russian),
+            "weekly mood" => EditionCatalog.Source(new Edition(9, EditionCatalog.WeeklyMood, 0, day, []) { Subtitle = russian }),
+            "old weekly mood" => new QueueSource(EditionCatalog.WeeklyMood.Generator, "7", russian),
+            "discoveries" => EditionCatalog.Source(new Edition(5, EditionCatalog.Discoveries, 0, day, [])),
+            _ => new RadioSeed(Enum.Parse<RadioSeedKind>(kind, ignoreCase: true), 1).ToSource(russian),
+        };
+        bool radio = RadioSeed.Of(source) is not null;
+        await harness.Playback.PlayContext(new QueueContext(source, [1L]));
+        harness.OpenNowPlaying();
+        AssertLabels(russian);
+
+        var store = new PlaybackSnapshotStore(harness.Library.Writer, harness.Library.Time, harness.Library.Log.For<PlaybackSnapshotStore>());
+        await store.SaveAsync(new PlaybackSnapshot(harness.Session.Queue, 0), writeQueue: true);
+        using var newLanguage = TestLanguage.Use("en");
+        harness.Shell.DropPageViews();
+        harness.Window.Content = new ShellView { DataContext = harness.Shell, Clock = harness.Playback.Clock };
+        Assert.That(harness.Session.IsPlaying, Is.True);
+        AssertLabels(english);
+
+        var restored = await store.ReadAsync();
+        Assert.That(restored.Queue.Source, Is.EqualTo(source));
+        harness.Playback.Engine.Restore(restored);
+        AssertLabels(english);
+
+        void AssertLabels(string title)
+        {
+            harness.Pump();
+            var root = (ShellView)harness.Window.Content!;
+            Assert.That((Find<Button>(root, "SourceButton").Content as TextBlock)?.Text, Does.Contain(title));
+            Assert.That(ShellTexts.FromSource(harness.Session.Queue.Source), Does.Contain(title));
+            if (radio)
+            {
+                harness.Shell.CloseNowPlaying();
+                root.FinishTransitions();
+                harness.Pump();
+                Assert.That(Find<TextBlock>(root, "MiniArtist").Text, Does.Contain(title));
+                var mini = Find<MiniPlayerView>(root, "MiniPlayer");
+                Assert.That(AutomationProperties.GetName(mini.OpenButton), Does.Contain(title));
+                harness.Shell.OpenNowPlaying();
+            }
         }
     }
 

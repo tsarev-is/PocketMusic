@@ -268,7 +268,7 @@ public sealed class CarCatalogue
             }
 
             var rows = edition.Rows.Where(r => r is { Playable: true, TrackId: not null }).Select(r => r.TrackId!.Value).ToArray();
-            return new CarTrackList(new QueueSource(edition.List.Generator, edition.PlaylistId?.ToString(CultureInfo.InvariantCulture), edition.Title),
+            return new CarTrackList(EditionCatalog.Source(edition) with { Id = edition.PlaylistId?.ToString(CultureInfo.InvariantCulture) },
                 await ShownAsync(rows, cancellationToken).ConfigureAwait(false), IsEdition: true);
         }
 

@@ -66,6 +66,16 @@ public sealed class ThemeContrastSweepTests
             }
 
             await CheckSearch(theme, Check);
+            await MusicLinkViewTests.CheckResolvedAlbumContrast(theme, (shell, view, expected) =>
+            {
+                foreach (var label in expected)
+                    Check("Resolved music link", shell, view, label);
+            });
+            await Discography.DiscographyViewTests.CheckNetworkAlbumContrast(theme, (shell, view, expected) =>
+            {
+                foreach (var label in expected)
+                    Check("Network album track", shell, view, label);
+            });
             await CheckLibrary(theme, Check);
             await CheckShell(theme, Check);
 

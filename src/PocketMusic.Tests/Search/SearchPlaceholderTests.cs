@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Headless.NUnit;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -26,6 +28,29 @@ public sealed class SearchPlaceholderTests
             Is.EqualTo(ArtworkPlaceholders.ForAlbum("Radiohead", "OK Computer")));
         Assert.That(ArtworkPlaceholders.ForNetworkRelease("Radiohead", "OK Computer", null),
             Is.EqualTo(ArtworkPlaceholders.ForAlbum("Radiohead", "OK Computer")));
+    }
+
+    [AvaloniaTest]
+    [TestCase(1)]
+    [TestCase(2)]
+    public void TheRussianQueryHintFitsOrTrimsWithAnEllipsis(double scale)
+    {
+        using var language = TestLanguage.Use("ru");
+        var field = new SearchField(() => { }, () => { }) { CanListen = true };
+        var window = DesignTestApp.Show(field, font: new DesignControlTests.Font(scale), width: 360);
+        try
+        {
+            var hint = ShellHarness.Find<TextBlock>(field, "SearchPlaceholder")!;
+            Assert.That(hint.Text, Is.EqualTo("Исполнитель, альбом, трек…").Or.EqualTo(SearchTexts.Placeholder));
+            Assert.That(hint.TextTrimming, Is.EqualTo(TextTrimming.CharacterEllipsis));
+            Assert.That(hint.Bounds.Width, Is.LessThanOrEqualTo(field.Box.Bounds.Width));
+            if (scale == 2)
+                Assert.That(hint.TextLayout.TextLines.Single().HasCollapsed, Is.True);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaTest]

@@ -1,3 +1,4 @@
+using PocketMusic.Core.Analysis.Sound;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
@@ -87,6 +88,7 @@ public sealed class EditionViewModel : ObservableObject
     private readonly DiscoveryShelf? _shelf;
     private readonly OfferActions? _offers;
     private readonly LibraryEvents? _library;
+    private readonly SoundModelInstaller? _soundModel;
     private long? _issue, _seen;
     private EditionState? _state;
     private Edition? _edition;
@@ -122,8 +124,11 @@ public sealed class EditionViewModel : ObservableObject
     /// <param name="network">
     /// The actions of the tracks outside the collection, and whether they can play now.
     /// </param>
+    /// <param name="soundModel">
+    /// Availability of the analysis required by the weekly mood.
+    /// </param>
     public EditionViewModel(EditionRef target, EditionStore store, TimeProvider clock, ILogger<EditionViewModel> logger, DiscoveryShelf? shelf = null, OfferActions? offers = null,
-        LibraryEvents? library = null, NetworkTrackActions? network = null)
+        LibraryEvents? library = null, NetworkTrackActions? network = null, SoundModelInstaller? soundModel = null)
     {
         Network = network;
         _target = target;
@@ -133,6 +138,7 @@ public sealed class EditionViewModel : ObservableObject
         _shelf = target.Generator == EditionCatalog.Discoveries.Generator && (target.IssueId is null || target.FromHome) ? shelf : null;
         _offers = offers;
         _library = library;
+        _soundModel = soundModel;
         List = EditionCatalog.Find(target.Generator) ?? EditionCatalog.Mix;
         _timer = new EditionTimer(clock, Refresh);
     }
@@ -200,6 +206,7 @@ public sealed class EditionViewModel : ObservableObject
         _active = true;
         _timer.Start();
         _store.Changed += Schedule;
+        if (List == EditionCatalog.WeeklyMood && _soundModel is { MayDownload: false }) _soundModel.Changed += Schedule;
         if (_offers is not null)
         {
             _offers.Offers.DownloadsChanged += OnDownloads;
@@ -230,6 +237,7 @@ public sealed class EditionViewModel : ObservableObject
         _active = false;
         _timer.Stop();
         _store.Changed -= Schedule;
+        if (List == EditionCatalog.WeeklyMood && _soundModel is { MayDownload: false }) _soundModel.Changed -= Schedule;
         if (_offers is not null)
         {
             _offers.Offers.DownloadsChanged -= OnDownloads;
@@ -494,7 +502,7 @@ public sealed class EditionViewModel : ObservableObject
         }
         else
         {
-            var (title, text) = EditionTexts.Hint(_state.Hint ?? EditionHint.NotReady);
+            var (title, text) = EditionTexts.Hint(_state, _soundModel?.IsOffered == true);
             items.Add(new HintItem(title, text, Previous is not null));
         }
 

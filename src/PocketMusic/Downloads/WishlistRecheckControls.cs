@@ -109,12 +109,15 @@ internal static class WishlistRecheckControls
         summary.Name = "RecheckSummary";
         summary.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         var header = new StackPanel { Name = "RecheckHeader", Margin = new Thickness(16, 0), Children = { toggle, summary } };
-        ViewLifetime.Observe(header, model, _ =>
+        void Render()
         {
             toggle.IsOn = model.IsOn;
-            summary.Text = model.Summary ?? "";
-            summary.IsVisible = model.Summary is not null;
-        });
+            var text = model.Summary;
+            summary.Text = text ?? "";
+            summary.IsVisible = text is not null;
+        }
+        ViewLifetime.Observe(header, model, _ => Render());
+        ViewLifetime.ObserveLanguage(header, Render);
         return header;
     }
 }
