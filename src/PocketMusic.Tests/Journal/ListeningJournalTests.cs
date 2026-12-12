@@ -416,7 +416,7 @@ public sealed class ListeningJournalTests
     }
 
     [Test]
-    public async Task OutputRouteAndSignalIgnore_CoversBluetoothCarM1MidTrackSwitchAndAllInterruptions()
+    public async Task OutputRouteAndSignalIgnore_CoversBluetoothCarMidTrackSwitchAndAllInterruptions()
     {
         await using var harness = await JournalHarness.CreateAsync(_directory);
 
@@ -430,8 +430,8 @@ public sealed class ListeningJournalTests
         harness.PlaySeconds(20, 60);
         harness.Journal.Transition(null, JournalTransitionIntent.Completed);
 
-        // 2. Car Bluetooth stereo in M1 -> recorded as bt_headphones + "CAR-BT"; skip within 2s -> route_change_skip!
-        harness.Journal.RouteChanged(new OutputDevice(OutputKind.Bluetooth, "CAR-BT"));
+        // 2. Confirmed car Bluetooth stereo -> recorded as bt_car + "CAR-BT"; skip within 2s -> route_change_skip!
+        harness.Journal.RouteChanged(new OutputDevice(OutputKind.Car, "CAR-BT"));
         harness.Clock.Advance(TimeSpan.FromMilliseconds(300));
         var e2 = AlbumEntry(2, 11, "1", PlaybackInitiator.Auto);
         harness.Journal.SoundStarted(e2, 101, 120_000);
@@ -475,7 +475,7 @@ public sealed class ListeningJournalTests
             Assert.That(events[0].RouteName, Is.EqualTo("WH-1000XM4"));
             Assert.That(events[0].SignalIgnore, Is.Null);
 
-            Assert.That(events[1].Route, Is.EqualTo(EventRoute.BtHeadphones));
+            Assert.That(events[1].Route, Is.EqualTo(EventRoute.BtCar));
             Assert.That(events[1].RouteName, Is.EqualTo("CAR-BT"));
             Assert.That(events[1].EndReason, Is.EqualTo(PlayEndReason.SkipNext));
             Assert.That(events[1].SignalIgnore, Is.EqualTo(SignalIgnoreReason.RouteChangeSkip));

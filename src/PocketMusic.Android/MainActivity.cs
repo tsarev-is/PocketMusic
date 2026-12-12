@@ -70,6 +70,7 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnResume();
         IsResumed = true;
+        MainApplication.Services.GetRequiredService<AudioOutputMonitor>().Refresh();
         SetInBackground(false);
         MainApplication.Services.GetRequiredService<PocketMusic.Core.Sources.Soulseek.SoulseekSession>().SetForeground(true);
 
@@ -412,6 +413,8 @@ public class MainActivity : AvaloniaMainActivity
     public override void OnRequestPermissionsResult(int requestCode, string[] permissions, [global::Android.Runtime.GeneratedEnum] Permission[] grantResults)
     {
         base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == AndroidCarAccess.PermissionRequest)
+            MainApplication.Services.GetRequiredService<AndroidCarAccess>().Complete(grantResults.FirstOrDefault(Permission.Denied) == Permission.Granted);
         if (requestCode == Import.AndroidPhoneMusic.ReadRequest)
             MainApplication.Services.GetRequiredService<Import.AndroidPhoneMusic>().Complete(this, requestCode, grantResults.FirstOrDefault(Permission.Denied) == Permission.Granted);
         if (requestCode == PocketMusic.Android.Search.AndroidSpeechInput.PermissionRequest)
@@ -434,6 +437,7 @@ public class MainActivity : AvaloniaMainActivity
         if (Current == this)
         {
             ((AndroidCoverPicker)MainApplication.Services.GetRequiredService<PocketMusic.Library.IImagePicker>()).Complete(null);
+            MainApplication.Services.GetRequiredService<AndroidCarAccess>().Complete(false);
             Current = null;
             MainApplication.Services.GetRequiredService<MediaControllerPlaybackService>().Disconnect();
         }

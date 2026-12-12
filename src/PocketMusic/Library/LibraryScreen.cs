@@ -239,7 +239,8 @@ public sealed partial class LibraryScreen : Grid
             RegisterMode();
             WatchRows();
         }
-        else if (e.PropertyName is nameof(ShellViewModel.IsInBackground) or nameof(ShellViewModel.IsContentCovered)) WatchRows();
+        else if (e.PropertyName is nameof(ShellViewModel.IsInBackground) or nameof(ShellViewModel.IsContentCovered)
+            or nameof(ShellViewModel.IsCarModeOpen)) WatchRows();
     }
     private void ScrollToTop() => list.ScrollIntoView(0);
     private void Schedule()

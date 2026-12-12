@@ -7,6 +7,7 @@ internal sealed class TestSettingsStore : ISettingsStore
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
 
     public event Action<string>? Changed;
+    internal Func<string, Task>? Persist { get; set; }
 
     public T Get<T>(SettingKey<T> key)
     {
@@ -22,7 +23,7 @@ internal sealed class TestSettingsStore : ISettingsStore
         if (next is null) _values.Remove(key.Name);
         else _values[key.Name] = next;
         Changed?.Invoke(key.Name);
-        return Task.CompletedTask;
+        return Persist?.Invoke(key.Name) ?? Task.CompletedTask;
     }
 
     public void Reload()

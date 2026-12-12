@@ -3,7 +3,7 @@ using PocketMusic.Core.Settings;
 namespace PocketMusic.Core.Playback;
 
 /// <summary>
-/// The kinds of output that keep a setting of their own: the segments «Динамик», «Наушники», «Bluetooth».
+/// The kinds of output that keep a setting of their own: the segments «Динамик», «Наушники», «Bluetooth», «Машина».
 /// </summary>
 public enum EqualizerProfile
 {
@@ -21,6 +21,11 @@ public enum EqualizerProfile
     /// Bluetooth devices.
     /// </summary>
     Bluetooth,
+
+    /// <summary>
+    /// Bluetooth devices the owner has confirmed as cars.
+    /// </summary>
+    Car,
 }
 
 /// <summary>
@@ -56,11 +61,16 @@ public static class EqualizerSettings
     public static readonly SettingKey<EqualizerCurve> Bluetooth = Curve("playback.eq.bluetooth");
 
     /// <summary>
+    /// The curve shared by confirmed cars, initialized on the first confirmation.
+    /// </summary>
+    public static readonly SettingKey<EqualizerCurve> Car = Curve("playback.eq.car");
+
+    /// <summary>
     /// Every key of the equalizer.
     /// </summary>
     public static IReadOnlySet<string> Names { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        Enabled.Name, Shared.Name, Speaker.Name, Wired.Name, Bluetooth.Name,
+        Enabled.Name, Shared.Name, Speaker.Name, Wired.Name, Bluetooth.Name, Car.Name,
     };
 
     /// <summary>
@@ -74,6 +84,7 @@ public static class EqualizerSettings
     /// </returns>
     public static EqualizerProfile ProfileOf(OutputKind output) => output switch
     {
+        OutputKind.Car => EqualizerProfile.Car,
         OutputKind.Speaker => EqualizerProfile.Speaker,
         OutputKind.Bluetooth => EqualizerProfile.Bluetooth,
         _ => EqualizerProfile.Wired,
@@ -90,6 +101,7 @@ public static class EqualizerSettings
     /// </returns>
     public static SettingKey<EqualizerCurve> KeyOf(EqualizerProfile profile) => profile switch
     {
+        EqualizerProfile.Car => Car,
         EqualizerProfile.Speaker => Speaker,
         EqualizerProfile.Bluetooth => Bluetooth,
         _ => Wired,
@@ -151,7 +163,7 @@ public static class EqualizerSettings
             return Normalize(Enabled, value);
         if (key == Shared.Name)
             return Normalize(Shared, value);
-        foreach (var curve in (SettingKey<EqualizerCurve>[])[Speaker, Wired, Bluetooth])
+        foreach (var curve in (SettingKey<EqualizerCurve>[])[Speaker, Wired, Bluetooth, Car])
             if (key == curve.Name)
                 return Normalize(curve, value);
         return value;

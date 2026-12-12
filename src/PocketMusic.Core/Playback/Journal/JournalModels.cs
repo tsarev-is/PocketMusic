@@ -85,12 +85,12 @@ public enum EventRoute
     Wired,
 
     /// <summary>
-    /// Bluetooth audio output (in M1 all Bluetooth outputs are recorded as <c>bt_headphones</c> with their device name).
+    /// Bluetooth audio output other than a confirmed car.
     /// </summary>
     BtHeadphones,
 
     /// <summary>
-    /// Recognised car Bluetooth audio (reserved for M6 car mode).
+    /// Recognised car Bluetooth audio.
     /// </summary>
     BtCar,
 
@@ -185,7 +185,7 @@ public static class JournalCodes
     }
 
     /// <summary>
-    /// Maps a platform <see cref="OutputDevice"/> to the M1 journal route and optional device name.
+    /// Maps a platform <see cref="OutputDevice"/> to the journal route and optional device name.
     /// </summary>
     /// <param name="device">
     /// Current audio output device.
@@ -196,6 +196,7 @@ public static class JournalCodes
     public static (EventRoute Route, string? RouteName) MapOutput(OutputDevice device) => device.Kind switch
     {
         OutputKind.Wired => (EventRoute.Wired, string.IsNullOrWhiteSpace(device.Name) ? null : device.Name),
+        OutputKind.Car => (EventRoute.BtCar, string.IsNullOrWhiteSpace(device.Name) ? null : device.Name),
         OutputKind.Bluetooth => (EventRoute.BtHeadphones, string.IsNullOrWhiteSpace(device.Name) ? null : device.Name),
         _ => (EventRoute.Speaker, null),
     };

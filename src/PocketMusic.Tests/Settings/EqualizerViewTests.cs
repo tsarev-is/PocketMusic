@@ -58,6 +58,14 @@ public sealed class EqualizerViewTests
     }
 
     [AvaloniaTest]
+    public void TheCarProfileIsSelectedOnAConfirmedCar()
+    {
+        using var fixture = new Fixture(output: OutputKind.Car);
+        Assert.That(AutomationProperties.GetName(fixture.Get<Button>("EqualizerSegmentCar")), Is.EqualTo("Машина, сейчас"));
+        Assert.That(fixture.Model.Selected, Is.EqualTo(EqualizerProfile.Car));
+    }
+
+    [AvaloniaTest]
     public void AtTheLargestFontEveryBandIsReadableAndReachable()
     {
         using var fixture = new Fixture(fontScale: 2, output: OutputKind.Wired);

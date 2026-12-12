@@ -116,7 +116,8 @@ public sealed partial class LibraryScreen
 
     // Behind the player, a sheet or another tab, and while another app is in front, nothing is on the screen.
     private bool OnScreen => attached && IsEffectivelyVisible && (actions.Shell is not { } shell ||
-        !shell.IsInBackground && !shell.IsContentCovered && !shell.IsNowPlayingOpen && shell.Surface?.HasSheet != true && shell.SelectedTab.Stack.Top.ViewModel == model);
+        !shell.IsInBackground && !shell.IsContentCovered && !shell.IsNowPlayingOpen && !shell.IsCarModeOpen &&
+        shell.Surface?.HasSheet != true && shell.SelectedTab.Stack.Top.ViewModel == model);
 
     private void StopWatchingRows()
     {

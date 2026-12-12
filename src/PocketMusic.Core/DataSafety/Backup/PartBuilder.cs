@@ -178,7 +178,8 @@ public static class PartBuilder
                 if (existing.Contains("app_setting"))
                 {
                     copy.CreateFunction<string, bool>("is_secret_setting", Diagnostics.LogRedactor.IsSecret, isDeterministic: true);
-                    copy.Execute("DELETE FROM app_setting WHERE is_secret_setting(key)");
+                    // Device names, salted IDs and the opt-in belong to this installation. Keep the independent car EQ profile.
+                    copy.Execute("DELETE FROM app_setting WHERE is_secret_setting(key) OR key IN ('car.devices', 'car.automatic')");
                 }
             }
 

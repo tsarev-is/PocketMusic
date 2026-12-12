@@ -238,7 +238,9 @@ public sealed class PlaybackService : PlaybackLibraryService
             if (!_destroyed)
                 update();
         }), _log);
-        _output = new(this, _handler, OnOutput, _log);
+        _output = services.GetRequiredService<AudioOutputMonitor>();
+        _output.OutputChanged += OnOutput;
+        _output.Refresh();
         _equalizer.Start();
         var cache = CacheDir!.AbsolutePath;
         _ = Task.Run(() => PreparePlaceholders(cache, documents));
@@ -361,7 +363,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _editions.Changed -= OnTreeChanged;
         _playlists.Changed -= OnTreeChanged;
         _reactions.Changed -= OnTreeChanged;
-        _output.Close();
+        _output.OutputChanged -= OnOutput;
         _equalizer.Dispose();
         _equalizerEffect.Dispose();
         _engine.StateChanged -= Publish;
@@ -399,7 +401,6 @@ public sealed class PlaybackService : PlaybackLibraryService
             capture.Dispose();
         }
 #endif
-        _output.Dispose();
         _tick.Dispose();
         _pauseTimeout.Dispose();
         _fadeStep.Dispose();

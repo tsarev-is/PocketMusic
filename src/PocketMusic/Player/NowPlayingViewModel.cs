@@ -264,7 +264,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// </summary>
     public string OutputGlyph => Session.State.Output.Kind switch
     {
-        OutputKind.Bluetooth => Icons.Bluetooth,
+        OutputKind.Car or OutputKind.Bluetooth => Icons.Bluetooth,
         OutputKind.Wired => Icons.Headphones,
         OutputKind.Speaker => Icons.VolumeUp,
         _ => Icons.Speaker,

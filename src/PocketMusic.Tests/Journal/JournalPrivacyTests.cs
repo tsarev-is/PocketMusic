@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using System.Reflection.Emit;
-using System.Xml.Linq;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Favorites;
@@ -16,8 +15,8 @@ using PocketMusic.Tests.Library;
 namespace PocketMusic.Tests.Journal;
 
 /// <summary>
-/// Architectural and diagnostic-log privacy tests for <c>Playback/Journal</c>, <c>Library/Favorites</c>, and
-/// <c>Recommendations/Signals</c> (the Bluetooth permission boundary).
+/// Architectural and diagnostic-log privacy tests for <c>Playback/Journal</c>, <c>Library/Favorites</c>,
+/// <c>Recommendations/Signals</c> and the Bluetooth permission boundary.
 /// </summary>
 public sealed class JournalPrivacyTests
 {
@@ -50,21 +49,20 @@ public sealed class JournalPrivacyTests
     }
 
     [Test]
-    public void AndroidManifest_DoesNotRequestBluetoothConnectInM1()
+    public void MonitoringTheJournalRouteNeverRequestsBluetoothAccess()
     {
-        var manifestPath = RepositoryPaths.File("src", "PocketMusic.Android", "AndroidManifest.xml");
-        var manifest = XDocument.Load(manifestPath);
-        var permissions = manifest
-            .Descendants("uses-permission")
-            .SelectMany(e => e.Attributes())
-            .Select(a => a.Value)
-            .ToList();
-
-        Assert.That(permissions, Does.Not.Contain("android.permission.BLUETOOTH_CONNECT"));
+        // Only the explicit car mode setting may request access. Service startup and route changes must work without it.
+        var playback = RepositoryPaths.File("src", "PocketMusic.Android", "Playback");
+        foreach (var file in new[] { "AudioOutputMonitor.cs", "PlaybackService.cs" })
+        {
+            var source = File.ReadAllText(Path.Combine(playback, file));
+            Assert.That(source, Does.Not.Contain("RequestPermissions(").And.Not.Contain(".RequestAsync("), file);
+        }
     }
 
-    [Test]
-    public async Task RecordedListeningScenario_NeverLogsTrackIdsTrackTitlesAlbumTitlesOrDeviceNames()
+    [TestCase(OutputKind.Bluetooth)]
+    [TestCase(OutputKind.Car)]
+    public async Task RecordedListeningScenario_NeverLogsTrackIdsTrackTitlesAlbumTitlesOrDeviceNames(OutputKind output)
     {
         await using var library = await TempLibrary.CreateAsync();
         const long sentinelTrack1 = 739_182;
@@ -144,7 +142,7 @@ public sealed class JournalPrivacyTests
         var transport = new NoOpPlaybackService(coordinator, privacyLog.CreateLogger("PocketMusic.Android.Playback.MediaControllerPlaybackService"));
 
         // Exercise full listening session: Bluetooth route, PlayContext, Play tap, ticks, 5s checkpoints, seek, skip, long pause, Continue, Favorites.
-        coordinator.SetOutput(new OutputDevice(OutputKind.Bluetooth, sentinelBtDevice));
+        coordinator.SetOutput(new OutputDevice(output, sentinelBtDevice));
         await transport.PlayContext(new QueueContext(
             new QueueSource(PlaybackSurfaces.Album, sentinelRelease.ToString(CultureInfo.InvariantCulture), sentinelAlbum),
             [sentinelTrack1, sentinelTrack2],

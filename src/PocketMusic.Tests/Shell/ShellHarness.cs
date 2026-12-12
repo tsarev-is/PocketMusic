@@ -111,6 +111,7 @@ internal sealed class ShellHarness : IAsyncDisposable
     public AccessGateViewModel Gate { get; private set; } = null!;
 
     public ShellViewModel Shell { get; private set; } = null!;
+    internal CarModeViewModel? CarMode { get; set; }
 
     public ShellView View { get; private set; } = null!;
 
@@ -451,7 +452,7 @@ internal sealed class ShellHarness : IAsyncDisposable
 
         Gate = new AccessGateViewModel(Library.Storage, Status, Library.AppState, NullLogger<AccessGateViewModel>.Instance);
         Shell = new ShellViewModel(roots, Navigator, new ScanStatusStripViewModel(Library.Progress, Announcer), Gate, Mini, NowPlaying,
-            snackbars: Snackbars, settings: Settings, lifecycle: Lifecycle, playbackMessages: messages);
+            snackbars: Snackbars, settings: Settings, lifecycle: Lifecycle, playbackMessages: messages, carMode: CarMode);
         View = new ShellView { DataContext = Shell, Clock = Playback.Clock };
         Window = new Window { Width = width, Height = height, Content = View };
         if (theme is not null)

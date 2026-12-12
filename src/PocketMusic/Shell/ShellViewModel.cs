@@ -26,6 +26,9 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     private bool _isNowPlayingOpen;
 
     [ObservableProperty]
+    private bool _isCarModeOpen;
+
+    [ObservableProperty]
     private bool _isContentCovered;
 
     // Set by the host: another app or the lock screen is in front, and nothing of this one can be seen.
@@ -83,6 +86,9 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     /// <param name="logger">
     /// Logger.
     /// </param>
+    /// <param name="carMode">
+    /// The full-screen controls for the phone in the car.
+    /// </param>
     public ShellViewModel(
         TabRootRegistry roots,
         ShellNavigator navigator,
@@ -99,8 +105,10 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         IAppSettings? settings = null,
         IAppLifecycle? lifecycle = null,
         ILogger<ShellViewModel>? logger = null,
-        PlaybackMessagePresenter? playbackMessages = null)
+        PlaybackMessagePresenter? playbackMessages = null,
+        CarModeViewModel? carMode = null)
     {
+        CarMode = carMode;
         PlaybackMessages = playbackMessages;
         Navigator = navigator;
         ScanStatus = scanStatus;
@@ -235,6 +243,8 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     /// Gets «Сейчас играет».
     /// </summary>
     public NowPlayingViewModel? NowPlaying { get; }
+
+    internal CarModeViewModel? CarMode { get; }
 
     /// <summary>
     /// Gets the data safety screens.
@@ -415,6 +425,11 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     public bool HandleBack()
     {
         Surface?.FinishTransitions();
+        if (CarMode is { Controller.IsOpen: true } car && !IsContentCovered)
+        {
+            car.Exit();
+            return true;
+        }
         var layer = Back.Handle();
         _logger.LogDebug("Back handled by {Layer}", layer ?? "system");
         return layer is not null;

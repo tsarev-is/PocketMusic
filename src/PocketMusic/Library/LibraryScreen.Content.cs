@@ -120,13 +120,7 @@ public sealed partial class LibraryScreen
         for (var index = 0; index < pins.Count; index++)
         {
             var pin = pins[index];
-            NavRef target = pin.Target.Type switch
-            {
-                "artist" => new ArtistRef(pin.Target.Id),
-                "release" => new AlbumRef(pin.Target.Id),
-                "favorites" => new FavoritesRef(),
-                _ => new PlaylistRef(pin.Target.Id),
-            };
+            var target = LibraryActions.NavTargetOf(pin.Target);
             var row = await actions.ObjectAsync(target);
             if (row == null) continue;
             var position = index;

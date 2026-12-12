@@ -86,7 +86,8 @@ internal sealed class RowWatcher
     }
 
     private bool OnScreen => _attached && _view.IsEffectivelyVisible && (_shell is not { } shell ||
-        !shell.IsInBackground && !shell.IsContentCovered && !shell.IsNowPlayingOpen && shell.Surface?.HasSheet != true && shell.SelectedTab.Stack.Top.ViewModel == _page);
+        !shell.IsInBackground && !shell.IsContentCovered && !shell.IsNowPlayingOpen && !shell.IsCarModeOpen &&
+        shell.Surface?.HasSheet != true && shell.SelectedTab.Stack.Top.ViewModel == _page);
 
     private void Attach()
     {
@@ -123,7 +124,7 @@ internal sealed class RowWatcher
     private void OnShell(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(ShellViewModel.SelectedTab) or nameof(ShellViewModel.IsNowPlayingOpen) or nameof(ShellViewModel.IsInBackground)
-            or nameof(ShellViewModel.IsContentCovered))
+            or nameof(ShellViewModel.IsContentCovered) or nameof(ShellViewModel.IsCarModeOpen))
         {
             Watch();
         }

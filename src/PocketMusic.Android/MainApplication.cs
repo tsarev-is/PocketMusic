@@ -269,6 +269,13 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<WidgetContent>();
         services.AddSingleton<Widget.WidgetRenderer>();
         services.AddSingleton<EqualizerStatus>();
+        services.AddSingleton<CarDevices>();
+        services.AddSingleton<AndroidCarAccess>();
+        services.AddSingleton<ICarAccess>(sp => sp.GetRequiredService<AndroidCarAccess>());
+        services.AddSingleton<AudioOutputMonitor>();
+        services.AddSingleton<ICarMonitor>(sp => sp.GetRequiredService<AudioOutputMonitor>());
+        services.AddSingleton<CarModeController>();
+        services.AddSingleton<CarModeViewModel>();
         services.AddSingleton<MediaControllerPlaybackService>();
         services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
         services.AddSingleton<PocketMusic.Core.DataSafety.Restore.IPlaybackReset>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());

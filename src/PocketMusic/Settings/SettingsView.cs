@@ -238,10 +238,13 @@ public sealed class SettingsView : UserControl
             Link(Strings.PrivacyServicesTitle, new SettingsExternalServicesRef()),
             Link(Strings.PrivacyLogTitle, new SettingsOutboundLogRef()));
 
-        Control[] groups = model.Recommendations is { } recommendations
-            ? [playback, new RecommendationSettingsGroup(recommendations), storage, backups, appearance, sources, privacy, about]
-            : [playback, storage, backups, appearance, sources, privacy, about];
-        Content = SettingsLayout.Page(Strings.SettingsTitle, groups);
+        var groups = new List<Control> { playback };
+        if (model.CarMode is { } car)
+            groups.Add(CarGroup(car));
+        if (model.Recommendations is { } recommendations)
+            groups.Add(new RecommendationSettingsGroup(recommendations));
+        groups.AddRange([storage, backups, appearance, sources, privacy, about]);
+        Content = SettingsLayout.Page(Strings.SettingsTitle, groups.ToArray());
         UpdatePreferences();
         UpdateStorage();
         UpdateBackup();
@@ -279,6 +282,37 @@ public sealed class SettingsView : UserControl
             if (args.PropertyName == nameof(SettingsViewModel.BandcampStatus))
                 RefreshBandcamp();
         }
+    }
+
+    private static StackPanel CarGroup(CarModeController controller)
+    {
+        var toggle = Toggle(CarModeTexts.Automatic, () => _ = controller.ToggleAsync());
+        var denied = Row(CarModeTexts.Denied, Strings.SettingsAction, controller.OpenSettings);
+        denied.SetRowActionLabel(CarModeTexts.OpenSettings);
+        var start = Row(CarModeTexts.Start, Strings.SettingsAction, controller.OpenManually);
+        var cars = new StackPanel();
+        var group = Group(CarModeTexts.Title, toggle, denied, start, SettingsLayout.Heading(CarModeTexts.Cars, "Headline", 3), cars);
+        void Render(object? sender, PropertyChangedEventArgs args)
+        {
+            toggle.IsOn = controller.Enabled;
+            denied.IsVisible = controller.Denied;
+            cars.Children.Clear();
+            foreach (var device in controller.Cars)
+            {
+                var remove = Row(device.Name, Strings.SettingsAction, () => _ = controller.RemoveAsync(device.Id));
+                remove.SetRowActionLabel(CarModeTexts.Remove);
+                cars.Children.Add(remove);
+            }
+            if (controller.Connected is { IsCar: not true } current)
+                cars.Children.Add(Row(CarModeTexts.Mark, Strings.SettingsAction, () => _ = controller.AnswerAsync(current, true), current.Name));
+        }
+        group.AttachedToVisualTree += (_, _) =>
+        {
+            controller.PropertyChanged += Render;
+            Render(null, new(null));
+        };
+        group.DetachedFromVisualTree += (_, _) => controller.PropertyChanged -= Render;
+        return group;
     }
 
     private void ModelChanged(object? sender, PropertyChangedEventArgs e)

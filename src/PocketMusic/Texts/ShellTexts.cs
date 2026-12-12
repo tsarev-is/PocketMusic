@@ -534,6 +534,7 @@ public static class ShellTexts
     /// </returns>
     public static string OutputName(OutputDevice output) => Output + ": " + output.Kind switch
     {
+        OutputKind.Car => "машина",
         OutputKind.Bluetooth => "Bluetooth",
         OutputKind.Wired => "наушники",
         OutputKind.Speaker => "динамик",

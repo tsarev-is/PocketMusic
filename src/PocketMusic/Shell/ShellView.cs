@@ -42,6 +42,11 @@ public sealed class ShellView : UserControl, IShellSurface
     // The menu of a queue row is a sheet of its own over the queue sheet: the host of the sheets holds one at a time.
     private readonly SheetHost _rowSheets = new() { Name = "RowMenuSheets" };
 
+    private readonly Border _carLayer = new() { IsVisible = false };
+    private Control? _carReturnFocus;
+    private BottomSheet? _carQuestion;
+    private string? _questionId;
+
     // Snackbars sit above the modal sheet: «Отменить» stays in reach of touch and of the screen reader while a sheet is open.
     private readonly Panel _aboveSheets = new() { Name = "AboveSheets" };
     private readonly Grid _page = new() { Name = "Page", RowDefinitions = new("*,Auto,Auto") };
@@ -106,7 +111,7 @@ public sealed class ShellView : UserControl, IShellSurface
         // The row menu is modal over the sheet of the queue the way a sheet is over the page: the host shows the screen reader
         // only the open menu, and the sheet under it is out of reach of touch.
         _rowSheets.Page = _sheets;
-        Content = new Grid { Children = { _rowSheets, _aboveSheets } };
+        Content = new Grid { Children = { _rowSheets, _carLayer, _aboveSheets } };
         _rowSheets.Closed += _ => LastQueueRowMenu = null;
         _insets.Changed += ApplyInsets;
         SizeChanged += (_, _) => ApplyInsets();
@@ -339,6 +344,8 @@ public sealed class ShellView : UserControl, IShellSurface
         if (model.NowPlaying is { } nowPlaying)
         {
             _nowPlaying = new NowPlayingView(nowPlaying) { Snackbars = model.Snackbars, Clock = Clock };
+            if (model.CarMode is { } car)
+                _nowPlaying.OpenCarMode = car.Controller.OpenManually;
             _nowPlaying.SetGestureExclusion(new GestureZone(this));
             if (_mini is not null)
             {
@@ -614,6 +621,8 @@ public sealed class ShellView : UserControl, IShellSurface
             importSheet.PropertyChanged += OnImportSheetChanged;
         }
 
+        if (model.CarMode is { } car)
+            car.Controller.PropertyChanged += OnCarChanged;
         _sheets.Closed += OnSheetClosed;
         UpdateCovered();
         ApplyInsets();
@@ -632,6 +641,21 @@ public sealed class ShellView : UserControl, IShellSurface
             model.Surface = null;
         }
 
+        if (model.CarMode is { } car)
+        {
+            car.Controller.PropertyChanged -= OnCarChanged;
+            if (model.Surface is null) car.Controller.SetVisible(false);
+            if (_carQuestion is not null)
+            {
+                _carQuestion = null;
+                _sheets.TryCloseTop();
+            }
+            _carLayer.Child = null;
+            _carLayer.IsVisible = false;
+            _rowSheets.IsVisible = true;
+            _carReturnFocus = null;
+            if (model.Surface is null) model.IsCarModeOpen = false;
+        }
         model.PropertyChanged -= OnModelChanged;
         model.ScrollToTopRequested -= OnScrollToTopRequested;
         foreach (var tab in model.Tabs)
@@ -702,6 +726,9 @@ public sealed class ShellView : UserControl, IShellSurface
                 break;
             case nameof(ShellViewModel.IsNowPlayingOpen):
                 ToggleNowPlaying();
+                break;
+            case nameof(ShellViewModel.IsInBackground):
+                UpdateCarMode();
                 break;
             case nameof(ShellViewModel.IsContentCovered) or nameof(ShellViewModel.IsTabContentGated) or nameof(ShellViewModel.IsOnboardingStep):
                 UpdateCovered();
@@ -932,6 +959,7 @@ public sealed class ShellView : UserControl, IShellSurface
         Grid.SetRowSpan(_gate, model.AccessGate.Mode == AccessGateMode.FirstRun ? 3 : 1);
         _nowPlayingLayer.IsVisible = (model.IsNowPlayingOpen || moving) && !covered;
         _coverLayer.IsVisible = !covered;
+        UpdateCarMode();
         UpdateSnackbarSlot();
     }
 
@@ -980,6 +1008,7 @@ public sealed class ShellView : UserControl, IShellSurface
             _gate.Margin = _model?.AccessGate.Mode == AccessGateMode.FirstRun ? safe : new Thickness(safe.Left, safe.Top, safe.Right, 0);
         }
 
+        _carLayer.Padding = safe;
         _nowPlaying?.SetInsets(safe);
         _lyrics?.SetInsets(safe);
         _sheets.BottomInset = safe.Bottom;
@@ -1388,6 +1417,71 @@ public sealed class ShellView : UserControl, IShellSurface
         _sheets.Show(view, _importStatus);
     }
 
+    private void OnCarChanged(object? sender, PropertyChangedEventArgs args) => UpdateCarMode();
+
+    private void UpdateCarMode()
+    {
+        if (_model is not { CarMode: { } mode } model || model.Surface != this) return;
+        var controller = mode.Controller;
+        controller.SetVisible(!model.IsInBackground && !model.IsContentCovered);
+        var question = controller.Question;
+        if (_carQuestion is not null && _questionId != question?.Id)
+        {
+            _carQuestion = null;
+            _sheets.TryCloseTop();
+        }
+
+        var open = controller.IsOpen && !model.IsContentCovered;
+        if (_carLayer.IsVisible != open)
+        {
+            if (open)
+            {
+                _carReturnFocus = _topLevel?.FocusManager?.GetFocusedElement() as Control;
+                if (IsKeyboardOpen) HideKeyboard();
+            }
+            _carLayer.IsVisible = open;
+            _rowSheets.IsVisible = !open;
+            // Row watchers sample effective visibility when the shell announces the transition.
+            model.IsCarModeOpen = open;
+            if (open)
+            {
+                model.NowPlaying?.CloseLyrics();
+                model.CloseNowPlaying();
+                FinishTransitions();
+                var view = new CarModeView(mode);
+                _carLayer.Child = view;
+                view.FocusInitial();
+            }
+            else
+            {
+                _carLayer.Child = null;
+                RestoreCarFocus(model.SelectedTab);
+                _carReturnFocus = null;
+            }
+        }
+
+        if (question is null || _sheets.IsOpen || _rowSheets.IsOpen) return;
+
+        _questionId = question.Id;
+        var title = new SheetTitle(Ui.Text(CarModeTexts.Question, "Title2"), Ui.Text(question.Name, "Body", 2),
+            $"{CarModeTexts.Question} {question.Name}");
+        var choices = new StackPanel();
+        choices.Children.Add(Ui.Row(CarModeTexts.Yes, () => _ = controller.AnswerAsync(question, true)));
+        choices.Children.Add(Ui.Row(CarModeTexts.No, () => _ = controller.AnswerAsync(question, false)));
+        _carQuestion = new BottomSheet(title, choices) { Name = "CarQuestion" };
+        _sheets.Show(_carQuestion);
+    }
+
+    private void RestoreCarFocus(TabViewModel tab)
+    {
+        if (_carReturnFocus is { IsEffectivelyVisible: true } previous && previous.IsAttachedToVisualTree() && previous.Focus()) return;
+        if ((_rowSheets.Current ?? _sheets.Current)?.Header.Focus() == true) return;
+        if (_tabBar.IsEffectivelyVisible && _tabButtonsById[tab].Focus()) return;
+        // A full-screen page hides the tab bar and may have replaced the original control.
+        foreach (var button in _rowSheets.GetVisualDescendants().OfType<Button>())
+            if (button.IsEffectivelyVisible && button.Focus()) return;
+    }
+
     /// <summary>
     /// A sheet closed by a touch on the shade or by the swipe: the import sheet's view model must not go on believing it is open.
     /// </summary>
@@ -1396,6 +1490,13 @@ public sealed class ShellView : UserControl, IShellSurface
     /// </param>
     private void OnSheetClosed(BottomSheet closed)
     {
+        if (ReferenceEquals(closed, _carQuestion))
+        {
+            _carQuestion = null;
+            _model?.CarMode?.Controller.Exit();
+        }
+        else if (_model?.CarMode?.Controller.Question is not null)
+            Dispatcher.UIThread.Post(UpdateCarMode);
         if (ReferenceEquals(closed, _importBottomSheet))
         {
             _importBottomSheet = null;

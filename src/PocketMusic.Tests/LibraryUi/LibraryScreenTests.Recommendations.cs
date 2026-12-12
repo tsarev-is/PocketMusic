@@ -237,7 +237,9 @@ public sealed partial class LibraryScreenTests
     [AvaloniaTest]
     public async Task ARowThatIsCoveredOrLeftStartsItsSecondAnew()
     {
-        await using var h = Start(recommendations: true);
+        using var host = new CarHost();
+        await using var h = Start(recommendations: true, configureRoots: (shell, _) =>
+            shell.CarMode = new(host.Mode, shell.NowPlaying, actions, shell.Haptics));
         var reason = new Explanation(ExplanationKind.MemberOf, "Земфира", "Pearl Jam");
         await h.Library.Writer.ExecuteAsync(c =>
         {
@@ -258,6 +260,11 @@ public sealed partial class LibraryScreenTests
         Assert.That(h.View.HasSheet, Is.True);
         h.Playback.Clock.Advance(absence);
         Assert.That(h.View.Sheets.TryCloseTop(), Is.True);
+
+        Stand(shortStay);
+        host.Mode.OpenManually();
+        h.Playback.Clock.Advance(absence);
+        host.Mode.Exit();
 
         Stand(shortStay);
         h.Shell.IsInBackground = true;

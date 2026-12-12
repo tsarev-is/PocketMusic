@@ -788,6 +788,8 @@ public sealed class NowPlayingView : Grid
         }
     }
 
+    internal Action? OpenCarMode { get; set; }
+
     private void ShowMenu()
     {
         if (this.FindAncestorOfType<SheetHost>() is not { } sheets || (Snackbars ?? Ui.Service<SnackbarQueue>()) is not { } snackbars)
@@ -818,6 +820,7 @@ public sealed class NowPlayingView : Grid
             },
             [
                 .. model.Recommendations is { } recommendations ? [recommendations.SessionItem()] : Array.Empty<MenuAction>(),
+                .. OpenCarMode is { } openCar ? [Go(CarModeTexts.Title, Icons.Bluetooth, openCar, true)] : Array.Empty<MenuAction>(),
                 .. model.Equalizer is not null ? [Go(EqualizerTexts.Title, Icons.GraphicEq, ShowEqualizer, true)] : Array.Empty<MenuAction>(),
             ],
         };

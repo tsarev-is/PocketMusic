@@ -181,6 +181,25 @@ and `bash scripts/tests/install-phone.test.sh`.
 The version code is computed from the version `X.Y.Z` as `X*10000 + Y*100 + Z` (the second and third numbers are at most 99).
 The app data is excluded from the Google cloud backup and from the phone-to-phone transfer.
 
+## Car mode on the phone
+
+Open «Режим машины» from the menu of «Сейчас играет» or tap «Включить сейчас» in Settings. Manual mode works
+without Bluetooth permission and stays open until you tap «Выйти» or use Back. The screen stays awake while the
+controls are visible. «Продолжить» resumes the current queue or the most recent saved item. The other tiles start
+«Моё радио» and the first four Library pins. A pin set to open plays its contents here.
+
+«Режим машины в машине» is off by default. Turning it on requests Nearby devices access. Confirm a car stereo
+or hands-free device once, or use «Отметить машиной» for another connected Bluetooth audio device. A confirmed
+car opens the controls when the app is visible. Connecting never launches the app or starts music. Exiting keeps
+the controls closed until the next connection. To check this on the phone, switch playback to the phone speaker
+while the stereo stays connected. The controls should stay open. Tap «Выйти» and switch back to the stereo.
+The controls should stay closed until you disconnect and reconnect the stereo.
+
+The phone remembers each answer by display name and a salted SHA-256 hash of the Bluetooth address. The salt
+stays in the installation. Backups keep the equalizer curve and omit the device list and automatic mode setting.
+After a restore, enable automatic mode and confirm the stereo again. With access, a confirmed car uses the local journal route `bt_car` and the «Машина»
+equalizer profile, initially copied from Bluetooth. Without access, all Bluetooth audio uses `bt_headphones`.
+
 ## Home screen widget
 
 Add Pocket Music from the launcher’s widget picker. A Debug launch with the extra `--ez pm.pin-widget true` requests the system pin dialog on supported launchers.

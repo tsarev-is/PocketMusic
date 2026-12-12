@@ -19,7 +19,7 @@ public static class EqualizerTexts
         Unavailable = "Эквалайзер недоступен на этом устройстве",
         Hint = "Изменения слышны сразу. Если в телефоне включён системный эквалайзер, он звучит вместе с этим.",
         Shared = "Одна настройка для всех",
-        SharedHint = "Одинаково для динамика, наушников и Bluetooth",
+        SharedHint = "Одинаково для динамика, наушников, Bluetooth и машины",
         Presets = "Предустановки",
         Outputs = "Вывод звука",
         Now = "сейчас",
@@ -56,6 +56,7 @@ public static class EqualizerTexts
     public static string Profile(EqualizerProfile profile) => profile switch
     {
         EqualizerProfile.Speaker => "Динамик",
+        EqualizerProfile.Car => "Машина",
         EqualizerProfile.Wired => "Наушники",
         _ => "Bluetooth",
     };

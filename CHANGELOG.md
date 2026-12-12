@@ -10,7 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - «Кроссфейд» from 1 to 12 s in «Воспроизведение» (albums in order stay gapless) and «Мягкая пауза и перемотка».
 - A resizable home screen widget with playback controls, resume from the saved position and a ♥ button in the larger layout.
 - Smart playlists with live rule previews, daily random selections and «Сохранить копией». Playlist folders support playback, shuffle and undo after deletion. Backups keep the rules and folders. M3U8 skips smart playlists that use listening history.
-- Ten-band equalizer with presets and a setting of its own for the speaker, wired headphones and Bluetooth, in «Воспроизведение» and in the menu of «Сейчас играет».
+- «Режим машины» on the phone with large controls, «Продолжить», «Моё радио» and up to four Library pins. Optional Bluetooth recognition opens the controls for confirmed cars and gives them a separate equalizer profile.
+- Ten-band equalizer with presets and a setting of its own for each output, in «Воспроизведение» and in the menu of «Сейчас играет».
 - Swipe up from the mini player to open «Сейчас играет», with one cover moving between the mini player, the player and full-screen lyrics.
 - «VK · Архив данных» imports saved tracks and playlists offline from the official VK archive and can add missing tracks to «Желаемое».
 - «Итоги» on Home and in «Статистика»: on the first of a month the month before with minutes, top artists, albums and tracks, «Впервые услышал» and a playlist of 25 tracks, and from 1 December «Мой <год>» with ten cards and a playlist of 100 tracks, renewed every day until the new year. Everything is counted on the phone; recaps go only into the encrypted part of a backup.

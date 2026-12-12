@@ -160,6 +160,14 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         if (await ObjectAsync(new AlbumRef(releaseId)) is { } row) await MenuAsync(row, null);
     });
 
+    internal static NavRef NavTargetOf(PinTarget target) => target.Type switch
+    {
+        "artist" => new ArtistRef(target.Id),
+        "release" => new AlbumRef(target.Id),
+        "favorites" => new FavoritesRef(),
+        _ => new PlaylistRef(target.Id),
+    };
+
     internal static PinTarget PinOf(ListRow row) => row.Kind switch
     {
         Section.Artists => new("artist", row.Id),
@@ -297,7 +305,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         }
     }
 
-    internal async Task<bool> PlayAsync(ListSpec spec, string title, long? start = null, bool shuffle = false, bool replace = false, long startPositionMs = 0)
+    internal async Task<bool> PlayAsync(ListSpec spec, string title, long? start = null, bool shuffle = false, bool replace = false,
+        long startPositionMs = 0, QueueOrder order = QueueOrder.Owner)
     {
         var ids = await catalogue.List(spec).IdsAsync(true);
         if (spec.Section == Section.Albums)
@@ -310,7 +319,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         if (ids.Count == 0) return false;
         var index = start == null ? 0 : ids.IndexOf(start.Value);
         if (index < 0) return false;
-        var context = new QueueContext(LibraryScreenModel.Source(spec, title), ids, index, shuffle, Math.Max(0, startPositionMs));
+        var context = new QueueContext(LibraryScreenModel.Source(spec, title), ids, index, shuffle, Math.Max(0, startPositionMs), Order: order);
         if (spec.Playlist is { } list && recommendations is not null && await recommendations.Exposures.EditionAsync(list, ids) is { } edition)
             context = context with { ListId = edition.ListId, ListRows = edition.Rows };
         if (replace) await playback.ReplaceQueue(context);

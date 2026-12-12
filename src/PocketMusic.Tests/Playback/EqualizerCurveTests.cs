@@ -222,7 +222,7 @@ public sealed class EqualizerCurveTests
         Assert.Multiple(() =>
         {
             Assert.That(EqualizerSettings.Names, Is.EquivalentTo(new[] { "playback.eq.enabled", "playback.eq.shared", "playback.eq.speaker",
-                "playback.eq.wired", "playback.eq.bluetooth" }));
+                "playback.eq.wired", "playback.eq.bluetooth", "playback.eq.car" }));
             foreach (var name in EqualizerSettings.Names)
                 Assert.That(LogRedactor.IsSecret(name), Is.False, name);
         });
@@ -236,6 +236,7 @@ public sealed class EqualizerCurveTests
             Assert.That(EqualizerSettings.ProfileOf(OutputKind.Speaker), Is.EqualTo(EqualizerProfile.Speaker));
             Assert.That(EqualizerSettings.ProfileOf(OutputKind.Wired), Is.EqualTo(EqualizerProfile.Wired));
             Assert.That(EqualizerSettings.ProfileOf(OutputKind.Bluetooth), Is.EqualTo(EqualizerProfile.Bluetooth));
+            Assert.That(EqualizerSettings.ProfileOf(OutputKind.Car), Is.EqualTo(EqualizerProfile.Car));
             Assert.That(EqualizerSettings.ProfileOf(OutputKind.Other), Is.EqualTo(EqualizerProfile.Wired));
         });
     }
