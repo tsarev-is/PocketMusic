@@ -143,6 +143,10 @@ public sealed class ExtractorRuntimeTests
         }
 
         var run = Run();
+        // Wait for the pacing call itself, not a fixed time: under a loaded machine 100 ms was not always enough.
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        while (asked.Count == 0 && DateTime.UtcNow < until)
+            await Task.Delay(10);
         await Task.Delay(100);
         Assert.That((asked.Count, _host.Runs.Count), Is.EqualTo((1, 0)));
         turn.SetResult();

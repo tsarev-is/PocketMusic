@@ -201,7 +201,7 @@ public sealed class TagReader
     {
         var sampleRate = track.SampleRate > 0 ? (int)Math.Round(track.SampleRate) : sniff.SampleRate;
         var channels = track.ChannelsArrangement?.NbChannels is > 0 and var n ? n : sniff.Channels;
-        var mp3 = sniff.Container == ContainerKind.Mp3 ? Mp3Header.Measure(stream) : default;
+        var mp3 = sniff.Container == ContainerKind.Mp3 ? MeasureMp3(stream) : default;
         return new TagSnapshot
         {
             DurationMs = mp3.DurationMs ?? (track.DurationMs > 0 ? (long)Math.Round(track.DurationMs) : null),
@@ -210,6 +210,20 @@ public sealed class TagReader
             BitDepth = track.BitDepth > 0 ? track.BitDepth : null,
             Channels = channels,
         };
+    }
+
+    // A disk error while the frame headers are measured is a cut-off read, as anywhere else in the reader: the watched stream
+    // has marked it, the snapshot says ReadInterrupted and the scan tries the file again.
+    private static (int? Bitrate, long? DurationMs) MeasureMp3(Stream stream)
+    {
+        try
+        {
+            return Mp3Header.Measure(stream);
+        }
+        catch (IOException)
+        {
+            return default;
+        }
     }
 
     private TagSnapshot ReadTags(Track track, TagSnapshot technical, Id3Info? id3, SniffResult sniff, string path, bool withArtwork)

@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-12
+
 ### Added
 
 - Home shows «Моё радио», fixed shelves for generated lists and radio by favorite artists.
@@ -151,6 +153,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Project skeleton: Avalonia app for Android 12+ with an empty main screen, light and dark theme following the system.
 - Build, tests and release tagging on GitHub Actions.
 
+[0.5.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.5.0
 [0.4.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.4.0
 [0.3.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.3.0
 [0.2.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.2.0
