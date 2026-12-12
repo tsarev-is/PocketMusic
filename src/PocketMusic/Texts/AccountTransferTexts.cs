@@ -26,6 +26,11 @@ internal static class AccountTransferTexts
     internal const string Wishlist = "Недостающее в желаемое";
     internal const string SavedFilter = "Сохранённые в сервисах";
     internal const string RemoveImport = "Удалить импортированное";
+    internal const string FollowDisclosure = "Если идентификатор исполнителя (MBID) неизвестен, приложение отправит имя в MusicBrainz для выбора исполнителя. "
+        + "Если совпадений несколько, приложение запросит в MusicBrainz релизы до пяти исполнителей по их MBID, "
+        + "а в Cover Art Archive получит обложки по идентификаторам групп релизов. "
+        + "Раз в сутки по Wi-Fi радар проверяет новые релизы по MBID. Без MBID проверка ждёт вашего выбора. "
+        + "Архив и идентификаторы Spotify и YouTube остаются на телефоне. Автозагрузка выключена.";
     internal const string ImportedArtists = "Из Spotify / YouTube Music";
 
     internal static string Problem(LibraryExport export) => export.Problem switch

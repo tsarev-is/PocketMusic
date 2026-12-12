@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Acquisition.Follow;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Favorites;
 using PocketMusic.Core.Library.Ui;
@@ -13,7 +14,10 @@ public sealed record TransferCounts(int Playlists = 0, int Tracks = 0, int Heart
 public sealed record PastTransfer(string Batch, string Source, long CreatedAt, TransferCounts Counts);
 public sealed record TransferRemoval(int Playlists, int Rows, int KeptPlaylists, int Hearts, int AlbumMarks, int Artists,
     int Wishes, int KeptWishes, int Subscriptions);
-public sealed record TransferredArtist(string Key, string Name, long? LocalId, string? SourceId, bool Followed, int Tracks = 0);
+public sealed record TransferredArtist(string Source, string Key, string Name, long? LocalId, int Tracks, FollowTarget Target)
+{
+    public (string Source, string Key) Identity => (Source, Key);
+}
 
 /// <summary>
 /// Plans and applies a transfer using the local library and one serialized write transaction.
@@ -74,15 +78,6 @@ public sealed class AccountTransferService(LibraryDatabase database, LibraryDbWr
             """, r => (Key: AlbumKey(r.GetString(2), r.GetString(1)),
                 Choice: new TransferLocalChoice(r.GetInt64(0), string.Join(" · ", new[] { r.GetString(1), r.GetStringOrNull(3),
                     r.GetStringOrNull(4) }.Where(s => !string.IsNullOrWhiteSpace(s)))))).ToLookup(a => a.Key, a => a.Choice);
-        var aliases = HistoryMatcher.AliasNames(c);
-        var artists = c.Query("""
-            SELECT a.id,a.name FROM artist a WHERE a.kind='normal' AND (
-                EXISTS(SELECT 1 FROM v_track_visible t JOIN recording_artist ra ON ra.recording_id=t.recording_id WHERE ra.artist_id=a.id)
-                OR EXISTS(SELECT 1 FROM release r JOIN v_track_visible t ON t.release_id=r.id WHERE r.album_artist_id=a.id))
-            ORDER BY a.id
-            """, r => new TransferLocalChoice(r.GetInt64(0), r.GetString(1)))
-            .SelectMany(a => (aliases.GetValueOrDefault(a.Id) ?? []).Append(a.Title).Select(name => (Key: AccountTransferPlan.NameKey(name), Artist: a)))
-            .DistinctBy(entry => (entry.Key, entry.Artist.Id)).ToLookup(a => a.Key, a => a.Artist);
         var states = ItemStates(c, source);
         var items = new List<TransferItemRow>();
         var ownedAlbumKeys = new List<string>();
@@ -102,12 +97,16 @@ public sealed class AccountTransferService(LibraryDatabase database, LibraryDbWr
             Add("album", key, album.Title, album.Artist, choices.Length < 2, null,
                 choices.Length == 1 ? choices[0].Id : null, album.SourceId, choices.Length > 1 ? choices : null);
         }
-        foreach (var artist in export.Artists)
+        if (export.Artists.Count > 0)
         {
-            var key = AccountTransferPlan.ItemKey("", artist.Name, artist.SourceId);
-            var local = artists[AccountTransferPlan.NameKey(artist.Name)].Take(2).ToArray();
-            Add("artist", key, artist.Name, "", export.Kind != ExportArchiveKind.Takeout || local.Length == 1, null,
-                local.Length == 1 ? local[0].Id : null, artist.SourceId);
+            var artists = CollectionArtists(c);
+            foreach (var artist in export.Artists)
+            {
+                var key = AccountTransferPlan.ItemKey("", artist.Name, artist.SourceId);
+                var local = UniqueArtist(artists[AccountTransferPlan.NameKey(artist.Name)]);
+                Add("artist", key, artist.Name, "", export.Kind != ExportArchiveKind.Takeout || local is not null, null,
+                    local?.Id, artist.SourceId);
+            }
         }
 
         var plan = new AccountTransferPlan(export, pairs, plans, items.DistinctBy(item => (item.Kind, item.Key)).ToArray());
@@ -449,20 +448,78 @@ public sealed class AccountTransferService(LibraryDatabase database, LibraryDbWr
         await NotifyAsync().ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<TransferredArtist>> ArtistsAsync(string source)
+    private sealed record ArtistMatch(long Id, string Name, string? Mbid, int Tracks);
+
+    private static ILookup<string, ArtistMatch> CollectionArtists(SqliteConnection c)
+    {
+        var aliases = HistoryMatcher.AliasNames(c);
+        // An album and a recording can both credit the same artist on the same track.
+        return c.Query("""
+            WITH credits AS (
+                SELECT ra.artist_id, t.id FROM recording_artist ra JOIN v_track_visible t ON t.recording_id=ra.recording_id
+                UNION SELECT r.album_artist_id, t.id FROM release r JOIN v_track_visible t ON t.release_id=r.id
+            )
+            SELECT a.id,a.name,a.mbid,count(credits.id) FROM artist a
+            LEFT JOIN credits ON credits.artist_id=a.id WHERE a.kind='normal' GROUP BY a.id
+            """, r => new ArtistMatch(r.GetInt64(0), r.GetString(1), r.GetStringOrNull(2), r.GetInt32(3)))
+            .SelectMany(a => (aliases.GetValueOrDefault(a.Id) ?? []).Append(a.Name)
+                .Select(name => (Key: AccountTransferPlan.NameKey(name), Artist: a)))
+            .DistinctBy(entry => (entry.Key, entry.Artist.Id)).ToLookup(a => a.Key, a => a.Artist);
+    }
+
+    private static ArtistMatch? UniqueArtist(IEnumerable<ArtistMatch> matches)
+    {
+        var local = matches.Where(a => a.Tracks > 0).Take(2).ToArray();
+        return local.Length == 1 ? local[0] : null;
+    }
+
+    public async Task<IReadOnlyList<TransferredArtist>> ArtistsAsync()
     {
         await writer.Ready.ConfigureAwait(false);
-        var rows = await database.ReadAsync(c => c.Query("""
-            SELECT i.item_key,coalesce(a.name,i.name),a.id,i.source_id,coalesce(f.followed,a.followed,0),
-                (SELECT count(*) FROM v_track_visible t
-                 WHERE t.recording_id IN (SELECT recording_id FROM recording_artist WHERE artist_id=a.id))
-            FROM transfer_item i LEFT JOIN artist a ON a.id=i.local_ref
-            LEFT JOIN artist f ON f.id=i.related_artist_id
-            WHERE i.source=@source AND i.kind='artist' AND i.state IN ('applied','observed') ORDER BY i.id DESC
-            """, r => new TransferredArtist(r.GetString(0), r.GetString(1), r.GetInt64OrNull(2), r.GetStringOrNull(3),
-                r.GetInt32(4) != 0, r.GetInt32(5)), ("@source", source))).ConfigureAwait(false);
-        return rows.DistinctBy(row => row.Key).OrderBy(row => row.LocalId is null).ThenBy(row => SortName.Compute(row.Name), StringComparer.Ordinal).ToArray();
+        return await database.ReadAsync(c =>
+        {
+            var entries = c.Query("""
+                SELECT source,item_key,name,local_ref,source_id,related_artist_id FROM transfer_item
+                WHERE id IN (SELECT max(id) FROM transfer_item
+                    WHERE kind='artist' AND state IN ('applied','observed') GROUP BY source,item_key)
+                """, r => (Source: r.GetString(0), Key: r.GetString(1), Name: r.GetString(2), Local: r.GetInt64OrNull(3),
+                    SourceId: r.GetStringOrNull(4), Related: r.GetInt64OrNull(5)));
+            if (entries.Count == 0)
+                return Array.Empty<TransferredArtist>();
+
+            var artists = CollectionArtists(c);
+            return entries.Select(entry =>
+            {
+                var matches = artists[AccountTransferPlan.NameKey(entry.Name)];
+                // Check old links against the imported name and aliases as well as the numeric ID.
+                var related = matches.FirstOrDefault(a => a.Id == entry.Related);
+                var original = matches.FirstOrDefault(a => a.Id == entry.Local);
+                var local = related is { Tracks: > 0 } ? related : original is { Tracks: > 0 } ? original : UniqueArtist(matches);
+                if (related?.Mbid is { } chosen && local?.Mbid is { } found && chosen != found)
+                    local = null;
+                var targetArtist = related ?? local ?? original;
+                var name = local?.Name ?? entry.Name;
+                // Spotify IDs stay in the transfer ledger.
+                var channel = entry.Source == "youtube_music" ? entry.SourceId : null;
+                var target = new FollowTarget(name, targetArtist?.Id, targetArtist?.Mbid,
+                    channel is null ? null : "YouTubeMusic", channel);
+                return new TransferredArtist(entry.Source, entry.Key, name, local?.Id, local?.Tracks ?? 0, target);
+            }).OrderBy(row => row.LocalId is null).ThenBy(row => SortName.Compute(row.Name), StringComparer.Ordinal)
+                .ThenBy(row => row.Source, StringComparer.Ordinal).ThenBy(row => row.Key, StringComparer.Ordinal).ToArray();
+        }).ConfigureAwait(false);
     }
+
+    private const string DisclosureKey = "account_transfer_follow_disclosure";
+
+    public Task<bool> HasFollowDisclosureAsync() => database.ReadAsync(c =>
+        c.Scalar<long>("SELECT count(*) FROM app_setting WHERE key=@key", ("@key", DisclosureKey)) != 0);
+
+    public Task RecordFollowAsync(TransferredArtist artist, long artistId) => writer.ExecuteAsync(c => c.Execute("""
+        UPDATE transfer_item SET related_artist_id=@id
+        WHERE source=@source AND kind='artist' AND item_key=@key AND state IN ('applied','observed');
+        INSERT OR IGNORE INTO app_setting(key,value,updated_at) VALUES(@setting,'true',@now);
+        """, ("@id", artistId), ("@source", artist.Source), ("@key", artist.Key),
+        ("@setting", DisclosureKey), ("@now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())));
 
     public Task<int> ArtistCountAsync() => database.ReadAsync(c => c.Scalar<int>("""
         SELECT count(*) FROM (SELECT DISTINCT source,item_key FROM transfer_item

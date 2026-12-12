@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- Open «Из Spotify / YouTube Music» from «Исполнители» or the transfer result to browse transferred artists and channels offline. Follow individual artists in «Только в радаре» or remove entries and undo the removal with «Отменить».
 - Recommendation core computed on the phone: the taste from finished tracks, skips, ♥, playlists and reactions with decay, a graph of artists, a repeatable ranking without popularity, filters, a 4-hour cooldown and simple variety. The radio and generated lists that use it come with the next changes.
 - Reactions «Меньше такого» and «Не играть никогда» (a track, an artist or a style) in the menus, and «Больше такого» and «Не сейчас» in «Почему этот трек»; every reaction has «Отменить».
 - «Почему?» in Now Playing and ⓘ in generated lists show the saved reason of a recommendation.

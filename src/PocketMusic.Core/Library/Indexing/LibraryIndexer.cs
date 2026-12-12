@@ -698,7 +698,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
                       """);
         }
 
-        c.Execute(
+        var removedArtists = c.Execute(
             $"""
             DELETE FROM artist WHERE followed = 0
                 AND NOT EXISTS (SELECT 1 FROM release WHERE album_artist_id = artist.id)
@@ -706,6 +706,16 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 AND NOT EXISTS (SELECT 1 FROM release_group WHERE artist_id = artist.id)
                 {Kept("artist")}
             """);
+
+        // Artist IDs can be reused by the next insert. Clear the transfer links in this transaction,
+        // including links kept for undo. Earlier schemas can run cleanup before account transfers exist.
+        if (removedArtists > 0 && c.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='transfer_item'") != 0)
+            c.Execute("""
+                UPDATE transfer_item SET local_ref=NULL
+                WHERE kind='artist' AND local_ref IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artist WHERE id=local_ref);
+                UPDATE transfer_item SET related_artist_id=NULL
+                WHERE kind='artist' AND related_artist_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artist WHERE id=related_artist_id);
+                """);
     }
 
     private static bool IsDownload(SqliteConnection c, long fileId) => c.Scalar<long>(

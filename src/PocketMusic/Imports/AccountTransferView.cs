@@ -464,7 +464,7 @@ public sealed class AccountTransferView : UserControl
         _body.Children.Add(SettingsLayout.Text(AccountTransferTexts.ResultCounts(counts)));
         if (counts.Artists > 0)
             _body.Children.Add(new SettingsRow($"Исполнители ({RuNumber.Format(counts.Artists)})", Strings.SettingsOpen,
-                () => _navigator.Open(new TransferredArtistsRef(_model.Result?.Source))));
+                () => _navigator.Open(new TransferredArtistsRef())));
         _body.Children.Add(Action("TransferDone", "Готово", Cancel, "primary"));
     }
 

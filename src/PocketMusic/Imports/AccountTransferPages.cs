@@ -4,7 +4,7 @@ using PocketMusic.Shell;
 namespace PocketMusic.Imports;
 
 public sealed record AccountTransferRef(string? Source = null, HistoryFileChoice? File = null, bool SharedChoice = false) : NavRef;
-public sealed record TransferredArtistsRef(string? Source = null) : NavRef;
+public sealed record TransferredArtistsRef() : NavRef;
 
 public static class AccountTransferPages
 {
@@ -20,9 +20,8 @@ public static class AccountTransferPages
             var (model, target) = ((AccountTransferViewModel, AccountTransferRef))data;
             return new AccountTransferView(model, target, services.GetRequiredService<INavigator>());
         }, availableWithoutCollection: true);
-        pages.Register<TransferredArtistsRef>(target => target, data =>
-            new TransferredArtistsView(services.GetRequiredService<TransferredArtistsViewModel>(),
-                (TransferredArtistsRef)data, services.GetRequiredService<INavigator>(),
-                services.GetService<DesignSystem.SnackbarQueue>()), availableWithoutCollection: true);
+        pages.Register<TransferredArtistsRef>(_ => services.GetRequiredService<TransferredArtistsViewModel>(), model =>
+            new TransferredArtistsView((TransferredArtistsViewModel)model, services.GetRequiredService<INavigator>(),
+                services.GetRequiredService<DesignSystem.SnackbarQueue>()), availableWithoutCollection: true);
     }
 }

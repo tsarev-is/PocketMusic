@@ -3,16 +3,20 @@ using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
+using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Acquisition.Follow;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Ui;
+using PocketMusic.Core.Sources.Imports;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Imports;
 using PocketMusic.Discography;
 using PocketMusic.Library;
 using PocketMusic.Shell;
 using PocketMusic.Tests.Discography;
 using PocketMusic.Tests.Shell;
+using static PocketMusic.Tests.Imports.AccountTransferTests;
 
 namespace PocketMusic.Tests.LibraryUi;
 
@@ -108,6 +112,48 @@ public sealed partial class LibraryScreenTests
             h.Click(Button(h.View.Sheets, "Отписаться"));
             ShellHarness.PumpUntil(() => follows.Find(id) is null);
             Assert.That(follows.Find(id), Is.Null);
+        }
+        finally
+        {
+            App.Services = original;
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task ArtistsEntryOpensTransferredRowsWithIndependentActionsAndFullPressFeedback()
+    {
+        await using var h = Start();
+        var library = h.Library;
+        var (id, name) = FirstArtist(h);
+        var transfers = new AccountTransferService(library.Database, library.Writer, new WishlistStore(library.Writer, library.Time),
+            new IdleImportNetworkFactory(), library.Log.For<AccountTransferService>());
+        var plan = await transfers.PlanAsync(Export(artists: [new("Absent", null), new(name, null)]));
+        await transfers.ApplyAsync(plan, Select(plan));
+        var follows = new ArtistFollows(library.Writer, library.Time);
+        using var provider = new ServiceCollection().AddSingleton(transfers).AddSingleton(follows)
+            .AddSingleton<INavigator>(h.Navigator).AddSingleton(h.Snackbars)
+            .AddSingleton(library.Log.For<TransferredArtistsViewModel>()).AddTransient<TransferredArtistsViewModel>()
+            .BuildServiceProvider();
+        var original = App.Services;
+        App.Services = provider;
+        AccountTransferPages.Register(h.Navigator.Pages, provider);
+        try
+        {
+            h.Click(Button(Screen(h), "Исполнители"));
+            const string entry = "Из Spotify / YouTube Music (2)";
+            Rendered(h, entry);
+            h.Click(Find<ItemSurface>(Screen(h), b => AutomationProperties.GetName(b)?.StartsWith(entry, StringComparison.Ordinal) == true)!);
+            ShellHarness.PumpUntil(() => Find<Button>(h.View, b => b.Name == "ArtistFollowButton") is not null);
+            var view = h.View.GetVisualDescendants().OfType<TransferredArtistsView>().Single();
+            var row = view.GetVisualDescendants().OfType<ItemRow>().First();
+            Assert.That(AutomationProperties.GetName(row.Surface), Does.StartWith(name + " · Spotify · в коллекции · "));
+            Assert.That(Button(row, "Подписаться"), Is.Not.Null);
+            Assert.That(Button(row, "Действия · " + name), Is.Not.Null);
+            DesignControlTests.AssertItemFeedback(h.Window, row, row.Surface);
+            Assert.That(follows.Current, Is.Empty);
+            Assert.That(transfers.NetworkCreations, Is.Zero);
+            h.Click(row.Surface);
+            Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new ArtistRef(id)));
         }
         finally
         {

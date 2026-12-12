@@ -2,9 +2,11 @@ using System.Text;
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.Acquisition.Follow;
 using PocketMusic.Core.DataSafety;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Tests.Import;
@@ -430,6 +432,146 @@ public sealed class AccountTransferTests
         Assert.That(result.Playlists, Is.Empty);
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task CleanupAndReusedArtistIdDoNotRedirectATransferredFollow(bool initiallyLocal)
+    {
+        await using var library = await HistoryLibrary.Create();
+        if (initiallyLocal)
+            await library.SeedAsync(1, "Original", "Song");
+        var service = Service(library);
+        var follows = new ArtistFollows(library.Writer, TimeProvider.System);
+        var plan = await service.PlanAsync(Export(artists: [new("Original", "spotify:artist:one")]));
+        await service.ApplyAsync(plan, Select(plan));
+        var row = (await service.ArtistsAsync()).Single();
+        var followed = await follows.FollowAsync(row.Target with { Mbid = "original-mbid" });
+        await service.RecordFollowAsync(row, followed.Id);
+        await follows.UnfollowAsync(followed.Id);
+        var reused = await library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("DELETE FROM track");
+            LibraryIndexer.Cleanup(c, null);
+            var id = c.Insert("INSERT INTO artist(name,name_norm,sort_name,mbid) VALUES('Other','other','other','other-mbid')");
+            c.Execute("""
+                INSERT INTO recording(id,title) VALUES(2,'New song');
+                INSERT INTO recording_artist(recording_id,artist_id,position) VALUES(2,@id,0);
+                INSERT INTO track(recording_id,title_norm,added_at) VALUES(2,'new song',1);
+                """, ("@id", id));
+            return id;
+        });
+        Assert.That(reused, Is.EqualTo(followed.Id));
+        Assert.That(Count(library, "SELECT count(*) FROM transfer_item WHERE local_ref IS NOT NULL OR related_artist_id IS NOT NULL"), Is.Zero);
+
+        // A backup made before the cleanup fix may already contain both stale references.
+        await library.Writer.ExecuteAsync(c => c.Execute("UPDATE transfer_item SET local_ref=@id,related_artist_id=@id", ("@id", reused)));
+        var current = (await service.ArtistsAsync()).Single();
+        Assert.That(current.Name, Is.EqualTo("Original"));
+        Assert.That(current.LocalId, Is.Null);
+        Assert.That(current.Target, Is.EqualTo(new FollowTarget("Original")));
+        var again = await follows.FollowAsync(current.Target);
+        Assert.That(again.Id, Is.Not.EqualTo(reused));
+        Assert.That(again.Mbid, Is.Null);
+    }
+
+    [Test]
+    public async Task LaterImportsMatchVisibleTracksByNameAndAliasWithoutGuessingBetweenNamesakes()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var service = Service(library);
+        var plan = await service.PlanAsync(Export(artists: [new("Absent", null), new("Kept", null), new("Nickname", null)]));
+        await service.ApplyAsync(plan, Select(plan));
+        Assert.That((await service.ArtistsAsync()).All(row => row.LocalId is null), Is.True);
+
+        await library.SeedAsync(1, "Кепт", "Song");
+        await library.SeedAsync(2, "Stage Name", "Another", alias: "Nickname");
+        var matched = await service.ArtistsAsync();
+        Assert.That(matched.Select(row => row.Name), Is.EqualTo(new[] { "Кепт", "Stage Name", "Absent" }));
+        Assert.That(matched.Select(row => row.LocalId), Is.EqualTo(new long?[] { 1, 2, null }));
+        Assert.That(matched.Select(row => row.Tracks), Is.EqualTo(new[] { 1, 1, 0 }));
+        Assert.That(matched[1].Target.LocalId, Is.EqualTo(2));
+
+        await library.SeedAsync(3, "Kept", "Namesake");
+        await library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET hidden_at=1 WHERE id=2"));
+        Assert.That((await service.ArtistsAsync()).All(row => row.LocalId is null), Is.True);
+        Assert.That(library.Network.Creations, Is.Zero);
+    }
+
+    [Test]
+    public async Task AFollowedChannelWithLaterTracksKeepsItsIdentityAmongNamesakes()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var service = Service(library);
+        var plan = await service.PlanAsync(Export(artists: [new("Band", "UCband")], kind: ExportArchiveKind.Takeout));
+        await service.ApplyAsync(plan, Select(plan, removed: true));
+        var row = (await service.ArtistsAsync()).Single();
+        var follows = new ArtistFollows(library.Writer, TimeProvider.System);
+        var followed = await follows.FollowAsync(row.Target);
+        await service.RecordFollowAsync(row, followed.Id);
+        await library.SeedAsync(2, "Band", "Namesake");
+        await library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO recording(id,title) VALUES(3,'Later');
+            INSERT INTO recording_artist(recording_id,artist_id,position) VALUES(3,@artist,0);
+            INSERT INTO track(recording_id,title_norm,added_at) VALUES(3,'later',1);
+            """, ("@artist", followed.Id)));
+        var current = (await service.ArtistsAsync()).Single();
+        Assert.That(current.LocalId, Is.EqualTo(followed.Id));
+        Assert.That(current.Tracks, Is.EqualTo(1));
+        Assert.That(current.Target.SourceId, Is.EqualTo("UCband"));
+    }
+
+    [Test]
+    public async Task BrowsingAllTransferredArtistsOrdersTheCollectionFirstAndSendsNothing()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var service = Service(library);
+        await library.Writer.ExecuteAsync(c =>
+        {
+            for (var i = 1; i <= 120; i++)
+                HistoryLibrary.Seed(c, i, $"Band {i:000}", "Track");
+        });
+        var artists = Enumerable.Range(1, 170).Reverse()
+            .Select(i => new ExportArtist(i <= 120 ? $"Band {i:000}" : $"Act {i:000}", $"spotify:artist:{i}")).ToArray();
+        var plan = await service.PlanAsync(Export(artists: artists));
+        await service.ApplyAsync(plan, Select(plan));
+        var rows = await service.ArtistsAsync();
+        Assert.That(rows.Select(r => r.Name), Is.EqualTo(artists.Reverse().Select(a => a.Name)));
+        Assert.That(rows.Take(120).All(r => r.Tracks == 1 && r.LocalId.HasValue), Is.True);
+        Assert.That(rows.Skip(120).All(r => r.LocalId is null), Is.True);
+        Assert.That(rows.All(r => r.Target.SourceId is null), Is.True);
+        Assert.That(await service.ArtistCountAsync(), Is.EqualTo(170));
+        Assert.That(Count(library, "SELECT count(*) FROM artist WHERE followed=1"), Is.Zero);
+        Assert.That(service.NetworkCreations, Is.Zero);
+        Assert.That(Count(library, "SELECT count(*) FROM outbound_log"), Is.Zero);
+    }
+
+    [Test]
+    public async Task TakeoutSelectsOnlyCollectionMatchesAndRemovalAppliesOnlyToThatSource()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var service = Service(library);
+        await library.Writer.ExecuteAsync(c =>
+        {
+            for (var i = 1; i <= 20; i++)
+                HistoryLibrary.Seed(c, i, $"Channel {i:00}", "Track");
+        });
+        var channels = Enumerable.Range(1, 60).Select(i => new ExportArtist($"Channel {i:00}", $"UC{i}")).ToArray();
+        var takeout = await service.PlanAsync(Export(artists: channels, kind: ExportArchiveKind.Takeout));
+        Assert.That(takeout.Items.Count(i => i.SelectedByDefault && i.LocalId is not null), Is.EqualTo(20));
+        Assert.That(takeout.Items.Count(i => !i.SelectedByDefault && i.LocalId is null), Is.EqualTo(40));
+        await service.ApplyAsync(takeout, Select(takeout, removed: true));
+        var spotify = await service.PlanAsync(Export(artists: [new("Another", "UC1")]));
+        await service.ApplyAsync(spotify, Select(spotify));
+        var rows = await service.ArtistsAsync();
+        Assert.That(rows, Has.Count.EqualTo(61));
+        Assert.That(rows[20].Source, Is.EqualTo("spotify"));
+        Assert.That(rows[21].Name, Is.EqualTo("Channel 21"));
+        using var undo = await service.RemoveArtistAsync("youtube_music", "UC1");
+        Assert.That((await service.ArtistsAsync()).Single(r => r.Key == "UC1").Source, Is.EqualTo("spotify"));
+        Assert.That((await service.PlanAsync(takeout.Export)).Items, Is.Empty);
+        await undo.UndoAsync();
+        Assert.That(await service.ArtistCountAsync(), Is.EqualTo(61));
+    }
+
     [Test]
     public async Task EditionsAndArtistsUseOnlyTheCollection()
     {
@@ -453,17 +595,20 @@ public sealed class AccountTransferTests
         await service.ApplyAsync(plan, selected);
         Assert.That(await service.AlbumSourcesAsync(2), Is.EqualTo(new[] { "spotify" }));
         Assert.That(await service.AlbumSourcesAsync(1), Is.Empty);
-        var artists = await service.ArtistsAsync("spotify");
+        var artists = await service.ArtistsAsync();
         Assert.That(artists.Select(artist => artist.LocalId), Is.EqualTo(new long?[] { 1, 2, null }));
-        Assert.That(artists[0].Followed, Is.True);
+        var follows = new ArtistFollows(library.Writer, TimeProvider.System);
+        await follows.LoadAsync();
+        Assert.That(follows.Find(artists[0].Target)?.Mode, Is.EqualTo(FollowMode.AutoDownload));
+        Assert.That(artists[0].Tracks, Is.EqualTo(2), "a track credited on both the recording and album counts once");
         Assert.That(Count(library, "SELECT follow_auto_download FROM artist WHERE id=1"), Is.EqualTo(1));
         Assert.That(service.NetworkCreations, Is.Zero);
         Assert.That(Count(library, "SELECT count(*) FROM outbound_log"), Is.Zero);
         using var undo = await service.RemoveArtistAsync("spotify", artists[0].Key);
         Assert.That((await service.PlanAsync(plan.Export)).Items, Is.Empty);
-        Assert.That(await service.ArtistsAsync("spotify"), Has.Count.EqualTo(2));
+        Assert.That(await service.ArtistsAsync(), Has.Count.EqualTo(2));
         await undo.UndoAsync();
-        Assert.That(await service.ArtistsAsync("spotify"), Has.Count.EqualTo(3));
+        Assert.That(await service.ArtistsAsync(), Has.Count.EqualTo(3));
     }
 
     [Test]

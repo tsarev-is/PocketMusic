@@ -1,23 +1,24 @@
 using Avalonia;
-using Avalonia.Interactivity;
-using Avalonia.Threading;
-using PocketMusic.Core.Metadata.Outbound;
-using PocketMusic.DesignSystem;
-using PocketMusic.Tests.Discography;
-using PocketMusic.Tests.Metadata;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless.NUnit;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Microsoft.Extensions.DependencyInjection;
+using PocketMusic.Core.Acquisition.Follow;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Sources.Imports;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Home;
 using PocketMusic.Imports;
 using PocketMusic.Shell;
+using PocketMusic.Tests.Discography;
 using PocketMusic.Tests.Library;
 using PocketMusic.Tests.Shell;
 using PocketMusic.Texts;
@@ -237,6 +238,9 @@ public sealed class AccountTransferViewTests
 
             model.ShowPlan(await service.PlanAsync(Export(artists: [new("Channel", "UCchannel")], kind: ExportArchiveKind.Takeout)));
             Assert.That(TextPresent(window, AccountTransferTexts.TakeoutGaps), Is.True);
+            var channel = window.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Label == "Channel");
+            Assert.That(channel.Description, Is.EqualTo("канал YouTube"));
+            Assert.That(channel.IsOn, Is.False);
             Assert.That(ShellHarness.Find<TextBlock>(window, "TransferSummary")!.Text, Does.Contain("Сохранённых песен в архиве нет"));
         }
         finally
@@ -283,25 +287,27 @@ public sealed class AccountTransferViewTests
     }
 
     [AvaloniaTest]
-    public async Task ArtistsOpenOnTakeoutAndSupportUndoWithoutOfferingAFollow()
+    public async Task EmptyListLeadsToTransferAndRemovedChannelSupportsUndo()
     {
         await using var library = await HistoryLibrary.Create();
         var service = Service(library);
         var log = new TestLog();
-        var model = new TransferredArtistsViewModel(service, log.For<TransferredArtistsViewModel>());
+        var model = new TransferredArtistsViewModel(service, new ArtistFollows(library.Writer, TimeProvider.System), log.For<TransferredArtistsViewModel>());
         using var messages = new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout());
-        var host = new SheetHost { Page = new TransferredArtistsView(model, new(), new Navigator(), messages) };
+        var navigator = new Navigator();
+        var host = new SheetHost { Page = new TransferredArtistsView(model, navigator, messages) };
         var window = DesignTestApp.Show(host);
         try
         {
             Assert.That(await WaitFor(() => TextPresent(window, "Пока пусто")), Is.True);
+            FindButton(window, AccountTransferTexts.Transfer)!.Command!.Execute(null);
+            Assert.That(navigator.Opened, Is.EqualTo(new AccountTransferRef()));
             var plan = await service.PlanAsync(Export(artists: [new("Test channel", "UCsample")], kind: ExportArchiveKind.Takeout));
             await service.ApplyAsync(plan, Select(plan, removed: true));
-            await model.LoadAsync(null);
-            Assert.That(model.Source, Is.EqualTo("youtube_music"));
+            await model.LoadAsync();
             Assert.That(await WaitFor(() => TextPresent(window, "Test channel")), Is.True);
             AssertRowPeers(window);
-            Assert.That(FindButton(window, "Подписаться"), Is.Null);
+            Assert.That(TextPresent(window, "YouTube Music · канал YouTube"), Is.True);
             Assert.That(library.Network.Creations, Is.Zero);
             Assert.That(library.Database.Read(c => c.Scalar<int>("SELECT count(*) FROM outbound_log")), Is.Zero);
 
@@ -309,8 +315,10 @@ public sealed class AccountTransferViewTests
             Assert.That(await WaitFor(() => FindRow(host.Current, "Убрать из списка") is not null), Is.True);
             Click(FindRow(host.Current, "Убрать из списка")!);
             Assert.That(await WaitFor(() => messages.Current?.Operation is not null), Is.True);
-            Assert.That(await service.ArtistsAsync("youtube_music"), Is.Empty);
-            Assert.That(model.Rows, Is.Empty, $"Reported {model.Source}, {model.Loading}, {model.Message}");
+            Assert.That(await service.ArtistsAsync(), Is.Empty);
+            Assert.That(model.Rows, Is.Empty);
+            Assert.That((await service.PlanAsync(plan.Export)).Items, Is.Empty);
+            Assert.That(messages.Current!.ActionLabel, Is.EqualTo("Отменить"));
             Assert.That(await WaitFor(() => TextPresent(window, "Пока пусто")), Is.True,
                 string.Join("\n", log.Entries.Select(entry => entry.Message)));
             Assert.That(messages.Current!.Text, Is.EqualTo("Убрано"));
@@ -325,36 +333,208 @@ public sealed class AccountTransferViewTests
     }
 
     [AvaloniaTest]
-    public async Task FollowWhenAvailableDisclosesFirstAndAsksAboutAnInexactSingleResult()
+    public async Task ResultOpensTheListWithTheNumberOfTransferredArtists()
     {
         await using var library = await HistoryLibrary.Create();
-        await using var rig = await DiscographyRig.CreateAsync();
-        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/artist"), """
-            {"artists":[{"id":"11111111-1111-4111-8111-111111111111","name":"Foo Fighters","score":81}]}
-            """);
         var service = Service(library);
-        var plan = await service.PlanAsync(Export(artists: [new("Foo", null)]));
+        var model = Model(service);
+        var navigator = new Navigator();
+        var window = DesignTestApp.Show(new AccountTransferView(model, new(), navigator));
+        try
+        {
+            var artists = Enumerable.Range(1, 170).Select(i => new ExportArtist($"Band {i}", null)).ToArray();
+            model.ShowPlan(await service.PlanAsync(Export(artists: artists)));
+            await model.ApplyAsync();
+            Click(FindRow(window, "Исполнители (170)")!);
+            Assert.That(navigator.Opened, Is.EqualTo(new TransferredArtistsRef()));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task FollowRequiresDisclosureAndTheSharedSameNameChoiceAndKeepsExistingSettings()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        CatalogTests.ArtistFixtures(rig);
+        var library = rig.Work.Library;
+        var service = new AccountTransferService(library.Database, library.Writer, rig.Wishlist,
+            new IdleImportNetworkFactory(), library.Log.For<AccountTransferService>());
+        var follows = new ArtistFollows(library.Writer, library.Time, rig.Metadata.Client);
+        var automatic = await follows.FollowAsync(new FollowTarget("Existing"), FollowMode.AutoDownload);
+        var plan = await service.PlanAsync(Export(artists: [new("Nirvana", "spotify:artist:privateSynthetic"), new("Existing", null)]));
         await service.ApplyAsync(plan, Select(plan));
-        var follows = new TransferredArtistFollow(rig.Metadata.Client, library.Writer);
-        var model = new TransferredArtistsViewModel(service, new TestLog().For<TransferredArtistsViewModel>(), follows);
-        var host = new SheetHost { Page = new TransferredArtistsView(model, new(), new Navigator()) };
+        using var messages = new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout());
+        using var services = rig.Services().AddSingleton(follows).AddSingleton(messages).BuildServiceProvider();
+        var original = App.Services;
+        App.Services = services;
+        var model = new TransferredArtistsViewModel(service, follows, library.Log.For<TransferredArtistsViewModel>());
+        var host = new SheetHost { Page = new TransferredArtistsView(model, new Navigator(), messages) };
         var window = DesignTestApp.Show(host);
         try
         {
             Assert.That(await WaitFor(() => FindButton(window, "Подписаться") is not null), Is.True);
-            Assert.That(rig.Metadata.Network.Requests, Is.Empty);
+            Assert.That(FindButton(window, "Вы подписаны"), Is.Not.Null);
+            Assert.That(TextPresent(window, "Spotify · нет в коллекции"), Is.True);
+            Assert.That(follows.Current.Single(), Is.EqualTo(automatic));
+            Assert.That(await rig.Metadata.Journal.ReadAsync(), Is.Empty);
             Click(FindButton(window, "Подписаться")!);
             Assert.That(await WaitFor(() => FindButton(host.Current, "Только в радаре") is not null), Is.True);
             Assert.That(TextPresent(host.Current, "Что приложение отправит"), Is.True);
+            Assert.That(TextPresent(host.Current, AccountTransferTexts.FollowDisclosure), Is.True);
+            Assert.That(AccountTransferTexts.FollowDisclosure, Does.Contain("до пяти исполнителей по их MBID")
+                .And.Contain("Cover Art Archive").And.Contain("идентификаторам групп релизов").And.Contain("Без MBID проверка ждёт"));
+            host.TryCloseTop();
+            Assert.That(await service.HasFollowDisclosureAsync(), Is.False);
             Assert.That(rig.Metadata.Network.Requests, Is.Empty);
 
+            Click(FindButton(window, "Подписаться")!);
+            Assert.That(await WaitFor(() => FindButton(host.Current, "Только в радаре") is not null), Is.True);
             Click(FindButton(host.Current, "Только в радаре")!);
-            Assert.That(await WaitFor(() => FindRow(host.Current, "Foo Fighters") is not null), Is.True);
-            Assert.That(library.Database.Read(c => c.Scalar<int>("SELECT count(*) FROM artist WHERE followed=1")), Is.Zero);
-            Click(FindRow(host.Current, "Foo Fighters")!);
-            Assert.That(await WaitFor(() => FindButton(window, "Вы подписаны") is not null), Is.True);
-            Assert.That(FindButton(window, "Вы подписаны")!.IsEnabled, Is.False);
-            Assert.That((await rig.Metadata.Journal.ReadAsync()).Single().Operation, Is.EqualTo(OutboundOperation.ArtistCatalog));
+            Assert.That(await WaitFor(() => host.Current?.Name == "DiscographyArtistChoice"), Is.True);
+            Assert.That(follows.Current.Single(), Is.EqualTo(automatic));
+            Click(host.Current!.GetVisualDescendants().OfType<ItemSurface>()
+                .Single(b => AutomationProperties.GetName(b)?.Contains("США", StringComparison.Ordinal) == true));
+            Assert.That(await WaitFor(() => messages.Current?.Text == "Вы подписаны на Nirvana"), Is.True);
+            Assert.That(await WaitFor(() => FindButton(window, "Подписаться") is null && !model.Loading), Is.True);
+            Assert.That(window.GetVisualDescendants().OfType<Button>().Count(b => AutomationProperties.GetName(b) == "Вы подписаны"), Is.EqualTo(2));
+            var selected = follows.Current.Single(a => a.Id != automatic.Id);
+            Assert.That(selected.Mbid, Is.EqualTo(CatalogTests.Nirvana));
+            Assert.That(selected.SourceId, Is.Null);
+            Assert.That(selected.Mode, Is.EqualTo(FollowMode.RadarOnly));
+            Assert.That(follows.Find(automatic.Id), Is.EqualTo(automatic));
+            Assert.That((await follows.ReadAsync(automatic.Id))?.Mode, Is.EqualTo(FollowMode.AutoDownload));
+            Assert.That(await service.HasFollowDisclosureAsync(), Is.True);
+            Assert.That(model.Rows.Single(r => r.Name == "Nirvana").Target.LocalId, Is.EqualTo(selected.Id));
+            Assert.That(rig.Metadata.Network.Requests.All(r => !r.Uri.ToString().Contains("privateSynthetic", StringComparison.Ordinal)), Is.True);
+            Assert.That((await rig.Metadata.Journal.ReadAsync()).Select(e => e.Operation), Does.Contain(OutboundOperation.ArtistCatalog));
+
+            await follows.UnfollowAsync(selected.Id);
+            Assert.That(await WaitFor(() => FindButton(window, "Подписаться") is not null), Is.True);
+            var requests = rig.Metadata.Network.Requests.Count;
+            Click(FindButton(window, "Подписаться")!);
+            Assert.That(await WaitFor(() => follows.Find(selected.Id) is not null && FindButton(window, "Подписаться") is null), Is.True);
+            Assert.That(host.Current, Is.Null);
+            Assert.That(rig.Metadata.Network.Requests, Has.Count.EqualTo(requests));
+        }
+        finally
+        {
+            window.Close();
+            App.Services = original;
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task BusyButtonsAreIndependentAndFailedFollowAndChoiceWritesReportAnError()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        CatalogTests.ArtistFixtures(rig);
+        var library = rig.Work.Library;
+        await library.Writer.ExecuteAsync(c =>
+        {
+            HistoryLibrary.Seed(c, 1, "Known", "Track");
+            c.Execute("""
+                UPDATE artist SET mbid='known-mbid' WHERE id=1;
+                INSERT INTO app_setting(key,value,updated_at) VALUES('account_transfer_follow_disclosure','true',1);
+                CREATE TRIGGER reject_follow BEFORE UPDATE OF followed ON artist
+                BEGIN SELECT raise(ABORT,'follow write failed'); END;
+                CREATE TRIGGER reject_choice BEFORE INSERT ON discography_preference
+                BEGIN SELECT raise(ABORT,'choice write failed'); END;
+                """);
+        });
+        var service = new AccountTransferService(library.Database, library.Writer, rig.Wishlist,
+            new IdleImportNetworkFactory(), library.Log.For<AccountTransferService>());
+        var plan = await service.PlanAsync(Export(artists: [new("Known", null), new("Nirvana", null)]));
+        await service.ApplyAsync(plan, Select(plan));
+        var follows = new ArtistFollows(library.Writer, library.Time, rig.Metadata.Client);
+        using var messages = new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout());
+        using var services = rig.Services().AddSingleton(follows).AddSingleton(messages).BuildServiceProvider();
+        var original = App.Services;
+        App.Services = services;
+        var log = new TestLog();
+        var model = new TransferredArtistsViewModel(service, follows, log.For<TransferredArtistsViewModel>());
+        var host = new SheetHost { Page = new TransferredArtistsView(model, new Navigator(), messages) };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            Assert.That(await WaitFor(() => TextPresent(window, "Nirvana")), Is.True);
+            Button Follow(string name) => FindButton(FindButton(window, "Действия · " + name)!.FindAncestorOfType<ItemRow>(), "Подписаться")!;
+            var known = Follow("Known");
+            var ambiguous = Follow("Nirvana");
+            Click(ambiguous);
+            Assert.That(ambiguous.IsEnabled, Is.False);
+            Assert.That(known.IsEnabled, Is.True);
+            Click(known);
+            Assert.That(known.IsEnabled, Is.False);
+            Assert.That(await WaitFor(() => known.IsEnabled && model.Message == "Не удалось подписаться"), Is.True);
+            Assert.That(await WaitFor(() => host.Current?.Name == "DiscographyArtistChoice"), Is.True);
+            Assert.That(ambiguous.IsEnabled, Is.False);
+            host.TryCloseTop();
+            Assert.That(await WaitFor(() => ambiguous.IsEnabled), Is.True);
+            Assert.That(follows.Current, Is.Empty);
+
+            Click(ambiguous);
+            Assert.That(model.Message, Is.Empty);
+            Assert.That(await WaitFor(() => host.Current?.Name == "DiscographyArtistChoice"), Is.True);
+            Click(host.Current!.GetVisualDescendants().OfType<ItemSurface>()
+                .Single(b => AutomationProperties.GetName(b)?.Contains("США", StringComparison.Ordinal) == true));
+            Assert.That(await WaitFor(() => ambiguous.IsEnabled && TextPresent(window, "Не удалось подписаться")), Is.True);
+            Assert.That(log.Entries.Count(entry => entry.Message == "Could not follow the transferred artist."), Is.EqualTo(2));
+            Assert.That(follows.Current, Is.Empty);
+            Assert.That(messages.Current, Is.Null);
+        }
+        finally
+        {
+            window.Close();
+            App.Services = original;
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task ReloadAndUndoKeepUnchangedRowsAndAnOpenMenuRemovesTheUpdatedRow()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var service = Service(library);
+        var plan = await service.PlanAsync(Export(artists: [new("Alpha", null), new("Beta", null)]));
+        await service.ApplyAsync(plan, Select(plan));
+        var follows = new ArtistFollows(library.Writer, TimeProvider.System);
+        var model = new TransferredArtistsViewModel(service, follows, new TestLog().For<TransferredArtistsViewModel>());
+        using var messages = new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout());
+        var host = new SheetHost { Page = new TransferredArtistsView(model, new Navigator(), messages) };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            Assert.That(await WaitFor(() => TextPresent(window, "Beta")), Is.True);
+            var rows = model.Rows;
+            var alpha = FindButton(window, "Действия · Alpha")!;
+            alpha.Focus();
+            var reload = model.LoadAsync();
+            Assert.That(model.Loading, Is.False);
+            Assert.That(alpha.IsEffectivelyVisible, Is.True);
+            await reload;
+            Assert.That(model.Rows, Is.SameAs(rows));
+            Assert.That(FindButton(window, "Действия · Alpha"), Is.SameAs(alpha));
+            Assert.That(alpha.IsFocused, Is.True);
+
+            var previous = rows[1];
+            Click(FindButton(window, "Действия · Beta")!);
+            Assert.That(await WaitFor(() => FindRow(host.Current, "Убрать из списка") is not null), Is.True);
+            var followed = await follows.FollowAsync(previous.Target);
+            await model.RecordFollowAsync(previous, followed);
+            Assert.That(rows[1].Target.LocalId, Is.EqualTo(followed.Id));
+            Assert.That(rows[1], Is.Not.EqualTo(previous));
+            await follows.ChooseArtistAsync(followed.Id, CatalogTests.Nirvana);
+            await model.RecordFollowAsync(previous, follows.Find(followed.Id)!);
+            Assert.That(rows[1].Target.Mbid, Is.EqualTo(CatalogTests.Nirvana));
+            Click(FindRow(host.Current, "Убрать из списка")!);
+            Assert.That(await WaitFor(() => messages.Current?.Operation is not null), Is.True);
+            Assert.That(rows.Select(r => r.Name), Is.EqualTo(new[] { "Alpha" }));
+            messages.Activate(messages.Current!);
+            Assert.That(await WaitFor(() => rows.Count == 2 && TextPresent(window, "Beta")), Is.True);
+            Assert.That(FindButton(window, "Действия · Alpha"), Is.SameAs(alpha));
+            Assert.That(rows[1].Target.LocalId, Is.EqualTo(followed.Id));
         }
         finally
         {

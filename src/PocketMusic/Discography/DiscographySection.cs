@@ -595,8 +595,11 @@ internal sealed class DiscographySection : StackPanel
 
     private void ShowArtists(IReadOnlyList<ArtistChoice> artists, Func<ArtistChoice?, Task>? chosen = null)
     {
-        async Task ChooseAsync(ArtistChoice? choice)
+        async Task ChooseAsync(SheetHost host)
         {
+            var (selected, choice) = await ShowArtistChoiceAsync(host, artists);
+            if (!selected)
+                return;
             await _model.ChooseArtistAsync(choice);
             // A subscription made before the choice takes the chosen artist too.
             if (choice is not null)
@@ -606,7 +609,7 @@ internal sealed class DiscographySection : StackPanel
         }
 
         if (_anchor.FindAncestorOfType<SheetHost>() is { } host)
-            ShowArtistChoice(host, artists, ChooseAsync);
+            _ = ChooseAsync(host);
     }
 
     /// <summary>
@@ -618,11 +621,18 @@ internal sealed class DiscographySection : StackPanel
     /// <param name="artists">
     /// The artists to choose from.
     /// </param>
-    /// <param name="chosen">
-    /// Runs with the chosen artist, or <see langword="null"/> for «Нет в списке».
-    /// </param>
-    internal static void ShowArtistChoice(SheetHost host, IReadOnlyList<ArtistChoice> artists, Func<ArtistChoice?, Task> chosen)
+    /// <returns>
+    /// Whether a choice was made and the artist selected. «Нет в списке» is a choice with no artist.
+    /// </returns>
+    internal static Task<(bool Selected, ArtistChoice? Choice)> ShowArtistChoiceAsync(SheetHost host, IReadOnlyList<ArtistChoice> artists)
     {
+        var result = new TaskCompletionSource<(bool, ArtistChoice?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Select(ArtistChoice? choice)
+        {
+            result.TrySetResult((true, choice));
+            host.TryCloseTop();
+        }
+
         var list = new StackPanel { Name = "DiscographyArtistOptions", Spacing = 8 };
         foreach (var choice in artists)
         {
@@ -639,18 +649,24 @@ internal sealed class DiscographySection : StackPanel
             var option = new ItemSurface { Content = contents, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 56, Padding = new Thickness(12, 8) };
             AutomationProperties.SetName(option, artist.Name + " · " + description);
-            option.Click += (_, _) => { host.TryCloseTop(); _ = chosen(choice); };
+            option.Click += (_, _) => Select(choice);
             list.Children.Add(option);
         }
-        list.Children.Add(Ui.Row("Нет в списке", () =>
-        {
-            host.TryCloseTop();
-            _ = chosen(null);
-        }));
-        host.Show(new BottomSheet(Ui.Text("Выберите исполнителя", "Title2"), list, Ui.Button("Назад", () => host.TryCloseTop(), "text"))
+        list.Children.Add(Ui.Row("Нет в списке", () => Select(null)));
+        var sheet = new BottomSheet(Ui.Text("Выберите исполнителя", "Title2"), list, Ui.Button("Назад", () => host.TryCloseTop(), "text"))
         {
             Name = "DiscographyArtistChoice",
-        });
+        };
+        void Closed(BottomSheet closed)
+        {
+            if (closed != sheet)
+                return;
+            host.Closed -= Closed;
+            result.TrySetResult((false, null));
+        }
+        host.Closed += Closed;
+        host.Show(sheet);
+        return result.Task;
     }
 
     private static string Describe(PocketMusic.Core.Metadata.MusicBrainz.MbArtist artist)

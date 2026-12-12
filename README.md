@@ -212,6 +212,19 @@ encrypted and damaged archives are refused. Without the collection folder grant 
 («N файлов ждут импорта» on the access screen) and are imported after the grant. A file with the same bytes as one
 already published is not imported twice.
 
+### Artists from Spotify and YouTube Music
+
+Open «Перенести библиотеку» in «Импорт выгрузок» and select a Spotify account export or a Google Takeout archive.
+The phone matches artists against the collection offline. YouTube channels without a match start unchecked.
+Open «Исполнители» in the transfer result or «Из Spotify / YouTube Music» under «Библиотека», «Исполнители».
+Both open the same local list, with collection artists first. «Убрать из списка» keeps an entry out of later transfers.
+Tap «Отменить» to restore it.
+
+Browsing the list makes no requests. When you tap «Подписаться», the first follow asks for confirmation.
+MusicBrainz can receive the selected name to identify the artist. Choose between namesakes if prompted.
+New subscriptions use «Только в радаре». The daily Wi-Fi check uses the MusicBrainz ID and waits for a choice if
+the ID is missing. Removing a transfer preserves subscriptions and their download settings.
+
 ## Search
 
 The «Поиск» tab searches the collection on the phone only: artists, albums, tracks, playlists and folders. Nothing is sent over the network, in airplane mode too.

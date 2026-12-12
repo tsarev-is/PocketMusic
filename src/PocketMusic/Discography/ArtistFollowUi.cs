@@ -37,13 +37,29 @@ internal static class ArtistFollowUi
     /// <returns>
     /// The button, or <see langword="null"/> without the subscriptions.
     /// </returns>
-    internal static Button? Button(Func<FollowTarget> target, Func<DiscographyViewModel?> discography, Func<DiscographySection?> section)
+    internal static Button? Button(Func<FollowTarget> target, Func<DiscographyViewModel?> discography, Func<DiscographySection?> section) =>
+        Button(() => WithChosenArtist(target(), discography()), button => _ = FollowAsync(button, target(), discography(), section()));
+
+    /// <summary>
+    /// Builds a subscription button with a screen-specific action for a new follow.
+    /// Existing subscriptions open their settings.
+    /// </summary>
+    /// <param name="target">
+    /// Supplies the current artist identity.
+    /// </param>
+    /// <param name="subscribe">
+    /// Starts the follow flow with the pressed button as its anchor.
+    /// </param>
+    /// <returns>
+    /// The button, or <see langword="null"/> when subscriptions are unavailable.
+    /// </returns>
+    internal static Button? Button(Func<FollowTarget> target, Action<Button> subscribe)
     {
         if (Follows is not { } follows)
             return null;
         var button = Ui.Button(FollowTexts.Follow, () => { }, "secondary");
         button.Name = "ArtistFollowButton";
-        FollowedArtist? Current() => follows.Find(WithChosenArtist(target(), discography()));
+        FollowedArtist? Current() => follows.Find(target());
         void Update()
         {
             var followed = Current() is not null;
@@ -56,7 +72,7 @@ internal static class ArtistFollowUi
             if (Current() is { } followed)
                 ShowSettings(button, followed.Id);
             else
-                _ = FollowAsync(button, target(), discography(), section());
+                subscribe(button);
         };
         void OnChanged() => Dispatcher.UIThread.Post(Update);
         button.AttachedToVisualTree += (_, _) =>
@@ -87,13 +103,19 @@ internal static class ArtistFollowUi
     /// <param name="section">
     /// The discography section, if any.
     /// </param>
+    /// <param name="onFollowed">
+    /// Records a link to the subscription after a direct follow or a choice in the sheet.
+    /// </param>
     /// <returns>
-    /// A task that completes when the subscription is made or the choice is shown.
+    /// A task that completes after the follow or dismissal, or when the page takes over the choice.
     /// </returns>
-    internal static async Task FollowAsync(Control? anchor, FollowTarget target, DiscographyViewModel? discography, DiscographySection? section)
+    internal static async Task FollowAsync(Control? anchor, FollowTarget target, DiscographyViewModel? discography, DiscographySection? section,
+        Func<FollowedArtist, Task>? onFollowed = null)
     {
+        Task SubscribeAsync(FollowTarget selected) => FollowChosenAsync(anchor, selected, onFollowed: onFollowed);
+
         target = WithChosenArtist(target, discography);
-        if (target.Mbid is null && section?.ChooseArtist(choice => FollowChosenAsync(anchor, target with { Mbid = choice?.Artist.Id })) == true)
+        if (target.Mbid is null && section?.ChooseArtist(choice => SubscribeAsync(target with { Mbid = choice?.Artist.Id })) == true)
             return;
         if (target.Mbid is null && Ui.Service<DiscographyCatalog>() is { } catalog && Ui.Service<DiscographyStore>() is { } store)
         {
@@ -102,20 +124,20 @@ internal static class ArtistFollowUi
             var (mbid, choices) = await catalog.ResolveArtistAsync(artist, options, CancellationToken.None);
             if (mbid is not null)
                 target = target with { Mbid = mbid };
-            else if (choices.Count > 0 && Host(anchor) is { } host)
+            else if (choices.Count > 0)
             {
-                DiscographySection.ShowArtistChoice(host, choices, async choice =>
-                {
-                    // The choice is the discography's too, as a choice made on the artist page is.
-                    if (choice is not null)
-                        await catalog.ChooseArtistAsync(artist, options, choice.Artist.Id);
-                    await FollowChosenAsync(anchor, target with { Mbid = choice?.Artist.Id });
-                });
-                return;
+                if (Host(anchor) is not { } host)
+                    return;
+                var (selected, choice) = await DiscographySection.ShowArtistChoiceAsync(host, choices);
+                if (!selected)
+                    return;
+                if (choice is not null)
+                    await catalog.ChooseArtistAsync(artist, options, choice.Artist.Id);
+                target = target with { Mbid = choice?.Artist.Id };
             }
         }
 
-        await FollowChosenAsync(anchor, target);
+        await SubscribeAsync(target);
     }
 
     /// <summary>
@@ -278,11 +300,14 @@ internal static class ArtistFollowUi
         host.Show(new BottomSheet(PlayerSheets.Header(FollowTexts.OfferTitle), body, footer) { Name = "FollowOfferSheet" });
     }
 
-    private static async Task FollowChosenAsync(Control? anchor, FollowTarget target, FollowMode mode = FollowMode.RadarOnly)
+    private static async Task FollowChosenAsync(Control? anchor, FollowTarget target, FollowMode mode = FollowMode.RadarOnly,
+        Func<FollowedArtist, Task>? onFollowed = null)
     {
         if (Follows is not { } follows)
             return;
         var followed = await follows.FollowAsync(target, mode);
+        if (onFollowed is not null)
+            await onFollowed(followed);
         Ui.Service<SnackbarQueue>()?.Show(new SnackbarMessage(FollowTexts.Followed(followed.Name), ActionLabel: FollowTexts.Configure,
             Action: () => ShowSettings(anchor, followed.Id)));
     }
