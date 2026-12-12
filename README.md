@@ -70,6 +70,16 @@ POCKETMUSIC_MERGED_MANIFEST="$PWD/PocketMusic.Android/obj/Debug/net10.0-android/
   dotnet test PocketMusic.Tests --no-build --filter FullyQualifiedName=PocketMusic.Tests.DesignResourceTests.BuiltAndroidManifestRequestsNoVibrationPermission
 ```
 
+The Android app runs Mono's serial major garbage collector (`AndroidEnableSGenConcurrent=false`): the concurrent one of .NET 10
+can crash the process when the Java GC bridge works during its mark ([dotnet/runtime#138167](https://github.com/dotnet/runtime/issues/138167)).
+Switch it back on only when the Mono runtime pack the app ships contains the fix. After a Debug or Release Android build, check
+the collector the build packed into the app:
+
+```bash
+POCKETMUSIC_ANDROID_OBJ="$PWD/PocketMusic.Android/obj/Debug:$PWD/PocketMusic.Android/obj/Release" \
+  dotnet test PocketMusic.Tests --no-build --filter FullyQualifiedName=PocketMusic.Tests.NativeMemoryTests.BuiltAndroidEnvironment_SelectsTheSerialMajorCollector
+```
+
 A release build is signed with `~/.android/pocketmusic-release.keystore` and the bundle with
 `~/.android/pocketmusic-upload.keystore`; without them the build warns and falls back to the debug key.
 Logs: `adb logcat -s PocketMusic`.

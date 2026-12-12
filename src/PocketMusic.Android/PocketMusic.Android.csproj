@@ -10,6 +10,12 @@
         <AndroidManifest>AndroidManifest.xml</AndroidManifest>
         <!-- The packaging build resolves references without satellites; without this the ru resources of PocketMusic and Core miss the APK. -->
         <ResolveAssemblyReferencesFindRelatedSatellites>true</ResolveAssemblyReferencesFindRelatedSatellites>
+        <!-- Mono's serial major collector instead of the concurrent one (the Android default, MONO_GC_PARAMS=major=marksweep-conc).
+             In .NET 10 the concurrent mark worker can read object headers that the Java GC bridge tags during a nursery collection and
+             end the process with SIGSEGV in "SGen worker" (dotnet/runtime#138167; the proposed fix, dotnet/runtime#137047, is not
+             merged yet). This is the likely cause of the crash during the first scan with the radio playing and an online search.
+             Remove only when the Mono runtime pack the app ships contains the fix. -->
+        <AndroidEnableSGenConcurrent>false</AndroidEnableSGenConcurrent>
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(Configuration)' == 'Debug'">

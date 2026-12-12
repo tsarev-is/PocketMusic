@@ -58,6 +58,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - «Миксы» no longer come out with one or two tracks: a mix holds at least 15, and an artist without connections joins the nearest mix instead of getting one of its own.
 - Audio analysis of FLAC takes the sound the system has decoded already as it is, without sending every packet through a codec again.
 - «Анализ звучания» of a track that was measured before decodes only the parts the models hear, not the whole file.
+- The app no longer quits when an online search runs during the first scan of the collection while music plays.
 - The widget buttons work again after the app was force-stopped and its process restarted.
 - A Shazam link opens the recording of its song ID, not another track.
 - An Apple Music album link and the album it opens no longer read artist catalogs.
