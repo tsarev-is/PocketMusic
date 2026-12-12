@@ -1,12 +1,17 @@
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Analysis;
+using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Tests.Library;
 
 namespace PocketMusic.Tests.Analysis;
 
 public sealed class GeneratedAudioTests
 {
     [Test]
-    public void EffectiveBitrateIgnoresCoverAndHeadersAndV0RequiresAnEncoderPreset()
+    public async Task EffectiveBitrateIgnoresCoverAndHeadersAndV0RequiresAnEncoderPreset()
     {
         GeneratedAudio.Require("ffmpeg", "-version");
         GeneratedAudio.Require("ffprobe", "-version");
@@ -21,7 +26,36 @@ public sealed class GeneratedAudioTests
         var noHeader = samples.PathFor("untagged-vbr.mp3");
         GeneratedAudio.Run("lame", "--silent", "-b", "320", wav, cbr);
         GeneratedAudio.Run("lame", "--silent", "-V0", wav, v0);
-        GeneratedAudio.Run("lame", "--silent", "-t", "-V0", wav, noHeader);
+        Array.Clear(pcm, 0, 48000 * 2);
+        var quietStart = samples.Write("quiet.wav", pcm, 48000, 2);
+        GeneratedAudio.Run("lame", "--silent", "-t", "-V0", quietStart, noHeader);
+        var plainCbr = samples.PathFor("plain-cbr.mp3");
+        GeneratedAudio.Run("lame", "--silent", "-t", "-b", "320", wav, plainCbr);
+        var reader = new TagReader(NullLogger<TagReader>.Instance, new LocalFileSystem());
+        TagSnapshot Read(string path) => reader.Read(path, reader.Sniff(path));
+        Assert.That(Read(cbr).Bitrate, Is.EqualTo(320));
+        Assert.That(Read(plainCbr).Bitrate, Is.EqualTo(320));
+        Assert.That(Read(v0).Bitrate, Is.EqualTo(new FileInfo(v0).Length * 8d / 12000).Within(3));
+        var plain = Read(noHeader);
+        var expected = new FileInfo(noHeader).Length * 8d / 12000;
+        using (var stream = File.OpenRead(noHeader))
+            Assert.That(Mp3Header.Read(stream).FrameKbps, Is.LessThan(expected / 2));
+        Assert.That(plain.DurationMs, Is.EqualTo(12000).Within(60));
+        Assert.That(plain.Bitrate, Is.EqualTo(expected).Within(2));
+
+        await using var lib = await TempLibrary.CreateAsync();
+        File.Copy(noHeader, lib.Lib("old.mp3"));
+        await lib.ScanAsync();
+        await lib.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE file SET bitrate=32,duration_ms=size/4,tech_recheck=1;
+            UPDATE recording SET duration_ms=99999;
+            """));
+        var reads = lib.Tags.ReadCount;
+        await lib.ScanAsync();
+        Assert.That(lib.Tags.ReadCount, Is.EqualTo(reads));
+        Assert.That(lib.Count("SELECT bitrate FROM file WHERE tech_recheck=0"), Is.EqualTo(expected).Within(2));
+        Assert.That(lib.Count("SELECT duration_ms FROM file"), Is.EqualTo(12000).Within(60));
+        Assert.That(lib.Count("SELECT duration_ms FROM recording"), Is.EqualTo(12000).Within(60));
         var aac = samples.Encode(wav, "aac.m4a", "-c:a", "aac", "-b:a", "128k");
         var opus = samples.Encode(wav, "opus.webm", "-c:a", "libopus", "-vbr", "off", "-b:a", "160k");
 
@@ -57,7 +91,7 @@ public sealed class GeneratedAudioTests
         if (codec == "mp3")
         {
             using var source = File.OpenRead(path);
-            mode = LameProfile.Read(source).Mode;
+            mode = Mp3Header.Read(source).Mode;
         }
         var decoded = GeneratedAudio.Decode(path, packetCount: true);
         return AudioFileProfile.FromPackets(decoded.Bytes, decoded.Pcm.Length * 1000d / decoded.Channels / decoded.Rate,

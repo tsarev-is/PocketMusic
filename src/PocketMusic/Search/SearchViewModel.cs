@@ -79,7 +79,8 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     private CancellationTokenSource? _searchCancellation;
     private CancellationTokenSource? _voiceCancellation;
     private string _query = "";
-    private SearchChip _chip;
+    private SearchChip _collectionChip;
+    private SearchChip _onlineChip;
     private SearchResults? _results;
     private SearchScreenState _state = SearchScreenState.Recent;
     private bool _skeleton;
@@ -201,8 +202,14 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     /// </summary>
     public SearchChip Chip
     {
-        get => _chip;
-        private set => SetProperty(ref _chip, value);
+        get => InOnline ? _onlineChip : _collectionChip;
+        private set
+        {
+            if (InOnline)
+                SetProperty(ref _onlineChip, value);
+            else
+                SetProperty(ref _collectionChip, value);
+        }
     }
 
     /// <summary>
@@ -916,7 +923,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         try
         {
             var results = await _loading.RunAsync(
-                _service.QueryAsync(query, Chip, cancellation.Token), show => ShowSkeleton = show, cancellation.Token);
+                _service.QueryAsync(query, _collectionChip, cancellation.Token), show => ShowSkeleton = show, cancellation.Token);
             if (cancellation.IsCancellationRequested || !_service.IsLatest(results.Sequence))
             {
                 return;

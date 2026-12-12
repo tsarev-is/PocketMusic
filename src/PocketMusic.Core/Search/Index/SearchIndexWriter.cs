@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Lyrics;
 using PocketMusic.Core.Search.Text;
 
@@ -299,12 +300,17 @@ public static class SearchIndexWriter
             using var names = new NameEntry(connection);
             var (list, parameters) = Sql.InList(part);
             var found = new HashSet<long>();
-            var rows = connection.Query($"SELECT id, name FROM artist WHERE id IN {list}", r => (Id: r.GetInt64(0), Name: r.GetStringOrNull(1)), parameters);
+            var aliases = ArtistMerge.Available(connection)
+                ? "(SELECT group_concat(name, char(10)) FROM artist_search_alias WHERE artist_id=a.id)" : "NULL";
+            var rows = connection.Query($"SELECT id, name, {aliases} FROM artist a WHERE id IN {list}",
+                r => (Id: r.GetInt64(0), Name: r.GetStringOrNull(1), Aliases: r.GetStringOrNull(2)), parameters);
             foreach (var row in rows)
             {
                 found.Add(row.Id);
                 var name = TextNormalizer.Normalize(row.Name);
-                fts.Put(row.Id, name, "", TranslitKey.Compute(name), WordStems.StemText(name));
+                var normalized = (row.Aliases ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(TextNormalizer.Normalize).Where(alias => alias != name).Distinct();
+                fts.Put(row.Id, name, string.Join('\n', normalized), TranslitKey.Compute(name), WordStems.StemText(name));
                 names.Put(SearchKind.Artist, row.Id, name);
             }
 

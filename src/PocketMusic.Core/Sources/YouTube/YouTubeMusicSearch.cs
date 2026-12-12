@@ -1,5 +1,5 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Metadata.Outbound;
 
@@ -59,28 +59,52 @@ public sealed class YouTubeMusicSearch(YouTubeMusicClient client, YtDlpSearchFal
     /// </summary>
     public bool CanPreview => true;
 
-    private sealed record Outcome(IReadOnlyList<RawResult>? Results, SourceFailure? Failure, Exception? Error);
+    private sealed record Outcome(IReadOnlyList<RawResult>? Results, SourceFailure? Failure, Exception? Error,
+        string Part = "", long Started = 0, int? Status = null);
+
+    private void CheckEnabled(string part)
+    {
+        if (IsEnabled) return;
+        var error = new SourceSearchException(SourceFailure.Disabled);
+        YouTubeDiagnostics.Write(logger, YouTubeDiagnostics.Search, part, error, Stopwatch.GetTimestamp());
+        throw error;
+    }
+
+    private void Report(IEnumerable<Outcome> outcomes)
+    {
+        foreach (var group in outcomes.Where(o => o.Error != null).GroupBy(o => YouTubeDiagnostics.Class(o.Error!)))
+        {
+            var first = group.MinBy(o => o.Started)!;
+            var part = string.Join(",", group.OrderBy(o => o.Started).Select(o => o.Part).Distinct());
+            YouTubeDiagnostics.Write(logger, YouTubeDiagnostics.Search, part, first.Error!, first.Started, group.Count(), first.Status);
+        }
+    }
 
     /// <summary>
     /// Sends the four filtered searches at once and yields each answer as it arrives.
     /// </summary>
     public async IAsyncEnumerable<RawResult> SearchAsync(string query, OutboundIntent intent, [EnumeratorCancellation] CancellationToken token)
     {
-        if (!IsEnabled)
-            throw new SourceSearchException(SourceFailure.Disabled);
+        CheckEnabled("filters");
 
-        var pending = Filters.Select(f => Fetch(f.Params, query, intent, token)).ToList();
+        var pending = Filters.Select(f => Fetch("filter=" + f.Name, f.Params, query, intent, token)).ToList();
         var outcomes = new List<Outcome>();
-        while (pending.Count > 0)
+        try
         {
-            var done = await Task.WhenAny(pending).ConfigureAwait(false);
-            pending.Remove(done);
-            var outcome = await done.ConfigureAwait(false);
-            outcomes.Add(outcome);
-            foreach (var result in outcome.Results ?? [])
-                yield return result;
+            while (pending.Count > 0)
+            {
+                var done = await Task.WhenAny(pending).ConfigureAwait(false);
+                pending.Remove(done);
+                var outcome = await done.ConfigureAwait(false);
+                outcomes.Add(outcome);
+                foreach (var result in outcome.Results ?? [])
+                    yield return result;
+            }
         }
-
+        finally
+        {
+            Report(outcomes);
+        }
         if (outcomes.Any(o => o.Results is not null))
         {
             // Some filters answered and the others did not: what arrived was given, and the source still reports that it did not
@@ -100,12 +124,16 @@ public sealed class YouTubeMusicSearch(YouTubeMusicClient client, YtDlpSearchFal
         if (outcomes.All(o => o.Failure == SourceFailure.Unreachable))
             throw new SourceSearchException(SourceFailure.Unreachable, outcomes[0].Error);
 
+        if (outcomes.Any(o => o.Error is OutboundBlockedException))
+            throw new SourceSearchException(SourceFailure.Blocked);
+
         // The answers were readable by none: the format changed. The reserve gives titles only.
-        logger.LogWarning("SRC-SEARCH-FORMAT The answer of the YouTube Music search cannot be read; the yt-dlp listing is used.");
+        var started = Stopwatch.GetTimestamp();
         IReadOnlyList<RawResult> reserve;
         try
         {
             reserve = await fallback.SearchAsync(query, intent, token).ConfigureAwait(false);
+            if (reserve.Count == 0) throw new InnerTubeFormatException("Empty listing.");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -113,11 +141,10 @@ public sealed class YouTubeMusicSearch(YouTubeMusicClient client, YtDlpSearchFal
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            YouTubeDiagnostics.Write(logger, YouTubeDiagnostics.Search, "yt-dlp", ex, started);
             throw new SourceSearchException(SourceFailure.Broken, ex);
         }
 
-        if (reserve.Count == 0)
-            throw new SourceSearchException(SourceFailure.Broken);
         foreach (var result in reserve)
             yield return result;
     }
@@ -142,9 +169,9 @@ public sealed class YouTubeMusicSearch(YouTubeMusicClient client, YtDlpSearchFal
     /// </exception>
     public async Task<IReadOnlyList<RawResult>> FindCopiesAsync(string query, OutboundIntent intent, CancellationToken token)
     {
-        if (!IsEnabled)
-            throw new SourceSearchException(SourceFailure.Disabled);
-        var outcomes = await Task.WhenAll(Filters.Take(2).Select(f => Fetch(f.Params, query, intent, token))).ConfigureAwait(false);
+        CheckEnabled("copies");
+        var outcomes = await Task.WhenAll(Filters.Take(2).Select(f => Fetch("copies", f.Params, query, intent, token))).ConfigureAwait(false);
+        Report(outcomes);
         // Work without a press stops at the first sign of a limit, also when the other request was answered.
         if (intent.Operation == OutboundOperation.QualityUpgrade
             && outcomes.Select(o => SourceRateLimitException.Find(o.Error)).OfType<SourceRateLimitException>().MaxBy(e => e.RetryAfter ?? TimeSpan.Zero) is { } limited)
@@ -157,41 +184,36 @@ public sealed class YouTubeMusicSearch(YouTubeMusicClient client, YtDlpSearchFal
 
     internal async Task<IReadOnlyList<RawResult>> FindAlbumsAsync(string query, OutboundIntent intent, CancellationToken token)
     {
-        if (!IsEnabled)
-            throw new SourceSearchException(SourceFailure.Disabled);
-        var result = await Fetch(AlbumFilter, query, intent, token).ConfigureAwait(false);
+        CheckEnabled("albums");
+        var result = await Fetch("albums", AlbumFilter, query, intent, token).ConfigureAwait(false);
+        Report([result]);
         if (result.Results is null)
             throw new SourceSearchException(result.Failure ?? SourceFailure.Broken, result.Error);
         return result.Results.Where(r => r.Kind == RawKind.Album).ToList();
     }
 
-    private async Task<Outcome> Fetch(string filter, string query, OutboundIntent intent, CancellationToken token)
+    private async Task<Outcome> Fetch(string part, string filter, string query, OutboundIntent intent, CancellationToken token)
     {
+        var started = Stopwatch.GetTimestamp();
+        int? status = null;
         try
         {
-            using var doc = await client.PostAsync("search", "query", query, intent, token, filter).ConfigureAwait(false);
+            using var doc = await client.PostAsync("search", "query", query, intent, token, filter, code => status = code).ConfigureAwait(false);
             return new Outcome(InnerTubeSearchParser.Parse(doc.RootElement), null, null);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             throw;
         }
-        catch (OutboundServiceDisabledException ex)
+        catch (Exception ex) when (YouTubeDiagnostics.IsFailure(ex, token))
         {
-            return new Outcome(null, SourceFailure.Disabled, ex);
-        }
-        catch (Exception ex) when (ex is JsonException or InnerTubeFormatException)
-        {
-            return new Outcome(null, SourceFailure.Broken, ex);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or OutboundWifiRequiredException)
-        {
-            return new Outcome(null, SourceFailure.Unreachable, ex);
-        }
-        catch (OutboundBlockedException ex)
-        {
-            logger.LogError(ex, "OUT-001 The search request was blocked by the outbound list.");
-            return new Outcome(null, SourceFailure.Broken, ex);
+            var failure = ex switch
+            {
+                OutboundServiceDisabledException => SourceFailure.Disabled,
+                HttpRequestException or OperationCanceledException or TimeoutException or IOException or OutboundWifiRequiredException => SourceFailure.Unreachable,
+                _ => SourceFailure.Broken,
+            };
+            return new Outcome(null, failure, ex, part, started, status);
         }
     }
 }

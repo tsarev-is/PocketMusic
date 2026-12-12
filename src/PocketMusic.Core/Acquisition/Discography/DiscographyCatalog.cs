@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using PocketMusic.Core.Sources;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -161,8 +162,6 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
             if (channelTask.Exception?.InnerException is not { } failure || !DiscographyDownloads.IsSourceFailure(failure) ||
                 found == 0 && failure is OutboundServiceDisabledException or SourceSearchException { Failure: SourceFailure.Disabled })
                 await channelTask.ConfigureAwait(false);
-            else
-                logger.LogInformation("The YouTube discography could not be opened ({Error}).", failure.GetType().Name);
         }
 
         // One release is one card with every catalog that knows it (YouTube Music, Bandcamp, SoundCloud, in this order); a title that
@@ -233,7 +232,6 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         try { return await artistPage.OpenAsync(id, token).ConfigureAwait(false) ?? ArtistPage.Unavailable; }
         catch (Exception ex) when (DiscographyDownloads.IsSourceFailure(ex))
         {
-            logger.LogInformation("The artist's YouTube Music page could not be opened ({Error}).", ex.GetType().Name);
             return ArtistPage.Unavailable;
         }
     }
@@ -597,8 +595,19 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     internal async Task<IReadOnlyList<CatalogRelease>> ChannelAsync(string artist, OutboundIntent intent, CancellationToken token)
     {
         var answer = await cache.GetAsync(ChannelProvider, NameNormalizer.Normalize(artist), TimeSpan.FromDays(7), async ct =>
-            JsonSerializer.Serialize(await youtube.CatalogAsync(artist, intent, ct).ConfigureAwait(false), DiscographyJson.Default.IReadOnlyListCatalogRelease),
-            token).ConfigureAwait(false);
+        {
+            var started = Stopwatch.GetTimestamp();
+            try
+            {
+                var releases = await youtube.CatalogAsync(artist, intent, ct).ConfigureAwait(false);
+                return JsonSerializer.Serialize(releases, DiscographyJson.Default.IReadOnlyListCatalogRelease);
+            }
+            catch (Exception ex) when (YouTubeDiagnostics.IsFailure(ex, ct))
+            {
+                YouTubeDiagnostics.Write(logger, YouTubeDiagnostics.Catalog, "channel", ex, started);
+                throw;
+            }
+        }, token).ConfigureAwait(false);
         return JsonSerializer.Deserialize(answer.Payload, DiscographyJson.Default.IReadOnlyListCatalogRelease) ?? [];
     }
 }

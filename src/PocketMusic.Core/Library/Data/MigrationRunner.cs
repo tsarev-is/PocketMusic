@@ -139,6 +139,9 @@ public sealed partial class MigrationRunner : IMigrationRunner
                 command.ExecuteNonQuery();
             }
 
+            if (migration.Name == "m3_leftovers")
+                Indexing.ArtistMerge.Flush(connection, null);
+
             connection.Execute(
                 $"INSERT OR REPLACE INTO {RecordTable} (version, name) VALUES (@v, @n)", ("@v", migration.Version), ("@n", migration.Name));
 

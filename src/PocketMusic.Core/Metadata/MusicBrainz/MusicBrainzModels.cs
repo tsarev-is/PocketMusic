@@ -230,3 +230,7 @@ internal enum MbArtistRelationKind
 /// The relation.
 /// </param>
 internal sealed record MbArtistRelation(string ArtistId, string Name, MbArtistRelationKind Kind);
+
+internal sealed record MbArtistAlias(string Name, string? Locale, string? Kind);
+
+internal sealed record MbArtistDetails(IReadOnlyList<MbArtistRelation> Relations, IReadOnlyList<MbArtistAlias> Aliases);

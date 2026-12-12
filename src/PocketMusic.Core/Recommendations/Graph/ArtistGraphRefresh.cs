@@ -6,6 +6,7 @@ using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.ListenBrainz;
 using PocketMusic.Core.Metadata.MusicBrainz;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Text;
 
 namespace PocketMusic.Core.Recommendations.Graph;
 
@@ -175,9 +176,11 @@ public sealed class ArtistGraphRefresh
         Name(c, kept.Select(s => (s.Mbid, s.Name)));
     }, cancellationToken);
 
-    private Task StoreRelationsAsync(string mbid, IReadOnlyList<MbArtistRelation> relations, string answer, CancellationToken cancellationToken) => _writer.ExecuteAsync(c =>
+    private Task StoreRelationsAsync(string mbid, MbArtistDetails details, string answer, CancellationToken cancellationToken) => _writer.ExecuteAsync(c =>
     {
         MetadataCache.Put(c, MusicBrainzClient.RelationsProvider, mbid, answer, Fresh, _clock.GetUtcNow());
+        StoreAliases(c, mbid, details.Aliases);
+        var relations = details.Relations;
         var node = ArtistGraph.Node(mbid);
         c.Execute("DELETE FROM artist_edge WHERE (a = @node OR b = @node) AND kind IN ('mb_member', 'mb_collab')", ("@node", node));
         ArtistGraphStore.Write(c, relations.Select(relation => relation.Kind switch
@@ -188,6 +191,20 @@ public sealed class ArtistGraphRefresh
         }), Now);
         Name(c, relations.Select(r => (r.ArtistId, r.Name)));
     }, cancellationToken);
+
+    internal static void StoreAliases(SqliteConnection c, string mbid, IReadOnlyList<MbArtistAlias> aliases)
+    {
+        if (aliases.Count == 0) return;
+        c.Execute("DELETE FROM artist_alias WHERE mbid=@m", ("@m", mbid));
+        foreach (var alias in aliases)
+        {
+            var norm = NameNormalizer.Normalize(alias.Name);
+            if (norm.Length == 0) continue;
+            c.Execute("""
+                INSERT OR IGNORE INTO artist_alias(mbid,name,name_norm,locale,kind) VALUES(@m,@name,@norm,@locale,@kind)
+                """, ("@m", mbid), ("@name", alias.Name), ("@norm", norm), ("@locale", alias.Locale), ("@kind", alias.Kind));
+        }
+    }
 
     private long Now => _clock.GetUtcNow().ToUnixTimeMilliseconds();
 

@@ -11,7 +11,7 @@ public static class Mp3Audio
     private const int V1Size = 128;
 
     /// <summary>
-    /// The SHA-256 of the bytes between the ID3v2 tag at the start and the ID3v1 and APEv2 tags at the end.
+    /// The SHA-256 of the bytes between the ID3v2 tag at the start and the ID3v1, APEv2 and Lyrics3 tags at the end.
     /// </summary>
     /// <param name="stream">
     /// The file, readable and seekable.
@@ -41,7 +41,7 @@ public static class Mp3Audio
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
-    private static (long Start, long End) Region(Stream stream)
+    internal static (long Start, long End) Region(Stream stream)
     {
         var length = stream.Length;
         long start = 0;
@@ -56,33 +56,59 @@ public static class Mp3Audio
             }
 
             var size = (header[6] & 0x7F) << 21 | (header[7] & 0x7F) << 14 | (header[8] & 0x7F) << 7 | (header[9] & 0x7F);
-            var footer = (header[5] & 0x10) != 0 ? 10 : 0;
+            var footer = header[3] == 4 && (header[5] & 0x10) != 0 ? 10 : 0;
             start += 10 + size + footer;
         }
 
         var end = length;
         var tail = new byte[32];
-        if (end - start >= V1Size)
+        while (end - start >= 15)
         {
-            stream.Position = end - V1Size;
-            stream.ReadExactly(tail, 0, 3);
-            if (tail[0] == 'T' && tail[1] == 'A' && tail[2] == 'G')
+            if (end - start >= V1Size)
             {
-                end -= V1Size;
+                stream.Position = end - V1Size;
+                stream.ReadExactly(tail, 0, 3);
+                if (tail.AsSpan(0, 3).SequenceEqual("TAG"u8))
+                {
+                    end -= V1Size;
+                    continue;
+                }
             }
-        }
 
-        if (end - start >= 32)
-        {
-            // An APEv2 footer: "APETAGEX", version, tag size (items and footer), item count, flags; bit 31 of the flags says a header precedes.
-            stream.Position = end - 32;
-            stream.ReadExactly(tail, 0, 32);
-            if (System.Text.Encoding.ASCII.GetString(tail, 0, 8) == "APETAGEX")
+            if (end - start >= 32)
             {
-                var size = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(12));
-                var flags = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(20));
-                end -= size + ((flags & 0x80000000) != 0 ? 32 : 0);
+                stream.Position = end - 32;
+                stream.ReadExactly(tail);
+                if (tail.AsSpan(0, 8).SequenceEqual("APETAGEX"u8))
+                {
+                    long size = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(12));
+                    if (size < 32) break;
+                    if ((tail[23] & 0x80) != 0) size += 32;
+                    if (size > end - start) break;
+                    end -= size;
+                    continue;
+                }
             }
+
+            stream.Position = end - 15;
+            stream.ReadExactly(tail, 0, 15);
+            if (tail.AsSpan(6, 9).SequenceEqual("LYRICS200"u8)
+                && System.Buffers.Text.Utf8Parser.TryParse(tail.AsSpan(0, 6), out uint lyrics, out var digits)
+                && digits == 6 && lyrics + 15 <= end - start)
+            {
+                end -= lyrics + 15;
+                continue;
+            }
+
+            if (tail.AsSpan(6, 9).SequenceEqual("LYRICSEND"u8))
+            {
+                var block = new byte[Math.Min(5100, end - start)];
+                stream.Position = end - block.Length;
+                stream.ReadExactly(block);
+                var index = block.AsSpan().LastIndexOf("LYRICSBEGIN"u8);
+                if (index >= 0) end -= block.Length - index;
+            }
+            break;
         }
 
         return (start, Math.Max(start, end));

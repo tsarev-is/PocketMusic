@@ -263,7 +263,7 @@ public sealed class MusicBrainzClient
     }
 
     internal const string RelationsProvider = "mb-relations";
-    internal const string RelationsQuery = "?inc=artist-rels&fmt=json";
+    internal const string RelationsQuery = "?inc=artist-rels+aliases&fmt=json";
 
     /// <summary>
     /// Asks for the groups, members and joint projects of an artist. The caller stores the answer together with what it makes of it.
@@ -280,7 +280,7 @@ public sealed class MusicBrainzClient
     /// <returns>
     /// The relations, empty when MusicBrainz knows none, and the answer for <see cref="RelationsProvider"/>.
     /// </returns>
-    internal async Task<(IReadOnlyList<MbArtistRelation> Relations, string Answer)> LoadArtistRelationsAsync(string mbid, OutboundIntent intent,
+    internal async Task<(MbArtistDetails Details, string Answer)> LoadArtistRelationsAsync(string mbid, OutboundIntent intent,
         CancellationToken cancellationToken)
     {
         var uri = new Uri(Root + "artist/" + Uri.EscapeDataString(mbid) + RelationsQuery);

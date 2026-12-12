@@ -122,6 +122,7 @@ public sealed partial class SearchViewModel
     private OnlineResults? _online;
     private bool _noNetwork;
     private bool _ownerTyped;
+    private bool _restoreOnFirstSwitch;
     private bool _saveScheduled;
     private CancellationTokenSource? _debounce;
     private CancellationTokenSource? _onlineCancellation;
@@ -261,6 +262,7 @@ public sealed partial class SearchViewModel
         if (mode == SearchMode.Collection)
             ClearMusicLink();
         Mode = mode;
+        OnPropertyChanged(nameof(Chip));
         _settings?.Set(ModeKey, mode.ToString());
         ScrollOffset = 0;
         if (mode == SearchMode.Collection)
@@ -269,6 +271,12 @@ public sealed partial class SearchViewModel
         }
         else
         {
+            if (_restoreOnFirstSwitch && _session is { } session)
+            {
+                _restoreOnFirstSwitch = false;
+                await RestoreAsync(session);
+                if (!InOnline) return;
+            }
             Link = Music is null ? DownloadLinks.Extract(Query).FirstOrDefault() : null;
             if (Link?.Music is { } music)
                 BeginMusicLink(music);
@@ -394,6 +402,7 @@ public sealed partial class SearchViewModel
         online.NetworkChanged += OnOnlineNetworkChanged;
         _artworkConnected = online.HasNetwork;
         _mode = settings?.Get(ModeKey) == nameof(SearchMode.FindAndDownload) ? SearchMode.FindAndDownload : SearchMode.Collection;
+        _restoreOnFirstSwitch = _mode == SearchMode.Collection && session is not null;
         if (_mode == SearchMode.FindAndDownload && session is not null)
         {
             _ = RestoreAsync(session);
@@ -539,6 +548,7 @@ public sealed partial class SearchViewModel
         if (!search.HasNetwork)
         {
             // Nothing is sent without a network; the collection stays usable.
+            search.ReportOffline();
             _noNetwork = true;
             _online = null;
             NotifyOnline();
@@ -628,21 +638,24 @@ public sealed partial class SearchViewModel
     {
         try
         {
-            if (await session.LoadAsync() is not { } saved || _ownerTyped || !InOnline || Query.Length > 0)
+            if (await session.LoadAsync() is not { } saved || !InOnline)
             {
                 return;
             }
+
+            if (_onlineChip == SearchChip.All && Enum.TryParse<SearchChip>(saved.Chip, out var chip))
+                Chip = chip;
+            if (_ownerTyped || Query.Length > 0) return;
 
             var results = saved.Results;
             if (results is not null && _onlineSearch is { } search)
             {
                 results = await search.RestoreArtistArtworkAsync(results);
-                if (_ownerTyped || Query.Length > 0)
+                if (_ownerTyped || !InOnline || Query.Length > 0)
                     return;
             }
 
             // Restoring the field does not run a search. Visible results can load their saved artwork.
-            Chip = Enum.TryParse<SearchChip>(saved.Chip, out var chip) ? chip : SearchChip.All;
             _online = results;
             Music = saved.Music;
             Link = Music is null ? DownloadLinks.Extract(saved.Query).FirstOrDefault() : null;
@@ -670,7 +683,7 @@ public sealed partial class SearchViewModel
             return;
         }
 
-        var snapshot = new SearchSession(Query, Chip.ToString(), ScrollOffset, _online, Music);
+        var snapshot = new SearchSession(Query, _onlineChip.ToString(), ScrollOffset, _online, Music);
         _ = SaveAsync(store, snapshot);
     }
 

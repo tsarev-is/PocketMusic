@@ -524,13 +524,16 @@ internal static class CompilationAssembly
         var going = members.Where(m => TargetKey.For(m, choices.GetValueOrDefault(m.TrackId)) == key).ToList();
         var title = going.Select(m => m.Album).Order(StringComparer.Ordinal).First();
         var group = key.IsVarious ? null : LocalReleaseGroup(c, artistId, key.AlbumNorm);
-        return c.Insert(
+        var release = c.Insert(
             """
             INSERT INTO release (mbid, release_group_id, title, title_norm, album_artist_id, date, disc_count, created_at)
             VALUES (NULL, @g, @t, @tn, @a, @date, @dc, @now)
             """,
             ("@g", group), ("@t", title), ("@tn", key.AlbumNorm), ("@a", artistId), ("@date", YearText(key.Year)),
             ("@dc", Math.Max(1, going.Max(m => m.Disc ?? 1))), ("@now", now));
+        if (ArtistMerge.Available(c))
+            c.Execute("UPDATE release SET album_credit_norm=@n WHERE id=@id", ("@n", key.ArtistNorm), ("@id", release));
+        return release;
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Extractor;
@@ -83,7 +84,6 @@ public sealed class YouTubeDiscography(IExtractorRuntime runtime, IAppDirectorie
             }
             catch (Exception ex) when (DiscographyDownloads.IsSourceFailure(ex) || ex is OperationCanceledException && !token.IsCancellationRequested)
             {
-                logger.LogInformation("The album search could not refresh the known copies ({Error}).", ex.GetType().Name);
                 failed.Add(edition.Id);
             }
         }
@@ -109,7 +109,6 @@ public sealed class YouTubeDiscography(IExtractorRuntime runtime, IAppDirectorie
         }
         catch (Exception ex) when (DiscographyDownloads.IsSourceFailure(ex))
         {
-            logger.LogInformation("Candidate playlists could not be inspected ({Error}).", ex.GetType().Name);
             failed.UnionWith(selections.Where(row => row.Value.Count > 0).Select(row => row.Key));
             inspected = new Dictionary<string, AlbumCopy>();
         }
@@ -155,6 +154,7 @@ public sealed class YouTubeDiscography(IExtractorRuntime runtime, IAppDirectorie
         if (missing.Count > 0)
         {
             var urls = missing.Select(id => "https://music.youtube.com/playlist?list=" + Uri.EscapeDataString(id)).ToList();
+            var started = Stopwatch.GetTimestamp();
             try
             {
                 var pages = await InspectAsync(urls, intent, OutboundProvider.YouTubeMusic, token).ConfigureAwait(false);
@@ -167,9 +167,10 @@ public sealed class YouTubeDiscography(IExtractorRuntime runtime, IAppDirectorie
                         JsonSerializer.Serialize(tracks, DiscographyJson.Default.IReadOnlyListAlbumCopyTrack), PlaylistTtl, token).ConfigureAwait(false);
                 }
             }
-            catch (Exception ex) when (tracklists.Count > 0 && DiscographyDownloads.IsSourceFailure(ex))
+            catch (Exception ex) when (YouTubeDiagnostics.IsFailure(ex, token))
             {
-                logger.LogInformation("Playlist inspection failed; keeping cached track lists ({Error}).", ex.GetType().Name);
+                YouTubeDiagnostics.Write(logger, YouTubeDiagnostics.Catalog, "album-page", ex, started);
+                if (tracklists.Count == 0 || !DiscographyDownloads.IsSourceFailure(ex)) throw;
             }
         }
         return tracklists.Select(p =>
@@ -193,6 +194,7 @@ public sealed class YouTubeDiscography(IExtractorRuntime runtime, IAppDirectorie
         OutboundProvider provider, CancellationToken token)
     {
         await runtime.EnsureReadyAsync(token).ConfigureAwait(false);
+        var started = Stopwatch.GetTimestamp();
         var output = new List<JsonElement>();
         var staging = Path.Combine(directories.StagingDirectory, "discography");
         Directory.CreateDirectory(staging);
@@ -211,13 +213,10 @@ public sealed class YouTubeDiscography(IExtractorRuntime runtime, IAppDirectorie
                 }
             }
         }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        catch (Exception ex) when (ex is OperationCanceledException && !token.IsCancellationRequested || ex is ExtractorProcessException && output.Count > 0)
         {
-            logger.LogInformation("The YouTube listing reached its time limit.");
-        }
-        catch (ExtractorProcessException ex) when (output.Count > 0)
-        {
-            logger.LogInformation("Some discography playlists could not be inspected ({Code}).", ex.ExitCode);
+            if (output.Count == 0) throw new IOException("Listing timed out.", ex);
+            YouTubeDiagnostics.Write(logger, YouTubeDiagnostics.Catalog, provider == OutboundProvider.YouTube ? "channel" : "album-page", ex, started);
         }
         return output.Count > 0 ? output : throw new IOException("The YouTube listing did not answer.");
     }

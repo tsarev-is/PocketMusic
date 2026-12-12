@@ -75,7 +75,7 @@ public sealed class ArtistNames
 }
 
 /// <summary>
-/// The names of the artists of the collection: the artist and the aliases of its search entry.
+/// The names of the artists of the collection: the original spellings of credits and MusicBrainz aliases.
 /// </summary>
 /// <param name="database">
 /// The library.
@@ -88,7 +88,10 @@ public sealed class LibraryArtistAliases(LibraryDatabase database) : IArtistAlia
         try
         {
             var rows = await database.ReadAsync(c => c.Query(
-                "SELECT a.name, f.aliases FROM artist a LEFT JOIN artist_fts f ON f.rowid = a.id WHERE a.kind = 'normal'",
+                """
+                SELECT a.name,group_concat(s.name,char(10)) FROM artist a
+                LEFT JOIN artist_search_alias s ON s.artist_id=a.id WHERE a.kind='normal' GROUP BY a.id
+                """,
                 r => (Name: r.GetString(0), Aliases: r.GetStringOrNull(1))), token).ConfigureAwait(false);
             return new ArtistNames(rows.Select(r => (IReadOnlyList<string>)new[] { r.Name }
                 .Concat((r.Aliases ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToList()));

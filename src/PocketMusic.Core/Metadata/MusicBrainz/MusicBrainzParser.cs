@@ -96,7 +96,7 @@ public static class MusicBrainzParser
         return (releases, Number(document.RootElement, "release-count") ?? releases.Count);
     }
 
-    internal static IReadOnlyList<MbArtistRelation> ParseArtistRelations(string json)
+    internal static MbArtistDetails ParseArtistRelations(string json)
     {
         using var document = JsonDocument.Parse(json);
         var result = new List<MbArtistRelation>();
@@ -122,7 +122,18 @@ public static class MusicBrainzParser
             }
         }
 
-        return result;
+        var root = document.RootElement;
+        var aliases = new List<MbArtistAlias>();
+        foreach (var alias in List(root, "aliases"))
+        {
+            if (Text(alias, "name") is { Length: > 0 } name)
+                aliases.Add(new(name, Text(alias, "locale"), Text(alias, "type")));
+        }
+        foreach (var field in new[] { "name", "sort-name" })
+        {
+            if (Text(root, field) is { Length: > 0 } name) aliases.Add(new(name, null, field));
+        }
+        return new(result, aliases);
     }
 
     internal static MbReleaseGroup ReleaseGroup(JsonElement element)

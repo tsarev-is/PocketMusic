@@ -6,6 +6,7 @@ using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.YouTube;
 
 namespace PocketMusic.Core.Search.Online;
 
@@ -152,6 +153,15 @@ public sealed class OnlineSearch(
     /// Whether the phone has a network now: without it the search is not sent.
     /// </summary>
     public bool HasNetwork => network?.IsConnected ?? true;
+
+    /// <summary>
+    /// Records a search stopped before dispatch because the phone is offline.
+    /// </summary>
+    public void ReportOffline()
+    {
+        if (_sources.Any(source => source.Provider == OutboundProvider.YouTubeMusic && source.IsEnabled))
+            YouTubeDiagnostics.Write(logger, YouTubeDiagnostics.Search, "filters", new HttpRequestException(), System.Diagnostics.Stopwatch.GetTimestamp());
+    }
 
     /// <summary>
     /// Raised when the phone's network changes.
@@ -450,6 +460,7 @@ public sealed class OnlineSearch(
     {
         // The time of the source counts from its start, its preparation (a key of its web API) included; the variants of the query
         // share it. Every source that was started ends with a state, whatever its preparation threw.
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         using var limit = new CancellationTokenSource(source.SearchTimeout ?? _tuning.SourceTimeout, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, limit.Token);
         try
@@ -474,6 +485,9 @@ public sealed class OnlineSearch(
         var outcomes = await Task.WhenAll(variants.Select(v => VariantAsync(sequence, source, v, intent, writer, linked.Token, token))).ConfigureAwait(false);
         if (token.IsCancellationRequested)
             return;
+        // The per-source deadline cancels the adapter just like an owner action. Only the pump can distinguish them.
+        if (limit.IsCancellationRequested && source.Provider == OutboundProvider.YouTubeMusic)
+            YouTubeDiagnostics.Write(logger, YouTubeDiagnostics.Search, "filters", new TimeoutException(), started);
         // Only a failure of the main query makes the source unavailable.
         await writer.WriteAsync(new Finished(sequence, source, outcomes.FirstOrDefault()), CancellationToken.None).ConfigureAwait(false);
     }

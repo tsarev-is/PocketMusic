@@ -45,6 +45,8 @@ public static class TableClasses
     {
         // the library foundation
         ["artist"] = TableClass.Open,
+        ["artist_name"] = TableClass.Open,
+        ["artist_alias"] = TableClass.Open,
         ["recording"] = TableClass.Open,
         ["recording_artist"] = TableClass.Open,
         ["release_group"] = TableClass.Open,

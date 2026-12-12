@@ -139,7 +139,7 @@ public sealed class ArtistGraphRefreshTests
         foreach (var request in rig.Network.Requests)
         {
             Assert.That(request.Uri.Query is var query && (request.Uri.Host == "musicbrainz.org"
-                ? query == "?inc=artist-rels&fmt=json" : query == $"?artist_mbids={Mine}&algorithm={ListenBrainzClient.Algorithm}" || query == $"?artist_mbids={Second}&algorithm={ListenBrainzClient.Algorithm}"),
+                ? query == "?inc=artist-rels+aliases&fmt=json" : query == $"?artist_mbids={Mine}&algorithm={ListenBrainzClient.Algorithm}" || query == $"?artist_mbids={Second}&algorithm={ListenBrainzClient.Algorithm}"),
                 Is.True, request.Uri.ToString());
         }
 

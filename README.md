@@ -192,6 +192,10 @@ images are not logged (`cover`, `folder` or `front` `.jpg`/`.png` become the alb
 Not scanned: files and folders whose names start with `.` (temporary files of publishing and of Syncthing included),
 Syncthing's `~syncthing~*.tmp`, and the backup folder `Music/PocketMusic/.backup/`.
 
+The scanner reads MP3 average bitrate from Xing, Info or VBRI. Without frame and byte counts it walks the MPEG frames to measure duration and excludes tags from the audio size. The first scan after upgrading rechecks MP3s in place.
+
+Artist credits in Cyrillic and Latin share one entry when a MusicBrainz ID or a unique alias matches. The daily artist relations lookup requests aliases by MusicBrainz ID under «Похожесть и новые релизы». With no ID, a unique transliteration match is tentative. Conflicting IDs or aliases separate the credits again.
+
 ## Import
 
 Files reach the collection in three ways, all through the same publication protocol (nothing is copied into `Library/`
@@ -238,7 +242,9 @@ The «Поиск» tab searches the collection on the phone only: artists, album
 
 ### Find and download
 
-The segment «Найти и скачать» under the field searches YouTube Music (artists, albums and tracks) through the same InnerTube client as album downloads, with the YouTube switch of «Источники». The segment «Коллекция» never touches the network: no HTTP client is created and the outbound journal stays empty. The chosen segment is remembered (`search.mode`).
+The segment «Найти и скачать» under the field searches YouTube Music (artists, albums and tracks) through the same InnerTube client as album downloads, with the YouTube switch of «Источники». The segment «Коллекция» never touches the network: no HTTP client is created and the outbound journal stays empty. The chosen segment is remembered (`search.mode`). Each segment keeps its own type filter. On restart «Коллекция» starts with «Всё» and the saved online results keep their filter.
+
+The local diagnostics log groups repeated YouTube Music failures over 60 seconds under `SRC-YTM-SEARCH` and `SRC-YTM-CATALOG`. It records the operation, error class, timing, HTTP status and retry delay when available. Search text, names, media IDs and URLs stay out of these entries.
 
 - A new search starts only after an explicit action: typing of 3 or more characters followed by a pause of 500 ms, «Найти» (or the search key of the keyboard), «Найти „…“ в сети» in an empty collection result, and «Найти исполнителя» in «Загрузки». Pasted text and voice results wait for «Найти». Music links use the actions below. The four filtered requests of one search (songs, videos, albums, artists) are one row of the journal. A new search without a network shows «Нет сети».
 - Returning to Search or reopening the app restores the query, results and scroll position without repeating the search. Visible rows and cards load their pictures from the artwork cache or the saved image addresses as they scroll into view. Offline, uncached pictures show placeholders.

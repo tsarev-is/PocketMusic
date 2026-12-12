@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Metadata.MusicBrainz;
 using PocketMusic.Core.Text;
 
@@ -32,6 +33,7 @@ public sealed class ArtistFollows(LibraryDbWriter writer, TimeProvider time, Mus
 
     private readonly object _gate = new();
     private IReadOnlyList<FollowedArtist> _current = [];
+    private IReadOnlyDictionary<string, long> _spellings = new Dictionary<string, long>();
     private IReadOnlyDictionary<string, DateTimeOffset> _newKeys = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
     private bool _loaded;
     private long _loads;
@@ -103,7 +105,10 @@ public sealed class ArtistFollows(LibraryDbWriter writer, TimeProvider time, Mus
         if (target.SourceId is { } sourceId && current.FirstOrDefault(a => a.SourceId == sourceId && a.Source == target.Source) is { } page)
             return page;
         var name = NameNormalizer.Normalize(target.Name);
-        var named = current.Where(a => NameNormalizer.Normalize(a.Name) == name && !Conflicts(a, target)).ToList();
+        long? spelling;
+        lock (_gate)
+            spelling = _spellings.TryGetValue(name, out var id) ? id : null;
+        var named = current.Where(a => (a.Id == spelling || NameNormalizer.Normalize(a.Name) == name) && !Conflicts(a, target)).ToList();
         return named.Count == 1 ? named[0] : null;
     }
 
@@ -144,8 +149,10 @@ public sealed class ArtistFollows(LibraryDbWriter writer, TimeProvider time, Mus
         var version = Interlocked.Increment(ref _loads);
         await writer.Ready.ConfigureAwait(false);
         var since = time.GetUtcNow().Subtract(FollowDates.NewWindow).ToUnixTimeMilliseconds();
-        var (artists, keys) = await writer.Database.ReadAsync(c => (
+        var (artists, spellings, keys) = await writer.Database.ReadAsync(c => (
             c.Query($"SELECT {Columns} FROM artist WHERE followed=1 ORDER BY sort_name COLLATE NOCASE, name, id", Read),
+            c.Query("SELECT name_norm,artist_id FROM artist_name WHERE artist_id IN (SELECT id FROM artist WHERE followed=1)",
+                r => (Name: r.GetString(0), Id: r.GetInt64(1))),
             c.Query("SELECT release_key, max(found_at) FROM follow_release WHERE is_new=1 AND found_at>=@since GROUP BY release_key",
                 r => (Key: r.GetString(0), Found: DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(1))), ("@since", since))))
             .ConfigureAwait(false);
@@ -156,6 +163,7 @@ public sealed class ArtistFollows(LibraryDbWriter writer, TimeProvider time, Mus
                 return _current;
             _published = version;
             _current = artists;
+            _spellings = spellings.ToDictionary(s => s.Name, s => s.Id);
             _newKeys = keys.ToDictionary(k => k.Key, k => k.Found, StringComparer.Ordinal);
             _loaded = true;
         }
@@ -478,7 +486,8 @@ public sealed class ArtistFollows(LibraryDbWriter writer, TimeProvider time, Mus
         // One artist of the name in the library is that artist, unless an identifier says it is another one: another artist of
         // MusicBrainz, another page of a source.
         var named = c.Query("""
-            SELECT id FROM artist a WHERE name_norm=@norm AND kind='normal' AND (@mbid IS NULL OR mbid IS NULL)
+            SELECT id FROM artist a WHERE id IN (SELECT artist_id FROM artist_spelling WHERE name_norm=@norm)
+                AND kind='normal' AND (@mbid IS NULL OR mbid IS NULL)
                 AND (@sid IS NULL OR (follow_source_id IS NULL
                     AND NOT EXISTS (SELECT 1 FROM transfer_follow_channel t WHERE t.artist_id=a.id AND t.channel_id<>@sid)))
             """, r => r.GetInt64(0), ("@norm", NameNormalizer.Normalize(target.Name)), ("@mbid", target.Mbid), ("@sid", target.SourceId));
@@ -491,9 +500,17 @@ public sealed class ArtistFollows(LibraryDbWriter writer, TimeProvider time, Mus
         target.Mbid is { } mbid && artist.Mbid is { } known && known != mbid ||
         target.SourceId is { } sourceId && artist.SourceId is { } page && (page != sourceId || artist.Source != target.Source);
 
-    private static long Insert(SqliteConnection c, FollowTarget target) => c.Insert(
-        "INSERT INTO artist(name,name_norm,sort_name,mbid) VALUES(@name,@norm,@sort,@mbid)",
-        ("@name", target.Name), ("@norm", NameNormalizer.Normalize(target.Name)), ("@sort", SortName.Compute(target.Name)), ("@mbid", target.Mbid));
+    private static long Insert(SqliteConnection c, FollowTarget target)
+    {
+        var norm = NameNormalizer.Normalize(target.Name);
+        var inserted = c.Insert("INSERT INTO artist(name,name_norm,sort_name,mbid) VALUES(@name,@norm,@sort,@mbid)",
+            ("@name", target.Name), ("@norm", norm), ("@sort", SortName.Compute(target.Name)), ("@mbid", target.Mbid));
+
+        // A network credit can be a new spelling of a library artist. Settle the ID before writing follow state.
+        ArtistMerge.Match(c);
+        return c.Scalar<long?>("SELECT id FROM artist WHERE id=@id", ("@id", inserted))
+            ?? c.Scalar<long>("SELECT artist_id FROM artist_name WHERE name_norm=@norm", ("@norm", norm));
+    }
 
     // The identifiers of the artist of the network join the artist; those it already has stay.
     private static void Adopt(SqliteConnection c, long id, FollowTarget target) => c.Execute("""

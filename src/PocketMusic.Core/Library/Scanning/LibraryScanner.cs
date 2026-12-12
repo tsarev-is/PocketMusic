@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Analysis;
 using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Import;
@@ -489,6 +490,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         }
 
         var toRead = new List<string>();
+        var recheck = new List<FileSnapshot>();
         var returned = new List<long>();
         foreach (var (path, entry) in disk)
         {
@@ -496,6 +498,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             {
                 if (known.Size == entry.Size && known.Mtime == entry.Mtime)
                 {
+                    if (known.TechRecheck) recheck.Add(known);
                     if (known.State == "missing" || known.WaitingForAnalysis)
                     {
                         returned.Add(known.Id);
@@ -549,7 +552,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             }
 
             var added = 0;
-            var updated = 0;
+            var updated = await RecheckAsync(recheck, cancellationToken).ConfigureAwait(false);
             var rejected = 0;
             var processed = 0;
             var claimed = new HashSet<long>();
@@ -779,6 +782,58 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         }
 
         return outcomes;
+    }
+
+    private async Task<int> RecheckAsync(List<FileSnapshot> files, CancellationToken token)
+    {
+        var count = 0;
+        foreach (var batch in files.Chunk(_options.BatchSize))
+        {
+            await WaitIfPausedAsync(token).ConfigureAwait(false);
+            var results = new List<(FileSnapshot File, int? Bitrate, long? Duration)>();
+            foreach (var file in batch)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    using var stream = _files.OpenRead(file.Path);
+                    var measured = Mp3Header.Measure(stream, token);
+                    results.Add((file, measured.Bitrate, measured.DurationMs));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _logger.LogWarning("MP3 recheck deferred ({ErrorType}).", ex.GetType().Name);
+                }
+            }
+
+            var tracks = await _writer.ExecuteAsync(c =>
+            {
+                var changed = new List<long>();
+                foreach (var (file, bitrate, duration) in results)
+                {
+                    if (c.Execute("""
+                        UPDATE file SET bitrate=@rate, duration_ms=coalesce(@duration,duration_ms), tech_recheck=0
+                        WHERE id=@id AND path=@path AND size=@size AND mtime=@mtime AND tech_recheck=1
+                        """, ("@rate", bitrate), ("@duration", duration), ("@id", file.Id), ("@path", file.Path),
+                        ("@size", file.Size), ("@mtime", file.Mtime)) > 0)
+                    {
+                        changed.Add(file.Id);
+                        if (duration != null)
+                            c.Execute("""
+                                UPDATE recording SET duration_ms=@duration WHERE id IN (
+                                    SELECT t.recording_id FROM track t JOIN track_file tf ON tf.track_id=t.id
+                                    WHERE tf.file_id=@id AND tf.is_primary=1)
+                                """, ("@duration", duration), ("@id", file.Id));
+                    }
+                }
+                count += changed.Count;
+                if (changed.Count == 0) return new List<long>();
+                var (list, parameters) = Sql.InList(changed);
+                return c.Query($"SELECT DISTINCT track_id FROM track_file WHERE file_id IN {list}", r => r.GetInt64(0), parameters);
+            }, token).ConfigureAwait(false);
+            if (tracks.Count > 0) _events.Raise(new LibraryChange(tracks, LibraryChangeKind.Updated));
+        }
+        return count;
     }
 
     private async Task HashPassAsync(IReadOnlyList<string> roots, bool isFirstScan, CancellationToken cancellationToken)
@@ -1092,7 +1147,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         }
 
         var missing = c.Query(
-            "SELECT id, path, size, mtime, sha256, tag_digest, publish_state, 0 FROM file WHERE publish_state = 'missing'",
+            "SELECT id, path, size, mtime, sha256, tag_digest, publish_state, 0, tech_recheck FROM file WHERE publish_state = 'missing'",
             ReadFile);
         var total = c.Scalar<long>("SELECT count(*) FROM file");
         return (snapshot, skips, missing, total, excluded);
@@ -1106,7 +1161,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             result.AddRange(c.Query(
                 $"""
                 SELECT id,path,size,mtime,sha256,tag_digest,publish_state,
-                    EXISTS(SELECT 1 FROM file_analysis WHERE file_id=file.id AND waiting_file=1)
+                    EXISTS(SELECT 1 FROM file_analysis WHERE file_id=file.id AND waiting_file=1), tech_recheck
                 FROM file WHERE ({condition}) AND substr(path, 1, length(@prefix)) = @prefix
                 """,
                 ReadFile,
@@ -1118,7 +1173,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
 
     private static FileSnapshot ReadFile(SqliteDataReader r)
     {
-        return new FileSnapshot(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetInt64(3), r.GetStringOrNull(4), r.GetStringOrNull(5), r.GetString(6), r.GetBoolean(7));
+        return new FileSnapshot(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetInt64(3), r.GetStringOrNull(4), r.GetStringOrNull(5), r.GetString(6), r.GetBoolean(7), r.GetBoolean(8));
     }
 
     private static List<long> MarkPublished(SqliteConnection c, IReadOnlyList<long> fileIds)
@@ -1271,7 +1326,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     {
     }
 
-    private sealed record FileSnapshot(long Id, string Path, long Size, long Mtime, string? Sha256, string? TagDigest, string State, bool WaitingForAnalysis = false);
+    private sealed record FileSnapshot(long Id, string Path, long Size, long Mtime, string? Sha256, string? TagDigest, string State, bool WaitingForAnalysis = false, bool TechRecheck = false);
 
     private sealed record ReadItem(string Path, DiskEntry Entry, SniffResult Sniff, TagSnapshot? Tags, FolderArtwork? FolderArtwork, bool IoError = false);
 }

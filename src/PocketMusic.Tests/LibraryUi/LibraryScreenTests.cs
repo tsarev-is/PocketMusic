@@ -884,7 +884,7 @@ public sealed partial class LibraryScreenTests
     public async Task NowPlayingMenuQueuesAndOpensMultipleArtistChooser()
     {
         await using var h = Start();
-        await h.Library.Writer.ExecuteAsync(c => c.Execute("INSERT INTO recording_artist VALUES(1,1,'feat',1)"));
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("INSERT INTO recording_artist(recording_id,artist_id,role,position) VALUES(1,1,'feat',1)"));
         actions.Show(1, TrackMenuContext.NowPlaying);
         h.Click(Button(h.View.Sheets, "Играть следующим"));
         ShellHarness.PumpUntil(() => h.Snackbars.Current?.Operation != null);

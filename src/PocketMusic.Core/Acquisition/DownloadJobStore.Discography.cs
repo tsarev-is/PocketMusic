@@ -42,7 +42,7 @@ public sealed partial class DownloadJobStore
                 SELECT 1 FROM release r JOIN artist a ON a.id=r.album_artist_id
                 WHERE r.artwork_id IS NOT NULL AND (
                     (@edition IS NOT NULL AND r.mbid=@edition)
-                    OR (@edition IS NULL AND r.title_norm=@album AND a.name_norm=@artist)
+                    OR (@edition IS NULL AND r.title_norm=@album AND a.id IN (SELECT artist_id FROM artist_spelling WHERE name_norm=@artist))
                 ))
             """, ("@edition", edition?.IsMusicBrainz == true ? edition.Id : null),
             ("@album", Text.NameNormalizer.Normalize(job.Album)),
@@ -70,7 +70,7 @@ public sealed partial class DownloadJobStore
                 OR (r.mbid IS NULL AND abs(coalesce(f.duration_ms,r.duration_ms)-@length)<=3000 AND t.title_norm=@title
                     AND (al.mbid=@edition OR g.mbid=@group OR al.mbid IN (SELECT value FROM json_each(@related))
                         OR @group IS NULL AND al.title_norm=@album
-                        AND al.album_artist_id IN (SELECT id FROM artist WHERE name_norm=@artist)))
+                        AND al.album_artist_id IN (SELECT artist_id FROM artist_spelling WHERE name_norm=@artist)))
                 OR (@group IS NULL AND EXISTS (SELECT 1 FROM provenance p WHERE p.file_id=f.id AND p.source='download' AND p.source_id=@source))))
             ORDER BY (al.mbid=@edition) DESC, tf.is_primary DESC LIMIT 1
             """, ("@previousEdition", edition.PreviousSourceEdition), ("@disc", target.Disc), ("@number", target.Number), ("@sourceEdition", edition.SourceEdition), ("@edition", edition.Id), ("@group", edition.IsMusicBrainz ? edition.GroupId : null),

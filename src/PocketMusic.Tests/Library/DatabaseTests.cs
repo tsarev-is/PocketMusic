@@ -225,7 +225,7 @@ public sealed class DatabaseTests
     {
         var versions = MigrationRunner.LoadEmbedded().Select(m => m.Version).ToList();
 
-        Assert.That(versions, Is.EqualTo(Enumerable.Range(1, 40)));
+        Assert.That(versions, Is.EqualTo(Enumerable.Range(1, 41)));
     }
 
     [Test]

@@ -490,8 +490,14 @@ public sealed class AccountTransferTests
         Assert.That(matched.Select(row => row.Tracks), Is.EqualTo(new[] { 1, 1, 0 }));
         Assert.That(matched[1].Target.LocalId, Is.EqualTo(2));
 
-        await library.SeedAsync(3, "Kept", "Namesake");
-        await library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET hidden_at=1 WHERE id=2"));
+        await library.Writer.ExecuteAsync(c =>
+        {
+            // Different MBIDs keep the two namesakes separate despite the shared transliteration.
+            HistoryLibrary.Seed(c, 3, "Kept", "Namesake");
+            c.Execute("UPDATE artist SET mbid=CASE id WHEN 1 THEN 'A' ELSE 'B' END WHERE id IN (1,3)");
+            c.Execute("UPDATE track SET hidden_at=1 WHERE id=2");
+        });
+        Assert.That(Count(library, "SELECT count(*) FROM artist WHERE id IN (1,3)"), Is.EqualTo(2));
         Assert.That((await service.ArtistsAsync()).All(row => row.LocalId is null), Is.True);
         Assert.That(library.Network.Creations, Is.Zero);
     }

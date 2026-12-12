@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Sources.YouTube;
 
 namespace PocketMusic.Core.Diagnostics;
 
@@ -224,6 +226,7 @@ public sealed class FileLoggerProvider : ILoggerProvider, IAsyncDisposable
     private async Task ConsumeAsync()
     {
         FileStream? stream = null;
+        var repeats = new Dictionary<(string Code, string Part, string Failure), (long Offset, DiagnosticEntry First, int Count)>();
         try
         {
             try
@@ -252,16 +255,38 @@ public sealed class FileLoggerProvider : ILoggerProvider, IAsyncDisposable
                         continue;
                     }
 
-                    var bytes = JsonSerializer.SerializeToUtf8Bytes(work.Entry, DiagnosticJson.Default.DiagnosticEntry);
+                    var entry = work.Entry!;
+                    var key = RepeatKey(entry, out var increment);
+                    if (key != null) entry = WithCount(entry, increment);
+                    var bytes = JsonSerializer.SerializeToUtf8Bytes(entry, DiagnosticJson.Default.DiagnosticEntry);
                     if (bytes.Length >= FileLimit) continue;
                     stream ??= Open();
+                    // A fixed-width counter keeps the line immediately available to crash dumps and exports.
+                    if (key is { } group && repeats.TryGetValue(group, out var previous)
+                        && entry.Ts - previous.First.Ts < TimeSpan.FromMinutes(1))
+                    {
+                        var count = previous.Count + increment;
+                        var updated = WithCount(previous.First, count);
+                        var replacement = JsonSerializer.SerializeToUtf8Bytes(updated, DiagnosticJson.Default.DiagnosticEntry);
+                        try
+                        {
+                            stream.Position = previous.Offset;
+                            stream.Write(replacement);
+                        }
+                        finally { stream.Seek(0, SeekOrigin.End); }
+                        repeats[group] = (previous.Offset, previous.First, count);
+                        continue;
+                    }
                     if (stream.Length + bytes.Length + 1 > FileLimit)
                     {
                         stream.Dispose();
                         stream = null;
+                        repeats.Clear();
                         Rotate();
                         stream = Open();
                     }
+                    if (key is { } first)
+                        repeats[first] = (stream.Position, entry, increment);
                     stream.Write(bytes);
                     stream.WriteByte((byte)'\n');
                 }
@@ -284,6 +309,26 @@ public sealed class FileLoggerProvider : ILoggerProvider, IAsyncDisposable
         }
     }
 
+    private static (string Code, string Part, string Failure)? RepeatKey(DiagnosticEntry entry, out int increment)
+    {
+        increment = 0;
+        if (entry.Code is not (YouTubeDiagnostics.Search or YouTubeDiagnostics.Catalog)
+            || !entry.Props.TryGetValue("Part", out var part) || !entry.Props.TryGetValue("Failure", out var failure)
+            || !entry.Props.TryGetValue("Count", out var count)
+            || !int.TryParse(count, NumberStyles.None, CultureInfo.InvariantCulture, out increment) || !entry.Message.EndsWith(count, StringComparison.Ordinal)) return null;
+        return (entry.Code, part, failure);
+    }
+
+    private static DiagnosticEntry WithCount(DiagnosticEntry first, int count)
+    {
+        var value = count.ToString(CultureInfo.InvariantCulture).PadRight(10);
+        return first with
+        {
+            Props = new(first.Props) { ["Count"] = value },
+            Message = first.Message[..^first.Props["Count"].Length] + value,
+        };
+    }
+
     private string FilePath(int index) => Path.Combine(_directory, $"pm-{index}.log");
 
     private string CrashPath(int index) => Path.Combine(_directory, $"crash-{index}.log");
@@ -304,7 +349,9 @@ public sealed class FileLoggerProvider : ILoggerProvider, IAsyncDisposable
     private FileStream Open()
     {
         Directory.CreateDirectory(_directory);
-        return new FileStream(FilePath(0), FileMode.Append, FileAccess.Write, FileShare.Read);
+        var stream = new FileStream(FilePath(0), FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
+        stream.Seek(0, SeekOrigin.End);
+        return stream;
     }
 
     private void Rotate()

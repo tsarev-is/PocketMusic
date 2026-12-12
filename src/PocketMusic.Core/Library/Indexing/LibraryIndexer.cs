@@ -384,6 +384,8 @@ public sealed class LibraryIndexer : ILibraryIndexer
 
         void SaveEdition(long releaseId)
         {
+            if ((id is null || correctAlbumName) && ArtistMerge.Available(c))
+                c.Execute("UPDATE release SET album_credit_norm=@n WHERE id=@id", ("@n", descriptor.AlbumArtist.NameNorm), ("@id", releaseId));
             if (tags.SourceEdition is { } key)
                 c.Execute("UPDATE release SET source_edition=@key WHERE id=@id", ("@key", key), ("@id", releaseId));
             if (tags.Label != null)
@@ -529,13 +531,11 @@ public sealed class LibraryIndexer : ILibraryIndexer
 
     internal static long FindOrCreateArtist(SqliteConnection c, ArtistRef artist)
     {
-        if (artist.Mbid is { } mbid && artist.Kind == ArtistKind.Normal)
+        if (artist.Kind == ArtistKind.Normal)
         {
-            var byMbid = c.Scalar<long?>("SELECT id FROM artist WHERE mbid = @m ORDER BY id LIMIT 1", ("@m", mbid));
-            if (byMbid is { } found)
-            {
-                return found;
-            }
+            if (ArtistMerge.Available(c)) return ArtistMerge.Resolve(c, artist);
+            if (artist.Mbid is { } mbid && c.Scalar<long?>("SELECT id FROM artist WHERE mbid=@m ORDER BY id LIMIT 1", ("@m", mbid)) is { } known)
+                return known;
         }
 
         var byName = c.Scalar<long?>(
@@ -544,10 +544,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
         if (byName is { } id)
         {
             if (artist.Mbid is not null)
-            {
-                c.Execute("UPDATE artist SET mbid = @m WHERE id = @id AND mbid IS NULL", ("@m", artist.Mbid), ("@id", id));
-            }
-
+                c.Execute("UPDATE artist SET mbid=@m WHERE id=@id AND mbid IS NULL", ("@m", artist.Mbid), ("@id", id));
             return id;
         }
 
@@ -807,6 +804,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 ("@rec", recordingId), ("@rel", releaseId), ("@disc", descriptor.DiscNo), ("@no", descriptor.TrackNo),
                 ("@tn", descriptor.TitleNorm), ("@now", now));
             c.Execute("INSERT INTO track_file (track_id, file_id, is_primary) VALUES (@t, @f, 1)", ("@t", trackId), ("@f", fileId));
+            SaveAlbumCredit(c, trackId.Value, descriptor);
             ReplaceGenres(c, trackId.Value, tags.Genres);
             kind = IndexOutcomeKind.NewTrack;
         }
@@ -814,6 +812,17 @@ public sealed class LibraryIndexer : ILibraryIndexer
         RecomputeReleaseArtwork(c, releaseId);
         return (trackId.Value, kind);
     }
+
+    private static void SaveAlbumCredit(SqliteConnection c, long track, TrackDescriptor descriptor)
+    {
+        if (ArtistMerge.Available(c))
+            c.Execute("UPDATE track SET album_credit_norm=@n WHERE id=@t", ("@n", descriptor.AlbumArtist.NameNorm), ("@t", track));
+    }
+
+    // Recovery can index interrupted publications before the spelling table is installed.
+    private static string ArtistLookup(SqliteConnection c) => ArtistMerge.Available(c)
+        ? "SELECT artist_id FROM artist_spelling WHERE name_norm"
+        : "SELECT id FROM artist WHERE name_norm";
 
     /// <summary>
     /// The track a new file is another copy of: same key and at least one copy still available. A track whose every
@@ -837,11 +846,11 @@ public sealed class LibraryIndexer : ILibraryIndexer
         else
         {
             candidates = c.Query(
-                """
+                $"""
                 SELECT t.id FROM track t
                 JOIN recording_artist ra ON ra.recording_id = t.recording_id AND ra.role = 'primary' AND ra.position = 0
                 JOIN artist a ON a.id = ra.artist_id
-                WHERE t.release_id IS NULL AND t.state = 'active' AND a.name_norm = @a AND t.title_norm = @t
+                WHERE t.release_id IS NULL AND t.state = 'active' AND a.id IN ({ArtistLookup(c)} = @a) AND t.title_norm = @t
                 ORDER BY t.id
                 """,
                 r => r.GetInt64(0),
@@ -862,7 +871,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
             SELECT t.id FROM track t
             JOIN recording_artist ra ON ra.recording_id = t.recording_id AND ra.role = 'primary' AND ra.position = 0
             JOIN artist a ON a.id = ra.artist_id
-            WHERE t.state = 'active' AND coalesce(t.disc_no, 1) = @d AND t.track_no IS @n AND t.title_norm = @t AND a.name_norm = @a
+            WHERE t.state = 'active' AND coalesce(t.disc_no, 1) = @d AND t.track_no IS @n AND t.title_norm = @t AND a.id IN ({ArtistLookup(c)} = @a)
                 AND EXISTS (
                     SELECT 1 FROM track_file tf JOIN file f ON f.id = tf.file_id
                     WHERE tf.track_id = t.id AND f.id <> @f AND f.fact_album_norm = @al AND {CompilationAssembly.CandidateFile})
@@ -924,14 +933,15 @@ public sealed class LibraryIndexer : ILibraryIndexer
         c.Execute("DELETE FROM recording_artist WHERE recording_id = @r", ("@r", recordingId));
         var seen = new HashSet<long>();
         var position = 0;
+        var insert = ArtistMerge.Available(c)
+            ? "INSERT INTO recording_artist (recording_id,artist_id,role,position,credit_norm) VALUES (@r,@a,'primary',@p,@credit)"
+            : "INSERT INTO recording_artist (recording_id,artist_id,role,position) VALUES (@r,@a,'primary',@p)";
         foreach (var artist in descriptor.Artists)
         {
             var artistId = FindOrCreateArtist(c, artist);
             if (seen.Add(artistId))
             {
-                c.Execute(
-                    "INSERT INTO recording_artist (recording_id, artist_id, role, position) VALUES (@r, @a, 'primary', @p)",
-                    ("@r", recordingId), ("@a", artistId), ("@p", position++));
+                c.Execute(insert, ("@r", recordingId), ("@a", artistId), ("@p", position++), ("@credit", artist.NameNorm));
             }
         }
     }
@@ -943,9 +953,9 @@ public sealed class LibraryIndexer : ILibraryIndexer
             "SELECT recording_id, release_id FROM track WHERE id = @t",
             r => (r.GetInt64(0), r.GetInt64OrNull(1)),
             ("@t", trackId)).Single();
-        var oldKeys = c.Query("""
+        var oldKeys = c.Query($"""
             SELECT al.source_edition, al.download_source_key FROM release al JOIN artist a ON a.id=al.album_artist_id
-            WHERE al.id=@id AND al.title_norm=@title AND a.name_norm=@artist
+            WHERE al.id=@id AND al.title_norm=@title AND a.id IN ({ArtistLookup(c)}=@artist)
             """, r => (Edition: r.GetStringOrNull(0), Download: r.GetStringOrNull(1)),
             ("@id", oldReleaseId), ("@title", descriptor.AlbumNorm), ("@artist", descriptor.AlbumArtist.NameNorm)).SingleOrDefault();
         if (!keepAlbum && tags.SourceEdition is null && tags.ReleaseMbid is null)
@@ -995,6 +1005,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
             Lyrics.LyricsRepository.Carry(c, oldRecordingId, recordingId);
         }
 
+        if (!keepAlbum || correctAlbumName) SaveAlbumCredit(c, trackId, descriptor);
         ReplaceGenres(c, trackId, tags.Genres);
         RecomputeReleaseArtwork(c, releaseId);
         if (oldReleaseId != releaseId)

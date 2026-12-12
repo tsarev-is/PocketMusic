@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -28,23 +29,41 @@ public sealed class YouTubeAlbums(YouTubeMusicClient client, ILogger<YouTubeAlbu
     /// <summary>
     /// Reads the page of an album that the owner opened.
     /// </summary>
-    /// <param name="browseId">The ID of the album.</param>
-    /// <param name="token">Cancels the request.</param>
-    /// <returns>The album with its tracks, or <see langword="null"/> when it could not be read.</returns>
+    /// <param name="browseId">
+    /// The ID of the album.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the request.
+    /// </param>
+    /// <returns>
+    /// The album with its tracks, or <see langword="null"/> when it could not be read.
+    /// </returns>
     public Task<AlbumEdition?> OpenAsync(string browseId, CancellationToken token) => ReadAsync(browseId, OutboundIntent.ArtistDiscography, token);
 
     // Some releases tabs contain only playlist IDs and titles. Their playlist page can have the
     // album image on the first track even when there is no header or link to an edition.
     internal async Task<string?> PlaylistThumbnailAsync(string id, CancellationToken token)
     {
-        using var page = await client.PostAsync("browse", "browseId", "VL" + id, OutboundIntent.ArtistDiscography, token)
-            .ConfigureAwait(false);
-        return YouTubeArtistPage.ReleaseThumbnail(Header(page.RootElement))
-            ?? YouTubeArtistPage.ReleaseThumbnail(Rows(page.RootElement).FirstOrDefault());
+        var started = Stopwatch.GetTimestamp();
+        int? status = null;
+        try
+        {
+            using var page = await client.PostAsync("browse", "browseId", "VL" + id, OutboundIntent.ArtistDiscography, token, onStatus: code => status = code)
+                .ConfigureAwait(false);
+            return YouTubeArtistPage.ReleaseThumbnail(Header(page.RootElement))
+                ?? YouTubeArtistPage.ReleaseThumbnail(Rows(page.RootElement).FirstOrDefault());
+        }
+        catch (Exception ex) when (YouTubeDiagnostics.IsFailure(ex, token))
+        {
+            YouTubeDiagnostics.Write(logger, YouTubeDiagnostics.Catalog, "album-page", ex, started, status: status);
+            throw;
+        }
     }
 
     internal async Task<AlbumEdition?> ReadAsync(string id, OutboundIntent intent, CancellationToken token)
     {
+        var started = Stopwatch.GetTimestamp();
+        int? status = null;
         try
         {
             var browse = id.StartsWith("OLAK", StringComparison.Ordinal) ? "VL" + id : id;
@@ -57,17 +76,31 @@ public sealed class YouTubeAlbums(YouTubeMusicClient client, ILogger<YouTubeAlbu
             if (browse.StartsWith("VL", StringComparison.Ordinal) && albumId.ValueKind == JsonValueKind.String)
             {
                 using var album = await Browse(albumId.GetString()!);
-                return Parse(album.RootElement) with { BrowseId = albumId.GetString() };
+                return Checked(album.RootElement) with { BrowseId = albumId.GetString() };
             }
-            return Parse(response.RootElement) with { BrowseId = browse == id ? id : null };
+            return Checked(response.RootElement) with { BrowseId = browse == id ? id : null };
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is OperationCanceledException && !token.IsCancellationRequested)
+        catch (Exception ex) when (YouTubeDiagnostics.IsFailure(ex, token))
         {
-            logger.LogInformation("The edition track list was unavailable ({Error}).", ex.GetType().Name);
+            YouTubeDiagnostics.Write(logger, YouTubeDiagnostics.Catalog, "album-page", ex, started, status: status);
+            if (ex is OutboundBlockedException or OutboundServiceDisabledException or OutboundWifiRequiredException) throw;
             return null;
         }
 
-        Task<JsonDocument> Browse(string browseId) => client.PostAsync("browse", "browseId", browseId, intent, token);
+        static AlbumEdition Checked(JsonElement root)
+        {
+            var result = Parse(root);
+            if (result.Title is null && result.Tracks.Count == 0 && result.CoverUrl is null)
+                throw new InnerTubeFormatException("Unrecognized album page.");
+            return result;
+        }
+
+        Task<JsonDocument> Browse(string browseId)
+        {
+            started = Stopwatch.GetTimestamp();
+            status = null;
+            return client.PostAsync("browse", "browseId", browseId, intent, token, onStatus: code => status = code);
+        }
     }
 
     internal static AlbumEdition Parse(JsonElement root)

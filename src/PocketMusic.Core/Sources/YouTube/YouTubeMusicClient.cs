@@ -14,7 +14,7 @@ namespace PocketMusic.Core.Sources.YouTube;
 public sealed class YouTubeMusicClient(OutboundHttpClientFactory clients, YouTubeHealth health, Func<HttpMessageHandler, HttpMessageHandler>? decorate = null)
 {
     internal async Task<JsonDocument> PostAsync(string endpoint, string key, string value, OutboundIntent intent, CancellationToken token,
-        string? searchParams = null)
+        string? searchParams = null, Action<int>? onStatus = null)
     {
         using var client = decorate is null ? clients.CreateClient() : clients.CreateClient(decorate);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -37,6 +37,7 @@ public sealed class YouTubeMusicClient(OutboundHttpClientFactory clients, YouTub
         try
         {
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            onStatus?.Invoke((int)response.StatusCode);
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
                 throw new SourceRateLimitException(response.Headers.RetryAfter is { } wait ? wait.Delta ?? wait.Date - health.Now : null);
             response.EnsureSuccessStatusCode();

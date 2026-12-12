@@ -73,7 +73,7 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
             {
                 throw new InvalidDataException("Extractor could not open the encoded stream.", ex);
             }
-            var lame = sniff.Container == ContainerKind.Mp3 ? LameProfile.Read(source) : default;
+            var lame = sniff.Container == ContainerKind.Mp3 ? Mp3Header.Read(source) : default;
             return DecodeTrack(extractor, sniff, lame.Mode, lame.HeaderBytes, token, checkpoint, limitMs);
         }
         catch (MediaCodec.CodecException ex) when (ex.ErrorCode is MediaCodecErrorCode.InsufficientResource or MediaCodecErrorCode.Reclaimed)

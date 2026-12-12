@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -78,14 +79,22 @@ public sealed class YouTubeArtistPage(YouTubeMusicClient client, ILogger<YouTube
     /// </returns>
     public async Task<ArtistPage?> OpenAsync(string browseId, CancellationToken token)
     {
+        var started = Stopwatch.GetTimestamp();
+        int? status = null;
         try
         {
-            using var response = await client.PostAsync("browse", "browseId", browseId, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false);
-            return Parse(response.RootElement);
+            using var response = await client.PostAsync("browse", "browseId", browseId, OutboundIntent.ArtistDiscography, token, onStatus: code => status = code).ConfigureAwait(false);
+            var page = Parse(response.RootElement);
+            var explicitlyEmpty = response.RootElement.ValueKind == JsonValueKind.Object
+                && response.RootElement.TryGetProperty("contents", out var contents)
+                && contents.ValueKind == JsonValueKind.Array && contents.GetArrayLength() == 0;
+            if (!explicitlyEmpty && page.Name is null && page.Releases.Count == 0 && page.ImageUrl is null && page.Description is null)
+                throw new InnerTubeFormatException("Unrecognized artist page.");
+            return page;
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is OperationCanceledException && !token.IsCancellationRequested)
+        catch (Exception ex) when (YouTubeDiagnostics.IsFailure(ex, token))
         {
-            logger.LogInformation("The artist page was unavailable ({Error}).", ex.GetType().Name);
+            YouTubeDiagnostics.Write(logger, YouTubeDiagnostics.Catalog, "artist-page", ex, started, status: status);
             return null;
         }
     }

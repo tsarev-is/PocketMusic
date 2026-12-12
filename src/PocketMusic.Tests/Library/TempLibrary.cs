@@ -30,7 +30,7 @@ internal sealed class TempLibrary : IAsyncDisposable
         Directory.CreateDirectory(InboxRoot);
         Storage = new FakeStorageAccess(CollectionRoot);
         Database = new LibraryDatabase(Path.Combine(root, "files", "db", "library.db"));
-        Writer = new LibraryDbWriter(Database, Log.For<LibraryDbWriter>(), [new AlbumAnalysisRefresh(Log.For<AlbumAnalysisRefresh>()).Flush]);
+        Writer = new LibraryDbWriter(Database, Log.For<LibraryDbWriter>(), [new AlbumAnalysisRefresh(Log.For<AlbumAnalysisRefresh>()).Flush], Events);
         AppState = new AppStateStore(Writer);
         Events.Changed += (_, change) =>
         {

@@ -157,7 +157,7 @@ public sealed class StatisticsReaderTests
             Play(db, 1);
             db.Execute("""
                 UPDATE track SET title_override = 'A', title_norm = 'a' WHERE id IN (11,12);
-                INSERT INTO recording_artist VALUES(2,1,'feat',1),(2,2,'feat',2);
+                INSERT INTO recording_artist(recording_id,artist_id,role,position) VALUES(2,1,'feat',1),(2,2,'feat',2);
                 """);
         });
         var report = await _reader.ListeningAsync(ListeningPeriod.All, default);

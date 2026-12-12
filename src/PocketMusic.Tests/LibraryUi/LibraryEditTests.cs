@@ -118,7 +118,7 @@ public sealed class LibraryEditTests
             INSERT INTO play_event(track_id,recording_id,session_id,started_at_utc,tz_offset_min,surface_type,surface_id,initiated_by,route,counted,ended_at_utc,last_checkpoint_at_utc)
             VALUES(1,1,'1',1,0,'album','1','user','speaker',1,5,5),(2,2,'2',2,0,'playlist','1','user','speaker',1,8,8),
                 (3,3,'3',3,0,'album','2','user','speaker',0,10,10);
-            INSERT INTO recording_artist VALUES(1,1,'feat',1);
+            INSERT INTO recording_artist(recording_id,artist_id,role,position) VALUES(1,1,'feat',1);
             """));
         await playlists.CreateAsync("Вечер", [1]);
         var c = new LibraryCatalogue(lib.Database);

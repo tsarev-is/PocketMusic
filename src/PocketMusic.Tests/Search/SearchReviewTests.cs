@@ -62,8 +62,8 @@ public sealed class SearchReviewTests
 
         var latin = (await _lib.Search.QueryAsync("otstavka", SearchChip.Artists)).Artists.Select(a => a.Name);
         var cyrillic = (await _lib.Search.QueryAsync("отставка", SearchChip.Artists)).Artists.Select(a => a.Name);
-        Assert.That(latin, Is.EquivalentTo(new[] { "Отставка", "Otstavka" }));
-        Assert.That(cyrillic, Is.EquivalentTo(new[] { "Отставка", "Otstavka" }));
+        Assert.That(latin, Is.EqualTo(new[] { "Отставка" }));
+        Assert.That(cyrillic, Is.EqualTo(new[] { "Отставка" }));
     }
 
     [Test]

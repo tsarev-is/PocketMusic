@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Security.Cryptography;
 using ATL;
+using PocketMusic.Core.Analysis;
 using Microsoft.Extensions.Logging;
 
 namespace PocketMusic.Core.Library.Tags;
@@ -152,7 +153,7 @@ public sealed class TagReader
             return TagSnapshot.Empty with { ProblemCode = LibraryCodes.TagsUnreadable, SampleRate = sniff.SampleRate, Channels = sniff.Channels };
         }
 
-        var technical = ReadTechnical(track, sniff);
+        var technical = ReadTechnical(track, sniff, stream);
         if (webmDuration is { } duration)
         {
             // File size over segment duration is the average rate of the audio-only WebM, including container overhead.
@@ -196,14 +197,15 @@ public sealed class TagReader
         }
     }
 
-    private static TagSnapshot ReadTechnical(Track track, SniffResult sniff)
+    private static TagSnapshot ReadTechnical(Track track, SniffResult sniff, Stream stream)
     {
         var sampleRate = track.SampleRate > 0 ? (int)Math.Round(track.SampleRate) : sniff.SampleRate;
         var channels = track.ChannelsArrangement?.NbChannels is > 0 and var n ? n : sniff.Channels;
+        var mp3 = sniff.Container == ContainerKind.Mp3 ? Mp3Header.Measure(stream) : default;
         return new TagSnapshot
         {
-            DurationMs = track.DurationMs > 0 ? (long)Math.Round(track.DurationMs) : null,
-            Bitrate = track.Bitrate > 0 ? track.Bitrate : null,
+            DurationMs = mp3.DurationMs ?? (track.DurationMs > 0 ? (long)Math.Round(track.DurationMs) : null),
+            Bitrate = sniff.Container == ContainerKind.Mp3 ? mp3.Bitrate : track.Bitrate > 0 ? track.Bitrate : null,
             SampleRate = sampleRate,
             BitDepth = track.BitDepth > 0 ? track.BitDepth : null,
             Channels = channels,

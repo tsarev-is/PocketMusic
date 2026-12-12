@@ -197,7 +197,7 @@ public sealed class TrackCredits : ITrackCredits
         return await _writer.Database.ReadAsync(c => c.Scalar<long?>(
             """
             SELECT a.id FROM artist a
-            WHERE a.kind = 'normal' AND ((@mbid IS NOT NULL AND a.mbid = @mbid) OR a.name_norm = @name)
+            WHERE a.kind = 'normal' AND ((@mbid IS NOT NULL AND a.mbid = @mbid) OR a.id IN (SELECT artist_id FROM artist_spelling WHERE name_norm=@name))
                 AND EXISTS (SELECT 1 FROM recording_artist ra JOIN v_track_visible v ON v.recording_id = ra.recording_id WHERE ra.artist_id = a.id)
             ORDER BY (a.mbid IS NOT NULL AND a.mbid = @mbid) DESC, a.id LIMIT 1
             """,

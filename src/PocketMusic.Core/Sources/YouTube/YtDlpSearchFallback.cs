@@ -94,7 +94,7 @@ public sealed class YtDlpSearchFallback(IExtractorRuntime runtime, IAppDirectori
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "SRC-SEARCH-FALLBACK The listing of yt-dlp is not JSON.");
+            logger.LogDebug("The listing of yt-dlp is not JSON ({ErrorType}).", ex.GetType().Name);
         }
 
         return [];

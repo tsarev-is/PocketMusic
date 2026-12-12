@@ -32,7 +32,7 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
             var name = Text.NameNormalizer.Normalize(artist.Name);
             var ids = c.Query("""
                 SELECT mbid FROM artist WHERE (@id IS NOT NULL AND id=@id) OR
-                    (@id IS NULL AND name_norm=@name) LIMIT 2
+                    (@id IS NULL AND id IN (SELECT artist_id FROM artist_spelling WHERE name_norm=@name)) LIMIT 2
                 """, r => r.GetStringOrNull(0), ("@id", artist.LocalId), ("@name", name));
             return ids.Count == 1 && ids[0] is { } mbid ? choice with { ArtistMbid = mbid } : choice;
         }).ConfigureAwait(false);
@@ -41,7 +41,7 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
     private static string PreferenceKey(SqliteConnection c, DiscographyArtist artist)
     {
         var name = Text.NameNormalizer.Normalize(artist.Name);
-        var ambiguous = c.Scalar<long>("SELECT count(*) FROM artist WHERE name_norm=@name", ("@name", name)) > 1;
+        var ambiguous = c.Scalar<long>("SELECT count(*) FROM artist_spelling WHERE name_norm=@name", ("@name", name)) > 1;
         return name.Length == 0 || ambiguous ? artist.Key : "choice:" + name;
     }
 
@@ -95,7 +95,7 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
             WITH legacy AS (
                 SELECT al.id,substr(al.source_edition,length('YouTubeMusic:')+1) AS browse
                 FROM release al JOIN artist a ON a.id=al.album_artist_id
-                WHERE al.source_edition GLOB 'YouTubeMusic:MPREb*' AND al.title_norm=@title AND a.name_norm=@artist
+                WHERE al.source_edition GLOB 'YouTubeMusic:MPREb*' AND al.title_norm=@title AND a.id IN (SELECT artist_id FROM artist_spelling WHERE name_norm=@artist)
             ), plans AS (
                 SELECT legacy.*, (SELECT j.discography_json FROM download_job j WHERE j.kind='album' AND j.superseded=0
                     AND coalesce(json_extract(j.discography_json,'$.edition.playlistId'),json_extract(j.discography_json,'$.edition.id'))=legacy.browse
@@ -144,7 +144,8 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
                 JOIN recording r ON r.id=t.recording_id
                 LEFT JOIN release_group g ON g.id=al.release_group_id
                 JOIN track_file tf ON tf.track_id=t.id JOIN file f ON f.id=tf.file_id
-                WHERE (a.name_norm=@name OR a.mbid=@mbid OR g.mbid=@group OR a.name_norm IN (SELECT value FROM json_each(@artists)))
+                WHERE (a.mbid=@mbid OR g.mbid=@group OR a.id IN (SELECT artist_id FROM artist_spelling
+                    WHERE name_norm=@name OR name_norm IN (SELECT value FROM json_each(@artists))))
                       AND t.state='active' AND f.publish_state='published'
                 ORDER BY tf.is_primary DESC, f.bitrate DESC, t.id, f.id
                 """, r => (Id: r.GetInt64(0), Artist: r.GetString(1), Title: r.GetString(2), Release: r.GetStringOrNull(3), Group: r.GetStringOrNull(4), SourceEdition: r.GetStringOrNull(12),

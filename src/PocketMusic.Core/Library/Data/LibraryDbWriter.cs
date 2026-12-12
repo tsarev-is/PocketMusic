@@ -22,6 +22,8 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     private Task? _consumer;
     private readonly Action<SqliteConnection>[] _afterWrite;
     private long _listeningRevision;
+    private bool _artistNames;
+    private readonly LibraryEvents? _events;
 
     /// <summary>
     /// Version of the library and listening journal for cached reports. Playback progress
@@ -29,11 +31,13 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     /// </summary>
     internal long ListeningRevision => Interlocked.Read(ref _listeningRevision);
 
-    public LibraryDbWriter(LibraryDatabase database, ILogger<LibraryDbWriter> logger, IEnumerable<Action<SqliteConnection>>? afterWrite = null)
+    public LibraryDbWriter(LibraryDatabase database, ILogger<LibraryDbWriter> logger, IEnumerable<Action<SqliteConnection>>? afterWrite = null,
+        LibraryEvents? events = null)
     {
         _database = database;
         _logger = logger;
         _afterWrite = afterWrite?.ToArray() ?? [];
+        _events = events;
     }
 
     /// <summary>
@@ -89,6 +93,7 @@ public sealed class LibraryDbWriter : IAsyncDisposable
             await EnqueueAsync<bool>(async connection =>
             {
                 await migrations.ApplyAsync(connection, cancellationToken).ConfigureAwait(false);
+                _artistNames = Indexing.ArtistMerge.Available(connection);
                 afterMigration?.Invoke(connection);
                 return true;
             }, cancellationToken).ConfigureAwait(false);
@@ -119,14 +124,15 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     public Task<T> ExecuteAsync<T>(Func<SqliteConnection, T> work, CancellationToken cancellationToken = default) =>
         WriteAsync(work, cancellationToken, playbackCheckpoint: false);
 
-    private Task<T> WriteAsync<T>(Func<SqliteConnection, T> work, CancellationToken cancellationToken, bool playbackCheckpoint)
+    private async Task<T> WriteAsync<T>(Func<SqliteConnection, T> work, CancellationToken cancellationToken, bool playbackCheckpoint)
     {
-        return EnqueueAsync(connection =>
+        var committed = await EnqueueAsync(connection =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var transaction = connection.BeginTransaction(deferred: false);
             var result = work(connection);
 
+            var affected = _artistNames ? Indexing.ArtistMerge.Flush(connection, _logger) : [];
             foreach (var flush in _afterWrite) flush(connection);
 
             // The search entries of what this transaction changed are written with it, so they never lag behind the library.
@@ -137,8 +143,12 @@ public sealed class LibraryDbWriter : IAsyncDisposable
 
             transaction.Commit();
             if (!playbackCheckpoint) Interlocked.Increment(ref _listeningRevision);
-            return Task.FromResult(result);
-        }, cancellationToken);
+            return Task.FromResult((result, affected));
+        }, cancellationToken).ConfigureAwait(false);
+        // Observers can enqueue further writes without blocking the writer's consumer.
+        if (committed.affected.Count != 0)
+            _events?.Raise(new LibraryChange(committed.affected, LibraryChangeKind.Updated));
+        return committed.result;
     }
 
     /// <summary>

@@ -340,13 +340,10 @@ public sealed class SoundCloudSearchTests
         tracks["collection"]![0]!["user"]!["username"] = "Splean";
         _rig.Web.Json(u => u.Host == SoundCloudClient.ApiHost && u.AbsolutePath == "/search/tracks", tracks.ToJsonString());
         _rig.Search("users", "search-tracks-empty.json").Search("albums", "search-tracks-empty.json").Search("playlists", "search-tracks-empty.json");
-        await _rig.Library.Writer.ExecuteAsync(c => c.Execute(
-            "INSERT INTO artist(id, name, name_norm, sort_name) VALUES (7001, 'Сплин', 'сплин', 'Сплин')"));
-        await _rig.Library.Writer.ExecuteAsync(c =>
-        {
-            c.Execute("DELETE FROM artist_fts WHERE rowid = 7001");
-            c.Execute("INSERT INTO artist_fts(rowid, name, aliases, translit, stems) VALUES (7001, 'сплин', 'Splean', 'splin', 'сплин')");
-        });
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO artist(id,name,name_norm,sort_name,mbid) VALUES (7001,'Сплин','сплин','Сплин','A');
+            INSERT INTO artist_alias(mbid,name,name_norm) VALUES('A','Splean','splean');
+            """));
 
         async Task<double> OfficialityAsync(SoundCloudSearch search)
         {

@@ -63,9 +63,9 @@ internal static class UpgradeTrafficDebug
         var services = MainApplication.Services;
         var logs = services.GetRequiredService<ILoggerFactory>();
         var folder = Path.Combine(context.CacheDir!.AbsolutePath, "upgrade-traffic");
-        if (Directory.Exists(folder))
-            Directory.Delete(folder, recursive: true);
-        Directory.CreateDirectory(folder);
+        var files = services.GetRequiredService<IDownloadFiles>();
+        files.DeleteTree(folder);
+        files.EnsureFolder(folder);
 
         var runtime = services.GetRequiredService<ExtractorRuntime>();
         await runtime.EnsureReadyAsync().ConfigureAwait(false);
@@ -88,7 +88,7 @@ internal static class UpgradeTrafficDebug
             var budget = new UpgradeBudget(writer, new ShiftedTime(TimeSpan.FromDays(day)));
             var steps = new UpgradeSteps(budget, meter, new AlwaysReady(), network, TimeProvider.System, logs.CreateLogger<UpgradeSteps>());
             var before = meter.TotalBytes ?? 0;
-            var partial = SizeOf(staging);
+            var partial = files.SizeOf(staging);
             long first = -1, last = 0;
             var exit = 0;
             var stopped = Stopwatch.StartNew();
@@ -128,14 +128,11 @@ internal static class UpgradeTrafficDebug
             await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
             var late = (meter.TotalBytes ?? 0) - before - spent;
             Log.Info(Tag, string.Create(CultureInfo.InvariantCulture,
-                $"day={day} limit={limit} trafficStats={spent} counted={counted} late={late} partialBefore={partial} partialAfter={SizeOf(staging)} firstReport={first} lastReport={last} exit={exit} stopMs={(exit == -1 ? stopped.ElapsedMilliseconds : 0)}"));
+                $"day={day} limit={limit} trafficStats={spent} counted={counted} late={late} partialBefore={partial} partialAfter={files.SizeOf(staging)} firstReport={first} lastReport={last} exit={exit} stopMs={(exit == -1 ? stopped.ElapsedMilliseconds : 0)}"));
         }
 
         Log.Info(Tag, "done");
     }
-
-    private static long SizeOf(string folder) =>
-        Directory.Exists(folder) ? new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length) : 0;
 
     private sealed class AlwaysReady : IUpgradeConditions
     {

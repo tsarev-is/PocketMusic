@@ -30,6 +30,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- Cyrillic and Latin credits for one artist share a library row. The library separates tentative matches when MusicBrainz identifies different artists.
+- «Коллекция» and «Найти и скачать» keep separate type filters.
+- MP3 bitrate reflects the file average. The next scan corrects previously indexed MP3s without changing the files.
+- YouTube Music search and catalog failures appear in diagnostics with a repeat count and no search text or names.
 - YouTube Music discography cards use cached release thumbnails and align their titles with the full-width covers.
 - «Недавно игравшее» skips empty subtitles. «Здоровье библиотеки» no longer leaves a blank strip above the report.
 - Playback stays paused when browsing the library and opening an album.
