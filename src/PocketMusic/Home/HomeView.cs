@@ -37,6 +37,7 @@ public sealed partial class HomeView : Grid
     private readonly SettingsRow _transfer;
     private readonly Control _empty;
     private readonly Button _settings, _more;
+    private readonly MoodChips? _moods;
     private readonly PointerInteraction _recentInteraction;
     private readonly RecentAlbumOrder _recentOrder = new();
     private IReadOnlyList<RecentAlbum> _shownRecent = [];
@@ -116,6 +117,7 @@ public sealed partial class HomeView : Grid
         _transfer = new SettingsRow(AccountTransferTexts.Interrupted, null, model.OpenAccountTransfer)
         { IsVisible = model.TransferInterrupted, Name = "HomeTransferInterrupted", Margin = new Thickness(16, 0) };
         _sections.Children.AddRange([interrupted, _transfer]);
+        if (model.Moods is { } moods) _moods = new MoodChips(moods);
         AddSlots();
         _sections.Children.Add(_empty);
         _scroll.Content = _sections;
@@ -220,6 +222,7 @@ public sealed partial class HomeView : Grid
         _transfer.IsVisible = _model.TransferInterrupted;
         var snapshot = _model.Snapshot;
         _empty.IsVisible = _model.IsEmpty;
+        if (_moods is not null) _moods.IsAllowed = !_model.IsEmpty;
         if (property is null or nameof(HomeViewModel.Slots) or nameof(HomeViewModel.Snapshot) or nameof(HomeViewModel.IsEmpty))
             foreach (var section in _places.Keys) RefreshPlace(section);
         var resume = _model.Slot(HomeSection.Continue).State;

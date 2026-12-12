@@ -196,6 +196,33 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task TheFirstMixesByTheSoundSayItOnTheirPageAndCard()
+    {
+        await using var h = StartEditions();
+        Assert.That(await offers.Store.PublishAsync([new EditionDraft(EditionCatalog.Mix, 1, Day(1), [Row(1)])
+        {
+            Subtitle = "Shoegaze · Dream Pop · Pearl Jam", Facet = ("test", [1, 0]), FirstBySound = true,
+        }]), Is.True);
+
+        var page = Open(h, new EditionRef(EditionCatalog.Mix.Generator, 1));
+
+        Assert.That(Find<TextBlock>(page, t => t.Name == "EditionSubtitle")!.Text, Is.EqualTo("Shoegaze · Dream Pop · Pearl Jam"));
+        Assert.That(Find<TextBlock>(page, t => t.Name == "EditionInfo")!.Text, Does.EndWith("\nМиксы теперь собираются по звучанию"));
+        var state = (await offers.Store.HomeAsync(EditionCatalog.Mix)).Single();
+        var card = new EditionCard(state, Day(1), false);
+        var window = DesignTestApp.Show(card);
+        try
+        {
+            Assert.That(Texts(card), Does.Contain("Миксы теперь собираются по звучанию"));
+            Assert.That(AutomationProperties.GetName(card), Does.EndWith(", миксы теперь собираются по звучанию"));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
     public async Task SavingAnEditionMakesAPlaylistOfTheOwner()
     {
         await using var h = StartEditions();

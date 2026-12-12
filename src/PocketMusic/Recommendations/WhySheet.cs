@@ -9,11 +9,12 @@ using PocketMusic.Texts;
 namespace PocketMusic.Recommendations;
 
 /// <summary>
-/// «Почему этот трек»: the reason the app saved when it chose the track, what stands behind it, and the reactions.
+/// «Почему этот трек»: the reason the app saved when it chose the track, what stands behind it, the way to the track it names, and the
+/// reactions.
 /// </summary>
 internal static class WhySheet
 {
-    internal static BottomSheet Create(NeverTarget track, Explanation reason, IReadOnlyList<MenuAction> reactions, SheetHost host, SnackbarQueue messages)
+    internal static BottomSheet Create(NeverTarget track, Explanation reason, MenuAction? like, IReadOnlyList<MenuAction> reactions, SheetHost host, SnackbarQueue messages)
     {
         var heading = Ui.Text(RecommendationTexts.WhyTitle, "Title2", 2);
         AutomationProperties.SetHeadingLevel(heading, 1);
@@ -30,7 +31,7 @@ internal static class WhySheet
             body.Children.Add(detail);
         }
 
-        body.Children.Add(ActionMenu.Rows([reactions], host, messages));
+        body.Children.Add(ActionMenu.Rows(like is null ? [reactions] : [[like], reactions], host, messages));
         return new BottomSheet(new StackPanel { Children = { heading, subject } }, body);
     }
 }

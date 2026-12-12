@@ -49,6 +49,17 @@ public sealed class PlaybackQueueAutoplayTests
     }
 
     [Test]
+    public void AnotherSourceLeavesTheTracksAndDoesNotAskWhichOnePlays()
+    {
+        var queue = PlaybackQueue.Empty.Start(new(Radio, [1, 2, 3]), new HashSet<long>(), false, 3);
+        var next = new QueueSource(RecommendationSurfaces.Radio, "track:2", "Другое");
+        var change = new QueueRefill(QueuePart.Source, Radio, queue.Entries[2].EntryId, [], false) { NextSource = next };
+
+        Assert.That(queue.Refill(change, new HashSet<long>()), Is.EqualTo(queue with { Source = next }));
+        Assert.That(queue.Refill(change with { Source = Album }, new HashSet<long>()), Is.EqualTo(queue), "another queue plays by now");
+    }
+
+    [Test]
     public void ARefillChosenForAnotherStateOfTheQueueChangesNothing()
     {
         var queue = Queue();

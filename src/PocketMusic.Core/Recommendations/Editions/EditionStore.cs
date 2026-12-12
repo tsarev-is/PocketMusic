@@ -311,6 +311,11 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
                 Write(c, draft, now);
             }
 
+            if (drafts.Any(d => d.Facet is not null && d.Rows.Count > 0))
+            {
+                c.Execute("INSERT OR IGNORE INTO taste_state VALUES (@key, @now)", ("@key", FacetMixesKey), ("@now", now));
+            }
+
             Compact(c, list, at);
             return true;
         }, cancellationToken).ConfigureAwait(false);
@@ -321,6 +326,14 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
 
         return written;
     }
+
+    // Outlives the editions themselves: they are deleted after a while, and an empty one says nothing to anybody.
+    private const string FacetMixesKey = "facet_mixes_at";
+
+    /// <summary>
+    /// Whether the owner has had mixes by the sound before.
+    /// </summary>
+    internal static bool HadFacetMixes(SqliteConnection connection) => connection.Scalar<long?>("SELECT value FROM taste_state WHERE key = @key", ("@key", FacetMixesKey)) is not null;
 
     /// <summary>
     /// Whether a list has an edition of a day, or of a later one the phone has already seen in another time zone. Of a list with several editions a day a
@@ -460,13 +473,15 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
 
         var issue = connection.Insert(
             """
-            INSERT INTO generated_issue (generator, slot, issue_date, visible_from, visible_utc, provisional, state, hint, playlist_id, subtitle, artists_json, cold_start, created_at)
-            VALUES (@list, @slot, @day, @from, @utc, @provisional, @state, @hint, @playlist, @subtitle, @artists, @cold, @now)
+            INSERT INTO generated_issue (generator, slot, issue_date, visible_from, visible_utc, provisional, state, hint, playlist_id, subtitle, artists_json, cold_start, created_at,
+                facet_model, facet_f16, first_by_sound)
+            VALUES (@list, @slot, @day, @from, @utc, @provisional, @state, @hint, @playlist, @subtitle, @artists, @cold, @now, @model, @center, @first)
             """,
             ("@list", draft.List.Generator), ("@slot", draft.Slot), ("@day", EditionSchedule.Key(draft.List, visible)), ("@from", EditionSchedule.Format(visible)),
             ("@utc", EditionSchedule.ToUtc(visible, clock.LocalTimeZone).ToUnixTimeMilliseconds()), ("@provisional", draft.Provisional), ("@state", draft.Rows.Count > 0 ? "ready" : "empty"),
             ("@hint", draft.Rows.Count > 0 ? null : (draft.Hint ?? EditionHint.NotReady).ToString()), ("@playlist", playlist), ("@subtitle", draft.Subtitle),
-            ("@artists", JsonSerializer.Serialize(draft.Artists.ToArray(), RecommendationJson.Default.Int64Array)), ("@cold", draft.ColdStart), ("@now", now));
+            ("@artists", JsonSerializer.Serialize(draft.Artists.ToArray(), RecommendationJson.Default.Int64Array)), ("@cold", draft.ColdStart), ("@now", now),
+            ("@model", draft.Facet?.Model), ("@center", draft.Facet is { } facet ? Analysis.Sound.SoundMath.Pack(facet.Center) : null), ("@first", draft.FirstBySound));
         for (var i = 0; i < draft.Rows.Count; i++)
         {
             var row = draft.Rows[i];
@@ -533,18 +548,18 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         var rows = connection.Query(
             $"""
             WITH visible_issues AS (
-                SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at,
+                SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, first_by_sound,
                     max(issue_date) OVER () AS last_run,
                     max(issue_date) OVER (PARTITION BY slot) AS slot_run,
                     row_number() OVER (PARTITION BY slot ORDER BY (state = 'ready' OR hint IS '{nameof(EditionHint.NoSoundOfWeek)}') DESC, issue_date DESC) AS slot_rank
                 FROM generated_issue WHERE generator = @list AND {Visible}
             )
-            SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, last_run, slot_run = last_run
+            SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, last_run, slot_run = last_run, first_by_sound
             FROM visible_issues WHERE {latest} ORDER BY slot
             """,
             r => (Id: r.GetInt64(0), Slot: r.GetInt32(1), At: EditionSchedule.ParseKey(list, r.GetString(2)), Ready: r.GetString(3) == "ready", Hint: r.GetStringOrNull(4),
                 Subtitle: r.GetStringOrNull(5), Cold: r.GetBoolean(6), Unseen: r.IsDBNull(7),
-                LastRun: EditionSchedule.ParseKey(list, r.GetString(8)), InLastRun: r.GetBoolean(9)), [("@list", list.Generator), Moment()]);
+                LastRun: EditionSchedule.ParseKey(list, r.GetString(8)), InLastRun: r.GetBoolean(9), First: r.GetBoolean(10)), [("@list", list.Generator), Moment()]);
         var next = EditionSchedule.NextAt(list, local);
         var nextHour = list.Every is null ? (int?)null : next.Hour;
         if (rows.Count == 0)
@@ -564,6 +579,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             NextHour = nextHour,
             Subtitle = row.Subtitle,
             ColdStart = row.Cold,
+            FirstBySound = row.First,
             LastIssueId = row.Ready ? row.Id : LastReady(connection, list, row.Slot),
         }).ToArray();
     }
@@ -572,11 +588,11 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     {
         var head = connection.Query(
             """
-            SELECT i.generator, i.slot, i.issue_date, i.subtitle, i.cold_start, p.id FROM generated_issue i
+            SELECT i.generator, i.slot, i.issue_date, i.subtitle, i.cold_start, p.id, i.first_by_sound FROM generated_issue i
             LEFT JOIN playlist p ON p.id = i.playlist_id AND p.kind = 'generated' AND p.created_at = i.created_at WHERE i.id = @id AND i.state = 'ready'
             """,
-            r => (Generator: r.GetString(0), Slot: r.GetInt32(1), Day: r.GetString(2), Subtitle: r.GetStringOrNull(3), Cold: r.GetBoolean(4), Playlist: r.GetInt64OrNull(5)),
-            ("@id", issueId));
+            r => (Generator: r.GetString(0), Slot: r.GetInt32(1), Day: r.GetString(2), Subtitle: r.GetStringOrNull(3), Cold: r.GetBoolean(4), Playlist: r.GetInt64OrNull(5),
+                First: r.GetBoolean(6)), ("@id", issueId));
         if (head.Count == 0 || EditionCatalog.Find(head[0].Generator) is not { } list)
         {
             return null;
@@ -609,6 +625,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             Hour = list.Every is null ? null : at.Hour,
             Subtitle = head[0].Subtitle,
             ColdStart = head[0].Cold,
+            FirstBySound = head[0].First,
             PlaylistId = head[0].Playlist,
             PreviousId = Previous(connection, issueId),
         };

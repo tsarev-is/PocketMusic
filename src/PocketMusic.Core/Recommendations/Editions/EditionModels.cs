@@ -224,6 +224,16 @@ internal sealed record EditionDraft(EditionList List, int Slot, DateOnly Day, IR
     internal bool ColdStart { get; init; }
 
     /// <summary>
+    /// The facet of the taste a mix is made of: the version of the models and the middle.
+    /// </summary>
+    internal (string Model, float[] Center)? Facet { get; init; }
+
+    /// <summary>
+    /// The mixes are made by the sound for the first time.
+    /// </summary>
+    internal bool FirstBySound { get; init; }
+
+    /// <summary>
     /// The data it needs of this day did not arrive: it may be made again until it is out.
     /// </summary>
     internal bool Provisional { get; init; }
@@ -332,6 +342,11 @@ public sealed record Edition(long Id, EditionList List, int Slot, DateOnly Day, 
     public bool ColdStart { get; init; }
 
     /// <summary>
+    /// It belongs to the first mixes made by the sound.
+    /// </summary>
+    public bool FirstBySound { get; init; }
+
+    /// <summary>
     /// The playlist the queue plays, while the app keeps one for the edition.
     /// </summary>
     public long? PlaylistId { get; init; }
@@ -398,6 +413,11 @@ public sealed record EditionState(EditionList List, int Slot, long? IssueId, Edi
     /// Whether it was made before the app knew the taste.
     /// </summary>
     public bool ColdStart { get; init; }
+
+    /// <summary>
+    /// Whether it belongs to the first mixes made by the sound.
+    /// </summary>
+    public bool FirstBySound { get; init; }
 
     /// <summary>
     /// The last edition that had tracks, to open it from the hint.

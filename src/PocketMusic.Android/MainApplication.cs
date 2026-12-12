@@ -428,6 +428,10 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<PocketMusic.Core.Recommendations.Graph.ArtistGraphRefresh>>(),
             sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.IPlayingTracks>()));
+        // The facets of the taste by the sound and the moods of «Моё радио»; without the model of the sound both are empty.
+        services.AddSingleton<PocketMusic.Core.Recommendations.Facets.FacetStore>();
+        services.AddSingleton<PocketMusic.Core.Recommendations.Facets.MoodCatalog>();
+        services.AddTransient<MoodChipsViewModel>();
         services.AddSingleton<PocketMusic.Core.Recommendations.RecommendationService>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Control.TasteReactions>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Control.TasteReset>();

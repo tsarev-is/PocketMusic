@@ -3,6 +3,7 @@ using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Endless;
+using PocketMusic.Core.Recommendations.Facets;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Ranking;
 using PocketMusic.Core.Recommendations.Taste;
@@ -30,6 +31,18 @@ public sealed record RecommendationRequest(string Surface, int Count)
     /// Tracks that already stand in the list or the queue.
     /// </summary>
     public IReadOnlyCollection<long> Except { get; init; } = [];
+
+    /// <summary>
+    /// The tracks of the radio so far, in their order, with the ones that wait in the queue: «Моё радио» counts the parts of the taste over
+    /// them.
+    /// </summary>
+    public IReadOnlyList<long> Session { get; init; } = [];
+
+    /// <summary>
+    /// The lists the tracks of the radio that already played were recorded under: what the owner did with them in the session of now moves the
+    /// sound the radio looks for.
+    /// </summary>
+    public IReadOnlyCollection<string> SessionLists { get; init; } = [];
 
     /// <summary>
     /// The track that plays right before the list.
@@ -120,7 +133,7 @@ public enum RecommendationOutcome
 public sealed record RecommendationResult(RecommendationOutcome Outcome, IReadOnlyList<RankedTrack> Tracks);
 
 /// <summary>
-/// The one core behind every surface that chooses tracks itself: the filters, the ranking v1 and the simple variety. Works on saved
+/// The one core behind every surface that chooses tracks itself: the filters, the ranking and the simple variety. Works on saved
 /// data only and away from the UI thread; the same data give the same list.
 /// </summary>
 public sealed class RecommendationService(LibraryDbWriter writer, AffinityStore affinities, ArtistGraphStore graph, ISettingsStore settings, TimeProvider clock,
@@ -216,25 +229,29 @@ public sealed class RecommendationService(LibraryDbWriter writer, AffinityStore 
         {
             var started = clock.GetTimestamp();
             var input = await LoadAsync(request.Route?.ToCode(), cancellationToken).ConfigureAwait(false);
-            var allowed = RecommendationFilter.Apply(input.Data.Pool, input.Data.Never, input.Preferences, input.NowUtc, out var onlyCooldown, request.Among, request.Except.ToHashSet());
+            var among = request.Seed?.Mood is { } mood
+                ? input.Data.Pool.Where(t => t.Sound is { } sound && MoodFilter.Fits(sound, mood) && request.Among?.Contains(t.TrackId) != false).Select(t => t.TrackId).ToHashSet() : request.Among;
+            var allowed = RecommendationFilter.Apply(input.Data.Pool, input.Data.Never, input.Preferences, input.NowUtc, out var onlyCooldown, among, request.Except.ToHashSet());
             if (allowed.Count == 0)
             {
                 return new RecommendationResult(onlyCooldown ? RecommendationOutcome.AllOnCooldown : RecommendationOutcome.NoCandidates, []);
             }
 
-            var profile = request.SkippedTrackId is { } skipped && input.Data.Pool.FirstOrDefault(t => t.TrackId == skipped) is { } gone
-                ? input.Profile.With(new TasteEvent(gone.RecordingId, TasteSignalKind.EarlySkipAutomatic, input.NowUtc)) : input.Profile;
-            var context = input.Data.Context(profile, input.Graph, request.Novelty ?? input.Preferences.Novelty, IsLive(request.Surface) ? MoodNow : MoodLater);
+            var gone = request.SkippedTrackId is { } skipped ? input.Data.Pool.FirstOrDefault(t => t.TrackId == skipped) : null;
+            var profile = gone is null ? input.Profile : input.Profile.With(new TasteEvent(gone.RecordingId, TasteSignalKind.EarlySkipAutomatic, input.NowUtc));
+            var context = input.Data.Context(profile, input.Graph, request.Novelty ?? input.Preferences.Novelty, IsLive(request.Surface) ? MoodNow : MoodLater,
+                skipped: gone?.RecordingId);
             List<RankedTrack> ranked;
             if (await SeedAsync(request, cancellationToken).ConfigureAwait(false) is { } seed)
             {
-                ranked = SeedRanker.Rank(allowed, input.Data.Pool, seed, context, cancellationToken);
+                var sound = await SoundAsync(seed, request, input, gone?.RecordingId, cancellationToken).ConfigureAwait(false);
+                ranked = SeedRanker.Rank(allowed, input.Data.Pool, seed, context, cancellationToken, sound);
                 if (!IsEnough(ranked))
                 {
                     // Nothing similar now is not nothing similar at all: the rest of four hours may hide it.
                     var rested = RecommendationFilter.Apply(input.Data.Pool.Select(t => t with { LastStartedUtc = null }).ToArray(), input.Data.Never, input.Preferences, input.NowUtc, out _,
-                        request.Among, request.Except.ToHashSet());
-                    return new RecommendationResult(IsEnough(SeedRanker.Rank(rested, input.Data.Pool, seed, context, cancellationToken))
+                        among, request.Except.ToHashSet());
+                    return new RecommendationResult(IsEnough(SeedRanker.Rank(rested, input.Data.Pool, seed, context, cancellationToken, sound))
                         ? RecommendationOutcome.AllOnCooldown : RecommendationOutcome.NothingSimilar, []);
                 }
 
@@ -247,7 +264,8 @@ public sealed class RecommendationService(LibraryDbWriter writer, AffinityStore 
             }
 
             var previous = request.PreviousTrackId is { } id ? input.Data.Pool.FirstOrDefault(t => t.TrackId == id)?.ArtistIds : null;
-            var tracks = Diversifier.Arrange(ranked, request.Count, request.PerArtist, request.PerAlbum, previous);
+            var balance = request.Surface == RecommendationSurfaces.MyRadio && context.Sound is { } taste ? new FacetBalance(taste.Shares, FacetsOf(request.Session, input.Data, taste)) : null;
+            var tracks = Diversifier.Arrange(ranked, request.Count, request.PerArtist, request.PerAlbum, previous, balance);
             logger.LogInformation("Recommendations for {Surface}: {Count} of {Allowed} tracks in {Milliseconds:F0} ms.", request.Surface, tracks.Count, allowed.Count,
                 clock.GetElapsedTime(started).TotalMilliseconds);
             return new RecommendationResult(tracks.Count == 0 && request.Count > 0 ? RecommendationOutcome.OnlySameArtist : RecommendationOutcome.Ready, tracks);
@@ -267,6 +285,25 @@ public sealed class RecommendationService(LibraryDbWriter writer, AffinityStore 
 
         return request.Seed is { Kind: not RadioSeedKind.Taste } seed
             ? await writer.Database.ReadAsync(c => Endless.SeedTracks.Read(c, seed), cancellationToken).ConfigureAwait(false) : null;
+    }
+
+    private static IEnumerable<int?> FacetsOf(IReadOnlyList<long> tracks, RankingData data, SoundTaste taste)
+    {
+        var recordings = data.Pool.Where(t => tracks.Contains(t.TrackId)).ToDictionary(t => t.TrackId, t => t.RecordingId);
+        return tracks.Select(id => recordings.TryGetValue(id, out var recording) ? taste.FacetOf(recording) : null).ToArray();
+    }
+
+    private async Task<float[]?> SoundAsync(SeedTracks seed, RecommendationRequest request, Input input, long? skipped, CancellationToken cancellationToken)
+    {
+        // Until the facets are built the radio is the one of v1.
+        if (input.Data.Facets.Count == 0)
+        {
+            return null;
+        }
+
+        var session = request.SessionLists.Count == 0 ? (Accepted: [], Skipped: [])
+            : await writer.Database.ReadAsync(c => SeedSound.ReadSession(c, request.SessionLists, input.NowUtc), cancellationToken).ConfigureAwait(false);
+        return SeedSound.Find(input.Data.Sounds, seed.RecordingIds, session.Accepted.Where(id => id != skipped), skipped is { } gone ? session.Skipped.Append(gone).Distinct() : session.Skipped);
     }
 
     private async Task<Input> LoadAsync(string? route, CancellationToken cancellationToken)

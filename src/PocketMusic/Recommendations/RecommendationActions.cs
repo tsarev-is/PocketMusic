@@ -11,6 +11,7 @@ using PocketMusic.Core.Settings;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
+using PocketMusic.Shell;
 using PocketMusic.Texts;
 
 namespace PocketMusic.Recommendations;
@@ -130,14 +131,26 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
     /// <summary>
     /// Opens «Почему этот трек» with the saved reason and the reactions.
     /// </summary>
-    internal async Task ShowWhyAsync(SheetHost host, long trackId, Explanation reason, string surface, Avalonia.Controls.Control? returnTo = null)
+    internal async Task ShowWhyAsync(SheetHost host, long trackId, Explanation reason, string surface, Avalonia.Controls.Control? returnTo = null,
+        Action<NavRef>? open = null)
     {
         if (await reactions.TargetsAsync(trackId) is not { } targets)
         {
             return;
         }
 
-        host.Show(WhySheet.Create(targets.Track, reason,
+        // The track the reason names may be gone or hidden since: then there is nothing to open.
+        MenuAction? like = null;
+        if (open is not null && reason.TrackId is { } named && named != trackId && await reactions.PlaceAsync(named) is { } found)
+        {
+            like = new(RecommendationTexts.OpenTrack, Icons.MusicNote, () =>
+            {
+                open(found.ReleaseId is { } album ? new AlbumRef(album, found.TrackId) : new FolderRef(found.Folder!, found.TrackId));
+                return null;
+            }, State: found.Title);
+        }
+
+        host.Show(WhySheet.Create(targets.Track, reason, like,
         [
             Item(RecommendationTexts.MoreLike, Icons.Add, () => ReactAsync(trackId, TasteReaction.MoreLike, surface)),
             Item(RecommendationTexts.LessLike, Icons.Remove, () => ReactAsync(trackId, TasteReaction.LessLike, surface)),

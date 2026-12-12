@@ -41,4 +41,10 @@ public sealed record QueueRefill(QueuePart Part, QueueSource? Source, long Curre
     /// The tracks wait for an early skip of the current one: they already know of it, so the track after the skip does too.
     /// </summary>
     public bool OnSkip { get; init; }
+
+    /// <summary>
+    /// Another source for the same queue: «Моё радио» goes on without its mood. It changes nothing else, so it does not depend on the track
+    /// that plays; the tracks follow in the next refill.
+    /// </summary>
+    public QueueSource? NextSource { get; init; }
 }

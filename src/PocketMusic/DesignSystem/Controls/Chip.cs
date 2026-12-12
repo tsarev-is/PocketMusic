@@ -13,12 +13,26 @@ public sealed class Chip : Button
 {
     protected override Type StyleKeyOverride => typeof(Button);
     private readonly string label;
+    private Func<bool, string>? spokenName;
     private readonly PmIcon check = new() { Text = Icons.Check, FontSize = 18, VerticalAlignment = VerticalAlignment.Center };
 
     /// <summary>
     /// Gets the chip's current selection state.
     /// </summary>
     public bool Selected { get; private set; }
+
+    /// <summary>
+    /// Gets or sets the accessible name for each selection state, when the label and «выбрано» are not enough.
+    /// </summary>
+    public Func<bool, string>? SpokenName
+    {
+        get => spokenName;
+        set
+        {
+            spokenName = value;
+            SetSelected(Selected);
+        }
+    }
 
     /// <summary>
     /// Raised with the new selection after a click.
@@ -49,6 +63,6 @@ public sealed class Chip : Button
         Selected = selected;
         Classes.Set("selected", selected);
         check.IsVisible = selected;
-        AutomationProperties.SetName(this, selected ? string.Format(Strings.ActionState, label, Strings.Selected) : label);
+        AutomationProperties.SetName(this, spokenName?.Invoke(selected) ?? (selected ? string.Format(Strings.ActionState, label, Strings.Selected) : label));
     }
 }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Recommendations.Facets;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Taste;
 using PocketMusic.Core.Search.Text;
@@ -14,6 +15,7 @@ namespace PocketMusic.Core.Recommendations.Ranking;
 internal sealed class RankingData
 {
     private const int FitWindowDays = 180;
+    private const int RefusedDays = 365;
 
     // So many listens at the usual rate stand beside the real ones: an artist heard twice is not yet «an artist for the morning».
     private const double FitSmoothing = 5;
@@ -34,9 +36,34 @@ internal sealed class RankingData
 
     internal required IReadOnlyDictionary<string, string> StyleNames { get; init; }
 
+    /// <summary>
+    /// How the recordings sound; empty without an analysis.
+    /// </summary>
+    internal required SoundSpace Sounds { get; init; }
+
+    /// <summary>
+    /// The facets of the taste, the heaviest first; none while too little is liked and analysed.
+    /// </summary>
+    internal required IReadOnlyList<TasteFacet> Facets { get; init; }
+
+    /// <summary>
+    /// The shares of the facets at this time, on this kind of day and on this output.
+    /// </summary>
+    internal required IReadOnlyList<double> FacetShares { get; init; }
+
+    /// <summary>
+    /// The recordings with «Меньше такого» or «Никогда» (rejected), and then the ones with an early skip of a recommendation; the latest
+    /// first.
+    /// </summary>
+    internal required IReadOnlyList<(long Recording, bool Rejected)> Refused { get; init; }
+
     internal static RankingData Read(SqliteConnection connection, long nowUtc, TimeSpan localOffset, string? route = null)
     {
         var reset = AffinityStore.ResetAt(connection);
+        route ??= connection.Scalar<string>(
+            "SELECT route FROM play_event WHERE surface_type <> 'import' AND started_at_utc <= @now ORDER BY started_at_utc DESC, id DESC LIMIT 1", ("@now", nowUtc));
+        var sounds = SoundSpace.Read(connection);
+        var facets = FacetStore.Load(connection, sounds);
         var listens = ReadListens(connection, nowUtc, reset);
         var links = AffinityStore.ReadLinks(connection);
         var genres = connection.Query("SELECT DISTINCT genre FROM track_genre ORDER BY genre", r => r.GetString(0));
@@ -76,6 +103,8 @@ internal sealed class RankingData
                 return new TrackCandidate(r.GetInt64(0), recording, main)
                 {
                     Title = TextNormalizer.Normalize(title),
+                    DisplayTitle = title,
+                    Sound = sounds.Tracks.GetValueOrDefault(recording),
                     GuestIds = link.Artists.Where(a => a.Share < 1).Select(a => a.Artist).ToArray(),
                     ReleaseId = r.GetInt64OrNull(3),
                     OnCompilation = r.GetBoolean(4),
@@ -100,6 +129,10 @@ internal sealed class RankingData
             Nodes = nodes,
             Names = names,
             StyleNames = styleNames,
+            Sounds = sounds,
+            Facets = facets,
+            FacetShares = FacetStore.Shares(facets, MomentKey(nowUtc, (long)localOffset.TotalMinutes, route ?? string.Empty)),
+            Refused = sounds.Model is null ? [] : ReadRefused(connection, nowUtc, reset),
         };
     }
 
@@ -113,10 +146,46 @@ internal sealed class RankingData
     }
 
     /// <summary>
+    /// The time of the day, the kind of the day and the output of a moment, as the facets count their listens.
+    /// </summary>
+    internal static string MomentKey(long utc, long offsetMinutes, string route)
+    {
+        var (slot, weekend) = Slot(utc, offsetMinutes);
+        return FormattableString.Invariant($"{slot}:{(weekend ? 1 : 0)}:{route}");
+    }
+
+    /// <summary>
     /// Builds what the ranking needs from the data and the taste.
     /// </summary>
-    internal RankingContext Context(TasteProfile profile, ArtistGraph graph, double novelty, double recentShare)
+    /// <param name="profile">
+    /// The taste.
+    /// </param>
+    /// <param name="graph">
+    /// The graph of artists.
+    /// </param>
+    /// <param name="novelty">
+    /// The share of the new.
+    /// </param>
+    /// <param name="recentShare">
+    /// How much the last days count.
+    /// </param>
+    /// <param name="facet">
+    /// The one facet the list is made of.
+    /// </param>
+    /// <param name="skipped">
+    /// A recording to take as just skipped.
+    /// </param>
+    /// <param name="sound">
+    /// Whether the sound counts; without it the ranking is the one of v1.
+    /// </param>
+    /// <returns>
+    /// The context.
+    /// </returns>
+    internal RankingContext Context(TasteProfile profile, ArtistGraph graph, double novelty, double recentShare, int? facet = null, long? skipped = null, bool sound = true)
     {
+        // A skip is forgotten once the track is liked more than it was skipped.
+        var refused = Refused.Prepend((Recording: skipped ?? 0, Rejected: false)).Where(r => r.Rejected || profile.Evidence(r.Recording) is { Weight: > 0, Reward: < 0 })
+            .Select(r => r.Recording).Distinct();
         // The loved artists of each style stand beside it in «Похоже на …».
         var loved = profile.Artists.Select(id => (Id: id, Affinity: profile.Artist(id))).Where(a => a.Affinity.Value > 0.5)
             .ToDictionary(a => a.Id, a => (a.Affinity.Value - 0.5) * a.Affinity.Weight);
@@ -136,8 +205,29 @@ internal sealed class RankingData
             ContextFit = ContextFit,
             Novelty = novelty,
             RecentShare = recentShare,
+            Sound = !sound || Facets.Count == 0 ? null : new SoundTaste(Sounds, Facets, FacetShares, Pool, profile, refused, facet),
         };
     }
+
+    // «Меньше такого» holds until the owner says or does the opposite afterwards: puts a ♥, adds the track to a playlist, or starts
+    // it and hears it out. That the radio played it to the end once more is not that. A track that was skipped in an album or in a
+    // playlist of the owner was no offer of the app.
+    private static IReadOnlyList<(long Recording, bool Rejected)> ReadRefused(SqliteConnection connection, long now, long reset) => connection.Query(
+        $"""
+        WITH refusal (recording, at, rejected) AS (
+            SELECT s.target_id, s.created_at_utc, 1 FROM taste_signal s
+            WHERE s.target_type = 'recording' AND s.kind = 'less_like' AND s.created_at_utc BETWEEN @reset AND @now
+                AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.target_type = 'recording' AND f.kind = 'like' AND f.target_id = s.target_id AND f.created_at_utc > s.created_at_utc)
+                AND NOT EXISTS (SELECT 1 FROM playlist_item i JOIN playlist p ON p.id = i.playlist_id JOIN track t ON t.id = i.track_id
+                    WHERE t.recording_id = s.target_id AND p.kind IN ('manual', 'imported') AND p.exclude_from_recs = 0 AND i.added_at > s.created_at_utc)
+                AND NOT EXISTS (SELECT 1 FROM play_event e WHERE e.recording_id = s.target_id AND e.started_at_utc > s.created_at_utc AND e.surface_type <> 'import'
+                    AND e.outcome IN ('finished', 'repeat') AND e.initiated_by = 'user' AND {TasteEvents.CountedListen})
+            UNION ALL SELECT target_id, created_at_utc, 1 FROM feedback WHERE target_type = 'recording' AND kind = 'never'
+            UNION ALL SELECT e.recording_id, e.started_at_utc, 0 FROM play_event e WHERE e.outcome = 'early_skip' AND e.initiated_by = 'auto' AND e.loved_skip = 0 AND e.reaction_skip = 0
+                AND coalesce(e.rec_surface, e.surface_type) IN ({RecommendationSurfaces.SqlList}) AND {TasteEvents.CountedListen} AND e.started_at_utc BETWEEN @from AND @now)
+        SELECT recording, max(rejected) FROM refusal GROUP BY recording ORDER BY max(rejected) DESC, max(at) DESC, recording
+        """,
+        r => (r.GetInt64(0), r.GetBoolean(1)), ("@reset", reset), ("@from", Math.Max(reset, now - (long)(RefusedDays * DayMs))), ("@now", now));
 
     private static int? Year(string? date) =>
         date is { Length: >= 4 } && int.TryParse(date.AsSpan(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var year) && year > 0 ? year : null;
@@ -210,8 +300,6 @@ internal sealed class RankingData
     private static Dictionary<long, double> ReadFit(SqliteConnection connection, long now, TimeSpan localOffset, long reset, string? route,
         Dictionary<long, RecordingLinks> links)
     {
-        route ??= connection.Scalar<string>(
-            "SELECT route FROM play_event WHERE surface_type <> 'import' AND started_at_utc <= @now ORDER BY started_at_utc DESC, id DESC LIMIT 1", ("@now", now));
         var moment = Slot(now, (long)localOffset.TotalMinutes);
         var all = (Here: 0.0, Total: 0.0);
         var artists = new Dictionary<long, (double Here, double Total)>();

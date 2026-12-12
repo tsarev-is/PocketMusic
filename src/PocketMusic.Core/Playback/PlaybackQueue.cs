@@ -303,6 +303,9 @@ public sealed record PlaybackQueue
     /// </summary>
     public PlaybackQueue Refill(QueueRefill refill, IReadOnlySet<long> excluded)
     {
+        if (refill.NextSource is { } next)
+            return Source?.Type == refill.Source?.Type && Source?.Id == refill.Source?.Id ? this with { Source = next } : this;
+
         if (Current is not { } current || current.EntryId != refill.CurrentEntryId || StopAfterCurrent || Source?.Type != refill.Source?.Type ||
             Source?.Id != refill.Source?.Id || refill.Part == QueuePart.Autoplay && (!Autoplay || Repeat != RepeatMode.Off) ||
             refill.Revision is { } revision && revision != Revision)

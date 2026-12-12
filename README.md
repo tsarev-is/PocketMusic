@@ -491,6 +491,13 @@ older one, whose task then ends with `OperationCanceledException`.
   Leaving a playlist out or resetting the profile marks the local edges in `graph_stale`; they are found again before the next read.
 - `Ranking` filters, scores and arranges the candidates. The same data give the same order; popularity is recorded for diagnostics only.
   The language of a track is the one MusicBrainz gives for its release (`release_language`), otherwise the script of the names.
+- `Facets` is the taste by the sound, made of the vectors of «Анализ звучания» (`track_vec`). `FacetStore` divides the liked recordings into
+  4 to 24 facets (spherical k-means, the number is the root of half of them, so it takes 32) and keeps them in `taste_facet`, each with a name
+  and three examples: once a night, when the edition job makes the mixes, or with the first mixes after a missed night. A reset of the profile
+  during the calculation discards it. `Facets.SoundTaste` scores a candidate against the facets of the moment, its nearest rated tracks and the refused
+  ones: «Меньше такого» until the owner later does the opposite, «Никогда», and early skips of what the app chose itself. A track without a vector,
+  and every track and radio while there are no facets, is ranked by the rules of v1. `SoundSpace` reads one version of the
+  models only and brings the facets of an earlier day into the same space. `MoodFilter` holds the limits of the moods, `FacetTuning` the rest.
 - `Control` writes the reactions and reads the settings. A surface that keeps a queue ahead rebuilds it on `TasteReactions.Changed`
   and on a changed `recommendations.*` setting.
 - `Evaluation/ExposureLog` records what was shown. A surface records queued tracks with `QueuedAsync` and passes the IDs in
@@ -509,6 +516,8 @@ the last available edition stays on the shelf. «Продолжить» resumes 
 retains it, even after its temporary playlist expires. A radio tile starts a fresh queue from the same seed.
 
 Tap the play button on «Моё радио» to start immediately, or tap the rest of the card to adjust «Знакомое и новое».
+With a model of the sound on the phone, chips under the card and on the page of the radio start it with the tracks of one mood. A second touch
+takes the mood off: the current track plays on, and everything may follow. A chip without a fitting track is not shown.
 The same slider is in the Home menu alongside «Не учитывать эту сессию». The artist shelf uses positive artist
 affinity from the local taste profile. With no history, the radio artwork comes from recently added albums.
 
@@ -516,6 +525,9 @@ affinity from the local taste profile. With no history, the radio artwork comes 
 `EditionService.RunDueAsync` makes what is missing on a thread of the lowest priority; `EditionGenerators` choose and `EditionComposer`
 applies the common rules (at most 30 % of the previous edition, 50 % from a small pool, no edition when nothing is new, quotas, seven
 familiar tracks to three less played in a mix, no artist twice in a row).
+A mix belongs to one facet of the taste when there are facets, otherwise to a cluster of the graph of at least 30 tracks. Facets with 30 tracks go
+first; a smaller one, from ten, makes a shorter mix. The first mixes with tracks set `facet_mixes_at` in `taste_state`, so the line about the change is shown once. `generated_issue` keeps the middle of the
+facet, so the one nearest to it the next day (a cosine of at least 0.8) keeps the number.
 `EditionStore` writes an edition whole in one transaction and never changes it. `generated_issue` and `generated_issue_item` keep every
 edition for 120 days; only the last three of a list have a `playlist`. The night jobs make an edition from 03:00 (`RunDueAsync(ahead: true)`),
 and it is shown from its hour by the clock of the phone. After a flight `FollowZoneAsync` keeps what was out and moves what was not, so a
@@ -529,7 +541,7 @@ download of the chosen edition has ended whole (`owned_track_id`), not when some
 `DiscoveryShelf` is the only part that searches: at night, on an unmetered network, while nothing plays, three requests for a candidate
 and 30 for a week (300 with a sound model, see below). `OutboundIntent.BeforeRequest` counts every request a source sends, its repeats too, before it goes out (`discovery_search`). It asks `ICandidateSource` and `IStyleReleases` under `OutboundOperation.DiscoveryCandidates`.
 
-With a sound model on the phone and vectors of what the owner took to in 28 days (`SoundTaste`), the shelf is chosen by sound
+With a sound model on the phone and vectors of what the owner took to in 28 days (`Editions.SoundTaste`), the shelf is chosen by sound
 (`DiscoveryShelf.Sound.cs`): up to 100 candidates by the graph, the styles and the novelty in `discovery_candidate` (migration
 `0050_discovery_by_sound`), a copy of each, 45 s from the middle of it, its vector, and the ten nearest to the taste and far from what was
 refused. It works from 00:00 to 04:00 and writes down every candidate, so a run that is stopped goes on where it was; at 04:00, or when the shelf is
@@ -545,7 +557,8 @@ which never runs at the same moment. Without a model, or with vectors of another
 
 The same vectors order the collection: in «Открытия недели» a heard track has `0.5 · cosine + 0.3 · graph + 0.2 · styles`, the others their score of
 the graph (in the first weeks, of the artists and the additions), and both are compared by their percentile. `track_vec` outlives a deleted model, so
-`EditionService` asks `ICandidateSound.IsReady` and makes every list without the sound when there is none. `WeekMood` groups the listens of seven days by mood, arousal and valence and names the group
+`EditionService` asks `ICandidateSound.IsReady` and makes these lists, and the order of the tracks, without the sound when there is none; the mixes
+follow the facets as long as the vectors are there. `WeekMood` groups the listens of seven days by mood, arousal and valence and names the group
 that took most time; «Сейчас подходит» divides the listens of eight weeks into 4 to 24 kinds of sound (`HourFacets`) and takes what is near a kind
 with a large share in the same four hours of workdays or weekends; without a model it works from artists and styles alone. `EditionFlow` puts the
 tracks of an edition in the order of the smallest steps of energy and tempo, and looks for another order when that one would cost a track. A list
@@ -556,6 +569,10 @@ everything from the queue itself (`RadioSeed.Of(source)`), so it goes on after a
 `IPlaybackService.Refill`; a refill made for another
 `PlaybackQueue.Revision` is dropped and asked for again. For a radio it also prepares what follows if the current track is skipped in its first
 30 seconds (`QueueRefill.OnSkip`), so that the player gets a successor that already knows of the skip. It never uses the network.
+The mood of «Моё радио» is a part of its seed (`RadioSeed.Mood`, the number in the ID of the source), so it survives a restart and has its own tile in «Продолжить»;
+`QueueRefill.NextSource` takes it off without touching the tracks. The request of a radio carries its tracks so far (`RecommendationRequest.Session`), over which
+`FacetBalance` counts the facets, and the lists they were recorded under (`SessionLists`): by them `SeedSound` finds the listens of this radio in the current
+session of the journal and moves the seed to what was finished or got a ♥ and away from what was skipped. `Route` is the output of the moment.
 
 `EditionScheduler` arms three jobs for the next night: on the charger (7011, 7012), while idle (7013, 7014; the first to run cancels the other)
 and on an unmetered network for the feed and the shelf of the graph (7015, 7016). The shelf by sound has jobs from midnight on an unmetered network, on
@@ -591,7 +608,7 @@ the log.
 
 ### Jobs
 
-`RecommendationScheduler` runs three jobs: 7007 updates the graph daily on an unmetered network, 7008 recomputes the taste daily
+`RecommendationScheduler` runs three jobs: 7007 updates the graph daily on an unmetered network, 7008 recomputes the taste and its facets daily
 and saves the order the ranking and the baseline would give (`rec_guess`), which the weekly comparison is made with, 7009 computes the weekly measures on the charger. The requests contain only MusicBrainz IDs of the library's artists, in the order
 in which the saved answers expire. Taste, reactions (except «Никогда»), exposures and measures go only into the encrypted part of a backup.
 

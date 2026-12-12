@@ -66,6 +66,8 @@ public static class RecommendationSurfaces
     /// </summary>
     public const string RightNow = "right_now";
 
+    private static readonly string?[] All = [MyRadio, Radio, Autoplay, SmartShuffle, Mix, WeeklyDiscoveries, ReleaseRadar, OnRepeat, FavoritesMix, ForgottenFavorites, WeeklyMood, RightNow];
+
     /// <summary>
     /// Whether the app itself chose what plays from this surface.
     /// </summary>
@@ -75,6 +77,10 @@ public static class RecommendationSurfaces
     /// <returns>
     /// <see langword="true"/> for the surfaces of this class.
     /// </returns>
-    public static bool IsAutomatic(string? surface) => surface is MyRadio or Radio or Autoplay or SmartShuffle or Mix
-        or WeeklyDiscoveries or ReleaseRadar or OnRepeat or FavoritesMix or ForgottenFavorites or WeeklyMood or RightNow;
+    public static bool IsAutomatic(string? surface) => All.Contains(surface);
+
+    /// <summary>
+    /// The surfaces for the list of an <c>IN</c> in SQL.
+    /// </summary>
+    internal static string SqlList { get; } = string.Join(", ", All.Select(surface => $"'{surface}'"));
 }

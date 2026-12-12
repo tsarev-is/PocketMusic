@@ -25,7 +25,7 @@ public static class EditionPages
     public static void Register(PageRegistry pages, IServiceProvider services)
     {
         if (services.GetService<LibraryActions>()?.Recommendations is { } recommendations && services.GetService<RadioActions>() is { } radio)
-            pages.Register<Home.MyRadioRef>(target => target, target => new Home.MyRadioView((Home.MyRadioRef)target, radio, recommendations));
+            pages.Register<Home.MyRadioRef>(target => target, target => new Home.MyRadioView((Home.MyRadioRef)target, radio, recommendations, services.GetService<Home.MoodChipsViewModel>()));
         pages.Register<EditionsRef>(target => target, _ => new EditionsView(services.GetRequiredService<EditionStore>(), services.GetRequiredService<INavigator>(),
             services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<EditionsView>>(), services.GetService<RadioActions>()));
         pages.Register<EditionRef>(target => new EditionViewModel(target, services.GetRequiredService<EditionStore>(), services.GetRequiredService<TimeProvider>(),

@@ -483,6 +483,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             args.GetBoolean("replace"))
         {
             OnSkip = args.GetBoolean("onSkip"),
+            NextSource = args.GetString("nextType") is { } next ? new QueueSource(next, args.GetString("nextId"), args.GetString("nextTitle")) : null,
             Revision = args.ContainsKey("revision") ? args.GetLong("revision") : null,
         };
     }

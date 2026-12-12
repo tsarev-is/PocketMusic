@@ -91,6 +91,8 @@ public sealed class RecommendationSettingsViewModel(RecommendationActions action
         await actions.Settings.SetAsync(RecommendationSettings.YearTo, to ?? 0);
     });
 
+    internal Task SetVoiceAsync(VoiceFilter voice) => actions.RunAsync(() => actions.Settings.SetAsync(RecommendationSettings.Voice, voice));
+
     internal Task AllowAsync(NeverTarget target) => actions.RunAsync(async () =>
     {
         await actions.Reactions.AllowAsync(target);

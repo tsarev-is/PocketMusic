@@ -73,6 +73,66 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task AReasonByTheSoundOpensTheTrackItNames()
+    {
+        await using var h = Start(recommendations: true);
+        var album = h.Library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = 3"));
+        var reason = new Explanation(ExplanationKind.SoundsLike, "Song 000003", "Pearl Jam", "Земфира", 3);
+
+        await h.Recommendations!.ShowWhyAsync(h.View.Sheets, 1, reason, "mix", open: actions.Open);
+        ShellHarness.PumpUntil(() => Find<TextBlock>(h.View.Sheets, t => t.Name == "WhyReason") is not null);
+        Assert.That(Find<TextBlock>(h.View.Sheets, t => t.Name == "WhyReason")!.Text, Is.EqualTo("Похоже по звучанию на „Song 000003“, Земфира"));
+        Assert.That(SheetRows(h), Has.Length.EqualTo(5));
+        Assert.That(SheetRows(h)[0], Does.StartWith("Открыть трек, "));
+
+        h.Click(Find<Button>(h.View.Sheets, b => AutomationProperties.GetName(b)?.StartsWith("Открыть трек", StringComparison.Ordinal) == true)!);
+        Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new AlbumRef(album, 3)));
+
+        // A track that is gone since cannot be opened; the reason stays as it was.
+        h.View.FinishTransitions();
+        await h.Recommendations.ShowWhyAsync(h.View.Sheets, 1, reason with { TrackId = 999_999 }, "mix", open: actions.Open);
+        ShellHarness.PumpUntil(() => Find<TextBlock>(h.View.Sheets, t => t.Name == "WhyReason") is not null);
+        Assert.That(SheetRows(h), Is.EqualTo(new[] { "Больше такого", "Меньше такого", "Не сейчас", "Никогда" }));
+        Assert.That(h.View.Sheets.TryCloseTop(), Is.True);
+        h.View.FinishTransitions();
+    }
+
+    [AvaloniaTest]
+    public async Task AReasonByTheSoundOpensOnlyWhatTheLibraryShows()
+    {
+        await using var h = Start(recommendations: true);
+        async Task<string[]> RowsAsync(long track)
+        {
+            await h.Recommendations!.ShowWhyAsync(h.View.Sheets, 1, new Explanation(ExplanationKind.SoundsLike, "Песня", TrackId: track), "mix", open: actions.Open);
+            ShellHarness.PumpUntil(() => Find<TextBlock>(h.View.Sheets, t => t.Name == "WhyReason") is not null);
+            return SheetRows(h);
+        }
+
+        void Close()
+        {
+            Assert.That(h.View.Sheets.TryCloseTop(), Is.True);
+            h.View.FinishTransitions();
+        }
+
+        foreach (var change in new[] { "hidden_at = 1", "hidden_at = NULL, state = 'trashed', trashed_at = 1" })
+        {
+            await h.Library.Writer.ExecuteAsync(c => c.Execute($"UPDATE track SET {change} WHERE id = 3"));
+            Assert.That(await RowsAsync(3), Has.Length.EqualTo(4), change);
+            Close();
+        }
+
+        // Without an album the folder of the file shows the track, and stands at it.
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET release_id = NULL WHERE id = 5"));
+        var folder = Path.GetDirectoryName(h.Library.Read(c => c.Scalar<string>("SELECT f.path FROM v_track_playable_file p JOIN file f ON f.id = p.file_id WHERE p.track_id = 5")))!;
+        Assert.That(await RowsAsync(5), Has.Length.EqualTo(5));
+        h.Click(Find<Button>(h.View.Sheets, b => AutomationProperties.GetName(b)?.StartsWith("Открыть трек", StringComparison.Ordinal) == true)!);
+        h.View.FinishTransitions();
+
+        Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new FolderRef(folder, 5)));
+        ShellHarness.PumpUntil(() => h.View.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains("Song 000005", StringComparison.Ordinal) == true));
+    }
+
+    [AvaloniaTest]
     public async Task ATrackWithNeverStillPlaysWhenTheOwnerTouchesIt()
     {
         await using var h = Start(recommendations: true);

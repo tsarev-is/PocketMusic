@@ -22,7 +22,7 @@ namespace PocketMusic.Recommendations;
 internal sealed class RecommendationSettingsGroup : StackPanel
 {
     private readonly RecommendationSettingsViewModel _model;
-    private readonly SettingsRow _novelty, _versions, _languages, _years, _never;
+    private readonly SettingsRow _novelty, _versions, _languages, _years, _voice, _never;
 
     internal RecommendationSettingsGroup(RecommendationSettingsViewModel model)
     {
@@ -35,9 +35,10 @@ internal sealed class RecommendationSettingsGroup : StackPanel
         _languages = Row(RecommendationTexts.Languages, "LanguagesRow", OpenLanguages);
         _languages.PlaceValueBelowLabel = true;
         _years = Row(RecommendationTexts.Years, "YearsRow", OpenYears);
+        _voice = Row(RecommendationTexts.Voice, "VoiceRow", OpenVoice);
         _never = Row(RecommendationTexts.NeverPlay, "NeverRow", model.OpenNever);
         var reset = new SettingsRow(RecommendationTexts.Reset, Strings.SettingsAction, OpenReset) { Name = "ResetProfileRow" };
-        Children.AddRange([SettingsLayout.Heading(RecommendationTexts.Title, "Title2", 2), _novelty, _versions, _languages, _years, _never, reset]);
+        Children.AddRange([SettingsLayout.Heading(RecommendationTexts.Title, "Title2", 2), _novelty, _versions, _languages, _years, _voice, _never, reset]);
         if (model.Sound is { } analysis)
         {
             var sound = Row(SoundTexts.Title, "SoundAnalysisRow", model.OpenSound);
@@ -65,6 +66,7 @@ internal sealed class RecommendationSettingsGroup : StackPanel
         _languages.Value = preferences.Languages.Count == 0 ? RecommendationTexts.AllLanguages
             : string.Join(", ", RecommendationSettings.Languages.Where(preferences.Languages.Contains).Select(RecommendationTexts.Language));
         _years.Value = RecommendationTexts.YearRange(preferences.YearFrom, preferences.YearTo);
+        _voice.Value = RecommendationTexts.VoiceName(preferences.Voice);
         _never.Value = _model.Never is { } never ? RuNumber.Format(never.Count) : null;
     }
 
@@ -135,6 +137,34 @@ internal sealed class RecommendationSettingsGroup : StackPanel
         }
 
         host.Show(new BottomSheet(SettingsLayout.Heading(title), body), row.FocusTarget);
+    }
+
+    private void OpenVoice()
+    {
+        if (Host is not { } host)
+        {
+            return;
+        }
+
+        var body = new StackPanel { Name = "VoiceChoices", Spacing = 8, Children = { SettingsLayout.Text(RecommendationTexts.UnknownVoiceHint, "Subhead") } };
+        foreach (var voice in Enum.GetValues<VoiceFilter>())
+        {
+            var label = RecommendationTexts.VoiceName(voice);
+            var option = new RadioButton
+            {
+                Content = SettingsLayout.Text(label), IsChecked = _model.Preferences.Voice == voice, GroupName = "Voice", HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            option.Classes.Add("choice");
+            AutomationProperties.SetName(option, label);
+            option.Click += async (_, _) =>
+            {
+                host.TryCloseTop();
+                await _model.SetVoiceAsync(voice);
+            };
+            body.Children.Add(option);
+        }
+
+        host.Show(new BottomSheet(SettingsLayout.Heading(RecommendationTexts.Voice), body), _voice.FocusTarget);
     }
 
     private void OpenYears()

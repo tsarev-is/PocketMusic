@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Recommendations.Endless;
+using PocketMusic.Core.Recommendations.Facets;
 using PocketMusic.DesignSystem;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
@@ -88,6 +89,42 @@ public sealed class RadioActions : IDisposable
             // The list plays shuffled all the same.
             Say(EditionTexts.NothingSimilar);
         }
+    }
+
+    /// <summary>
+    /// Starts «Моё радио» of one mood.
+    /// </summary>
+    /// <param name="mood">
+    /// The mood.
+    /// </param>
+    /// <returns>
+    /// Whether it plays; the snackbar says why not.
+    /// </returns>
+    internal async Task<bool> StartMoodAsync(RadioMood mood)
+    {
+        var started = false;
+        await RunAsync(async () => started = await StartAsync(RadioSeed.Of(mood), EditionTexts.MoodRadio(mood)));
+        return started;
+    }
+
+    /// <summary>
+    /// Takes the mood off «Моё радио»; the track that sounds goes on.
+    /// </summary>
+    /// <returns>
+    /// Whether the player took it; the snackbar says when it did not.
+    /// </returns>
+    internal async Task<bool> ClearMoodAsync()
+    {
+        var cleared = false;
+        await RunAsync(async () =>
+        {
+            cleared = await _endless.ClearMoodAsync(EditionTexts.MyRadio);
+            if (!cleared)
+            {
+                Say(EditionTexts.Failed);
+            }
+        });
+        return cleared;
     }
 
     internal void Run(Func<Task> work) => _ = RunAsync(work);

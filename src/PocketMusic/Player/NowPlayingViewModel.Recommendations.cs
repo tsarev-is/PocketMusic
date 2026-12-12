@@ -36,7 +36,7 @@ public sealed partial class NowPlayingViewModel
     {
         if (Why is { } reason && Session.Queue.Current is { } current && Recommendations is { } recommendations)
         {
-            recommendations.Run(() => recommendations.ShowWhyAsync(host, current.TrackId, reason, _whySurface, returnTo));
+            recommendations.Run(() => recommendations.ShowWhyAsync(host, current.TrackId, reason, _whySurface, returnTo, OpenFromWhy));
         }
     }
 
@@ -51,11 +51,13 @@ public sealed partial class NowPlayingViewModel
             {
                 if (await recommendations.WhyAsync(entry) is { } why)
                 {
-                    await recommendations.ShowWhyAsync(host, entry.TrackId, why.Reason, why.Surface, returnTo);
+                    await recommendations.ShowWhyAsync(host, entry.TrackId, why.Reason, why.Surface, returnTo, OpenFromWhy);
                 }
             });
         }
     }
+
+    private void OpenFromWhy(Shell.NavRef target) => _navigator.Open(target);
 
     private void OnExcludedChanged() => UiThread.Run(() => OnPropertyChanged(nameof(IsSessionExcluded)));
 

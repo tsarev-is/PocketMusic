@@ -30,6 +30,27 @@ public enum TrackLanguage
 }
 
 /// <summary>
+/// Whether the app offers tracks with a voice.
+/// </summary>
+public enum VoiceFilter
+{
+    /// <summary>
+    /// «Любые».
+    /// </summary>
+    Any,
+
+    /// <summary>
+    /// «Только с вокалом».
+    /// </summary>
+    Vocal,
+
+    /// <summary>
+    /// «Только инструментал».
+    /// </summary>
+    Instrumental,
+}
+
+/// <summary>
 /// What the owner set for everything the app chooses itself.
 /// </summary>
 /// <param name="Novelty">
@@ -47,8 +68,11 @@ public enum TrackLanguage
 /// <param name="YearTo">
 /// The last year of release that is offered.
 /// </param>
+/// <param name="Voice">
+/// With a voice, without one, or both; it concerns only the tracks whose sound was analysed.
+/// </param>
 public sealed record RecommendationPreferences(double Novelty, IReadOnlySet<string> ExcludedVersions, IReadOnlySet<TrackLanguage> Languages,
-    int? YearFrom = null, int? YearTo = null)
+    int? YearFrom = null, int? YearTo = null, VoiceFilter Voice = VoiceFilter.Any)
 {
     /// <summary>
     /// The settings of a new installation.
@@ -110,6 +134,12 @@ public static class RecommendationSettings
     public static readonly SettingKey<int> YearTo = Year("recommendations.year_to");
 
     /// <summary>
+    /// With a voice, without one, or both.
+    /// </summary>
+    public static readonly SettingKey<VoiceFilter> Voice = new("recommendations.voice", VoiceFilter.Any,
+        value => Enum.TryParse<VoiceFilter>(value, true, out var voice) && Enum.IsDefined(voice) ? voice : VoiceFilter.Any, value => value.ToString().ToLowerInvariant());
+
+    /// <summary>
     /// Whether a changed setting belongs to the recommendations.
     /// </summary>
     /// <param name="key">
@@ -147,7 +177,8 @@ public static class RecommendationSettings
         Split(settings.Get(ChosenLanguages)).Select(v => Enum.TryParse<TrackLanguage>(v, true, out var language) ? language : TrackLanguage.Unknown)
             .Where(l => l != TrackLanguage.Unknown).ToHashSet(),
         settings.Get(YearFrom) is > 0 and var from ? from : null,
-        settings.Get(YearTo) is > 0 and var to ? to : null);
+        settings.Get(YearTo) is > 0 and var to ? to : null,
+        settings.Get(Voice));
 
     /// <summary>
     /// Writes a set of values as one setting.

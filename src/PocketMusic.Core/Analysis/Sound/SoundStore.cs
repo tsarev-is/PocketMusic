@@ -412,14 +412,14 @@ public sealed class SoundStore(LibraryDbWriter writer, TimeProvider time, Librar
         return new(Of("aggressive"), Of("happy"), Of("party"), Of("relaxed"), Of("sad"));
     }
 
-    private static List<SoundStyle> ReadStyles(string? json)
+    internal static List<SoundStyle> ReadStyles(string? json)
     {
         if (json is null) return [];
         using var styles = JsonDocument.Parse(json);
         return [.. styles.RootElement.EnumerateArray().Select(s => new SoundStyle(s[0].GetString()!, s[1].GetDouble()))];
     }
 
-    private static SoundBasis? ReadBasis(SqliteConnection c, string model) =>
+    internal static SoundBasis? ReadBasis(SqliteConnection c, string model) =>
         c.Query("SELECT basis_f16, dims FROM sound_basis WHERE model = @model", r => SoundBasis.Unpack((byte[])r[0], r.GetInt32(1)), ("@model", model))
             .SingleOrDefault();
 

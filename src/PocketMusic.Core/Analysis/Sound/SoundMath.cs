@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace PocketMusic.Core.Analysis.Sound;
 
@@ -92,10 +93,23 @@ internal static class SoundMath
 
     internal static double Dot(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
     {
-        var sum = Vector<float>.Zero;
+        // Four sums at once: the processor does not wait for one addition before it begins the next. The slice checks the length once for all.
+        b = b[..a.Length];
+        ref var x = ref MemoryMarshal.GetReference(a);
+        ref var y = ref MemoryMarshal.GetReference(b);
+        var count = Vector<float>.Count;
+        Vector<float> sum = Vector<float>.Zero, second = sum, third = sum, fourth = sum;
         var i = 0;
-        for (; i <= a.Length - Vector<float>.Count; i += Vector<float>.Count)
-            sum += new Vector<float>(a[i..]) * new Vector<float>(b[i..]);
+        for (; i <= a.Length - 4 * count; i += 4 * count)
+        {
+            sum += Vector.LoadUnsafe(ref x, (nuint)i) * Vector.LoadUnsafe(ref y, (nuint)i);
+            second += Vector.LoadUnsafe(ref x, (nuint)(i + count)) * Vector.LoadUnsafe(ref y, (nuint)(i + count));
+            third += Vector.LoadUnsafe(ref x, (nuint)(i + 2 * count)) * Vector.LoadUnsafe(ref y, (nuint)(i + 2 * count));
+            fourth += Vector.LoadUnsafe(ref x, (nuint)(i + 3 * count)) * Vector.LoadUnsafe(ref y, (nuint)(i + 3 * count));
+        }
+
+        sum += second + third + fourth;
+        for (; i <= a.Length - count; i += count) sum += Vector.LoadUnsafe(ref x, (nuint)i) * Vector.LoadUnsafe(ref y, (nuint)i);
         double result = Vector.Sum(sum);
         for (; i < a.Length; i++) result += a[i] * b[i];
         return result;
@@ -144,6 +158,11 @@ internal sealed class SoundBasis
     internal SoundBasis(float[][] rows) => _rows = rows;
 
     internal int Dims => _rows.Length;
+
+    /// <summary>
+    /// The length of a vector before it is packed.
+    /// </summary>
+    internal int Size => _rows.Length == 0 ? 0 : _rows[0].Length;
 
     /// <summary>
     /// Finds the basis by repeated multiplication with the vectors, the same for the same input.

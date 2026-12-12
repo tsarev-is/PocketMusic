@@ -164,6 +164,24 @@ public sealed class SoundModelInstaller : IDisposable
     public bool IsInstalled => State == SoundModelState.Installed;
 
     /// <summary>
+    /// Whether a model is on the phone: the pinned one, or one of an earlier version that waits for its update.
+    /// </summary>
+    public bool HasModel
+    {
+        get
+        {
+            try
+            {
+                return IsInstalled || OtherVersions().Any();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
     /// The received bytes of the whole set.
     /// </summary>
     public long Received => Interlocked.Read(ref _received);

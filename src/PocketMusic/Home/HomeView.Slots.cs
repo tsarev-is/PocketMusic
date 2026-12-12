@@ -40,6 +40,8 @@ public sealed partial class HomeView
             switch (section)
             {
                 case HomeSection.Continue:
+                    // The moods stand under the card of the radio they start, above the shelves.
+                    if (_moods is not null) _sections.Children.Add(_moods);
                     _sections.Children.Add(_continue);
                     break;
                 case HomeSection.Recent:

@@ -87,11 +87,16 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// <param name="artwork">
     /// Off-thread mosaics of local thumbnails.
     /// </param>
+    /// <param name="moods">
+    /// The chips of the moods of «Моё радио».
+    /// </param>
     public HomeViewModel(IHomeSource source, INavigator navigator, ImportEntryViewModel? importEntry = null, ILogger<HomeViewModel>? logger = null,
         HistoryImportService? historyImports = null, LibraryActions? library = null, IAppSettings? settings = null,
         AccountTransferService? accountTransfers = null, RecommendationActions? recommendations = null,
-        EditionStore? editions = null, AffinityStore? affinities = null, TimeProvider? clock = null, HomeArtwork? artwork = null)
+        EditionStore? editions = null, AffinityStore? affinities = null, TimeProvider? clock = null, HomeArtwork? artwork = null,
+        MoodChipsViewModel? moods = null)
     {
+        Moods = moods;
         Clock = clock ?? TimeProvider.System;
         Artwork = artwork;
         _editions = editions;
@@ -137,6 +142,8 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     public ImportEntryViewModel? ImportEntry { get; }
 
     internal RecommendationActions? Recommendations { get; }
+
+    internal MoodChipsViewModel? Moods { get; }
 
     /// <summary>
     /// Gets the screen title.

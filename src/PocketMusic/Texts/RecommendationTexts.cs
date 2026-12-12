@@ -1,5 +1,6 @@
 using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Explanations;
+using PocketMusic.Core.Recommendations.Facets;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Signals;
 
@@ -25,7 +26,15 @@ public static class RecommendationTexts
         TrackExcluded = "Трек исключён",
         ArtistExcluded = "Исполнитель исключён",
         StyleExcluded = "Стиль исключён",
-        Failed = "Не удалось сохранить. Попробуйте ещё раз";
+        Failed = "Не удалось сохранить. Попробуйте ещё раз",
+        OpenTrack = "Открыть трек";
+
+    /// <summary>
+    /// The chips of the moods and the filter of the voice.
+    /// </summary>
+    internal const string Moods = "Настроение радио",
+        Voice = "Вокал",
+        UnknownVoiceHint = "Треки, звучание которых ещё не проанализировано, остаются";
 
     /// <summary>
     /// The session that is not counted and the playlist that is not counted.
@@ -87,6 +96,55 @@ public static class RecommendationTexts
     public static string Novelty(int percent) => $"Знакомое\u00a0{100 - percent}\u00a0%, новое\u00a0{percent}\u00a0%";
 
     /// <summary>
+    /// The name of a mood.
+    /// </summary>
+    /// <param name="mood">
+    /// The mood.
+    /// </param>
+    /// <returns>
+    /// The label of its chip.
+    /// </returns>
+    public static string Mood(RadioMood mood) => mood switch
+    {
+        RadioMood.Calm => "Спокойное",
+        RadioMood.Energetic => "Энергичное",
+        RadioMood.Sad => "Грустное",
+        RadioMood.Dance => "Танцевальное",
+        RadioMood.Focus => "Для работы",
+        _ => "Бег",
+    };
+
+    /// <summary>
+    /// What the screen reader says on a chip of a mood.
+    /// </summary>
+    /// <param name="mood">
+    /// The mood.
+    /// </param>
+    /// <param name="selected">
+    /// Whether the radio plays it.
+    /// </param>
+    /// <returns>
+    /// «Спокойное, настроение радио, выбрано».
+    /// </returns>
+    public static string MoodName(RadioMood mood, bool selected) => Mood(mood) + ", настроение радио, " + (selected ? "выбрано" : "не выбрано");
+
+    /// <summary>
+    /// A choice of the filter «Вокал».
+    /// </summary>
+    /// <param name="voice">
+    /// The choice.
+    /// </param>
+    /// <returns>
+    /// The label.
+    /// </returns>
+    public static string VoiceName(VoiceFilter voice) => voice switch
+    {
+        VoiceFilter.Vocal => "Только с вокалом",
+        VoiceFilter.Instrumental => "Только инструментал",
+        _ => "Любые",
+    };
+
+    /// <summary>
     /// The reason in one sentence.
     /// </summary>
     /// <param name="reason">
@@ -123,6 +181,9 @@ public static class RecommendationTexts
         (ExplanationKind.MoodOfWeek, _) => "Подходит к настроению вашей недели",
         (ExplanationKind.UsualNow, { } subject) => $"В это время вы часто слушаете {subject}",
         (ExplanationKind.UsualNow, _) => "Похоже на то, что вы слушаете в это время",
+        (ExplanationKind.SoundsLike, { } subject) when reason.TrackId is not null => $"Похоже по звучанию на „{subject}“" + (reason.Detail is { } by ? ", " + by : string.Empty),
+        (ExplanationKind.SoundsLike, { } subject) => $"Похоже по звучанию на {subject}",
+        (ExplanationKind.TasteFacet, { } label) => $"Ваш вкус: {label}",
         _ => "Пробуем новое",
     };
 
@@ -152,6 +213,7 @@ public static class RecommendationTexts
         ExplanationKind.NewInStyle when reason.Detail is { } style => $"Стиль: {style}",
         ExplanationKind.SimilarSound or ExplanationKind.MoodOfWeek => "По анализу звучания на телефоне",
         ExplanationKind.UsualNow => "По вашим прослушиваниям в эти часы за восемь недель",
+        ExplanationKind.TasteFacet => "Звучит как то, что вы часто слушаете",
         ExplanationKind.InCollection => "Пока прослушиваний мало, подборки собираются по составу коллекции",
         _ => null,
     };

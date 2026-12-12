@@ -42,6 +42,7 @@ public sealed class EndlessQueue : IDisposable
     private bool _started, _running, _again, _rebuild;
     private long _skips;
     private long? _entry;
+    private RadioSeed? _seed;
     private long? _exhausted;
     private string? _autoplayBase;
     private long? _prepared;
@@ -110,6 +111,7 @@ public sealed class EndlessQueue : IDisposable
         _started = true;
         _skips = _playback.State.Skips;
         _entry = _playback.State.Queue.Current?.EntryId;
+        _seed = RadioSeed.Of(_playback.State.Queue.Source);
         _playback.StateChanged += OnState;
         _reactions.Changed += OnTaste;
         _settings.Changed += OnSetting;
@@ -166,6 +168,32 @@ public sealed class EndlessQueue : IDisposable
     }
 
     /// <summary>
+    /// Takes the mood off «Моё радио»: the track that sounds goes on, and the next ones are chosen from everything.
+    /// </summary>
+    /// <param name="title">
+    /// The name shown in «Играет из» from now on.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> when the queue cannot change now, under a preview or a station. Without a mood nothing changes.
+    /// </returns>
+    public async Task<bool> ClearMoodAsync(string title)
+    {
+        if (_playback.State is { Preview: not null } or { Radio: not null })
+        {
+            // The queue waits under a preview or a station and takes nothing meanwhile.
+            return false;
+        }
+
+        var queue = _playback.State.Queue;
+        if (RadioSeed.Of(queue.Source)?.Mood is not null && queue.Current is { } current)
+        {
+            await _playback.Refill(new QueueRefill(QueuePart.Source, queue.Source, current.EntryId, [], false) { NextSource = RadioSeed.MyRadio.ToSource(title) }).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Chooses the first tracks of a radio and leaves starting them to the caller. Reads only the phone.
     /// </summary>
     /// <param name="seed">
@@ -189,6 +217,7 @@ public sealed class EndlessQueue : IDisposable
             Seed = seed,
             Except = own ? [seed.Id] : [],
             PreviousTrackId = own ? seed.Id : null,
+            Route = Route,
         }, cancellationToken).ConfigureAwait(false);
         if (result.Tracks.Count == 0 && !(own && result.Outcome == RecommendationOutcome.OnlySameArtist))
         {
@@ -235,6 +264,7 @@ public sealed class EndlessQueue : IDisposable
             SeedTracks = trackIds,
             SeedName = source.Title,
             Except = trackIds,
+            Route = Route,
         }, cancellationToken).ConfigureAwait(false);
         var order = Enumerable.Range(0, trackIds.Count).ToArray();
         (random ?? Random.Shared).Shuffle(order);
@@ -298,8 +328,11 @@ public sealed class EndlessQueue : IDisposable
     {
         var entry = state.Queue.Current?.EntryId;
         var skipped = state.Skips != _skips && entry != _entry;
+        var seed = RadioSeed.Of(state.Queue.Source);
+        var cleared = _seed?.Mood is not null && seed == RadioSeed.MyRadio && entry == _entry;
         _skips = state.Skips;
         _entry = entry;
+        _seed = seed;
         var late = IsLate(state.Queue);
         bool waiting;
         lock (_lock)
@@ -307,9 +340,9 @@ public sealed class EndlessQueue : IDisposable
             waiting = _rebuild && !_running && state.Radio is null;
         }
 
-        if (skipped || late is not null || waiting || Needs(state, false) is not null)
+        if (skipped || cleared || late is not null || waiting || Needs(state, false) is not null)
         {
-            Pump(skipped || late == true || waiting);
+            Pump(skipped || cleared || late == true || waiting);
         }
     }
 
@@ -451,11 +484,14 @@ public sealed class EndlessQueue : IDisposable
         return rebuild || changed ? new Need(queue, null, AutoplayAhead, true, end) : waiting < AutoplayLow ? new Need(queue, null, AutoplayAhead - waiting, false, end) : null;
     }
 
+    // The output of this moment: the journal knows only the one of the last listen.
+    private EventRoute Route => JournalCodes.MapOutput(_playback.State.Output).Route;
+
     private static string Key(IReadOnlyList<long> tracks) => string.Join(',', tracks);
 
     private async Task FillAsync(Need need)
     {
-        if (need.Replace && _journal is not null)
+        if (_journal is not null)
         {
             await _journal.FlushAsync().ConfigureAwait(false);
         }
@@ -465,11 +501,15 @@ public sealed class EndlessQueue : IDisposable
         var current = need.Queue.Current!;
         var kept = need.Queue.Upcoming.Where(e => !need.Replace || e.Part != part).ToArray();
         var before = kept.LastOrDefault(e => e.Part <= part) ?? current;
+        var sounded = need.Seed is null ? [] : need.Queue.History.TakeLast(RememberedHistory).Append(current).Where(e => e.Part == part).ToArray();
         var request = new RecommendationRequest(surface, need.Count)
         {
+            Route = Route,
             Seed = need.Seed,
             SeedTracks = need.Seed is null ? need.Base : null,
             Except = need.Queue.History.TakeLast(RememberedHistory).Append(current).Concat(kept).Select(e => e.TrackId).Distinct().ToArray(),
+            Session = need.Seed is null ? [] : sounded.Concat(kept.Where(e => e.Part == part)).Select(e => e.TrackId).ToArray(),
+            SessionLists = sounded.Select(e => e.EffectiveOrigin.ListId).OfType<string>().Distinct(StringComparer.Ordinal).ToArray(),
             PreviousTrackId = before.TrackId,
             SkippedTrackId = need.OnSkip ? current.TrackId : null,
         };

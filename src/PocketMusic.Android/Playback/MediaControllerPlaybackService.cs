@@ -89,6 +89,12 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
         args.PutLong("entry", refill.CurrentEntryId);
         args.PutBoolean("replace", refill.Replace);
         args.PutBoolean("onSkip", refill.OnSkip);
+        if (refill.NextSource is { } next)
+        {
+            args.PutString("nextType", next.Type);
+            args.PutString("nextId", next.Id);
+            args.PutString("nextTitle", next.Title);
+        }
         if (refill.Revision is { } revision)
             args.PutLong("revision", revision);
         args.PutLongArray("tracks", refill.Tracks.Select(t => t.TrackId).ToArray());

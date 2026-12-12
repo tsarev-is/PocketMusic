@@ -1,11 +1,13 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Analysis.Sound;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Evaluation;
+using PocketMusic.Core.Recommendations.Facets;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Core.Recommendations.Taste;
@@ -32,6 +34,7 @@ internal sealed class TasteRig : IAsyncDisposable
         Events = new PlayEventRepository(library.Writer);
         Affinities = new AffinityStore(library.Writer, library.Time, NullLogger<AffinityStore>.Instance);
         Graph = new ArtistGraphStore(library.Writer, Services, library.Time);
+        Facets = new FacetStore(library.Writer, library.Time, NullLogger<FacetStore>.Instance);
         Reactions = new TasteReactions(library.Writer, library.Time);
         Session = new ExcludedSession(library.Time);
         Exposures = new ExposureLog(library.Writer, library.Time, Session);
@@ -50,6 +53,8 @@ internal sealed class TasteRig : IAsyncDisposable
     public AffinityStore Affinities { get; }
 
     public ArtistGraphStore Graph { get; }
+
+    public FacetStore Facets { get; }
 
     public TasteReactions Reactions { get; }
 
@@ -117,6 +122,50 @@ internal sealed class TasteRig : IAsyncDisposable
     }
 
     /// <summary>
+    /// Describes how a track sounds, as the analysis would.
+    /// </summary>
+    public Task SoundAsync(long track, float[] vector, string style = "Rock---Shoegaze", double voice = 0.9, double arousal = 5.2, double relaxed = 0.2, double sad = 0.1,
+        double valence = 5, double dance = 0.3, double? bpm = 120, string model = "test") => Library.Writer.ExecuteAsync(c => c.Execute(
+        """
+        INSERT OR REPLACE INTO track_vec (recording_id, model, state, emb_f16, styles_topk, moods, voice, dance, arousal, valence, bpm, analyzed_at)
+        SELECT recording_id, @model, 'done', @vector, json_array(json_array(@style, 0.6)), json_object('relaxed', @relaxed, 'sad', @sad), @voice, @dance, @arousal, @valence, @bpm, 1
+        FROM track WHERE id = @track
+        """,
+        ("@track", track), ("@model", model), ("@vector", SoundMath.Pack(vector)), ("@style", style), ("@relaxed", relaxed), ("@sad", sad), ("@voice", voice), ("@dance", dance),
+        ("@arousal", arousal), ("@valence", valence), ("@bpm", bpm)));
+
+    /// <summary>
+    /// A vector near one of sixteen directions. Two of one direction have a cosine of about 0.9, two of different ones of about 0.1.
+    /// </summary>
+    public static float[] Near(int direction, int seed, double spread = 0.3)
+    {
+        var random = new Random(direction * 1000 + seed);
+        var noise = Enumerable.Range(0, 16).Select(_ => random.NextDouble() - 0.5).ToArray();
+        var length = Math.Sqrt(noise.Sum(v => v * v));
+        return [.. noise.Select((v, i) => (float)(v / length * spread + (i == direction ? 1 : 0)))];
+    }
+
+    /// <summary>
+    /// Tracks that sound alike, each finished by the owner so many times.
+    /// </summary>
+    public async Task<List<long>> LikedAsync(string artist, int direction, int count, string style, int listens = 2, EventRoute route = EventRoute.Speaker, TimeSpan? ago = null)
+    {
+        var result = new List<long>();
+        for (var i = 0; i < count; i++)
+        {
+            var track = await TrackAsync($"{artist} {i}", $"{artist} {i % 5}");
+            await SoundAsync(track, Near(direction, i), style);
+            result.Add(track);
+            for (var j = 0; j < listens; j++)
+            {
+                await ListenAsync(track, ago: (ago ?? TimeSpan.FromDays(10)) + TimeSpan.FromDays(j), route: route);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// Adds a release of an artist.
     /// </summary>
     public async Task<long> ReleaseAsync(string title, string artist, string? label = null, bool compilation = false)
@@ -140,7 +189,7 @@ internal sealed class TasteRig : IAsyncDisposable
     /// </summary>
     public async Task<long> ListenAsync(long track, double share = 1, PlayEndReason reason = PlayEndReason.Completed, TimeSpan? ago = null, bool automatic = false,
         string surface = "tracks", string? surfaceId = null, string? session = null, SignalIgnoreReason? ignore = null, long? exposure = null, bool excluded = false,
-        EventRoute route = EventRoute.Speaker)
+        EventRoute route = EventRoute.Speaker, string? list = null)
     {
         var ended = (Now - (ago ?? TimeSpan.Zero)).ToUnixTimeMilliseconds();
         var recording = Recording(track);
@@ -148,7 +197,7 @@ internal sealed class TasteRig : IAsyncDisposable
         var played = (long)(duration * share);
         var started = ended - played;
         var id = await Events.InsertOpenAsync(new NewPlayEvent(track, recording, session ?? "s" + ++_session, started, 0, duration, 0, surface, surfaceId,
-            automatic ? "auto" : "user", route, null, null, exposure, excluded));
+            automatic ? "auto" : "user", route, null, null, exposure, excluded, list));
         await Events.CloseAsync(id, ended, played, played, reason, ignore, excluded: excluded);
         return id;
     }
@@ -157,8 +206,8 @@ internal sealed class TasteRig : IAsyncDisposable
     /// An early skip at a second of the track.
     /// </summary>
     public Task<long> SkipAsync(long track, double second = 12, TimeSpan? ago = null, bool automatic = true, string surface = RecommendationSurfaces.MyRadio,
-        string? session = null, long? exposure = null) =>
-        ListenAsync(track, second / 200, PlayEndReason.SkipNext, ago, automatic, surface, session: session, exposure: exposure);
+        string? session = null, long? exposure = null, string? list = null, string? surfaceId = null) =>
+        ListenAsync(track, second / 200, PlayEndReason.SkipNext, ago, automatic, surface, surfaceId, session, exposure: exposure, list: list);
 
     /// <summary>
     /// Puts a ♥ on a track.

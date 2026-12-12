@@ -221,6 +221,24 @@ public static class EditionSchedule
         }
     }
 
+    /// <summary>
+    /// When the last night began: what is made once a night is of this night when it is not older.
+    /// </summary>
+    /// <param name="now">
+    /// The moment.
+    /// </param>
+    /// <param name="zone">
+    /// The time zone of the phone.
+    /// </param>
+    /// <returns>
+    /// The moment, not later than <paramref name="now"/>.
+    /// </returns>
+    public static DateTimeOffset LastNight(DateTimeOffset now, TimeZoneInfo zone)
+    {
+        var today = TimeZoneInfo.ConvertTime(now, zone).Date;
+        return new[] { today, today.AddDays(-1) }.Select(day => ToUtc(day.AddHours(NightHour), zone)).First(at => at <= now);
+    }
+
     private static DateTimeOffset Next(DateTimeOffset now, TimeZoneInfo zone, int[] hours)
     {
         var today = TimeZoneInfo.ConvertTime(now, zone).Date;

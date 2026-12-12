@@ -1,6 +1,8 @@
 using Microsoft.Data.Sqlite;
+using PocketMusic.Core.Analysis.Sound;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Recommendations.Explanations;
+using PocketMusic.Core.Recommendations.Facets;
 using PocketMusic.Core.Recommendations.Ranking;
 
 namespace PocketMusic.Core.Recommendations.Endless;
@@ -65,8 +67,10 @@ internal sealed record SeedTracks(IReadOnlySet<long> TrackIds, IReadOnlyDictiona
 }
 
 /// <summary>
-/// Ranks the collection by how close it is to a seed instead of the taste: the walk over the graph of artists
-/// from the seed, the styles of the seed, the affinity, less the fatigue. Only what is connected with the seed takes part.
+/// Ranks the collection by how close it is to a seed instead of the taste: the sound of the seed, the walk over
+/// the graph of artists from it, the taste, the affinity, less what sounds like a refusal and the fatigue. A track that was not analysed, and
+/// every track when the seed was not, is ranked by the graph, the styles of the seed and the affinity, as in v1. Only what is connected with the
+/// seed or sounds like it takes part.
 /// </summary>
 internal static class SeedRanker
 {
@@ -74,11 +78,16 @@ internal static class SeedRanker
     private const double StyleWeight = 0.25;
     private const double AffinityWeight = 0.15;
     private const double FatigueWeight = 0.30;
+    private const double SoundWeight = 0.45;
+    private const double GraphBesideSound = 0.15;
+    private const double ContentWeight = 0.15;
+    private const int ComparedSeeds = 50;
 
     // A walk reaches everything in the end. What gets less than this share of the closest neighbour is not similar any more.
     private const double ReachShare = 0.01;
 
-    internal static List<RankedTrack> Rank(IReadOnlyList<TrackCandidate> pool, IReadOnlyCollection<TrackCandidate> library, SeedTracks seed, RankingContext context, CancellationToken cancellationToken)
+    internal static List<RankedTrack> Rank(IReadOnlyList<TrackCandidate> pool, IReadOnlyCollection<TrackCandidate> library, SeedTracks seed, RankingContext context, CancellationToken cancellationToken,
+        float[]? sound = null)
     {
         var seeds = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var (artist, share) in seed.Artists)
@@ -95,17 +104,38 @@ internal static class SeedRanker
         var styles = own.SelectMany(t => t.Styles).GroupBy(s => s, StringComparer.Ordinal).ToDictionary(g => g.Key, g => (double)g.Count() / own.Length, StringComparer.Ordinal);
         var related = pool.Select(t => (Track: t, Own: t.ArtistIds.Any(seed.Artists.ContainsKey),
                 Graph: t.ArtistIds.Select(id => context.Nodes.TryGetValue(id, out var node) ? walk.GetValueOrDefault(node) : 0).DefaultIfEmpty().Max(),
-                Style: t.Styles.Count == 0 ? 0 : t.Styles.Sum(s => styles.GetValueOrDefault(s)) / t.Styles.Count))
-            .Where(t => t.Own || t.Graph > reach || t.Style > 0).ToArray();
+                Style: t.Styles.Count == 0 ? 0 : t.Styles.Sum(s => styles.GetValueOrDefault(s)) / t.Styles.Count,
+                Sound: sound is not null && t.Sound is { } own ? SoundMath.Dot(own.Vector, sound) : (double?)null))
+            .Where(t => t.Own || t.Graph > reach || t.Style > 0 || t.Sound >= FacetTuning.Related).ToArray();
         var graph = Ranker.Percentiles(related.Select(t => t.Graph).ToArray());
         var style = Ranker.Percentiles(related.Select(t => t.Style).ToArray());
+        var alike = SoundParts.Percentiles(related.Select(t => t.Sound).ToArray());
+        var taste = sound is not null && context.Sound is { } known ? SoundParts.Of(related.Select(t => t.Track).ToArray(), known, cancellationToken) : null;
+
+        // The tracks of the seed a reason can name.
+        var named = own.Where(t => t.Sound is not null).Take(ComparedSeeds).ToArray();
         return related.Select((t, i) =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var parts = new ScoreParts(graph[i], style[i], context.Profile.Track(t.Track.RecordingId, t.Track.ArtistIds).Value, t.Track.Heard ? 0 : 1, Math.Min(1, t.Track.Fatigue), 1);
-            return new RankedTrack(t.Track, GraphWeight * parts.Graph + StyleWeight * parts.Style + AffinityWeight * parts.Affinity - FatigueWeight * parts.Fatigue, parts,
-                Why(t.Track, t.Own, t.Graph > reach, seed, seeds, styles, context));
+            var parts = new ScoreParts(graph[i], style[i], context.Profile.Track(t.Track.RecordingId, t.Track.ArtistIds).Value, t.Track.Heard ? 0 : 1, Math.Min(1, t.Track.Fatigue), 1,
+                alike[i], taste?.Refused[i]);
+            var score = (parts.Content is { } content
+                    ? SoundWeight * content + GraphBesideSound * parts.Graph + ContentWeight * (taste?.Content[i] ?? 0.5)
+                    : GraphWeight * parts.Graph + StyleWeight * parts.Style)
+                + AffinityWeight * parts.Affinity - (taste?.Penalty(i) ?? 0) - FatigueWeight * parts.Fatigue;
+            var bySound = t.Sound >= FacetTuning.Alike && SoundWeight * parts.Content > GraphBesideSound * parts.Graph;
+            return new RankedTrack(t.Track, score, parts, bySound ? Alike(t.Track, named, seed, context) : Why(t.Track, t.Own, t.Graph > reach, seed, seeds, styles, context));
         }).OrderByDescending(r => r.Score).ThenBy(r => r.Track.TrackId).ToList();
+    }
+
+    // The track of the seed it sounds most like; the seed as a whole when it is near only to its middle.
+    private static Explanation Alike(TrackCandidate track, IReadOnlyList<TrackCandidate> own, SeedTracks seed, RankingContext context)
+    {
+        var node = track.ArtistIds.Count > 0 ? context.Nodes.GetValueOrDefault(track.ArtistIds[0]) : null;
+        var artist = node is null ? null : context.Names.GetValueOrDefault(node);
+        var (like, cosine) = own.Where(t => t.RecordingId != track.RecordingId).Select(t => (Track: t, Cosine: SoundMath.Dot(t.Sound!.Vector, track.Sound!.Vector)))
+            .OrderByDescending(t => t.Cosine).ThenBy(t => t.Track.TrackId).FirstOrDefault();
+        return like is not null && (cosine >= FacetTuning.Alike || seed.Name is null) ? Explainer.Alike(like, artist, context) : new Explanation(ExplanationKind.SoundsLike, seed.Name ?? artist, artist);
     }
 
     /// <summary>

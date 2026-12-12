@@ -4,6 +4,7 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Endless;
+using PocketMusic.Core.Recommendations.Facets;
 
 namespace PocketMusic.Texts;
 
@@ -28,6 +29,7 @@ public static class EditionTexts
         Previous = "Прошлый выпуск",
         Delayed = "Обновление задержалось",
         ColdStart = "Подборки станут точнее через несколько дней",
+        FirstBySound = "Миксы теперь собираются по звучанию",
         FindCopy = "Найти копию",
         Loading = "Загрузка",
         Failed = "Не удалось. Попробуйте ещё раз",
@@ -70,6 +72,7 @@ public static class EditionTexts
         RadioEnded = "Похожие треки закончились",
         AllRested = "Всё подходящее звучало в последние часы",
         NothingToOffer = "В коллекции пока нечего предложить",
+        NothingInMood = "Подходящих треков сейчас нет",
         Inserted = "Подобрано приложением";
 
     /// <summary>
@@ -232,7 +235,7 @@ public static class EditionTexts
         }
 
         var update = state.Delayed ? Delayed : Next(state, today);
-        return string.Join("\n", new[] { state.Subtitle, update, state.ColdStart ? ColdStart : null }.Where(line => !string.IsNullOrEmpty(line)));
+        return string.Join("\n", new[] { state.Subtitle, update, state.FirstBySound ? FirstBySound : null, state.ColdStart ? ColdStart : null }.Where(line => !string.IsNullOrEmpty(line)));
     }
 
     /// <summary>
@@ -283,6 +286,7 @@ public static class EditionTexts
     public static string NoRadio(RecommendationOutcome outcome, RadioSeed seed) => outcome switch
     {
         RecommendationOutcome.AllOnCooldown => AllRested,
+        _ when seed.Mood is not null => NothingInMood,
         _ when seed.Kind == RadioSeedKind.Taste => NothingToOffer,
         _ => NothingSimilar,
     };
@@ -299,6 +303,17 @@ public static class EditionTexts
     public static string RadioOf(string name) => Radio + " · " + name;
 
     /// <summary>
+    /// The name of «Моё радио» with a mood.
+    /// </summary>
+    /// <param name="mood">
+    /// The mood.
+    /// </param>
+    /// <returns>
+    /// «Моё радио · Спокойное».
+    /// </returns>
+    public static string MoodRadio(RadioMood mood) => MyRadio + " · " + RecommendationTexts.Mood(mood);
+
+    /// <summary>
     /// The source of a queue the app fills.
     /// </summary>
     /// <param name="source">
@@ -309,7 +324,7 @@ public static class EditionTexts
     /// </returns>
     internal static string? Source(QueueSource? source) => source switch
     {
-        { Type: RecommendationSurfaces.MyRadio } => ": " + MyRadio,
+        { Type: RecommendationSurfaces.MyRadio } => ": " + (RadioSeed.Of(source)?.Mood is { } mood ? MoodRadio(mood) : MyRadio),
         { Type: RecommendationSurfaces.Radio, Title: { Length: > 0 } title } => ": " + title,
         { Type: { } type, Title: { Length: > 0 } title } when EditionCatalog.Find(type) is not null => " подборки „" + title + "“",
         _ => null,

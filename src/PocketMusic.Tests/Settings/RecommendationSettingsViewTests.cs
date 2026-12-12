@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Recommendations.Control;
+using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Taste;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.DesignSystem;
@@ -105,6 +106,65 @@ public sealed class RecommendationSettingsViewTests
         {
             window.Close();
         }
+    }
+
+    [AvaloniaTest]
+    public async Task TheVoiceIsChosenFromTheFirstStateAndTheNextEditionsFollowIt()
+    {
+        // The descriptions came with a backup: this build cannot load a model, and the settings know nothing of the analysis.
+        await using var fixture = await GroupAsync();
+        var rig = fixture.Rig;
+        List<long> sung = [], instrumental = [], unknown = [];
+        for (var i = 0; i < 30; i++)
+        {
+            sung.Add(await rig.TrackAsync("Песня " + i, "Певец " + i % 8));
+            await rig.SoundAsync(sung[^1], TasteRig.Near(0, i), voice: 0.9);
+            instrumental.Add(await rig.TrackAsync("Пьеса " + i, "Пианист " + i % 8));
+            await rig.SoundAsync(instrumental[^1], TasteRig.Near(1, i), voice: 0.05);
+            unknown.Add(await rig.TrackAsync("Неизвестная " + i, "Некто " + i % 8));
+        }
+
+        var store = new EditionStore(rig.Library.Writer, rig.Library.Time);
+        var service = new EditionService(rig.Library.Writer, store, rig.Affinities, rig.Graph, rig.Settings, rig.Library.Time, NullLogger<EditionService>.Instance, rig.Services, facets: rig.Facets);
+        async Task<long[]> MadeAsync()
+        {
+            await rig.Library.Writer.ExecuteAsync(c => Core.Library.Data.Sql.Execute(c, "DELETE FROM generated_issue"));
+            await service.RunDueAsync(ahead: true);
+            return rig.Library.Read(c => Core.Library.Data.Sql.Query(c, "SELECT DISTINCT track_id FROM generated_issue_item WHERE track_id IS NOT NULL", r => r.GetInt64(0))).ToArray();
+        }
+
+        Assert.That(await MadeAsync(), Has.Some.Matches<long>(sung.Contains).And.Some.Matches<long>(instrumental.Contains));
+        Assert.That(fixture.Model.Sound, Is.Null);
+        Assert.That(fixture.Row("VoiceRow").IsEffectivelyVisible, Is.True);
+        Assert.That(fixture.Row("VoiceRow").Value, Is.EqualTo("Любые"));
+        fixture.Open("VoiceRow");
+        fixture.Get<StackPanel>("VoiceChoices").Children.OfType<RadioButton>().ElementAt(2).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Fixture.Pump();
+        Assert.That(fixture.Row("VoiceRow").Value, Is.EqualTo("Только инструментал"));
+
+        Assert.That(await MadeAsync(), Has.None.Matches<long>(sung.Contains).And.Some.Matches<long>(instrumental.Contains).And.Some.Matches<long>(unknown.Contains));
+        Assert.That((await rig.RadioAsync(90)).Any(sung.Contains), Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task TheVoiceIsChosenInASheet()
+    {
+        await using var fixture = await GroupAsync();
+        await fixture.Rig.Settings.SetAsync(RecommendationSettings.Voice, VoiceFilter.Vocal);
+        Fixture.Pump();
+        Assert.That(fixture.Row("VoiceRow").IsVisible, Is.True);
+        Assert.That(fixture.Row("VoiceRow").Value, Is.EqualTo("Только с вокалом"));
+
+        fixture.Open("VoiceRow");
+        var options = fixture.Get<StackPanel>("VoiceChoices").Children.OfType<RadioButton>().ToArray();
+        Assert.That(options.Select(AutomationProperties.GetName), Is.EqualTo(new[] { "Любые", "Только с вокалом", "Только инструментал" }));
+        Assert.That(options.Select(o => o.IsChecked), Is.EqualTo(new bool?[] { false, true, false }));
+        options[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Fixture.Pump();
+
+        Assert.That(fixture.Model.Preferences.Voice, Is.EqualTo(VoiceFilter.Instrumental));
+        Assert.That(fixture.Row("VoiceRow").Value, Is.EqualTo("Только инструментал"));
+        Assert.That(fixture.Sheets.TryCloseTop(), Is.False, "the sheet closes with the choice");
     }
 
     [AvaloniaTest]

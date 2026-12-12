@@ -250,14 +250,16 @@ internal sealed class EditionData
 
     /// <summary>
     /// The rows of the edition right before a moment, as keys of <see cref="TrackKey"/> and of the offers. A day without an edition stands
-    /// between two editions like any other: after it the tracks may return.
+    /// between two editions like any other: after it the tracks may return. With <paramref name="bySound"/> only an edition by a facet counts: the
+    /// mix by the rules of v1 with the same number was another one.
     /// </summary>
-    internal static HashSet<string> PreviousRows(SqliteConnection connection, EditionList list, int slot, DateTime at) => connection.Query(
+    internal static HashSet<string> PreviousRows(SqliteConnection connection, EditionList list, int slot, DateTime at, bool bySound = false) => connection.Query(
         """
         SELECT coalesce('track:' || t.recording_id, 'track:' || m.recording_id, o.key) FROM generated_issue_item m LEFT JOIN track t ON t.id = m.track_id LEFT JOIN release_offer o ON o.id = m.offer_id
-        WHERE m.issue_id = (SELECT id FROM generated_issue WHERE generator = @list AND slot = @slot AND issue_date < @day ORDER BY issue_date DESC LIMIT 1)
+        WHERE m.issue_id = (SELECT id FROM (SELECT id, facet_model FROM generated_issue WHERE generator = @list AND slot = @slot AND issue_date < @day ORDER BY issue_date DESC LIMIT 1)
+            WHERE @sound = 0 OR facet_model IS NOT NULL)
         """,
-        r => r.GetStringOrNull(0) ?? string.Empty, ("@list", list.Generator), ("@slot", slot), ("@day", EditionSchedule.Key(list, at))).ToHashSet(StringComparer.Ordinal);
+        r => r.GetStringOrNull(0) ?? string.Empty, ("@list", list.Generator), ("@slot", slot), ("@day", EditionSchedule.Key(list, at)), ("@sound", bySound)).ToHashSet(StringComparer.Ordinal);
 
     internal static string TrackKey(long recordingId) => FormattableString.Invariant($"track:{recordingId}");
 
@@ -286,6 +288,18 @@ internal sealed class EditionData
         """,
         r => (Slot: r.GetInt32(0), Artists: r.GetStringOrNull(1)), ("@list", RecommendationSurfaces.Mix), ("@day", EditionSchedule.Format(day)))
         .ToDictionary(r => r.Slot, r => (System.Text.Json.JsonSerializer.Deserialize(r.Artists ?? "[]", Explanations.RecommendationJson.Default.Int64Array) ?? []).ToHashSet());
+
+    /// <summary>
+    /// The middles of the facets the mixes of the last day were made of, by the number of the mix; none when they were made by the rules of v1 or
+    /// cannot be compared with the vectors of today.
+    /// </summary>
+    internal static Dictionary<int, float[]> LastFacets(SqliteConnection connection, DateOnly day, Facets.SoundSpace space) => connection.Query(
+        """
+        SELECT slot, facet_model, facet_f16 FROM generated_issue WHERE generator = @list AND slot > 0 AND facet_f16 IS NOT NULL AND issue_date =
+            (SELECT max(issue_date) FROM generated_issue WHERE generator = @list AND slot > 0 AND issue_date < @day)
+        """,
+        r => (Slot: r.GetInt32(0), Center: space.Adopt(r.GetStringOrNull(1), Analysis.Sound.SoundMath.Unpack((byte[])r[2]))),
+        ("@list", RecommendationSurfaces.Mix), ("@day", EditionSchedule.Format(day))).Where(r => r.Center is not null).ToDictionary(r => r.Slot, r => r.Center!);
 
     // Heard is heard, also in a session that is not counted: what the owner knows is no discovery. How often it sounded is learned only
     // from what the recommendations may know.

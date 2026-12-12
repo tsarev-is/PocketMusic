@@ -492,7 +492,7 @@ public sealed class EditionViewModel : ObservableObject
             first += " · " + (_state.Delayed ? EditionTexts.Delayed : EditionTexts.Next(_state, Today));
         }
 
-        return new HeaderItem(first + "\n" + (edition.ColdStart ? EditionTexts.ColdStart : " "), subtitle ? edition.Subtitle ?? " " : null, subtitle,
+        return new HeaderItem(first + "\n" + (edition.FirstBySound ? EditionTexts.FirstBySound + (edition.ColdStart ? "\n" + EditionTexts.ColdStart : "") : edition.ColdStart ? EditionTexts.ColdStart : " "), subtitle ? edition.Subtitle ?? " " : null, subtitle,
             edition.Rows.Any(r => r.Playable), Previous is not null);
     }
 

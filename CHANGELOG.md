@@ -10,6 +10,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - «Плавные переходы» in playback settings, off by default. The player can skip silence and choose the overlap from tempo and key. Ordered albums stay gapless. «О треке» shows the known tempo and key.
 - Internet radio in «Библиотека → Радио»: stations from Radio Browser, favourites, recent stations, adding by link, and «В желаемое» for the song on air.
 - «Анализ звучания» under «Рекомендации»: models downloaded by a press describe every recording on the phone with its tempo, mood, voice, styles and a vector for similar sound. «О треке» shows the result, and the tempo rules of smart playlists use it. The results stay on the phone and in the encrypted part of a backup. The download is switched off in this build until the licence of the models is confirmed.
+- Recommendations by the sound, for the tracks «Анализ звучания» has described; the others, and a phone without the models, go on by the earlier rules:
+  - the taste is divided at night into 4 to 24 facets of liked tracks that sound alike, with one or two styles as a name and a weight for the time, the kind of day and the output;
+  - «Миксы» are made of the facets, one for each, and keep their numbers while a facet stays; the first ones say «Миксы теперь собираются по звучанию»;
+  - «Моё радио» keeps every facet near its share: one that weighs more than 5 % has a track among every 20;
+  - the radio of a track, an album, a playlist or an artist finds tracks that sound like it, also of artists without a known connection, and moves to what was finished or got a ♥ in the session;
+  - tracks that sound like refused ones («Меньше такого», «Никогда», early skips of recommendations) sink, also of other artists;
+  - «Почему?» names the loved track the recommended one sounds like and opens it.
+- Chips «Спокойное», «Энергичное», «Грустное», «Танцевальное», «Для работы» and «Бег» on Home and in «Моё радио» start the radio with fitting tracks only; a second touch takes the mood off without stopping the music.
+- «Вокал» in the settings «Рекомендации»: any tracks, only with a voice or only instrumental.
 - «Открытия недели» by sound: with a sound model on the phone, tracks of the collection that sound like the last 28 days come first, also by artists without connections. «Можно скачать» compares up to 100 candidates by a fragment of up to 45 s of each, at night on Wi-Fi, at most 300 searches a week, under the same switch «Кандидаты „Открытий“». Fragments are never kept. Without a model both work as before.
 - «Настроение недели» on Mondays: 25 tracks of the mood that prevailed in the week, with a name such as «Медленные вечера · пост-рок».
 - «Сейчас подходит» every four hours: 30 tracks you usually listen to at this time of workdays or weekends.

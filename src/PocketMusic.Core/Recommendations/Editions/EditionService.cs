@@ -39,10 +39,13 @@ namespace PocketMusic.Core.Recommendations.Editions;
 /// The switches of «Приватность»: whether the feed of new releases is waited for.
 /// </param>
 /// <param name="sound">
-/// Tells whether a sound model is on the phone; without it every list is made as in M4.
+/// Tells whether a sound model is on the phone; without it «Открытия недели», «Настроение недели», «Сейчас подходит» and the order of the tracks do not follow the sound.
+/// </param>
+/// <param name="facets">
+/// The facets of the taste, found again before the mixes are made of them.
 /// </param>
 public sealed class EditionService(LibraryDbWriter writer, EditionStore store, AffinityStore affinities, ArtistGraphStore graph, ISettingsStore settings, TimeProvider clock,
-    ILogger<EditionService> logger, ExternalServices? services = null, ICandidateSound? sound = null)
+    ILogger<EditionService> logger, ExternalServices? services = null, ICandidateSound? sound = null, Facets.FacetStore? facets = null)
 {
     private readonly SemaphoreSlim _turn = new(1, 1);
 
@@ -99,6 +102,19 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
             var started = clock.GetTimestamp();
             var profile = await affinities.LoadAsync(cancellationToken).ConfigureAwait(false);
             await graph.EnsureFreshAsync(cancellationToken).ConfigureAwait(false);
+            if (facets is not null && missing.Any(m => m.List == EditionCatalog.Mix))
+            {
+                try
+                {
+                    await facets.EnsureFreshAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
+                {
+                    // The lists come out on the facets of yesterday, or without any by the rules of v1.
+                    logger.LogError(exception, "The facets of the taste could not be found.");
+                }
+            }
+
             var (network, preferences) = (graph.NetworkAllowed, RecommendationSettings.Read(settings));
             var now = clock.GetUtcNow();
             var offset = clock.LocalTimeZone.GetUtcOffset(now);

@@ -48,7 +48,7 @@ public sealed partial class LibraryScreen
             {
                 if (actions.Sheets is { } host)
                 {
-                    recommendations.Run(() => recommendations.ShowWhyAsync(host, row.Id, reason, reasonSurface));
+                    recommendations.Run(() => recommendations.ShowWhyAsync(host, row.Id, reason, reasonSurface, open: actions.Open));
                 }
             }, Icons.Info);
             WatchRows();

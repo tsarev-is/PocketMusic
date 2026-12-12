@@ -1,5 +1,6 @@
 using System.Globalization;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Recommendations.Facets;
 
 namespace PocketMusic.Core.Recommendations.Endless;
 
@@ -41,7 +42,7 @@ public enum RadioSeedKind
 /// What it is.
 /// </param>
 /// <param name="Id">
-/// The track, artist, release or playlist; 0 for the taste.
+/// The track, artist, release or playlist. For the taste the number of a <see cref="RadioMood"/>, 0 for all of it.
 /// </param>
 public sealed record RadioSeed(RadioSeedKind Kind, long Id = 0)
 {
@@ -49,6 +50,22 @@ public sealed record RadioSeed(RadioSeedKind Kind, long Id = 0)
     /// «Моё радио».
     /// </summary>
     public static RadioSeed MyRadio { get; } = new(RadioSeedKind.Taste);
+
+    /// <summary>
+    /// «Моё радио» of one mood.
+    /// </summary>
+    /// <param name="mood">
+    /// The mood.
+    /// </param>
+    /// <returns>
+    /// The seed.
+    /// </returns>
+    public static RadioSeed Of(RadioMood mood) => new(RadioSeedKind.Taste, (long)mood);
+
+    /// <summary>
+    /// The mood the tracks of «Моё радио» have to fit, or <see langword="null"/> for any.
+    /// </summary>
+    public RadioMood? Mood => Kind == RadioSeedKind.Taste && Enum.IsDefined((RadioMood)Id) ? (RadioMood)Id : null;
 
     /// <summary>
     /// The surface its tracks are recorded under.
@@ -64,7 +81,7 @@ public sealed record RadioSeed(RadioSeedKind Kind, long Id = 0)
     /// <returns>
     /// The source.
     /// </returns>
-    public QueueSource ToSource(string title) => new(Surface, Kind == RadioSeedKind.Taste ? null : Code, title);
+    public QueueSource ToSource(string title) => new(Surface, Kind == RadioSeedKind.Taste && Id == 0 ? null : Code, title);
 
     /// <summary>
     /// Reads the seed back from the source of a queue.
@@ -77,13 +94,12 @@ public sealed record RadioSeed(RadioSeedKind Kind, long Id = 0)
     /// </returns>
     public static RadioSeed? Of(QueueSource? source)
     {
-        if (source?.Type == RecommendationSurfaces.MyRadio)
-        {
-            return MyRadio;
-        }
+        var mine = source?.Type == RecommendationSurfaces.MyRadio;
+        var seed = (mine || source?.Type == RecommendationSurfaces.Radio) && source!.Id?.Split(':') is [var kind, var id] && Enum.TryParse<RadioSeedKind>(kind, true, out var parsed) &&
+            long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? new RadioSeed(parsed, number) : null;
 
-        return source?.Type == RecommendationSurfaces.Radio && source.Id?.Split(':') is [var kind, var id] && Enum.TryParse<RadioSeedKind>(kind, true, out var parsed) &&
-            parsed != RadioSeedKind.Taste && long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? new RadioSeed(parsed, number) : null;
+        // A mood this version does not know is the whole radio.
+        return mine ? seed?.Mood is null ? MyRadio : seed : seed is { Kind: not RadioSeedKind.Taste } ? seed : null;
     }
 
     private string Code => Kind.ToString().ToLowerInvariant() + ":" + Id.ToString(CultureInfo.InvariantCulture);

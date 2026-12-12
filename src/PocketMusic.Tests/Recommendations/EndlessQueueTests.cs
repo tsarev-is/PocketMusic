@@ -5,6 +5,7 @@ using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Endless;
+using PocketMusic.Core.Recommendations.Facets;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Tests.Shell;
 
@@ -402,9 +403,15 @@ public sealed class EndlessQueueTests
             new DatabaseContinuePlaylistSource(library.Database), rig.Playback.Catalogue, rig.Playback,
             library.Log.For<ContinueService>(), radio: rig.Endless);
         var artist = new RadioSeed(RadioSeedKind.Artist, rig.ArtistOf(rig.Rock[0]));
-        foreach (var seed in new[] { RadioSeed.MyRadio, artist })
+        var calm = RadioSeed.Of(RadioMood.Calm);
+        foreach (var track in rig.Rock)
         {
-            var title = seed == artist ? "Радио · Рок 0" : "Моё радио";
+            await rig.Taste.SoundAsync(track, TasteRig.Near(0, (int)track), relaxed: 0.9, arousal: 3);
+        }
+
+        foreach (var seed in new[] { RadioSeed.MyRadio, calm, artist })
+        {
+            var title = seed == artist ? "Радио · Рок 0" : seed == calm ? "Моё радио · Спокойное" : "Моё радио";
             await rig.Endless.PlayAsync(seed, title);
             await rig.SettleAsync();
             points.OnSnapshotSaved(new(rig.Queue, 47000));
@@ -412,19 +419,19 @@ public sealed class EndlessQueueTests
         }
 
         var items = await resume.GetRecentAsync();
-        Assert.That(items.Select(i => i.Title), Is.EqualTo(new[] { "Радио · Рок 0", "Моё радио" }));
+        Assert.That(items.Select(i => i.Title), Is.EqualTo(new[] { "Радио · Рок 0", "Моё радио · Спокойное", "Моё радио" }));
         foreach (var item in items.Reverse())
         {
             var before = rig.Playback.LastContext!.ListId;
             Assert.That(await resume.ResumeAsync(item.Target), Is.True);
             await rig.SettleAsync();
-            Assert.That(RadioSeed.Of(rig.Queue.Source), Is.EqualTo(item.ObjectType == ResumeObjectType.MyRadio ? RadioSeed.MyRadio : artist));
+            Assert.That(RadioSeed.Of(rig.Queue.Source), Is.EqualTo(item.ObjectType != ResumeObjectType.MyRadio ? artist : item.ObjectId == 0 ? RadioSeed.MyRadio : calm));
             Assert.That(rig.Playback.LastContext!.StartPositionMs, Is.Zero);
             Assert.That(rig.Playback.LastContext.ListId, Is.Not.EqualTo(before));
         }
     }
 
-    private sealed class Rig : IAsyncDisposable
+    internal sealed class Rig : IAsyncDisposable
     {
         internal Rig(TasteRig taste)
         {

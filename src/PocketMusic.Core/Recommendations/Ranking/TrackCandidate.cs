@@ -22,6 +22,11 @@ public sealed record TrackCandidate(long TrackId, long RecordingId, IReadOnlyLis
     public string Title { get; init; } = string.Empty;
 
     /// <summary>
+    /// The title as the library shows it.
+    /// </summary>
+    public string DisplayTitle { get; init; } = string.Empty;
+
+    /// <summary>
     /// Guests and remixers.
     /// </summary>
     public IReadOnlyList<long> GuestIds { get; init; } = [];
@@ -85,6 +90,11 @@ public sealed record TrackCandidate(long TrackId, long RecordingId, IReadOnlyLis
     /// Where the candidate came from (<c>exposure.candidate_source</c>).
     /// </summary>
     public string Source { get; init; } = "library";
+
+    /// <summary>
+    /// How it sounds, or <see langword="null"/> when it was not analysed.
+    /// </summary>
+    internal Facets.SoundTraits? Sound { get; init; }
 }
 
 /// <summary>
@@ -140,7 +150,7 @@ internal static class RecommendationFilter
             if (among?.Contains(track.TrackId) == false || taken.Contains(track) || track.ArtistIds.Concat(track.GuestIds).Any(never.Artists.Contains) ||
                 track.Styles.Any(never.Styles.Contains) || preferences.ExcludedVersions.Contains(track.Version) ||
                 preferences.Languages.Count > 0 && track.Language != TrackLanguage.Unknown && !preferences.Languages.Contains(track.Language) ||
-                track.Year is { } year && (year < preferences.YearFrom || year > preferences.YearTo))
+                track.Year is { } year && (year < preferences.YearFrom || year > preferences.YearTo) || !FitsVoice(track, preferences.Voice))
             {
                 continue;
             }
@@ -157,6 +167,10 @@ internal static class RecommendationFilter
         onlyCooldown = allowed.Count == 0 && rested;
         return WithoutCopies(allowed);
     }
+
+    // A track that was not analysed stays: nobody knows whether it has a voice.
+    private static bool FitsVoice(TrackCandidate track, VoiceFilter filter) => filter == VoiceFilter.Any || track.Sound?.Voice is not { } voice ||
+        voice >= 0.5 == (filter == VoiceFilter.Vocal);
 
     private static bool Rests(TrackCandidate track, long nowUtc) =>
         track.LastStartedUtc is { } last && nowUtc - last < (long)Taste.TasteTuning.Cooldown.TotalMilliseconds || track.HeldUntilUtc > nowUtc;

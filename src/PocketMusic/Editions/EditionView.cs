@@ -138,7 +138,7 @@ public sealed class EditionView : UserControl
             {
                 if (_actions.Sheets is { } host)
                 {
-                    recommendations.Run(() => recommendations.ShowWhyAsync(host, id, reason, surface, track));
+                    recommendations.Run(() => recommendations.ShowWhyAsync(host, id, reason, surface, track, _actions.Open));
                 }
             }, Icons.Info);
         }

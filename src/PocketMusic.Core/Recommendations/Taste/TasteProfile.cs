@@ -188,6 +188,21 @@ public sealed class TasteProfile
     internal IEnumerable<long> Artists => _artists.Keys;
 
     /// <summary>
+    /// What the signals of a recording itself add up to.
+    /// </summary>
+    /// <param name="recordingId">
+    /// <c>recording.id</c>.
+    /// </param>
+    /// <returns>
+    /// The good less the bad, and the weight of both; nothing without a signal.
+    /// </returns>
+    internal (double Reward, double Weight) Evidence(long recordingId)
+    {
+        var sums = _recordings.GetValueOrDefault(recordingId);
+        return (sums.Shared.Positive + sums.Own.Positive - sums.Shared.Negative - sums.Own.Negative, sums.Shared.Weight + sums.Own.Weight);
+    }
+
+    /// <summary>
     /// The affinity of an artist.
     /// </summary>
     /// <param name="artistId">

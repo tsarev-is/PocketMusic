@@ -127,6 +127,15 @@ public enum ExplanationKind
     /// The owner usually listens to such music at this time; the subject is the artist who speaks for it, if there is one.
     /// </summary>
     UsualNow,
+
+    /// «Похоже по звучанию на …»: the subject is a track the owner loves or the seed of a radio, the detail the artist of that track.
+    /// </summary>
+    SoundsLike,
+
+    /// <summary>
+    /// «Ваш вкус: …»: the subject is the label of a facet of the taste.
+    /// </summary>
+    TasteFacet,
 }
 
 /// <summary>
@@ -144,7 +153,10 @@ public enum ExplanationKind
 /// <param name="Detail">
 /// The style or label, when the reason has one.
 /// </param>
-public sealed record Explanation(ExplanationKind Kind, string? Subject = null, string? Artist = null, string? Detail = null)
+/// <param name="TrackId">
+/// The track the subject names, to open it.
+/// </param>
+public sealed record Explanation(ExplanationKind Kind, string? Subject = null, string? Artist = null, string? Detail = null, long? TrackId = null)
 {
     /// <summary>
     /// Writes the reason for <c>reason_json</c>.
@@ -186,6 +198,8 @@ public sealed record Explanation(ExplanationKind Kind, string? Subject = null, s
 [JsonSerializable(typeof(Ranking.ScoreParts))]
 [JsonSerializable(typeof(Evaluation.SavedScore))]
 [JsonSerializable(typeof(long[]))]
+[JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(Dictionary<string, int>))]
 [JsonSerializable(typeof(Sources.RawResult))]
 [JsonSerializable(typeof(Editions.ReleaseOffer))]
 [JsonSerializable(typeof(Editions.OfferSnapshot))]

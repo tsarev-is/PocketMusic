@@ -103,6 +103,7 @@ public sealed class AffinityStore(LibraryDbWriter writer, TimeProvider clock, IL
                 // The neighbours in the owner's own sessions are found again by whoever reads the graph next, also if the process ends here.
                 c.Execute("INSERT OR REPLACE INTO taste_state VALUES ('reset_at', @now)", ("@now", now));
                 c.Execute("INSERT INTO graph_stale VALUES (1, 1) ON CONFLICT (id) DO UPDATE SET version = version + 1");
+                Facets.FacetStore.Forget(c);
             }
 
             c.Execute("DELETE FROM affinity_cache");

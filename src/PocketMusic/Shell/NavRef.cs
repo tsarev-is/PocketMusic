@@ -43,7 +43,10 @@ public sealed record FavoritesRef : NavRef;
 /// <param name="Path">
 /// Absolute path of the folder.
 /// </param>
-public sealed record FolderRef(string Path) : NavRef;
+/// <param name="FocusTrackId">
+/// A track the screen scrolls to when it opens, or <see langword="null"/>.
+/// </param>
+public sealed record FolderRef(string Path, long? FocusTrackId = null) : NavRef;
 
 /// <summary>
 /// The settings.

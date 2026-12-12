@@ -1,5 +1,6 @@
 using System.Text.Json;
 using PocketMusic.Core.Recommendations.Explanations;
+using PocketMusic.Core.Recommendations.Facets;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Taste;
 
@@ -26,7 +27,13 @@ namespace PocketMusic.Core.Recommendations.Ranking;
 /// <param name="ContextFit">
 /// Whether the artist is listened to at this time and output, at most 1.
 /// </param>
-public sealed record ScoreParts(double Graph, double Style, double Affinity, double Novelty, double Fatigue, double ContextFit)
+/// <param name="Content">
+/// The percentile of the closeness of the sound to the taste; in a radio to its seed. Absent for a track that was not analysed.
+/// </param>
+/// <param name="Refused">
+/// The percentile of the closeness of the sound to what the owner refused. Absent without refusals.
+/// </param>
+public sealed record ScoreParts(double Graph, double Style, double Affinity, double Novelty, double Fatigue, double ContextFit, double? Content = null, double? Refused = null)
 {
     /// <summary>
     /// Writes the parts for <c>exposure.components_json</c>.
@@ -52,7 +59,13 @@ public sealed record ScoreParts(double Graph, double Style, double Affinity, dou
 /// <param name="Reason">
 /// The main reason.
 /// </param>
-public sealed record RankedTrack(TrackCandidate Track, double Score, ScoreParts Parts, Explanation Reason);
+public sealed record RankedTrack(TrackCandidate Track, double Score, ScoreParts Parts, Explanation Reason)
+{
+    /// <summary>
+    /// The facet of the taste it belongs to, or <see langword="null"/> when it was not analysed or there are none.
+    /// </summary>
+    internal int? Facet { get; init; }
+}
 
 /// <summary>
 /// What the ranking knows besides the candidates.
@@ -103,11 +116,18 @@ internal sealed class RankingContext
     /// How much the styles of the last days count against the long-term ones.
     /// </summary>
     internal double RecentShare { get; init; }
+
+    /// <summary>
+    /// The taste by the sound, or <see langword="null"/> when nothing was analysed.
+    /// </summary>
+    internal SoundTaste? Sound { get; init; }
 }
 
 /// <summary>
-/// The ranking v1: the graph of artists, the styles, the affinity, the new or the
-/// familiar by the slider, less the fatigue and what does not fit the moment. The same data always give the same order.
+/// The ranking: the sound, the graph of artists, the styles, the affinity, the new or the familiar by the
+/// slider, less what sounds like a refusal, the fatigue and what does not fit the moment. The weight of the sound of a track that was not
+/// analysed goes to the graph and the styles, as in v1; without facets of the taste that is every track. The same data always give the
+/// same order.
 /// </summary>
 internal static class Ranker
 {
@@ -117,6 +137,10 @@ internal static class Ranker
     internal const double SliderWeight = 0.15;
     internal const double FatigueWeight = 0.30;
     internal const double ContextWeight = 0.10;
+    internal const double ContentWeight = 0.35;
+    internal const double GraphBesideSound = 0.15;
+    internal const double StyleBesideSound = 0.10;
+    internal const double RefusedWeight = 0.25;
 
     private const double MaxSeedWeight = 10;
 
@@ -127,6 +151,7 @@ internal static class Ranker
         var graph = Percentiles(tracks.Select(t => t.ArtistIds.Select(id => context.Nodes.TryGetValue(id, out var node) ? rank.GetValueOrDefault(node) : 0)
             .DefaultIfEmpty().Max()).ToArray());
         var style = Percentiles(tracks.Select(t => StyleScore(t, context)).ToArray());
+        var sound = context.Sound is { } taste ? SoundParts.Of(tracks, taste, cancellationToken) : null;
         var explainer = new Explainer(context, seeds, rank);
         var result = new List<RankedTrack>(tracks.Count);
         for (var i = 0; i < tracks.Count; i++)
@@ -136,11 +161,12 @@ internal static class Ranker
             var affinity = context.Profile.Track(track.RecordingId, track.ArtistIds).Value;
             var novelty = track.Heard ? 0 : track.ArtistIds.Any(context.HeardArtists.Contains) ? 0.5 : 1;
             var fit = track.ArtistIds.Count == 0 ? 1 : track.ArtistIds.Max(id => context.ContextFit.GetValueOrDefault(id, 1));
-            var parts = new ScoreParts(graph[i], style[i], affinity, novelty, Math.Min(1, track.Fatigue), fit);
-            var score = GraphWeight * parts.Graph + StyleWeight * parts.Style + AffinityWeight * affinity
+            var parts = new ScoreParts(graph[i], style[i], affinity, novelty, Math.Min(1, track.Fatigue), fit, sound?.Content[i], sound?.Refused[i]);
+            var score = (parts.Content is { } content ? ContentWeight * content + GraphBesideSound * parts.Graph + StyleBesideSound * parts.Style
+                    : GraphWeight * parts.Graph + StyleWeight * parts.Style) + AffinityWeight * affinity
                 + SliderWeight * context.Novelty * novelty + SliderWeight * (1 - context.Novelty) * (track.Heard ? affinity : 0)
-                - FatigueWeight * parts.Fatigue - ContextWeight * (1 - fit);
-            result.Add(new RankedTrack(track, score, parts, explainer.Explain(track, parts)));
+                - (sound?.Penalty(i) ?? 0) - FatigueWeight * parts.Fatigue - ContextWeight * (1 - fit);
+            result.Add(new RankedTrack(track, score, parts, explainer.Explain(track, parts, sound?.Scores[i])) { Facet = sound?.Scores[i]?.Facet });
         }
 
         return result.OrderByDescending(r => r.Score).ThenBy(r => r.Track.TrackId).ToList();
@@ -208,6 +234,47 @@ internal static class Ranker
 }
 
 /// <summary>
+/// The sound of every candidate of a pool beside the others.
+/// </summary>
+/// <param name="Scores">
+/// What the sound says, or <see langword="null"/> for a track that was not analysed.
+/// </param>
+/// <param name="Content">
+/// The percentiles of the closeness to the taste among the analysed tracks.
+/// </param>
+/// <param name="Refused">
+/// The percentiles of the closeness to the refusals among the analysed tracks.
+/// </param>
+/// <param name="RefusedTrust">
+/// How much the refusals count, 0 without any.
+/// </param>
+internal sealed record SoundParts(SoundScore?[] Scores, double?[] Content, double?[] Refused, double RefusedTrust)
+{
+    internal static SoundParts Of(IReadOnlyList<TrackCandidate> tracks, SoundTaste taste, CancellationToken cancellationToken)
+    {
+        var scores = taste.Score(tracks, cancellationToken);
+        return new SoundParts(scores, Percentiles(scores.Select(s => s?.Content).ToArray()),
+            taste.RefusedTrust > 0 ? Percentiles(scores.Select(s => s?.Refused).ToArray()) : new double?[scores.Length], taste.RefusedTrust);
+    }
+
+    /// <summary>
+    /// What sounding like a refusal takes from the score. Nobody knows it of a track that was not analysed: it loses the middle of what the
+    /// others lose, so that it stands neither before nor behind them for that.
+    /// </summary>
+    internal double Penalty(int index) => Refused[index] is { } refused ? Ranker.RefusedWeight * RefusedTrust * refused : 0;
+
+    /// <summary>
+    /// The percentiles of the values that are there.
+    /// </summary>
+    internal static double?[] Percentiles(double?[] values)
+    {
+        var known = Ranker.Percentiles(values.OfType<double>().ToArray());
+        var next = 0;
+        return values.Select(value => value is null ? null : (double?)known[next++]).ToArray();
+    }
+}
+
+/// <summary>
 /// Chooses the main reason: the part that gave the most to the score and has evidence to show.
 /// </summary>
 internal sealed class Explainer
@@ -223,8 +290,9 @@ internal sealed class Explainer
         _rank = rank;
     }
 
-    internal Explanation Explain(TrackCandidate track, ScoreParts parts)
+    internal Explanation Explain(TrackCandidate track, ScoreParts parts, SoundScore? sound = null)
     {
+        var (graphWeight, styleWeight) = parts.Content is null ? (Ranker.GraphWeight, Ranker.StyleWeight) : (Ranker.GraphBesideSound, Ranker.StyleBesideSound);
         var node = track.ArtistIds.Count > 0 ? _context.Nodes.GetValueOrDefault(track.ArtistIds[0]) : null;
         var artist = node is null ? null : _context.Names.GetValueOrDefault(node);
         var loved = node is not null && _seeds.ContainsKey(node);
@@ -240,11 +308,11 @@ internal sealed class Explainer
         {
             if (loved)
             {
-                reasons.Add((Ranker.GraphWeight * parts.Graph, new Explanation(ExplanationKind.FavoriteArtist, artist, artist)));
+                reasons.Add((graphWeight * parts.Graph, new Explanation(ExplanationKind.FavoriteArtist, artist, artist)));
             }
             else if (Neighbour(node, artist) is { } neighbour)
             {
-                reasons.Add((Ranker.GraphWeight * parts.Graph, neighbour));
+                reasons.Add((graphWeight * parts.Graph, neighbour));
             }
         }
 
@@ -252,8 +320,13 @@ internal sealed class Explainer
             .OrderByDescending(s => s.Value).ThenBy(s => s.Style, StringComparer.Ordinal).FirstOrDefault();
         if (best.Style is not null && !loved && StyleArtist(best.Style, node) is { } like)
         {
-            reasons.Add((Ranker.StyleWeight * parts.Style,
+            reasons.Add((styleWeight * parts.Style,
                 new Explanation(ExplanationKind.SimilarTo, like, artist, _context.StyleNames.GetValueOrDefault(best.Style, best.Style))));
+        }
+
+        if (parts.Content is { } content && sound is { } heard && Sounds(heard, artist) is { } alike)
+        {
+            reasons.Add((Ranker.ContentWeight * content, alike));
         }
 
         if (parts.Novelty > 0)
@@ -264,6 +337,14 @@ internal sealed class Explainer
         return reasons.Where(r => r.Share > 0).OrderByDescending(r => r.Share).ThenBy(r => r.Reason.Kind).Select(r => r.Reason).FirstOrDefault()
             ?? new Explanation(ExplanationKind.OwnCollection, Artist: artist);
     }
+
+    // A track the owner knows says more than the name of a style.
+    private Explanation? Sounds(SoundScore sound, string? artist) =>
+        sound.Like is { } like ? Alike(like, artist, _context)
+            : _context.Sound?.LabelOf(sound.Facet) is { Length: > 0 } label ? new Explanation(ExplanationKind.TasteFacet, label, artist) : null;
+
+    internal static Explanation Alike(TrackCandidate like, string? artist, RankingContext context) => new(ExplanationKind.SoundsLike, like.DisplayTitle, artist,
+        like.ArtistIds.Count > 0 && context.Nodes.TryGetValue(like.ArtistIds[0], out var node) ? context.Names.GetValueOrDefault(node) : null, like.TrackId);
 
     private string? StyleArtist(string style, string? self) =>
         (_context.StyleArtists.TryGetValue(style, out var artists) ? artists : []).FirstOrDefault(a => a.Node != self).Name;

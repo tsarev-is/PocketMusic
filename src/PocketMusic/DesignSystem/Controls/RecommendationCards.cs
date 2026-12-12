@@ -76,6 +76,12 @@ internal sealed class EditionCard : MediaCard
         }
         var detail = state.Subtitle ?? description;
         labels.Children.Add(large ? Ui.Paragraph(detail, "Subhead") : Ui.Text(detail, "Subhead", 2));
+        if (state.FirstBySound)
+        {
+            var sound = Ui.Paragraph(EditionTexts.FirstBySound, "Caption");
+            sound.Name = "FirstBySound";
+            labels.Children.Add(sound);
+        }
         var updated = Ui.Paragraph(status, "Caption");
         updated.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         labels.Children.Add(updated);
@@ -86,7 +92,7 @@ internal sealed class EditionCard : MediaCard
         Content = layout;
         var spokenDate = state.Day == today && state.Hour is null ? "обновлено сегодня" : date;
         AutomationProperties.SetName(this, $"Подборка „{state.Title}“, " + (state.IsNew ? "новый выпуск, " : "") +
-            (state.Delayed ? status + ", " : "") + spokenDate);
+            (state.Delayed ? status + ", " : "") + spokenDate + (state.FirstBySound ? ", " + char.ToLowerInvariant(EditionTexts.FirstBySound[0]) + EditionTexts.FirstBySound[1..] : ""));
     }
 
     private static readonly string[] MixColors = ["#344574", "#75314C", "#176356", "#6F4420", "#4C3378", "#255470"];
