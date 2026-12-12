@@ -233,10 +233,14 @@ public sealed class OnlineSearch(
     /// <param name="token">
     /// Cancels the search: the next search of the owner does.
     /// </param>
+    /// <param name="failedCopy">
+    /// The copy to mark and show after other copies in its card.
+    /// </param>
     /// <returns>
     /// The snapshots of the results.
     /// </returns>
-    public async IAsyncEnumerable<OnlineResults> SearchAsync(string query, OutboundIntent intent, [EnumeratorCancellation] CancellationToken token)
+    public async IAsyncEnumerable<OnlineResults> SearchAsync(string query, OutboundIntent intent, [EnumeratorCancellation] CancellationToken token,
+        FailedCopy? failedCopy = null)
     {
         intent.OwnerCancellation = token;
         var sequence = Interlocked.Increment(ref _sequence);
@@ -304,7 +308,10 @@ public sealed class OnlineSearch(
                 {
                     case Found result:
                         // A result that another variant of the query already gave is not counted twice.
-                        if (await AddAsync(builder, result.Result, token).ConfigureAwait(false))
+                        var raw = result.Result;
+                        if (failedCopy?.Matches(raw) == true)
+                            raw = raw with { DownloadFailed = true };
+                        if (await AddAsync(builder, raw, token).ConfigureAwait(false))
                             found[result.Source.DisplayName] = found.GetValueOrDefault(result.Source.DisplayName) + 1;
                         builder.SetSource(new SourceState(result.Source.DisplayName, SourceStatus.Searching, null, found.GetValueOrDefault(result.Source.DisplayName))
                             { Id = result.Source.Id });

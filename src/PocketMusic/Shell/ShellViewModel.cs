@@ -6,6 +6,7 @@ using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem;
 using PocketMusic.Onboarding;
 using PocketMusic.Player;
+using PocketMusic.Search;
 using PocketMusic.ViewModels;
 
 namespace PocketMusic.Shell;
@@ -129,8 +130,15 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         {
             requests.FindAndDownloadRequested += async (_, action) =>
             {
-                OpenFindAndDownload();
-                if (action is ChannelLookupEventArgs channel && SelectedTab.Stack.Root.ViewModel is IChannelLookupRoot lookup)
+                var root = OpenSearchRoot();
+                if (action is SearchIntent intent && root is IFindAndDownloadRoot find)
+                {
+                    await find.SearchFromIntentAsync(intent);
+                    return;
+                }
+
+                EnterFindAndDownload(root);
+                if (action is ChannelLookupEventArgs channel && root is IChannelLookupRoot lookup)
                     await lookup.FindArtistAsync(channel.Artist);
             };
         }
@@ -356,16 +364,11 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     /// Opens «Поиск» in the mode «Найти и скачать» with the field in focus («Найти музыку» of an empty «Загрузки»); no request
     /// is sent.
     /// </summary>
-    public void OpenFindAndDownload()
-    {
-        var search = Tabs.First(t => t.Id == TabId.Search);
-        if (search != SelectedTab)
-        {
-            SelectTab(TabId.Search);
-        }
+    public void OpenFindAndDownload() => EnterFindAndDownload(OpenSearchRoot());
 
-        search.Stack.PopToRoot();
-        switch (search.Stack.Root.ViewModel)
+    private static void EnterFindAndDownload(object viewModel)
+    {
+        switch (viewModel)
         {
             case IFindAndDownloadRoot find:
                 find.EnterFindAndDownload();
@@ -374,6 +377,18 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
                 root.FocusQueryAndSelectAll();
                 break;
         }
+    }
+
+    private object OpenSearchRoot()
+    {
+        var search = Tabs.First(t => t.Id == TabId.Search);
+        if (search != SelectedTab)
+        {
+            SelectTab(TabId.Search);
+        }
+
+        search.Stack.PopToRoot();
+        return search.Stack.Root.ViewModel;
     }
 
     /// <summary>

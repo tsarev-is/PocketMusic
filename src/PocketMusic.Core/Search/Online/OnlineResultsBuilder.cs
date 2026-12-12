@@ -7,7 +7,7 @@ namespace PocketMusic.Core.Search.Online;
 /// <summary>
 /// Collects the results of a search into cards that stay under the finger. The first snapshot orders cards by rank; every later one
 /// only appends new cards at the end of their section and adds copies to «Другие копии». A card shown once keeps its identity and its
-/// primary copy; a better copy that comes later is only marked.
+/// primary copy while it is available and has no download failure. A better copy that comes later is only marked.
 /// </summary>
 public sealed class OnlineResultsBuilder
 {
@@ -137,8 +137,14 @@ public sealed class OnlineResultsBuilder
         }
 
         cluster.Copies.Add(copy);
+        if (copy.Raw.DownloadFailed)
+            return cluster.Id;
         var better = CopyRanking.Instance.Compare(CopyRanking.Of(copy.Raw), CopyRanking.Of(cluster.Primary.Raw)) < 0;
-        if (!cluster.Frozen)
+        if (cluster.Primary.Raw.DownloadFailed)
+        {
+            cluster.Primary = copy;
+        }
+        else if (!cluster.Frozen)
         {
             if (better)
                 cluster.Primary = copy;
@@ -255,7 +261,7 @@ public sealed class OnlineResultsBuilder
         var cards = _clusters.Select(c => new TrackCard(
             c.Id,
             c.Primary,
-            c.Copies.Where(x => x != c.Primary).OrderBy(x => CopyRanking.Of(x.Raw), CopyRanking.Instance).ToList(),
+            c.Copies.Where(x => x != c.Primary).OrderBy(x => x.Raw.DownloadFailed).ThenBy(x => CopyRanking.Of(x.Raw), CopyRanking.Instance).ToList(),
             c.HasBetter,
             _owned.GetValueOrDefault(c.Id, OwnedMark.None)) { BetterReason = c.Reason }).ToList();
         var artists = new List<ArtistCard>();
@@ -270,13 +276,19 @@ public sealed class OnlineResultsBuilder
             _sequence,
             _query,
             artists,
-            _albums.Select(a => new AlbumCard(a.First, _owned.GetValueOrDefault(a.First.Ref, OwnedMark.None))
-            {
-                Sources = a.Sources.Count > 1 ? a.Sources.ToList() : [],
-                Total = TotalOf(a),
-            }).ToList(),
+            _albums.Select(Album).ToList(),
             cards,
             _sources.Values.OrderBy(s => s.Name, StringComparer.Ordinal).ToList());
+    }
+
+    private AlbumCard Album(Group group)
+    {
+        var sources = group.Sources.OrderBy(copy => copy.DownloadFailed).ToList();
+        return new AlbumCard(sources[0], _owned.GetValueOrDefault(group.First.Ref, OwnedMark.None))
+        {
+            Sources = sources.Count > 1 ? sources : [],
+            Total = TotalOf(group),
+        };
     }
 }
 

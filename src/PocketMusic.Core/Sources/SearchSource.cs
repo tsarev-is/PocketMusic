@@ -157,6 +157,11 @@ public sealed record RawResult(
     public SourceRestriction Restriction { get; init; }
 
     /// <summary>
+    /// The exact copy a download failed to obtain before this search.
+    /// </summary>
+    public bool DownloadFailed { get; init; }
+
+    /// <summary>
     /// Whether the uploader allowed the download of the original file, which the site gives only to a signed-in user.
     /// </summary>
     public bool OriginalOnSite { get; init; }

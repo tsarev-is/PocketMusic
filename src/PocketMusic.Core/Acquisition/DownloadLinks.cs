@@ -80,12 +80,17 @@ public sealed record DownloadLink(string Url, string Source, LinkType Type, stri
             _ when Source == "SoundCloud" && !soundCloudEnabled => DownloadReason.SourceDisabled,
             _ => DownloadReason.None,
         };
-        var title = Source == "SoundCloud" && SoundCloudTitle(Url) is { } named ? named : Source == "YouTubeMusic" ? "YouTube Music" : Source;
-        return new(DownloadKind.Link, new(Source, Id, Url, title, Artist)
+        return new(DownloadKind.Link, new(Source, Id, Url, InitialTitle, Artist)
         {
             Link = new(Type), InitialReason = reason,
         });
     }
+
+    /// <summary>
+    /// The job label available before asking the source.
+    /// </summary>
+    public string InitialTitle =>
+        Source == "SoundCloud" && SoundCloudTitle(Url) is { } named ? named : Source == "YouTubeMusic" ? "YouTube Music" : Source;
 
     // The address of a SoundCloud track or set names it (soundcloud.com/<account>/<name>, …/sets/<name>): until SoundCloud is asked,
     // or when it is switched off, the job shows that name rather than the name of the source.
@@ -223,6 +228,11 @@ public sealed record LinkMetadata(LinkType Type, string? AlbumArtist = null, int
     string? Officiality = null, bool EditionMismatch = false, string? Container = null, double? Bitrate = null,
     int? Available = null, int? Total = null, bool Matched = false, string? BandId = null, string? ReleaseId = null, string? SourcePage = null)
 {
+    /// <summary>
+    /// The source supplied the job title before the link could expand into tracks.
+    /// </summary>
+    public bool TitleResolved { get; init; }
+
     /// <summary>
     /// The account of the source that uploaded the item (SoundCloud), kept in the provenance.
     /// </summary>

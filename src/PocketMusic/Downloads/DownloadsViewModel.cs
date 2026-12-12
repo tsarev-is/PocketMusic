@@ -12,6 +12,7 @@ using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Discography;
 using PocketMusic.Library;
 using PocketMusic.Player;
+using PocketMusic.Search;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
@@ -409,6 +410,9 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     /// </summary>
     public void FindMusic() => FindAndDownloadRequested?.Invoke(this, EventArgs.Empty);
 
+    private void OtherSource(DownloadJob job) =>
+        FindAndDownloadRequested?.Invoke(this, SearchIntent.FromDownload(job));
+
     /// <summary>
     /// Chooses a segment; the choice is kept between openings and restarts.
     /// </summary>
@@ -523,6 +527,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                     ChoiceRequested?.Invoke(row);
                     return;
                 case DownloadAction.OtherSource:
+                    OtherSource(job);
+                    return;
                 case DownloadAction.FindAndDownload:
                     FindMusic();
                     return;

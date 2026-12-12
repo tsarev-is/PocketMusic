@@ -1033,8 +1033,14 @@ public sealed partial class DownloadRunner
                             // A source that read the item before it refused it names it: the job of a link shows the track, not the address.
                             if (failed.Title is { Length: > 0 } title && target.Discography is null && !target.IsReplacement)
                             {
-                                await _store.UpdateAsync(target.Id, j => j with { Title = title, Artist = failed.Artist ?? j.Artist, Url = j.Url ?? failed.Url },
-                                    notify: false).ConfigureAwait(false);
+                                await _store.UpdateAsync(target.Id, j => j with
+                                {
+                                    Title = title,
+                                    Artist = failed.Artist ?? j.Artist,
+                                    Url = j.Url ?? failed.Url,
+                                    SourceId = j.Kind == DownloadKind.Link ? failed.SourceId ?? j.SourceId : j.SourceId,
+                                    Link = j.Kind == DownloadKind.Link && j.Link is { } link ? link with { TitleResolved = true } : j.Link,
+                                }, notify: false).ConfigureAwait(false);
                             }
                         }
 

@@ -571,8 +571,8 @@ public sealed partial class SearchView
         $"{card.Raw.Title}|{card.Owned.State}|{card.Owned.Have}|{card.Owned.Total}|{card.Raw.ThumbnailUrl}|{AlbumSources(card)}";
 
     // An edition of several sources lists each with what it has: «Bandcamp · 12/12; Soulseek · FLAC · 12/12».
-    private static string AlbumSources(OnlineAlbumCard card) => card.Sources.Count > 1
-        ? string.Join("; ", card.Sources.Select(s => OnlineSearchTexts.AlbumSourceLine(s, card.Total)))
+    private static string AlbumSources(OnlineAlbumCard card) => card.Sources.Count > 1 || card.Raw.DownloadFailed
+        ? string.Join("; ", card.AllSources.Select(s => OnlineSearchTexts.AlbumSourceLine(s, card.Total)))
         : "";
 
     private Control OnlineAlbumTile(OnlineAlbumCard card)
@@ -581,6 +581,8 @@ public sealed partial class SearchView
         var tile = new PocketMusic.DesignSystem.Controls.AlbumCard(raw.Title, AlbumLine(card), DateTimeOffset.MinValue, TimeProvider.System);
         if (card.AllSources.Any(source => source.Source == SourceIds.Bandcamp))
             tile.AddBadge(SourceIds.Bandcamp);
+        if (card.AllSources.Any(source => source.DownloadFailed))
+            tile.WrapLabels();
         AutomationProperties.SetName(tile, AlbumPhrase(card));
         tile.Cover.Fallback = ArtworkPlaceholders.ForNetworkRelease(raw.Artists.FirstOrDefault(), raw.Title, raw.ReleaseType);
         LoadNetworkCover(tile, raw.ThumbnailUrl, 144, image => tile.Cover.Source = image);
@@ -616,16 +618,17 @@ public sealed partial class SearchView
 
     private static string AlbumLine(OnlineAlbumCard card)
     {
+        var sources = AlbumSources(card);
         var line = string.Join(" · ",
             new[] { card.Raw.Artists.FirstOrDefault() ?? "", OnlineSearchTexts.ReleaseKind(card.Raw.ReleaseType), card.Raw.Year?.ToString() ?? "",
-                    card.Sources.Count > 1 ? "" : AlbumSource(card), OnlineSearchTexts.OwnedLine(card.Owned) }
+                    sources.Length == 0 ? AlbumSource(card) : "", OnlineSearchTexts.OwnedLine(card.Owned) }
                 .Where(p => p.Length > 0));
-        return AlbumSources(card) is { Length: > 0 } sources ? line + "\n" + sources : line;
+        return sources.Length > 0 ? line + "\n" + sources : line;
     }
 
     private static string AlbumPhrase(OnlineAlbumCard card) =>
         SearchTexts.SpeakAlbum(card.Raw.Title, card.Raw.Artists.FirstOrDefault() ?? "") + ", "
-            + (card.Sources.Count > 1 ? AlbumSources(card) : OnlineSearchTexts.SourceLabel(card.Raw.Source))
+            + (AlbumSources(card) is { Length: > 0 } sources ? sources : OnlineSearchTexts.SourceLabel(card.Raw.Source))
             + (card.Owned.State == OwnedState.No ? "" : ", " + OnlineSearchTexts.OwnedLine(card.Owned));
 
     private async Task<Bitmap?> LoadTrackCoverAsync(TrackCard card, int size, bool cacheOnly, CancellationToken token)
@@ -817,7 +820,7 @@ public sealed partial class SearchView
     }
 
     private static string TrackVersion(TrackCard card) =>
-        $"{card.Primary.Ref}|{card.Primary.MatchesMusicLink}|{card.Primary.TargetIsrc}|{string.Join(',', card.Alternatives.Select(a => a.Ref))}|{card.HasBetterCopy}|{card.BetterReason}|{card.Owned.State}|{card.Owned.TrackId}|{card.Primary.Raw.DurationMs}|{card.Primary.Title}";
+        $"{card.Primary.Ref}|{card.Primary.Raw.DownloadFailed}|{card.Primary.MatchesMusicLink}|{card.Primary.TargetIsrc}|{string.Join(',', card.Alternatives.Select(a => (a.Ref, a.Raw.DownloadFailed)))}|{card.HasBetterCopy}|{card.BetterReason}|{card.Owned.State}|{card.Owned.TrackId}|{card.Primary.Raw.DurationMs}|{card.Primary.Title}";
 
     private Control Keep(HashSet<string> used, string key, string version, Func<Control> make)
     {
@@ -959,7 +962,8 @@ public sealed partial class SearchView
         var raw = card.Raw;
         return ObjectRow(raw.Title, AlbumLine(card), AlbumPhrase(card), null, false, () => OpenAlbum(raw), networkCover: raw.ThumbnailUrl,
             badge: raw.Source == SourceIds.Bandcamp ? SourceIds.Bandcamp : null,
-            fallback: ArtworkPlaceholders.ForNetworkRelease(raw.Artists.FirstOrDefault(), raw.Title, raw.ReleaseType));
+            fallback: ArtworkPlaceholders.ForNetworkRelease(raw.Artists.FirstOrDefault(), raw.Title, raw.ReleaseType),
+            wrapSubtitle: card.AllSources.Any(source => source.DownloadFailed));
     }
 
     // A release of YouTube Music, Bandcamp or SoundCloud (an album or a set) opens its album page; only that page's button leads to the site.
@@ -1106,6 +1110,12 @@ public sealed partial class SearchView
             // The title line and the facts of the copy: the source, the format, the size, the duration, the slot or queue of a peer.
             var facts = OnlineSearchTexts.CopyFacts(item);
             var lines = new StackPanel { Children = { Ui.Text(text, "Body", 2), Ui.Text(facts, "Caption", 2) } };
+            text = text + ". " + facts;
+            if (item.Raw.DownloadFailed)
+            {
+                lines.Children.Add(Ui.Text(OnlineSearchTexts.CopyDownloadFailed, "Caption"));
+                text += ". " + OnlineSearchTexts.CopyDownloadFailed;
+            }
             var option = new ItemSurface
             {
                 Name = "CopyOption",
@@ -1114,7 +1124,6 @@ public sealed partial class SearchView
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 MinHeight = 56,
             };
-            text = text + ". " + facts;
             AutomationProperties.SetName(option, text);
             option.Click += (_, _) =>
             {

@@ -120,6 +120,7 @@ public sealed partial class SearchViewModel
     private SearchSessionStore? _session;
     private SearchMode _mode;
     private OnlineResults? _online;
+    private FailedCopy? _failedCopy;
     private bool _noNetwork;
     private bool _ownerTyped;
     private bool _restoreOnFirstSwitch;
@@ -257,14 +258,7 @@ public sealed partial class SearchViewModel
             return;
         }
 
-        _debounce?.Cancel();
-        _onlineCancellation?.Cancel();
-        if (mode == SearchMode.Collection)
-            ClearMusicLink();
-        Mode = mode;
-        OnPropertyChanged(nameof(Chip));
-        _settings?.Set(ModeKey, mode.ToString());
-        ScrollOffset = 0;
+        ChangeMode(mode);
         if (mode == SearchMode.Collection)
         {
             await SearchAsync();
@@ -285,6 +279,18 @@ public sealed partial class SearchViewModel
         }
     }
 
+    private void ChangeMode(SearchMode mode)
+    {
+        _debounce?.Cancel();
+        _onlineCancellation?.Cancel();
+        if (mode == SearchMode.Collection)
+            ClearMusicLink();
+        Mode = mode;
+        OnPropertyChanged(nameof(Chip));
+        _settings?.Set(ModeKey, mode.ToString());
+        ScrollOffset = 0;
+    }
+
     /// <inheritdoc />
     public void EnterFindAndDownload()
     {
@@ -294,6 +300,38 @@ public sealed partial class SearchViewModel
         }
 
         FocusRequested?.Invoke(true);
+    }
+
+    /// <inheritdoc />
+    public Task SearchFromIntentAsync(SearchIntent intent)
+    {
+        if (!OnlineAvailable)
+        {
+            EnterFindAndDownload();
+            return Task.CompletedTask;
+        }
+
+        _ownerTyped = true;
+        _restoreOnFirstSwitch = false;
+        _searchCancellation?.Cancel();
+        ShowSkeleton = false;
+        ClearMusicLink();
+        if (!InOnline)
+            ChangeMode(SearchMode.FindAndDownload);
+
+        Link = null;
+        ReplaceQuery(intent.Query);
+        Chip = intent.Chip;
+        _failedCopy = intent.FailedCopy;
+        if (intent.Query.Length == 0)
+        {
+            ResetOnline();
+            FocusQueryAndSelectAll();
+            return Task.CompletedTask;
+        }
+
+        _host.HideKeyboard();
+        return FindOnlineAsync(SearchTrigger.Find, remember: true);
     }
 
     /// <summary>
@@ -357,12 +395,19 @@ public sealed partial class SearchViewModel
     /// <returns>
     /// A task that completes when the search ended.
     /// </returns>
-    public Task FindOnlineAsync(SearchTrigger trigger)
+    public Task FindOnlineAsync(SearchTrigger trigger) => FindOnlineAsync(trigger, remember: false);
+
+    private Task FindOnlineAsync(SearchTrigger trigger, bool remember)
     {
         var intent = OutboundIntent.Search(InOnline, trigger, Query);
         if (intent is null || Link is not null && Music is null)
             return Task.CompletedTask;
-        return Music is not null ? ActivateMusicLinkAsync() : RunOnlineAsync(Query.Trim(), intent);
+        if (Music is not null)
+            return ActivateMusicLinkAsync();
+
+        var query = Query.Trim();
+        var search = RunOnlineAsync(query, intent);
+        return remember ? Task.WhenAll(search, RememberAsync(query: query)) : search;
     }
 
     internal async Task OpenCopyArtistAsync(RawResult copy, string? artist)
@@ -572,7 +617,7 @@ public sealed partial class SearchViewModel
         try
         {
             var checkedAlbums = new HashSet<string>(StringComparer.Ordinal);
-            await foreach (var snapshot in search.SearchAsync(query, intent, cancellation.Token))
+            await foreach (var snapshot in search.SearchAsync(query, intent, cancellation.Token, _failedCopy))
             {
                 if (cancellation != _onlineCancellation || cancellation.IsCancellationRequested)
                 {
@@ -642,15 +687,13 @@ public sealed partial class SearchViewModel
     {
         try
         {
-            if (await session.LoadAsync() is not { } saved || !InOnline)
+            if (await session.LoadAsync() is not { } saved || !InOnline || _ownerTyped || Query.Length > 0)
             {
                 return;
             }
 
             if (_onlineChip == SearchChip.All && Enum.TryParse<SearchChip>(saved.Chip, out var chip))
                 Chip = chip;
-            if (_ownerTyped || Query.Length > 0) return;
-
             var results = saved.Results;
             if (results is not null && _onlineSearch is { } search)
             {

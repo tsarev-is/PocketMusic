@@ -39,14 +39,14 @@ internal sealed class ItemRow : Grid
         }
     }
 
-    internal static Grid ArtworkAndLabels(Control artwork, string title, string subtitle, string? badge = null)
+    internal static Grid ArtworkAndLabels(Control artwork, string title, string subtitle, string? badge = null, bool wrapSubtitle = false)
     {
         var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(16, 4) };
         face.Place(artwork, 0);
         var labels = new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { Ui.Text(title, "Headline", 2), Ui.Text(subtitle, "Subhead", 2) },
+            Children = { Ui.Text(title, "Headline", 2), wrapSubtitle ? Ui.Paragraph(subtitle, "Subhead") : Ui.Text(subtitle, "Subhead", 2) },
         };
         if (badge is not null) labels.Children.Add(Ui.Badge(badge));
         face.Place(labels, 1);

@@ -106,6 +106,8 @@ public sealed class NetworkTrackRow : Grid
             marks.Children.Add(Ui.Text(restriction, "Caption"));
         if (card.Primary.Raw.Soulseek is null && OnlineSearchTexts.QualityCaption(card.Primary.Raw.Format) is { Length: > 0 } quality)
             marks.Children.Add(Ui.Text(quality, "Caption"));
+        if (card.Primary.Raw.DownloadFailed)
+            marks.Children.Add(Ui.Text(OnlineSearchTexts.CopyDownloadFailed, "Caption"));
         if (card.Alternatives.Count > 0)
             marks.Children.Add(Ui.Text(OnlineSearchTexts.CopiesCaption(card.Alternatives.Count), "Caption"));
         if (card.HasBetterCopy)

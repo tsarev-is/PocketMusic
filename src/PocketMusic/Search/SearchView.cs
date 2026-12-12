@@ -219,7 +219,7 @@ public sealed partial class SearchView : Grid
         ShowChip(_model.Chip);
         ShowMode();
         _chipStrip.IsVisible = _model.InOnline
-            ? _model.OnlineState is OnlineScreenState.Results or OnlineScreenState.FilteredOut
+            ? _model.OnlineState is OnlineScreenState.Searching or OnlineScreenState.Results or OnlineScreenState.FilteredOut
             : _model.State is not (SearchScreenState.Recent or SearchScreenState.Link);
         if (property is nameof(SearchViewModel.ScrollOffset))
         {
@@ -635,7 +635,7 @@ public sealed partial class SearchView : Grid
             () => Run(() => _model.OpenAsync(SearchKind.Folder, folder)), Icons.Folder);
 
     private Control ObjectRow(string title, string subtitle, string phrase, string? cover, bool round, Action open, string? glyph = null,
-        string? networkCover = null, string? badge = null, PlaceholderArt? fallback = null, long? playlistId = null)
+        string? networkCover = null, string? badge = null, PlaceholderArt? fallback = null, long? playlistId = null, bool wrapSubtitle = false)
     {
         var art = Picture(title, cover, round ? 56 : 48, round ? 28 : 8, fallback, glyph);
         if (playlistId is { } id)
@@ -648,7 +648,7 @@ public sealed partial class SearchView : Grid
             LoadNetworkCover(art, networkCover, round ? 56 : 48, image => art.Source = image, trimPadding: round);
         }
 
-        var face = ItemRow.ArtworkAndLabels(art, title, subtitle, badge);
+        var face = ItemRow.ArtworkAndLabels(art, title, subtitle, badge, wrapSubtitle);
         return new ItemSurface(phrase, open) { Content = face, MinHeight = 56 };
     }
 

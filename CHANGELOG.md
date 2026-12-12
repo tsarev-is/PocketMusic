@@ -37,6 +37,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- «Другой источник» searches for the failed download and marks its copy «не скачалась» when it appears in the results.
 - Online track rows mark collection copies with a circled check beside the duration. Owned albums in the discography show the same check and their format.
 - Smart playlist templates and «Добавить правило» stand out against the sheet in both themes.
 - «Режим машины» shows the current cover or an album placeholder below the tiles in portrait and beside them in landscape.

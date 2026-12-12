@@ -147,6 +147,11 @@ public static class OnlineSearchTexts
     public const string OtherCopiesTitle = "Другие копии";
 
     /// <summary>
+    /// The mark of the copy the owner could not download.
+    /// </summary>
+    public const string CopyDownloadFailed = "не скачалась";
+
+    /// <summary>
     /// The mark of a card that has a better copy than the shown one.
     /// </summary>
     public const string BetterCopy = "Есть копия лучше";
@@ -692,6 +697,8 @@ public static class OnlineSearchTexts
             parts.Add(quality);
         if (card.Primary.MatchesMusicLink)
             parts.Add(MusicLinkTexts.Match);
+        if (card.Primary.Raw.DownloadFailed)
+            parts.Add(CopyDownloadFailed);
         parts.AddRange(Badges(card.Version).Select(Spoken));
         if (card.Primary.Raw.StreamAvailable == false)
             parts.Add(BandcampPurchase);
@@ -837,6 +844,7 @@ public static class OnlineSearchTexts
     {
         SourceLabel(source.Source), QualityCaption(source.Format),
         source.TrackCount is { } have && total is > 0 ? have.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + total.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "",
+        source.DownloadFailed ? CopyDownloadFailed : "",
     }.Where(p => p.Length > 0));
 
     /// <summary>

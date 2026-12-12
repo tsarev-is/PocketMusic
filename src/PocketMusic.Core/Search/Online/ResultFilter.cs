@@ -101,11 +101,11 @@ public sealed record ResultFilter(string? Source = null, string? Format = null, 
     private bool Fits(RawResult raw) =>
         (Source is null || raw.Source == Source) && (Format is null || string.Equals(FamilyOf(raw.Format), Format, StringComparison.Ordinal));
 
-    // The card shows the best copy of the whole card that fits, even when the shown copy fits too and a better one of the chosen source
-    // came later; the alternatives stay in the order of stage 2.
+    // The card shows the best copy that fits. A failed copy can lead the card when it is the only one that fits.
     private TrackCard? Fit(TrackCard card)
     {
-        var best = card.Copies.Where(c => Fits(c.Raw)).OrderBy(c => CopyRanking.Of(c.Raw), CopyRanking.Instance).FirstOrDefault();
+        var best = card.Copies.Where(c => Fits(c.Raw))
+            .OrderBy(c => c.Raw.DownloadFailed).ThenBy(c => CopyRanking.Of(c.Raw), CopyRanking.Instance).FirstOrDefault();
         if (best is null)
             return null;
         if (ReferenceEquals(best, card.Primary))
@@ -113,7 +113,8 @@ public sealed record ResultFilter(string? Source = null, string? Format = null, 
         return card with
         {
             Primary = best,
-            Alternatives = card.Copies.Where(c => !ReferenceEquals(c, best)).OrderBy(c => CopyRanking.Of(c.Raw), CopyRanking.Instance).ToList(),
+            Alternatives = card.Copies.Where(c => !ReferenceEquals(c, best))
+                .OrderBy(c => c.Raw.DownloadFailed).ThenBy(c => CopyRanking.Of(c.Raw), CopyRanking.Instance).ToList(),
             HasBetterCopy = false,
         };
     }

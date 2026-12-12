@@ -8,12 +8,17 @@ using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Search;
+using PocketMusic.Core.Search.Online;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Downloads;
+using PocketMusic.Search;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 using PocketMusic.Tests.DataSafety;
+using PocketMusic.Tests.Search;
 using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests.Acquisition;
@@ -62,14 +67,14 @@ public sealed class DownloadsViewTests
         /// </summary>
         public static Screen Create(Action<ShellHarness>? before = null, Func<ShellHarness, FileSwapService>? swaps = null,
             Func<ShellHarness, FileSwapService, DownloadJobStore, IDownloadFiles, (IAppDirectories Directories, DownloadFileReplacement Publisher)>? replacement = null,
-            FakeEngine? engine = null)
+            FakeEngine? engine = null, FakeSource[]? sources = null, bool localSearch = false, ISearchTabRoot? searchRoot = null)
         {
             DownloadsViewModel? model = null;
             DownloadJobStore? store = null;
             DownloadCoordinator? coordinator = null;
             DownloadRunner? runner = null;
             var work = new FakeBackgroundWork();
-            var shell = ShellHarness.Create(configureRoots: (h, roots) =>
+            var shell = ShellHarness.Create(search: searchRoot, configureRoots: (h, roots) =>
             {
                 before?.Invoke(h);
                 IAppDirectories directories = new AppDirectories(Path.Combine(h.Library.Root, "files"), Path.Combine(h.Library.Root, "nobackup"));
@@ -87,6 +92,14 @@ public sealed class DownloadsViewTests
                 model = new DownloadsViewModel(coordinator, h.Navigator, h.Settings, h.Library.Storage, announcer: h.Announcer, time: h.Library.Time,
                     details: new DetailsPresenter(() => h.NowPlaying), swaps: journal);
                 DownloadsPages.Root(roots, model);
+                if (sources is not null || localSearch)
+                {
+                    var index = new FakeIndexStatus();
+                    var search = new SearchService(h.Library.Database, index, NullLogger<SearchService>.Instance);
+                    var history = new SearchHistory(h.Library.Writer, h.Library.Database, h.Library.Time);
+                    SearchPages.Root(roots, new SearchViewModel(search, history, new TestSearchHost(h), h.Playback, index,
+                        h.Playback.Clock, online: sources is null ? null : OnlineRig.Create(h.Library, sources), settings: h.Settings));
+                }
             });
             return new Screen(shell, model!, store!, coordinator!, work, runner!);
         }
@@ -113,9 +126,12 @@ public sealed class DownloadsViewTests
 
         public BottomSheet? Sheet() => Shell.View.GetVisualDescendants().OfType<BottomSheet>().LastOrDefault(s => s.IsEffectivelyVisible && s.IsEnabled);
 
+        public SearchViewModel Search => (SearchViewModel)Shell.Shell.Tabs.Single(tab => tab.Id == TabId.Search).Stack.Root.ViewModel;
+
         public async ValueTask DisposeAsync()
         {
             Model.Dispose();
+            (Shell.Shell.Tabs.Single(tab => tab.Id == TabId.Search).Stack.Root.ViewModel as SearchViewModel)?.Dispose();
             await Shell.DisposeAsync();
         }
     }
@@ -299,6 +315,282 @@ public sealed class DownloadsViewTests
         s.Settle();
 
         Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Search));
+    }
+
+    [AvaloniaTest]
+    public async Task OtherSourceOpensTrackSearchAndRemembersTheQueryWithoutFocusingTheField()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var youtube = new FakeSource { PlansOwnVariants = true, Gate = release };
+        var soundcloud = new FakeSource { Id = "SoundCloud", DisplayName = "SoundCloud", PlansOwnVariants = true, Gate = release };
+        await using var s = Screen.Create(sources: [youtube, soundcloud]);
+        var (id, _) = await s.Store.EnqueueAsync(new DownloadRequest(DownloadKind.Track,
+            new DownloadItem("YouTubeMusic", "failed", null, "Спартак", "Dessar")));
+        await s.Store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Unavailable);
+        var focusRequests = 0;
+        s.Search.FocusRequested += _ => focusRequests++;
+        s.Open();
+        await s.RefreshAsync();
+
+        s.Shell.Click("DownloadAction.OtherSource." + id);
+        s.Settle();
+        var query = s.Shell.Get<TextBox>("SearchQuery");
+        var tracks = s.Shell.Get<Chip>("ChipTracks");
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Search));
+            Assert.That(s.Search.Mode, Is.EqualTo(SearchMode.FindAndDownload));
+            Assert.That(query.Text, Is.EqualTo("Dessar Спартак"));
+            Assert.That(tracks.IsEffectivelyVisible && tracks.Selected, Is.True);
+            Assert.That(s.Search.OnlineState, Is.EqualTo(OnlineScreenState.Searching));
+            Assert.That(s.Shell.Find<Control>("OnlineFilters"), Is.Null);
+            Assert.That(query.IsFocused, Is.False);
+            Assert.That(focusRequests, Is.Zero);
+        });
+
+        release.SetResult();
+        ShellHarness.PumpUntil(() => s.Search.Online?.Searching == false && s.Search.RecentQueries.Count > 0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(youtube.Calls, Is.EqualTo(new[] { ("Dessar Спартак", OutboundOperation.SourceSearch) }));
+            Assert.That(soundcloud.Calls, Is.EqualTo(youtube.Calls));
+            Assert.That(s.Search.RecentQueries.Select(q => q.Query), Is.EqualTo(new[] { "Dessar Спартак" }));
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task SubmittingAnOnlineQueryRemembersItAndRetryKeepsTheSameHistory()
+    {
+        var youtube = new FakeSource();
+        await using var s = Screen.Create(sources: [youtube]);
+        var history = new SearchHistory(s.Shell.Library.Writer, s.Shell.Library.Database, s.Shell.Library.Time);
+        await s.Search.SelectModeAsync(SearchMode.FindAndDownload);
+        await s.Search.SetQueryAsync("Dessar Spartak", SearchInput.Pasted);
+        await s.Search.SubmitAsync();
+        await history.RecordQueryAsync("Another query");
+        var recent = await history.QueriesAsync();
+        Assert.That(recent.Select(item => item.Query), Is.EqualTo(new[] { "Another query", "Dessar Spartak" }));
+
+        await s.Search.RetryAsync();
+
+        Assert.That(youtube.Calls.Select(call => call.Query), Is.EqualTo(new[] { "Dessar Spartak", "Dessar Spartak" }));
+        Assert.That(await history.QueriesAsync(), Is.EqualTo(recent));
+    }
+
+    [AvaloniaTest]
+    public async Task OtherSourceMarksOnlyTheExactFailedCopyAndShowsItLast()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failed = Raws.Track("same-id", "Spartak", "Dessar");
+        var youtube = new FakeSource
+        {
+            Results = _ => [failed],
+        };
+        var soundcloud = new FakeSource
+        {
+            Id = "SoundCloud", DisplayName = "SoundCloud", Gate = release,
+            Results = _ => [failed with { Source = "SoundCloud", Officiality = 0.9 }],
+        };
+        var more = new FakeSource
+        {
+            Id = "Bandcamp", DisplayName = "Bandcamp", Gate = release,
+            Results = _ => [failed with { Source = "Bandcamp", Id = "other", Officiality = 0.8 }],
+        };
+        await using var s = Screen.Create(sources: [youtube, soundcloud, more]);
+        var (id, _) = await s.Store.EnqueueAsync(new DownloadRequest(DownloadKind.Track,
+            new DownloadItem(failed.Source, failed.Id, null, failed.Title, "Dessar")));
+        await s.Store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Unavailable);
+        s.Open();
+        await s.RefreshAsync();
+
+        s.Shell.Click("DownloadAction.OtherSource." + id);
+        s.Settle();
+        ShellHarness.PumpUntil(() => s.Search.Online?.Tracks.Count == 1);
+        s.Shell.Pump();
+        var onlyCopy = s.Shell.Get<Button>("NetworkTrackOpen");
+        Assert.That(AutomationProperties.GetName(onlyCopy), Does.Contain("не скачалась"));
+
+        release.SetResult();
+        ShellHarness.PumpUntil(() => s.Search.Online?.Searching == false);
+        s.Shell.Pump();
+        var card = s.Search.Online!.Tracks.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(card.Primary.Raw.DownloadFailed, Is.False);
+            Assert.That(card.Copies.Select(c => c.Raw.DownloadFailed), Is.EqualTo(new[] { false, false, true }));
+            Assert.That(card.Alternatives.Last().Ref, Is.EqualTo(failed.Ref));
+        });
+        s.Search.SetFilter(new ResultFilter(Source: failed.Source));
+        s.Shell.Pump();
+        var filtered = s.Search.Shown!.Tracks.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(filtered.Primary.Raw.Source, Is.EqualTo(failed.Source));
+            Assert.That(filtered.Primary.Ref, Is.EqualTo(failed.Ref));
+            Assert.That(filtered.Primary.Raw.DownloadFailed, Is.True);
+            Assert.That(AutomationProperties.GetName(s.Shell.Get<Button>("NetworkTrackOpen")), Does.Contain("не скачалась"));
+        });
+        s.Search.ResetFilter();
+        s.Shell.Pump();
+
+        var previous = App.Services;
+        using var services = new ServiceCollection().AddSingleton(s.Shell.Snackbars).BuildServiceProvider();
+        try
+        {
+            App.Services = new LayeredServices(services, previous);
+            s.Shell.Click("NetworkTrackOpen");
+        }
+        finally
+        {
+            App.Services = previous;
+        }
+        s.Settle();
+        var actions = s.Sheet();
+        Assert.That(actions, Is.Not.Null);
+        var otherCopies = actions!.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetName(button) == "Другие копии (2)");
+        s.Shell.Click(otherCopies);
+        s.Settle();
+        var copies = s.Sheet();
+        Assert.That(copies, Is.Not.Null);
+        var options = copies!.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "CopyOption").ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(options, Has.Count.EqualTo(2));
+            Assert.That(AutomationProperties.GetName(options[0]), Does.Not.Contain("не скачалась"));
+            Assert.That(AutomationProperties.GetName(options[1]), Does.Contain("YouTube Music").And.EndsWith("не скачалась"));
+            Assert.That(options[1].GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.EndsWith("не скачалась", StringComparison.Ordinal) == true),
+                Is.True);
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task OtherSourceUsesTheAlbumChipAndListsTheFailedAlbumSourceLast()
+    {
+        var failed = Raws.Album("release", "An Album", "Dessar");
+        var youtube = new FakeSource { Results = _ => [failed] };
+        var soundcloud = new FakeSource
+        {
+            Id = "SoundCloud", DisplayName = "SoundCloud", Results = _ => [failed with { Source = "SoundCloud", Id = "other" }],
+        };
+        await using var s = Screen.Create(sources: [youtube, soundcloud]);
+        var (id, _) = await s.Store.EnqueueAsync(new DownloadRequest(DownloadKind.Album,
+            new DownloadItem(failed.Source, failed.Id, null, "Dessar · An Album", "Dessar", failed.Title)));
+        await s.Store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Blocked);
+        s.Open();
+        await s.RefreshAsync();
+
+        s.Shell.Click("DownloadAction.OtherSource." + id);
+        s.Settle();
+        ShellHarness.PumpUntil(() => s.Search.Online?.Searching == false);
+        s.Shell.Pump();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Shell.Get<TextBox>("SearchQuery").Text, Is.EqualTo("Dessar An Album"));
+            Assert.That(s.Shell.Get<Chip>("ChipAlbums").Selected, Is.True);
+            Assert.That(s.Search.Online!.Albums.Single().AllSources.Select(copy => (copy.Source, copy.DownloadFailed)),
+                Is.EqualTo(new[] { ("SoundCloud", false), ("YouTubeMusic", true) }));
+            Assert.That(s.Shell.View.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible
+                && t.Text != null && t.Text.Contains("SoundCloud; YouTube Music · не скачалась", StringComparison.Ordinal)), Is.True);
+        });
+    }
+
+    [AvaloniaTest]
+    [TestCase(null)]
+    [TestCase("Title from the link")]
+    public async Task OtherSourceOfALinkSearchesOnlyWhenTheSourceGaveATitle(string? title)
+    {
+        var youtube = new FakeSource { Results = _ => title is null ? [] : [Raws.Track("failed", title, "Dessar")] };
+        await using var s = Screen.Create(sources: [youtube]);
+        var link = DownloadLinks.Parse("https://www.youtube.com/watch?v=failed")!;
+        var (id, _) = await s.Store.EnqueueAsync(link.Request(youtubeEnabled: true));
+        await s.Store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Unavailable,
+            j => j with { Artist = "Dessar", Title = title ?? j.Title, Link = j.Link! with { TitleResolved = title is not null } });
+        await s.Search.SetQueryAsync("Earlier query");
+        var focusRequests = 0;
+        s.Search.FocusRequested += _ => focusRequests++;
+        s.Open();
+        await s.RefreshAsync();
+
+        s.Shell.Click("DownloadAction.OtherSource." + id);
+        s.Settle();
+        if (title is not null)
+        {
+            ShellHarness.PumpUntil(() => s.Search.Online?.Searching == false);
+            Assert.That(s.Search.Online!.Tracks.Single().Primary.Raw.DownloadFailed, Is.True);
+        }
+
+        var query = title is null ? "" : $"Dessar {title}";
+        var field = s.Shell.Get<TextBox>("SearchQuery");
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Search.Mode, Is.EqualTo(SearchMode.FindAndDownload));
+            Assert.That(field.Text ?? "", Is.EqualTo(query));
+            Assert.That(s.Search.Chip, Is.EqualTo(title is null ? SearchChip.All : SearchChip.Tracks));
+            Assert.That(youtube.Calls.Select(call => call.Query), Is.EqualTo(title is null ? [] : new[] { query }));
+            Assert.That(field.IsFocused, Is.EqualTo(title is null));
+            Assert.That(focusRequests, Is.EqualTo(title is null ? 1 : 0));
+        });
+    }
+
+    [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task OtherSourceFocusesSearchWhenTheRootCannotRunTheOnlineIntent(bool localSearch)
+    {
+        var fallback = localSearch ? null : new FakeSearchRoot();
+        await using var s = Screen.Create(localSearch: localSearch, searchRoot: fallback);
+        var (id, _) = await s.Store.EnqueueAsync(Track("failed", "Спартак"));
+        await s.Store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Unavailable);
+        var root = s.Shell.Shell.Tabs.Single(tab => tab.Id == TabId.Search).Stack.Root.ViewModel;
+        var focusRequests = 0;
+        if (root is SearchViewModel search)
+            search.FocusRequested += _ => focusRequests++;
+        s.Open();
+        await s.RefreshAsync();
+
+        s.Shell.Click("DownloadAction.OtherSource." + id);
+        s.Settle();
+
+        Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Search));
+        if (fallback is null)
+        {
+            Assert.That(focusRequests, Is.EqualTo(1));
+            Assert.That(s.Shell.Get<TextBox>("SearchQuery").IsFocused, Is.True);
+        }
+        else
+        {
+            Assert.That(fallback.Focused, Is.EqualTo(1));
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task OtherSourceWithTwoSavedCandidatesOpensTheChoiceInDownloads()
+    {
+        var youtube = new FakeSource();
+        await using var s = Screen.Create(sources: [youtube]);
+        var (id, _) = await s.Store.EnqueueAsync(Track("failed", "Спартак"));
+        await s.Store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Unavailable, j => j with
+        {
+            CandidatesJson = DownloadCandidates.Write([
+                new DownloadCandidate("one", "Спартак", null, null, "YouTubeMusic", null),
+                new DownloadCandidate("two", "Спартак", null, null, "SoundCloud", null),
+            ]),
+        });
+        s.Open();
+        await s.RefreshAsync();
+
+        s.Shell.Click("DownloadAction.OtherSource." + id);
+        s.Settle();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Downloads));
+            Assert.That(s.Sheet()?.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Нужен ваш выбор"), Is.True);
+            Assert.That(s.Shell.Find<Button>("NoneFitsButton"), Is.Not.Null);
+            Assert.That(youtube.Calls, Is.Empty);
+        });
     }
 
     [AvaloniaTest]

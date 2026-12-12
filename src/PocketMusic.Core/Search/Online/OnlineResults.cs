@@ -56,10 +56,10 @@ public sealed record OwnedMark(OwnedState State, long? TrackId = null, int Have 
 /// The identity of the card, fixed at the first show.
 /// </param>
 /// <param name="Primary">
-/// The copy the card acts on: fixed at the first show, never replaced by a later one.
+/// The copy the card acts on. It stays in place unless a later copy can replace a failed or unavailable download.
 /// </param>
 /// <param name="Alternatives">
-/// The other copies («Другие копии»), the better first.
+/// The other copies («Другие копии»), the better first and the failed download last.
 /// </param>
 /// <param name="HasBetterCopy">
 /// Whether a copy better than the primary came after the first show: «Есть копия лучше».

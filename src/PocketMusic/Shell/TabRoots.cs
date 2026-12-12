@@ -1,3 +1,5 @@
+using PocketMusic.Search;
+
 namespace PocketMusic.Shell;
 
 /// <summary>
@@ -106,4 +108,12 @@ public interface IFindAndDownloadRoot : ISearchTabRoot
     /// Switches to «Найти и скачать» and focuses the query field without sending a request.
     /// </summary>
     void EnterFindAndDownload();
+
+    /// <summary>
+    /// Opens the network search for a failed download.
+    /// </summary>
+    /// <param name="intent">
+    /// The query, chip and failed copy from the download.
+    /// </param>
+    Task SearchFromIntentAsync(SearchIntent intent);
 }

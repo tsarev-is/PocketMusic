@@ -342,7 +342,8 @@ The segment «Найти и скачать» under the field searches YouTube Mu
 
 The local diagnostics log groups repeated YouTube Music failures over 60 seconds under `SRC-YTM-SEARCH` and `SRC-YTM-CATALOG`. It records the operation, error class, timing, HTTP status and retry delay when available. Search text, names, media IDs and URLs stay out of these entries.
 
-- A new search starts only after an explicit action: typing of 3 or more characters followed by a pause of 500 ms, «Найти» (or the search key of the keyboard), «Найти „…“ в сети» in an empty collection result, and «Найти исполнителя» in «Загрузки». Pasted text and voice results wait for «Найти». Music links use the actions below. The four filtered requests of one search (songs, videos, albums, artists) are one row of the journal. A new search without a network shows «Нет сети».
+- A new search starts only after an explicit action: typing of 3 or more characters followed by a pause of 500 ms, «Найти» (or the search key of the keyboard), «Найти „…“ в сети» in an empty collection result, and «Найти исполнителя» or «Другой источник» in «Загрузки». Pasted text and voice results wait for «Найти». Music links use the actions below. The four filtered requests of one search (songs, videos, albums, artists) are one row of the journal. A new search without a network shows «Нет сети».
+- The type chips are available while the sources search. The source and format menus appear with the results. «Найти» and a search started by «Другой источник» add the query to recents.
 - Returning to Search or reopening the app restores the query, results and scroll position without repeating the search. Visible rows and cards load their pictures from the artwork cache or the saved image addresses as they scroll into view. Offline, uncached pictures show placeholders.
 - One card per recording: the shown copy is fixed, later copies go to «Другие копии» and a better one only sets «Есть копия лучше». «Скачать» uses the copy the card showed at the tap. The ring, the check and «?» (the choice of a copy) follow the job of «Загрузки». A circled check beside the duration marks a track already in the collection, matched by its download, MBID, or artist, title and length within 3 seconds.
 - «Послушать фрагмент» plays the stream in the main player. The queue, the position and the modes are kept in memory and in `preview_snapshot`, the mini player shows «ПРЕВЬЮ» with «Скачать» and «Закрыть превью», and the queue returns to its saved position. It stays paused if you paused the queue or the preview. A preview never enters the listening journal. The address is resolved by yt-dlp (one row «Загрузка» in the journal); when it expires it is resolved once more, then «Фрагмент недоступен».
@@ -415,6 +416,10 @@ part of backups.
   download. A downloaded file must decode (first and last seconds) and match the expected length within 3 s.
 - Files reach `Library/` only through the publication protocol (kind `download`, provenance `download`/`<source>:<id>`);
   a track already in the collection is not downloaded again, and a file with the same bytes gives the existing track.
+- «Другой источник» on a failed download opens the saved candidates when there are alternatives. Otherwise it opens
+  «Найти и скачать» and searches for the artist and track, album, or resolved link title. A discography job searches for
+  the artist. The failed copy is marked «не скачалась» and appears last in its card. If it is the only copy that matches the
+  active source or format filter, the card shows it with that mark. A link without a title opens an empty search.
 - At start the jobs are reconciled: a job still scheduled in the system goes on by itself; a job gone from the system
   queue was stopped by the owner («Стоп» in the task manager) and waits for «Продолжить» under the banner
   «Загрузки приостановлены».

@@ -327,6 +327,8 @@ public sealed class SoundCloudDownloadTests
 
         Assert.That(job.Reason, Is.EqualTo(DownloadReason.SubscriptionOnly));
         Assert.That((job.Title, job.Artist), Is.EqualTo(("God's Plan", "Drake")), "the title SoundCloud gave, not «SoundCloud»");
+        Assert.That(job.SourceId, Is.EqualTo("386265671"));
+        Assert.That(job.Link?.TitleResolved, Is.True);
         Assert.That(DownloadTexts.RowName(job), Does.StartWith("Ссылка „God's Plan“"));
     }
 

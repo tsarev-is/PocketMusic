@@ -356,6 +356,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         }
 
         _ownerTyped = true;
+        _failedCopy = null;
         ClearMusicLink();
         if (OnlineAvailable && input == SearchInput.Pasted && DownloadLinks.Extract(text).FirstOrDefault()?.Music is not null)
             _ = SelectModeAsync(SearchMode.FindAndDownload);
@@ -489,7 +490,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         _host.HideKeyboard();
         if (InOnline)
         {
-            await FindOnlineAsync(SearchTrigger.Find);
+            await FindOnlineAsync(SearchTrigger.Find, remember: true);
         }
         else if (Link is null)
         {
@@ -874,6 +875,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
 
     private void ReplaceQuery(string text)
     {
+        _failedCopy = null;
         Query = text;
         ScrollOffset = 0;
         QueryReplaced?.Invoke(text);
@@ -959,11 +961,11 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
             : SearchScreenState.Results;
     }
 
-    private async Task RememberAsync(SearchKind? kind, long id, string? path)
+    private async Task RememberAsync(SearchKind? kind = null, long id = 0, string? path = null, string? query = null)
     {
         try
         {
-            await _history.RecordQueryAsync(ShownQuery);
+            await _history.RecordQueryAsync(query ?? ShownQuery);
             if (kind is { } opened)
             {
                 await _history.RecordObjectAsync(opened, id, path);
