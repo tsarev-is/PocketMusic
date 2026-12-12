@@ -37,6 +37,7 @@ public sealed class OtherSourceSearchIntentTests
 
     [TestCase("Title from the source", false, LinkType.Unknown, SearchChip.All, null)]
     [TestCase("Track name", true, LinkType.Track, SearchChip.Tracks, RawKind.Track)]
+    [TestCase("Airbag", true, LinkType.Unknown, SearchChip.Tracks, RawKind.Track)]
     [TestCase("Title from the source", true, LinkType.Album, SearchChip.Albums, RawKind.Album)]
     public void LinkUsesItsArtistAndResolvedTitle(string title, bool recordedBySource, LinkType type, SearchChip chip, RawKind? kind)
     {

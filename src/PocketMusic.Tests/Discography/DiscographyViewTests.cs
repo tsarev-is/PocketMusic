@@ -604,6 +604,41 @@ public sealed class DiscographyViewTests
     }
 
     [AvaloniaTest]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AnAppleAlbumLinkAndTheAlbumItOpensJournalOnlyTheResolutionAndTheSearch(bool openedByTheLink)
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(u => u.Host == "itunes.apple.com", File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Tests",
+            "Sources", "Links", "Fixtures", "apple-album.json")));
+        rig.Metadata.Network.Json(FakeWeb.Path("/youtubei/v1/browse"), DiscographyRig.SearchPage("ok-computer-album-page.json"));
+        var boundary = new Core.Metadata.Outbound.OutboundBoundary(rig.Metadata.Journal, rig.Metadata.Services, () => true,
+            rig.Work.Library.Log.For<Core.Metadata.Outbound.OutboundBoundary>());
+        using var resolver = new Core.Sources.Links.MusicLinkResolver(
+            new Core.Networking.OutboundHttpClientFactory(boundary).CreateClient(rig.Metadata.Network),
+            Core.Metadata.MetadataUserAgent.ForBuild("0.5.0"), rig.Work.Library.Time, rig.Work.Library.Log.For<Core.Sources.Links.MusicLinkResolver>());
+        var link = Core.Sources.Links.MusicLinks.Parse("https://music.apple.com/us/album/ok-computer/1097861387")!;
+        var target = (await resolver.ResolveAsync(link, default)).Query!;
+        var search = Core.Metadata.Outbound.OutboundIntent.Search(true, Core.Metadata.Outbound.SearchTrigger.MusicLink, target.SearchText)!;
+        await using var view = new Screen(rig);
+
+        view.Shell.Navigator.Open(new NetworkAlbumRef("MPREb_okcomputer", "OK Computer", "Radiohead")
+        {
+            SharedLink = link, LinkSearch = openedByTheLink ? search : null,
+        });
+        view.WaitFor(() => view.HasButton("Скачать альбом"));
+
+        var journal = await rig.Metadata.Journal.ReadAsync();
+        Assert.That(journal.Select(entry => (entry.Operation, entry.Provider)).Distinct(), Is.EquivalentTo(new[]
+        {
+            (Core.Metadata.Outbound.OutboundOperation.MusicLinkResolve, Core.Metadata.Outbound.OutboundProvider.AppleMusic),
+            (openedByTheLink ? Core.Metadata.Outbound.OutboundOperation.SourceSearch : Core.Metadata.Outbound.OutboundOperation.ArtistCatalog,
+                Core.Metadata.Outbound.OutboundProvider.YouTubeMusic),
+        }));
+        Assert.That(journal.All(entry => entry.Ok), Is.True);
+    }
+
+    [AvaloniaTest]
     public async Task NetworkAlbumKeepsAtLeastTwelveTitleCharactersAndPutsMetadataBelowAtDoubleScale()
     {
         await using var rig = await DiscographyRig.CreateAsync();

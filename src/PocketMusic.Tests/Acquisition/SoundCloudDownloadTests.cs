@@ -330,6 +330,9 @@ public sealed class SoundCloudDownloadTests
         Assert.That(job.SourceId, Is.EqualTo("386265671"));
         Assert.That(job.Link?.TitleResolved, Is.True);
         Assert.That(DownloadTexts.RowName(job), Does.StartWith("Ссылка „God's Plan“"));
+        var other = PocketMusic.Search.SearchIntent.FromDownload(job);
+        Assert.That((other.Query, other.Chip), Is.EqualTo(("Drake God's Plan", PocketMusic.Core.Search.SearchChip.Tracks)),
+            "«Другой источник» searches the track the source named");
     }
 
     [Test]

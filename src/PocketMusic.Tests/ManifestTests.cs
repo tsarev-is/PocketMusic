@@ -250,6 +250,55 @@ public sealed class ManifestTests
     }
 
     [Test]
+    public void WidgetIntentsAreBuiltAgainAtEveryStartOfTheProcessAndPlayStartsTheServiceItself()
+    {
+        // A force stop cancels the PendingIntents of the widget: any start of the process draws them anew.
+        var root = RepositoryPaths.File("src", "PocketMusic.Android");
+        var application = File.ReadAllText(Path.Combine(root, "MainApplication.cs"));
+        var receivers = File.ReadAllText(Path.Combine(root, "Widget", "PlaybackWidgetProvider.cs"));
+        var renderer = File.ReadAllText(Path.Combine(root, "Widget", "WidgetRenderer.cs"));
+        var onCreate = application[application.IndexOf("public override void OnCreate()", StringComparison.Ordinal)..];
+        var start = application[application.IndexOf("private static async Task StartLibraryAsync(", StringComparison.Ordinal)..];
+        var redraw = application[application.IndexOf("private static async Task RedrawWidgetAsync(", StringComparison.Ordinal)..];
+        var playPause = renderer[renderer.IndexOf("private PendingIntent? PlayPause()", StringComparison.Ordinal)..];
+        var service = File.ReadAllText(Path.Combine(root, "Playback", "PlaybackService.cs"));
+        string Body(string signature)
+        {
+            var body = service[service.IndexOf(signature, StringComparison.Ordinal)..];
+            return body[..body.IndexOf("\n    }", StringComparison.Ordinal)];
+        }
+        var permissions = Manifest().Root!.Elements("uses-permission").Select(e => (string?)e.Attribute(Android + "name"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(onCreate[..onCreate.IndexOf("CustomizeAppBuilder", StringComparison.Ordinal)], Does.Contain("await StartLibraryAsync(Services)"));
+            Assert.That(start[..start.IndexOf("Library start failed.", StringComparison.Ordinal)], Does.Contain("_ = RedrawWidgetAsync(services, logger);"));
+            Assert.That(redraw[..redraw.IndexOf("catch (Exception", StringComparison.Ordinal)],
+                Does.Contain("LibraryDbWriter>().Ready").And.Contain("Widget.WidgetRenderer>().Updates.RefreshAsync()"));
+            Assert.That(receivers, Does.Contain("WidgetRestartReceiver\", Exported = false")
+                .And.Contain("[IntentFilter([Intent.ActionBootCompleted, Intent.ActionMyPackageReplaced])]"));
+            Assert.That(permissions, Does.Contain("android.permission.RECEIVE_BOOT_COMPLETED"));
+            Assert.That(playPause[..playPause.IndexOf("\n    }", StringComparison.Ordinal)], Does.Contain("typeof(Playback.PlaybackService)")
+                .And.Contain(".SetAction(Playback.PlaybackService.WidgetPlayAction)")
+                .And.Contain("PendingIntent.GetForegroundService(_context, Resource.Id.widget_play, intent, Flags)"));
+            Assert.That(renderer, Does.Not.Contain("MediaButtonReceiver"), "no receiver between ▶ and the service");
+
+            // The service holds the foreground before anything else and passes the press on as a media button; a queue that cannot
+            // be resumed lets the foreground go, stops the service and draws the widget again.
+            var command = Body("public override StartCommandResult OnStartCommand(");
+            Assert.That(command.IndexOf("PromoteForWidget();", StringComparison.Ordinal), Is.GreaterThan(0)
+                .And.LessThan(command.IndexOf("return base.OnStartCommand(press, flags, startId);", StringComparison.Ordinal)));
+            Assert.That(command, Does.Contain("SetAction(Intent.ActionMediaButton)").And.Contain("Keycode.MediaPlayPause")
+                .And.Contain("_handler.PostDelayed(_widgetStartCheck"));
+            Assert.That(Body("private void PromoteForWidget()"), Does.Contain("DefaultMediaNotificationProvider.DefaultNotificationId")
+                .And.Contain("NotificationForegroundService.Deferred").And.Contain("ForegroundService.TypeMediaPlayback"));
+            Assert.That(Body("private void EndWidgetStart(bool resumed)"), Does.Contain("StopForeground(StopForegroundFlags.Remove);")
+                .And.Contain("StopSelf(startId);").And.Contain("_widget.Updates.RefreshAsync()"));
+            Assert.That(Body("internal Task<MediaSession.MediaItemsWithStartPosition> ResumeAsync("),
+                Does.Contain("Post(() => EndWidgetStart(resumed: false));"));
+        });
+    }
+
+    [Test]
     public void HomeWidgetUsesSystemCornersAndBothPalettes()
     {
         var corners = Resource("drawable", "widget_background").Element("corners")!;

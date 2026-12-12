@@ -30,6 +30,7 @@ internal sealed record DiscographyAlbumRef(DiscographyArtist Artist, CatalogRele
     internal DiscographyEdition? Prepared { get; init; }
     internal SearchCopyOrigin? SourceCopy { get; init; }
     internal MusicLink? SharedLink { get; init; }
+    internal Core.Metadata.Outbound.OutboundIntent? LinkSearch { get; init; }
 }
 
 /// <summary>
@@ -89,6 +90,7 @@ public sealed class DiscographyPages(IServiceProvider services)
             Prepared = target.Prepared,
             SourceCopy = new(target.Source, target.BrowseId),
             SharedLink = target.SharedLink,
+            LinkSearch = target.LinkSearch,
         };
 
     private Control Album(DiscographyAlbumRef target) => new DiscographyAlbumView(new(target, this), this);

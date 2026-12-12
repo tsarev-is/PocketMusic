@@ -31,7 +31,10 @@ internal static class SmartRuleCompiler
             : new("SELECT NULL id, 0 duration, 0 ord WHERE 0", []);
     }
 
-    internal static SmartSelection Compile(SqliteConnection c, SmartRules rules, TimeProvider time, long? trackId = null)
+    // A playlist file keeps the tracks whose files are not on the phone at the moment (still sought after a restore): with
+    // missingFiles the rules see the last known file of such a track as if it were there.
+    internal static SmartSelection Compile(SqliteConnection c, SmartRules rules, TimeProvider time, long? trackId = null,
+        bool missingFiles = false)
     {
         rules.Validate();
         var now = time.GetLocalNow();
@@ -121,11 +124,13 @@ internal static class SmartRuleCompiler
         var cost = limit.Kind == "minutes" ? "coalesce(rec.duration_ms,f.duration_ms,0)" : "f.size";
         var sum = budget ? $",sum({cost}) OVER (ORDER BY {order},t.id) spent" : "";
         const string fields = "t.id, coalesce(rec.duration_ms,f.duration_ms,0) duration";
+        var files = missingFiles ? "ff.publish_state IN ('published','missing')" : "ff.publish_state='published'";
+        var fileOrder = missingFiles ? "ff.publish_state='published' DESC," : "";
         var source = $"""
             FROM track t JOIN recording rec ON rec.id=t.recording_id
             LEFT JOIN release r ON r.id=t.release_id
             JOIN file f ON f.id=(SELECT tf.file_id FROM track_file tf JOIN file ff ON ff.id=tf.file_id
-                WHERE tf.track_id=t.id AND ff.publish_state='published' ORDER BY tf.is_primary DESC,tf.file_id LIMIT 1)
+                WHERE tf.track_id=t.id AND {files} ORDER BY {fileOrder}tf.is_primary DESC,tf.file_id LIMIT 1)
             {stats}
             WHERE t.state='active' AND t.hidden_at IS NULL AND r.hidden_at IS NULL
               AND {PlayableFeedback}

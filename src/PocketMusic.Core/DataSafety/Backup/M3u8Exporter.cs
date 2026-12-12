@@ -9,8 +9,9 @@ namespace PocketMusic.Core.DataSafety.Backup;
 
 /// <summary>
 /// Writes the owner's playlists as M3U8 files into the visible folder <c>Music/PocketMusic/Playlists/</c>, one per playlist,
-/// so a collection copied to a PC keeps its playlists. Playlists of kind <c>generated</c> (подборки) are not written. The
-/// folder is not read by the scanner and not touched by the reconciliation.
+/// so a collection copied to a PC keeps its playlists. Playlists of kind <c>generated</c> (подборки) are not written. A track
+/// without a file on the phone keeps its line with the last known path. The folder is not read by the scanner and not touched
+/// by the reconciliation.
 /// </summary>
 public sealed class M3u8Exporter
 {
@@ -276,7 +277,7 @@ public sealed class M3u8Exporter
             {
                 // Fail closed on unknown versions, invalid fields and any dependency on private data.
                 if (SmartRules.Parse(playlist.Rules) is not { UsesHistory: false } rules) continue;
-                var selection = SmartRuleCompiler.Compile(connection, rules, _clock);
+                var selection = SmartRuleCompiler.Compile(connection, rules, _clock, missingFiles: true);
                 from = selection.Entries;
                 args = selection.Parameters;
             }
@@ -294,16 +295,20 @@ public sealed class M3u8Exporter
                 SELECT (SELECT group_concat(name, ', ') FROM (
                     SELECT a.name FROM recording_artist ra JOIN artist a ON a.id=ra.artist_id
                     WHERE ra.role='primary' AND ra.recording_id=t.recording_id ORDER BY ra.position)),
-                    f.path, COALESCE(f.duration_ms, r.duration_ms), COALESCE(t.title_override, r.title)
+                    f.path, COALESCE(f.duration_ms, r.duration_ms), COALESCE(t.title_override, r.title), f.publish_state
                 FROM {from} pi
                 JOIN track t ON t.id = pi.track_id
                 JOIN recording r ON r.id = t.recording_id
-                JOIN v_track_playable_file pf ON pf.track_id = t.id
-                JOIN file f ON f.id = pf.file_id
+                JOIN file f ON f.id = (
+                    SELECT f2.id FROM track_file tf2 JOIN file f2 ON f2.id = tf2.file_id
+                    WHERE tf2.track_id = t.id AND f2.publish_state IN ('published', 'missing')
+                    ORDER BY f2.publish_state = 'published' DESC, tf2.is_primary DESC, f2.id
+                    LIMIT 1)
                 WHERE t.state = 'active'
                 ORDER BY pi.pos
                 """,
-                r => (Artist: r.GetStringOrNull(0), Path: r.GetString(1), Duration: r.GetInt64OrNull(2), Title: r.GetString(3)), args);
+                r => (Artist: r.GetStringOrNull(0), Path: KnownPath(r.GetString(1), r.GetString(4)), Duration: r.GetInt64OrNull(2), Title: r.GetString(3)),
+                args);
             var content = new StringBuilder("#EXTM3U\n");
             foreach (var item in items)
             {
@@ -317,6 +322,19 @@ public sealed class M3u8Exporter
         }
 
         return result;
+    }
+
+    // A track whose file is not on the phone (still being found after a restore, or gone) keeps its line with the last known path:
+    // a playlist file is never rewritten shorter because files are temporarily missing. A row moved aside by a restore
+    // (path + ".missing-<id>") is written with its original path.
+    private static string KnownPath(string path, string state)
+    {
+        if (state != "missing")
+            return path;
+        var marker = path.LastIndexOf(".missing-", StringComparison.Ordinal);
+        return marker > 0 && path.AsSpan(marker + ".missing-".Length) is { Length: > 0 } id && id.IndexOfAnyExceptInRange('0', '9') < 0
+            ? path[..marker]
+            : path;
     }
 
     private static string OneLine(string text)

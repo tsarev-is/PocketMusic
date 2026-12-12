@@ -156,6 +156,13 @@ public sealed class SearchHistory
         Changed?.Invoke();
     }
 
+    // The first start reads the lists while the migrations still run: wait for the schema rather than fail on a missing table.
+    private async Task<T> ReadAsync<T>(Func<SqliteConnection, T> read)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _database.ReadAsync(read).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Reads the recent queries, the newest first.
     /// </summary>
@@ -164,7 +171,7 @@ public sealed class SearchHistory
     /// </returns>
     public Task<IReadOnlyList<RecentQuery>> QueriesAsync()
     {
-        return _database.ReadAsync<IReadOnlyList<RecentQuery>>(c => c.Query(
+        return ReadAsync<IReadOnlyList<RecentQuery>>(c => c.Query(
             "SELECT id, query FROM search_history ORDER BY id DESC LIMIT @limit",
             r => new RecentQuery(r.GetInt64(0), r.GetString(1)),
             ("@limit", SearchTuning.RecentQueries)));
@@ -178,7 +185,7 @@ public sealed class SearchHistory
     /// </returns>
     public Task<IReadOnlyList<RecentObject>> ObjectsAsync()
     {
-        return _database.ReadAsync<IReadOnlyList<RecentObject>>(c =>
+        return ReadAsync<IReadOnlyList<RecentObject>>(c =>
         {
             var rows = c.Query(
                 "SELECT object_type, object_id FROM search_recent_object ORDER BY rowid DESC LIMIT @limit",
@@ -236,7 +243,7 @@ public sealed class SearchHistory
     /// </returns>
     public Task<IReadOnlyList<SearchGenre>> GenresAsync()
     {
-        return _database.ReadAsync<IReadOnlyList<SearchGenre>>(c => c.Query(
+        return ReadAsync<IReadOnlyList<SearchGenre>>(c => c.Query(
             """
             SELECT min(g.genre), count(DISTINCT t.id),
                 (SELECT group_concat(sha, ',') FROM (

@@ -344,6 +344,139 @@ public sealed class CrossfaderTests
         Assert.That(finished, Is.EqualTo(1));
     }
 
+    [Test]
+    public void TheNextTrackStartsAheadByTheDelayOfItsOutputAndTheOverlapLastsThePlannedTime()
+    {
+        var rig = new Rig(new(TransitionStyle.Crossfade, 6_000, 1, 2), FadeCurve.StartLatencyMs);
+        rig.Deck.StartLatencyMs = 150;
+        var started = new List<CrossfadeStart>();
+        rig.Crossfader.Started += started.Add;
+        rig.RunUntil(() => rig.Deck.Incoming != IncomingState.None);
+        rig.Deck.Incoming = IncomingState.Ready;
+
+        rig.RunUntil(() => started.Count > 0);
+        Assert.That(started.Single(), Is.EqualTo(new CrossfadeStart(1, 2, Length - 6_000 - 150, 6_000)), "started 150 ms ahead");
+        rig.RunUntil(() => rig.Deck.LeadPositionMs > 0);
+        var heard = rig.NowMs - FadeCurve.StepMs;
+        Assert.That(rig.Deck.OutgoingPositionMs - FadeCurve.StepMs, Is.EqualTo(Length - 6_000).Within(FadeCurve.StepMs),
+            "the next track is heard where the planned overlap begins");
+        Assert.That(rig.Deck.Volumes.SkipLast(1).Distinct().Single(), Is.EqualTo((0f, 1f)), "the old track keeps its volume until then");
+
+        rig.Advance(3_000);
+        var (lead, outgoing) = rig.Deck.Volumes.Last();
+        Assert.That(lead, Is.EqualTo(outgoing).Within(0.01), "half way both play at equal power");
+        rig.RunUntil(() => !rig.Crossfader.IsMixing);
+        Assert.Multiple(() =>
+        {
+            Assert.That(rig.NowMs - heard, Is.EqualTo(6_000).Within(50), "6 000 ±50 ms of overlap");
+            Assert.That(rig.Crossfader.StartLatencyMs, Is.EqualTo(150).Within(FadeCurve.StepMs));
+        });
+    }
+
+    [Test]
+    public void TheMeasuredDelayMovesTheNextStart()
+    {
+        var rig = new Rig(new(TransitionStyle.Crossfade, 6_000, 1, 2));
+        rig.Deck.StartLatencyMs = 120;
+        var started = new List<CrossfadeStart>();
+        rig.Crossfader.Started += started.Add;
+        rig.RunUntil(() => rig.Deck.Incoming != IncomingState.None);
+        rig.Deck.Incoming = IncomingState.Ready;
+        rig.RunUntil(() => started.Count > 0);
+        rig.RunUntil(() => !rig.Crossfader.IsMixing);
+        Assert.That(started[0].StartPositionMs, Is.EqualTo(Length - 6_000), "nothing was measured before the first crossfade");
+        Assert.That(rig.Crossfader.StartLatencyMs, Is.EqualTo(120).Within(FadeCurve.StepMs), "measured from the first crossfade");
+
+        rig.Crossfader.Plan = new(TransitionStyle.Crossfade, 6_000, 2, 3);
+        rig.RunUntil(() => rig.Deck.Incoming != IncomingState.None);
+        rig.Deck.Incoming = IncomingState.Ready;
+        rig.RunUntil(() => started.Count > 1);
+        rig.RunUntil(() => rig.Deck.LeadPositionMs > 0);
+        var heardFrom = rig.Deck.OutgoingPositionMs - FadeCurve.StepMs;
+        Assert.That(started[1], Is.EqualTo(new CrossfadeStart(2, 3, Length - 6_000 - rig.Crossfader.StartLatencyMs, 6_000)));
+        Assert.That(heardFrom, Is.EqualTo(Length - 6_000).Within(FadeCurve.StepMs), "the second track is heard on time");
+    }
+
+    [Test]
+    public void ADelayLongerThanEstimatedEndsTheFadeWithTheOldTrackAndTheNextOneStartsEarlierByIt()
+    {
+        var rig = new Rig(new(TransitionStyle.Crossfade, 6_000, 1, 2), 100);
+        rig.Deck.StartLatencyMs = 400;
+        rig.RunUntil(() => rig.Deck.Incoming != IncomingState.None);
+        rig.Deck.Incoming = IncomingState.Ready;
+        rig.RunUntil(() => rig.Crossfader.IsMixing);
+        rig.RunUntil(() => rig.Deck.LeadPositionMs > 0);
+        var heard = rig.NowMs - FadeCurve.StepMs;
+        rig.RunUntil(() => !rig.Crossfader.IsMixing);
+        Assert.Multiple(() =>
+        {
+            Assert.That(rig.NowMs - heard, Is.EqualTo(5_700).Within(50), "the overlap is what is left of the old track");
+            Assert.That(rig.Deck.Volumes[^2].Outgoing, Is.LessThan(0.03f), "the old track has faded out, not been cut off");
+            Assert.That(rig.Crossfader.StartLatencyMs, Is.EqualTo(400).Within(FadeCurve.StepMs), "a longer delay counts at once");
+        });
+
+        rig.Crossfader.Plan = new(TransitionStyle.Crossfade, 6_000, 2, 3);
+        rig.RunUntil(() => rig.Deck.Incoming != IncomingState.None);
+        rig.Deck.Incoming = IncomingState.Ready;
+        rig.RunUntil(() => rig.Crossfader.IsMixing);
+        rig.RunUntil(() => rig.Deck.LeadPositionMs > 0);
+        heard = rig.NowMs - FadeCurve.StepMs;
+        rig.RunUntil(() => !rig.Crossfader.IsMixing);
+        Assert.That(rig.NowMs - heard, Is.EqualTo(6_000).Within(50), "the next crossfade starts early enough");
+    }
+
+    [Test]
+    public void AShorterDelayLowersTheEstimateByHalves()
+    {
+        var rig = new Rig(new(TransitionStyle.Crossfade, 6_000, 1, 2), 400);
+        rig.Deck.StartLatencyMs = 100;
+        rig.RunUntil(() => rig.Deck.Incoming != IncomingState.None);
+        rig.Deck.Incoming = IncomingState.Ready;
+        rig.RunUntil(() => rig.Crossfader.IsMixing);
+        rig.RunUntil(() => rig.Deck.LeadPositionMs > 0);
+        var heard = rig.NowMs - FadeCurve.StepMs;
+        rig.RunUntil(() => !rig.Crossfader.IsMixing);
+        Assert.Multiple(() =>
+        {
+            Assert.That(rig.NowMs - heard, Is.EqualTo(6_000).Within(50), "a delay shorter than estimated keeps the whole overlap");
+            Assert.That(rig.Crossfader.StartLatencyMs, Is.EqualTo(250).Within(FadeCurve.StepMs));
+        });
+    }
+
+    [TestCase(true, 6_000)]
+    [TestCase(false, 5_700)]
+    public void ALateTickKeepsTheOverlapWhileTheOldTrackHasSoundAndOtherwiseEndsItWithTheTrack(bool soundLeft, long overlap)
+    {
+        // With sound left the planned overlap ends 3 s before the audible end; otherwise it ends with the file.
+        var plan = soundLeft
+            ? new TransitionPlan(TransitionStyle.Crossfade, 6_000, 1, 2) { StartMs = Length - 9_000, AudibleEndMs = Length - 1_000 }
+            : new TransitionPlan(TransitionStyle.Crossfade, 6_000, 1, 2);
+        var planEnd = soundLeft ? Length - 3_000 : Length;
+        var rig = new Rig(plan, 150);
+        rig.Deck.StartLatencyMs = 150;
+        var started = new List<CrossfadeStart>();
+        rig.Crossfader.Started += started.Add;
+        rig.RunUntil(() => rig.Deck.Incoming != IncomingState.None);
+        rig.Deck.Incoming = IncomingState.Ready;
+        rig.RunUntil(() => rig.Deck.LeadPositionMs >= planEnd - 6_000 - 150 - FadeCurve.StepMs);
+        Assert.That(rig.Crossfader.IsMixing, Is.False);
+
+        // The handler runs 300 ms late, twice: at the start and while the next track is still silent.
+        rig.Stall(300);
+        rig.RunUntil(() => rig.Crossfader.IsMixing);
+        rig.Stall(300);
+        rig.RunUntil(() => rig.Deck.Volumes.Last().Lead > 0);
+        var heard = planEnd - 6_000 + 300;
+        rig.RunUntil(() => !rig.Crossfader.IsMixing);
+        Assert.Multiple(() =>
+        {
+            Assert.That(started.Single().DurationMs, Is.EqualTo(overlap), "the overlap the old track has room for");
+            Assert.That(rig.Deck.OutgoingPositionMs - heard, Is.EqualTo(overlap).Within(50));
+            Assert.That(rig.Deck.Volumes[^2].Outgoing, Is.LessThan(0.03f), "faded out, not cut off");
+            Assert.That(rig.Crossfader.StartLatencyMs, Is.EqualTo(150).Within(FadeCurve.StepMs), "a late tick does not count as delay");
+        });
+    }
+
     private static Rig Mixing()
     {
         var rig = new Rig(new(TransitionStyle.Crossfade, 4_000, 1, 2));
@@ -355,7 +488,7 @@ public sealed class CrossfaderTests
 
     private sealed class Rig
     {
-        internal Rig(TransitionPlan plan) => Crossfader = new(Deck) { Plan = plan };
+        internal Rig(TransitionPlan plan, long startLatencyMs = 0) => Crossfader = new(Deck, startLatencyMs) { Plan = plan };
 
         internal FakeDeck Deck { get; } = new();
         internal Crossfader Crossfader { get; }
@@ -365,6 +498,13 @@ public sealed class CrossfaderTests
         {
             for (var step = 0; step < milliseconds; step += FadeCurve.StepMs)
                 Tick();
+        }
+
+        // The handler of the player thread runs late: time passes without a step.
+        internal void Stall(int milliseconds)
+        {
+            NowMs += milliseconds;
+            Deck.Advance(milliseconds);
         }
 
         internal void RunUntil(Func<bool> condition)
@@ -417,7 +557,10 @@ public sealed class CrossfaderTests
                 TwoDecodersMs += milliseconds;
             if (!LeadPlaying || LeadSuppressed)
                 return;
-            LeadPositionMs = Math.Min(LeadDurationMs ?? Length, LeadPositionMs + milliseconds);
+            // A started player is silent and keeps its position until its output starts.
+            var silent = Math.Min(_silentMs, milliseconds);
+            _silentMs -= silent;
+            LeadPositionMs = Math.Min(LeadDurationMs ?? Length, LeadPositionMs + milliseconds - silent);
             if (OutgoingActive)
             {
                 OutgoingPositionMs += milliseconds;
@@ -456,7 +599,15 @@ public sealed class CrossfaderTests
             OutgoingActive = true;
             Incoming = IncomingState.None;
             NextNatively();
+            _silentMs = StartLatencyMs;
         }
+
+        /// <summary>
+        /// How long a started player takes to sound.
+        /// </summary>
+        public long StartLatencyMs { get; set; }
+
+        private long _silentMs;
 
         public void SetMix(float lead, float outgoing) => Volumes.Add((lead, outgoing));
 

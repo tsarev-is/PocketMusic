@@ -49,8 +49,8 @@ public sealed class MusicLinkResolver(HttpClient client, MetadataUserAgent agent
                 OutboundProvider.AppleMusic => Apple(link, await JsonAsync(
                     $"https://itunes.apple.com/lookup?id={link.Id}&country={link.Country}", ct, token).ConfigureAwait(false)),
                 OutboundProvider.Spotify => await SpotifyAsync(link, ct, token).ConfigureAwait(false),
-                OutboundProvider.YandexMusic or OutboundProvider.Shazam =>
-                    MusicPage.Read(link, await HeadAsync(link.Url, ct, token).ConfigureAwait(false)),
+                OutboundProvider.YandexMusic => MusicPage.Read(link, await HeadAsync(link.Url, ct, token).ConfigureAwait(false)),
+                OutboundProvider.Shazam => await ShazamAsync(link, ct, token).ConfigureAwait(false),
                 _ => null,
             };
             ct.ThrowIfCancellationRequested();
@@ -116,6 +116,68 @@ public sealed class MusicLinkResolver(HttpClient client, MetadataUserAgent agent
             page = [];
         }
         return MusicPage.Read(link, page, title);
+    }
+
+    // The page of a Shazam song can describe another recording than the ID in its address (HUGEL & SOLTO for the Apple Music
+    // song 1559523359 «Never Gonna Give You Up (2022 Remaster)», release check 12.12.2026), and it names neither the ID nor an ISRC.
+    // The ID of a /song/ address is an Apple Music song ID: its record decides, title and artist, whatever the page says. The page is
+    // read only when Apple does not know the ID or names another title than the address; it counts when its title agrees with the
+    // name in the address (or the address has none), otherwise the search falls back to that name. A /track/ address carries
+    // Shazam's own ID, which has no public lookup: its page is checked against the name in the address only.
+    private async Task<LinkQuery?> ShazamAsync(MusicLink link, CancellationToken token, CancellationToken owner)
+    {
+        var slug = link.Kind == MusicLinkKind.Track ? link.Slug : null;
+        if (link.Kind == MusicLinkKind.Track && link.Url.Contains("/song/", StringComparison.Ordinal) && link.Id is { } id)
+        {
+            var apple = Apple(link, await JsonAsync($"https://itunes.apple.com/lookup?id={id}&country=us", token, owner).ConfigureAwait(false));
+            if (apple is { Title.Length: > 0, Artist.Length: > 0 } && (slug is null || NamedBy(slug, apple.Title)))
+                return apple;
+            logger.LogInformation(apple is null
+                ? "The song ID of the Shazam address is unknown to Apple Music."
+                : "The song ID of the Shazam address names another title than the address.");
+        }
+
+        var page = MusicPage.Read(link, await HeadAsync(link.Url, token, owner).ConfigureAwait(false));
+        if (page is null || slug is null || NamedBy(slug, page.Title))
+            return page;
+        logger.LogInformation("The Shazam page did not describe the song of its address.");
+        return null;
+    }
+
+    /// <summary>
+    /// Tells whether a title is the one the name in an address was made from: at least half of the words of the name are in it.
+    /// </summary>
+    /// <param name="slug">
+    /// The name in the address, such as <c>never-gonna-give-you-up-2022-remaster</c>.
+    /// </param>
+    /// <param name="title">
+    /// The title of the recording.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> only when both can be compared and disagree.
+    /// </returns>
+    internal static bool NamedBy(string slug, string title)
+    {
+        var named = Words(slug);
+        var words = Words(title);
+        if (named.Count == 0 || words.Count == 0)
+            return true;
+        // An address spells a title of another script in Latin letters or drops it: such a pair cannot be compared.
+        if (!slug.Any(c => char.IsLetter(c) && c > '\u007f') && title.Any(c => char.IsLetter(c) && c > '\u007f'))
+            return true;
+        return 2 * named.Count(words.Contains) >= named.Count;
+    }
+
+    private static HashSet<string> Words(string text)
+    {
+        var plain = new System.Text.StringBuilder(text.Length);
+        foreach (var c in text.Normalize(System.Text.NormalizationForm.FormD))
+        {
+            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.NonSpacingMark || c is '\'' or '\u2019')
+                continue;
+            plain.Append(char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : ' ');
+        }
+        return plain.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
     }
 
     private static LinkQuery? Deezer(MusicLink link, JsonElement root)

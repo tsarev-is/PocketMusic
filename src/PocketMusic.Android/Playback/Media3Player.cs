@@ -19,7 +19,7 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
     Action<string>? previewReceived = null)
     : IPlaybackPlayer, IPreviewPlayer, IRadioPlayer, IEpisodePlayer
 {
-    private readonly Crossfader _crossfader = new(decks.Deck);
+    private readonly Crossfader _crossfader = new(decks.Deck, FadeCurve.StartLatencyMs);
 
     public void InvalidateArtwork() => artwork.Invalidate();
 

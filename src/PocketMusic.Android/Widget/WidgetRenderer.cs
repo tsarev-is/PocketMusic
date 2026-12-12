@@ -5,7 +5,6 @@ using Android.Graphics;
 using Android.Util;
 using Android.Views;
 using Android.Widget;
-using AndroidX.Media3.Session;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Playback;
@@ -163,12 +162,12 @@ internal sealed class WidgetRenderer
         }
     }
 
+    // ▶ starts the playback service itself, without a receiver in between: a process that is not running comes up as the service
+    // that resumes the saved queue. Its own action lets the service hold the foreground at once and let go when nothing can play.
     private PendingIntent? PlayPause()
     {
-        using var key = new KeyEvent(KeyEventActions.Down, Keycode.MediaPlayPause);
-        using var intent = new Intent(_context, typeof(MediaButtonReceiver))
-            .SetAction(Intent.ActionMediaButton)!.PutExtra(Intent.ExtraKeyEvent, key);
-        return PendingIntent.GetBroadcast(_context, Resource.Id.widget_play, intent, Flags);
+        using var intent = new Intent(_context, typeof(Playback.PlaybackService)).SetAction(Playback.PlaybackService.WidgetPlayAction)!;
+        return PendingIntent.GetForegroundService(_context, Resource.Id.widget_play, intent, Flags);
     }
 
     // Media3's receiver drops skip events on API 26+. A paused skip must not start a foreground service.

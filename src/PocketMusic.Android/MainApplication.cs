@@ -904,6 +904,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
 
             // The names the app gave to mixes, recaps and the unknown artist follow the interface language.
             _ = RefreshLocalizedNamesAsync(services, logger);
+
+            // The widget is drawn anew: a force stop has cancelled its buttons.
+            _ = RedrawWidgetAsync(services, logger);
             await services.GetRequiredService<LibraryStartup>().StartAsync().ConfigureAwait(false);
             await services.GetRequiredService<PocketMusic.Core.Sources.Imports.AccountTransferService>().RecoverAsync().ConfigureAwait(false);
 
@@ -966,6 +969,21 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         // The widget draws the same playback state again, now in the new language, even when the playback service is stopped.
         _ = services.GetRequiredService<Widget.WidgetRenderer>().Updates.RefreshAsync();
         _ = RefreshLocalizedNamesAsync(services, logger);
+    }
+
+    // A force stop cancels the PendingIntents of the widget, and the launcher keeps the dead buttons until the widget is drawn again:
+    // every start of the process (the app opened, a maintenance job, a boot, an update) draws it anew once the database is ready.
+    private static async Task RedrawWidgetAsync(IServiceProvider services, ILogger logger)
+    {
+        try
+        {
+            await services.GetRequiredService<LibraryDbWriter>().Ready.ConfigureAwait(false);
+            await services.GetRequiredService<Widget.WidgetRenderer>().Updates.RefreshAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning(exception, "The widget could not be drawn at the start of the process.");
+        }
     }
 
     private static async Task EnsureSearchIndexAsync(IServiceProvider services, ILogger logger)

@@ -26,6 +26,17 @@ public static class FadeCurve
     public const int PrepareAheadMs = 2_000;
 
     /// <summary>
+    /// The first estimate of how long a started player takes to sound, in milliseconds; the crossfade starts that much earlier and then
+    /// measures the delay itself. The release check of 12.12.2026 heard the next track 110 to 160 ms after the start.
+    /// </summary>
+    public const int StartLatencyMs = 150;
+
+    /// <summary>
+    /// The longest start delay of a player that is measured; a longer wait (buffering) is not taken for the delay of the output.
+    /// </summary>
+    public const int MaxStartLatencyMs = 500;
+
+    /// <summary>
     /// The gain of a fade-out.
     /// </summary>
     /// <param name="fraction">

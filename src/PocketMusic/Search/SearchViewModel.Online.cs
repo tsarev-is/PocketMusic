@@ -588,8 +588,11 @@ public sealed partial class SearchViewModel
         _onlineSearch is { } search ? search.ArtworkAsync(cacheOnly || Filter.Active ? null : _artworkIntent, url, sizePx, token)
             : Task.FromResult<byte[]?>(null);
 
+    // The cover of a result without a picture comes from the catalog of its artist. The results of a shared album link take only
+    // covers already on the phone: the link asked for the album, not for the catalogs of the artists in the results.
     internal Task<string?> FindAlbumCoverAsync(string artist, string album, bool cacheOnly, CancellationToken token) =>
-        _host.FindAlbumCoverAsync(artist, album, cacheOnly || Filter.Active || _onlineSearch?.HasNetwork != true ? null : _artworkIntent, token);
+        _host.FindAlbumCoverAsync(artist, album, cacheOnly || Filter.Active || _onlineSearch?.HasNetwork != true ||
+            Music is { Link.Kind: MusicLinkKind.Album } ? null : _artworkIntent, token);
 
     private async Task RunOnlineAsync(string query, OutboundIntent? intent, LinkQuery? target = null)
     {
@@ -640,7 +643,7 @@ public sealed partial class SearchViewModel
                     NetworkAlbumRef? page;
                     try
                     {
-                        page = await MatchingAlbumAsync(target, snapshot, checkedAlbums, opening.Token);
+                        page = await MatchingAlbumAsync(target, snapshot, checkedAlbums, intent, opening.Token);
                     }
                     catch (OperationCanceledException) when (opening.IsCancellationRequested)
                     {

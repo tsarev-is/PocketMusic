@@ -54,6 +54,11 @@ public sealed record NetworkAlbumRef(string BrowseId, string Title, string? Arti
 {
     internal Core.Acquisition.Discography.DiscographyEdition? Prepared { get; init; }
     internal MusicLink? SharedLink { get; init; }
+
+    /// <summary>
+    /// The search of the shared link that opened the page by itself: the page reads its album as part of that search.
+    /// </summary>
+    internal Core.Metadata.Outbound.OutboundIntent? LinkSearch { get; init; }
 }
 
 /// <summary>

@@ -96,6 +96,8 @@ internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, Discogra
         ServiceFailed = false;
         MissingPage = false;
         OnPropertyChanged(string.Empty);
+        // A page a shared link opened by itself reads its album and cover as part of the link's search.
+        using var reads = target.LinkSearch is { } search ? Core.Metadata.Outbound.OutboundIntent.BeginSearchReads(search) : null;
         try
         {
             IReadOnlyList<DiscographyEdition> editions = target.Prepared is { } prepared ? [prepared]

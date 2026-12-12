@@ -96,6 +96,8 @@ public sealed class MusicLinkResolverTests
         {
             "spotify" => [fixture + ".json", fixture + ".html"],
             "deezer" or "apple" => [fixture + ".json"],
+            // The ID of a Shazam song is looked up first; this one is unknown to Apple Music.
+            _ when fixture == "shazam-track" => ["empty.json", fixture + ".html"],
             _ => [fixture + ".html"],
         };
         var target = (await Read(address, files)).Query!;
@@ -106,7 +108,8 @@ public sealed class MusicLinkResolverTests
         Assert.That(_transport.Calls, Has.Count.EqualTo(files.Length));
         var entries = await _journal.ReadAsync();
         Assert.That(entries, Has.Count.EqualTo(files.Length));
-        Assert.That(entries.All(e => e.Provider == link.Service && e.Operation == OutboundOperation.MusicLinkResolve && e.Ok));
+        Assert.That(entries.All(e => (e.Provider == link.Service || fixture == "shazam-track" && e.Provider == OutboundProvider.AppleMusic) &&
+            e.Operation == OutboundOperation.MusicLinkResolve && e.Ok));
         switch (fixture)
         {
             case "spotify-track":
@@ -123,6 +126,72 @@ public sealed class MusicLinkResolverTests
                 break;
         }
     }
+
+    [TestCase("https://www.shazam.com/song/1559523359/never-gonna-give-you-up-2022-remaster", "shazam-song-other.html",
+        TestName = "The page of another recording is not read")]
+    [TestCase("https://www.shazam.com/song/1559523359/never-gonna-give-you-up-2022-remaster", "shazam-song-same-title.html",
+        TestName = "The page of the same title by another artist is not read")]
+    [TestCase("https://www.shazam.com/song/1559523359", "shazam-song-other.html", TestName = "An address without a name is read by its ID")]
+    public async Task AShazamSongAddressIsTheRecordingOfItsAppleSongId(string address, string page)
+    {
+        var target = (await Read(address, "apple-song-1559523359.json", page)).Query!;
+        var entries = await _journal.ReadAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(target, Is.Not.Null);
+            Assert.That((target.Artist, target.Title), Is.EqualTo(("Rick Astley", "Never Gonna Give You Up")));
+            Assert.That(target.Version, Is.EqualTo(RecordingVersion.Remaster));
+            Assert.That(target.Service, Is.EqualTo(OutboundProvider.Shazam));
+            Assert.That(_transport.Calls, Is.EqualTo(new[] { "https://itunes.apple.com/lookup?id=1559523359&country=us" }));
+            Assert.That(entries.Select(e => (e.Provider, e.Operation, e.Ok)), Is.EqualTo(new[]
+            {
+                (OutboundProvider.AppleMusic, OutboundOperation.MusicLinkResolve, true),
+            }));
+        });
+    }
+
+    [TestCase("apple-song-1559523359.json", TestName = "The song ID names another title too: the name in the address")]
+    [TestCase("empty.json", TestName = "The song ID is unknown: the name in the address")]
+    public async Task AShazamAddressWhoseRecordingCannotBeConfirmedFallsBackToItsName(string lookup)
+    {
+        const string address = "https://www.shazam.com/song/42/blue-monday";
+
+        var result = await Read(address, lookup, "shazam-song-other.html");
+
+        Assert.That(result.Query, Is.Null, "neither HUGEL & SOLTO nor Rick Astley is searched for «blue monday»");
+        Assert.That(_transport.Calls, Is.EqualTo(new[]
+        {
+            "https://itunes.apple.com/lookup?id=42&country=us", "https://www.shazam.com/song/42/blue-monday",
+        }));
+        Assert.That(MusicLinks.Fallback(address, result.Link), Is.EqualTo("blue monday"));
+    }
+
+    [TestCase("https://www.shazam.com/song/42/jamaican-bam-bam")]
+    [TestCase("https://www.shazam.com/song/42")]
+    public async Task AShazamSongIdUnknownToAppleLeavesThePageWhenNothingContradictsIt(string address)
+    {
+        var target = (await Read(address, "empty.json", "shazam-song-other.html")).Query;
+        Assert.That((target?.Artist, target?.Title), Is.EqualTo(("HUGEL & SOLTO (FR)", "Jamaican (Bam Bam)")));
+        Assert.That(_transport.Calls, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public async Task AShazamTrackAddressIsNotAnAppleId()
+    {
+        var result = await Read("https://www.shazam.com/track/20066955/blue-monday", "shazam-song-other.html");
+        Assert.That(result.Query, Is.Null);
+        Assert.That(_transport.Calls, Has.Count.EqualTo(1));
+    }
+
+    [TestCase("never-gonna-give-you-up-2022-remaster", "Never Gonna Give You Up (2022 Remaster)", true)]
+    [TestCase("never-gonna-give-you-up-2022-remaster", "Jamaican (Bam Bam)", false)]
+    [TestCase("dont-stop-me-now", "Don't Stop Me Now", true)]
+    [TestCase("beyonce-halo", "Beyoncé Halo", true)]
+    [TestCase("gruppa-krovi", "Группа крови", true)]
+    [TestCase("группа-крови", "Кукушка", false)]
+    public void TheNameInTheAddressConfirmsTheTitle(string slug, string title, bool expected) =>
+        Assert.That(MusicLinkResolver.NamedBy(slug, title), Is.EqualTo(expected));
 
     [TestCase("lovely - Single", "lovely")]
     [TestCase("No Time To Die - Single", "No Time To Die")]

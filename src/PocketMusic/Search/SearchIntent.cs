@@ -72,10 +72,11 @@ public sealed class SearchIntent(string query, SearchChip chip, SearchCopyOrigin
         if (title.Length == 0)
             return ("", null);
 
-        return (QueryOf(job.Artist, title), job.Link?.Type switch
+        // A source that named the failed item of an address it could not type (soundcloud.com/<account>/<name>) named one track.
+        return (QueryOf(job.Artist, title), job.Link switch
         {
-            LinkType.Track => RawKind.Track,
-            LinkType.Album => RawKind.Album,
+            { Type: LinkType.Track } or { Type: LinkType.Unknown, TitleResolved: true } => RawKind.Track,
+            { Type: LinkType.Album } => RawKind.Album,
             _ => null,
         });
     }

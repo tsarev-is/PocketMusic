@@ -233,9 +233,21 @@ public sealed class MusicLinkViewTests
         screen.Source.Results = _ => [Raws.Album("MPREb_a", "OK Computer", "Radiohead")];
         screen.Rig.Host.Edition = new("a", "a", "OK Computer", "Radiohead", null, null, true,
             Enumerable.Range(1, 12).Select(i => new Core.Acquisition.Discography.DiscographyTrack(i, 1, i, "Track", null)).ToList());
+        var run = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
+        screen.Source.BeforeAnswer = (intent, _) =>
+        {
+            run.TrySetResult(intent.RunId);
+            return Task.CompletedTask;
+        };
         await screen.Model.ShareMusicLinkAsync(MusicLinks.Parse(Album)!, Album);
         var page = screen.Rig.Host.Opened.OfType<NetworkAlbumRef>().Single();
         Assert.That(page.Prepared, Is.SameAs(screen.Rig.Host.Edition));
+        // Neither the tracklist read nor the page the link opened by itself is an artist catalog the owner opened.
+        var search = await run.Task;
+        Assert.That((screen.Rig.Host.EditionIntent?.Operation, screen.Rig.Host.EditionIntent?.RunId),
+            Is.EqualTo(((OutboundOperation?)OutboundOperation.SourceSearch, (Guid?)search)));
+        Assert.That((page.LinkSearch?.Operation, page.LinkSearch?.RunId), Is.EqualTo(((OutboundOperation?)OutboundOperation.SourceSearch, (Guid?)search)));
+        Assert.That(OutboundIntent.ArtistDiscography.Operation, Is.EqualTo(OutboundOperation.ArtistCatalog), "the scope ends with the read");
     }
 
     [AvaloniaTest]

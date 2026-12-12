@@ -535,6 +535,33 @@ public sealed class DownloadsViewTests
     }
 
     [AvaloniaTest]
+    public async Task OtherSourceOfASharedSoundCloudTrackSearchesUnderTracks()
+    {
+        var youtube = new FakeSource { Results = _ => [Raws.Track("other", "Airbag", "Radiohead")] };
+        await using var s = Screen.Create(sources: [youtube]);
+        var link = DownloadLinks.Parse("https://soundcloud.com/radiohead/airbag")!;
+        Assert.That(link.Type, Is.EqualTo(LinkType.Unknown), "the address alone does not tell a track");
+        var (id, _) = await s.Store.EnqueueAsync(link.Request(youtubeEnabled: true));
+        await s.Store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.SubscriptionOnly,
+            j => j with { Artist = "Radiohead", Title = "Airbag", SourceId = "42", Link = j.Link! with { TitleResolved = true } });
+        s.Open();
+        await s.RefreshAsync();
+
+        s.Shell.Click("DownloadAction.OtherSource." + id);
+        s.Settle();
+        ShellHarness.PumpUntil(() => s.Search.Online?.Searching == false);
+        s.Shell.Pump();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Shell.Get<TextBox>("SearchQuery").Text, Is.EqualTo("Radiohead Airbag"));
+            Assert.That(s.Search.Chip, Is.EqualTo(SearchChip.Tracks));
+            Assert.That(s.Shell.Get<Chip>("ChipTracks").Selected, Is.True);
+            Assert.That(s.Shell.Get<Chip>("ChipAll").Selected, Is.False);
+        });
+    }
+
+    [AvaloniaTest]
     [TestCase(false)]
     [TestCase(true)]
     public async Task OtherSourceFocusesSearchWhenTheRootCannotRunTheOnlineIntent(bool localSearch)

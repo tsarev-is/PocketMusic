@@ -87,6 +87,27 @@ public sealed class CarModeController : ObservableObject, IDisposable
 
     public void OpenSettings() => _access.OpenSettings();
 
+    /// <summary>
+    /// Reads the permission again: the owner may revoke it in the system settings while the app stays in memory.
+    /// </summary>
+    public void RefreshAccess()
+    {
+        if (!_edits.Wait(0))
+        {
+            // An edit in progress updates the state when it ends.
+            return;
+        }
+
+        try
+        {
+            Update();
+        }
+        finally
+        {
+            _edits.Release();
+        }
+    }
+
     public async Task ToggleAsync()
     {
         if (_toggling) return;

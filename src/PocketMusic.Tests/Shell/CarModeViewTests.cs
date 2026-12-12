@@ -474,4 +474,44 @@ public sealed class CarModeViewTests
             window.Close();
         }
     }
+
+    [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task RestoredSettingsAfterARevokedPermissionShowTheSwitchOffWithTheHint(bool reopened)
+    {
+        using var host = new CarHost { Granted = true };
+        host.Mode.SetVisible(true);
+        await host.Devices.SetEnabledAsync(true);
+        using var fixture = new SettingsViewFixture(carMode: host.Mode);
+        var view = new SettingsView(fixture.Model);
+        var window = DesignTestApp.Show(view);
+        SettingsRow Row(string label) => view.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Label == label);
+        const string toggle = "Режим машины в машине";
+        const string hint = "Нужен доступ к устройствам рядом";
+        try
+        {
+            Assert.That(Row(toggle).IsOn, Is.True);
+            Assert.That(Row(hint).IsVisible, Is.False);
+
+            // The system settings take the access away while the app stays in memory with Settings open.
+            host.Granted = false;
+            if (reopened)
+            {
+                window.Content = null;
+                window.Content = view;
+            }
+            else
+                host.Mode.RefreshAccess();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            Assert.That(Row(toggle).IsOn, Is.False);
+            Assert.That(Row(hint).IsVisible, Is.True);
+            Assert.That(host.Devices.Enabled, Is.False);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 }

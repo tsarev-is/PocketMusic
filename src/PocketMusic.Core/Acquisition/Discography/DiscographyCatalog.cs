@@ -430,7 +430,8 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
                 album.Artist ?? artist.Name, fromChannel ? null : album.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture), null, true,
                 album.Tracks.Select((t, i) => new DiscographyTrack(i + 1, 1, i + 1, t.Title ?? "", t.DurationMs, VideoId: t.VideoId)).ToList(),
                 CoverUrl: album.CoverUrl) { SearchCoverUrl = release.CoverUrl, PlaylistId = album.PlaylistId, BrowseId = album.BrowseId })];
-        if (!fromChannel)
+        // The channel of the artist is an artist page: a search never reads it by itself.
+        if (!fromChannel || OutboundIntent.InSearchReads)
             return [];
         var source = (await youtube.SourceEditionAsync(release, artist.Name, token).ConfigureAwait(false)).FirstOrDefault();
         return source is null ? [] : [await IdentifyAsync(new(release.Id, release.Id, release.Title, artist.Name, null, null, true,

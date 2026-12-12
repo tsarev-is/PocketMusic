@@ -178,6 +178,62 @@ public sealed class SearchScreenFindingsTests
     }
 
     [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ASharedAlbumLinkShowsOnlyCachedCatalogCoversForResultsWithoutAPicture(bool cached)
+    {
+        await using var catalog = await DiscographyRig.CreateAsync();
+        AlbumRoutes(catalog);
+        if (cached)
+            Assert.That(await catalog.Catalog.FindAlbumCoverAsync(Artist, Album, OutboundIntent.Search(true, SearchTrigger.Find, "creep"), default), Is.Not.Null);
+        var requestsBefore = catalog.Metadata.Network.Requests.Count;
+        var journalBefore = (await catalog.Metadata.Journal.ReadAsync()).Count;
+        var soulseek = Soulseek();
+        var youtube = new FakeSource { Results = _ => [Raws.Album("MPREb_a", Album, Artist)] };
+        var settings = new MemorySettings();
+        settings.Set(SearchViewModel.ModeKey, "FindAndDownload");
+        var rig = SearchRig.Start(golden: false, online: library => OnlineRig.Create(library, [soulseek, youtube]), settings: settings,
+            resolver: new AlbumLinkResolver());
+        await using var harness = rig.Harness;
+        harness.Navigator.Pages.Register<NetworkAlbumRef>(album => album, _ => new Border());
+        var lookups = new List<OutboundIntent?>();
+        var lookup = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Host.AlbumCover = async (artist, album, intent, token) =>
+        {
+            lookups.Add(intent);
+            var path = await catalog.Catalog.FindAlbumCoverAsync(artist, album, intent, token);
+            lookup.TrySetResult(path);
+            return path;
+        };
+
+        const string link = "https://music.apple.com/gb/album/pablo-honey/1";
+        await rig.Model.ShareMusicLinkAsync(PocketMusic.Core.Sources.Links.MusicLinks.Parse(link)!, link);
+        Assert.That(rig.Host.Opened.OfType<NetworkAlbumRef>().Single().Title, Is.EqualTo(Album), "the link opened its album");
+        harness.Shell.HandleBack();
+        harness.View.FinishTransitions();
+        ShellHarness.PumpUntil(() => lookup.Task.IsCompleted);
+        if (cached)
+            ShellHarness.PumpUntil(() => Row(rig)?.Cover.Source is Bitmap);
+
+        var journal = await catalog.Metadata.Journal.ReadAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Row(rig)!.Card.Primary.Raw.ThumbnailUrl, Is.Null, "the result has no picture of its own");
+            Assert.That(lookups, Is.Not.Empty.And.All.Null, "the catalog is read from the cache only");
+            Assert.That(lookup.Task.Result is not null, Is.EqualTo(cached));
+            Assert.That(catalog.Metadata.Network.Requests, Has.Count.EqualTo(requestsBefore), "no artist catalog is read");
+            Assert.That(journal, Has.Count.EqualTo(journalBefore));
+        });
+    }
+
+    private sealed class AlbumLinkResolver : PocketMusic.Core.Sources.Links.IMusicLinkResolver
+    {
+        public Task<PocketMusic.Core.Sources.Links.LinkResolution> ResolveAsync(PocketMusic.Core.Sources.Links.MusicLink link,
+            CancellationToken token) =>
+            Task.FromResult(new PocketMusic.Core.Sources.Links.LinkResolution(link, new(link.Service, link.Kind, Artist, Album)));
+    }
+
+    [AvaloniaTest]
     public async Task AlbumCoverLookupKeepsThePlaceholderWhenTheArchiveIsDisabled()
     {
         await using var catalog = await DiscographyRig.CreateAsync();

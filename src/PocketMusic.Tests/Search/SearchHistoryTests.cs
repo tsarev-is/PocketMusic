@@ -186,4 +186,23 @@ public sealed class SearchHistoryTests
             Assert.That(BackupFixture.Count(priv, "SELECT COUNT(*) FROM search_recent_object"), Is.EqualTo(1));
         });
     }
+
+    [Test]
+    public async Task FirstStart_ReadsWaitForTheMigrationsAndGiveEmptyLists()
+    {
+        await using var library = TempLibrary.CreateUnmigrated();
+        var history = new SearchHistory(library.Writer, library.Database, library.Time);
+
+        var queries = history.QueriesAsync();
+        var objects = history.ObjectsAsync();
+        var genres = history.GenresAsync();
+        await Task.Delay(50);
+        Assert.That(queries.IsCompleted || objects.IsCompleted || genres.IsCompleted, Is.False, "nothing is read before the schema exists");
+
+        await library.Writer.MigrateAsync(new MigrationRunner());
+
+        Assert.That(await queries, Is.Empty);
+        Assert.That(await objects, Is.Empty);
+        Assert.That(await genres, Is.Empty);
+    }
 }

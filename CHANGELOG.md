@@ -58,6 +58,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - «Миксы» no longer come out with one or two tracks: a mix holds at least 15, and an artist without connections joins the nearest mix instead of getting one of its own.
 - Audio analysis of FLAC takes the sound the system has decoded already as it is, without sending every packet through a codec again.
 - «Анализ звучания» of a track that was measured before decodes only the parts the models hear, not the whole file.
+- The widget buttons work again after the app was force-stopped and its process restarted.
+- A Shazam link opens the recording of its song ID, not another track.
+- An Apple Music album link and the album it opens no longer read artist catalogs.
+- Playlist `.m3u8` files keep tracks whose files are still being found after a restore.
+- Crossfade starts on time and lasts the chosen length.
+- «Режим машины» in settings shows the switch off with the hint after the nearby devices permission is revoked.
+- «Другой источник» of a track from a link searches under «Треки».
+- The first start no longer fails reading the search history before the database is ready.
 
 ## [0.5.0] — 2026-12-12
 

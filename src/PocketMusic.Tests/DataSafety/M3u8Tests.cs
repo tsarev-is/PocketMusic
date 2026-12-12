@@ -1,4 +1,5 @@
 using PocketMusic.Core.DataSafety.Backup;
+using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.SmartPlaylists;
 using PocketMusic.Core.Library.Ui;
@@ -185,5 +186,55 @@ public sealed class M3u8Tests
         await fixture.Service.RunNowAsync();
 
         Assert.That(File.Exists(Path.Combine(fixture.PlaylistsDirectory, "Дорога.m3u8")), Is.True);
+    }
+
+    [Test]
+    public async Task Restore_PlaylistTracksWhoseFilesAreStillSoughtKeepTheirLinesAndGetTheNewPathsOnceFound()
+    {
+        await using var fixture = await BackupFixture.CreateAsync(tracks: 60);
+        var lib = fixture.Data.Library;
+        await lib.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("DELETE FROM playlist_item WHERE playlist_id = 1");
+            c.Execute("INSERT INTO playlist_item (playlist_id, pos, track_id) SELECT 1, id, id FROM track");
+        });
+        // A smart playlist whose rules read the files: the tracks of «Дорога» at least a second long.
+        var lists = new PlaylistService(lib.Writer, lib.Time);
+        var smart = new SmartPlaylistService(lib.Writer, lib.Time, lists, lib.Events, new MemoryFavorites());
+        await smart.SaveAsync("Умный", new SmartRules("all",
+            [SmartRule.Number("playlist", "is", 1), SmartRule.Number("duration", "gte", 1)], new()));
+        await fixture.Service.RunNowAsync();
+        var path = Path.Combine(fixture.PlaylistsDirectory, "Дорога.m3u8");
+        var smartPath = Path.Combine(fixture.PlaylistsDirectory, "Умный.m3u8");
+        var before = await File.ReadAllLinesAsync(path);
+        var smartBefore = await File.ReadAllLinesAsync(smartPath);
+        Assert.That(before.Count(line => !line.StartsWith('#')), Is.EqualTo(60));
+        Assert.That(smartBefore.Count(line => !line.StartsWith('#')), Is.EqualTo(60));
+
+        // A new phone: the library files are not where the copy remembers them while the restore looks for them.
+        var away = Path.Combine(lib.Root, "away");
+        Directory.Move(lib.LibraryRoot, away);
+        Directory.CreateDirectory(lib.LibraryRoot);
+        var rig = RestoreRig.For(fixture);
+        Assert.That(await rig.Service.RestoreAsync(rig.Latest(), "correct horse", includeHistory: true), Is.EqualTo(RestoreStatus.Ready));
+        Assert.That(lib.Count("SELECT COUNT(*) FROM file WHERE publish_state = 'missing'"), Is.EqualTo(60));
+
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        Assert.That(await File.ReadAllLinesAsync(path), Is.EqualTo(before), "60 lines with the former paths, not an empty playlist");
+        Assert.That(await File.ReadAllLinesAsync(smartPath), Is.EqualTo(smartBefore), "the smart playlist keeps its tracks too");
+
+        Directory.Move(away, Path.Combine(lib.LibraryRoot, "Найдено"));
+        await lib.ScanAsync();
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        foreach (var file in new[] { path, smartPath })
+        {
+            var after = (await File.ReadAllLinesAsync(file)).Where(line => !line.StartsWith('#')).ToList();
+            Assert.Multiple(() =>
+            {
+                Assert.That(after, Has.Count.EqualTo(60), file);
+                Assert.That(after, Has.All.StartWith("../Library/Найдено/"), file);
+                Assert.That(after.All(line => File.Exists(Path.GetFullPath(Path.Combine(fixture.PlaylistsDirectory, line)))), Is.True, file);
+            });
+        }
     }
 }

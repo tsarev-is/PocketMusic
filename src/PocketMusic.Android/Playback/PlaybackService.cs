@@ -35,7 +35,14 @@ namespace PocketMusic.Android.Playback;
 public sealed class PlaybackService : PlaybackLibraryService
 {
     internal const string JavaName = "com.pocketmusic.playback.PlaybackService";
+
+    /// <summary>
+    /// The action of ▶ on the home widget: a play or pause press that may start the process.
+    /// </summary>
+    internal const string WidgetPlayAction = "com.pocketmusic.playback.WIDGET_PLAY";
+
     private const string Channel = "playback";
+    private static readonly TimeSpan WidgetStartLimit = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// How much of a stream is buffered again after a stall before it plays on.
@@ -100,6 +107,8 @@ public sealed class PlaybackService : PlaybackLibraryService
     private Java.Lang.Runnable _pauseTimeout = null!;
     private Java.Lang.Runnable _fadeStep = null!;
     private Java.Lang.Runnable _crossfadeStep = null!;
+    private Java.Lang.Runnable _widgetStartCheck = null!;
+    private int? _widgetStart;
     private long _crossfadeDue = long.MaxValue;
     private Task<PlaybackSnapshot>? _snapshot;
     private int _scheduledTickDelay;
@@ -252,6 +261,7 @@ public sealed class PlaybackService : PlaybackLibraryService
 
         _tick = new Java.Lang.Runnable(Tick);
         _pauseTimeout = new Java.Lang.Runnable(CheckPauseTimeout);
+        _widgetStartCheck = new Java.Lang.Runnable(() => EndWidgetStart(resumed: false));
         _fadeStep = new Java.Lang.Runnable(FadeStep);
         _crossfadeStep = new Java.Lang.Runnable(CrossfadeStep);
         _decks.Deck.LeadChanged += OnLeadChanged;
@@ -405,6 +415,72 @@ public sealed class PlaybackService : PlaybackLibraryService
         _equalizer.SetOutput(device.Kind);
     }
 
+    /// <summary>
+    /// Takes ▶ of the widget. The service was started for the foreground and has seconds to show a notification, while Media3
+    /// shows its own only once a queue is loaded: a silent placeholder under the same number holds the foreground until Media3
+    /// replaces it, and the press goes on as the media button it is.
+    /// </summary>
+    /// <param name="intent">
+    /// The start request.
+    /// </param>
+    /// <param name="flags">
+    /// How the system delivers it.
+    /// </param>
+    /// <param name="startId">
+    /// The number of this start.
+    /// </param>
+    /// <returns>
+    /// How the system restarts the service.
+    /// </returns>
+    public override StartCommandResult OnStartCommand(Intent? intent, [GeneratedEnum] StartCommandFlags flags, int startId)
+    {
+        if (intent?.Action != WidgetPlayAction)
+            return base.OnStartCommand(intent, flags, startId);
+
+        PromoteForWidget();
+        _widgetStart = startId;
+        _handler.RemoveCallbacks(_widgetStartCheck);
+        _handler.PostDelayed(_widgetStartCheck, (long)WidgetStartLimit.TotalMilliseconds);
+        using var key = new global::Android.Views.KeyEvent(global::Android.Views.KeyEventActions.Down, global::Android.Views.Keycode.MediaPlayPause);
+        using var press = new Intent(this, typeof(PlaybackService)).SetAction(Intent.ActionMediaButton)!.PutExtra(Intent.ExtraKeyEvent, key);
+        return base.OnStartCommand(press, flags, startId);
+    }
+
+    private void PromoteForWidget()
+    {
+        // The notification Media3 shows stays as it is. Without one the placeholder is deferred: Media3's own, or nothing when there
+        // is nothing to play, is what the owner sees.
+        const int id = DefaultMediaNotificationProvider.DefaultNotificationId;
+        var manager = (NotificationManager)GetSystemService(NotificationService)!;
+        if (manager.GetActiveNotifications()?.FirstOrDefault(shown => shown.Id == id)?.Notification is { } current)
+        {
+            StartForeground(id, current, global::Android.Content.PM.ForegroundService.TypeMediaPlayback);
+            return;
+        }
+
+        using var builder = new Notification.Builder(this, Channel)
+            .SetSmallIcon(Resource.Drawable.playback_note)!
+            .SetForegroundServiceBehavior((int)NotificationForegroundService.Deferred)!;
+        using var notification = builder.Build();
+        StartForeground(id, notification, global::Android.Content.PM.ForegroundService.TypeMediaPlayback);
+    }
+
+    // A press of the widget ends when the queue is in the player (Media3 has its notification) or could not be resumed: then the
+    // placeholder goes, the service stops unless something else holds it, and the widget is drawn again from what is known.
+    private void EndWidgetStart(bool resumed)
+    {
+        if (_widgetStart is not { } startId)
+            return;
+        _handler.RemoveCallbacks(_widgetStartCheck);
+        _widgetStart = null;
+        if (resumed || Lead.MediaItemCount > 0)
+            return;
+        _log.LogInformation("The widget found nothing to play.");
+        StopForeground(StopForegroundFlags.Remove);
+        StopSelf(startId);
+        _ = _widget.Updates.RefreshAsync();
+    }
+
     public override void OnDestroy()
     {
         _destroyed = true;
@@ -419,6 +495,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _handler.RemoveCallbacks(_pauseTimeout);
         _handler.RemoveCallbacks(_fadeStep);
         _handler.RemoveCallbacks(_crossfadeStep);
+        _handler.RemoveCallbacks(_widgetStartCheck);
         _settings.Changed -= OnSettingChanged;
         Shell.AndroidLanguage.Changed -= OnLanguageChanged;
         _decks.Deck.LeadChanged -= OnLeadChanged;
@@ -721,7 +798,11 @@ public sealed class PlaybackService : PlaybackLibraryService
                 return PlaybackMediaItems.Resume([Media3Player.EpisodeItem(episode, episode.MediaId)], 0, episode.Resume)!;
             var window = isForPlayback ? _engine.PrepareResumption() : _engine.Window;
             if (window.Items.IsEmpty)
+            {
+                if (isForPlayback)
+                    Post(() => EndWidgetStart(resumed: false));
                 throw new Java.Lang.UnsupportedOperationException("There is no playable saved queue.");
+            }
 
             return PlaybackMediaItems.Resume(_adapter.Items(window.Items), window.CurrentIndex, _engine.PositionMs)!;
         }, installWindow: false);

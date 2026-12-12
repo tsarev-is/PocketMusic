@@ -74,6 +74,8 @@ public class MainActivity : AvaloniaMainActivity
         base.OnResume();
         IsResumed = true;
         MainApplication.Services.GetRequiredService<AudioOutputMonitor>().Refresh();
+        // A permission revoked in the system settings while the app stayed in memory turns car mode off with its hint.
+        MainApplication.Services.GetRequiredService<PocketMusic.Shell.CarModeController>().RefreshAccess();
         SetInBackground(false);
         MainApplication.Services.GetRequiredService<PocketMusic.Core.Sources.Soulseek.SoulseekSession>().SetForeground(true);
 

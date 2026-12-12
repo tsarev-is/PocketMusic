@@ -319,6 +319,8 @@ public sealed class SettingsView : UserControl
         group.AttachedToVisualTree += (_, _) =>
         {
             controller.PropertyChanged += Render;
+            // The permission may have been revoked since the screen was last shown.
+            controller.RefreshAccess();
             Render(null, new(null));
         };
         group.DetachedFromVisualTree += (_, _) => controller.PropertyChanged -= Render;

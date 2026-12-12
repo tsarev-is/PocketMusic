@@ -93,8 +93,9 @@ internal static class OutboundRegistry
                 return OutboundProvider.YouTubeMusic;
             if (path == "/youtubei/v1/browse" && operation == OutboundOperation.CopyLookup)
                 return OutboundProvider.YouTubeMusic;
+            // A search reads the tracklist of an album it found only for the album a shared link opens by itself.
             if (path == "/youtubei/v1/search" && operation is OutboundOperation.SourceSearch or OutboundOperation.CopyLookup or OutboundOperation.DiscoveryCandidates ||
-                path == "/youtubei/v1/browse" && operation == OutboundOperation.ArtistCatalog)
+                path == "/youtubei/v1/browse" && operation is OutboundOperation.ArtistCatalog or OutboundOperation.SourceSearch)
                 return OutboundProvider.YouTubeMusic;
             // «Поток трека из сети» and a preview: the ID of the track for the address of its audio, from the client of the search, the request
             // of the kind yt-dlp makes for it. Nothing follows a redirect.
@@ -276,7 +277,9 @@ internal static class OutboundRegistry
             var parts = path.Split('/');
             var allowed = operation switch
             {
-                OutboundOperation.SourceSearch => parts is ["", "search", "tracks" or "users" or "albums" or "playlists"],
+                OutboundOperation.SourceSearch => parts is ["", "search", "tracks" or "users" or "albums" or "playlists"] ||
+                    parts is ["", "playlists", var found] && IsNumber(found) ||
+                    parts is ["", "tracks"] && uri.Query.Contains("ids=", StringComparison.Ordinal),
                 OutboundOperation.DiscoveryCandidates => parts is ["", "search", "tracks"] || IsPreviewPath(parts),
                 OutboundOperation.ArtistCatalog => parts is ["", "users", var user] && IsNumber(user) ||
                     parts is ["", "users", var owner, "tracks" or "albums" or "playlists_without_albums"] && IsNumber(owner) ||

@@ -20,7 +20,11 @@ public sealed record CrossfadeStart(long FromEntryId, long ToEntryId, long Start
 /// <summary>
 /// Carries out the planned crossfade on an <see cref="ICrossfadeDeck"/>: prepares the next track
 /// <see cref="FadeCurve.PrepareAheadMs"/> before the overlap, starts it when the overlap begins, mixes both by equal power and frees
-/// the old track when it ends. A failure falls back to the ordinary gapless transition.
+/// the old track when it ends. A failure falls back to the ordinary gapless transition. A started player sounds only after a delay
+/// of its output: the next track starts that much earlier, and the fade counts from the moment it is heard (its position, which the
+/// player takes from the audio output, moves on), so the overlap lasts the planned time. The delay is measured at every crossfade;
+/// the estimate follows a longer delay at once and a shorter one by halves. A delay longer than estimated moves the fade later as far
+/// as the old track has sound, and a fade that cannot fit is shortened to end with the old track instead of being cut off.
 /// </summary>
 public sealed class Crossfader
 {
@@ -35,6 +39,10 @@ public sealed class Crossfader
     private TransitionPlan? _declined;
     private long _mixStartMs;
     private long _mixDurationMs;
+    private long _incomingFromMs;
+    private long? _fadeFromMs;
+    private long _plannedMs;
+    private long _outgoingEndMs;
 
     /// <summary>
     /// Creates the crossfader of a deck.
@@ -42,7 +50,19 @@ public sealed class Crossfader
     /// <param name="deck">
     /// The two players.
     /// </param>
-    public Crossfader(ICrossfadeDeck deck) => _deck = deck;
+    /// <param name="startLatencyMs">
+    /// The first estimate of the start delay of a player (<see cref="FadeCurve.StartLatencyMs"/> on the phone).
+    /// </param>
+    public Crossfader(ICrossfadeDeck deck, long startLatencyMs = 0)
+    {
+        _deck = deck;
+        StartLatencyMs = Math.Clamp(startLatencyMs, 0, FadeCurve.MaxStartLatencyMs);
+    }
+
+    /// <summary>
+    /// How long a started player takes to sound, as last measured: the next track starts this much before the overlap.
+    /// </summary>
+    public long StartLatencyMs { get; private set; }
 
     /// <summary>
     /// Raised when the next track has become the lead; the queue moves on to it.
@@ -128,13 +148,13 @@ public sealed class Crossfader
             return null;
         }
 
-        if (lead > FadeCurve.PrepareAheadMs)
-            return Delay(lead - FadeCurve.PrepareAheadMs);
+        if (lead - StartLatencyMs > FadeCurve.PrepareAheadMs)
+            return Delay(lead - StartLatencyMs - FadeCurve.PrepareAheadMs);
 
         _deck.PrepareIncoming(_plan.IncomingStartMs);
         _stage = Stage.Armed;
         _armed = _plan;
-        return Delay(lead);
+        return Delay(lead - StartLatencyMs);
     }
 
     private TimeSpan? Armed()
@@ -170,8 +190,9 @@ public sealed class Crossfader
                 return Drop();
         }
 
-        if (remaining > duration)
-            return _deck.LeadPlaying && !_deck.LeadSuppressed ? Delay(remaining - duration) : null;
+        // The next track starts ahead by the delay of its output, so the overlap counts from when it is heard.
+        if (remaining > duration + StartLatencyMs)
+            return _deck.LeadPlaying && !_deck.LeadSuppressed ? Delay(remaining - duration - StartLatencyMs) : null;
         // Nothing starts while the lead is paused or held silent by a transient loss of focus.
         if (!_deck.LeadPlaying || _deck.LeadSuppressed)
             return null;
@@ -180,14 +201,22 @@ public sealed class Crossfader
         if (_deck.Incoming != IncomingState.Ready)
             return _late ? StepInterval : Drop();
 
-        var start = new CrossfadeStart(_plan.FromEntryId!.Value, _plan.ToEntryId!.Value, _deck.LeadPositionMs,
-            Math.Min(duration, remaining));
+        // The old track sounds up to its audible end (or the end of its file), which may lie past the planned one: a late tick keeps
+        // the whole overlap when there is sound for it, otherwise the overlap ends with the old track.
+        var position = _deck.LeadPositionMs;
+        var outgoingEnd = Math.Max(position + remaining, _plan.AudibleEndMs ?? _deck.LeadDurationMs ?? 0);
+        var start = new CrossfadeStart(_plan.FromEntryId!.Value, _plan.ToEntryId!.Value, position,
+            Math.Clamp(outgoingEnd - position - StartLatencyMs, 0, duration));
         _deck.StartIncoming();
         _deck.SetMix(0, 1);
         _stage = Stage.Mixing;
         _armed = null;
         _mixStartMs = start.StartPositionMs;
         _mixDurationMs = start.DurationMs;
+        _plannedMs = duration;
+        _outgoingEndMs = outgoingEnd;
+        _incomingFromMs = _deck.LeadPositionMs;
+        _fadeFromMs = null;
         Started?.Invoke(start);
         return StepInterval;
 
@@ -209,7 +238,23 @@ public sealed class Crossfader
             return Step();
         }
 
-        var elapsed = _deck.OutgoingPositionMs - _mixStartMs;
+        if (_fadeFromMs is not { } fadeFrom)
+        {
+            // The old track keeps its full volume until the new one is heard; the wait is the delay of the output.
+            var waited = _deck.OutgoingPositionMs - _mixStartMs;
+            var heard = _deck.LeadPositionMs - _incomingFromMs;
+            if (heard <= 0 && waited < FadeCurve.MaxStartLatencyMs)
+                return StepInterval;
+            var delay = Math.Clamp(waited - Math.Max(0, heard), 0, FadeCurve.MaxStartLatencyMs);
+            if (heard > 0)
+                StartLatencyMs = delay >= StartLatencyMs ? delay : (StartLatencyMs + delay) / 2;
+            _fadeFromMs = fadeFrom = _mixStartMs + delay;
+
+            // The fade fits between the moment the next track is heard and the end of the old one.
+            _mixDurationMs = Math.Clamp(_outgoingEndMs - fadeFrom, 0, _plannedMs);
+        }
+
+        var elapsed = _deck.OutgoingPositionMs - fadeFrom;
         if (elapsed >= _mixDurationMs)
         {
             Finish();

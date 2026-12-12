@@ -41,9 +41,12 @@ internal sealed class TestSearchHost(ShellHarness harness) : ISearchHost
     public TaskCompletionSource? EditionGate { get; set; }
     public CancellationToken EditionToken { get; private set; }
 
+    public Core.Metadata.Outbound.OutboundIntent? EditionIntent { get; private set; }
+
     public async Task<Core.Acquisition.Discography.DiscographyEdition?> ReadEditionAsync(NetworkAlbumRef album, CancellationToken token)
     {
         EditionToken = token;
+        EditionIntent = Core.Metadata.Outbound.OutboundIntent.ArtistDiscography;
         if (EditionGate is { } gate)
             await gate.Task.WaitAsync(token);
         return Edition;

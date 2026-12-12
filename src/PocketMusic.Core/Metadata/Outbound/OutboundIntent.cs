@@ -7,6 +7,7 @@ namespace PocketMusic.Core.Metadata.Outbound;
 public sealed class OutboundIntent
 {
     private static readonly AsyncLocal<AutomaticWork?> s_automatic = new();
+    private static readonly AsyncLocal<OutboundIntent?> s_searchReads = new();
 
     internal OutboundIntent(OutboundOperation operation, bool wifiOnly = false, bool automatic = false)
     {
@@ -235,7 +236,41 @@ public sealed class OutboundIntent
     /// <summary>
     /// Opening or retrying the selected artist’s discography.
     /// </summary>
-    public static OutboundIntent ArtistDiscography => CurrentAutomatic?.Intent ?? new(OutboundOperation.ArtistCatalog);
+    public static OutboundIntent ArtistDiscography => CurrentAutomatic?.Intent ?? s_searchReads.Value?.ForSearchRead() ?? new(OutboundOperation.ArtistCatalog);
+
+    /// <summary>
+    /// Gets whether the current flow reads a catalog for a search of the owner (<see cref="BeginSearchReads"/>).
+    /// </summary>
+    public static bool InSearchReads => s_searchReads.Value is not null;
+
+    /// <summary>
+    /// Makes the catalog reads of the current flow part of a search of the owner until the scope is disposed: the tracklist and the
+    /// cover of the album a shared link opens by itself go out and are journaled as that search, not as an artist catalog the owner
+    /// opened.
+    /// </summary>
+    /// <param name="search">
+    /// The intent of the search (<see cref="OutboundOperation.SourceSearch"/>); another operation leaves the reads as they are.
+    /// </param>
+    /// <returns>
+    /// The scope; disposing it restores the previous state.
+    /// </returns>
+    public static IDisposable BeginSearchReads(OutboundIntent search)
+    {
+        var previous = s_searchReads.Value;
+        s_searchReads.Value = search.Operation == OutboundOperation.SourceSearch ? search : previous;
+        return new SearchReadsScope(previous);
+    }
+
+    private OutboundIntent ForSearchRead() => new(OutboundOperation.SourceSearch, WifiOnly, Automatic)
+    {
+        GrantEpoch = GrantEpoch, AdditionalGrant = AdditionalGrant, RunId = RunId,
+        OwnerCancellation = OwnerCancellation, MayDispatch = MayDispatch, MayAsk = MayAsk, TariffFreeOnly = TariffFreeOnly,
+    };
+
+    private sealed class SearchReadsScope(OutboundIntent? previous) : IDisposable
+    {
+        public void Dispose() => s_searchReads.Value = previous;
+    }
 
     /// <summary>
     /// An explicit request to find copies for the selection.

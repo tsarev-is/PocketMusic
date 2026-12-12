@@ -48,6 +48,22 @@ public sealed class PlaybackWidgetProvider : AppWidgetProvider
 #endif
 }
 
+// A boot, an update of the app and, from Android 15, the end of the stopped state after a force stop start the process only through this
+// receiver: the widget is drawn again with live PendingIntents. Without a widget nothing starts.
+[BroadcastReceiver(Name = "com.pocketmusic.widget.WidgetRestartReceiver", Exported = false)]
+[IntentFilter([Intent.ActionBootCompleted, Intent.ActionMyPackageReplaced])]
+public sealed class WidgetRestartReceiver : BroadcastReceiver
+{
+    public override void OnReceive(Context? context, Intent? intent)
+    {
+        if (context is null || intent?.Action is not (Intent.ActionBootCompleted or Intent.ActionMyPackageReplaced))
+            return;
+        using var provider = new ComponentName(context.PackageName!, PlaybackWidgetProvider.JavaName);
+        if (AppWidgetManager.GetInstance(context)?.GetAppWidgetIds(provider) is { Length: > 0 })
+            _ = PlaybackWidgetProvider.RefreshAsync(GoAsync());
+    }
+}
+
 // The public widget provider only handles launcher updates. Button actions are private to the app.
 [BroadcastReceiver(Name = "com.pocketmusic.widget.WidgetActionReceiver", Exported = false)]
 public sealed class WidgetActionReceiver : BroadcastReceiver

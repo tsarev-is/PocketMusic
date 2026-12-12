@@ -155,21 +155,24 @@ public sealed partial class SearchViewModel
             await OpenMusicTargetAsync(link, query);
     }
 
+    // The tracklists read here and the page opened by itself belong to the search of the link: nothing is read as an artist catalog
+    // before the owner touches something.
     private async Task<NetworkAlbumRef?> MatchingAlbumAsync(LinkQuery target, OnlineResults results, HashSet<string> checkedAlbums,
-        CancellationToken token)
+        OutboundIntent search, CancellationToken token)
     {
         foreach (var album in target.AlbumCandidates(results))
         {
             if (!checkedAlbums.Add(album.Ref))
                 continue;
             var page = new NetworkAlbumRef(album.Id, album.Title, album.Artists.FirstOrDefault(), album.Source, album.ArtistId, album.ThumbnailUrl);
-            page = page with { SharedLink = Music?.Link };
+            page = page with { SharedLink = Music?.Link, LinkSearch = search };
             if (target.CountMatches(album.TrackCount))
                 return page;
 
             // YouTube Music omits the count on its search cards. Reuse the page's own catalog read and pass it the tracklist.
             try
             {
+                using var reads = OutboundIntent.BeginSearchReads(search);
                 if (await _host.ReadEditionAsync(page, token) is { } edition && target.CountMatches(edition.Tracks.Count))
                     return page with { Prepared = edition };
             }
