@@ -172,7 +172,7 @@ public sealed partial class DownloadJobStore
             return true;
         }).ConfigureAwait(false);
         if (held)
-            Changed?.Invoke();
+            RaiseChanged();
     }
 
     private static bool IsRecheckGranted(SqliteConnection c, long grant) => c.Scalar<long>(

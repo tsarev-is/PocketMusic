@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Playback;
+using PocketMusic.Search;
 using PocketMusic.Shell;
 
 namespace PocketMusic.Library;
@@ -98,6 +99,8 @@ public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = 
     internal static NavRef TargetOf(ListRow row) => row.Kind switch
     {
         Section.Albums => new AlbumRef(row.Id),
+        // An artist outside the collection whose track a radio played.
+        Section.Artists when row.Id < 0 => new NetworkArtistRef(string.Empty, row.Title, Mbid: row.ArtistMbid),
         Section.Artists => new ArtistRef(row.Id),
         Section.Folders => new FolderRef(row.Path!),
         Section.Playlists when row.Id == 0 => new FavoritesRef(),

@@ -65,6 +65,7 @@ public sealed partial class DownloadRunner
     private readonly IDownloadEnrichment? _enrichment;
     private readonly Sources.YouTube.YouTubeMusicSearch? _trackSearch;
     private readonly DiscographyCovers? _covers;
+    private readonly NetworkTracks.NetworkTrackFiles? _cached;
     private readonly DownloadCoverService? _downloadCovers;
     private readonly TagWriter? _tags;
     private readonly DownloadFileReplacement? _replacement;
@@ -82,6 +83,8 @@ public sealed partial class DownloadRunner
     // By reference: the permission and the progress of a transfer change inside its unit, and its hash with them.
     private readonly ConcurrentDictionary<DownloadUnit, UnitRun> _running = new(ReferenceEqualityComparer.Instance);
     private readonly Lock _lock = new();
+    // One at a time copies a stream out of the cache: the press that queued the job, or the executor that runs it.
+    private readonly SemaphoreSlim _taking = new(1, 1);
     private readonly SemaphoreSlim _recovery = new(1, 1);
     // Publication of a recording known by its source ID: one job at a time checks the collection and publishes (see PublishAsync).
     private readonly SemaphoreSlim _claim = new(1, 1);
@@ -133,11 +136,15 @@ public sealed partial class DownloadRunner
     /// <param name="trackSearch">
     /// The recording lookup used by single-track edition downloads.
     /// </param>
+    /// <param name="cached">
+    /// The whole files of network tracks the radio and the mixes have played.
+    /// </param>
     public DownloadRunner(DownloadJobStore store, IDownloadEngine engine, IMediaVerifier verifier, IPublishRequests publish,
         IStorageAccess storage, INetworkStatus network, IDownloadFiles files, IAppDirectories directories, ILogger<DownloadRunner> logger,
         DownloadTuning? tuning = null, Func<CancellationToken, Task>? startupGate = null, IDownloadEnrichment? enrichment = null,
         DiscographyCovers? covers = null, TagWriter? tags = null, DownloadFileReplacement? replacement = null,
-        DownloadCoverService? downloadCovers = null, Sources.YouTube.YouTubeMusicSearch? trackSearch = null)
+        DownloadCoverService? downloadCovers = null, Sources.YouTube.YouTubeMusicSearch? trackSearch = null,
+        NetworkTracks.NetworkTrackFiles? cached = null)
     {
         _enrichment = enrichment;
         _covers = covers;
@@ -146,6 +153,7 @@ public sealed partial class DownloadRunner
         _replacement = replacement;
         replacement?.Listen();
         _trackSearch = trackSearch;
+        _cached = cached;
         _store = store;
         _engine = engine;
         _verifier = verifier;
@@ -179,7 +187,7 @@ public sealed partial class DownloadRunner
     }
 
     /// <summary>
-    /// Gets whether the running executor takes every job, not only the downloads of subscriptions.
+    /// Gets whether the running executor takes every job, not only the downloads of subscriptions or those that need no network.
     /// </summary>
     internal bool RunsAll
     {
@@ -187,7 +195,7 @@ public sealed partial class DownloadRunner
         {
             lock (_lock)
             {
-                return IsRunning && !_current!.SubscriptionsOnly;
+                return IsRunning && _current!.Scope.HasFlag(DownloadScope.Owner);
             }
         }
     }
@@ -210,20 +218,19 @@ public sealed partial class DownloadRunner
     /// <param name="cancellationToken">
     /// Takes this caller away (the system stopped its job); the executor stops when no caller is left.
     /// </param>
-    /// <param name="subscriptionsOnly">
-    /// Whether the caller runs only the downloads of subscriptions (the background job of the automatic downloads): an executor whose
-    /// every caller does takes no other job.
+    /// <param name="scope">
+    /// Which jobs the caller runs: an executor takes what any of its callers does.
     /// </param>
     /// <returns>
     /// The run.
     /// </returns>
-    public Task RunAsync(CancellationToken cancellationToken = default, bool subscriptionsOnly = false)
+    public Task RunAsync(CancellationToken cancellationToken = default, DownloadScope scope = DownloadScope.All)
     {
         lock (_lock)
         {
             if (_current is { Finishing: false } current && !current.Task.IsCompleted && !current.Stop.IsCancellationRequested)
             {
-                Join(current, cancellationToken, subscriptionsOnly);
+                Join(current, cancellationToken, scope);
                 return current.Task;
             }
 
@@ -250,25 +257,25 @@ public sealed partial class DownloadRunner
                 }
             }, CancellationToken.None);
             _current = run;
-            Join(run, cancellationToken, subscriptionsOnly);
+            Join(run, cancellationToken, scope);
             return run.Task;
         }
     }
 
-    private void Join(ExecutorRun run, CancellationToken token, bool subscriptionsOnly)
+    private void Join(ExecutorRun run, CancellationToken token, DownloadScope scope)
     {
-        var caller = new ExecutorCaller(subscriptionsOnly);
-        var widened = run.Callers.Count > 0 && run.SubscriptionsOnly && !subscriptionsOnly;
+        var caller = new ExecutorCaller(scope);
+        var widened = run.Callers.Count > 0 && (run.Scope | scope) != run.Scope;
         run.Callers.Add(caller);
-        run.SubscriptionsOnly = run.Callers.All(c => c.SubscriptionsOnly);
+        run.Scope |= scope;
         if (token.CanBeCanceled)
             caller.Registration = token.Register(() => Leave(run, caller));
         if (widened)
             Wake();
     }
 
-    // A caller went away: without callers the executor stops; with only the background job of subscriptions left, the processes of
-    // other jobs stop and those jobs wait for their own job.
+    // A caller went away: without callers the executor stops; the processes of the jobs none of the others runs stop, and those jobs wait for
+    // their own job of the system.
     private void Leave(ExecutorRun run, ExecutorCaller caller)
     {
         List<UnitRun> narrowed = [];
@@ -282,10 +289,11 @@ public sealed partial class DownloadRunner
                 return;
             }
 
-            if (!run.SubscriptionsOnly && run.Callers.All(c => c.SubscriptionsOnly))
+            var scope = run.Callers.Aggregate(DownloadScope.None, (all, c) => all | c.Scope);
+            if (scope != run.Scope)
             {
-                run.SubscriptionsOnly = true;
-                narrowed = _running.Where(r => r.Value.Executor == run && !IsSubscription(r.Key)).Select(r => r.Value).ToList();
+                run.Scope = scope;
+                narrowed = _running.Where(r => r.Value.Executor == run && !Takes(scope, r.Key)).Select(r => r.Value).ToList();
             }
         }
 
@@ -297,6 +305,9 @@ public sealed partial class DownloadRunner
     private static bool IsSubscription(DownloadJob job) => job.Discography?.Subscription == true;
 
     private static bool IsSubscription(DownloadUnit unit) => IsSubscription(unit.Owner) && unit.Tracks.All(IsSubscription);
+
+    private bool Takes(DownloadScope scope, DownloadUnit unit) => scope.HasFlag(DownloadScope.Owner) ||
+        scope.HasFlag(DownloadScope.Subscriptions) && IsSubscription(unit) || scope.HasFlag(DownloadScope.Local) && unit.Tracks.All(IsLocal);
 
     /// <summary>
     /// Stops the running executor (from <c>onStopJob</c>): the processes end and the jobs get the stop kind of the cause.
@@ -554,7 +565,7 @@ public sealed partial class DownloadRunner
                 if (advanced)
                     continue;
 
-                foreach (var unit in DownloadPlanner.Plan(jobs, busy).Where(u => !executor.SubscriptionsOnly || IsSubscription(u)))
+                foreach (var unit in DownloadPlanner.Plan(jobs, busy).Where(u => Takes(executor.Scope, u)))
                 {
                     // Soulseek has a separate limit on active peers.
                     var lane = LaneOf(unit.Owner.Source);
@@ -571,7 +582,7 @@ public sealed partial class DownloadRunner
                     tasks[RunUnitAsync(unit, run)] = unit;
                 }
 
-                if (tasks.Count == 0 && !jobs.Any(j => KeepsExecutor(j) && (!executor.SubscriptionsOnly || IsSubscription(j))))
+                if (tasks.Count == 0 && !jobs.Any(j => KeepsExecutor(j) && (executor.Scope.HasFlag(DownloadScope.Owner) || executor.Scope.HasFlag(DownloadScope.Subscriptions) && IsSubscription(j))))
                 {
                     // The last look at the queue. A job added after it was read has woken the executor, which then looks again;
                     // otherwise the run ends here, and from now on a new job is scheduled rather than left to this run.
@@ -637,7 +648,7 @@ public sealed partial class DownloadRunner
     private async Task<bool> FollowNetworkAsync(IReadOnlyList<DownloadJob> jobs)
     {
         var tracks = jobs.Where(j => j is { IsWorkItem: true, RunsAtNight: false }).ToList();
-        var back = tracks.Where(j => j.State == DownloadState.WaitingForNetwork && NetworkPolicy.Blocker(j, _network) == DownloadReason.None)
+        var back = tracks.Where(j => j.State == DownloadState.WaitingForNetwork && BlockerOf(j) == DownloadReason.None)
             .Select(j => j.Id).ToList();
         var changed = (await _store.ApplyManyAsync(back, DownloadTrigger.NetworkBack).ConfigureAwait(false)).Count > 0;
 
@@ -645,7 +656,7 @@ public sealed partial class DownloadRunner
         // file stays for the continuation.
         foreach (var lost in tracks
             .Where(j => j.State is DownloadState.Resolving or DownloadState.Downloading && j.StagedFile is null)
-            .Select(j => (Job: j, Blocker: NetworkPolicy.Blocker(j, _network)))
+            .Select(j => (Job: j, Blocker: BlockerOf(j)))
             .Where(x => x.Blocker != DownloadReason.None)
             .GroupBy(x => x.Blocker))
         {
@@ -735,6 +746,12 @@ public sealed partial class DownloadRunner
             }
 
             var toDownload = unit.Tracks.Where(t => t.StagedFile is null).ToList();
+            foreach (var track in toDownload.Where(IsCached).ToList())
+            {
+                if (await TakeCachedAsync(unit, track, run.Token).ConfigureAwait(false))
+                    toDownload.Remove(track);
+            }
+
             if (toDownload.Count > 0)
             {
                 await DownloadAsync(unit with { Tracks = toDownload }, run).ConfigureAwait(false);
@@ -823,7 +840,7 @@ public sealed partial class DownloadRunner
                 continue;
             }
 
-            if (track.StagedFile is null && NetworkPolicy.Blocker(track, _network) is var blocker and not DownloadReason.None)
+            if (track.StagedFile is null && BlockerOf(track) is var blocker and not DownloadReason.None)
             {
                 await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForNetwork, blocker).ConfigureAwait(false);
                 continue;
@@ -860,6 +877,73 @@ public sealed partial class DownloadRunner
         var started = await _store.ApplyManyAsync(ready.Select(t => t.Id), DownloadTrigger.Start,
             update: j => j with { StagingPath = YtDlpProtocol.TrackFolder(unit, root, j) }).ConfigureAwait(false);
         return started.Count == 0 ? null : unit with { Tracks = started.OrderBy(t => t.ItemIndex ?? 0).ToList() };
+    }
+
+    // A track of the radio or of a mix that was heard to the end is here already: the same bytes the download would bring.
+    internal bool IsCached(DownloadJob track) => _cached is not null && track is { IsReplacement: false, Discography: null, RunsAtNight: false } && _cached.Has(track.ProvenanceId);
+
+    // The rest of a job whose file came from the cache of the streams needs no network: not now, and not after a restart.
+    internal bool IsLocal(DownloadJob track) => NetworkTracks.NetworkTrackFiles.IsFromCache(track.StagedFile) || track.StagedFile is null && IsCached(track);
+
+    /// <summary>
+    /// Copies the whole stream of a job that has just been queued into staging: by the time the system runs the job the cache may have let it go.
+    /// </summary>
+    internal async Task StageCachedAsync(long id, CancellationToken token = default)
+    {
+        await _taking.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (await _store.GetAsync(id).ConfigureAwait(false) is not { ParentId: null, StagedFile: null, State: DownloadState.Queued or DownloadState.WaitingForNetwork } job || !IsCached(job))
+                return;
+            var unit = new DownloadUnit(job, [job]);
+            var (root, expected) = (StagingOf(unit), SpacePolicy.ExpectedSize(job));
+            if (!SpacePolicy.IsEnough(expected, 0, _files.FreeSpace(root), _files.FreeSpace(_storage.CollectionRoot)))
+                return;
+            var folder = YtDlpProtocol.TrackFolder(unit, root, job);
+            _files.EnsureFolder(folder);
+            if (await _cached!.TakeAsync(job.ProvenanceId!, folder, token).ConfigureAwait(false) is not { } file)
+                return;
+            var size = _files.FileSize(file);
+            await _store.UpdateAsync(id, j => j.StagedFile is null && j.State is DownloadState.Queued or DownloadState.WaitingForNetwork
+                ? j with { StagedFile = file, StagingPath = folder, BytesDone = size, BytesTotal = size } : j).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The executor takes the file itself, or downloads the track.
+            _logger.LogInformation("A cached stream could not be staged at once ({ErrorType}).", exception.GetType().Name);
+        }
+        finally
+        {
+            _taking.Release();
+        }
+    }
+
+    // What keeps a job from the network it needs; a file that is here already needs none.
+    internal DownloadReason BlockerOf(DownloadJob track) => NetworkPolicy.Blocker(track, _network) is var blocker and not DownloadReason.None && !IsCached(track) ? blocker : DownloadReason.None;
+
+    private async Task<bool> TakeCachedAsync(DownloadUnit unit, DownloadJob track, CancellationToken token)
+    {
+        var folder = YtDlpProtocol.TrackFolder(unit, StagingOf(unit), track);
+        string? file;
+        await _taking.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            _files.EnsureFolder(folder);
+            file = await _store.GetAsync(track.Id).ConfigureAwait(false) is { StagedFile: { } staged } ? staged
+                : await _cached!.TakeAsync(track.ProvenanceId!, folder, token).ConfigureAwait(false);
+        }
+        finally
+        {
+            _taking.Release();
+        }
+
+        if (file is null)
+            return false;
+
+        var size = _files.FileSize(file);
+        await _store.ApplyAsync(track.Id, DownloadTrigger.Downloaded, update: j => j with { StagedFile = file, BytesDone = size, BytesTotal = size, Speed = null }).ConfigureAwait(false);
+        await FinishAsync(track.Id, unit.Intent, token).ConfigureAwait(false);
+        return true;
     }
 
     private async Task DownloadAsync(DownloadUnit unit, UnitRun run)
@@ -1789,12 +1873,12 @@ public sealed partial class DownloadRunner
         /// </summary>
         public List<ExecutorCaller> Callers { get; } = [];
 
-        public bool SubscriptionsOnly { get; set; }
+        public DownloadScope Scope { get; set; }
     }
 
-    private sealed class ExecutorCaller(bool subscriptionsOnly)
+    private sealed class ExecutorCaller(DownloadScope scope)
     {
-        public bool SubscriptionsOnly { get; } = subscriptionsOnly;
+        public DownloadScope Scope { get; } = scope;
 
         public CancellationTokenRegistration Registration { get; set; }
     }

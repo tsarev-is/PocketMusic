@@ -129,8 +129,9 @@ public sealed class ResumePointStore
         }
 
         var resolved = ResolveObjectHeader(queue);
-        if (resolved.HasSourcePart && current.Part != QueuePart.Source)
+        if (resolved.HasSourcePart && current.Part != QueuePart.Source || current.IsNetwork)
         {
+            // «Продолжить» starts without a network: it stays at the last track of the collection.
             return;
         }
 
@@ -180,7 +181,7 @@ public sealed class ResumePointStore
         for (var index = completedIndex + 1; index < queue.Entries.Length; index++)
         {
             var candidate = queue.Entries[index];
-            if (!resolved.HasSourcePart || candidate.Part == QueuePart.Source)
+            if ((!resolved.HasSourcePart || candidate.Part == QueuePart.Source) && !candidate.IsNetwork)
             {
                 nextSource = candidate;
                 break;
@@ -199,6 +200,17 @@ public sealed class ResumePointStore
                 finished: false,
                 completionCheck: null);
             return;
+        }
+
+        if (completedEntry.IsNetwork)
+        {
+            // The list ended with a network track: the last track of the collection stands for it.
+            if (queue.Entries.Take(completedIndex).LastOrDefault(e => !e.IsNetwork && (!resolved.HasSourcePart || e.Part == QueuePart.Source)) is not { } own)
+            {
+                return;
+            }
+
+            (completedEntry, completedIndex) = (own, queue.IndexOf(own.EntryId));
         }
 
         var lastIndex = completedEntry.SourceIndex >= 0 ? completedEntry.SourceIndex : completedIndex;
@@ -468,7 +480,7 @@ public sealed class ResumePointStore
         if (hasSourcePart)
         {
             return entries
-                .Where(e => e.Part == QueuePart.Source)
+                .Where(e => e.Part == QueuePart.Source && !e.IsNetwork)
                 .OrderBy(e => e.SourceIndex)
                 .Select(e => e.TrackId)
                 .Take(JournalTuning.MaxQueueSourceTracks)
@@ -476,6 +488,7 @@ public sealed class ResumePointStore
         }
 
         return entries
+            .Where(e => !e.IsNetwork)
             .Select(e => e.TrackId)
             .Take(JournalTuning.MaxQueueSourceTracks)
             .ToArray();

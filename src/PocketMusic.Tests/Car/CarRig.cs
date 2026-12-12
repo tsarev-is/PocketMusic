@@ -28,7 +28,8 @@ internal sealed class CarRig : IAsyncDisposable
         _resume = new ContinueService(library.Database, Points, new ResumePointStore(Points, library.Time, NullLogger<ResumePointStore>.Instance), library.Events,
             new DatabaseContinuePlaylistSource(library.Database), Files, Playback, NullLogger<ContinueService>.Instance);
         Radio = new EndlessQueue(Playback, Taste.Recommender, Taste.Exposures, Taste.Reactions, Taste.Settings, NullLogger<EndlessQueue>.Instance);
-        Catalogue = new CarCatalogue(library.Writer, new LibraryCatalogue(library.Database), editions.Store, library.SearchIndex, NullLogger<SearchService>.Instance, library.Time);
+        Catalogue = new CarCatalogue(library.Writer, new LibraryCatalogue(library.Database), editions.Store, library.SearchIndex, NullLogger<SearchService>.Instance, library.Time,
+            network: Taste.Network);
         Tree = new CarBrowseTree(Catalogue, _resume, library.Time);
         Player = new CarPlayback(Catalogue, Files, _resume, Radio, Taste.Exposures);
     }

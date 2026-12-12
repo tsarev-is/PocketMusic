@@ -143,18 +143,20 @@ public sealed class SettingsCache
     private readonly Action _resetMemory;
     private readonly ILogger<SettingsCache> _logger;
     private readonly Action<string> _deleteDirectory;
+    private readonly NetworkTracks.INetworkTrackCache? _streams;
 
     /// <summary>
-    /// Uses the app's cache directory and artwork caches.
+    /// Uses the app's cache directory, artwork caches and the cache of the network tracks, which keeps the track that plays.
     /// </summary>
-    public SettingsCache(string cacheDirectory, ThumbnailCache thumbnails, Action resetMemory, ILogger<SettingsCache> logger)
-        : this(cacheDirectory, thumbnails, resetMemory, logger, path => Directory.Delete(path, recursive: true))
+    public SettingsCache(string cacheDirectory, ThumbnailCache thumbnails, Action resetMemory, ILogger<SettingsCache> logger, NetworkTracks.INetworkTrackCache? streams = null)
+        : this(cacheDirectory, thumbnails, resetMemory, logger, path => Directory.Delete(path, recursive: true), streams)
     {
     }
 
     internal SettingsCache(string cacheDirectory, ThumbnailCache thumbnails, Action resetMemory, ILogger<SettingsCache> logger,
-        Action<string> deleteDirectory)
+        Action<string> deleteDirectory, NetworkTracks.INetworkTrackCache? streams = null)
     {
+        _streams = streams;
         _media = Path.Combine(cacheDirectory, "media");
         _thumbnails = thumbnails;
         _resetMemory = resetMemory;
@@ -165,17 +167,17 @@ public sealed class SettingsCache
     /// <summary>
     /// Measures the disk space occupied by thumbnails and streamed media.
     /// </summary>
-    public Task<long> ReadAsync() => Task.Run(() => Size(_thumbnails.Directory) + Size(_media));
+    public Task<long> ReadAsync() => Task.Run(() => Size(_thumbnails.Directory) + Size(_media) + (_streams?.Size() ?? 0));
 
     /// <summary>
-    /// Clears both cache folders independently and returns the total bytes freed.
+    /// Clears the cache folders independently and returns the total bytes freed.
     /// </summary>
     public Task<long> ClearAsync() => Task.Run(async () =>
     {
         var thumbnailBytes = await _thumbnails.ClearAsync(Remove).ConfigureAwait(false);
         var mediaBytes = Remove(_media);
         _resetMemory();
-        return thumbnailBytes + mediaBytes;
+        return thumbnailBytes + mediaBytes + (_streams?.Clear() ?? 0);
     });
 
     private long Remove(string directory)

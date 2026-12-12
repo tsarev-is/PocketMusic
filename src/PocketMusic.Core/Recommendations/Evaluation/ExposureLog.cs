@@ -85,6 +85,14 @@ internal sealed record SavedScore(string Source, double Score, ScoreParts? Parts
 /// </summary>
 public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, ExcludedSession session)
 {
+    // The rows of a playlist of the app: a network track of its edition stands beside the tracks of the library, under its own number.
+    private const string Rows =
+        """
+        (SELECT playlist_id, pos, track_id, reason_json, score_json FROM playlist_item WHERE playlist_id = @id
+        UNION ALL SELECT e.playlist_id, m.pos, -n.num, m.reason_json, m.score_json FROM generated_issue e JOIN playlist l ON l.id = e.playlist_id AND l.created_at = e.created_at
+        JOIN generated_issue_item m ON m.issue_id = e.id JOIN network_track n ON n.id = m.network_track_id WHERE e.playlist_id = @id AND m.track_id IS NULL)
+        """;
+
     /// <summary>
     /// How long a row of a list must stand on the screen to count as shown.
     /// </summary>
@@ -150,7 +158,7 @@ public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, Excl
             foreach (var row in c.Query(
                 $"""
                 SELECT p.id || ':' || p.modified_at, coalesce(p.source, p.kind), i.pos, i.track_id, i.reason_json, i.score_json
-                FROM playlist_item i JOIN playlist p ON p.id = i.playlist_id WHERE p.id = @id AND p.kind = 'generated' AND i.track_id IN {tracks}
+                FROM {Rows} i JOIN playlist p ON p.id = i.playlist_id WHERE p.kind = 'generated' AND i.track_id IN {tracks}
                     AND coalesce(p.source, '') NOT LIKE '{Recaps.RecapNames.SourcePrefix}%'
                 """,
                 r => (List: r.GetString(0), Surface: r.GetString(1), Position: r.GetInt32(2), Track: r.GetInt64(3), Reason: r.GetStringOrNull(4), Score: r.GetStringOrNull(5)),
@@ -162,7 +170,7 @@ public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, Excl
                     new ExposureEntry(score?.Source ?? "library", score?.Score ?? 0, score?.Parts, Explanation.FromJson(row.Reason), row.Track), excluded, now);
 
                 // The owner may have started the row before it had stood for a second.
-                c.Execute("UPDATE play_event SET exposure_id = @id WHERE list_id = @list AND list_row = @row AND track_id = @track AND exposure_id IS NULL",
+                c.Execute("UPDATE play_event SET exposure_id = @id WHERE list_id = @list AND list_row = @row AND coalesce(track_id, recording_id) = @track AND exposure_id IS NULL",
                     ("@id", exposure), ("@list", list), ("@row", row.Position), ("@track", row.Track));
             }
         }, cancellationToken).ConfigureAwait(false);
@@ -194,9 +202,9 @@ public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, Excl
             var found = exposureId is { } id
                 ? c.Query("SELECT reason_json, surface FROM exposure WHERE id = @id", r => (Json: r.GetStringOrNull(0), Surface: r.GetString(1)), ("@id", id))
                 : playlistId is { } playlist ? c.Query(
-                    """
-                    SELECT i.reason_json, coalesce(p.source, p.kind) FROM playlist_item i JOIN playlist p ON p.id = i.playlist_id
-                    WHERE p.id = @id AND p.kind = 'generated' AND i.track_id = @track
+                    $"""
+                    SELECT i.reason_json, coalesce(p.source, p.kind) FROM {Rows} i JOIN playlist p ON p.id = i.playlist_id
+                    WHERE p.kind = 'generated' AND i.track_id = @track
                     """,
                     r => (Json: r.GetStringOrNull(0), Surface: r.GetString(1)), ("@id", playlist), ("@track", trackId)) : [];
             return found.Select(f => Explanation.FromJson(f.Json) is { } reason ? ((Explanation, string)?)(reason, f.Surface) : null).FirstOrDefault();
@@ -303,9 +311,9 @@ public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, Excl
         return await writer.Database.ReadAsync(c =>
         {
             var rows = c.Query(
-                """
-                SELECT 'playlist:' || p.id || ':' || p.modified_at, i.track_id, i.pos FROM playlist_item i JOIN playlist p ON p.id = i.playlist_id
-                WHERE p.id = @id AND p.kind = 'generated' AND i.track_id IS NOT NULL ORDER BY i.pos
+                $"""
+                SELECT 'playlist:' || p.id || ':' || p.modified_at, i.track_id, i.pos FROM {Rows} i JOIN playlist p ON p.id = i.playlist_id
+                WHERE p.kind = 'generated' AND i.track_id IS NOT NULL ORDER BY i.pos
                 """,
                 r => (List: r.GetString(0), Track: r.GetInt64(1), Row: r.GetInt32(2)), ("@id", playlistId));
             if (rows.Count == 0)
@@ -335,7 +343,7 @@ public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, Excl
             """
             INSERT INTO exposure (list_id, surface, position, track_id, recording_id, external_item_id, candidate_source, score, components_json, reason_json,
                 popularity_source, popularity_pct, excluded, shown_at)
-            VALUES (@list, @surface, @position, @track, (SELECT recording_id FROM track WHERE id = @track), @external, @source, @score, @parts, @reason,
+            VALUES (@list, @surface, @position, @track, CASE WHEN @track < 0 THEN @track ELSE (SELECT recording_id FROM track WHERE id = @track) END, @external, @source, @score, @parts, @reason,
                 @popularitySource, @percentile, @excluded, @now)
             """,
             ("@list", listId), ("@surface", surface), ("@position", position), ("@track", entry.TrackId), ("@external", entry.ExternalItemId),

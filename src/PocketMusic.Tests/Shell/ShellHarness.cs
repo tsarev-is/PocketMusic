@@ -34,6 +34,12 @@ internal sealed class ShellHarness : IAsyncDisposable
 
     private bool _withRecommendations;
     private bool _withEqualizer;
+    private bool _withNetwork;
+
+    /// <summary>
+    /// The tracks outside the collection, when the test asked for them.
+    /// </summary>
+    internal Tests.NetworkTracks.NetworkUi? Network { get; private set; }
 
     /// <summary>
     /// The reactions, reasons and the session that is not counted, when the test asked for them.
@@ -145,12 +151,15 @@ internal sealed class ShellHarness : IAsyncDisposable
     /// <param name="access">
     /// Whether the app has access to the files.
     /// </param>
+    /// <param name="network">
+    /// Whether tracks outside the collection have their actions.
+    /// </param>
     /// <returns>
     /// The harness.
     /// </returns>
     public static ShellHarness Create(int tracks = 12, ISearchTabRoot? search = null, double width = 360, double height = 800,
         double fontScale = 1, ThemeVariant? theme = null, bool firstRunDone = true, bool access = true, Action<ShellHarness, TabRootRegistry>? configureRoots = null,
-        bool recommendations = false, bool equalizer = false)
+        bool recommendations = false, bool equalizer = false, bool network = false)
     {
         var library = Task.Run(() => TempLibrary.CreateAsync(firstRunDone)).GetAwaiter().GetResult();
         var harness = new ShellHarness(library);
@@ -167,6 +176,7 @@ internal sealed class ShellHarness : IAsyncDisposable
 
         harness._withRecommendations = recommendations;
         harness._withEqualizer = equalizer;
+        harness._withNetwork = network;
         harness.Build(tracks, search, width, height, fontScale, theme, access, configureRoots);
         return harness;
     }
@@ -430,7 +440,6 @@ internal sealed class ShellHarness : IAsyncDisposable
         Navigator = new ShellNavigator(ShellPages.All());
         Mini = new MiniPlayerViewModel(Session, Playback.Clock, Haptics, Menu);
         var save = new SaveQueueViewModel(Session, new MemoryPlaylists(Playback), Navigator, Snackbars);
-        Queue = new QueueSheetViewModel(Session, Announcer, Haptics, save);
         if (_withRecommendations)
         {
             var excluded = new PocketMusic.Core.Playback.Journal.ExcludedSession(Playback.Clock);
@@ -439,13 +448,20 @@ internal sealed class ShellHarness : IAsyncDisposable
                 new(Library.Writer, new PocketMusic.Core.Metadata.Outbound.ExternalServices(new Metadata.HookedSettings(), Library.Writer), Library.Time));
         }
 
+        if (_withNetwork)
+        {
+            Network = new(Library, Navigator, Snackbars, Recommendations, Favorites);
+            Playback.Engine.Network = new Tests.NetworkTracks.FakeNetworkPlayback(Network.Access);
+        }
+
+        Queue = new QueueSheetViewModel(Session, Announcer, Haptics, save, Network?.Actions);
         var favorite = new FavoriteStateViewModel(Favorites, Announcer, Haptics, Snackbars);
         Finder = new FakeLyricsFinder(Facts);
         if (_withEqualizer)
             Equalizer = new PocketMusic.Settings.EqualizerViewModel(EqualizerStore, EqualizerState, Announcer);
         Radio = new PocketMusic.Radio.RadioActions(Playback, new PocketMusic.Core.Acquisition.WishlistStore(Library.Writer, Library.Time), Snackbars);
         NowPlaying = new NowPlayingViewModel(Session, favorite, Navigator, Queue, Facts, Haptics, Menu, Announcer, lyricsFinder: Finder, credits: Credits,
-            clock: Playback.Clock, recommendations: Recommendations, equalizer: Equalizer, radio: Radio);
+            clock: Playback.Clock, recommendations: Recommendations, equalizer: Equalizer, radio: Radio, network: Network?.Actions);
         var messages = new PlaybackMessagePresenter(Session, Snackbars, Mini, NowPlaying);
         Home = new HomeViewModel(HomeSource, Navigator, recommendations: Recommendations);
         var overview = new LibraryOverviewViewModel(Library.Queries, Library.Events, Library.Progress, Library.Thumbnails,

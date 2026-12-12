@@ -18,7 +18,7 @@ public sealed class PlayEventRepository
 
     private const string SelectColumns =
         """
-        SELECT id, track_id, recording_id, session_id, started_at_utc, tz_offset_min, ended_at_utc,
+        SELECT id, coalesce(track_id, recording_id), recording_id, session_id, started_at_utc, tz_offset_min, ended_at_utc,
             duration_ms, played_ms, max_pos_ms, end_reason, surface_type, surface_id, initiated_by,
             route, route_name, prev_track_id, signal_ignore, pause_reason, paused_at_utc,
             last_checkpoint_at_utc, counted, exposure_id
@@ -55,12 +55,20 @@ public sealed class PlayEventRepository
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         return await _writer.ExecuteAsync(connection =>
         {
-            var recordingId = entry.RecordingId > 0
+            var network = NetworkTracks.NetworkTrackTable.Read(connection, [entry.TrackId]).FirstOrDefault();
+            if (network?.OwnedTrackId is { } owned)
+            {
+                // Downloaded while the queue still held the number it had before.
+                entry = entry with { TrackId = owned, RecordingId = 0 };
+                network = null;
+            }
+
+            var recordingId = network is not null ? network.TrackId : entry.RecordingId > 0
                 ? entry.RecordingId
                 : connection.Scalar<long?>("SELECT recording_id FROM track WHERE id = @t", ("@t", entry.TrackId)) ?? entry.TrackId;
             var durationMs = entry.DurationMs > 0
                 ? entry.DurationMs
-                : connection.Scalar<long?>(
+                : network is not null ? network.DurationMs : connection.Scalar<long?>(
                     """
                     SELECT coalesce(
                         (SELECT f.duration_ms FROM v_track_playable_file p JOIN file f ON f.id = p.file_id WHERE p.track_id = t.id),
@@ -78,12 +86,12 @@ public sealed class PlayEventRepository
             return connection.Insert(
                 """
                 INSERT INTO play_event (
-                    track_id, recording_id, session_id, started_at_utc, tz_offset_min, ended_at_utc,
+                    track_id, network_track_id, recording_id, session_id, started_at_utc, tz_offset_min, ended_at_utc,
                     duration_ms, played_ms, max_pos_ms, end_reason, surface_type, surface_id,
                     initiated_by, route, route_name, prev_track_id, signal_ignore,
                     pause_reason, paused_at_utc, last_checkpoint_at_utc, counted, exposure_id, excluded, list_id, list_row, rec_surface)
                 VALUES (
-                    @track, @recording, @session, @started, @tz, NULL,
+                    @track, @network, @recording, @session, @started, @tz, NULL,
                     @duration, 0, @maxPos, NULL, @surfaceType, @surfaceId,
                     @initiatedBy, @route, @routeName, @prevTrack, NULL,
                     NULL, NULL, @started, 0, @exposure, @excluded, @list, @row, coalesce(
@@ -91,7 +99,8 @@ public sealed class PlayEventRepository
                         (SELECT generator FROM generated_issue WHERE id = @issue),
                         (SELECT coalesce(source, kind) FROM playlist WHERE kind = 'generated' AND @surfaceType = 'playlist' AND CAST(id AS TEXT) = @surfaceId)))
                 """,
-                ("@track", entry.TrackId),
+                ("@track", network is null ? entry.TrackId : null),
+                ("@network", network?.Id),
                 ("@recording", recordingId),
                 ("@session", entry.SessionId),
                 ("@started", entry.StartedAtUtc),
@@ -255,15 +264,16 @@ public sealed class PlayEventRepository
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         var result = await _writer.ExecuteAsync(connection =>
         {
-            var row = connection.Query(
+            var open = connection.Query(
                 "SELECT track_id, duration_ms FROM play_event WHERE id = @id AND ended_at_utc IS NULL",
-                r => (TrackId: r.GetInt64(0), DurationMs: r.GetInt64(1)),
-                ("@id", eventId)).FirstOrDefault();
-
-            if (row == default)
+                r => (TrackId: r.GetInt64OrNull(0), DurationMs: r.GetInt64(1)),
+                ("@id", eventId));
+            if (open.Count == 0)
             {
                 return false;
             }
+
+            var row = open[0];
 
             var effectiveDuration = durationMs is > 0 ? durationMs.Value : row.DurationMs;
             var clampedPlayed = Math.Max(0, playedMs);
@@ -306,9 +316,10 @@ public sealed class PlayEventRepository
 
             Recommendations.Signals.ListenOutcomes.Record(connection, eventId);
 
-            if (counted)
+            // The counter belongs to the library; the listens of a network track are counted into it when the track is downloaded.
+            if (counted && row.TrackId is { } track)
             {
-                ListenStatsRepository.RecordCountedPlay(connection, row.TrackId, endedAtUtc);
+                ListenStatsRepository.RecordCountedPlay(connection, track, endedAtUtc);
             }
 
             return counted;
@@ -340,7 +351,7 @@ public sealed class PlayEventRepository
                 WHERE ended_at_utc IS NULL
                 ORDER BY id
                 """,
-                r => (Id: r.GetInt64(0), TrackId: r.GetInt64(1), DurationMs: r.GetInt64(2), PlayedMs: r.GetInt64(3), EndedAt: r.GetInt64(4)));
+                r => (Id: r.GetInt64(0), TrackId: r.GetInt64OrNull(1), DurationMs: r.GetInt64(2), PlayedMs: r.GetInt64(3), EndedAt: r.GetInt64(4)));
 
             foreach (var item in open)
             {
@@ -359,9 +370,9 @@ public sealed class PlayEventRepository
                     ("@id", item.Id));
                 Recommendations.Signals.ListenOutcomes.Record(connection, item.Id);
 
-                if (counted)
+                if (counted && item.TrackId is { } track)
                 {
-                    ListenStatsRepository.RecordCountedPlay(connection, item.TrackId, item.EndedAt);
+                    ListenStatsRepository.RecordCountedPlay(connection, track, item.EndedAt);
                 }
             }
 

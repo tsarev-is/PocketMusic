@@ -4,6 +4,7 @@ using AndroidX.Media3.DataSource;
 using AndroidX.Media3.ExoPlayer;
 using AndroidX.Media3.ExoPlayer.Source;
 using Com.Pocketmusic.Playback;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Podcasts;
@@ -78,10 +79,12 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
         if (window.Items.IsEmpty)
         {
             Lead.ClearMediaItems();
+            KeepNetworkAwake();
             return;
         }
 
         PlaybackMediaItems.Replace(Lead, Items(window.Items), window.CurrentIndex, positionMs);
+        KeepNetworkAwake();
         Lead.Prepare();
     }
 
@@ -89,6 +92,22 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
     {
         InvalidateLyricsOffset();
         PlaybackMediaItems.Insert(Lead, index, Items(items));
+        KeepNetworkAwake();
+    }
+
+    // A stream keeps the Wi-Fi awake while the screen is off, from the moment it stands ahead until it has played.
+    private void KeepNetworkAwake()
+    {
+        var network = false;
+        for (var index = Math.Max(0, Lead.CurrentMediaItemIndex); index < Lead.MediaItemCount && !network; index++)
+        {
+            using var item = Lead.GetMediaItemAt(index);
+            network = item?.MediaId?.StartsWith(PocketMusic.Core.NetworkTracks.NetworkTrackIds.MediaPrefix, StringComparison.Ordinal) == true;
+        }
+
+        var mode = network ? C.WakeModeNetwork : C.WakeModeLocal;
+        foreach (var player in decks.Players)
+            player.SetWakeMode(mode);
     }
 
     // The same media ID and URI: Media3 swaps the metadata of the item and keeps its stream and position.
@@ -102,6 +121,7 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
     {
         InvalidateLyricsOffset();
         Lead.RemoveMediaItems(start, end);
+        KeepNetworkAwake();
     }
 
     public void Seek(int index, long positionMs)
@@ -348,9 +368,10 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
             .SetIsBrowsable(Java.Lang.Boolean.False)!
             .SetExtras(extras)!
             .Build()!;
+        // A track outside the collection has its stable ID and no address: the source of the player finds the stream.
         return new MediaItem.Builder()
-            .SetMediaId(track.TrackId.ToString(System.Globalization.CultureInfo.InvariantCulture))!
-            .SetUri(mediaUri(track.Path!))!
+            .SetMediaId(track.NetworkId is { } id ? NetworkTrackIds.MediaPrefix + id : track.TrackId.ToString(System.Globalization.CultureInfo.InvariantCulture))!
+            .SetUri(track.NetworkId is null ? mediaUri(track.Path!) : Uri.Parse(track.Path))!
             .SetMediaMetadata(metadata)!
             .Build()!;
     }

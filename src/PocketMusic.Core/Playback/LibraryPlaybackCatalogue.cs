@@ -1,6 +1,7 @@
 using PocketMusic.Core.DataSafety.Migrations;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Scanning;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Playback;
@@ -26,6 +27,9 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
     {
         if (trackIds.Count == 0)
             return new Dictionary<long, PlaybackTrack>();
+
+        if (trackIds.Any(NetworkTrackIds.IsNetwork))
+            return WithNetworkTracks(trackIds);
 
         var (list, parameters) = Sql.InList(trackIds);
         return Read(connection =>
@@ -88,6 +92,24 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
                 }, parameters)
                 .ToDictionary(track => track.TrackId);
         });
+    }
+
+    // A network track that was downloaded meanwhile plays from its file, also under the number an old edit of the queue still holds.
+    private Dictionary<long, PlaybackTrack> WithNetworkTracks(IReadOnlyList<long> trackIds)
+    {
+        var network = Read(connection => MigrationRunner.GetVersion(connection) < 53 ? [] : NetworkTrackTable.Read(connection, trackIds));
+        var result = new Dictionary<long, PlaybackTrack>(GetTracks([.. trackIds.Where(id => !NetworkTrackIds.IsNetwork(id))
+            .Concat(network.Select(track => track.OwnedTrackId).OfType<long>()).Distinct()]));
+        foreach (var track in network)
+        {
+            if (track.OwnedTrackId is { } owned && result.TryGetValue(owned, out var own))
+                result[track.TrackId] = own with { TrackId = track.TrackId };
+            else if (track.OwnedTrackId is null)
+                result[track.TrackId] = new PlaybackTrack(track.TrackId, track.Title, NetworkTrackIds.UriOf(track.Id), null, track.Artist, track.Album,
+                    DurationMs: track.DurationMs > 0 ? track.DurationMs : null, RecordingId: track.TrackId) { NetworkId = track.Id, IsRefused = track.Refused };
+        }
+
+        return result;
     }
 
     public bool FileExists(string path) => files.FileExists(path);

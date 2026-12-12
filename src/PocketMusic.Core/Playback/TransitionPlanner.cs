@@ -96,6 +96,11 @@ public sealed record TransitionPair(WindowItem Current, WindowItem? Next)
     public bool NextUnavailable { get; init; }
 
     /// <summary>
+    /// How much of the next track is on the phone when it plays by a stream, or <see langword="null"/> for a file.
+    /// </summary>
+    public long? NextBufferedMs { get; init; }
+
+    /// <summary>
     /// Whether the owner moved one of the two by hand: a moved track never continues an album gapless.
     /// </summary>
     public bool MovedByHand { get; init; }
@@ -120,6 +125,11 @@ public static class TransitionPlanner
     /// The longest crossfade the setting offers, in seconds.
     /// </summary>
     public const int MaximumSeconds = 12;
+
+    /// <summary>
+    /// A stream fades in only when so much of it is here beyond the overlap; otherwise it starts after the current track has ended.
+    /// </summary>
+    public const long StreamReserveMs = 10_000;
 
     /// <summary>
     /// Plans the transition of a pair.
@@ -164,7 +174,8 @@ public static class TransitionPlanner
         var shorter = Shorter(pair.CurrentDurationMs ?? pair.Current.Track.DurationMs, pair.Next.Track.DurationMs);
         if (shorter is { } length)
             duration = Math.Min(duration, length / 3);
-        if (duration < MinimumMs) return new(TransitionStyle.Gapless, 0, from, to);
+        if (duration < MinimumMs || pair.NextBufferedMs is { } buffered && buffered < duration + StreamReserveMs)
+            return new(TransitionStyle.Gapless, 0, from, to);
 
         var plan = new TransitionPlan(TransitionStyle.Crossfade, duration, from, to);
         if (!analyzed) return plan;

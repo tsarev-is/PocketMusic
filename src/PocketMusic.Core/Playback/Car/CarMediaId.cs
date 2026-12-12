@@ -291,7 +291,7 @@ public sealed record CarMediaId(CarAction Action, CarFolder Folder)
         {
             var at = id.IndexOf('@', StringComparison.Ordinal);
             string[] numbers = at < 0 ? [] : id[TrackPrefix.Length..at].Split(':');
-            if (numbers.Length is not (1 or 2) || Number(numbers[0]) is not { } track || Whole(CarAction.Track, id[(at + 1)..]) is not { } parent)
+            if (numbers.Length is not (1 or 2) || TrackNumber(numbers[0]) is not { } track || Whole(CarAction.Track, id[(at + 1)..]) is not { } parent)
             {
                 return null;
             }
@@ -323,6 +323,9 @@ public sealed record CarMediaId(CarAction Action, CarFolder Folder)
     }
 
     internal static long? Number(string text) => long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
+
+    // A track outside the collection has a number below zero.
+    private static long? TrackNumber(string text) => text.StartsWith('-') ? -Number(text[1..]) : Number(text);
 
     private static CarMediaId? Whole(CarAction action, string folder) => CarFolder.Parse(folder) is { HasTracks: true } list ? new CarMediaId(action, list) : null;
 }

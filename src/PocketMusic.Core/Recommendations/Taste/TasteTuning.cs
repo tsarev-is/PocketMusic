@@ -182,6 +182,12 @@ public static class TasteTuning
     public static readonly TimeSpan Cooldown = TimeSpan.FromHours(4);
 
     /// <summary>
+    /// An artist of the collection with fewer listens than this is hardly known: its tracks belong to the new of «Знакомое и новое». A ♥ makes
+    /// the artist known at once.
+    /// </summary>
+    public const int KnownArtistPlays = 3;
+
+    /// <summary>
     /// How long «Не сейчас» lasts.
     /// </summary>
     public static readonly TimeSpan NotNow = TimeSpan.FromHours(24);

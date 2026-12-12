@@ -27,6 +27,29 @@ public sealed class MetadataSwitchesViewTests
     }
 
     [AvaloniaTest]
+    public async Task TheStreamOfATrackIsAnOperationWithTheSettingOfTheRecommendations()
+    {
+        var bundled = new ExtractorVersion("bundled", "1", true);
+        var runtime = new ExtractorSettingsViewTests.FakeRuntime(new ExtractorStatus(bundled, null, ExtractorChannel.Stable, true, false, null, null, bundled.Id));
+        var store = new Settings.TestSettingsStore();
+        var view = new ExternalServicesView(new ExternalServicesViewModel(new ExternalServices(new MemorySettings()), runtime, settings: store));
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            var row = view.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "NetworkTracksRow");
+            Assert.That(Avalonia.Automation.AutomationProperties.GetName(row.FocusTarget), Does.StartWith("Поток трека из сети, выбор, Wi-Fi и мобильные"));
+
+            await store.SetAsync(Core.NetworkTracks.NetworkTrackSettings.Mode, Core.NetworkTracks.NetworkTrackMode.WifiOnly);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.That(row.Value, Is.EqualTo("Только Wi-Fi"));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
     public void ASwitchTurnedElsewhere_ShowsOnAnOpenPage_AndATapDoesNotTurnItBack()
     {
         // «Включить» on the lyrics page while «Внешние сервисы» stays open in another tab.

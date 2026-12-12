@@ -16,4 +16,6 @@ public enum PlaybackMessageKind
     // A station cannot play without the consent «Интернет-радио».
     RadioConsentRequired,
     EpisodeOffline, EpisodeFailed,
+    // «Нет сети. Играем из коллекции»: the radio or a mix goes on without its network tracks.
+    NetworkTracksOffline,
 }

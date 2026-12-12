@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Text;
@@ -486,11 +487,28 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             ("@hint", draft.Rows.Count > 0 ? null : (draft.Hint ?? EditionHint.NotReady).ToString()), ("@playlist", playlist), ("@subtitle", draft.Subtitle),
             ("@artists", JsonSerializer.Serialize(draft.Artists.ToArray(), RecommendationJson.Default.Int64Array)), ("@cold", draft.ColdStart), ("@now", now),
             ("@model", draft.Facet?.Model), ("@center", draft.Facet is { } facet ? Analysis.Sound.SoundMath.Pack(facet.Center) : null), ("@first", draft.FirstBySound));
+        var network = NetworkTrackTable.Read(connection, draft.Rows.Select(r => r.Entry.TrackId ?? 0)).ToDictionary(t => t.TrackId);
+        NetworkTrackTable.Offered(connection, network.Keys, now);
         for (var i = 0; i < draft.Rows.Count; i++)
         {
             var row = draft.Rows[i];
+            if (row.Entry.TrackId is { } number && NetworkTrackIds.IsNetwork(number))
+            {
+                // Without an address: the stream is found when the row plays. The playlist of the edition holds only tracks of the library.
+                var track = network[number];
+                connection.Execute(
+                    """
+                    INSERT INTO generated_issue_item (issue_id, pos, recording_id, network_track_id, network_json, reason_json, score_json)
+                    VALUES (@issue, @pos, @recording, @id, @snapshot, @reason, @score)
+                    """,
+                    ("@issue", issue), ("@pos", i), ("@recording", number), ("@id", track.Id),
+                    ("@snapshot", JsonSerializer.Serialize(new NetworkSnapshot(track.Artist, track.Title, track.DurationMs), RecommendationJson.Default.NetworkSnapshot)),
+                    ("@reason", row.Entry.Reason?.ToJson()), ("@score", row.Entry.ScoreJson()));
+                continue;
+            }
+
             var offer = row.Offer is { } outside ? WriteOffer(connection, draft.List.Generator, outside, null, i, now) : (long?)null;
-            connection.Execute("INSERT INTO generated_issue_item VALUES (@issue, @pos, @track, @recording, @offer, @reason, @snapshot)",
+            connection.Execute("INSERT INTO generated_issue_item (issue_id, pos, track_id, recording_id, offer_id, reason_json, offer_json) VALUES (@issue, @pos, @track, @recording, @offer, @reason, @snapshot)",
                 ("@issue", issue), ("@pos", i), ("@track", row.Entry.TrackId), ("@recording", offer is null ? row.RecordingId : null), ("@offer", offer),
                 ("@reason", row.Entry.Reason?.ToJson()),
                 ("@snapshot", row.Offer is null ? null : JsonSerializer.Serialize(new OfferSnapshot(row.Offer.Artist, row.Offer.Title, row.Offer.Date), RecommendationJson.Default.OfferSnapshot)));
@@ -624,11 +642,14 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
 
         var items = connection.Query(
             $"""
-            SELECT i.pos, i.track_id, i.reason_json, i.offer_id, i.offer_json, {OfferColumns} FROM generated_issue_item i LEFT JOIN release_offer o ON o.id = i.offer_id
+            SELECT i.pos, coalesce(i.track_id, n.owned_track_id), i.reason_json, i.offer_id, i.offer_json, {OfferColumns}, i.network_track_id, i.network_json, -n.num, coalesce({NetworkTracks.NetworkTrackTable.Never}, 0) FROM generated_issue_item i
+            LEFT JOIN release_offer o ON o.id = i.offer_id LEFT JOIN network_track n ON n.id = i.network_track_id
+            LEFT JOIN network_artist na ON na.num = n.artist_num LEFT JOIN artist la ON la.id = na.artist_id AND la.kind = 'normal'
             WHERE i.issue_id = @id ORDER BY i.pos
             """,
             r => (Position: r.GetInt32(0), Track: r.GetInt64OrNull(1), Reason: Explanation.FromJson(r.GetStringOrNull(2)),
-                Offer: r.IsDBNull(3) || r.IsDBNull(5) ? null : AsItCameOut(ReadOffer(r, 5), r.GetStringOrNull(4))), ("@id", issueId));
+                Offer: r.IsDBNull(3) || r.IsDBNull(5) ? null : AsItCameOut(ReadOffer(r, 5), r.GetStringOrNull(4)),
+                Network: r.GetStringOrNull(20), Shown: r.GetStringOrNull(21), Number: r.GetInt64OrNull(22), Never: r.GetBoolean(23)), ("@id", issueId));
         var rows = new List<EditionRow>(items.Count);
         foreach (var item in items)
         {
@@ -636,6 +657,15 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             if ((item.Track ?? item.Offer?.OwnedTrackId) is { } id && Track(connection, id, item.Position, item.Reason) is { } row)
             {
                 rows.Add(row);
+            }
+            else if (item is { Network: not null, Never: true })
+            {
+                // «Никогда» takes the row out of the editions that are out already too.
+                continue;
+            }
+            else if (item is { Network: { } stream, Shown: { } json, Number: { } number, Track: null } && JsonSerializer.Deserialize(json, RecommendationJson.Default.NetworkSnapshot) is { } shown)
+            {
+                rows.Add(new EditionRow(item.Position, number, null, item.Reason) { NetworkId = stream, Playable = true, Title = shown.Title, Artist = shown.Artist, DurationMs = shown.DurationMs });
             }
             else if (item.Offer is { } offer)
             {

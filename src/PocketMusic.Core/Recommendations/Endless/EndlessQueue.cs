@@ -36,6 +36,7 @@ public sealed class EndlessQueue : IDisposable
     private readonly ILogger<EndlessQueue> _logger;
     private readonly IFavoritesService? _favorites;
     private readonly ListeningJournal? _journal;
+    private readonly NetworkTracks.INetworkTrackAccess? _network;
     private readonly Lock _lock = new();
     private readonly Dictionary<string, (string Id, int Next)> _lists = new(StringComparer.Ordinal);
     private int _starting;
@@ -75,8 +76,11 @@ public sealed class EndlessQueue : IDisposable
     /// <param name="journal">
     /// The listening journal: a skip counts once it is written there.
     /// </param>
+    /// <param name="network">
+    /// Tells when network tracks may play again, or no longer.
+    /// </param>
     public EndlessQueue(IPlaybackService playback, RecommendationService recommendations, ExposureLog exposures, TasteReactions reactions, ISettingsStore settings,
-        ILogger<EndlessQueue> logger, IFavoritesService? favorites = null, ListeningJournal? journal = null)
+        ILogger<EndlessQueue> logger, IFavoritesService? favorites = null, ListeningJournal? journal = null, NetworkTracks.INetworkTrackAccess? network = null)
     {
         _playback = playback;
         _recommendations = recommendations;
@@ -86,6 +90,7 @@ public sealed class EndlessQueue : IDisposable
         _logger = logger;
         _favorites = favorites;
         _journal = journal;
+        _network = network;
     }
 
     /// <summary>
@@ -120,6 +125,11 @@ public sealed class EndlessQueue : IDisposable
             _favorites.Changed += OnFavorite;
         }
 
+        if (_network is not null)
+        {
+            _network.Changed += OnNetwork;
+        }
+
         Pump(rebuild: false);
     }
 
@@ -135,6 +145,11 @@ public sealed class EndlessQueue : IDisposable
         _playback.StateChanged -= OnState;
         _reactions.Changed -= OnTaste;
         _settings.Changed -= OnSetting;
+        if (_network is not null)
+        {
+            _network.Changed -= OnNetwork;
+        }
+
         if (_favorites is not null)
         {
             _favorites.Changed -= OnFavorite;
@@ -217,6 +232,8 @@ public sealed class EndlessQueue : IDisposable
             Seed = seed,
             Except = own ? [seed.Id] : [],
             PreviousTrackId = own ? seed.Id : null,
+            Starts = !own,
+            Recent = own ? [0] : [],
             Route = Route,
         }, cancellationToken).ConfigureAwait(false);
         if (result.Tracks.Count == 0 && !(own && result.Outcome == RecommendationOutcome.OnlySameArtist))
@@ -362,6 +379,15 @@ public sealed class EndlessQueue : IDisposable
         }
     }
 
+    // A radio follows the network after the track that plays; a queue the owner chose does not change.
+    private void OnNetwork()
+    {
+        if (RadioSeed.Of(_playback.State.Queue.Source) is not null)
+        {
+            Pump(rebuild: true);
+        }
+    }
+
     private void OnTaste() => Pump(rebuild: true);
 
     private void OnFavorite(object? sender, EventArgs e) => Pump(rebuild: true);
@@ -464,6 +490,9 @@ public sealed class EndlessQueue : IDisposable
         if (RadioSeed.Of(queue.Source) is { } seed)
         {
             var ahead = queue.Upcoming.Count(e => e.Part == QueuePart.Source);
+
+            // A network track that cannot play any more gives its place to the collection before its turn comes.
+            rebuild |= queue.Upcoming.Any(e => e.Part == QueuePart.Source && IsBroken(state, e));
             return rebuild ? new Need(queue, seed, RadioAhead, true, []) : ahead < RadioAhead ? new Need(queue, seed, RadioAhead - ahead, false, [])
                 : _prepared != queue.Revision ? new Need(queue, seed, RadioAhead, true, [], OnSkip: true) : null;
         }
@@ -484,6 +513,9 @@ public sealed class EndlessQueue : IDisposable
         return rebuild || changed ? new Need(queue, null, AutoplayAhead, true, end) : waiting < AutoplayLow ? new Need(queue, null, AutoplayAhead - waiting, false, end) : null;
     }
 
+    private static bool IsBroken(PlaybackState state, QueueEntry entry) =>
+        entry.IsNetwork && state.Unavailable.GetValueOrDefault(entry.EntryId, PlaybackIssue.FileMissing) == PlaybackIssue.NetworkUnavailable;
+
     // The output of this moment: the journal knows only the one of the last listen.
     private EventRoute Route => JournalCodes.MapOutput(_playback.State.Output).Route;
 
@@ -502,12 +534,14 @@ public sealed class EndlessQueue : IDisposable
         var kept = need.Queue.Upcoming.Where(e => !need.Replace || e.Part != part).ToArray();
         var before = kept.LastOrDefault(e => e.Part <= part) ?? current;
         var sounded = need.Seed is null ? [] : need.Queue.History.TakeLast(RememberedHistory).Append(current).Where(e => e.Part == part).ToArray();
+        var broken = need.Seed is null ? [] : need.Queue.Upcoming.Where(e => IsBroken(_playback.State, e)).ToArray();
         var request = new RecommendationRequest(surface, need.Count)
         {
             Route = Route,
             Seed = need.Seed,
             SeedTracks = need.Seed is null ? need.Base : null,
-            Except = need.Queue.History.TakeLast(RememberedHistory).Append(current).Concat(kept).Select(e => e.TrackId).Distinct().ToArray(),
+            Except = need.Queue.History.TakeLast(RememberedHistory).Append(current).Concat(kept).Concat(broken).Select(e => e.TrackId).Distinct().ToArray(),
+            Recent = [.. sounded.Concat(kept.Where(e => e.Part == part)).Select(e => e.EffectiveOrigin.ExposureId ?? 0)],
             Session = need.Seed is null ? [] : sounded.Concat(kept.Where(e => e.Part == part)).Select(e => e.TrackId).ToArray(),
             SessionLists = sounded.Select(e => e.EffectiveOrigin.ListId).OfType<string>().Distinct(StringComparer.Ordinal).ToArray(),
             PreviousTrackId = before.TrackId,
@@ -517,7 +551,7 @@ public sealed class EndlessQueue : IDisposable
         if (result.Tracks.Count < need.Count && need.Queue.CurrentIndex > 0)
         {
             // A small collection has come round: what played so long ago that it has rested may play again.
-            result = await _recommendations.RecommendAsync(request with { Except = kept.Append(current).Select(e => e.TrackId).Distinct().ToArray() }).ConfigureAwait(false);
+            result = await _recommendations.RecommendAsync(request with { Except = kept.Append(current).Concat(broken).Select(e => e.TrackId).Distinct().ToArray() }).ConfigureAwait(false);
         }
 
         if (need.OnSkip)

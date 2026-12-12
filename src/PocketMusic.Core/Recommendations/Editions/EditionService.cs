@@ -44,8 +44,12 @@ namespace PocketMusic.Core.Recommendations.Editions;
 /// <param name="facets">
 /// The facets of the taste, found again before the mixes are made of them.
 /// </param>
+/// <param name="streams">
+/// Whether «Новое из сети» lets the mixes take tracks from outside the collection; the network itself matters only when they play.
+/// </param>
 public sealed class EditionService(LibraryDbWriter writer, EditionStore store, AffinityStore affinities, ArtistGraphStore graph, ISettingsStore settings, TimeProvider clock,
-    ILogger<EditionService> logger, ExternalServices? services = null, ICandidateSound? sound = null, Facets.FacetStore? facets = null)
+    ILogger<EditionService> logger, ExternalServices? services = null, ICandidateSound? sound = null, Facets.FacetStore? facets = null,
+    NetworkTracks.INetworkTrackAccess? streams = null)
 {
     private readonly SemaphoreSlim _turn = new(1, 1);
 
@@ -124,7 +128,8 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
             var radar = missing.Where(m => m.List == EditionCatalog.ReleaseRadar).Select(m => (DateOnly?)DateOnly.FromDateTime(m.At)).FirstOrDefault();
             var waitsForFeed = radar is { } friday && !await writer.Database.ReadAsync(c => HasFeed(c, friday), cancellationToken).ConfigureAwait(false);
             var data = await QuietlyAsync(() => writer.Database.Read(c =>
-                EditionData.Read(c, now.ToUnixTimeMilliseconds(), offset, profile, ArtistGraphStore.Load(c, network), preferences, hasModel))).ConfigureAwait(false);
+                EditionData.Read(c, now.ToUnixTimeMilliseconds(), offset, profile, ArtistGraphStore.Load(c, network), preferences, hasModel,
+                    streams is not null && streams.Refusal != NetworkTracks.NetworkTrackRefusal.Off))).ConfigureAwait(false);
             var made = 0;
             foreach (var (list, at) in missing)
             {

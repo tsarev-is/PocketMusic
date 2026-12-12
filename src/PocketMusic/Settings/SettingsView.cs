@@ -120,10 +120,11 @@ public sealed class SettingsView : UserControl
         _hidden = Link(Strings.SettingsHidden, new SettingsHiddenRef());
         _folderAccess = Row(Strings.ScopedAccessTitle, Strings.SettingsInfo, OpenFolderAccess, Strings.ScopedAccessValue);
         _folderAccess.PlaceValueBelowLabel = true;
+        var networkCache = NetworkTracks.NetworkTrackSettingsRows.Cache(model.Store, model.ApplyNetworkCacheAsync);
         var storage = Group(Strings.SettingsStorage,
             LongValue(Strings.SettingsCollectionFolder, SettingsText.CollectionFolder), _folderAccess,
             WithPlaceholder(_collection, _usageSkeleton, reservedLines: 2), WithPlaceholder(_free, _freeSkeleton),
-            WithPlaceholder(_cache, _cacheSkeleton), Row(Strings.SettingsFindMusic, Strings.SettingsOpen, _model.FindMusic), _trash, _hidden,
+            WithPlaceholder(_cache, _cacheSkeleton), networkCache, Row(Strings.SettingsFindMusic, Strings.SettingsOpen, _model.FindMusic), _trash, _hidden,
             Link(PocketMusic.Texts.HealthTexts.Title, new PocketMusic.Health.HealthReportRef()),
             Link(PocketMusic.Texts.UpgradeTexts.Title, new PocketMusic.Upgrades.UpgradesRef()),
             Link(PocketMusic.Texts.HistoryImportTexts.SettingsEntry, new PocketMusic.Imports.HistoryImportRef()), _covers, _coverProgress);

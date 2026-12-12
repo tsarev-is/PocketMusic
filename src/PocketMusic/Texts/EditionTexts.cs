@@ -69,6 +69,7 @@ public static class EditionTexts
         TrackRadio = "Радио по треку",
         SmartShuffle = "Умное перемешивание",
         NothingSimilar = "Похожего в коллекции пока нет",
+        NothingSimilarAnywhere = "Похожего пока нет",
         RadioEnded = "Похожие треки закончились",
         AllRested = "Всё подходящее звучало в последние часы",
         NothingToOffer = "В коллекции пока нечего предложить",
@@ -87,8 +88,8 @@ public static class EditionTexts
     /// The operation in «Приватность» and in the journal of what the app sent.
     /// </summary>
     internal const string Candidates = "Кандидаты „Открытий“",
-        CandidatesHint = "Раз в неделю ночью по Wi-Fi приложение ищет в YouTube Music, Bandcamp и SoundCloud исполнителей, которых нет в коллекции, " +
-            "и новинки ваших главных стилей в Bandcamp. Если установлен анализ звучания, загружает до 100 фрагментов найденного и сравнивает их на телефоне. " +
+        CandidatesHint = "Ночью по Wi-Fi приложение ищет исполнителей, которых нет в коллекции: раз в неделю в YouTube Music, Bandcamp и SoundCloud, " +
+            "а для радио и миксов каждую ночь в YouTube Music, до 100 поисков. Раз в неделю оно ищет и новинки ваших главных стилей в Bandcamp. Если установлен анализ звучания, загружает до 100 фрагментов найденного и сравнивает их на телефоне. " +
             "Уходят только имена этих исполнителей, названия стилей и запросы фрагментов";
 
     /// <summary>
@@ -288,7 +289,8 @@ public static class EditionTexts
         RecommendationOutcome.AllOnCooldown => AllRested,
         _ when seed.Mood is not null => NothingInMood,
         _ when seed.Kind == RadioSeedKind.Taste => NothingToOffer,
-        _ => NothingSimilar,
+        RecommendationOutcome.SimilarOnlyInNetwork => NothingSimilar,
+        _ => NothingSimilarAnywhere,
     };
 
     /// <summary>

@@ -74,7 +74,7 @@ public sealed partial class DownloadJobStore
                 c.Execute("UPDATE download_job SET format_id=@format WHERE id=@id", ("@format", format), ("@id", job));
             return true;
         }, token).ConfigureAwait(false);
-        if (created) Changed?.Invoke();
+        if (created) RaiseChanged();
         return created;
     }
 }

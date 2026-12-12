@@ -116,6 +116,10 @@ internal static class OutboundRegistry
              operation == OutboundOperation.ArtistCatalog && BandcampAddresses.IsArtwork(uri)))
             return OutboundProvider.Bandcamp;
 
+        // «Поток трека из сети»: the media servers of YouTube and nothing else; the address comes from yt-dlp.
+        if (operation == OutboundOperation.NetworkTrackStream)
+            return method == HttpMethod.Get && uri.IdnHost.EndsWith(".googlevideo.com", StringComparison.Ordinal) ? OutboundProvider.YouTubeMusic : null;
+
         // The night search hears a fragment of a candidate the way a preview plays one, under its own operation.
         if (operation is OutboundOperation.Preview or OutboundOperation.DiscoveryCandidates && method == HttpMethod.Get)
         {
@@ -330,7 +334,8 @@ internal static class OutboundRegistry
                 host.EndsWith(".soundcloud.com", StringComparison.Ordinal));
         return stream
             ? operation is OutboundOperation.Download or OutboundOperation.Preview or OutboundOperation.ExtractorUpdate or OutboundOperation.CopyLookup
-                  or OutboundOperation.QualityUpgrade or OutboundOperation.WishlistRecheck or OutboundOperation.DiscoveryCandidates &&
+                  or OutboundOperation.QualityUpgrade or OutboundOperation.WishlistRecheck or OutboundOperation.DiscoveryCandidates
+                  or OutboundOperation.NetworkTrackStream &&
               host.EndsWith(".googlevideo.com", StringComparison.Ordinal)
             : host is "youtube.com" or "youtu.be" || host.EndsWith(".youtube.com", StringComparison.Ordinal);
     }
@@ -347,7 +352,7 @@ internal static class OutboundRegistry
         OutboundOperation.ExtractorUpdate => provider == OutboundProvider.YouTubeMusic,
         OutboundOperation.ArtistCatalog =>
             provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,
-        OutboundOperation.Preview or OutboundOperation.DiscoveryCandidates => provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,
+        OutboundOperation.Preview or OutboundOperation.DiscoveryCandidates or OutboundOperation.NetworkTrackStream => provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,
         OutboundOperation.Download => provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic
             or OutboundProvider.SoundCloud or OutboundProvider.ExtractorSite,
         _ => false,

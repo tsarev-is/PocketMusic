@@ -1,0 +1,50 @@
+using PocketMusic.Core.Settings;
+
+namespace PocketMusic.Core.NetworkTracks;
+
+/// <summary>
+/// Keeps the stream cache within «Кэш треков из сети»: a smaller limit evicts what is above it at once.
+/// </summary>
+public sealed class NetworkCacheLimit : IDisposable
+{
+    private readonly ISettingsStore _settings;
+    private readonly INetworkTrackCache _cache;
+
+    /// <summary>
+    /// Applies the limit and begins to follow the setting.
+    /// </summary>
+    /// <param name="settings">
+    /// The store of the setting.
+    /// </param>
+    /// <param name="cache">
+    /// The cache.
+    /// </param>
+    public NetworkCacheLimit(ISettingsStore settings, INetworkTrackCache cache)
+    {
+        (_settings, _cache) = (settings, cache);
+        settings.Changed += OnChanged;
+        Pending = ApplyAsync();
+    }
+
+    /// <summary>
+    /// The last change of the limit, which removes files.
+    /// </summary>
+    public Task Pending { get; private set; }
+
+    /// <inheritdoc />
+    public void Dispose() => _settings.Changed -= OnChanged;
+
+    private void OnChanged(string key)
+    {
+        if (key == NetworkTrackSettings.CacheLimit.Name)
+        {
+            Pending = ApplyAsync();
+        }
+    }
+
+    private Task ApplyAsync()
+    {
+        var bytes = _settings.Get(NetworkTrackSettings.CacheLimit) * 1024L * 1024;
+        return Task.Run(() => _cache.SetLimit(bytes));
+    }
+}

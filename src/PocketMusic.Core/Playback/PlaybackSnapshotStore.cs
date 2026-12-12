@@ -45,8 +45,11 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
             return PlaybackSnapshot.Empty;
 
         var row = state[0];
+        // A network track that was downloaded while the queue was saved is the track of the library.
+        var (track, network) = version < 53 ? ("q.track_id", "")
+            : ("coalesce(q.track_id, n.owned_track_id, -n.num)", "LEFT JOIN network_track n ON n.id = q.network_track_id WHERE q.track_id IS NOT NULL OR n.num IS NOT NULL");
         var entries = connection.Query(
-            $"SELECT entry_id, track_id, part, source_index, {origin}, {recommendation} FROM queue_entry ORDER BY seq",
+            $"SELECT q.entry_id, {track}, q.part, q.source_index, {origin}, {recommendation} FROM queue_entry q {network} ORDER BY q.seq",
             r => new QueueEntry(
                 r.GetInt64(0),
                 r.GetInt64(1),
@@ -116,13 +119,14 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
         connection.Execute("DELETE FROM queue_entry");
         using var insert = connection.CreateCommand();
         insert.CommandText = """
-            INSERT INTO queue_entry(entry_id, seq, track_id, part, source_index, origin_surface_type, origin_surface_id, origin_initiated_by,
+            INSERT INTO queue_entry(entry_id, seq, track_id, network_track_id, part, source_index, origin_surface_type, origin_surface_id, origin_initiated_by,
                 origin_exposure_id, origin_list_id, origin_list_row)
-            VALUES ($id, $seq, $track, $part, $source, $originType, $originId, $originInitiator, $originExposure, $originList, $originRow)
+            SELECT $id, $seq, $track, $network, $part, $source, $originType, $originId, $originInitiator, $originExposure, $originList, $originRow
             """;
         var id = insert.Parameters.Add("$id", SqliteType.Integer);
         var sequence = insert.Parameters.Add("$seq", SqliteType.Integer);
         var track = insert.Parameters.Add("$track", SqliteType.Integer);
+        var network = insert.Parameters.Add("$network", SqliteType.Text);
         var part = insert.Parameters.Add("$part", SqliteType.Text);
         var source = insert.Parameters.Add("$source", SqliteType.Integer);
         var originType = insert.Parameters.Add("$originType", SqliteType.Text);
@@ -132,14 +136,19 @@ public sealed class PlaybackSnapshotStore(LibraryDbWriter writer, TimeProvider c
         var originList = insert.Parameters.Add("$originList", SqliteType.Text);
         var originRow = insert.Parameters.Add("$originRow", SqliteType.Integer);
         insert.Prepare();
+        var networkIds = NetworkTracks.NetworkTrackTable.Read(connection, entries.Select(entry => entry.TrackId)).ToDictionary(found => found.TrackId, found => found.Id);
 
         for (var index = 0; index < entries.Length; index++)
         {
             var entry = entries[index];
+            string? networkId = null;
+            if (entry.IsNetwork && !networkIds.TryGetValue(entry.TrackId, out networkId))
+                continue;
             var origin = entry.EffectiveOrigin;
             id.Value = entry.EntryId;
             sequence.Value = index;
-            track.Value = entry.TrackId;
+            track.Value = entry.IsNetwork ? DBNull.Value : entry.TrackId;
+            network.Value = (object?)networkId ?? DBNull.Value;
             part.Value = entry.Part switch { QueuePart.Manual => "manual", QueuePart.Autoplay => "autoplay", _ => "source" };
             source.Value = entry.SourceIndex;
             originType.Value = origin.SurfaceType;

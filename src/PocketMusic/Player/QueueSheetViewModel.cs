@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Recommendations;
@@ -134,6 +135,11 @@ public sealed record QueueRow(QueueRowKind Kind, string Text, string? Secondary 
     internal QueueEntry? Entry { get; init; }
 
     /// <summary>
+    /// Gets whether the track is outside the collection and plays by a stream.
+    /// </summary>
+    public bool IsNetwork => Entry?.IsNetwork == true;
+
+    /// <summary>
     /// Whether «Умное перемешивание» put the track between the tracks of the owner.
     /// </summary>
     public bool IsInserted => Entry?.EffectiveOrigin.SurfaceType == RecommendationSurfaces.SmartShuffle;
@@ -161,6 +167,7 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     private long? _announceEntry;
     private (long Removed, long Neighbour)? _focusAfterRemove;
     private List<long>? _dragOrder;
+    private NetworkTrackRefusal _refusal;
 
     [ObservableProperty]
     private bool _isHistoryExpanded;
@@ -193,13 +200,19 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     /// The sheet «Сохранить как плейлист», when playlists exist.
     /// </param>
     public QueueSheetViewModel(PlaybackSession session, IAccessibilityAnnouncer? announcer = null, IHaptics? haptics = null,
-        SaveQueueViewModel? save = null)
+        SaveQueueViewModel? save = null, NetworkTracks.NetworkTrackActions? network = null)
     {
+        Network = network;
         _session = session;
         _announcer = announcer;
         _haptics = haptics;
         Save = save;
         session.PropertyChanged += OnSessionChanged;
+        if (network is not null)
+        {
+            network.Changed += OnNetworkChanged;
+        }
+
         Rebuild();
     }
 
@@ -223,6 +236,11 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     /// Gets the sheet «Сохранить как плейлист», if the app has playlists.
     /// </summary>
     public SaveQueueViewModel? Save { get; }
+
+    /// <summary>
+    /// Gets the actions of the tracks outside the collection.
+    /// </summary>
+    internal NetworkTracks.NetworkTrackActions? Network { get; }
 
     /// <summary>
     /// Gets whether «Сохранить как плейлист» is shown.
@@ -392,6 +410,19 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _session.PropertyChanged -= OnSessionChanged;
+        if (Network is not null)
+        {
+            Network.Changed -= OnNetworkChanged;
+        }
+    }
+
+    // Only a lost or returned network changes the rows; their buttons follow ♥ and the downloads themselves.
+    private void OnNetworkChanged()
+    {
+        if (Network!.Refusal != _refusal)
+        {
+            Rebuild();
+        }
     }
 
     private static QueueRow Header(QueueRowKind kind, string text) => new(kind, text);
@@ -424,11 +455,18 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     private QueueRow Track(QueueEntry entry, QueueRowKind kind, int upcomingIndex = -1, bool up = false, bool down = false)
     {
         var track = _session.Track(entry.TrackId);
-        return new(kind, track?.Title ?? string.Empty, track?.Artist, entry.EntryId) { Entry = entry, UpcomingIndex = upcomingIndex, CanMoveUp = up, CanMoveDown = down };
+        var artist = track?.Artist;
+        if (entry.IsNetwork && kind != QueueRowKind.History && NetworkTrackTexts.Refusal(_refusal) is { } refusal)
+        {
+            artist = string.IsNullOrEmpty(artist) ? refusal : artist + " · " + refusal;
+        }
+
+        return new(kind, track?.Title ?? string.Empty, artist, entry.EntryId) { Entry = entry, UpcomingIndex = upcomingIndex, CanMoveUp = up, CanMoveDown = down };
     }
 
     private void Rebuild()
     {
+        _refusal = Network?.Refusal ?? NetworkTrackRefusal.None;
         var queue = _session.Queue;
         var rows = new List<QueueRow>();
         var history = queue.History.ToList();

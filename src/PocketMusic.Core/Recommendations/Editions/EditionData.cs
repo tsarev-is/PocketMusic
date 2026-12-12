@@ -112,6 +112,11 @@ internal sealed class EditionData
 
     internal required IReadOnlyDictionary<long, ListenCount> Listens { get; init; }
 
+    /// <summary>
+    /// «Новое из сети» lets the mixes take tracks from outside the collection.
+    /// </summary>
+    internal bool NetworkTracks { get; init; }
+
     internal required IReadOnlySet<long> Liked { get; init; }
 
     /// <summary>
@@ -177,13 +182,16 @@ internal sealed class EditionData
     /// <param name="preferences">
     /// The settings «Рекомендации».
     /// </param>
+    /// <param name="networkTracks">
+    /// Whether the mixes may take tracks from outside the collection.
+    /// </param>
     /// <param name="hasModel">
     /// Whether a sound model is on the phone. The descriptions outlive a deleted model, but the lists do not follow the sound without one.
     /// </param>
     /// <returns>
     /// The data.
     /// </returns>
-    internal static EditionData Read(SqliteConnection connection, long now, TimeSpan offset, TasteProfile profile, ArtistGraph graph, RecommendationPreferences preferences, bool hasModel)
+    internal static EditionData Read(SqliteConnection connection, long now, TimeSpan offset, TasteProfile profile, ArtistGraph graph, RecommendationPreferences preferences, bool hasModel, bool networkTracks = false)
     {
         var ranking = RankingData.Read(connection, now, offset);
         var reset = AffinityStore.ResetAt(connection);
@@ -202,11 +210,12 @@ internal sealed class EditionData
                 AffinityStore.ReadArtistSignals(connection, reset).Where(s => s.AtUtc >= since), AffinityStore.ReadStyleSignals(connection, reset).Where(s => s.AtUtc >= since)),
             Graph = graph,
             Preferences = preferences,
+            NetworkTracks = networkTracks,
             Listens = listens,
             Liked = connection.Query("SELECT target_id FROM feedback WHERE target_type = 'recording' AND kind = 'like'", r => r.GetInt64(0)).ToHashSet(),
             Refused = connection.Query(
                 """
-                SELECT target_id FROM taste_signal s WHERE target_type = 'recording' AND kind = 'less_like' AND created_at_utc >= @since
+                SELECT target_id FROM taste_signal s WHERE target_type IN ('recording', 'network_track') AND kind = 'less_like' AND created_at_utc >= @since
                     AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.target_type = 'recording' AND f.kind = 'like' AND f.target_id = s.target_id AND f.created_at_utc > s.created_at_utc)
                 """, r => r.GetInt64(0), ("@since", Math.Max(reset, now - (long)(RefusedDays * DayMs)))).ToHashSet(),
             AddedAt = connection.Query("SELECT id, added_at FROM track WHERE state = 'active'", r => (Id: r.GetInt64(0), At: r.GetInt64OrNull(1) ?? 0)).ToDictionary(t => t.Id, t => t.At),
@@ -234,9 +243,21 @@ internal sealed class EditionData
     /// <returns>
     /// The candidates.
     /// </returns>
-    internal List<TrackCandidate> Pool(IReadOnlySet<long>? without = null, bool rested = false)
+    internal List<TrackCandidate> Pool(IReadOnlySet<long>? without = null, bool rested = false) => Pool(Ranking.Pool, without, rested);
+
+    /// <summary>
+    /// What a mix may take from outside the collection: nothing at 0 % of the new or with «Новое из сети» switched off. A track the collection has
+    /// under another number is none.
+    /// </summary>
+    /// <returns>
+    /// The candidates.
+    /// </returns>
+    internal IReadOnlyList<TrackCandidate> NetworkPool() => !NetworkTracks || Preferences.Novelty <= 0 || Ranking.Network.Count == 0 ? []
+        : Pool([.. Ranking.Pool, .. Ranking.Network], null, false).Where(t => t.Network).ToArray();
+
+    private List<TrackCandidate> Pool(IReadOnlyList<TrackCandidate> tracks, IReadOnlySet<long>? without, bool rested)
     {
-        var pool = rested ? Ranking.Pool.ToArray() : Ranking.Pool.Select(t => t with { LastStartedUtc = null }).ToArray();
+        var pool = rested ? tracks.ToArray() : tracks.Select(t => t with { LastStartedUtc = null }).ToArray();
         var except = pool.Where(t => Refused.Contains(t.RecordingId) || without?.Contains(t.RecordingId) == true).Select(t => t.TrackId).ToHashSet();
         return RecommendationFilter.Apply(pool, Ranking.Never, Preferences, NowUtc, out _, except: except);
     }

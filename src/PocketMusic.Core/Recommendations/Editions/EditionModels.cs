@@ -296,7 +296,12 @@ public sealed record EditionRow(int Position, long? TrackId, ReleaseOffer? Offer
     public string? Cover { get; init; }
 
     /// <summary>
-    /// The track has a file: «Играть» takes it.
+    /// The stable ID of a track outside the collection, which plays by a stream; <see cref="TrackId"/> is its negative number then.
+    /// </summary>
+    public string? NetworkId { get; init; }
+
+    /// <summary>
+    /// The track has a file, or a stream: «Играть» takes it.
     /// </summary>
     public bool Playable { get; init; }
 }

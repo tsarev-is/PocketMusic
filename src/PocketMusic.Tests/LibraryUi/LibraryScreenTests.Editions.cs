@@ -50,11 +50,11 @@ public sealed partial class LibraryScreenTests
     private DiscoveryShelf shelf = null!;
     private EndlessQueue? endless;
 
-    private ShellHarness StartEditions(int tracks = 24, bool home = false, double scale = 1, FakeSource[]? sources = null)
+    private ShellHarness StartEditions(int tracks = 24, bool home = false, double scale = 1, bool network = false, FakeSource[]? sources = null)
     {
         offers = new FakeOffers();
         find = new RecordingFind();
-        var h = Start(tracks, scale: scale, recommendations: true, radio: Radio, configureRoots: (shell, roots) =>
+        var h = Start(tracks, scale: scale, recommendations: true, network: network, radio: Radio, configureRoots: (shell, roots) =>
         {
             var library = shell.Library;
             if (sources is not null)
@@ -641,7 +641,7 @@ public sealed partial class LibraryScreenTests
         h.Click(Button(h.View.Sheets, "Радио по треку"));
         ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
 
-        Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Похожего в коллекции пока нет"));
+        Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Похожего пока нет"));
         Assert.That(h.Playback.LastContext, Is.Null);
     }
 

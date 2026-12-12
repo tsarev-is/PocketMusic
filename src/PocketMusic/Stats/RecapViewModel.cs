@@ -210,6 +210,12 @@ public sealed class RecapViewModel : ObservableObject
 
     internal void Open(RecapRow row)
     {
+        // What was heard only by streams has no page in the library and plays only in the radio and the mixes.
+        if (row.Id < 0)
+        {
+            return;
+        }
+
         switch (row.Kind)
         {
             case RecapRowKind.Artist:

@@ -14,6 +14,7 @@ using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.NetworkTracks;
 using PocketMusic.Search;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
@@ -73,6 +74,9 @@ public sealed class NowPlayingView : Grid
     private readonly Border _excluded = new() { Name = "SessionExcludedLabel", IsVisible = false, CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 2), Margin = new Thickness(24, 0, 24, 8) };
     private readonly Button _favorite = new() { Name = "FavoriteToggle" };
     private readonly PmIcon _favoriteIcon = new() { Text = Icons.Favorite };
+    private readonly PmIcon _networkMark = NetworkTrackButtons.Cloud(20);
+    private readonly DownloadButton _download = new() { Name = "NetworkDownload", IsVisible = false };
+    private long? _followed;
     private readonly SeekBar _seek = new() { Name = "NowPlayingSeek" };
     private readonly ShuffleButton _shuffle = new() { Name = "ShuffleButton" };
     private readonly RepeatModeButton _repeat = new() { Name = "RepeatButton" };
@@ -175,9 +179,18 @@ public sealed class NowPlayingView : Grid
         _favorite.Classes.Add("icon");
         _favorite.Content = _favoriteIcon;
         _favorite.Click += (_, _) => _ = model.Favorite.ToggleAsync();
-        var titleRow = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(24, 8, 12, 0) };
+        _networkMark.IsVisible = false;
+        _networkMark.Margin = new Thickness(8, 0, 4, 0);
+        AutomationProperties.SetAccessibilityView(_networkMark, AccessibilityView.Content);
+        _download.Click += (_, _) =>
+        {
+            if (model.NetworkTrack is { } outside) model.Network?.Download(outside);
+        };
+        var titleRow = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto"), Margin = new Thickness(24, 8, 12, 0) };
         titleRow.Place(_titleButton, 0);
-        titleRow.Place(_favorite, 1);
+        titleRow.Place(_networkMark, 1);
+        titleRow.Place(_download, 2);
+        titleRow.Place(_favorite, 3);
         _layout.Place(titleRow, 0, 2);
         _artist.Classes.AddRange(["flat", "text"]);
         _artist.Padding = new Thickness(0);
@@ -289,6 +302,18 @@ public sealed class NowPlayingView : Grid
         ViewLifetime.Observe(this, model, OnModelChanged);
         ViewLifetime.Observe(this, model.Session, OnSessionChanged);
         ViewLifetime.Observe(this, model.Favorite, _ => UpdateFavorite());
+        if (model.Network is { } network)
+        {
+            ViewLifetime.While(this, () =>
+            {
+                network.Changed += UpdateNetworkTrack;
+                UpdateNetworkTrack();
+            }, () =>
+            {
+                network.Changed -= UpdateNetworkTrack;
+                Follow(null);
+            });
+        }
         ViewLifetime.While(this, () =>
         {
             model.TitleTipRequested += ShowTitleTip;
@@ -626,6 +651,7 @@ public sealed class NowPlayingView : Grid
             }
 
             SetText(_artistText, _artist, session.Artist);
+            UpdateNetworkTrack();
             // Setting the duration cancels a drag of the seek bar: only a new track may do that, not a playback tick.
             var duration = session.DurationMs / 1000.0;
             if (_seek.Duration != duration)
@@ -654,6 +680,38 @@ public sealed class NowPlayingView : Grid
         if (property is null or nameof(PlaybackSession.Cover) || property == nameof(PlaybackSession.Current) && session.Cover is null)
         {
             UpdateBackground(property is not null);
+        }
+    }
+
+    // A track outside the collection carries the mark of the network and «Скачать» beside its ♥.
+    private void UpdateNetworkTrack()
+    {
+        var track = _model.NetworkTrack;
+        _networkMark.IsVisible = track is not null;
+        _download.IsVisible = track is not null && _model.Network is not null;
+        Follow(track);
+        if (track is { } id && _model.Network is { } network)
+        {
+            NetworkTrackButtons.Show(_download, network.StateOf(id), _model.Session.Title);
+        }
+    }
+
+    private void Follow(long? track)
+    {
+        if (_followed == track || _model.Network is not { } network)
+        {
+            return;
+        }
+
+        if (_followed is { } old)
+        {
+            network.Leave(old);
+        }
+
+        _followed = track;
+        if (track is { } id)
+        {
+            network.Watch(id);
         }
     }
 
@@ -883,6 +941,18 @@ public sealed class NowPlayingView : Grid
             return;
         }
 
+        if (_model.NetworkTrack is { } outside && _model.Network is { } network)
+        {
+            network.Try(async () => ShowMenu(sheets, snackbars, await network.MenuAsync(sheets, outside, Core.Playback.PlaybackSurfaces.NowPlaying, MenuButton)));
+            return;
+        }
+
+        ShowMenu(sheets, snackbars, null);
+    }
+
+    // A track of the collection has its own first group; one outside it has the actions of the network tracks there.
+    private void ShowMenu(SheetHost sheets, SnackbarQueue snackbars, IReadOnlyList<IEnumerable<MenuAction>>? outside)
+    {
         var model = _model;
         MenuAction Go(string label, string glyph, Action action, bool applicable) => new(label, glyph, () =>
         {
@@ -895,19 +965,21 @@ public sealed class NowPlayingView : Grid
             .. OpenCarMode is { } car ? [Go(CarModeTexts.Title, Icons.Bluetooth, car, true)] : Array.Empty<MenuAction>(),
             .. model.Equalizer is not null ? [Go(EqualizerTexts.Title, Icons.GraphicEq, ShowEqualizer, true)] : Array.Empty<MenuAction>(),
         ];
-        MenuAction[][] actions = model.IsRadio || model.Session.State.Episode is not null ? [general] :
+        MenuAction[] own =
         [
-            [
-                Go(ShellTexts.ToAlbum, Icons.Album, model.OpenAlbum, model.CanOpenAlbum),
-                Go(ShellTexts.ToArtist, Icons.Person, model.OpenArtist, model.CanOpenArtist),
-                .. model.Session is { IsPreview: false, Current: { TrackId: > 0 } track } &&
-                    this.FindAncestorOfType<ShellView>()?.DataContext is ShellViewModel shell
-                    ? [FindElsewhere.Action(SearchIntent.Track(track.Artist, track.Title), shell, online: false)]
-                    : Array.Empty<MenuAction>(),
-                Go(ShellTexts.ToPlaylist, Icons.PlaylistAdd, model.AddToPlaylist, model.CanAddToPlaylist),
-                Go(ShellTexts.Lyrics, Icons.Lyrics, () => LyricsRequested?.Invoke(), true),
-                Go(ShellTexts.AboutTrack, Icons.Info, () => model.OpenLayer(NowPlayingLayer.About), true),
-            ],
+            Go(ShellTexts.ToAlbum, Icons.Album, model.OpenAlbum, model.CanOpenAlbum),
+            Go(ShellTexts.ToArtist, Icons.Person, model.OpenArtist, model.CanOpenArtist),
+            .. model.Session is { IsPreview: false, Current: { TrackId: > 0 } track } &&
+                this.FindAncestorOfType<ShellView>()?.DataContext is ShellViewModel shell
+                ? [FindElsewhere.Action(SearchIntent.Track(track.Artist, track.Title), shell, online: false)]
+                : Array.Empty<MenuAction>(),
+            Go(ShellTexts.ToPlaylist, Icons.PlaylistAdd, model.AddToPlaylist, model.CanAddToPlaylist),
+            Go(ShellTexts.Lyrics, Icons.Lyrics, () => LyricsRequested?.Invoke(), true),
+            Go(ShellTexts.AboutTrack, Icons.Info, () => model.OpenLayer(NowPlayingLayer.About), true),
+        ];
+        IEnumerable<IEnumerable<MenuAction>> actions = model.IsRadio || model.Session.State.Episode is not null ? [general] :
+        [
+            .. outside ?? [own],
             [
                 Go(ShellTexts.SeekBack, Icons.Replay10, () => model.SeekBy(false), true),
                 Go(ShellTexts.SeekForward, Icons.Forward10, () => model.SeekBy(true), true),

@@ -130,4 +130,10 @@ public enum OutboundOperation
     PodcastFeed,
     PodcastEpisode,
     PodcastSearch,
+
+    /// <summary>
+    /// «Поток трека из сети»: the address and the stream of a track outside the collection that the radio or a mix has chosen. Only the ID of
+    /// the track goes out.
+    /// </summary>
+    NetworkTrackStream,
 }

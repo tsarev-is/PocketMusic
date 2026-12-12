@@ -18,13 +18,18 @@ public sealed record TrackRowModel(string Title, string Artist, string Album, Ti
     public string? Status { get; init; }
 
     /// <summary>
+    /// The track is not in the collection and plays by a stream: the row carries the mark of the network, and its length stands in the second line.
+    /// </summary>
+    public bool FromNetwork { get; init; }
+
+    /// <summary>
     /// Gets secondary text for the current placement and availability.
     /// </summary>
     public string Subtitle => Status ?? UnavailableReason ?? (Variant == RowVariant.Album
-        ? (Artist == AlbumArtist ? "" : Artist) : $"{Artist} · {Album}");
+        ? (Artist == AlbumArtist ? "" : Artist) : FromNetwork ? Duration > TimeSpan.Zero ? $"{Artist} · {Text.RuDuration.Track(Duration)}" : Artist : $"{Artist} · {Album}");
 
     /// <summary>
     /// Gets the complete accessibility label for the playback action.
     /// </summary>
-    public string Speech => TrackSpeech.Format(Title, Artist, Duration, State, UnavailableReason) + (Status is null ? "" : ", " + Status);
+    public string Speech => TrackSpeech.Format(Title, Artist, Duration, State, UnavailableReason) + (FromNetwork ? ", из сети" : "") + (Status is null ? "" : ", " + Status);
 }

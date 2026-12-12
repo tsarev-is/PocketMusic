@@ -1,4 +1,5 @@
 using PocketMusic.Core.Analysis.Sound;
+using PocketMusic.Core.Recommendations.Ranking;
 
 namespace PocketMusic.Core.Recommendations.Editions;
 
@@ -20,7 +21,13 @@ namespace PocketMusic.Core.Recommendations.Editions;
 /// <param name="LessPlayed">
 /// It belongs to the smaller share of a mix: what the owner plays less.
 /// </param>
-internal sealed record EditionPick(DraftRow Row, IReadOnlyList<long> Artists, long? Album, bool Repeated, bool LessPlayed = false);
+internal sealed record EditionPick(DraftRow Row, IReadOnlyList<long> Artists, long? Album, bool Repeated, bool LessPlayed = false)
+{
+    /// <summary>
+    /// It is outside the collection: at least half of the smaller share of a mix, while there are such candidates.
+    /// </summary>
+    internal bool Network => NetworkTracks.NetworkTrackIds.IsNetwork(Row.RecordingId);
+}
 
 /// <summary>
 /// What an edition has to hold to.
@@ -216,7 +223,12 @@ internal static class EditionComposer
             return (ranked.Where((_, i) => taken[i]).ToList(), kept == result.Count);
         }
 
-        var lines = new[] { order.Select(i => ranked[i]).Where(p => !p.LessPlayed).ToList(), order.Select(i => ranked[i]).Where(p => p.LessPlayed).ToList() };
+        // The familiar, the less played of the collection, and what is outside of it: the last two share the smaller part and its repeats.
+        var lines = new[]
+        {
+            order.Select(i => ranked[i]).Where(p => !p.LessPlayed).ToList(), order.Select(i => ranked[i]).Where(p => p is { LessPlayed: true, Network: false }).ToList(),
+            order.Select(i => ranked[i]).Where(p => p is { LessPlayed: true, Network: true }).ToList(),
+        };
         var own = new[] { repeats - (int)(repeats * share), (int)(repeats * share) };
         foreach (var pass in (bool[])[true, false])
         {
@@ -224,8 +236,20 @@ internal static class EditionComposer
             while (result.Count < count)
             {
                 // The place belongs to the less played when their share of the rows so far is behind.
-                var wanted = Math.Round((result.Count + 1) * share) > result.Count(p => p.LessPlayed) ? 1 : 0;
-                if (!TakeFrom(wanted, own[wanted]) && !TakeFrom(wanted, own[0] + own[1]) && !TakeFrom(1 - wanted, own[0] + own[1]))
+                var fresh = result.Count(p => p.LessPlayed);
+                var target = Math.Round((result.Count + 1) * share);
+                var wanted = target > fresh ? 1 : 0;
+
+                // What is outside the collection has its half of the share, also when the collection has more of the less played than that.
+                var due = NoveltyShare.IsNetworkDue(target, result.Count(p => p.Network));
+                if (due && wanted == 0 && TakeFrom(2, own[1]))
+                {
+                    continue;
+                }
+
+                int[] less = due ? [2, 1] : [1, 2];
+                int[] first = wanted == 1 ? less : [0], rest = wanted == 1 ? [0] : less;
+                if (!first.Any(line => TakeFrom(line, own[wanted])) && !first.Any(line => TakeFrom(line, own[0] + own[1])) && !rest.Any(line => TakeFrom(line, own[0] + own[1])))
                 {
                     break;
                 }
@@ -249,7 +273,8 @@ internal static class EditionComposer
             lines[line].RemoveAt(index);
             if (pick.Repeated)
             {
-                own[own[line] > 0 ? line : 1 - line]--;
+                var part = Math.Min(line, 1);
+                own[own[part] > 0 ? part : 1 - part]--;
             }
 
             Take(pick);

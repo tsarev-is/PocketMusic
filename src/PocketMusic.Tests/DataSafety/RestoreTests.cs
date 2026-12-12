@@ -5,7 +5,9 @@ using PocketMusic.Core.DataSafety;
 using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Sources;
 
 namespace PocketMusic.Tests.DataSafety;
 
@@ -149,6 +151,38 @@ public sealed class RestoreBuildTests
             Assert.That(BackupFixture.Count(rig.RestoreDb, "SELECT COUNT(*) FROM playlist"), Is.EqualTo(1));
             Assert.That(BackupFixture.Count(rig.RestoreDb, "SELECT COUNT(*) FROM app_state WHERE key = 'first_run.restore_done'"), Is.EqualTo(1));
             Assert.That(Directory.GetFiles(fixture.Data.Directories.WorkDirectory), Is.Empty, "no decrypted copy is left");
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Build_TheTracksOfTheNetworkComeBackOnlyWithTheHistory(bool history)
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        await fixture.Data.Library.Writer.ExecuteAsync(c =>
+        {
+            foreach (var title in new[] { "Liked", "Refused" })
+            {
+                NetworkTrackTable.Add(c, new PoolTrack(new RawResult(RawKind.Track, "YouTubeMusic", title, title, ["Band"], null, 200_000, 1), title, "Band", "original", []),
+                    NetworkTrackTable.ArtistNum(c, "Band", null), 1);
+            }
+
+            c.Execute("INSERT INTO feedback (target_type, target_id, kind, created_at_utc, surface) VALUES ('recording', -1, 'like', 5, 'radio'), ('recording', -2, 'never', 6, 'radio')");
+        });
+        await fixture.Service.RunNowAsync();
+        var rig = RestoreRig.For(fixture);
+
+        var build = await rig.Builder.BuildAsync(rig.Latest(), Password, includeHistory: history);
+
+        Assert.That(build.Status, Is.EqualTo(RestoreStatus.Ready));
+        var rows = history ? 1 : 0;
+        Assert.Multiple(() =>
+        {
+            Assert.That(BackupFixture.Count(rig.RestoreDb, "SELECT COUNT(*) FROM network_track"), Is.EqualTo(2 * rows), "they follow from the taste");
+            Assert.That(BackupFixture.Count(rig.RestoreDb, "SELECT COUNT(*) FROM feedback WHERE target_id = -1 AND kind = 'like' AND created_at_utc = 5"), Is.EqualTo(rows));
+            Assert.That(BackupFixture.Count(rig.RestoreDb, "SELECT COUNT(*) FROM feedback WHERE target_id = -2 AND kind = 'never'"), Is.EqualTo(rows));
+            Assert.That(BackupFixture.Count(rig.RestoreDb, "SELECT COUNT(*) FROM network_track WHERE refused = 1 AND pooled = 0"), Is.EqualTo(rows));
+            Assert.That(BackupFixture.Count(rig.RestoreDb, "SELECT COUNT(*) FROM feedback WHERE target_id > 0"), Is.EqualTo(1), "the ♥ of the collection is in the open part");
         });
     }
 

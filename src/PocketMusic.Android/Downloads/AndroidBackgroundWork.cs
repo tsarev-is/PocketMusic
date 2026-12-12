@@ -48,7 +48,7 @@ internal sealed class AndroidBackgroundWork : IBackgroundWork
     }
 
     /// <inheritdoc />
-    public bool IsDownloadJobPending => Scheduler?.GetPendingJob(DownloadJobService.JobId) is not null;
+    public bool IsDownloadJobPending => Scheduler?.GetPendingJob(DownloadJobService.JobId) is not null || Scheduler?.GetPendingJob(DownloadJobService.LocalJobId) is not null;
 
     /// <inheritdoc />
     public DownloadProcessExit PreviousDownloadProcessExit
@@ -148,12 +148,39 @@ internal sealed class AndroidBackgroundWork : IBackgroundWork
     }
 
     /// <inheritdoc />
+    public ScheduleResult ScheduleLocalDownloads()
+    {
+        if (Scheduler is not { } scheduler)
+            return ScheduleResult.Refused;
+        lock (_scheduleGate)
+        {
+            if (scheduler.GetPendingJob(DownloadJobService.LocalJobId) is not null)
+                return ScheduleResult.Accepted;
+            using var component = new ComponentName(_context, Java.Lang.Class.FromType(typeof(DownloadJobService)));
+            using var builder = new JobInfo.Builder(DownloadJobService.LocalJobId, component);
+            // Nothing is transferred, so it waits for nothing: a user-initiated job always wants a network.
+            builder.SetRequiredNetworkType(NetworkType.None);
+            builder.SetOverrideDeadline(0);
+            builder.SetPersisted(true);
+            using var job = builder.Build()!;
+            if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
+            {
+                _logger.LogWarning("The job that finishes the downloads on the phone was refused by the system.");
+                return ScheduleResult.Refused;
+            }
+
+            return ScheduleResult.Accepted;
+        }
+    }
+
+    /// <inheritdoc />
     public void CancelDownloads()
     {
         lock (_scheduleGate)
         {
             Scheduler?.Cancel(DownloadJobService.JobId);
             Scheduler?.Cancel(DownloadJobService.AutomaticJobId);
+            Scheduler?.Cancel(DownloadJobService.LocalJobId);
         }
     }
 

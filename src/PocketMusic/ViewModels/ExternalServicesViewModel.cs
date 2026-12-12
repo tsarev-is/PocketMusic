@@ -11,8 +11,14 @@ namespace PocketMusic.ViewModels;
 /// Presents the outbound service switches and their data disclosures.
 /// </summary>
 public sealed partial class ExternalServicesViewModel(ExternalServices services, IExtractorRuntime runtime, Core.Metadata.AcoustId.AcoustIdAccount? account = null, ILogger<ExternalServicesViewModel>? logger = null,
-    Downloads.WishlistRecheckViewModel? recheck = null, Radio.RadioConsentViewModel? radio = null, Podcasts.PodcastConsent? podcasts = null) : ObservableObject
+    Downloads.WishlistRecheckViewModel? recheck = null, Radio.RadioConsentViewModel? radio = null, Podcasts.PodcastConsent? podcasts = null,
+    Core.Settings.ISettingsStore? settings = null) : ObservableObject
 {
+    /// <summary>
+    /// Keeps «Поток трека из сети», which is a setting of the recommendations.
+    /// </summary>
+    internal Core.Settings.ISettingsStore? Settings => settings;
+
     /// <summary>
     /// «Перепроверка желаемого» and its daily limit, the same model as in «Желаемое».
     /// </summary>

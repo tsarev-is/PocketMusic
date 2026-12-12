@@ -7,6 +7,7 @@ using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Endless;
 using PocketMusic.Core.Recommendations.Facets;
 using PocketMusic.Core.Recommendations.Signals;
+using PocketMusic.Tests.NetworkTracks;
 using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests.Recommendations;
@@ -436,6 +437,9 @@ public sealed class EndlessQueueTests
         internal Rig(TasteRig taste)
         {
             Taste = taste;
+            Network = new FakeNetworkPlayback(taste.Network);
+            Playback.Engine.Network = Network;
+            Network.Changed += Playback.Engine.OnNetworkTracksChanged;
             Endless = Create();
             Endless.Start();
         }
@@ -443,6 +447,8 @@ public sealed class EndlessQueueTests
         internal TasteRig Taste { get; }
 
         internal CoordinatorPlayback Playback { get; } = new(3);
+
+        internal FakeNetworkPlayback Network { get; }
 
         internal EndlessQueue Endless { get; }
 
@@ -483,7 +489,7 @@ public sealed class EndlessQueueTests
             return rig;
         }
 
-        internal EndlessQueue Create() => new(Playback, Taste.Recommender, Taste.Exposures, Taste.Reactions, Taste.Settings, NullLogger<EndlessQueue>.Instance, Favorites);
+        internal EndlessQueue Create() => new(Playback, Taste.Recommender, Taste.Exposures, Taste.Reactions, Taste.Settings, NullLogger<EndlessQueue>.Instance, Favorites, network: Taste.Network);
 
         internal Task SettleAsync() => SettleAsync(Endless);
 

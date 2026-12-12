@@ -73,6 +73,78 @@ public sealed class NowPlayingViewTests
     }
 
     [AvaloniaTest]
+    public async Task ATrackOfTheNetworkHasItsMarkTheHeartAndTheDownload()
+    {
+        await using var shell = ShellHarness.Create(network: true, recommendations: true);
+        Assert.That(shell.Network!.Add("Чужая песня", "Чужой"), Is.EqualTo(-1));
+        shell.Playback.Engine.PlayContext(new(new(Core.Recommendations.RecommendationSurfaces.MyRadio, null, "Моё радио"), [-1, 2]));
+        shell.OpenNowPlaying();
+        Settle(shell);
+
+        var view = shell.Get<NowPlayingView>("NowPlaying");
+        var mark = view.GetVisualDescendants().OfType<PmIcon>().Single(i => i.Name == "NetworkMark");
+        var download = shell.Get<DownloadButton>("NetworkDownload");
+        Assert.That((mark.IsEffectivelyVisible, AutomationProperties.GetName(mark), AutomationProperties.GetAccessibilityView(mark)), Is.EqualTo((true, "из сети", AccessibilityView.Content)));
+        Assert.That(AutomationProperties.GetName(download), Is.EqualTo("Скачать: Трек сети 1"));
+        Assert.That(AutomationProperties.GetName(shell.Get<Button>("FavoriteToggle")), Is.EqualTo("Добавить в любимое"));
+        Assert.That(view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t is not PmIcon).Select(t => t.Text ?? ""),
+            Has.None.Contains("—").And.None.Contains("→").And.None.Contains("✓"));
+
+        shell.Click(download);
+        ShellHarness.PumpUntil(() => download.State == DownloadButtonState.Waiting);
+        Assert.That((await shell.Network.Jobs.GetAllAsync()).Single().ProvenanceId, Is.EqualTo("YouTubeMusic:Чужая песня"));
+
+        shell.Click("NowPlayingMenuButton");
+        ShellHarness.PumpUntil(() => shell.View.Sheets.IsOpen || view.FindAncestorOfType<SheetHost>()?.IsOpen == true);
+        var menu = shell.Window.GetVisualDescendants().OfType<BottomSheet>().SelectMany(s => s.GetVisualDescendants()).OfType<Button>().Select(AutomationProperties.GetName).ToArray();
+        Assert.That(menu, Is.SupersetOf(new[] { "Скачать", "В желаемое", "К исполнителю", "Больше такого", "Никогда" }).And.None.EqualTo("К альбому"));
+        Assert.That(shell.View.HandleBack(), Is.True);
+        Settle(shell);
+
+        await shell.Playback.Next();
+        shell.Pump();
+        Assert.That((mark.IsVisible, download.IsVisible), Is.EqualTo((false, false)), "a track of the collection has neither");
+    }
+
+    [AvaloniaTest]
+    public async Task TheQueueMarksTheTracksOfTheNetwork()
+    {
+        await using var shell = ShellHarness.Create(network: true, recommendations: true);
+        shell.Network!.Add("Чужая песня", "Чужой");
+        shell.Playback.Engine.PlayContext(new(new(Core.Recommendations.RecommendationSurfaces.MyRadio, null, "Моё радио"), [1, -1, 2]));
+        shell.OpenNowPlaying();
+        Settle(shell);
+        shell.Click("QueueButton");
+        ShellHarness.PumpUntil(() => shell.Queue.Rows.Any(r => r.Text == "Трек сети 1"));
+        shell.Pump();
+
+        var row = shell.Queue.Rows.Single(r => r.Text == "Трек сети 1");
+        var control = shell.Get<Control>("QueueRow" + row.EntryId);
+        Assert.That(AutomationProperties.GetName(control.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "QueuePlay")), Is.EqualTo("Трек сети 1, Чужой, из сети"));
+        Assert.That(control.GetVisualDescendants().OfType<PmIcon>().Any(i => i.Name == "NetworkMark"), Is.True);
+        Assert.That(control.GetVisualDescendants().OfType<Button>().Select(b => b.Name), Is.SupersetOf(new[] { "NetworkFavorite", "NetworkDownload", "QueueRowMenu" }));
+        Assert.That(shell.Window.GetVisualDescendants().OfType<PmIcon>().Count(i => i.Name == "NetworkMark" && i.IsEffectivelyVisible), Is.EqualTo(1));
+
+        shell.Click(control.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "QueueRowMenu"));
+        ShellHarness.PumpUntil(() => shell.View.IsQueueRowMenuOpen);
+        Assert.That(shell.View.LastQueueRowMenu!.GetVisualDescendants().OfType<Button>().Select(AutomationProperties.GetName), Is.SupersetOf(new[] { "Скачать", "В желаемое", "Не сейчас" }));
+
+        shell.Network.Access.Set(Core.NetworkTracks.NetworkTrackRefusal.NoNetwork);
+        ShellHarness.PumpUntil(() => shell.Queue.Rows.Any(r => r.Secondary == "Чужой · Нужна сеть"));
+        Assert.That(shell.Queue.Rows.Single(r => r.Text == "Трек сети 1").Secondary, Is.EqualTo("Чужой · Нужна сеть"));
+    }
+
+    [AvaloniaTest]
+    public async Task TheLostNetworkIsToldOnceInASnackbar()
+    {
+        await using var shell = ShellHarness.Create(network: true);
+        shell.Playback.Raise(new PlaybackMessage(PlaybackMessageKind.NetworkTracksOffline));
+        shell.Pump();
+
+        Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo("Нет сети. Играем из коллекции"));
+    }
+
+    [AvaloniaTest]
     public async Task AHeartGivenInTheCarShowsAtOnce()
     {
         await using var shell = ShellHarness.Create();

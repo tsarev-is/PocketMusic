@@ -1,0 +1,372 @@
+using System.Net;
+using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Networking;
+using PocketMusic.Core.NetworkTracks;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Playback;
+using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Sources.YouTube;
+using PocketMusic.Tests.Acquisition;
+using PocketMusic.Tests.Metadata;
+using PocketMusic.Tests.Recommendations;
+using PocketMusic.Tests.Settings;
+using PocketMusic.Tests.Sources;
+
+namespace PocketMusic.Tests.NetworkTracks;
+
+/// <summary>
+/// The addresses of the streams: when they are asked for, how long they hold and what the journal of sent requests tells.
+/// </summary>
+public sealed class NetworkStreamTests
+{
+    private const string First = "YouTubeMusic:first";
+    private const string Second = "YouTubeMusic:second";
+    private TasteRig _rig = null!;
+    private FakeStreamCache _cache = null!;
+    private Source _source = null!;
+    private NetworkStreamResolver _streams = null!;
+    private NetworkPlayback _playback = null!;
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        _rig = await TasteRig.CreateAsync();
+        await _rig.NetworkTrackAsync("Первая", "Чужой", id: "first");
+        await _rig.NetworkTrackAsync("Вторая", "Другой", id: "second");
+        _cache = new FakeStreamCache();
+        _source = new Source(_rig);
+        var tracks = new NetworkTrackStore(_rig.Library.Writer, _rig.Library.Time);
+        _streams = new NetworkStreamResolver(_source, tracks, _rig.Network, _cache, () => false, _rig.Library.Time, NullLogger<NetworkStreamResolver>.Instance);
+        _playback = new NetworkPlayback(_rig.Network, _streams, _cache, _cache, tracks, _rig.Library.Time, NullLogger<NetworkPlayback>.Instance);
+    }
+
+    [TearDown]
+    public async Task TearDown()
+    {
+        _playback.Dispose();
+        _streams.Dispose();
+        await _rig.DisposeAsync();
+    }
+
+    [Test]
+    public async Task TheAddressOfTheNextTrackIsAskedWhenTheCurrentOneStartsAndNotEarlier()
+    {
+        // The queue holds First two places ahead: nobody asks about it.
+        _playback.Follow(null, null);
+        await _playback.Pending;
+        Assert.That(_source.Asked, Is.Empty);
+
+        _playback.Follow(null, First);
+        _playback.Follow(null, First);
+        await _playback.Pending;
+        Assert.That(_source.Asked, Is.EqualTo(new[] { First }));
+
+        // Its turn has come: the address is known, and now the one after it is asked about.
+        _playback.Follow(First, Second);
+        await _playback.Pending;
+        Assert.That((await _streams.GetAsync(First)).Url, Does.Contain("id=first"));
+        Assert.That(_source.Asked, Is.EqualTo(new[] { First, Second }));
+        Assert.That(_cache.Held, Is.EqualTo(new[] { First, Second }));
+    }
+
+    [Test]
+    public async Task AnExpiredAddressIsFoundAgain()
+    {
+        var first = await _streams.GetAsync(First);
+        _rig.Library.Time.Advance(TimeSpan.FromHours(5));
+        Assert.That(await _streams.GetAsync(First), Is.SameAs(first));
+
+        _rig.Library.Time.Advance(TimeSpan.FromHours(3));
+        var again = await _streams.GetAsync(First);
+
+        Assert.That(again.Url, Is.Not.EqualTo(first.Url));
+        Assert.That(again.ExpiresAt, Is.GreaterThan(_rig.Now));
+        Assert.That(_source.Asked, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public async Task AnAddressTheSourceRefusesIsFoundAgainOnce()
+    {
+        var first = await _streams.GetAsync(First);
+        var renewed = await _streams.RenewAsync(First, first.Url);
+
+        Assert.That(renewed.Url, Is.Not.EqualTo(first.Url));
+        Assert.That(await _streams.RenewAsync(First, first.Url), Is.SameAs(renewed), "the second player that was refused takes the new one");
+        Assert.That(_source.Asked, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public async Task TwoThatWaitForATrackAskOnceAndNoOneWaitsLongerThanTenSeconds()
+    {
+        _source.Gate = new TaskCompletionSource();
+        var (one, two) = (_streams.GetAsync(First), _streams.GetAsync(First));
+        await Task.Delay(50);
+
+        _rig.Library.Time.Advance(NetworkStreamResolver.Patience + TimeSpan.FromMilliseconds(1));
+
+        Assert.That(async () => await one, Throws.TypeOf<NetworkStreamException>());
+        Assert.That(async () => await two, Throws.TypeOf<NetworkStreamException>());
+        _source.Gate.SetResult();
+        Assert.That(_source.Asked, Has.Count.EqualTo(1));
+    }
+
+    [TestCase(NetworkTrackRefusal.Off)]
+    [TestCase(NetworkTrackRefusal.NoNetwork)]
+    public async Task AForbiddenStreamEndsTheRequestUnderWayAndWhatIsBeingReceived(NetworkTrackRefusal refusal)
+    {
+        _source.Gate = new TaskCompletionSource();
+        var lost = new List<string>();
+        _playback.Unavailable += lost.Add;
+        _playback.Follow(null, First);
+        var waiting = _streams.GetAsync(First);
+        Assert.That(() => _source.Asked.Count, Is.EqualTo(1).After(2000, 10));
+
+        _rig.Network.Set(refusal);
+
+        Assert.That(async () => await waiting.WaitAsync(TimeSpan.FromSeconds(1)), Throws.TypeOf<NetworkStreamException>(), "within a second");
+        Assert.That(_source.Stopped.Task.Wait(1000), Is.True, "the extractor was told to stop");
+        await _playback.Pending;
+        Assert.That((_streams.Known, _cache.Stopped, lost.Count), Is.EqualTo((0, 1, 0)), "nobody is to blame");
+
+        _source.Gate = null;
+        _rig.Network.Set(NetworkTrackRefusal.None);
+        Assert.That(_playback.CanPlay(First), Is.True);
+        _playback.Follow(null, First);
+        await _playback.Pending;
+        Assert.That(_streams.Known, Is.EqualTo(1), "it is asked for again");
+    }
+
+    [Test]
+    public async Task AFailureFromBeforeTheNetworkCameBackBlocksNothing()
+    {
+        // The source notices neither the loss nor the stop; its failure comes when there is a network again.
+        _source.Gate = new TaskCompletionSource();
+        _source.Deaf = true;
+        _source.Fails = true;
+        var lost = new List<string>();
+        _playback.Unavailable += lost.Add;
+        _playback.Follow(null, First);
+        var old = _playback.Pending;
+        Assert.That(() => _source.Asked.Count, Is.EqualTo(1).After(2000, 10));
+
+        _rig.Network.Set(NetworkTrackRefusal.NoNetwork);
+        _rig.Network.Set(NetworkTrackRefusal.None);
+        _source.Gate.SetResult();
+        await old;
+
+        Assert.That((lost.Count, _playback.CanPlay(First)), Is.EqualTo((0, true)));
+    }
+
+    [Test]
+    public async Task AnAddressLeavesTheMemoryWhenItEndsAndAnEndedOneIsNotTaken()
+    {
+        await _streams.GetAsync(First);
+        await _streams.GetAsync(Second);
+        Assert.That(_streams.Known, Is.EqualTo(2));
+        _rig.Library.Time.Advance(TimeSpan.FromHours(6) + TimeSpan.FromSeconds(1));
+        Assert.That(_streams.Known, Is.Zero, "nobody asked for it again");
+
+        _source.Life = TimeSpan.FromSeconds(-1);
+        Assert.That(async () => await _streams.GetAsync(First), Throws.TypeOf<NetworkStreamException>());
+        Assert.That(_streams.Known, Is.Zero);
+    }
+
+    [Test]
+    public void ASilentStreamHasTenSecondsForEverythingAndOneOtherAddress()
+    {
+        var time = _rig.Library.Time;
+        var stall = new NetworkStreamStall(time);
+        Assert.That(stall.Stalled(), Is.EqualTo(TimeSpan.FromSeconds(10)));
+        time.Advance(TimeSpan.FromSeconds(8));
+        Assert.That((stall.Stalled(), stall.Renew(), stall.Renew()), Is.EqualTo((TimeSpan.FromSeconds(2), true, false)), "a second request has what the first one left");
+        time.Advance(TimeSpan.FromSeconds(2));
+        Assert.That(stall.Stalled(), Is.EqualTo(TimeSpan.Zero));
+
+        stall.GoesOn();
+        Assert.That((stall.Stalled(TimeSpan.FromSeconds(5)), stall.Renew()), Is.EqualTo((TimeSpan.FromSeconds(5), true)), "a read that hung for five seconds counts with them");
+    }
+
+    [Test]
+    public async Task ASourceWithoutAStreamMakesTheNextTrackUnavailableBeforeItsTurn()
+    {
+        _source.Fails = true;
+        var lost = new List<string>();
+        _playback.Unavailable += lost.Add;
+
+        _playback.Follow(null, First);
+        await _playback.Pending;
+
+        Assert.That(lost, Is.EqualTo(new[] { First }));
+        Assert.That((_playback.CanPlay(First), _playback.CanPlay(Second)), Is.EqualTo((false, true)));
+    }
+
+    [Test]
+    public async Task ATrackThatBrokeTwiceInADayLeavesTheRadioUntilTheNextOne()
+    {
+        var store = new NetworkTrackStore(_rig.Library.Writer, _rig.Library.Time);
+        async Task<int> OfferedAsync()
+        {
+            await _rig.Settings.SetAsync(Core.Recommendations.Control.RecommendationSettings.Novelty, 100);
+            return (await _rig.AskAsync(10)).Tracks.Count(t => t.Track.Network);
+        }
+
+        await store.FailedAsync(First);
+        Assert.That(await OfferedAsync(), Is.EqualTo(2));
+        await store.FailedAsync(First);
+        Assert.That(await OfferedAsync(), Is.EqualTo(1));
+
+        _rig.Library.Time.Advance(TimeSpan.FromDays(1));
+        Assert.That(await OfferedAsync(), Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task ATrackInTheCacheNeedsNoAddressButDoesNotBeginWithoutANetwork()
+    {
+        _cache.Tracks[First] = (new byte[100], 100);
+
+        _playback.Follow(null, First);
+        _playback.Prefetch(First, 200_000, 15_000);
+        await _playback.Pending;
+        Assert.That((_source.Asked.Count, _cache.Started.Count, _playback.CanPlay(First)), Is.EqualTo((0, 0, true)));
+
+        _rig.Network.Set(NetworkTrackRefusal.NoNetwork);
+        Assert.That((_playback.CanPlay(First), _playback.CanPlay(Second)), Is.EqualTo((false, false)), "its row is grey: «Нужна сеть»");
+        _rig.Network.Set(NetworkTrackRefusal.Off);
+        Assert.That(_playback.CanPlay(First), Is.False, "«Выключено» means also what is here");
+    }
+
+    [Test]
+    public void TheBeginningOfTheNextTrackIsReceivedOnceAndASmallGapAtTheEnd()
+    {
+        _cache.Tracks[First] = (new byte[95], 100);
+        _cache.Tracks[Second] = (new byte[10], 4_000_000);
+
+        _playback.Prefetch(Second, 200_000, 15_000);
+        _playback.Prefetch(Second, 200_000, 15_000);
+        _playback.Complete(First);
+        _playback.Complete(Second);
+
+        Assert.That(_cache.Started, Is.EqualTo(new[] { (Second, 300_001L), (First, 100L) }), "a track of which most is missing is not received whole");
+        Assert.That(_playback.BufferedMs(First, 100_000), Is.EqualTo(95_000));
+    }
+
+    [Test]
+    public async Task BytesOfAnotherFormatDoNotFollowTheReceivedOnes()
+    {
+        await _streams.GetAsync(First);
+        _cache.Tracks[First] = (new byte[10], 100);
+        _source.Format = "140";
+        _rig.Library.Time.Advance(TimeSpan.FromHours(8));
+        _streams.Current = First;
+
+        Assert.That(async () => await _streams.GetAsync(First), Throws.TypeOf<NetworkStreamException>(), "the track that plays cannot change its format");
+        Assert.That(_source.Selectors[^1], Does.StartWith("251/"), "the format of the received bytes is asked for first");
+
+        _streams.Current = null;
+        await _streams.GetAsync(First);
+        Assert.That(_cache.Removed, Is.EqualTo(new[] { First }));
+    }
+
+    [Test]
+    public async Task TheJournalHasOneLineForATrackWithItsIdAndNothingElse()
+    {
+        var web = new FakeWeb(_rig.Library.Time);
+        web.Route(u => u.Host.EndsWith(".googlevideo.com", StringComparison.Ordinal), _ => new HttpResponseMessage(HttpStatusCode.PartialContent));
+        var journal = new OutboundJournal(_rig.Library.Writer, _rig.Library.Time);
+        var http = new OutboundHttpClientFactory(new OutboundBoundary(journal, _rig.Services, () => true, NullLogger<OutboundBoundary>.Instance));
+        var runtime = new ScriptedRuntime();
+        runtime.Lines.Add("{\"url\":\"https://rr1---sn-a.googlevideo.com/videoplayback?id=1&itag=251&expire=" + _rig.Now.AddHours(6).ToUnixTimeSeconds() + "\",\"http_headers\":{\"User-Agent\":\"Mozilla\"}}");
+        var directories = new AppDirectories(Path.Combine(_rig.Library.Root, "app-files"), Path.Combine(_rig.Library.Root, "app-nobackup"));
+        var streams = new NetworkStreamResolver(new YouTubeStreamResolver(runtime, directories, http, _ => web), new NetworkTrackStore(_rig.Library.Writer, _rig.Library.Time), _rig.Network, _cache,
+            () => false, _rig.Library.Time, NullLogger<NetworkStreamResolver>.Instance);
+
+        var stream = await streams.GetAsync(First);
+        await streams.RenewAsync(First, stream.Url);
+
+        var line = (await journal.ReadAsync()).Single();
+        Assert.That((line.Operation, line.Provider, line.Detail), Is.EqualTo(((OutboundOperation?)OutboundOperation.NetworkTrackStream, (OutboundProvider?)OutboundProvider.YouTubeMusic, "first")));
+        Assert.That(ViewModels.OutboundLogViewModel.Format(line, default).Detail, Is.EqualTo("YouTube Music · first · 00:00 · успешно"));
+        Assert.That(runtime.Calls, Is.All.Matches<(OutboundOperation? Operation, OutboundProvider Provider, IReadOnlyList<string> Args)>(c =>
+            c.Operation == OutboundOperation.NetworkTrackStream && c.Args[^1] == "https://music.youtube.com/watch?v=first" && c.Args.Contains(Core.Acquisition.AudioProfile.Selector)));
+        var sent = string.Join(' ', runtime.Calls.SelectMany(c => c.Args).Concat(web.Requests.Select(r => r.Uri.AbsoluteUri)));
+        Assert.That(sent, Does.Not.Contain("Первая").And.Not.Contain("Чужой"));
+    }
+
+    [Test]
+    public void OnlyTheMediaServersOfTheSourceMayAnswerAndOnlyWhileStreamsAreAllowed()
+    {
+        var guard = new NetworkStreamGuard(_rig.Network);
+        Assert.That(guard.Allows("https://rr1---sn-a.googlevideo.com/videoplayback"), Is.True);
+        Assert.That(new[] { "http://rr1.googlevideo.com/a", "https://evil.example/a", "https://t4.bcbits.com/stream/a", null }.Select(guard.Allows), Is.All.False);
+
+        _rig.Network.Set(NetworkTrackRefusal.NoNetwork);
+        Assert.That(guard.Allows("https://rr1---sn-a.googlevideo.com/videoplayback"), Is.False, "«Только Wi-Fi» in a mobile network: the rest of the track is not received");
+    }
+
+    [Test]
+    public async Task TheSettingTheSwitchOfTheSourceAndTheTransportDecide()
+    {
+        var settings = new TestSettingsStore();
+        var network = new FakeNetwork { IsUnmetered = false };
+        var services = new ExternalServices(new MemorySettings());
+        using var access = new NetworkTrackAccess(settings, services, network);
+        var changes = 0;
+        access.Changed += () => changes++;
+        Assert.That(access.Refusal, Is.EqualTo(NetworkTrackRefusal.None), "«Wi-Fi и мобильные» is the beginning");
+
+        await settings.SetAsync(NetworkTrackSettings.Mode, NetworkTrackMode.WifiOnly);
+        Assert.That(access.Refusal, Is.EqualTo(NetworkTrackRefusal.NoNetwork));
+        network.IsUnmetered = true;
+        network.Raise();
+        Assert.That(access.Refusal, Is.EqualTo(NetworkTrackRefusal.None));
+        await settings.SetAsync(NetworkTrackSettings.Mode, NetworkTrackMode.Off);
+        Assert.That((access.Refusal, services.IsOperationEnabled(OutboundOperation.NetworkTrackStream)), Is.EqualTo((NetworkTrackRefusal.Off, false)));
+        await settings.SetAsync(NetworkTrackSettings.Mode, NetworkTrackMode.WifiAndMobile);
+        services.SetEnabled(OutboundProvider.YouTubeMusic, false);
+        Assert.That(access.Refusal, Is.EqualTo(NetworkTrackRefusal.Off));
+        services.SetEnabled(OutboundProvider.YouTubeMusic, true);
+        network.IsConnected = false;
+        network.Raise();
+        Assert.That(access.Refusal, Is.EqualTo(NetworkTrackRefusal.NoNetwork));
+        Assert.That(changes, Is.EqualTo(7));
+    }
+
+    private sealed class Source(TasteRig rig) : INetworkStreamSource
+    {
+        internal List<string> Asked { get; } = [];
+
+        internal List<string> Selectors { get; } = [];
+
+        internal TaskCompletionSource? Gate { get; set; }
+
+        internal bool Fails { get; set; }
+
+        internal string Format { get; set; } = "251";
+
+        internal TimeSpan Life { get; set; } = TimeSpan.FromHours(6);
+
+        /// <summary>
+        /// Whether the source goes on although it was told to stop.
+        /// </summary>
+        internal bool Deaf { get; set; }
+
+        internal TaskCompletionSource Stopped { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<PreviewItem> ResolveAsync(NormalizedCopy copy, OutboundIntent intent, string selector, CancellationToken token)
+        {
+            Asked.Add(copy.Ref);
+            Selectors.Add(selector);
+            if (Gate is { } gate)
+            {
+                await using var stopped = token.Register(() => Stopped.TrySetResult());
+                await gate.Task.WaitAsync(Deaf ? CancellationToken.None : token);
+            }
+
+            return Fails ? throw new InvalidOperationException("gone") : new PreviewItem(copy.Ref,
+                $"https://rr1.googlevideo.com/videoplayback?id={copy.Raw.Id}&n={Asked.Count}&itag={Format}&expire={(rig.Now + Life).ToUnixTimeSeconds()}",
+                new Dictionary<string, string>(), copy.Title, null, null);
+        }
+    }
+}

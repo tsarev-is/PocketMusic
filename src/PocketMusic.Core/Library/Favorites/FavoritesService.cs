@@ -336,6 +336,11 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
     /// <inheritdoc />
     public event EventHandler? Changed;
 
+    /// <summary>
+    /// Raised when the owner puts a ♥ on a track outside the collection: it is kept, so it has to be downloaded. The number is negative.
+    /// </summary>
+    public event Action<long>? NetworkTrackLiked;
+
     /// <inheritdoc />
     public Task EnsureLoadedAsync(CancellationToken cancellationToken = default)
     {
@@ -370,6 +375,11 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
     {
         TriggerInitialLoadIfNeeded();
         var current = _state;
+        if (NetworkTracks.NetworkTrackIds.IsNetwork(trackId))
+        {
+            return current.Recordings.Contains(trackId);
+        }
+
         return current.TrackToRecording.TryGetValue(trackId, out var recordingId)
             && current.Recordings.Contains(recordingId);
     }
@@ -397,7 +407,7 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
         var normalizedSurface = ReactionSignalService.NormalizeSurface(surface);
         var outcome = await _writer.ExecuteAsync(connection =>
         {
-            var recordingId = connection.Scalar<long?>("SELECT recording_id FROM track WHERE id = @t", ("@t", trackId));
+            var recordingId = RecordingOf(connection, trackId);
             if (recordingId is not { } recId)
             {
                 return default(MutationCommit);
@@ -472,7 +482,7 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
 
     private MutationCommit AddTrack(SqliteConnection connection, long trackId, string normalizedSurface)
     {
-        var recordingId = connection.Scalar<long?>("SELECT recording_id FROM track WHERE id = @t", ("@t", trackId));
+        var recordingId = RecordingOf(connection, trackId);
         if (recordingId is not { } recId)
         {
             return default(MutationCommit);
@@ -508,7 +518,7 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         var outcome = await _writer.ExecuteAsync(connection =>
         {
-            var recordingId = connection.Scalar<long?>("SELECT recording_id FROM track WHERE id = @t", ("@t", trackId));
+            var recordingId = RecordingOf(connection, trackId);
             if (recordingId is not { } recId)
             {
                 return default(MutationCommit);
@@ -898,6 +908,11 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
         return groupId;
     }
 
+    // A network track stands for its recording itself; one that was downloaded meanwhile is the track of the library.
+    private static long? RecordingOf(SqliteConnection connection, long trackId) => connection.Scalar<long?>(NetworkTracks.NetworkTrackIds.IsNetwork(trackId)
+        ? "SELECT coalesce(t.recording_id, -n.num) FROM network_track n LEFT JOIN track t ON t.id = n.owned_track_id WHERE n.num = -@t"
+        : "SELECT recording_id FROM track WHERE id = @t", ("@t", trackId));
+
     private static IReadOnlyList<long> QueryTracksForRecording(SqliteConnection connection, long recordingId)
     {
         return connection.Query(
@@ -931,6 +946,10 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
         if (outcome.Changed)
         {
             Changed?.Invoke(this, EventArgs.Empty);
+            if (outcome is { IsFavorite: true, TargetType: FeedbackTargetType.Recording } && NetworkTracks.NetworkTrackIds.IsNetwork(outcome.TargetId))
+            {
+                NetworkTrackLiked?.Invoke(outcome.TargetId);
+            }
         }
 
         return new FavoriteChangeResult(outcome.IsFavorite, outcome.Changed, undoToken);

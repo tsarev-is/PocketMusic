@@ -24,10 +24,10 @@ Pocket Music plays the music you keep in the phone's own folder `Music/PocketMus
 - Now Playing: cover, seek, sleep timer, sound output, track details; synced lyrics follow the current line (a tap seeks, up to five lines can be shared); the queue sheet shows the history and the upcoming tracks, reorders them and saves them as a playlist. Playback goes on in the background with a notification, headset and Bluetooth controls, volume leveling (ReplayGain), a preamp, a ten-band equalizer with a setting for each output, an optional crossfade (albums in order stay gapless) and short fades around pause, skips and seeks.
 - Lyrics and credits: the text of a track comes from its tags or, for tracks imported after the install, from LRCLIB (never while music plays; the switch is in «Настройки → Приватность → Внешние сервисы»); «Текст» in a track menu opens it for any track; «О треке» shows the credits from MusicBrainz and the playlists of the track; the search finds lyric lines offline («В текстах») and plays from the found line.
 - Recommendations: reactions, reasons («Почему?»), similar artists, and settings for what the app chooses itself, computed on the phone (see "Recommendations").
-- Generated lists («Подборки»), a release radar, «Можно скачать», radios, «Умное перемешивание» and «Автопродолжение», made on the phone (see "Generated lists and radio").
+- Generated lists («Подборки»), a release radar, «Можно скачать», radios, «Умное перемешивание» and «Автопродолжение», made on the phone (see "Generated lists and radio"). «Моё радио», the radios and «Миксы» also play tracks from outside the collection by a stream (see "Tracks from the network").
 - «Итоги»: cards and a playlist of every month and of the year, made on the phone, with a picture to share by a press (see "Recaps").
 - The Pocket Music home screen widget shows the current track and playback controls. Resize it from 4×1 to 4×2 for a larger cover and ♥. Tap the cover or title to open «Сейчас играет». An empty queue opens «Главная». Play resumes the saved queue after Android reclaims the process.
-- Android Auto: the collection, playlists, generated lists, «Моё радио» and voice requests over the collection, without the network (see "Android Auto").
+- Android Auto: the collection, playlists, generated lists, «Моё радио» and voice requests over the collection; only tracks from the network need a connection (see "Android Auto").
 - Import: «Поделиться», «Добавить файлы», ZIP archives and the search for music elsewhere on the phone (see "Import").
 - Settings: playback, storage (usage, cache, trash, hidden tracks, «Найти музыку на телефоне», «Здоровье библиотеки»), backups, appearance (theme, color from the cover) and about (version, licenses, «Диагностика»: the latest ends of the app and the local log to share).
 - Backups: a daily two-part snapshot, restore after a reinstall, playlists as M3U8 (see "Backups, playlists and restore").
@@ -128,7 +128,7 @@ reports extraction outcomes to `RecordExtractionAsync` and uses `CheckForUpdateA
 
 Open «Что приложение отправляло» and «Внешние сервисы» under «Настройки → Приватность».
 Their Debug screen names are `outbound-log` and `external-services` (use the same `--es pm.screen` switch as for the extractor).
-The journal shows 30 days of operation names, services, times and outcomes. Both snapshot parts omit the journal.
+The journal shows 30 days of operation names, services, times and outcomes; a stream of a network track has its ID there, a search for candidates the name of the artist. Both snapshot parts omit the journal.
 Source credentials live in the app-private encrypted `secrets.bin` under a dedicated Android Keystore alias.
 A restored source account needs a new sign-in.
 
@@ -226,7 +226,8 @@ Android Auto shows apps that did not come from Google Play only after this, once
 The car shows the tabs «Главная» («Продолжить», «Моё радио» and the generated lists), «Плейлисты» and «Библиотека» («Любимое», «Недавно добавлено»,
 «Исполнители», «Альбомы»). A track plays in the list it was touched in. «Включи Сплин в Pocket Music» plays the best result of the local search:
 an artist shuffled, an album or a playlist in order, a track. An empty request goes on with the last queue. Only the collection is searched.
-Hidden tracks and everything in «Не играть никогда» are left out.
+Hidden tracks and everything in «Не играть никогда» are left out. In a mix the tracks from the network have the subtitle «Из сети»; while they
+cannot play the car does not show them, nor a mix of nothing else.
 
 `PocketMusic.Core/Playback/Car` holds the logic. `CarMediaId` is a media ID that says everything needed to play it, also after a restart;
 `CarCatalogue` reads the library, `CarBrowseTree` builds the lists, `CarPlayback` turns an ID or a query into a `QueueContext`.
@@ -580,7 +581,8 @@ that comes out several times a day has the hour in `issue_date` («2026-12-14T08
 everything from the queue itself (`RadioSeed.Of(source)`), so it goes on after a restart, and changes only its own part through
 `IPlaybackService.Refill`; a refill made for another
 `PlaybackQueue.Revision` is dropped and asked for again. For a radio it also prepares what follows if the current track is skipped in its first
-30 seconds (`QueueRefill.OnSkip`), so that the player gets a successor that already knows of the skip. It never uses the network.
+30 seconds (`QueueRefill.OnSkip`), so that the player gets a successor that already knows of the skip. It never uses the network; the tracks from the
+network it may choose are in the library already (see "Tracks from the network").
 The mood of «Моё радио» is a part of its seed (`RadioSeed.Mood`, the number in the ID of the source), so it survives a restart and has its own tile in «Продолжить»;
 `QueueRefill.NextSource` takes it off without touching the tracks. The request of a radio carries its tracks so far (`RecommendationRequest.Session`), over which
 `FacetBalance` counts the facets, and the lists they were recorded under (`SessionLists`): by them `SeedSound` finds the listens of this radio in the current
@@ -593,6 +595,35 @@ first armed before 04:00 begins at once. «Сейчас подходит» has a
 before each of its hours on a battery that is not low (7023, 7024). Each has two numbers because Android counts a job that is just ending as
 pending: `EditionJobs` arms the next night under the other one. `TimeZoneReceiver` moves the jobs and the editions to another time zone.
 `MainActivity` makes up for a missed night when the app comes to the front, but only for editions whose hour has passed.
+
+### Tracks from the network
+
+«Новое из сети» in «Рекомендации» (and as «Поток трека из сети» in «Внешние сервисы») decides when tracks outside the collection may play:
+«Wi-Fi и мобильные», «Только Wi-Fi» or «Выключено». `PocketMusic.Core/NetworkTracks` holds the logic, migration `0053_network_tracks` the tables.
+
+- **Identity.** A network track has no row in `track` or `recording`. Its stable ID is `<source>:<id>` (`network_track.id`, and `network_track_id` in the
+  queue, the editions and the journal, where exactly one of the two IDs is set). In memory, and where the taste counts by recording, it is the
+  negative number `-network_track.num` (`NetworkTrackIds`), and its artist `-network_artist.num` until the collection has that artist. Code that
+  takes a track ID must expect a negative one or filter it out.
+- **The pool.** `NetworkPoolJob` runs with the shelf «Можно скачать» at night on an unmetered network, under the operation «Кандидаты „Открытий“»: at most 100
+  searches a night, by the names of artists of the graph who are not in the collection, the oldest answers first. A track leaves the pool after
+  28 days without being offered, also while the search is switched off; «Никогда» keeps it out for good, and out of the mixes that are out already. A radio and a mix choose only from the pool and send nothing.
+- **The choice.** `NoveltyShare` holds the share of the slider over a sliding window of ten tracks, half of it from the network, however much of the
+  collection is new. New are also the tracks of artists of the collection with fewer than three listens (`TasteTuning.KnownArtistPlays`). Autoplay, smart
+  shuffle and the other generated lists stay with the collection.
+- **The stream.** `NetworkStreamResolver` asks yt-dlp for the address of the track that plays and of the next one, under `OutboundOperation.NetworkTrackStream`:
+  one journal record for a track, with its ID only. An address lives in memory; an expired or refused one is resolved once more. When the setting or the network forbids
+  streams, the extractor, the requests and the transfers under way end at once (`NetworkTrackRefusal`). The player
+  gets `pmnet://track/<id>` (`NetworkSources.java`), and the first 15 s of the next track are loaded ahead.
+- **Failures.** A silent stream has ten seconds for everything, its requests, another address and the pauses together (`NetworkStreamStall`, and `PlaybackCoordinator` for
+  what the owner hears). Without a network no track begins, also one that is in the cache whole. A track that cannot play is passed over with `PlaybackIssue.NetworkUnavailable` and stays in the queue; a radio puts tracks of the
+  collection in its place. «Нет сети. Играем из коллекции» is told once a session.
+- **The cache.** `NetworkTrackCache` is a Media3 `SimpleCache` in the cache directory, keyed by the track and not by the address. `NetworkCachePolicy` removes what has not played
+  for longest, never the current or the next track; «Очистить» spares the current one only. A backup does not contain it.
+- **Keeping.** ♥ or «Скачать» queues a usual download (`NetworkTrackKeeper`). A stream that is in the cache whole is copied into staging at the press, and a job that
+  waits for no network (7026) finishes it. `NetworkTrackAdoption` then moves the listens, ♥, the reactions, the rows of the editions and of the queue to the track of the collection in one transaction.
+
+A counted play of a radio stands in «Недавно игравшее» under its artist. The pool and its answers go only into the encrypted part of a backup.
 
 ### Recaps
 

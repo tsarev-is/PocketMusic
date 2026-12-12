@@ -24,6 +24,11 @@ public sealed class DownloadJobService : JobService
     internal const int AutomaticJobId = 7006;
 
     /// <summary>
+    /// The ID of the ordinary job that finishes the downloads whose files are on the phone already; it needs no network.
+    /// </summary>
+    internal const int LocalJobId = 7026;
+
+    /// <summary>
     /// <c>JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY</c>: the network the job needs is gone.
     /// </summary>
     internal const int ConnectivityStopReason = 7;
@@ -34,7 +39,7 @@ public sealed class DownloadJobService : JobService
     /// <inheritdoc />
     public override bool OnStartJob(JobParameters? parameters)
     {
-        if (parameters is null || parameters.JobId is not (JobId or AutomaticJobId))
+        if (parameters is null || parameters.JobId is not (JobId or AutomaticJobId or LocalJobId))
         {
             return false;
         }
@@ -43,7 +48,7 @@ public sealed class DownloadJobService : JobService
         var notifications = services.GetRequiredService<DownloadNotifications>();
         notifications.BeginRun();
 
-        // A user-initiated job must show its notification right away, before any work; the automatic job has none.
+        // A user-initiated job must show its notification right away, before any work; the other jobs have none.
         if (parameters.IsUserInitiatedJob)
             SetNotification(parameters, DownloadNotifications.NotificationId, notifications.Build(this, []), JobEndNotificationPolicy.Remove);
         var run = new DownloadRun(parameters);
@@ -107,7 +112,8 @@ public sealed class DownloadJobService : JobService
                     return false;
                 }
             }
-            var music = services.GetRequiredService<DownloadRunner>().RunAsync(run.Token, subscriptionsOnly: run.Parameters.JobId == AutomaticJobId);
+            var music = services.GetRequiredService<DownloadRunner>().RunAsync(run.Token,
+                run.Parameters.JobId switch { AutomaticJobId => DownloadScope.Subscriptions, LocalJobId => DownloadScope.Local, _ => DownloadScope.All });
             if (run.Parameters.IsUserInitiatedJob)
                 retry = await EpisodesAsync().ConfigureAwait(false);
             await music.WaitAsync(run.Token).ConfigureAwait(false);

@@ -24,6 +24,16 @@ internal sealed class RankingData
 
     internal required IReadOnlyList<TrackCandidate> Pool { get; init; }
 
+    /// <summary>
+    /// The candidates outside the collection, found at night. Only the radio and the mixes take them.
+    /// </summary>
+    internal IReadOnlyList<TrackCandidate> Network { get; init; } = [];
+
+    /// <summary>
+    /// The nodes of the artists outside the collection, by their negative numbers; <see cref="Nodes"/> holds only the artists of the library.
+    /// </summary>
+    internal IReadOnlyDictionary<long, string> NetworkNodes { get; init; } = new Dictionary<long, string>();
+
     internal required NeverList Never { get; init; }
 
     internal required IReadOnlySet<long> HeardArtists { get; init; }
@@ -83,6 +93,15 @@ internal sealed class RankingData
             names[nodes[artist.Id]] = artist.Name;
         }
 
+        var plays = new Dictionary<long, int>();
+        foreach (var (recording, listen) in listens.Where(l => l.Value.Plays > 0))
+        {
+            foreach (var (artist, _) in links.GetValueOrDefault(recording, RecordingLinks.None).Artists)
+            {
+                plays[artist] = plays.GetValueOrDefault(artist) + listen.Plays;
+            }
+        }
+
         var pool = connection.Query(
             """
             SELECT t.id, t.recording_id, coalesce(t.title_override, c.title), t.release_id, coalesce(va.kind = 'various', 0), c.version, coalesce(c.duration_ms, f.duration_ms, 0),
@@ -114,14 +133,18 @@ internal sealed class RankingData
                     Styles = link.Styles,
                     Language = LanguageOf.Release(r.GetStringOrNull(8), r.GetStringOrNull(9)) ?? LanguageOf.Names(main.Select(id => names[nodes[id]]).Prepend(title)),
                     Heard = listen.Heard,
+                    LittleKnown = main.Length > 0 && main.All(id => plays.GetValueOrDefault(id) < TasteTuning.KnownArtistPlays),
                     LastStartedUtc = listen.Last,
                     HeldUntilUtc = listen.Held,
                     Fatigue = listen.Fatigue,
                 };
             });
+        var (network, outside) = ReadNetwork(connection, nowUtc, localOffset, sounds, listens, names);
         return new RankingData
         {
             Pool = pool,
+            Network = network,
+            NetworkNodes = outside,
             Never = ReadNever(connection),
             HeardArtists = listens.Where(l => l.Value.Heard)
                 .SelectMany(l => links.GetValueOrDefault(l.Key, RecordingLinks.None).Artists).Select(a => a.Artist).ToHashSet(),
@@ -134,6 +157,53 @@ internal sealed class RankingData
             FacetShares = FacetStore.Shares(facets, MomentKey(nowUtc, (long)localOffset.TotalMinutes, route ?? string.Empty)),
             Refused = sounds.Model is null ? [] : ReadRefused(connection, nowUtc, reset),
         };
+    }
+
+    // An artist outside the collection stands in the graph by the MBID, like everybody; one the collection has got meanwhile is the artist of the
+    // library. Two failures of a stream on one day leave the track for tomorrow.
+    private static (List<TrackCandidate> Tracks, Dictionary<long, string> Nodes) ReadNetwork(SqliteConnection connection, long now, TimeSpan localOffset, SoundSpace sounds,
+        Dictionary<long, (bool Heard, long? Last, long? Held, double Fatigue, int Plays)> listens, Dictionary<string, string> names)
+    {
+        var nodes = new Dictionary<long, string>();
+        foreach (var artist in connection.Query("SELECT num, name, mbid FROM network_artist", r => (Id: -r.GetInt64(0), Name: r.GetString(1), Mbid: r.GetStringOrNull(2))))
+        {
+            nodes[artist.Id] = ArtistGraph.Node(artist.Id, artist.Mbid);
+            names.TryAdd(nodes[artist.Id], artist.Name);
+        }
+
+        var tracks = connection.Query(
+            $"""
+            SELECT -n.num, {NetworkTracks.NetworkTrackTable.ArtistNumber}, n.title, n.version, n.duration_ms, n.styles_json, n.sound_model, n.sound_vec, n.artist
+            FROM network_track n {NetworkTracks.NetworkTrackTable.ArtistJoin}
+            WHERE n.pooled = 1 AND n.refused = 0 AND n.owned_track_id IS NULL AND na.never_at IS NULL AND NOT (n.failed_day IS @day AND n.failures >= {NetworkTracks.NetworkTrackStore.FailuresPerDay})
+                AND max(n.found_at, coalesce(n.last_offered_at, 0)) >= @from
+            ORDER BY n.num
+            """,
+            r =>
+            {
+                var (id, title) = (r.GetInt64(0), r.GetString(2));
+                var listen = listens.GetValueOrDefault(id);
+                var vector = r.IsDBNull(7) ? null : sounds.Adopt(r.GetStringOrNull(6), Analysis.Sound.SoundMath.Unpack((byte[])r[7]));
+                return new TrackCandidate(id, id, [r.GetInt64(1)])
+                {
+                    Network = true,
+                    Source = "network",
+                    Title = TextNormalizer.Normalize(title),
+                    DisplayTitle = title,
+                    Version = r.GetString(3),
+                    DurationMs = r.GetInt64(4),
+                    Styles = NetworkTracks.NetworkTrackTable.ReadStyles(r.GetString(5)),
+                    Sound = vector is null ? null : new SoundTraits(vector),
+                    Language = LanguageOf.Names([title, r.GetString(8)]),
+                    Heard = listen.Heard,
+                    LastStartedUtc = listen.Last,
+                    HeldUntilUtc = listen.Held,
+                    Fatigue = listen.Fatigue,
+                };
+            }, ("@day", NetworkTracks.NetworkTrackStore.Day(DateTimeOffset.FromUnixTimeMilliseconds(now).ToOffset(localOffset))),
+            // What is too old is no candidate, whether or not a job has taken it out of the pool yet.
+            ("@from", now - (long)NetworkTracks.NetworkPoolJob.Life.TotalMilliseconds));
+        return (tracks, nodes);
     }
 
     internal static NeverList ReadNever(SqliteConnection connection)
@@ -197,7 +267,7 @@ internal sealed class RankingData
         {
             Profile = profile,
             Graph = graph,
-            Nodes = Nodes,
+            Nodes = NetworkNodes.Count == 0 ? Nodes : Nodes.Concat(NetworkNodes).ToDictionary(),
             Names = Names,
             StyleNames = StyleNames,
             StyleArtists = styleArtists,
@@ -216,7 +286,7 @@ internal sealed class RankingData
         $"""
         WITH refusal (recording, at, rejected) AS (
             SELECT s.target_id, s.created_at_utc, 1 FROM taste_signal s
-            WHERE s.target_type = 'recording' AND s.kind = 'less_like' AND s.created_at_utc BETWEEN @reset AND @now
+            WHERE s.target_type IN ('recording', 'network_track') AND s.kind = 'less_like' AND s.created_at_utc BETWEEN @reset AND @now
                 AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.target_type = 'recording' AND f.kind = 'like' AND f.target_id = s.target_id AND f.created_at_utc > s.created_at_utc)
                 AND NOT EXISTS (SELECT 1 FROM playlist_item i JOIN playlist p ON p.id = i.playlist_id JOIN track t ON t.id = i.track_id
                     WHERE t.recording_id = s.target_id AND p.kind IN ('manual', 'imported') AND p.exclude_from_recs = 0 AND i.added_at > s.created_at_utc)
@@ -234,9 +304,9 @@ internal sealed class RankingData
 
     // The four hours of rest follow whenever the track sounded, whoever started it. Everything else is learned only from what the owner
     // lets the recommendations know: not from a session that is not counted and not from a playlist that is left out.
-    private static Dictionary<long, (bool Heard, long? Last, long? Held, double Fatigue)> ReadListens(SqliteConnection connection, long now, long reset)
+    private static Dictionary<long, (bool Heard, long? Last, long? Held, double Fatigue, int Plays)> ReadListens(SqliteConnection connection, long now, long reset)
     {
-        var result = new Dictionary<long, (bool Heard, long? Last, long? Held, double Fatigue)>();
+        var result = new Dictionary<long, (bool Heard, long? Last, long? Held, double Fatigue, int Plays)>();
         foreach (var listen in connection.Query(
             $"""
             SELECT e.recording_id, e.started_at_utc, e.tz_offset_min, {TasteEvents.HeardListen},
@@ -259,6 +329,7 @@ internal sealed class RankingData
             }
 
             sum.Heard |= listen.Heard;
+            sum.Plays += listen.Heard ? 1 : 0;
             if (listen.Import)
             {
                 continue;
@@ -279,7 +350,7 @@ internal sealed class RankingData
         }
 
         foreach (var (recording, at) in connection.Query(
-            "SELECT target_id, max(created_at_utc) FROM taste_signal WHERE target_type = 'recording' AND kind = 'not_now' AND created_at_utc BETWEEN @reset AND @now GROUP BY target_id",
+            "SELECT target_id, max(created_at_utc) FROM taste_signal WHERE target_type IN ('recording', 'network_track') AND kind = 'not_now' AND created_at_utc BETWEEN @reset AND @now GROUP BY target_id",
             r => (r.GetInt64(0), r.GetInt64(1)), ("@now", now), ("@reset", reset)))
         {
             ref var sum = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(result, recording, out _);
@@ -290,7 +361,10 @@ internal sealed class RankingData
         foreach (var recording in connection.Query(
             "SELECT target_id FROM feedback WHERE target_type = 'recording' AND kind = 'like' AND created_at_utc <= @now", r => r.GetInt64(0), ("@now", now)))
         {
-            System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(result, recording, out _).Heard = true;
+            // Its artist is well known too.
+            ref var sum = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(result, recording, out _);
+            sum.Heard = true;
+            sum.Plays += TasteTuning.KnownArtistPlays;
         }
 
         return result;

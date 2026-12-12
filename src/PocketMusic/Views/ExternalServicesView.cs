@@ -33,6 +33,9 @@ public sealed class ExternalServicesView : UserControl
         var candidates = Toggle(Texts.EditionTexts.Candidates, Texts.EditionTexts.CandidatesHint,
             () => model.DiscoveryCandidatesEnabled = !model.DiscoveryCandidatesEnabled);
         candidates.Name = "DiscoveryCandidatesSwitch";
+        // The same choice as «Новое из сети» in «Рекомендациях», under the name the journal of requests gives its operation.
+        Control streams = model.Settings is { } settings ? NetworkTracks.NetworkTrackSettingsRows.Mode(settings, work => work(), Texts.NetworkTrackTexts.Operation)
+            : new StackPanel { IsVisible = false };
         var subscriptionDownloads = Toggle(Texts.FollowTexts.PrivacySubscriptionDownloads, Texts.FollowTexts.PrivacySubscriptionDownloadsHint,
             () => model.SubscriptionDownloadsEnabled = !model.SubscriptionDownloadsEnabled);
         subscriptionDownloads.Name = "SubscriptionDownloadsSwitch";
@@ -66,7 +69,7 @@ public sealed class ExternalServicesView : UserControl
         // «Интернет-радио»: the catalog of stations and their streams, and «Радио только по Wi-Fi».
         Control radio = model.Radio is { } consent ? Radio.RadioConsentControls.Section(consent) : new StackPanel { IsVisible = false };
         Content = SettingsLayout.Page(model.Title, musicBrainz, coverArt, lrclib, automatic, acoustId, coverSources, newReleases,
-            candidates, subscriptionDownloads, recheck, radio, model.Podcasts?.Section() ?? new StackPanel { IsVisible = false }, key);
+            candidates, streams, subscriptionDownloads, recheck, radio, model.Podcasts?.Section() ?? new StackPanel { IsVisible = false }, key);
         void Refresh(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => ReadStates();
         void ReadStates()
         {

@@ -26,7 +26,7 @@ namespace PocketMusic.Core.Sources.YouTube;
 /// Wraps the transport (a test seam).
 /// </param>
 public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirectories directories, OutboundHttpClientFactory http,
-    Func<HttpMessageHandler, HttpMessageHandler>? decorate = null) : IPreviewStreamResolver
+    Func<HttpMessageHandler, HttpMessageHandler>? decorate = null) : IPreviewStreamResolver, NetworkTracks.INetworkStreamSource
 {
     /// <summary>
     /// The selector of the format: Opus first, then AAC in M4A; E-AC-3 and other formats that Media3 may not decode are never taken.
@@ -42,8 +42,10 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
     /// <returns>
     /// The arguments for yt-dlp.
     /// </returns>
-    public static IReadOnlyList<string> Arguments(string url) =>
-        ["--no-playlist", "--no-warnings", "-f", FormatSelector, "--print", "%(.{webpage_url,url,http_headers})j", "--", url];
+    public static IReadOnlyList<string> Arguments(string url) => Arguments(url, FormatSelector);
+
+    private static IReadOnlyList<string> Arguments(string url, string selector) =>
+        ["--no-playlist", "--no-warnings", "-f", selector, "--print", "%(.{webpage_url,url,http_headers})j", "--", url];
 
     /// <summary>
     /// Reads the line that yt-dlp printed.
@@ -79,13 +81,15 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
     /// <summary>
     /// Resolves the stream.
     /// </summary>
-    public async Task<PreviewItem> ResolveAsync(NormalizedCopy copy, CancellationToken token)
+    public Task<PreviewItem> ResolveAsync(NormalizedCopy copy, CancellationToken token) => ResolveAsync(copy, OutboundIntent.SelectedPreview, FormatSelector, token);
+
+    /// <inheritdoc />
+    public async Task<PreviewItem> ResolveAsync(NormalizedCopy copy, OutboundIntent intent, string selector, CancellationToken token)
     {
         var staging = Path.Combine(directories.StagingDirectory, "preview");
         Directory.CreateDirectory(staging);
         var provider = copy.Raw.Source == "YouTube" ? OutboundProvider.YouTube : OutboundProvider.YouTubeMusic;
-        var intent = OutboundIntent.SelectedPreview;
-        await foreach (var line in runtime.RunAsync(intent, provider, Arguments(NetworkDownloads.UrlOf(copy.Raw)), staging,
+        await foreach (var line in runtime.RunAsync(intent, provider, Arguments(NetworkDownloads.UrlOf(copy.Raw), selector), staging,
             runtime.ActiveVersion.Id, token).ConfigureAwait(false))
         {
             if (line.Stream == ExtractorStream.Stdout && line.Text.StartsWith('{') && Parse(line.Text, copy) is { } item)

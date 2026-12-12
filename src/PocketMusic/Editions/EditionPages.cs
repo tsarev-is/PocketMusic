@@ -29,7 +29,8 @@ public static class EditionPages
         pages.Register<EditionsRef>(target => target, _ => new EditionsView(services.GetRequiredService<EditionStore>(), services.GetRequiredService<INavigator>(),
             services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<EditionsView>>(), services.GetService<RadioActions>()));
         pages.Register<EditionRef>(target => new EditionViewModel(target, services.GetRequiredService<EditionStore>(), services.GetRequiredService<TimeProvider>(),
-                services.GetRequiredService<ILogger<EditionViewModel>>(), services.GetService<DiscoveryShelf>(), services.GetService<OfferActions>(), services.GetService<LibraryEvents>()),
+                services.GetRequiredService<ILogger<EditionViewModel>>(), services.GetService<DiscoveryShelf>(), services.GetService<OfferActions>(), services.GetService<LibraryEvents>(),
+                services.GetService<NetworkTracks.NetworkTrackActions>()),
             model => new EditionView((EditionViewModel)model, services.GetRequiredService<LibraryActions>(), services.GetService<IHealthNavigation>()));
     }
 }

@@ -427,7 +427,7 @@ public sealed class NetworkSearchActions : IDisposable
         _preview.BandcampRestricted -= OnBandcampRestricted;
     }
 
-    private static NetworkDownloadState StateOf(DownloadJob job) => job.State switch
+    internal static NetworkDownloadState StateOf(DownloadJob job) => job.State switch
     {
         // The track of the job is the one the import stored, not a lookup by the address of a copy.
         DownloadState.Imported => new NetworkDownloadState(NetworkPhase.Done, 1, job.Id, job.TrackId),

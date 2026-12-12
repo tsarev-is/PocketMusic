@@ -76,14 +76,15 @@ public sealed record CarArtwork(CarArtworkKind Kind, long Id)
     /// </returns>
     public static CarArtwork? Parse(IReadOnlyList<string>? segments)
     {
-        if (segments is not [var name, var number] || !long.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+        if (segments is not [var name, var number] || !long.TryParse(number, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var id))
         {
             return null;
         }
 
         foreach (var kind in Enum.GetValues<CarArtworkKind>())
         {
-            if (kind.ToString().ToLowerInvariant() == name)
+            // Only a track can be outside the collection, with a number below zero.
+            if (kind.ToString().ToLowerInvariant() == name && (id >= 0 || kind == CarArtworkKind.Track))
             {
                 return new CarArtwork(kind, id);
             }

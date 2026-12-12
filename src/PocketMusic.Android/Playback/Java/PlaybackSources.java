@@ -7,6 +7,7 @@ import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.TransferListener;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.source.MediaSource;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +22,10 @@ public final class PlaybackSources {
 
     public interface PreviewFactory {
         PreviewReader createFor(Uri uri);
+    }
+
+    public interface NetworkProvider {
+        NetworkSources network();
     }
 
     public interface PreviewReader {
@@ -38,7 +43,12 @@ public final class PlaybackSources {
         }
     }
 
-    public static DefaultMediaSourceFactory create(Context context, Resolver resolver, PreviewFactory previews) {
+    /** The sources of the player: files and episodes, and the tracks outside the collection, which play by their streams. */
+    public static MediaSource.Factory create(Context context, Resolver resolver, PreviewFactory previews, NetworkProvider network) {
+        return new NetworkSources.Split(network, files(context, resolver, previews));
+    }
+
+    private static MediaSource.Factory files(Context context, Resolver resolver, PreviewFactory previews) {
         DefaultDataSource.Factory upstream = new DefaultDataSource.Factory(context);
         return new DefaultMediaSourceFactory(() -> new DataSource() {
             private final DataSource source = upstream.createDataSource();

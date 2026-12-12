@@ -83,7 +83,7 @@ public sealed partial class DownloadJobStore
             created?.Invoke(c, id);
             return (id, true);
         }, token).ConfigureAwait(false);
-        if (result is { Created: true }) Changed?.Invoke();
+        if (result is { Created: true }) RaiseChanged();
         return result;
     }
 
@@ -142,7 +142,7 @@ public sealed partial class DownloadJobStore
             return ApplyCore(c, id, DownloadTrigger.Cancel, reason, j => j with { StagedFile = null, StagedFrom = null, Speed = null })
                 is { Accepted: true } transition ? transition.Job : null;
         }).ConfigureAwait(false);
-        if (cancelled is not null) Changed?.Invoke();
+        if (cancelled is not null) RaiseChanged();
         return cancelled;
     }
 
@@ -190,7 +190,7 @@ public sealed partial class DownloadJobStore
             }
             return done;
         }, token).ConfigureAwait(false);
-        if (settled.Count > 0) Changed?.Invoke();
+        if (settled.Count > 0) RaiseChanged();
         return settled;
     }
 
@@ -242,7 +242,7 @@ public sealed partial class DownloadJobStore
 
             return any;
         }).ConfigureAwait(false);
-        if (changed) Changed?.Invoke();
+        if (changed) RaiseChanged();
     }
 
     /// <summary>

@@ -37,6 +37,35 @@ public sealed class CrossfadeSettingsTests
     }
 
     [AvaloniaTest]
+    public async Task TheLimitOfTheCachedStreamsIsChosenUnderTheCache()
+    {
+        var store = new TestSettingsStore();
+        var cache = new NetworkTracks.FakeStreamCache();
+        using var limit = new Core.NetworkTracks.NetworkCacheLimit(store, cache);
+        using var fixture = new SettingsViewFixture(store: store, networkCache: limit);
+        var host = new SheetHost { Page = new SettingsView(fixture.Model) };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            var row = host.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "NetworkCacheRow");
+            Assert.That(AutomationProperties.GetName(row.FocusTarget), Does.StartWith("Кэш треков из сети, выбор, 500 МБ"));
+
+            Click((Button)row.FocusTarget);
+            var options = Visible<RadioButton>(host).ToArray();
+            Assert.That(options.Select(AutomationProperties.GetName), Is.EqualTo(new[] { "250 МБ", "500 МБ", "1 ГБ", "2 ГБ" }));
+            Click(options[0]);
+            await limit.Pending;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.That((row.Value, cache.Limit), Is.EqualTo(("250 МБ", 250L * 1024 * 1024)));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
     public async Task ChoosingSixSecondsShowsItInTheRowAndStoresIt()
     {
         using var fixture = new SettingsViewFixture();

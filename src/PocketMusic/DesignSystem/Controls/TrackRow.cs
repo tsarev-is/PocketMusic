@@ -125,7 +125,7 @@ public sealed class TrackRow : TemplatedControl
     }
 
     private Button? handle;
-    private Button? inline;
+    private Control? inline;
     private IDisposable? titleBrush;
     private bool? activeTitle;
 
@@ -260,11 +260,23 @@ public sealed class TrackRow : TemplatedControl
             return;
         }
 
+        var button = glyph is null ? Ui.Button(label, action) : Ui.IconButton(glyph, label, action);
+        button.Name = "TrackRowInlineAction";
+        AutomationProperties.SetName(button, $"{label}, {Model.Title}");
+        SetInlineControl(button);
+    }
+
+    /// <summary>
+    /// Places a control before «⋮».
+    /// </summary>
+    /// <param name="control">
+    /// The control, which moves with the row under a swipe.
+    /// </param>
+    internal void SetInlineControl(Control control)
+    {
         if (inline is not null) layout.Children.Remove(inline);
-        inline = glyph is null ? Ui.Button(label, action) : Ui.IconButton(glyph, label, action);
-        inline.Name = "TrackRowInlineAction";
+        inline = control;
         inline.RenderTransform = translate;
-        AutomationProperties.SetName(inline, $"{label}, {Model.Title}");
         layout.Place(inline, collectionMark is null ? 5 : 4);
         Grid.SetRowSpan(inline, 4);
         (ControlAutomationPeer.FromElement(this) as RowPeer)?.Refresh();
@@ -292,9 +304,11 @@ public sealed class TrackRow : TemplatedControl
             badges.Children.Add(badge);
         }
 
+        if (model.FromNetwork) badges.Children.Add(NetworkTracks.NetworkTrackButtons.Cloud());
+
         // The badges stand apart from the title; with none, the title keeps the whole width.
         badges.Margin = badges.Children.Count > 0 ? new Thickness(8, 0, 0, 0) : default;
-        time.IsVisible = model.UnavailableReason == null || model.Duration > TimeSpan.Zero;
+        time.IsVisible = !model.FromNetwork && (model.UnavailableReason == null || model.Duration > TimeSpan.Zero);
         time.Text = time.IsVisible ? RuDuration.Track(model.Duration) : "";
         number.Text = RuNumber.Format(model.Number);
         artwork.IsVisible = model.Variant != RowVariant.Album;

@@ -4,12 +4,14 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Ui;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.NetworkTracks;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
@@ -45,7 +47,13 @@ internal sealed record HeaderItem(string Info, string? Subtitle, bool HasSubtitl
 
 internal sealed record SkeletonItem(int Index) : EditionItem("row." + Index);
 
-internal sealed record TrackItem(EditionRow Row) : EditionItem("row." + Row.Position);
+internal sealed record TrackItem(EditionRow Row) : EditionItem("row." + Row.Position)
+{
+    /// <summary>
+    /// What keeps a track of the network from playing now.
+    /// </summary>
+    internal NetworkTrackRefusal Refusal { get; init; }
+}
 
 internal sealed record HintItem(string Title, string Text, bool HasPrevious) : EditionItem("hint");
 
@@ -111,9 +119,13 @@ public sealed class EditionViewModel : ObservableObject
     /// <param name="library">
     /// Tells when files come and go.
     /// </param>
+    /// <param name="network">
+    /// The actions of the tracks outside the collection, and whether they can play now.
+    /// </param>
     public EditionViewModel(EditionRef target, EditionStore store, TimeProvider clock, ILogger<EditionViewModel> logger, DiscoveryShelf? shelf = null, OfferActions? offers = null,
-        LibraryEvents? library = null)
+        LibraryEvents? library = null, NetworkTrackActions? network = null)
     {
+        Network = network;
         _target = target;
         _store = store;
         _clock = clock;
@@ -132,6 +144,16 @@ public sealed class EditionViewModel : ObservableObject
     internal TimeProvider Clock => _clock;
 
     internal OfferActions? Offers => _offers;
+
+    /// <summary>
+    /// The actions of the tracks outside the collection.
+    /// </summary>
+    internal NetworkTrackActions? Network { get; }
+
+    /// <summary>
+    /// What keeps the tracks of the network from playing now.
+    /// </summary>
+    internal NetworkTrackRefusal Refusal => Network?.Refusal ?? NetworkTrackRefusal.Off;
 
     /// <summary>
     /// The name of the list.
@@ -184,6 +206,12 @@ public sealed class EditionViewModel : ObservableObject
             _offers.Changed += Render;
         }
 
+        if (Network is not null)
+        {
+            Network.Changed += Render;
+            Network.Moved += Schedule;
+        }
+
         if (_library is not null)
         {
             _library.Changed += OnLibrary;
@@ -206,6 +234,12 @@ public sealed class EditionViewModel : ObservableObject
         {
             _offers.Offers.DownloadsChanged -= OnDownloads;
             _offers.Changed -= Render;
+        }
+
+        if (Network is not null)
+        {
+            Network.Changed -= Render;
+            Network.Moved -= Schedule;
         }
 
         if (_library is not null)
@@ -238,12 +272,17 @@ public sealed class EditionViewModel : ObservableObject
     /// <param name="exposures">
     /// Finds the places of the rows in the journal of exposures.
     /// </param>
+    /// <param name="refusal">
+    /// What keeps the tracks of the network from playing: an edition of nothing else has nothing to play then.
+    /// </param>
     /// <returns>
     /// The queue, or <see langword="null"/> when nothing can be played.
     /// </returns>
-    internal static async Task<QueueContext?> QueueAsync(Edition? edition, int? position, bool shuffle, ExposureLog? exposures)
+    internal static async Task<QueueContext?> QueueAsync(Edition? edition, int? position, bool shuffle, ExposureLog? exposures,
+        NetworkTrackRefusal refusal = NetworkTrackRefusal.None)
     {
-        if (edition is null)
+        // The tracks of the network stay in the queue without a network: they are passed over, and play again when it returns.
+        if (edition is null || !CanPlay(edition, refusal))
         {
             return null;
         }
@@ -272,8 +311,17 @@ public sealed class EditionViewModel : ObservableObject
     /// The new playlist, or <see langword="null"/> when the edition has no tracks of the collection.
     /// </returns>
     internal static async Task<long?> SaveAsync(Edition? edition, PlaylistService playlists) =>
-        edition is not null && edition.Rows.Where(r => r.TrackId is not null).Select(r => r.TrackId!.Value).ToArray() is { Length: > 0 } tracks
+        edition is not null && edition.Rows.Where(r => r is { TrackId: not null, NetworkId: null }).Select(r => r.TrackId!.Value).ToArray() is { Length: > 0 } tracks
             ? await playlists.CreateAsync(EditionTexts.PlaylistName(edition), tracks) : null;
+
+    /// <summary>
+    /// Says that an edition was saved, and how many tracks of the network stayed out of the playlist.
+    /// </summary>
+    internal static string SavedText(Edition? edition) =>
+        edition?.Rows.Count(r => r.NetworkId is not null) is > 0 and var outside ? NetworkTrackTexts.SavedWithout(outside) : EditionTexts.Saved;
+
+    private static bool CanPlay(Edition edition, NetworkTrackRefusal refusal) =>
+        edition.Rows.Any(r => r.Playable && (r.NetworkId is null || refusal == NetworkTrackRefusal.None));
 
     /// <summary>
     /// The offers with these numbers, with the list each stands in.
@@ -435,12 +483,14 @@ public sealed class EditionViewModel : ObservableObject
             return;
         }
 
+        // Asked once for the whole page: on the phone every answer is a call to the system.
+        var refusal = Refusal;
         var items = new List<EditionItem>();
         if (_edition is { } edition)
         {
-            items.Add(Header(edition));
+            items.Add(Header(edition, refusal));
             items.AddRange(edition.Rows.Select(row => row.Offer is { } offer && row.TrackId is null
-                ? Offer("row." + row.Position, offer, "issue:" + edition.Id) : (EditionItem)new TrackItem(row)));
+                ? Offer("row." + row.Position, offer, "issue:" + edition.Id) : (EditionItem)new TrackItem(row) { Refusal = row.NetworkId is null ? NetworkTrackRefusal.None : refusal }));
         }
         else
         {
@@ -473,7 +523,7 @@ public sealed class EditionViewModel : ObservableObject
     }
 
     // The lines that are not known yet keep their places, so that the tracks appear exactly where their skeletons stood.
-    private HeaderItem Header(Edition? edition)
+    private HeaderItem Header(Edition? edition, NetworkTrackRefusal refusal = NetworkTrackRefusal.None)
     {
         var subtitle = HasSubtitle;
         if (edition is null)
@@ -493,7 +543,7 @@ public sealed class EditionViewModel : ObservableObject
         }
 
         return new HeaderItem(first + "\n" + (edition.FirstBySound ? EditionTexts.FirstBySound + (edition.ColdStart ? "\n" + EditionTexts.ColdStart : "") : edition.ColdStart ? EditionTexts.ColdStart : " "), subtitle ? edition.Subtitle ?? " " : null, subtitle,
-            edition.Rows.Any(r => r.Playable), Previous is not null);
+            CanPlay(edition, refusal), Previous is not null);
     }
 
     private OfferItem Offer(string key, ReleaseOffer offer, string list)

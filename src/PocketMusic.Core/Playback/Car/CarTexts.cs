@@ -8,6 +8,11 @@ namespace PocketMusic.Core.Playback.Car;
 public static class CarTexts
 {
     /// <summary>
+    /// The second line of a track outside the collection.
+    /// </summary>
+    public const string FromNetwork = "Из сети";
+
+    /// <summary>
     /// The folders of the tree.
     /// </summary>
     public const string Home = "Главная", Playlists = "Плейлисты", Library = "Библиотека", Continue = "Продолжить", MyRadio = "Моё радио",

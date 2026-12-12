@@ -579,7 +579,9 @@ public sealed class SearchViewTests
         DesignControlTests.Tap(rig.Harness.Window, new Point(bounds.Right - 2, bounds.Bottom - 2));
         ShellHarness.PumpUntil(() => rig.Host.Opened.Count > 0);
         await Task.Delay(100);
-        ShellHarness.PumpUntil(() => rig.History.QueriesAsync().GetAwaiter().GetResult().Count > 0);
+        // The query and the object are written one after the other: wait for both, not just the first.
+        ShellHarness.PumpUntil(() => rig.History.QueriesAsync().GetAwaiter().GetResult().Count > 0 &&
+            rig.History.ObjectsAsync().GetAwaiter().GetResult().Count > 0);
 
         Assert.That((await rig.History.QueriesAsync()).Select(q => q.Query), Is.EqualTo(new[] { "земфира" }));
         Assert.That((await rig.History.ObjectsAsync()).Select(o => (o.Kind, o.Title)), Is.EqualTo(new[] { (SearchKind.Artist, "Земфира") }));

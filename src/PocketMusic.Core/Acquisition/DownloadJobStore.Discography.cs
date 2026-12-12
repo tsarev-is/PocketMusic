@@ -142,7 +142,7 @@ public sealed partial class DownloadJobStore
             return true;
         }).ConfigureAwait(false);
         if (changed)
-            Changed?.Invoke();
+            RaiseChanged();
         return changed;
     }
 
@@ -183,7 +183,7 @@ public sealed partial class DownloadJobStore
             return true;
         }).ConfigureAwait(false);
         if (changed)
-            Changed?.Invoke();
+            RaiseChanged();
     }
 
     private void HoldCandidate(SqliteConnection c, DownloadJob album, DiscographyJob plan)
@@ -255,7 +255,7 @@ public sealed partial class DownloadJobStore
             return true;
         }).ConfigureAwait(false);
         if (changed)
-            Changed?.Invoke();
+            RaiseChanged();
     }
 
     internal Task<AlbumFormatDecision> CheckAlbumFormatAsync(DownloadJob track)

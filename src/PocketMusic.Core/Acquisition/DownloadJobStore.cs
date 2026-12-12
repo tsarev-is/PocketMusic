@@ -68,6 +68,21 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
     /// Raised after jobs changed, on the writer's thread.
     /// </summary>
     public event Action? Changed;
+
+    /// <summary>
+    /// Raised after a download has turned a network track into a track of the library: the negative number it had in the queue, and the track.
+    /// </summary>
+    public event Action<long, long>? NetworkTrackAdopted;
+
+    private void RaiseChanged() => Changed?.Invoke();
+
+    // Only what a committed transaction has returned: the player writes its queue by it.
+    private void RaiseAdopted(IEnumerable<DownloadTransition> transitions)
+    {
+        foreach (var (from, to) in transitions.Select(t => t.Adopted).OfType<(long, long)>())
+            NetworkTrackAdopted?.Invoke(from, to);
+    }
+
     /// <summary>
     /// Raised after a publication transition commits and analysis scheduling can run.
     /// </summary>
@@ -76,7 +91,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
     /// <summary>
     /// Refreshes download rows after verification changes a warning.
     /// </summary>
-    internal void VerificationChanged() => Changed?.Invoke();
+    internal void VerificationChanged() => RaiseChanged();
 
     /// <summary>
     /// Gets the clock of the store.
@@ -160,7 +175,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             queued?.Invoke(c, root);
             return (root, existing is null, null);
         }, cancellationToken).ConfigureAwait(false);
-        if (result.Created) Changed?.Invoke();
+        if (result.Created) RaiseChanged();
         return result;
     }
 
@@ -221,7 +236,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         if (expanded)
         {
             if (item.Link?.Type == LinkType.Playlist) _playlists?.Notify();
-            Changed?.Invoke();
+            RaiseChanged();
         }
 
         return expanded;
@@ -321,7 +336,8 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         {
             if (result.Job.State == DownloadState.Imported) FileImported?.Invoke();
             if (result.Job is { ParentId: not null, State: DownloadState.Imported, Link: not null }) _playlists?.Notify();
-            Changed?.Invoke();
+            RaiseAdopted([result]);
+            RaiseChanged();
         }
 
         return result;
@@ -349,7 +365,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                     StageTimes = JsonSerializer.Serialize(stages, DownloadJson.Default.DictionaryStringInt64),
                 }) is { Accepted: true };
         }).ConfigureAwait(false);
-        if (changed) Changed?.Invoke();
+        if (changed) RaiseChanged();
     }
 
     /// <summary>
@@ -381,23 +397,24 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
 
         var changed = await _writer.ExecuteAsync(c =>
         {
-            var done = new List<DownloadJob>();
+            var done = new List<DownloadTransition>();
             foreach (var id in list)
             {
                 if (ApplyCore(c, id, trigger, reason, update, quiet: true) is { Accepted: true } transition)
                 {
-                    done.Add(transition.Job);
+                    done.Add(transition);
                 }
             }
             return done;
         }).ConfigureAwait(false);
         if (changed.Count > 0)
         {
-            if (changed.Any(job => job.State == DownloadState.Imported)) FileImported?.Invoke();
-            Changed?.Invoke();
+            if (changed.Any(t => t.Job.State == DownloadState.Imported)) FileImported?.Invoke();
+            RaiseAdopted(changed);
+            RaiseChanged();
         }
 
-        return changed;
+        return [.. changed.Select(t => t.Job)];
     }
 
     /// <summary>
@@ -440,7 +457,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         }).ConfigureAwait(false);
         if (notify && result is not null)
         {
-            Changed?.Invoke();
+            RaiseChanged();
         }
 
         return result;
@@ -475,7 +492,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 }
             }
         }).ConfigureAwait(false);
-        Changed?.Invoke();
+        RaiseChanged();
     }
 
     /// <summary>
@@ -595,7 +612,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
 
             return retried;
         }).ConfigureAwait(false);
-        Changed?.Invoke();
+        RaiseChanged();
         return count;
     }
 
@@ -864,6 +881,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         // A candidate that ends without its file never leaves a journal row the startup reconciliation could still switch.
         if (next.State is DownloadState.Cancelled or DownloadState.Failed && next.IsReplacement)
             FileSwapService.CancelRepair(c, next.Id);
+        (long, long)? adopted = null;
         if (next.State == DownloadState.Imported && next.TrackId is { } track)
         {
             if (trigger == DownloadTrigger.Published)
@@ -877,6 +895,8 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                     """, ("@job", next.Id), ("@track", track), ("@publication", next.PublishJobId));
             if (next.ParentId is { } list && next.ItemIndex is { } index)
                 IncludeInPlaylist(c, list, index, track);
+            if (NetworkTracks.NetworkTrackAdoption.Adopt(c, next.ProvenanceId, track, Now) is { } number)
+                adopted = (number, track);
             if (trigger == DownloadTrigger.Published)
             {
                 WriteProvenance(c, next, next.PublishJobId);
@@ -889,7 +909,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             RefreshAncestors(c, parent);
         }
 
-        return transition with { Job = next };
+        return transition with { Job = next, Adopted = adopted };
     }
 
     // The origin of a published file: the format, the page, the account of an upload.

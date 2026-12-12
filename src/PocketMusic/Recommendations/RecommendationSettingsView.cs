@@ -8,6 +8,7 @@ using Avalonia.VisualTree;
 using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.NetworkTracks;
 using PocketMusic.Player;
 using PocketMusic.Resources;
 using PocketMusic.Settings;
@@ -38,7 +39,8 @@ internal sealed class RecommendationSettingsGroup : StackPanel
         _voice = Row(RecommendationTexts.Voice, "VoiceRow", OpenVoice);
         _never = Row(RecommendationTexts.NeverPlay, "NeverRow", model.OpenNever);
         var reset = new SettingsRow(RecommendationTexts.Reset, Strings.SettingsAction, OpenReset) { Name = "ResetProfileRow" };
-        Children.AddRange([SettingsLayout.Heading(RecommendationTexts.Title, "Title2", 2), _novelty, _versions, _languages, _years, _voice, _never, reset]);
+        Children.AddRange([SettingsLayout.Heading(RecommendationTexts.Title, "Title2", 2), _novelty,
+            NetworkTrackSettingsRows.Mode(model.Actions.Settings, model.Actions.RunAsync, NetworkTrackTexts.Title), _versions, _languages, _years, _voice, _never, reset]);
         if (model.Sound is { } analysis)
         {
             var sound = Row(SoundTexts.Title, "SoundAnalysisRow", model.OpenSound);

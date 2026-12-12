@@ -279,6 +279,18 @@ public sealed class RestoreBuilder
                 CopyRows(restore, "priv", table, "INSERT OR IGNORE");
             }
 
+            if (inRestore.Contains("network_track"))
+            {
+                // The ♥ and the «Никогда» of what is outside the collection stand in feedback, which the open part gives without them.
+                restore.Execute(
+                    """
+                    INSERT OR IGNORE INTO feedback (target_type, target_id, kind, created_at_utc, surface)
+                    SELECT 'recording', -num, 'like', liked_at, 'unknown' FROM network_track WHERE liked_at IS NOT NULL AND owned_track_id IS NULL
+                    UNION ALL SELECT 'recording', -num, 'never', found_at, 'unknown' FROM network_track WHERE refused = 1 AND owned_track_id IS NULL
+                    UNION ALL SELECT 'artist', -num, 'never', never_at, 'unknown' FROM network_artist WHERE never_at IS NOT NULL
+                    """);
+            }
+
             transaction.Commit();
         }
         finally

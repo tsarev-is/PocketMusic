@@ -21,7 +21,7 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
             {
                 var key = r.GetString(0);
                 var service = r.GetString(1);
-                string? host = null;
+                string? host = null, detail = null;
                 if (service.StartsWith(StationPrefix, StringComparison.Ordinal))
                 {
                     host = service[StationPrefix.Length..];
@@ -32,6 +32,11 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
                     host = service["PodcastHost:".Length..];
                     service = nameof(OutboundProvider.PodcastHost);
                 }
+                if (service.StartsWith(SubjectPrefix, StringComparison.Ordinal))
+                {
+                    detail = service[SubjectPrefix.Length..];
+                    service = nameof(OutboundProvider.YouTubeMusic);
+                }
                 if (service == nameof(OutboundProvider.ITunes))
                     host = "itunes.apple.com";
                 var operation = ReadOperation(key);
@@ -39,7 +44,7 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
                 return new OutboundEntry(operation, provider, DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2)),
                     r.GetBoolean(3), r.GetBoolean(4), r.GetBoolean(5),
                     operation is null && key != "Unknown" ? key : null,
-                    (operation is null || provider is null) && service != "Unknown" ? service : null, host);
+                    (operation is null || provider is null) && service != "Unknown" ? service : null, host) { Detail = detail };
             }, ("@cutoff", Cutoff)), token)
             .ConfigureAwait(false);
     }
@@ -47,8 +52,13 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
     // «Поток радиостанции · <хост>»: the row of a station stream keeps the name of its server.
     private const string StationPrefix = "RadioStation:";
 
+    // «Поток трека из сети · YouTube Music» keeps the ID of the track, «Кандидаты „Открытий“ · YouTube Music» the name of the artist.
+    private const string SubjectPrefix = "YouTubeMusic:";
+
     private static string ProviderName(OutboundIntent? intent, OutboundProvider? provider) =>
-        provider == OutboundProvider.PodcastHost && intent?.StreamHost is { } server ? "PodcastHost:" + server
+        intent is { Operation: OutboundOperation.NetworkTrackStream or OutboundOperation.DiscoveryCandidates, Subject: { Length: > 0 } subject } &&
+            provider is OutboundProvider.YouTubeMusic or OutboundProvider.YouTube ? SubjectPrefix + subject
+        : provider == OutboundProvider.PodcastHost && intent?.StreamHost is { } server ? "PodcastHost:" + server
         : provider == OutboundProvider.RadioStation && intent?.StreamHost is { Length: > 0 } host ? StationPrefix + host
         : provider is { } p && Enum.IsDefined(p) ? p.ToString() : "Unknown";
 

@@ -163,6 +163,7 @@ public sealed class DownloadCoordinator
     public async Task<long> EnqueueAsync(DownloadRequest request)
     {
         var (id, _) = await _store.EnqueueAsync(WithPreferences(request)).ConfigureAwait(false);
+        await _runner.StageCachedAsync(id).ConfigureAwait(false);
         await ScheduleAsync().ConfigureAwait(false);
         return id;
     }
@@ -973,7 +974,7 @@ public sealed class DownloadCoordinator
         }
 
         await _store.ApplyManyAsync(unblock, DownloadTrigger.Unblock).ConfigureAwait(false);
-        var back = jobs.Where(j => j.State == DownloadState.WaitingForNetwork && NetworkPolicy.Blocker(j, _network) == DownloadReason.None);
+        var back = jobs.Where(j => j.State == DownloadState.WaitingForNetwork && _runner.BlockerOf(j) == DownloadReason.None);
         await _store.ApplyManyAsync(back.Select(j => j.Id), DownloadTrigger.NetworkBack).ConfigureAwait(false);
         // A running executor looks at the network itself (it stops a Wi-Fi-only transfer on mobile data).
         _runner.Nudge();
@@ -1079,7 +1080,7 @@ public sealed class DownloadCoordinator
         // мобильной сети», or «Нет сети», instead of a queue that seems stuck.
         foreach (var blocked in jobs
             .Where(j => j.IsWorkItem && j.State == DownloadState.Queued && j.StagedFile is null)
-            .Select(j => (Job: j, Blocker: NetworkPolicy.Blocker(j, _network)))
+            .Select(j => (Job: j, Blocker: _runner.BlockerOf(j)))
             .Where(x => x.Blocker != DownloadReason.None)
             .GroupBy(x => x.Blocker))
         {
@@ -1093,9 +1094,18 @@ public sealed class DownloadCoordinator
         var owner = pending.Where(j => !IsSubscription(j)).ToList();
         var subscriptions = pending.Where(IsSubscription).ToList();
         ScheduleResult? result = null;
+
+        // A track of the radio that is here whole waits for no network: what is left of it is done by a job of its own.
+        if (owner.Any(_runner.IsLocal) && _work.ScheduleLocalDownloads() is var local and ScheduleResult.Accepted)
+        {
+            result = local;
+            owner.RemoveAll(_runner.IsLocal);
+        }
+
         if (owner.Count > 0)
         {
-            result = _work.ScheduleDownloads(NetworkPolicy.For(owner), owner.Sum(j => SpacePolicy.ExpectedSize(j) + ResolveOverhead));
+            // Where the platform has no such job, at least not for Wi-Fi.
+            result = _work.ScheduleDownloads(NetworkPolicy.For([.. owner.Select(j => j.WifiOnly && _runner.IsLocal(j) ? j with { WifiOnly = false } : j)]), owner.Sum(j => SpacePolicy.ExpectedSize(j) + ResolveOverhead));
             if (result == ScheduleResult.Refused)
             {
                 _logger.LogWarning("The system refused to schedule the downloads.");

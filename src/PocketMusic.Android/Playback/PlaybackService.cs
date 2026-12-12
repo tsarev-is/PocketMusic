@@ -14,6 +14,7 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Library.Favorites;
 using PocketMusic.Core.Library.Ui;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Car;
@@ -67,6 +68,8 @@ public sealed class PlaybackService : PlaybackLibraryService
     private RadioStations _radioStations = null!;
     private ExternalServices _external = null!;
     private INetworkStatus _network = null!;
+    private INetworkPlayback _networkTracks = null!;
+    private Core.Acquisition.DownloadJobStore _downloads = null!;
     private Task<(RadioStation? Station, IReadOnlyList<RadioStation> Favorites)>? _radioSession;
     private int _radioFavoritesTurn;
     private ILogger _log = null!;
@@ -157,7 +160,7 @@ public sealed class PlaybackService : PlaybackLibraryService
 #endif
             using var builder = new ExoPlayerBuilder(this, factory);
             using var sources = PlaybackSources.Create(this, new DocumentResolver(documents),
-                services.GetRequiredService<PlaybackSources.IPreviewFactory>());
+                services.GetRequiredService<PlaybackSources.IPreviewFactory>(), services.GetRequiredService<NetworkTrackCache>());
             builder.SetMediaSourceFactory(sources!);
             var player = builder.Build()!;
             if (audioSession > 0)
@@ -195,7 +198,12 @@ public sealed class PlaybackService : PlaybackLibraryService
                 || PreviewStreamPolicy.IsStagedCopy(address, services.GetRequiredService<IAppDirectories>().StagingDirectory),
             RadioHost = _radioGuard,
             Podcasts = _podcasts,
+            Network = _networkTracks = services.GetRequiredService<INetworkPlayback>(),
         };
+        _networkTracks.Changed += OnNetworkTracks;
+        _networkTracks.Unavailable += OnNetworkTrackUnavailable;
+        _downloads = services.GetRequiredService<Core.Acquisition.DownloadJobStore>();
+        _downloads.NetworkTrackAdopted += OnNetworkTrackAdopted;
         _engine.OnNetworkChanged(_network.IsConnected, _network.IsUnmetered);
         _network.Changed += OnNetworkChanged;
         _episodeDownloads = services.GetRequiredService<PodcastDownloads>();
@@ -256,7 +264,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _continue.Changed += OnContinue;
         _editions.Changed += OnTreeChanged;
         _playlists.Changed += OnTreeChanged;
-        _reactions.Changed += OnTreeChanged;
+        _reactions.Changed += OnReactions;
         _ = LoadFavoritesAsync();
         // Without a session of its own the effect is not created (session 0 is the global output mix): the equalizer is unavailable.
         _equalizerEffect = new(audioSession, _handler, () => Lead.IsPlaying, _adapter.SetTransitionGain, ceiling =>
@@ -394,8 +402,11 @@ public sealed class PlaybackService : PlaybackLibraryService
         _continue.Changed -= OnContinue;
         _editions.Changed -= OnTreeChanged;
         _playlists.Changed -= OnTreeChanged;
-        _reactions.Changed -= OnTreeChanged;
+        _reactions.Changed -= OnReactions;
         _network.Changed -= OnNetworkChanged;
+        _networkTracks.Changed -= OnNetworkTracks;
+        _networkTracks.Unavailable -= OnNetworkTrackUnavailable;
+        _downloads.NetworkTrackAdopted -= OnNetworkTrackAdopted;
         _episodeDownloads.Changed -= OnEpisodeDownloads;
         _external.Podcasts.Changed -= OnPodcastConsent;
         _external.InternetRadio.Changed -= OnRadioConsent;
@@ -1100,6 +1111,28 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     private void OnNetworkChanged(object? sender, EventArgs e) =>
         Post(() => _engine.OnNetworkChanged(_network.IsConnected, _network.IsUnmetered));
+
+    // The network, «Новое из сети» or the switch of the source: the queue leaves out the tracks that cannot play, and the car its rows.
+    private void OnNetworkTracks()
+    {
+        Post(() => _engine.OnNetworkTracksChanged());
+        OnTreeChanged();
+    }
+
+    private void OnNetworkTrackUnavailable(string id) => Post(() => _engine.OnNetworkTrackUnavailable(id));
+
+    private void OnNetworkTrackAdopted(long from, long to)
+    {
+        Post(() => _engine.OnNetworkTrackAdopted(from, to));
+        OnTreeChanged();
+    }
+
+    // «Никогда» about a network track holds for the queue of a mix too.
+    private void OnReactions()
+    {
+        Post(() => _engine.OnNetworkTracksAnswered());
+        OnTreeChanged();
+    }
 
     private async void OnEpisodeDownloads()
     {

@@ -85,7 +85,7 @@ public static class RecapBuilder
         {
             command.CommandText =
                 $"""
-                SELECT track_id, recording_id, started_at_utc, tz_offset_min, played_ms, counted FROM play_event
+                SELECT coalesce(track_id, recording_id), recording_id, started_at_utc, tz_offset_min, played_ms, counted FROM play_event
                 WHERE started_at_utc >= @first AND started_at_utc < @last AND {StatisticsReader.Audible}
                 """;
             command.Parameters.AddWithValue("@first", start - ZoneMargin);
@@ -217,7 +217,9 @@ public static class RecapBuilder
             var (list, parameters) = Sql.InList(part);
             known.UnionWith(connection.Query(
                 $"""
-                SELECT DISTINCT ra.artist_id FROM recording_artist ra WHERE ra.artist_id IN {list} AND EXISTS (SELECT 1 FROM play_event e
+                WITH credits (recording_id, artist_id) AS (SELECT recording_id, artist_id FROM recording_artist
+                    UNION ALL SELECT -n.num, {NetworkTracks.NetworkTrackTable.ArtistNumber} FROM network_track n {NetworkTracks.NetworkTrackTable.ArtistJoin})
+                SELECT DISTINCT ra.artist_id FROM credits ra WHERE ra.artist_id IN {list} AND EXISTS (SELECT 1 FROM play_event e
                     WHERE e.recording_id = ra.recording_id AND e.started_at_utc < @start + {ZoneMargin} AND e.counted = 1 AND {Local} < @start AND {StatisticsReader.Audible})
                 """,
                 r => r.GetInt64(0), [.. parameters, ("@start", start)]));
@@ -273,10 +275,15 @@ public static class RecapBuilder
 
         internal static LibraryFacts Read(SqliteConnection connection) => new()
         {
-            Visible = connection.Query("SELECT id, recording_id, release_id FROM v_track_visible", r => (Id: r.GetInt64(0), Recording: r.GetInt64(1), Release: r.GetInt64OrNull(2)))
+            // What played outside the collection counts by its own numbers, until a download brings it into the library.
+            Visible = connection.Query("SELECT id, recording_id, release_id FROM v_track_visible UNION ALL SELECT -num, -num, NULL FROM network_track WHERE owned_track_id IS NULL", r => (Id: r.GetInt64(0), Recording: r.GetInt64(1), Release: r.GetInt64OrNull(2)))
                 .ToDictionary(t => t.Id, t => (t.Recording, t.Release)),
             _credits = connection.Query(
-                "SELECT ra.recording_id, ra.artist_id FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id WHERE a.kind = 'normal' ORDER BY ra.recording_id, ra.position, ra.artist_id",
+                $"""
+                SELECT * FROM (SELECT ra.recording_id, ra.artist_id FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id WHERE a.kind = 'normal'
+                    ORDER BY ra.recording_id, ra.position, ra.artist_id)
+                UNION ALL SELECT -n.num, {NetworkTracks.NetworkTrackTable.ArtistNumber} FROM network_track n {NetworkTracks.NetworkTrackTable.ArtistJoin}
+                """,
                 r => (Recording: r.GetInt64(0), Artist: r.GetInt64(1))).ToLookup(c => c.Recording, c => c.Artist),
         };
     }

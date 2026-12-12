@@ -1,13 +1,13 @@
 namespace PocketMusic.Core.Playback;
 
 /// <summary>
-/// A distinct queue occurrence of a library track.
+/// A distinct queue occurrence of a library track or of a track outside the collection.
 /// </summary>
 /// <param name="EntryId">
 /// Unique occurrence ID within the queue.
 /// </param>
 /// <param name="TrackId">
-/// Library track ID.
+/// Library track ID, or the negative number of a network track (<see cref="NetworkTracks.NetworkTrackIds"/>).
 /// </param>
 /// <param name="Part">
 /// Manual upcoming block or context source sequence.
@@ -25,6 +25,11 @@ public sealed record QueueEntry(
     int SourceIndex = -1,
     QueueOrigin? Origin = null)
 {
+    /// <summary>
+    /// Whether the track is outside the collection and plays by a stream.
+    /// </summary>
+    public bool IsNetwork => NetworkTracks.NetworkTrackIds.IsNetwork(TrackId);
+
     /// <summary>
     /// Returns <see cref="Origin"/> when populated, or the default origin for <see cref="Part"/>.
     /// </summary>

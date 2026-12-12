@@ -111,6 +111,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.PodcastEpisode => "Эпизод подкаста",
             OutboundOperation.PodcastSearch => "Поиск подкастов через iTunes",
             OutboundOperation.RadioCatalog => Texts.RadioTexts.CatalogOperation,
+            OutboundOperation.NetworkTrackStream => Texts.NetworkTrackTexts.Operation,
             OutboundOperation.RadioStream => Texts.RadioTexts.StreamOperation,
             _ => entry.OperationKey ?? Strings.PrivacyUnknownOperation,
         };
@@ -138,6 +139,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
                 _ => operation,
             };
         var result = entry.Blocked ? Strings.PrivacyBlocked : entry.Cancelled ? Strings.PrivacyCancelled : entry.Ok ? Strings.PrivacySuccess : Strings.PrivacyFailed;
-        return new OutboundLogRow(operation, $"{provider} · {local.ToString("HH:mm", Russian)} · {result}");
+        var detail = entry.Detail is { Length: > 0 } subject ? " · " + subject : string.Empty;
+        return new OutboundLogRow(operation, $"{provider}{detail} · {local.ToString("HH:mm", Russian)} · {result}");
     }
 }

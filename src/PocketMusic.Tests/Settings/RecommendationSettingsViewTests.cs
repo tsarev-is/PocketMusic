@@ -168,6 +168,26 @@ public sealed class RecommendationSettingsViewTests
     }
 
     [AvaloniaTest]
+    public async Task TheTracksOfTheNetworkAreChosenUnderTheSlider()
+    {
+        await using var fixture = await GroupAsync();
+        var row = fixture.Row("NetworkTracksRow");
+        Assert.That(AutomationProperties.GetName(row.FocusTarget), Does.StartWith("Новое из сети, выбор, Wi-Fi и мобильные"));
+        Assert.That(row.Description, Is.EqualTo("Треки, которых нет в коллекции, играют по сети. Наружу уходит только ID трека"));
+        var rows = fixture.Get<RecommendationSettingsGroup>("RecommendationSettings").Children;
+        Assert.That(rows.IndexOf(row), Is.EqualTo(rows.IndexOf(fixture.Row("NoveltyRow")) + 1));
+
+        fixture.Open("NetworkTracksRow");
+        var options = fixture.Get<StackPanel>("NetworkTrackChoices").Children.OfType<RadioButton>().ToArray();
+        Assert.That(options.Select(AutomationProperties.GetName), Is.EqualTo(new[] { "Wi-Fi и мобильные", "Только Wi-Fi", "Выключено" }));
+        options[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Fixture.Pump();
+
+        Assert.That(row.Value, Is.EqualTo("Выключено"));
+        Assert.That(fixture.Rig.Settings.Get(Core.NetworkTracks.NetworkTrackSettings.Mode), Is.EqualTo(Core.NetworkTracks.NetworkTrackMode.Off));
+    }
+
+    [AvaloniaTest]
     public async Task VersionsAndLanguagesAreChosenInSheets()
     {
         await using var fixture = await GroupAsync();

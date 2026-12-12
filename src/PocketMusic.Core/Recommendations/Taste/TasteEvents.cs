@@ -70,7 +70,7 @@ internal static class TasteEvents
         UNION ALL
         SELECT s.target_id, CASE s.kind WHEN 'less_like' THEN 'LessLike' WHEN 'more_like' THEN 'MoreLike' WHEN 'not_now' THEN 'NotNow' ELSE 'Download' END,
             s.created_at_utc, 1
-        FROM taste_signal s WHERE s.target_type = 'recording' AND {among("s.target_id")}
+        FROM taste_signal s WHERE s.target_type IN {NetworkTracks.NetworkTrackTable.TrackSignals} AND {among("s.target_id")}
         UNION ALL
         SELECT t.recording_id, 'PlaylistAdd', max(i.added_at), 1
         FROM playlist_item i JOIN playlist p ON p.id = i.playlist_id JOIN track t ON t.id = i.track_id

@@ -455,6 +455,10 @@ public sealed class CarBrowseTreeTests
             Assert.That(CarArtwork.Parse(address.AbsolutePath.Trim('/').Split('/')), Is.EqualTo(new CarArtwork(kind, 7)));
         }
 
+        // A track outside the collection: the placeholder of a number below zero.
+        var outside = new Uri(new CarArtwork(CarArtworkKind.Track, -7).Address);
+        Assert.That(CarArtwork.Parse(outside.AbsolutePath.Trim('/').Split('/')), Is.EqualTo(new CarArtwork(CarArtworkKind.Track, -7)));
+        Assert.That(CarArtwork.Parse(["album", "-7"]), Is.Null);
         Assert.That(CarArtwork.Parse(["album", "..", "library.db"]), Is.Null);
         Assert.That(CarArtwork.Parse(["album", "../5"]), Is.Null);
         Assert.That(CarArtwork.Parse(["file", "5"]), Is.Null);

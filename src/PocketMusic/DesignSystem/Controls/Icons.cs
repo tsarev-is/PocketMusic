@@ -63,6 +63,11 @@ public static class Icons
     public const string Close = "\ue5cd";
 
     /// <summary>
+    /// Material symbol cloud (U+F15C).
+    /// </summary>
+    public const string Cloud = "\uf15c";
+
+    /// <summary>
     /// Material symbol cloud_off (U+E2C1).
     /// </summary>
     public const string CloudOff = "\ue2c1";

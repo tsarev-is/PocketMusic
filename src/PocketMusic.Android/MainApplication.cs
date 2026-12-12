@@ -47,6 +47,7 @@ using PocketMusic.Player;
 using PocketMusic.Shell;
 using PocketMusic.Android.Diagnostics;
 using PocketMusic.Core.Diagnostics;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Settings;
 using PocketMusic.Settings;
 
@@ -437,6 +438,29 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Recommendations.Facets.MoodCatalog>();
         services.AddTransient<MoodChipsViewModel>();
         services.AddSingleton<PocketMusic.Core.Recommendations.RecommendationService>();
+        // Tracks outside the collection in the radio and the mixes: a night search fills the pool; only
+        // the stream of a chosen track is asked for while it plays, and it is kept in the cache of the app.
+        services.AddSingleton<NetworkTrackAccess>();
+        services.AddSingleton<INetworkTrackAccess>(sp => sp.GetRequiredService<NetworkTrackAccess>());
+        services.AddSingleton<NetworkTrackStore>();
+        services.AddSingleton<NetworkPoolJob>();
+        services.AddSingleton(sp => new Playback.NetworkTrackCache(context, sp.GetRequiredService<ISettingsStore>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<Playback.NetworkTrackCache>>(), () => sp.GetRequiredService<Playback.NetworkTrackStreams>()));
+        services.AddSingleton<INetworkTrackCache>(sp => sp.GetRequiredService<Playback.NetworkTrackCache>());
+        services.AddSingleton<INetworkPrefetcher>(sp => sp.GetRequiredService<Playback.NetworkTrackCache>());
+        services.AddSingleton<INetworkStreamSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeStreamResolver>());
+        services.AddSingleton(sp => new NetworkStreamResolver(sp.GetRequiredService<INetworkStreamSource>(), sp.GetRequiredService<NetworkTrackStore>(),
+            sp.GetRequiredService<INetworkTrackAccess>(), sp.GetRequiredService<INetworkTrackCache>(), () => sp.GetRequiredService<NetworkTrackAccess>().WifiOnly,
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<NetworkStreamResolver>>()));
+        services.AddSingleton<NetworkStreamGuard>();
+        services.AddSingleton<Playback.NetworkTrackStreams>();
+        services.AddSingleton<INetworkPlayback, NetworkPlayback>();
+        services.AddSingleton<NetworkCacheLimit>();
+        services.AddSingleton<NetworkTrackFiles>();
+        services.AddSingleton(sp => new NetworkTrackKeeper(sp.GetRequiredService<NetworkTrackStore>(), sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>(),
+            sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<ILogger<NetworkTrackKeeper>>(), sp.GetRequiredService<FavoritesService>(),
+            sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>()));
+        services.AddSingleton<PocketMusic.NetworkTracks.NetworkTrackActions>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Control.TasteReactions>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Control.TasteReset>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Evaluation.ExposureLog>();
@@ -515,7 +539,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<PocketMusic.Core.Library.Ui.LibraryCatalogue>(), sp.GetRequiredService<PocketMusic.Core.Recommendations.Editions.EditionStore>(),
             sp.GetRequiredService<PocketMusic.Core.Search.Index.ISearchIndexStatus>(), sp.GetRequiredService<ILogger<PocketMusic.Core.Search.SearchService>>(),
             sp.GetRequiredService<TimeProvider>(),
-            () => sp.GetRequiredService<IStorageAccess>().AwaitingUpgradeGrant || sp.GetRequiredService<IDatabaseProblemSource>().Problem is not null));
+            () => sp.GetRequiredService<IStorageAccess>().AwaitingUpgradeGrant || sp.GetRequiredService<IDatabaseProblemSource>().Problem is not null,
+            sp.GetRequiredService<INetworkTrackAccess>()));
         services.AddSingleton<PocketMusic.Core.Playback.Car.CarBrowseTree>();
         services.AddSingleton<PocketMusic.Core.Playback.Car.CarPlayback>();
         services.AddSingleton<PocketMusic.Android.Search.AndroidSpeechInput>();
@@ -541,7 +566,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             {
                 ((AndroidArtworkPalette)sp.GetRequiredService<IArtworkPalette>()).Clear();
                 sp.GetRequiredService<BackgroundCache>().Clear();
-            }, sp.GetRequiredService<ILogger<SettingsCache>>()));
+            }, sp.GetRequiredService<ILogger<SettingsCache>>(), sp.GetRequiredService<INetworkTrackCache>()));
         services.AddSingleton<IStorageSettings, StorageSettings>();
         services.AddSingleton(_ => AndroidSettingsDiagnostics.ReadVersion(context));
         services.AddSingleton(sp => new DiagnosticsArchive(sp.GetRequiredService<FileLoggerProvider>(),
@@ -594,7 +619,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             replacement: sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadFileReplacement>(),
             downloadCovers: sp.GetRequiredService<PocketMusic.Core.Metadata.CoverArt.DownloadCoverService>(),
             trackSearch: sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>(),
-            startupGate: token => WaitForDownloadStartupAsync(sp, token)));
+            startupGate: token => WaitForDownloadStartupAsync(sp, token),
+            cached: sp.GetRequiredService<NetworkTrackFiles>()));
         services.AddSingleton<PocketMusic.Core.Acquisition.DownloadCoordinator>();
         services.AddSingleton<PocketMusic.Core.Acquisition.MaintenanceBatches>();
         services.AddSingleton<MaintenanceBatchScheduler>();
@@ -902,6 +928,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>().FileImported += () => analysisJobs.Refresh();
             analysisJobs.Start();
 
+            // A ♥ on a track outside the collection downloads it, and the limit of the cache follows its setting, from the start of the app.
+            services.GetRequiredService<NetworkTrackKeeper>();
+            services.GetRequiredService<NetworkCacheLimit>();
             var downloads = services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>();
             await downloads.ReconcileAtStartAsync().ConfigureAwait(false);
             await services.GetRequiredService<SoulseekSession>().Ready.ConfigureAwait(false);

@@ -50,7 +50,7 @@ public sealed class DownloadRunnerCallersTests
         using var background = new CancellationTokenSource();
         using var user = new CancellationTokenSource();
 
-        var run = h.Runner.RunAsync(background.Token, subscriptionsOnly: true);
+        var run = h.Runner.RunAsync(background.Token, DownloadScope.Subscriptions);
         await h.WaitForStateAsync(subscription, DownloadState.Downloading);
         await Task.Delay(200);
         var waiting = (await h.JobAsync(owner)).State;

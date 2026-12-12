@@ -173,7 +173,7 @@ public sealed partial class PlaybackCoordinator
 
         // A queue none of whose files is left stays as it was, with the offer to rescan; files that cannot be read for want of
         // access are not missing.
-        var missing = _catalogue.CanReadFiles && window.Items.IsEmpty && !_queue.Entries.IsEmpty && _queue.Entries.All(entry => Resolve(entry) is null);
+        var missing = _catalogue.CanReadFiles && window.Items.IsEmpty && _queue.Entries.Any(entry => !entry.IsNetwork) && _queue.Entries.All(entry => Resolve(entry) is null);
         _allMissing = missing;
         Publish();
         if (missing)
@@ -364,6 +364,7 @@ public sealed partial class PlaybackCoordinator
             _onSkip = null;
         RefreshWindow();
         Save(writeQueue: true);
+        GoOnAfterRefill();
         Publish();
     }
 
@@ -461,7 +462,7 @@ public sealed partial class PlaybackCoordinator
         if (_playlists is null)
             throw new NotSupportedException("The playlist repository has not been registered.");
 
-        return _playlists.CreateAsync(name.Trim(), [_queue.Current.TrackId, .. _queue.Upcoming.Where(entry => entry.Part != QueuePart.Autoplay).Select(entry => entry.TrackId)]);
+        return _playlists.CreateAsync(name.Trim(), [.. _queue.Upcoming.Where(entry => entry.Part != QueuePart.Autoplay).Prepend(_queue.Current).Where(entry => !entry.IsNetwork).Select(entry => entry.TrackId)]);
     }
 
     /// <summary>
@@ -682,6 +683,7 @@ public sealed partial class PlaybackCoordinator
         }
 
         OnMediaTransition();
+        _waitsForRefill = false;
         _focus.Observe(false, false);
         _transientFocusLoss = false;
         var pausedAtPos = PositionMs;
@@ -1088,6 +1090,11 @@ public sealed partial class PlaybackCoordinator
             return;
 
         var entry = _queue.Entries[index];
+        if (entry.IsNetwork && _tracks.GetValueOrDefault(entry.TrackId)?.NetworkId is { } stream)
+        {
+            _network?.Failed(stream);
+            issue = PlaybackIssue.NetworkUnavailable;
+        }
         if (issue == PlaybackIssue.FileMissing)
             _fileAvailability.Remove(entry.TrackId);
         Mark(entry, issue);
@@ -1267,6 +1274,7 @@ public sealed partial class PlaybackCoordinator
             Pause();
 
         TickRadio();
+        TickNetwork();
         if (_player.IsPlaying) CheckpointEpisode(false);
         if (_player.IsPlaying && _preview is null && _episode is null && _radio is null)
         {
@@ -1366,6 +1374,15 @@ public sealed partial class PlaybackCoordinator
             return;
         }
 
+        if (WaitForRefill(go, automatic ? JournalTransitionIntent.Completed : intent))
+        {
+            if (automatic && oldEntry is not null)
+                _journal?.Transition(null, JournalTransitionIntent.Completed, MediaTransitionReason.Auto, finalPositionMs: _tracks.GetValueOrDefault(oldEntry.TrackId)?.DurationMs ?? oldPos);
+            Save();
+            Publish();
+            return;
+        }
+
         if (_issues.ContainsKey(_queue.Current.EntryId) || automatic && Resolve(_queue.Current) is null)
         {
             Report(_queue.Current);
@@ -1400,6 +1417,7 @@ public sealed partial class PlaybackCoordinator
         _ended = false;
         _advanceOnPlay = false;
         _allMissing = false;
+        _waitsForRefill = false;
         _position = position;
         _reportedSeeks.Clear();
         if (_queue.Current is null || !_catalogue.CanReadFiles)
@@ -1433,7 +1451,10 @@ public sealed partial class PlaybackCoordinator
 
             if (!found)
             {
-                StopMissing();
+                if (WaitForRefill(play))
+                    Install(PlaybackWindow.Empty, 0, reset: true);
+                else
+                    StopMissing();
                 return;
             }
         }
@@ -1490,6 +1511,12 @@ public sealed partial class PlaybackCoordinator
         _journal?.Stopped(StopReason.Stop, PositionMs);
         _player.Pause();
         Install(PlaybackWindow.Empty, 0, reset: true);
+        if (!_issues.Values.Any(issue => issue != PlaybackIssue.NetworkUnavailable))
+        {
+            // Only streams were left: the queue has ended, and no file is missing.
+            _ended = true;
+            return;
+        }
         if (!_allMissing)
         {
             _allMissing = true;
@@ -1678,6 +1705,14 @@ public sealed partial class PlaybackCoordinator
             track = _tracks.GetValueOrDefault(entry.TrackId);
         }
 
+        if (track?.NetworkId is not null || entry.IsNetwork && track is null)
+        {
+            if (track is not null && CanPlayStream(track))
+                return track;
+            Mark(entry, PlaybackIssue.NetworkUnavailable);
+            return null;
+        }
+
         if (track?.Path is { } path)
         {
             if (!_fileAvailability.TryGetValue(entry.TrackId, out var exists))
@@ -1703,6 +1738,11 @@ public sealed partial class PlaybackCoordinator
     {
         if (!_issues.TryGetValue(entry.EntryId, out var issue) || !_reported.Add(entry.EntryId))
             return;
+        if (issue == PlaybackIssue.NetworkUnavailable)
+        {
+            NoticeOffline();
+            return;
+        }
         Notify(issue == PlaybackIssue.FileMissing ? PlaybackMessageKind.FileMissing : PlaybackMessageKind.DecodeFailed,
             _tracks.GetValueOrDefault(entry.TrackId)?.Title, entry.TrackId);
     }
@@ -1772,6 +1812,7 @@ public sealed partial class PlaybackCoordinator
     private void Publish()
     {
         UpdateFileLeases();
+        FollowNetwork();
         UpdateTransition();
         var info = _gains.GetValueOrDefault(_queue.Current?.EntryId ?? 0, new(LoudnessBasis.NoData));
         if (!_player.LoudnessAvailable && _loudnessMode != LoudnessMode.Off)
@@ -1816,6 +1857,7 @@ public sealed partial class PlaybackCoordinator
             CurrentDurationMs = _player.DurationMs,
             // The window leaves out entries that cannot play: when one stands between the two, the current track plays out and the
             // missing one is skipped with its notice, as without a crossfade.
+            NextBufferedMs = next?.Track.NetworkId is { } stream ? _network?.BufferedMs(stream, next.Track.DurationMs) ?? 0 : null,
             NextUnavailable = next is not null && LogicalNext() is { } logical && logical.EntryId != next.Entry.EntryId,
             MovedByHand = _moved.Contains(current.Entry.EntryId) || next is not null && _moved.Contains(next.Entry.EntryId),
         }, _crossfadeSeconds, _smooth);

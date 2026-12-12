@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Analysis.Sound;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Recommendations.Control;
@@ -13,8 +14,10 @@ using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Core.Recommendations.Taste;
 using PocketMusic.Core.Search.Text;
 using PocketMusic.Core.Settings;
+using PocketMusic.Core.Sources;
 using PocketMusic.Tests.Library;
 using PocketMusic.Tests.Metadata;
+using PocketMusic.Tests.NetworkTracks;
 
 namespace PocketMusic.Tests.Recommendations;
 
@@ -38,7 +41,7 @@ internal sealed class TasteRig : IAsyncDisposable
         Reactions = new TasteReactions(library.Writer, library.Time);
         Session = new ExcludedSession(library.Time);
         Exposures = new ExposureLog(library.Writer, library.Time, Session);
-        Recommender = new RecommendationService(library.Writer, Affinities, Graph, Settings, library.Time, NullLogger<RecommendationService>.Instance);
+        Recommender = new RecommendationService(library.Writer, Affinities, Graph, Settings, library.Time, NullLogger<RecommendationService>.Instance, Network);
         Metrics = new RecommendationMetrics(library.Writer, Recommender, library.Time, NullLogger<RecommendationMetrics>.Instance);
     }
 
@@ -67,6 +70,23 @@ internal sealed class TasteRig : IAsyncDisposable
     public RecommendationMetrics Metrics { get; }
 
     public DateTimeOffset Now => Library.Time.GetUtcNow();
+
+    /// <summary>
+    /// Whether tracks outside the collection may play.
+    /// </summary>
+    public FakeNetworkAccess Network { get; } = new();
+
+    /// <summary>
+    /// A track of the pool, as the night search leaves it.
+    /// </summary>
+    public Task<long> NetworkTrackAsync(string title, string artist, string[]? styles = null, long durationMs = 200_000, string? id = null, string? mbid = null) => Library.Writer.ExecuteAsync(c =>
+    {
+        var video = id ?? "v" + title + artist;
+        NetworkTrackTable.Add(c, new PoolTrack(new RawResult(RawKind.Track, "YouTubeMusic", video, title, [artist], null, durationMs, 1), title, artist, "original", styles ?? []),
+            NetworkTrackTable.ArtistNum(c, artist, mbid), Now.ToUnixTimeMilliseconds());
+        NetworkTrackTable.LinkArtists(c);
+        return -c.Scalar<long>("SELECT num FROM network_track WHERE id = @id", ("@id", "YouTubeMusic:" + video));
+    });
 
     public static async Task<TasteRig> CreateAsync() => new(await TempLibrary.CreateAsync());
 
@@ -193,7 +213,7 @@ internal sealed class TasteRig : IAsyncDisposable
     {
         var ended = (Now - (ago ?? TimeSpan.Zero)).ToUnixTimeMilliseconds();
         var recording = Recording(track);
-        var duration = Library.Read(c => c.Scalar<long>("SELECT duration_ms FROM recording WHERE id = @id", ("@id", recording)));
+        var duration = Library.Read(c => c.Scalar<long>(track < 0 ? "SELECT duration_ms FROM network_track WHERE num = -@id" : "SELECT duration_ms FROM recording WHERE id = @id", ("@id", recording)));
         var played = (long)(duration * share);
         var started = ended - played;
         var id = await Events.InsertOpenAsync(new NewPlayEvent(track, recording, session ?? "s" + ++_session, started, 0, duration, 0, surface, surfaceId,
@@ -233,7 +253,7 @@ internal sealed class TasteRig : IAsyncDisposable
         return id;
     });
 
-    public long Recording(long track) => Library.Read(c => c.Scalar<long>("SELECT recording_id FROM track WHERE id = @id", ("@id", track)));
+    public long Recording(long track) => track < 0 ? track : Library.Read(c => c.Scalar<long>("SELECT recording_id FROM track WHERE id = @id", ("@id", track)));
 
     public string? Outcome(long listen) => Library.Read(c => c.Scalar<string>("SELECT outcome FROM play_event WHERE id = @id", ("@id", listen)));
 

@@ -92,6 +92,21 @@ public sealed record TrackCandidate(long TrackId, long RecordingId, IReadOnlyLis
     public string Source { get; init; } = "library";
 
     /// <summary>
+    /// The track is outside the collection and plays by a stream (<see cref="NetworkTracks.NetworkTrackIds"/>).
+    /// </summary>
+    public bool Network { get; init; }
+
+    /// <summary>
+    /// The owner has hardly listened to its main artists (<see cref="Taste.TasteTuning.KnownArtistPlays"/>).
+    /// </summary>
+    public bool LittleKnown { get; init; }
+
+    /// <summary>
+    /// The track belongs to the share of the new: the owner has not heard it or hardly knows its artist, or it is outside the collection.
+    /// </summary>
+    internal bool IsNew => Network || !Heard || LittleKnown;
+
+    /// <summary>
     /// How it sounds, or <see langword="null"/> when it was not analysed.
     /// </summary>
     internal Facets.SoundTraits? Sound { get; init; }
@@ -175,11 +190,12 @@ internal static class RecommendationFilter
     private static bool Rests(TrackCandidate track, long nowUtc) =>
         track.LastStartedUtc is { } last && nowUtc - last < (long)Taste.TasteTuning.Cooldown.TotalMilliseconds || track.HeldUntilUtc > nowUtc;
 
-    // One recording stands in the library as often as it has editions. The studio album wins over a compilation, then the older track.
+    // One recording stands in the library as often as it has editions. The file of the collection wins over a stream, the studio
+    // album over a compilation, then the older track.
     private static List<TrackCandidate> WithoutCopies(List<TrackCandidate> tracks)
     {
         var seen = new Copies();
-        return tracks.OrderBy(t => t.OnCompilation).ThenBy(t => t.TrackId).Where(seen.Add).OrderBy(t => t.TrackId).ToList();
+        return tracks.OrderBy(t => t.Network).ThenBy(t => t.OnCompilation).ThenBy(t => t.TrackId).Where(seen.Add).OrderBy(t => t.TrackId).ToList();
     }
 
     private sealed class Copies

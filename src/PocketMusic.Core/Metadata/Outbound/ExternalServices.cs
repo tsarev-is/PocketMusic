@@ -254,8 +254,14 @@ public sealed class ExternalServices
     {
         OutboundOperation.NewReleases or OutboundOperation.ArtistSimilarity => settings.Get(NewReleasesKey) != "off",
         OutboundOperation.DiscoveryCandidates => settings.Get(DiscoveryCandidatesKey) != "off",
+        OutboundOperation.NetworkTrackStream => NetworkTracksAllowed(),
         _ => true,
     };
+
+    /// <summary>
+    /// Whether «Новое из сети» is not «Выключено». The setting stands with the recommendations, in another store than the switches here.
+    /// </summary>
+    internal Func<bool> NetworkTracksAllowed { get; set; } = static () => true;
 
     internal const string NewReleasesKey = "privacy.new-releases";
 

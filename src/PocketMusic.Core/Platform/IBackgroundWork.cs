@@ -100,6 +100,15 @@ public interface IBackgroundWork
     ScheduleResult ScheduleAutomaticDownloads(long estimatedBytes) => ScheduleResult.NotVisible;
 
     /// <summary>
+    /// Asks the system to finish the downloads whose files are on the phone already (the check, the tags, the collection): an ordinary job that
+    /// waits for no network.
+    /// </summary>
+    /// <returns>
+    /// The answer of the system; <see cref="ScheduleResult.NotVisible"/> when the platform has no such job.
+    /// </returns>
+    ScheduleResult ScheduleLocalDownloads() => ScheduleResult.NotVisible;
+
+    /// <summary>
     /// Removes the download job from the system queue (nothing is left to download, or every job is paused).
     /// </summary>
     void CancelDownloads();

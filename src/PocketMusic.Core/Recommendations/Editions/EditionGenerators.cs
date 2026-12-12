@@ -19,7 +19,6 @@ internal static partial class EditionGenerators
     internal const int DiscoveriesPerArtist = 2;
     internal const int MixPerArtist = 10;
     internal const int FavoritesMinimum = 25;
-    internal const double LessPlayedShare = 0.3;
 
     // A cluster makes a mix of its own with so many artists and so many tracks within the quota of an artist; a facet with as many artists
     // and enough tracks for the shortest mix.
@@ -171,11 +170,13 @@ internal static partial class EditionGenerators
         var slots = Slots(clusters.Select(c => c.Artists.Select(a => a.Id).ToHashSet()).ToList(), EditionData.LastMixes(connection, day));
         var drafts = new List<EditionDraft>();
         var empty = EditionHint.SmallCollection;
+        var outside = Outside(data, clusters.Select(c => (c.Artists.Select(a => a.Node).ToHashSet(StringComparer.Ordinal),
+            c.Tracks.SelectMany(t => t.Styles).GroupBy(s => s, StringComparer.Ordinal).ToDictionary(g => g.Key, g => (double)g.Count() / c.Tracks.Length, StringComparer.Ordinal))).ToArray(), null);
         for (var i = 0; i < clusters.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var (members, own) = clusters[i];
-            var (rows, hint) = MixRows(connection, data, own, slots[i], at, null, cancellationToken);
+            var (rows, hint) = MixRows(connection, data, own, [.. outside[i]], slots[i], at, null, cancellationToken);
             if (rows.Count < MixMinimum)
             {
                 empty = hint;
@@ -287,15 +288,67 @@ internal static partial class EditionGenerators
         return Math.Max(affinity.Value - 0.5, 0) * Math.Min(affinity.Weight, 10);
     }
 
-    private static (List<DraftRow> Rows, EditionHint Hint) MixRows(SqliteConnection connection, EditionData data, IReadOnlyList<TrackCandidate> own, int slot, DateTime at, int? facet,
-        CancellationToken cancellationToken)
+    private static (List<DraftRow> Rows, EditionHint Hint) MixRows(SqliteConnection connection, EditionData data, IReadOnlyList<TrackCandidate> own,
+        IReadOnlyList<TrackCandidate> outside, int slot, DateTime at, int? facet, CancellationToken cancellationToken)
     {
-        var ranked = data.ColdStart ? Cold(data, own)
-            : Ranker.Rank(own, data.Ranking.Context(data.Profile, data.Graph, data.Preferences.Novelty, 0.1, facet), cancellationToken);
-        var rules = new EditionRules(EditionCatalog.Mix.Size) { PerArtist = MixPerArtist, Minimum = MixMinimum, LessPlayedShare = data.ColdStart ? null : LessPlayedShare };
-        return Compose(connection, data, EditionCatalog.Mix, slot, at, ranked, rules, EditionHint.SmallCollection, r => !IsFamiliar(r), facet is not null);
+        // In the first weeks what sounded at all is the familiar, and the rest of the collection the less played.
+        var context = data.ColdStart && outside.Count == 0 ? null : data.Ranking.Context(data.Profile, data.Graph, data.Preferences.Novelty, 0.1, facet);
+        var ranked = data.ColdStart ? [.. Cold(data, own), .. context is null ? [] : Ranker.Rank(outside, context, cancellationToken)]
+            : Ranker.Rank([.. own, .. outside], context!, cancellationToken);
+        var rules = new EditionRules(EditionCatalog.Mix.Size)
+        {
+            PerArtist = MixPerArtist, Minimum = MixMinimum, LessPlayedShare = data.Preferences.Novelty,
+        };
+        return Compose(connection, data, EditionCatalog.Mix, slot, at, ranked, rules, EditionHint.SmallCollection, r => r.Track.Network || !IsFamiliar(r), facet is not null);
 
-        bool IsFamiliar(RankedTrack r) => r.Parts.Affinity >= FamiliarAffinity && data.Listens.GetValueOrDefault(r.Track.RecordingId).Count > 0;
+        bool IsFamiliar(RankedTrack r) => (data.ColdStart || r.Parts.Affinity >= FamiliarAffinity) && data.Listens.GetValueOrDefault(r.Track.RecordingId).Count > 0;
+    }
+
+    /// <summary>
+    /// Gives every track outside the collection to the mix it is closest to: by its own sound when it was heard, then by the connections of its artist
+    /// in the graph, then by the styles. What is connected with none of them comes into none.
+    /// </summary>
+    /// <param name="data">
+    /// The taste and the candidates.
+    /// </param>
+    /// <param name="mixes">
+    /// The artists and the shares of the styles of each mix.
+    /// </param>
+    /// <param name="centers">
+    /// The middles of the mixes by the sound, or <see langword="null"/> for the mixes by the rules of v1.
+    /// </param>
+    /// <returns>
+    /// The candidates of each mix, in the order of the mixes.
+    /// </returns>
+    private static List<TrackCandidate>[] Outside(EditionData data, IReadOnlyList<(HashSet<string> Nodes, Dictionary<string, double> Styles)> mixes, IReadOnlyList<float[]>? centers)
+    {
+        var result = mixes.Select(_ => new List<TrackCandidate>()).ToArray();
+        foreach (var artist in data.NetworkPool().GroupBy(t => t.ArtistIds[0]))
+        {
+            var node = data.Ranking.NetworkNodes.GetValueOrDefault(artist.Key) ?? data.Ranking.Nodes.GetValueOrDefault(artist.Key);
+            var links = new double[mixes.Count];
+            foreach (var neighbour in node is null ? [] : data.Graph.Neighbours(node))
+            {
+                for (var i = 0; i < links.Length; i++)
+                {
+                    links[i] += mixes[i].Nodes.Contains(neighbour.Node) ? neighbour.Strength : 0;
+                }
+            }
+
+            foreach (var track in artist)
+            {
+                var home = track.Sound is { } sound && centers is not null ? FacetClusters.Nearest(sound.Vector, centers).Group
+                    : Best(links) ?? Best(mixes.Select(m => track.Styles.Sum(s => m.Styles.GetValueOrDefault(s))).ToArray());
+                if (home is { } mix)
+                {
+                    result[mix].Add(track);
+                }
+            }
+        }
+
+        return result;
+
+        static int? Best(double[] links) => links.Max() is > 0 and var most ? Array.IndexOf(links, most) : null;
     }
 
     /// <summary>
@@ -332,13 +385,16 @@ internal static partial class EditionGenerators
         var slots = FacetSlots(groups.Select(g => centers[g.Facet]).ToArray(), last);
         var drafts = new List<EditionDraft>();
         var empty = EditionHint.SmallCollection;
+        var outside = Outside(data, groups.Select(g => (g.Tracks.Where(t => t.ArtistIds.Count > 0).Select(t => data.Ranking.Nodes[t.ArtistIds[0]]).ToHashSet(StringComparer.Ordinal),
+            g.Tracks.SelectMany(t => t.Styles).GroupBy(s => s, StringComparer.Ordinal).ToDictionary(s => s.Key, s => (double)s.Count() / g.Tracks.Length, StringComparer.Ordinal))).ToArray(),
+            groups.Select(g => centers[g.Facet]).ToArray());
         for (var i = 0; i < groups.Length; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var group = groups[i];
             var artists = group.Tracks.Where(t => t.ArtistIds.Count > 0).GroupBy(t => t.ArtistIds[0]).OrderByDescending(g => data.ColdStart ? 0 : Loved(data, g.Key))
                 .ThenByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).ToArray();
-            var (rows, hint) = MixRows(connection, data, group.Tracks, slots[i], at, group.Facet, cancellationToken);
+            var (rows, hint) = MixRows(connection, data, group.Tracks, outside[i], slots[i], at, group.Facet, cancellationToken);
             if (rows.Count < MixMinimum)
             {
                 empty = hint;
@@ -518,7 +574,7 @@ internal static partial class EditionGenerators
         var counts = data.Ranking.Pool.Where(t => t.ArtistIds.Count > 0).GroupBy(t => t.ArtistIds[0]).ToDictionary(g => g.Key, g => g.Count());
         var frequency = Ranker.Percentiles(pool.Select(t => t.ArtistIds.Count == 0 ? 0.0 : counts.GetValueOrDefault(t.ArtistIds[0])).ToArray());
         var recency = Ranker.Percentiles(pool.Select(t => (double)data.AddedAt.GetValueOrDefault(t.TrackId)).ToArray());
-        return pool.Select((t, i) => new RankedTrack(t, 0.6 * frequency[i] + 0.4 * recency[i], new ScoreParts(0, 0, 0.5, t.Heard ? 0 : 1, 0, 1),
+        return pool.Select((t, i) => new RankedTrack(t, 0.6 * frequency[i] + 0.4 * recency[i], new ScoreParts(0, 0, 0.5, t.IsNew ? 1 : 0, 0, 1),
             new Explanation(ExplanationKind.InCollection, t.ArtistIds.Count == 0 ? null : data.Ranking.Names[data.Ranking.Nodes[t.ArtistIds[0]]])))
             .OrderByDescending(r => r.Score).ThenBy(r => r.Track.TrackId).ToList();
     }

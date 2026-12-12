@@ -134,7 +134,7 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
                 r => ((long Recording, string Title, long? Release)?)(r.GetInt64(0), r.GetString(1), r.GetInt64OrNull(2)), ("@id", trackId)).FirstOrDefault();
             if (track is not { } found)
             {
-                return null;
+                return NetworkTargets(c, trackId);
             }
 
             var artists = c.Query(
@@ -207,28 +207,28 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
         var now = Now;
         await writer.ExecuteAsync(c =>
         {
-            void Write(string type, long id, string? style) => c.Execute(
+            void Write(FeedbackTargetType kindOf, long id, string? style) => c.Execute(
                 """
                 INSERT INTO taste_signal (action_id, kind, target_type, target_id, style_key, created_at_utc, surface, context_track_id)
                 VALUES (@action, @kind, @type, @id, @style, @now, @surface, @track)
                 """,
-                ("@action", receipt.ActionId), ("@kind", kind), ("@type", type), ("@id", id), ("@style", style), ("@now", now),
+                ("@action", receipt.ActionId), ("@kind", kind), ("@type", style is null ? NetworkTracks.NetworkTrackTable.SignalType(kindOf, id) : "style"), ("@id", id), ("@style", style), ("@now", now),
                 ("@surface", surface), ("@track", trackId));
             if (reaction != TasteReaction.MoreLike)
             {
-                Write("recording", targets.Track.Id, null);
+                Write(FeedbackTargetType.Recording, targets.Track.Id, null);
             }
 
             if (reaction != TasteReaction.NotNow)
             {
                 foreach (var artist in targets.Artists)
                 {
-                    Write("artist", artist.Id, null);
+                    Write(FeedbackTargetType.Artist, artist.Id, null);
                 }
 
                 foreach (var style in targets.Styles)
                 {
-                    Write("style", 0, TextNormalizer.Normalize(style.Name));
+                    Write(FeedbackTargetType.Style, 0, TextNormalizer.Normalize(style.Name));
                 }
             }
         }, cancellationToken).ConfigureAwait(false);
@@ -313,14 +313,16 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
         return await writer.Database.ReadAsync(c => c.Query(
             """
             SELECT f.target_type, f.target_id, coalesce(a.name, s.name,
-                    (SELECT t.title_override FROM track t WHERE t.recording_id = f.target_id AND t.title_override IS NOT NULL ORDER BY t.id LIMIT 1), r.title),
-                (SELECT pa.name FROM recording_artist ra JOIN artist pa ON pa.id = ra.artist_id
-                    WHERE f.target_type = 'recording' AND ra.recording_id = f.target_id AND ra.role = 'primary' ORDER BY ra.position LIMIT 1)
+                    (SELECT t.title_override FROM track t WHERE t.recording_id = f.target_id AND t.title_override IS NOT NULL ORDER BY t.id LIMIT 1), r.title, nt.title, na.name),
+                coalesce(nt.artist, (SELECT pa.name FROM recording_artist ra JOIN artist pa ON pa.id = ra.artist_id
+                    WHERE f.target_type = 'recording' AND ra.recording_id = f.target_id AND ra.role = 'primary' ORDER BY ra.position LIMIT 1))
             FROM feedback f
+            LEFT JOIN network_track nt ON f.target_type = 'recording' AND nt.num = -f.target_id
+            LEFT JOIN network_artist na ON f.target_type = 'artist' AND na.num = -f.target_id
             LEFT JOIN artist a ON f.target_type = 'artist' AND a.id = f.target_id
             LEFT JOIN style s ON f.target_type = 'style' AND s.id = f.target_id
             LEFT JOIN recording r ON f.target_type = 'recording' AND r.id = f.target_id
-            WHERE f.kind = 'never' AND coalesce(a.name, s.name, r.title) IS NOT NULL ORDER BY f.created_at_utc DESC, f.id DESC
+            WHERE f.kind = 'never' AND coalesce(a.name, s.name, r.title, nt.title, na.name) IS NOT NULL ORDER BY f.created_at_utc DESC, f.id DESC
             """,
             r => new NeverTarget(FeedbackCodes.ParseTargetType(r.GetString(0)), r.GetInt64(1), r.GetString(2), r.GetStringOrNull(3))), cancellationToken)
             .ConfigureAwait(false);
@@ -344,6 +346,14 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
         await writer.ExecuteAsync(c => FeedbackRepository.RemoveCore(c, target.Type, target.Id, FeedbackKind.Never), cancellationToken).ConfigureAwait(false);
         Changed?.Invoke();
     }
+
+    // A track outside the collection: its artist may already stand in the library.
+    private static ReactionTargets? NetworkTargets(SqliteConnection connection, long trackId) => connection.Query(
+        $"SELECT n.title, n.artist, {NetworkTracks.NetworkTrackTable.ArtistNumber}, n.styles_json FROM network_track n {NetworkTracks.NetworkTrackTable.ArtistJoin} WHERE n.num = -@id",
+        r => new ReactionTargets(new NeverTarget(FeedbackTargetType.Recording, trackId, r.GetString(0), r.GetString(1)),
+            [new NeverTarget(FeedbackTargetType.Artist, r.GetInt64(2), r.GetString(1))],
+            [.. NetworkTracks.NetworkTrackTable.ReadStyles(r.GetString(3)).Select(style => new NeverTarget(FeedbackTargetType.Style, 0, style))]),
+        ("@id", trackId)).FirstOrDefault();
 
     private static long StyleId(SqliteConnection connection, string name)
     {

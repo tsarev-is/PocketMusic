@@ -203,7 +203,7 @@ public sealed class CarPlayback(CarCatalogue catalogue, IPlaybackCatalogue files
         {
             cancellationToken.ThrowIfCancellationRequested();
             var tracks = files.GetTracks(chunk);
-            if (chunk.Any(id => tracks.GetValueOrDefault(id)?.Path is { } path && files.FileExists(path)))
+            if (chunk.Any(id => tracks.GetValueOrDefault(id) is { } track && (track.NetworkId is not null ? catalogue.CanStream : track.Path is { } path && files.FileExists(path))))
             {
                 return true;
             }

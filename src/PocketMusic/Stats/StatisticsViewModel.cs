@@ -137,7 +137,11 @@ public sealed class StatisticsViewModel(
     private List<StatsRow> ListeningRows(ListeningReport report)
     {
         List<StatsRow> rows = [StatsText.Totals(report)];
-        Add("Исполнители", "Исполнитель", report.TopArtists, i => navigator.Open(new ArtistRef(report.TopArtists[i].Id)));
+        Add("Исполнители", "Исполнитель", report.TopArtists, i =>
+        {
+            // An artist heard only by streams has no page in the library.
+            if (report.TopArtists[i].Id > 0) navigator.Open(new ArtistRef(report.TopArtists[i].Id));
+        });
         Add("Альбомы", "Альбом", report.TopAlbums, i => navigator.Open(new AlbumRef(report.TopAlbums[i].Id)));
         Add("Треки", "Трек", report.TopTracks, i => _ = PlayAsync(report.TopTracks, i));
         return rows;
@@ -158,10 +162,12 @@ public sealed class StatisticsViewModel(
 
     private async Task PlayAsync(IReadOnlyList<TopEntry> items, int index)
     {
+        // Tracks outside the collection play only in the radio and the mixes.
+        if (items[index].Id < 0) return;
         try
         {
             await playback.PlayContext(new QueueContext(new QueueSource(PlaybackSurfaces.Tracks, "stats", "Топ треков"),
-                items.Select(t => t.Id).ToArray(), index));
+                items.Where(t => t.Id > 0).Select(t => t.Id).ToArray(), items.Take(index).Count(t => t.Id > 0)));
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {

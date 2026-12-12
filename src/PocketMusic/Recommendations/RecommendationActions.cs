@@ -150,19 +150,42 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
             }, State: found.Title);
         }
 
-        host.Show(WhySheet.Create(targets.Track, reason, like,
-        [
-            Item(RecommendationTexts.MoreLike, Icons.Add, () => ReactAsync(trackId, TasteReaction.MoreLike, surface)),
-            Item(RecommendationTexts.LessLike, Icons.Remove, () => ReactAsync(trackId, TasteReaction.LessLike, surface)),
-            Item(RecommendationTexts.NotNow, Icons.Timer, () => ReactAsync(trackId, TasteReaction.NotNow, surface)),
-            Item(RecommendationTexts.Never, Icons.Block, () =>
-            {
-                host.Show(ActionMenu.Create(RecommendationTexts.NeverPlay, targets.Track.Name, null, [Excludable(targets, trackId, surface)], host, messages,
-                    PlaceholderOf(trackId, targets)), returnTo);
-                return Task.CompletedTask;
-            }),
-        ], host, messages), returnTo);
+        host.Show(WhySheet.Create(targets.Track, reason, like, ReactionMenu(host, trackId, targets, surface, returnTo), host, messages), returnTo);
     }
+
+    /// <summary>
+    /// «Больше такого», «Меньше такого», «Не сейчас» and «Никогда» for a menu.
+    /// </summary>
+    /// <param name="host">
+    /// Where the choice of «Никогда» opens.
+    /// </param>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <param name="surface">
+    /// The list it stands in.
+    /// </param>
+    /// <param name="returnTo">
+    /// Takes the focus when the choice closes.
+    /// </param>
+    /// <returns>
+    /// The items; none for a track that is gone.
+    /// </returns>
+    internal async Task<IReadOnlyList<MenuAction>> ReactionItemsAsync(SheetHost host, long trackId, string surface, Avalonia.Controls.Control? returnTo = null) =>
+        await reactions.TargetsAsync(trackId) is { } targets ? ReactionMenu(host, trackId, targets, surface, returnTo) : [];
+
+    private MenuAction[] ReactionMenu(SheetHost host, long trackId, ReactionTargets targets, string surface, Avalonia.Controls.Control? returnTo) =>
+    [
+        Item(RecommendationTexts.MoreLike, Icons.Add, () => ReactAsync(trackId, TasteReaction.MoreLike, surface)),
+        Item(RecommendationTexts.LessLike, Icons.Remove, () => ReactAsync(trackId, TasteReaction.LessLike, surface)),
+        Item(RecommendationTexts.NotNow, Icons.Timer, () => ReactAsync(trackId, TasteReaction.NotNow, surface)),
+        Item(RecommendationTexts.Never, Icons.Block, () =>
+        {
+            host.Show(ActionMenu.Create(RecommendationTexts.NeverPlay, targets.Track.Name, null, [Excludable(targets, trackId, surface)], host, messages,
+                PlaceholderOf(trackId, targets)), returnTo);
+            return Task.CompletedTask;
+        }),
+    ];
 
     /// <summary>
     /// The menu item «Не учитывать эту сессию», marked while the mode is on.

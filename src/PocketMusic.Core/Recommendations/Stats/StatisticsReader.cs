@@ -71,17 +71,21 @@ public sealed class StatisticsReader(LibraryDbWriter writer, TimeProvider clock)
         // Group before joining credits so collaborations never multiply listening time or album plays.
         var rows = db.Query($"""
             WITH plays AS MATERIALIZED (
-                SELECT track_id, recording_id, sum(played_ms) ms, sum(counted) n
-                FROM play_event WHERE {Audible} {window} GROUP BY track_id, recording_id
+                SELECT coalesce(track_id, recording_id) track_id, recording_id, sum(played_ms) ms, sum(counted) n
+                FROM play_event WHERE {Audible} {window} GROUP BY coalesce(track_id, recording_id), recording_id
             ), visible AS MATERIALIZED (
                 SELECT t.id, t.recording_id, t.release_id, coalesce(t.title_override, r.title) name, t.sort_key, sum(p.n) n
                 FROM plays p JOIN v_track_visible t ON t.id = p.track_id JOIN recording r ON r.id = t.recording_id
                 WHERE p.n > 0 GROUP BY t.id
+                UNION ALL SELECT -n.num, -n.num, NULL, n.title, pm_norm(n.title), sum(p.n) FROM plays p JOIN network_track n ON n.num = -p.recording_id
+                WHERE p.n > 0 AND p.recording_id < 0 GROUP BY n.num
+            ), credits AS (
+                SELECT v.id, ra.artist_id, v.n FROM visible v JOIN recording_artist ra ON ra.recording_id = v.recording_id GROUP BY v.id, ra.artist_id
+                UNION ALL SELECT v.id, {NetworkTracks.NetworkTrackTable.ArtistNumber}, v.n FROM visible v JOIN network_track n ON n.num = -v.id {NetworkTracks.NetworkTrackTable.ArtistJoin} WHERE v.id < 0
             ), artists AS (
-                SELECT a.id, a.name, a.sort_name, sum(c.n) n FROM (
-                    SELECT v.id, ra.artist_id, v.n FROM visible v JOIN recording_artist ra ON ra.recording_id = v.recording_id
-                    GROUP BY v.id, ra.artist_id
-                ) c JOIN artist a ON a.id = c.artist_id GROUP BY a.id ORDER BY n DESC, a.sort_name, a.id LIMIT 10
+                SELECT c.artist_id id, coalesce(a.name, o.name) name, coalesce(a.sort_name, o.name) sort_name, sum(c.n) n FROM credits c
+                LEFT JOIN artist a ON a.id = c.artist_id LEFT JOIN network_artist o ON o.num = -c.artist_id
+                WHERE coalesce(a.id, o.num) IS NOT NULL GROUP BY c.artist_id ORDER BY n DESC, 3, 1 LIMIT 10
             ), albums AS (
                 SELECT r.id, r.title, r.sort_key, sum(v.n) n FROM visible v JOIN release r ON r.id = v.release_id
                 GROUP BY r.id ORDER BY n DESC, r.sort_key, r.id LIMIT 10
@@ -89,8 +93,8 @@ public sealed class StatisticsReader(LibraryDbWriter writer, TimeProvider clock)
                 SELECT id, name, sort_key, n FROM visible ORDER BY n DESC, sort_key, id LIMIT 10
             )
             SELECT 0 kind, 0 id, '' name, coalesce(sum(n), 0) n, coalesce(sum(ms), 0) played_ms,
-                (SELECT count(DISTINCT ra.artist_id) FROM plays p JOIN recording_artist ra
-                    ON ra.recording_id = p.recording_id WHERE p.n > 0) artists, '' sort_key FROM plays
+                (SELECT count(DISTINCT artist_id) FROM (SELECT ra.artist_id FROM plays p JOIN recording_artist ra ON ra.recording_id = p.recording_id WHERE p.n > 0
+                    UNION ALL SELECT artist_id FROM credits WHERE id < 0)) artists, '' sort_key FROM plays
             UNION ALL SELECT 1, id, name, n, 0, 0, sort_name FROM artists
             UNION ALL SELECT 2, id, title, n, 0, 0, sort_key FROM albums
             UNION ALL SELECT 3, id, name, n, 0, 0, sort_key FROM tracks

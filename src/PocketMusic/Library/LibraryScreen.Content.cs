@@ -562,6 +562,7 @@ public sealed partial class LibraryScreen
         string subtitle = row.Kind switch
         {
             _ when row.Status == "excluded" => RecommendationTexts.NotCounted,
+            Section.Artists when row.Id < 0 => EditionTexts.NotInCollection,
             Section.Artists => $"{RuPlural.Album.Count(row.Albums)} · {RuPlural.Track.Count(row.Tracks)}",
             Section.Folders => RuPlural.Track.Count(row.Tracks),
             Section.Playlists when row.Status == "smart" => "Умный · " + RuPlural.Track.Count(row.Tracks),
@@ -586,6 +587,9 @@ public sealed partial class LibraryScreen
         var face = ItemRow.ArtworkAndLabels(art, row.Title, subtitle);
         // The list already supplies its horizontal gutters.
         face.Margin = new Thickness(0, 4);
+
+        // The actions of the menu are those of the collection; an artist outside of it only opens.
+        if (row.Id < 0) return new ItemRow(row.Title + ", " + subtitle, Open, face);
         var line = new ItemRow(row.Title + ", " + subtitle, Open, face,
             Ui.IconButton(Icons.MoreVert, string.Format(Strings.LibMoreFor, row.Title), Menu));
         line.Surface.MenuRequested += Menu;

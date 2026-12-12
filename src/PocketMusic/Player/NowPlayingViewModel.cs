@@ -142,8 +142,10 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         RecommendationActions? recommendations = null,
         Settings.EqualizerViewModel? equalizer = null,
         Radio.RadioActions? radio = null,
-        ITrackSoundSource? sound = null)
+        ITrackSoundSource? sound = null,
+        NetworkTracks.NetworkTrackActions? network = null)
     {
+        Network = network;
         _radio = radio;
         _sound = sound;
         Recommendations = recommendations;
@@ -238,12 +240,22 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// <summary>
     /// Gets whether «К исполнителю» can open.
     /// </summary>
-    public bool CanOpenArtist => !IsRadio && Session.State.Episode is null && ArtistId is { } id && _navigator.CanOpen(new ArtistRef(id));
+    public bool CanOpenArtist => NetworkTrack is not null ? Network is not null : !IsRadio && Session.State.Episode is null && ArtistId is { } id && _navigator.CanOpen(new ArtistRef(id));
 
     /// <summary>
     /// Gets whether «В плейлист…» can open.
     /// </summary>
-    public bool CanAddToPlaylist => !IsRadio && Session.State.Episode is null && _menu is not null;
+    public bool CanAddToPlaylist => NetworkTrack is null && !IsRadio && Session.State.Episode is null && _menu is not null;
+
+    /// <summary>
+    /// The actions of the tracks outside the collection.
+    /// </summary>
+    internal NetworkTracks.NetworkTrackActions? Network { get; }
+
+    /// <summary>
+    /// Gets the negative number of the current track when it is outside the collection and plays by a stream.
+    /// </summary>
+    public long? NetworkTrack => !Session.IsRadio && !Session.IsPreview && Session.State.Episode is null && Session.Queue.Current is { IsNetwork: true } current ? current.TrackId : null;
 
     /// <summary>
     /// <see langword="true"/> while a station plays: «В эфире» replaces the seek bar, the controls of a queue are hidden.
@@ -457,6 +469,12 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// </summary>
     public void OpenArtist()
     {
+        if (NetworkTrack is { } outside)
+        {
+            Network?.OpenArtist(outside);
+            return;
+        }
+
         if (CanOpenArtist && ArtistId is { } id)
         {
             _navigator.Open(new ArtistRef(id));

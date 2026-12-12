@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.SmartPlaylists;
 using PocketMusic.Core.Library.Ui;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Search;
@@ -119,6 +120,7 @@ public sealed class CarCatalogue
     private readonly SearchService _search;
     private readonly TimeProvider _clock;
     private readonly Func<bool>? _closed;
+    private readonly INetworkTrackAccess? _network;
 
     // The lists of objects, as of a revision of the library: every write but a checkpoint of the playback makes a new one.
     private readonly ConcurrentDictionary<string, (long Revision, Task<IReadOnlyList<CarRow>> Rows)> _rows = new(StringComparer.Ordinal);
@@ -147,9 +149,13 @@ public sealed class CarCatalogue
     /// <param name="closed">
     /// Tells that the library will not open by itself (no access after an upgrade, a failed migration), so waiting is of no use.
     /// </param>
+    /// <param name="network">
+    /// Tells whether tracks outside the collection may play now; without it the lists leave them out.
+    /// </param>
     public CarCatalogue(LibraryDbWriter writer, LibraryCatalogue lists, EditionStore editions, ISearchIndexStatus index, ILogger<SearchService> logger,
-        TimeProvider clock, Func<bool>? closed = null)
+        TimeProvider clock, Func<bool>? closed = null, INetworkTrackAccess? network = null)
     {
+        _network = network;
         _clock = clock;
         _closed = closed;
         _writer = writer;
@@ -189,6 +195,9 @@ public sealed class CarCatalogue
             throw new CarUnavailableException();
         }
     }
+
+    // Without a network the lists hold the collection only, so nothing in the car fails.
+    internal bool CanStream => _network?.Refusal == NetworkTrackRefusal.None;
 
     internal Task<bool> HasTracksAsync(CancellationToken cancellationToken) =>
         ReadAsync(c => c.Scalar<long>($"SELECT EXISTS (SELECT 1 FROM v_track_visible t WHERE {Shown})") != 0, cancellationToken);
@@ -338,6 +347,11 @@ public sealed class CarCatalogue
                     WHERE ra.recording_id = t.recording_id ORDER BY ra.position))
                 FROM track t JOIN recording rec ON rec.id = t.recording_id WHERE t.id IN
                 """, r => (Id: r.GetInt64(0), Title: r.GetString(1), Artist: r.GetStringOrNull(2))).ToDictionary(t => t.Id);
+            foreach (var track in NetworkTrackTable.Read(c, tracks))
+            {
+                known[track.TrackId] = (track.TrackId, track.Title, CarTexts.FromNetwork);
+            }
+
             return tracks.Where(known.ContainsKey).Select(id => known[id]).ToArray();
         }, cancellationToken);
 
@@ -371,6 +385,11 @@ public sealed class CarCatalogue
                 ? new CarCover(edition.Rows.FirstOrDefault(r => r.Cover is not null)?.Cover, null, PlaceholderArt.Playlist) : null;
         }
 
+        if (artwork.Kind == CarArtworkKind.Track && NetworkTrackIds.IsNetwork(artwork.Id))
+        {
+            return new CarCover(null, null, ArtworkPlaceholders.ForTrack(artwork.Id, null));
+        }
+
         var id = ("@id", (object?)artwork.Id);
         var cover = await ReadAsync(c => artwork.Kind switch
         {
@@ -400,6 +419,12 @@ public sealed class CarCatalogue
     internal Task<IReadOnlyList<long>> ShownAsync(IReadOnlyList<long> tracks, CancellationToken cancellationToken) => ReadAsync<IReadOnlyList<long>>(c =>
     {
         var shown = Chunks(c, tracks, $"SELECT t.id FROM v_track_visible t WHERE {Shown} AND t.id IN ", r => r.GetInt64(0)).ToHashSet();
+        if (CanStream && tracks.Any(NetworkTrackIds.IsNetwork))
+        {
+            shown.UnionWith(Chunks(c, tracks.Where(NetworkTrackIds.IsNetwork).ToArray(),
+                $"SELECT -n.num FROM network_track n {NetworkTrackTable.ArtistJoin} WHERE n.owned_track_id IS NULL AND NOT {NetworkTrackTable.Never} AND -n.num IN ", r => r.GetInt64(0)));
+        }
+
         return tracks.Where(shown.Contains).ToArray();
     }, cancellationToken);
 

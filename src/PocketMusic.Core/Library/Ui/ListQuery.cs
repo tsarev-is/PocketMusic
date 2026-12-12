@@ -266,23 +266,24 @@ internal sealed class ListQuery
 
     private void History(ListSpec spec)
     {
-        conditions.Add("e.counted=1 AND coalesce(r.title,p.name,a.name) IS NOT NULL");
-        Search(spec, "coalesce(r.title_norm,p.name_norm,a.name_norm)");
+        // A track outside the collection that a radio played stands here under its artist, also after its download; one of a mix under the mix.
+        conditions.Add("e.counted=1 AND coalesce(r.title,p.name,a.name,la.name,na.name) IS NOT NULL");
+        Search(spec, "coalesce(r.title_norm,p.name_norm,a.name_norm,la.name_norm,na.key)");
         body = $"""
-            SELECT coalesce(r.id,p.id,a.id) id,coalesce(r.title,p.name,a.name) title,'' subtitle,
+            SELECT coalesce(r.id,p.id,a.id,la.id,-na.num) id,coalesce(r.title,p.name,a.name,la.name,na.name) title,'' subtitle,
                 CASE WHEN r.id IS NOT NULL THEN 'Albums' WHEN p.id IS NOT NULL THEN 'Playlists' ELSE 'Artists' END kind,
                 0 duration,CASE WHEN p.kind='smart' THEN 'smart' WHEN e.excluded=1 THEN 'excluded' ELSE 'visible' END status,NULL release_id,NULL album,NULL album_artist,
                 0 disc,0 number,art.sha256 cover,
                 CASE
-                    WHEN a.id IS NOT NULL THEN (SELECT count(DISTINCT t.id) FROM recording_artist ra JOIN v_track_visible t ON t.recording_id=ra.recording_id
-                        WHERE ra.artist_id=a.id)
+                    WHEN coalesce(a.id,la.id) IS NOT NULL THEN (SELECT count(DISTINCT t.id) FROM recording_artist ra JOIN v_track_visible t ON t.recording_id=ra.recording_id
+                        WHERE ra.artist_id=coalesce(a.id,la.id))
                     WHEN p.id IS NOT NULL THEN (SELECT count(*) FROM playlist_item pi WHERE pi.playlist_id=p.id AND (pi.track_id IS NULL
                         OR EXISTS (SELECT 1 FROM v_track_status st WHERE st.track_id=pi.track_id AND st.status IN ('visible','missing'))))
                     ELSE 0 END tracks,
-                CASE e.surface_type WHEN 'artist' THEN (SELECT count(DISTINCT t.release_id) FROM recording_artist ra
-                    JOIN v_track_visible t ON t.recording_id=ra.recording_id WHERE ra.artist_id=a.id) ELSE 0 END albums,
+                CASE WHEN coalesce(a.id,la.id) IS NOT NULL THEN (SELECT count(DISTINCT t.release_id) FROM recording_artist ra
+                    JOIN v_track_visible t ON t.recording_id=ra.recording_id WHERE ra.artist_id=coalesce(a.id,la.id)) ELSE 0 END albums,
                 NULL path,NULL date,max(e.ended_at_utc) stamp,
-                NULL release_type,'' sort_key,'' alpha_bucket,a.mbid artist_mbid
+                NULL release_type,'' sort_key,'' alpha_bucket,coalesce(a.mbid,la.mbid,na.mbid) artist_mbid
             FROM play_event e LEFT JOIN release r ON e.surface_type='album' AND r.id=cast(e.surface_id AS INTEGER)
               AND EXISTS(SELECT 1 FROM v_track_visible t WHERE t.release_id=r.id)
             LEFT JOIN generated_issue g ON e.surface_type IN ('playlist','continue')
@@ -292,8 +293,13 @@ internal sealed class ListQuery
               AND (g.id IS NULL OR (p.kind='generated' AND p.created_at=g.created_at))
             LEFT JOIN artist a ON e.surface_type='artist' AND a.id=cast(e.surface_id AS INTEGER)
               AND EXISTS(SELECT 1 FROM recording_artist ra JOIN v_track_visible t ON t.recording_id=ra.recording_id WHERE ra.artist_id=a.id)
+            LEFT JOIN network_track n ON n.id=e.network_track_id
+            LEFT JOIN network_track o ON o.owned_track_id=e.track_id AND e.surface_type IN ('my_radio','radio')
+            LEFT JOIN network_artist na ON na.num=coalesce(n.artist_num,o.artist_num) AND coalesce(r.id,p.id,a.id) IS NULL
+            LEFT JOIN artist la ON la.id=na.artist_id AND la.kind='normal'
+              AND EXISTS(SELECT 1 FROM recording_artist ra JOIN v_track_visible t ON t.recording_id=ra.recording_id WHERE ra.artist_id=la.id)
             LEFT JOIN artwork art ON art.id=r.artwork_id
-            {Where} GROUP BY r.id,p.id,a.id
+            {Where} GROUP BY r.id,p.id,coalesce(a.id,la.id,-na.num)
             """;
         // e.excluded is the one of the last listen: SQLite takes a bare column from the row of max().
         order = "stamp DESC,kind,id";

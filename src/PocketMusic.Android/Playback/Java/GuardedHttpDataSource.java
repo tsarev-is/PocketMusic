@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.util.Collections;
 import java.util.List;
@@ -27,8 +28,10 @@ final class GuardedHttpDataSource extends BaseDataSource {
     private final StreamPolicy policy;
     private final Map<String, String> headers;
     private final boolean radio;
+    private final StreamStall stall;
     private DataSpec dataSpec;
     private HttpURLConnection connection;
+    private volatile HttpURLConnection opening;
     private InputStream stream;
     private Uri uri;
     private long bytesToRead;
@@ -36,12 +39,22 @@ final class GuardedHttpDataSource extends BaseDataSource {
     private boolean opened;
 
     GuardedHttpDataSource(StreamPolicy policy, Map<String, String> headers) {
-        this(policy, headers, false);
+        this(policy, headers, false, null);
+    }
+
+    // A network track: the requests share the ten seconds of its stream.
+    GuardedHttpDataSource(StreamPolicy policy, Map<String, String> headers, StreamStall stall) {
+        this(policy, headers, false, stall);
     }
 
     // A radio source: plain HTTP is allowed (many stations have no HTTPS), and a refused address is the station refusing.
     GuardedHttpDataSource(StreamPolicy policy, Map<String, String> headers, boolean radio) {
+        this(policy, headers, radio, null);
+    }
+
+    private GuardedHttpDataSource(StreamPolicy policy, Map<String, String> headers, boolean radio, StreamStall stall) {
         super(/* isNetwork= */ true);
+        this.stall = stall;
         this.policy = policy;
         this.headers = headers;
         this.radio = radio;
@@ -69,6 +82,26 @@ final class GuardedHttpDataSource extends BaseDataSource {
         }
     }
 
+    // Connecting and the first answer may take what is left of the patience together.
+    private int timeout() throws SocketTimeoutException {
+        if (stall == null) {
+            return TIMEOUT_MS;
+        }
+        long left = stall.stalled(0) / 2;
+        if (left <= 0) {
+            throw new SocketTimeoutException("The stream has been silent for too long.");
+        }
+        return (int) Math.min(TIMEOUT_MS, left);
+    }
+
+    /** Ends a request or a blocked read from another thread. */
+    void cancel() {
+        HttpURLConnection running = opening;
+        if (running != null) {
+            running.disconnect();
+        }
+    }
+
     private HttpDataSource.HttpDataSourceException refused(DataSpec dataSpec) {
         return new HttpDataSource.HttpDataSourceException("The address of the stream is not allowed.", dataSpec,
                 radio ? PlaybackException.ERROR_CODE_IO_NO_PERMISSION : PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
@@ -93,9 +126,11 @@ final class GuardedHttpDataSource extends BaseDataSource {
             }
             try {
                 current = (HttpURLConnection) url.openConnection();
+                opening = current;
                 current.setInstanceFollowRedirects(false);
-                current.setConnectTimeout(TIMEOUT_MS);
-                current.setReadTimeout(TIMEOUT_MS);
+                int timeout = timeout();
+                current.setConnectTimeout(timeout);
+                current.setReadTimeout(timeout);
                 for (Map.Entry<String, String> header : headers.entrySet()) {
                     current.setRequestProperty(header.getKey(), header.getValue());
                 }
@@ -211,6 +246,7 @@ final class GuardedHttpDataSource extends BaseDataSource {
     }
 
     private void closeConnection() {
+        opening = null;
         if (stream != null) {
             try {
                 stream.close();

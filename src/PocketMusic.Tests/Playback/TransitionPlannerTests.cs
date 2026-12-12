@@ -50,6 +50,21 @@ public sealed class TransitionPlannerTests
     }
 
     [Test]
+    public void AStreamFadesInOnlyWhenEnoughOfItIsHere()
+    {
+        TransitionPlan With(long? buffered) => TransitionPlanner.Plan(new(Item(1, 0, release: 1), Item(2, 1, release: null)) { NextBufferedMs = buffered }, 6);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(With(2_000), Is.EqualTo(new TransitionPlan(TransitionStyle.Gapless, 0, 1, 2)), "two seconds of a slow network: the current track plays out");
+            Assert.That(With(6_000 + TransitionPlanner.StreamReserveMs - 1).Style, Is.EqualTo(TransitionStyle.Gapless));
+            Assert.That(With(6_000 + TransitionPlanner.StreamReserveMs), Is.EqualTo(new TransitionPlan(TransitionStyle.Crossfade, 6_000, 1, 2)));
+            Assert.That(With(long.MaxValue).Style, Is.EqualTo(TransitionStyle.Crossfade), "a whole track in the cache");
+            Assert.That(With(null).Style, Is.EqualTo(TransitionStyle.Crossfade), "a file");
+        });
+    }
+
+    [Test]
     public void ShuffledAlbumAndManualOrderCrossfade()
     {
         Assert.Multiple(() =>

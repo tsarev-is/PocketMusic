@@ -29,8 +29,10 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null,
     CoverPolicy? covers = null, ExternalServices? externalServices = null, Core.Sources.SoundCloud.SoundCloudHealth? soundCloud = null,
     IAppSettings? appSettings = null, RecommendationSettingsViewModel? recommendations = null, EqualizerViewModel? equalizer = null,
-    CarModeController? carMode = null, Core.Podcasts.PodcastDownloads? podcasts = null) : ObservableObject
+    CarModeController? carMode = null, Core.Podcasts.PodcastDownloads? podcasts = null,
+    Core.NetworkTracks.NetworkCacheLimit? networkCache = null) : ObservableObject
 {
+    internal ISettingsStore Store => settings;
     internal Core.Podcasts.PodcastDownloads? Podcasts => podcasts;
     internal CarModeController? CarMode => carMode;
     internal RecommendationSettingsViewModel? Recommendations => recommendations;
@@ -477,6 +479,25 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
             CacheBytes = result;
             OnPropertyChanged(nameof(CacheBytes));
         });
+    }
+
+    /// <summary>
+    /// Saves «Кэш треков из сети»; a smaller limit frees its place at once, so the size is read again.
+    /// </summary>
+    /// <param name="save">
+    /// Writes the setting.
+    /// </param>
+    /// <returns>
+    /// A task that completes with the new size shown.
+    /// </returns>
+    internal async Task ApplyNetworkCacheAsync(Func<Task> save)
+    {
+        await GuardAsync(async () =>
+        {
+            await save();
+            await (networkCache?.Pending ?? Task.CompletedTask);
+        });
+        await RefreshCacheAsync();
     }
 
     /// <summary>

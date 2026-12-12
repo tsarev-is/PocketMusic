@@ -1348,6 +1348,17 @@ public sealed class ShellView : UserControl, IShellSurface
 
     private void ShowQueueRowMenu(NowPlayingViewModel nowPlaying, QueueRow row, Control source)
     {
+        if (row is { IsNetwork: true, Entry: { } entry } && nowPlaying.Queue.Network is { } network)
+        {
+            network.Try(async () => ShowQueueRowMenu(nowPlaying, row, source, await network.MenuAsync(_rowSheets, entry.TrackId, Core.Playback.PlaybackSurfaces.QueueManual, source)));
+            return;
+        }
+
+        ShowQueueRowMenu(nowPlaying, row, source, []);
+    }
+
+    private void ShowQueueRowMenu(NowPlayingViewModel nowPlaying, QueueRow row, Control source, IEnumerable<IEnumerable<MenuAction>> more)
+    {
         var queue = nowPlaying.Queue;
         // The action menu of the design system: the track as its header, one row per action; the edge items are hidden.
         if (_model?.Snackbars is not { } snackbars)
@@ -1366,7 +1377,7 @@ public sealed class ShellView : UserControl, IShellSurface
                 return null;
             }, row.HasReason && nowPlaying.Recommendations is not null),
         };
-        var sheet = ActionMenu.Create(row.Text, row.Secondary ?? string.Empty, null, [actions], _rowSheets, snackbars);
+        var sheet = ActionMenu.Create(row.Text, row.Secondary ?? string.Empty, null, [actions, .. more], _rowSheets, snackbars);
         sheet.Name = "QueueRowActions";
         var names = new Dictionary<string, string>
         {

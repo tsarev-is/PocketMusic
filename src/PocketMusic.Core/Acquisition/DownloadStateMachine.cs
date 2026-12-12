@@ -9,7 +9,13 @@ namespace PocketMusic.Core.Acquisition;
 /// <param name="Job">
 /// The job after the transition, or the unchanged job when it was rejected.
 /// </param>
-public sealed record DownloadTransition(bool Accepted, DownloadJob Job);
+public sealed record DownloadTransition(bool Accepted, DownloadJob Job)
+{
+    /// <summary>
+    /// The network track the transaction made a track of the library, by its negative number, and that track.
+    /// </summary>
+    internal (long From, long To)? Adopted { get; init; }
+}
 
 /// <summary>
 /// The state machine of a download job: a table of allowed transitions; every change of state goes

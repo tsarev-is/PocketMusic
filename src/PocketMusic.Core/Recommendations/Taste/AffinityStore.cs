@@ -174,11 +174,19 @@ public sealed class AffinityStore(LibraryDbWriter writer, TimeProvider clock, IL
             r => (Recording: r.GetInt64(0), Style: r.GetString(1)));
         var keys = styles.Select(s => s.Style).Distinct(StringComparer.Ordinal).ToDictionary(s => s, s => TextNormalizer.Normalize(s), StringComparer.Ordinal);
         var byRecording = styles.ToLookup(r => r.Recording, r => keys[r.Style]);
-        return artists.Select(g => g.Key).Concat(releases.Select(g => g.Key)).Concat(byRecording.Select(g => g.Key)).Distinct()
+        var result = artists.Select(g => g.Key).Concat(releases.Select(g => g.Key)).Concat(byRecording.Select(g => g.Key)).Distinct()
             .ToDictionary(id => id, id => new RecordingLinks(
                 artists[id].GroupBy(a => a.Artist).Select(g => (g.Key, g.Max(a => a.Share))).ToArray(),
                 releases[id].ToArray(),
                 byRecording[id].Where(s => s.Length > 0).Distinct(StringComparer.Ordinal).ToArray()));
+
+        // What was played outside the collection tells the taste like everything else.
+        foreach (var (number, links) in NetworkTracks.NetworkTrackTable.Links(connection, recordings))
+        {
+            result[number] = links;
+        }
+
+        return result;
     }
 
     private static bool HasWork(SqliteConnection connection) => connection.Scalar<long>(
@@ -263,7 +271,7 @@ public sealed class AffinityStore(LibraryDbWriter writer, TimeProvider clock, IL
     }
 
     internal static List<(long Artist, TasteSignalKind Kind, long AtUtc)> ReadArtistSignals(SqliteConnection connection, long reset) => connection.Query(
-        "SELECT target_id, kind, created_at_utc FROM taste_signal WHERE target_type = 'artist' AND created_at_utc >= @reset",
+        "SELECT target_id, kind, created_at_utc FROM taste_signal WHERE target_type IN ('artist', 'network_artist') AND created_at_utc >= @reset",
         r => (r.GetInt64(0), Related(r.GetString(1)), r.GetInt64(2)), ("@reset", reset));
 
     internal static List<(string Style, TasteSignalKind Kind, long AtUtc)> ReadStyleSignals(SqliteConnection connection, long reset) => connection.Query(

@@ -117,7 +117,7 @@ internal static class SeedRanker
         return related.Select((t, i) =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var parts = new ScoreParts(graph[i], style[i], context.Profile.Track(t.Track.RecordingId, t.Track.ArtistIds).Value, t.Track.Heard ? 0 : 1, Math.Min(1, t.Track.Fatigue), 1,
+            var parts = new ScoreParts(graph[i], style[i], context.Profile.Track(t.Track.RecordingId, t.Track.ArtistIds).Value, t.Track.IsNew ? 1 : 0, Math.Min(1, t.Track.Fatigue), 1,
                 alike[i], taste?.Refused[i]);
             var score = (parts.Content is { } content
                     ? SoundWeight * content + GraphBesideSound * parts.Graph + ContentWeight * (taste?.Content[i] ?? 0.5)

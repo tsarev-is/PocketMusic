@@ -8,8 +8,10 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using PocketMusic.Core.Playback;
 using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.NetworkTracks;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
@@ -367,10 +369,19 @@ public sealed class QueueSheetView : ItemsControl
 
             var artist = Ui.Text(row.Secondary ?? string.Empty, "Subhead");
             artist.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+            Control heading = title;
+            if (row.IsNetwork)
+            {
+                var marked = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
+                marked.Place(title, 0);
+                marked.Place(NetworkTrackButtons.Cloud(), 1);
+                heading = marked;
+            }
+
             var face = new StackPanel
             {
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4),
-                Children = { title, artist },
+                Children = { heading, artist },
             };
             if (row.IsInserted)
             {
@@ -379,12 +390,15 @@ public sealed class QueueSheetView : ItemsControl
                 face.Children.Add(mark);
             }
 
-            var actions = row.IsUpcoming ? new StackPanel { Orientation = Orientation.Horizontal } : null;
-            var line = new ItemRow(string.Join(", ", new[] { row.Text, row.Secondary, row.IsInserted ? EditionTexts.Inserted : null }.Where(part => !string.IsNullOrEmpty(part))),
+            var network = row is { IsNetwork: true, Entry: { } entry } && (row.IsUpcoming || row.Kind == QueueRowKind.Current) && model.Network is { } tracks
+                ? new NetworkTrackButtons(tracks, entry.TrackId, row.Text, PlaybackSurfaces.QueueManual) : null;
+            var actions = row.IsUpcoming || network is not null ? new StackPanel { Orientation = Orientation.Horizontal } : null;
+            if (network is not null) actions!.Children.Add(network);
+            var line = new ItemRow(string.Join(", ", new[] { row.Text, row.Secondary, row.IsNetwork ? NetworkTrackTexts.FromNetwork : null, row.IsInserted ? EditionTexts.Inserted : null }.Where(part => !string.IsNullOrEmpty(part))),
                 () => model.Tap(row), face, actions);
             line.Surface.Name = "QueuePlay";
             Children.Add(line);
-            if (actions is null) return;
+            if (actions is null || !row.IsUpcoming) return;
 
             var handle = new Border
             {

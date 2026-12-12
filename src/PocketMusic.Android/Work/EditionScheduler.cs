@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Fragments;
 using PocketMusic.Core.Recommendations.Graph;
@@ -166,6 +167,8 @@ internal static class EditionScheduler
 
         if (!UsesNetwork(jobId))
         {
+            // This job runs every night, whatever the owner allows: the pool gets old also when nothing fills it.
+            await services.GetRequiredService<NetworkPoolJob>().ExpireAsync(token).ConfigureAwait(false);
             await editions.RunDueAsync(ahead: true, token).ConfigureAwait(false);
             return true;
         }
@@ -174,13 +177,17 @@ internal static class EditionScheduler
         await services.GetRequiredService<FreshReleases>().RunAsync(token).ConfigureAwait(false);
         await editions.RefreshProvisionalAsync(token).ConfigureAwait(false);
         if (await discovery.HearsAsync(token).ConfigureAwait(false))
-            return true;
+            return await PoolAsync(services, token).ConfigureAwait(false);
 
         var shelf = await discovery.RunAsync(token).ConfigureAwait(false);
         if (shelf == GraphRefreshOutcome.Deferred)
             services.GetRequiredService<ILogger<MaintenanceJobService>>().LogInformation("The search for candidates goes on the next night.");
-        return shelf != GraphRefreshOutcome.Deferred;
+        return shelf != GraphRefreshOutcome.Deferred && await PoolAsync(services, token).ConfigureAwait(false);
     }
+
+    // The tracks outside the collection for the radio and the mixes. What does not fit into this night goes on the next one.
+    private static async Task<bool> PoolAsync(IServiceProvider services, CancellationToken token) =>
+        await services.GetRequiredService<NetworkPoolJob>().RunAsync(token).ConfigureAwait(false) != GraphRefreshOutcome.Deferred;
 
     /// <summary>
     /// Makes the editions that should be out already and are not: called when the app comes to the front. Those of the coming morning are

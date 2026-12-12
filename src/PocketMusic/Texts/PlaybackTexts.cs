@@ -44,6 +44,7 @@ public static class PlaybackTexts
         PlaybackMessageKind.Cleared => Strings.PlaybackCleared,
         PlaybackMessageKind.Replaced => Strings.PlaybackReplaced,
         PlaybackMessageKind.EpisodeOffline => "Нет сети, попробуйте включить эпизод позже",
+        PlaybackMessageKind.NetworkTracksOffline => NetworkTrackTexts.Offline,
         PlaybackMessageKind.EpisodeFailed => "Не удалось воспроизвести эпизод",
         PlaybackMessageKind.RadioConsentRequired => RadioTexts.ConsentRequired,
         _ => throw new ArgumentOutOfRangeException(nameof(message))

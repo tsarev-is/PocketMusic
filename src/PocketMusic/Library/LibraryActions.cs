@@ -35,8 +35,13 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     IHaptics? haptics = null, IAccessibilityAnnouncer? speech = null, Core.Library.Data.LibraryDbWriter? writer = null, Core.Library.Artwork.ThumbnailCache? thumbnails = null,
     IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null, Core.Metadata.CoverArt.CoverPolicy? covers = null,
     IAlbumFileActions? albumFiles = null, Recommendations.RecommendationActions? recommendations = null,
-    Editions.RadioActions? radio = null) : ITrackMenuPresenter
+    Editions.RadioActions? radio = null, NetworkTracks.NetworkTrackActions? network = null) : ITrackMenuPresenter
 {
+    /// <summary>
+    /// The actions of the tracks outside the collection.
+    /// </summary>
+    internal NetworkTracks.NetworkTrackActions? Network => network;
+
     internal Recommendations.RecommendationActions? Recommendations => recommendations;
     internal Editions.RadioActions? Radio => radio;
     internal IPublishFileSystem Files { get; } = files ?? new LocalFileSystem();
@@ -152,6 +157,12 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
 
     internal void ShowTrackMenu(long trackId, string surface) => Run(async () =>
     {
+        if (Core.NetworkTracks.NetworkTrackIds.IsNetwork(trackId))
+        {
+            if (network is not null && Sheets is { } host) await network.ShowMenuAsync(host, trackId, surface);
+            return;
+        }
+
         var row = (await catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: trackId)).GetPageAsync(0)).FirstOrDefault();
         if (row != null) await MenuAsync(row, null, surface);
     });

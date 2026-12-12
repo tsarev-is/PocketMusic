@@ -500,6 +500,7 @@ public sealed class RecapStore(LibraryDbWriter writer, TimeProvider clock)
         """
         SELECT a.id, a.name, NULL, 1 FROM artist a WHERE a.id IN {0}
             AND EXISTS (SELECT 1 FROM recording_artist ra JOIN v_track_visible t ON t.recording_id = ra.recording_id WHERE ra.artist_id = a.id)
+        UNION ALL SELECT -n.num, n.name, NULL, 0 FROM network_artist n WHERE -n.num IN {0}
         """;
 
     private const string AlbumNames =
@@ -513,6 +514,7 @@ public sealed class RecapStore(LibraryDbWriter writer, TimeProvider clock)
         SELECT t.id, coalesce(t.title_override, c.title), (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
             WHERE ra.recording_id = t.recording_id GROUP BY a.id ORDER BY min(ra.position))), EXISTS (SELECT 1 FROM v_track_playable_file f WHERE f.track_id = t.id)
         FROM v_track_visible t JOIN recording c ON c.id = t.recording_id WHERE t.id IN {0}
+        UNION ALL SELECT -n.num, n.title, n.artist, 0 FROM network_track n WHERE -n.num IN {0}
         """;
 
     // What was hidden or deleted since has no row any more; the others keep their order.

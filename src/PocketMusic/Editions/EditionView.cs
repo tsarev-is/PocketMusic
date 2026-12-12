@@ -10,6 +10,7 @@ using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Health;
 using PocketMusic.Library;
+using PocketMusic.NetworkTracks;
 using PocketMusic.Player;
 using PocketMusic.Recommendations;
 using PocketMusic.Resources;
@@ -70,9 +71,15 @@ public sealed class EditionView : UserControl
 
     internal RowWatcher Watcher => _watcher;
 
+    /// <summary>
+    /// The last reading of the edition, for the tests.
+    /// </summary>
+    internal Task Pending => _model.Pending;
+
     private Control Row(EditionItem item) => item switch
     {
         HeaderItem header => Header(header),
+        TrackItem { Row.NetworkId: not null } track => NetworkTrack(track),
         TrackItem track => Track(track.Row),
         OfferItem offer => Offer(offer),
         SkeletonItem => Placeholder(),
@@ -104,7 +111,7 @@ public sealed class EditionView : UserControl
         header.Children.Add(playback);
         var save = Ui.Button(EditionTexts.Save, Save);
         save.Name = "EditionSave";
-        save.IsEnabled = _model.Edition?.Rows.Any(r => r.TrackId is not null) == true;
+        save.IsEnabled = _model.Edition?.Rows.Any(r => r is { TrackId: not null, NetworkId: null }) == true;
         var previous = Ui.Button(EditionTexts.Previous, OpenPrevious);
         previous.Name = "EditionPrevious";
         previous.IsVisible = item.HasPrevious;
@@ -144,6 +151,35 @@ public sealed class EditionView : UserControl
         }
 
         Cover(track, row.Cover);
+        return track;
+    }
+
+    // A track outside the collection: the mark of the network, ♥ and «Скачать»; without a network it is grey and its menu still opens.
+    private TrackRow NetworkTrack(TrackItem item)
+    {
+        var (row, id, surface) = (item.Row, item.Row.TrackId!.Value, _model.List.Generator);
+        var track = new TrackRow
+        {
+            Name = "EditionTrack", Tag = row, ArtworkFallback = ArtworkPlaceholders.ForTrack(id, null),
+            Model = new(row.Title, row.Artist, string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: NetworkTrackTexts.Refusal(item.Refusal)) { FromNetwork = true },
+        };
+        void Menu()
+        {
+            if (_model.Network is { } network && _actions.Sheets is { } host)
+            {
+                _actions.Run(() => network.ShowMenuAsync(host, id, surface, row.Reason, track));
+            }
+        }
+
+        track.PlayRequested += () => Play(row.Position, false);
+        track.MenuRequested += Menu;
+        track.HoldRequested += Menu;
+        track.QueueAtEndRequested += () => _actions.Run(() => _actions.AppendFromSwipeAsync(id));
+        if (_model.Network is { } actions)
+        {
+            track.SetInlineControl(new NetworkTrackButtons(actions, id, row.Title, surface));
+        }
+
         return track;
     }
 
@@ -271,7 +307,7 @@ public sealed class EditionView : UserControl
 
     private void Play(int? position, bool shuffle) => _actions.Run(async () =>
     {
-        if (await EditionViewModel.QueueAsync(_model.Edition, position, shuffle, _actions.Recommendations?.Exposures) is { } queue)
+        if (await EditionViewModel.QueueAsync(_model.Edition, position, shuffle, _actions.Recommendations?.Exposures, _model.Refusal) is { } queue)
         {
             await _actions.PlayQueueAsync(queue);
         }
@@ -281,7 +317,7 @@ public sealed class EditionView : UserControl
     {
         if (await EditionViewModel.SaveAsync(_model.Edition, _actions.Playlists) is { } playlist)
         {
-            _actions.Messages.Show(new(EditionTexts.Saved, ActionLabel: EditionTexts.Open, Action: () => _actions.Open(new PlaylistRef(playlist))));
+            _actions.Messages.Show(new(EditionViewModel.SavedText(_model.Edition), ActionLabel: EditionTexts.Open, Action: () => _actions.Open(new PlaylistRef(playlist))));
         }
     });
 
@@ -293,7 +329,10 @@ public sealed class EditionView : UserControl
         }
     }
 
-    // A track counts by its number, an offer by its number below zero.
+    // The numbers of the offers lie below those of the tracks of the network, which are negative too.
+    private const long Offers = long.MinValue / 2;
+
+    // A track counts by its number, an offer by its own among the lowest.
     private List<long> OnScreen()
     {
         var rows = new List<long>();
@@ -307,7 +346,7 @@ public sealed class EditionView : UserControl
             long? id = row switch
             {
                 TrackRow { Tag: EditionRow { TrackId: { } track } } => track,
-                ItemRow { Tag: OfferItem offer } => -offer.Offer.Id,
+                ItemRow { Tag: OfferItem offer } => Offers - offer.Offer.Id,
                 _ => null,
             };
             if (id is { } shown && row.IsEffectivelyVisible && row.TranslatePoint(default, scroll) is { } top &&
@@ -322,12 +361,12 @@ public sealed class EditionView : UserControl
 
     private void Shown(IReadOnlyCollection<long> rows)
     {
-        if (_actions.Recommendations is { } recommendations && _model.Edition?.PlaylistId is { } playlist && rows.Where(id => id > 0).ToArray() is { Length: > 0 } tracks)
+        if (_actions.Recommendations is { } recommendations && _model.Edition?.PlaylistId is { } playlist && rows.Where(id => id > Offers).ToArray() is { Length: > 0 } tracks)
         {
             recommendations.Run(() => recommendations.Exposures.ShownAsync(playlist, tracks));
         }
 
-        if (_model.Offers is { } offers && rows.Where(id => id < 0).Select(id => -id).ToArray() is { Length: > 0 } outside)
+        if (_model.Offers is { } offers && rows.Where(id => id < Offers).Select(id => Offers - id).ToArray() is { Length: > 0 } outside)
         {
             foreach (var list in _model.OffersOf(outside).ToArray())
             {

@@ -224,6 +224,13 @@ public static class TableClasses
         ["podcast_download"] = TableClass.Excluded,
         ["podcast_session"] = TableClass.Excluded,
 
+        // The candidates outside the collection follow from the taste, the listens and the answers about
+        // them are the history itself. The cache of the streams is a folder, not a table, and goes nowhere.
+        ["network_track"] = TableClass.Private,
+        ["network_artist"] = TableClass.Private,
+        ["network_search"] = TableClass.Private,
+        ["network_pool_night"] = TableClass.Private,
+
         // The taste in groups by the sound.
         ["taste_facet"] = TableClass.Private,
     };
@@ -246,7 +253,7 @@ public static class TableClasses
         new("upgrade_mark", "track_id IN (SELECT id FROM track)"),
         new("playlist", "kind <> 'generated'"),
         new("playlist_item", "playlist_id IN (SELECT id FROM playlist)"),
-        new("feedback", "kind IN ('like', 'never')"),
+        new("feedback", "kind IN ('like', 'never') AND target_id >= 0"),
         new("style", "id IN (SELECT target_id FROM feedback WHERE target_type = 'style')"),
         new("release_language", "mbid IN (SELECT mbid FROM release WHERE mbid IS NOT NULL)"),
         new("transfer_batch", "state = 'applied'"),

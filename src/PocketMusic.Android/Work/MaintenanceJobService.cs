@@ -83,7 +83,7 @@ public class MaintenanceJobService : JobService
             if (parameters.JobId == DownloadJobService.AutomaticJobId)
             {
                 await services.GetRequiredService<DownloadCoordinator>().ReconcileAtStartAsync().WaitAsync(cancellation.Token).ConfigureAwait(false);
-                await services.GetRequiredService<DownloadRunner>().RunAsync(cancellation.Token, subscriptionsOnly: true)
+                await services.GetRequiredService<DownloadRunner>().RunAsync(cancellation.Token, DownloadScope.Subscriptions)
                     .WaitAsync(cancellation.Token).ConfigureAwait(false);
             }
             else if (parameters.JobId == PodcastJobs.JobId)

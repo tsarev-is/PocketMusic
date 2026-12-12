@@ -105,6 +105,11 @@ public sealed class OutboundIntent
     /// </summary>
     internal string? StreamHost { get; init; }
 
+    /// <summary>
+    /// What exactly went out, for the journal: the ID of a network track, or the name of an artist outside the collection.
+    /// </summary>
+    internal string? Subject { get; init; }
+
     internal Uri? PodcastAddress { get; init; }
     internal OutboundIntent? AdditionalGrant { get; init; }
     internal bool Cover { get; init; }
@@ -246,8 +251,13 @@ public sealed class OutboundIntent
     /// <returns>
     /// The intent of one run.
     /// </returns>
-    internal static OutboundIntent DiscoveryCandidates(Func<bool>? mayDispatch, Func<Uri, CancellationToken, Task>? beforeRequest = null) =>
-        new(OutboundOperation.DiscoveryCandidates, wifiOnly: true) { MayDispatch = mayDispatch, BeforeRequest = beforeRequest };
+    internal static OutboundIntent DiscoveryCandidates(Func<bool>? mayDispatch, Func<Uri, CancellationToken, Task>? beforeRequest = null, string? subject = null) =>
+        new(OutboundOperation.DiscoveryCandidates, wifiOnly: true) { MayDispatch = mayDispatch, BeforeRequest = beforeRequest, Subject = subject };
+
+    // «Поток трека из сети»: one intent for a track, so that finding its address, checking it, its stream and a second address are one line of the
+    // journal; the line keeps the ID of the track and nothing else.
+    internal static OutboundIntent NetworkTrack(string id, bool wifiOnly, Guid run) =>
+        new(OutboundOperation.NetworkTrackStream, wifiOnly) { Subject = id[(id.IndexOf(':', StringComparison.Ordinal) + 1)..], RunId = run };
 
     /// <summary>
     /// The automatic work the current flow runs for, or <see langword="null"/> for the work of the owner.

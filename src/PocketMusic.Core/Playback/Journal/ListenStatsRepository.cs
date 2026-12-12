@@ -91,7 +91,8 @@ public sealed class ListenStatsRepository
     }
 
     /// <summary>
-    /// Lists tracks with counted plays ordered by most recently played first («Недавно игравшее»).
+    /// Lists tracks with counted plays ordered by most recently played first («Недавно игравшее»). A track outside the collection stands among them
+    /// with its negative number until it is downloaded; then its plays are those of the track of the collection.
     /// </summary>
     /// <param name="limit">
     /// Maximum number of tracks to return.
@@ -113,7 +114,10 @@ public sealed class ListenStatsRepository
               AND NOT EXISTS (
                   SELECT 1 FROM track t LEFT JOIN release r ON r.id = t.release_id
                   WHERE t.id = s.track_id AND (t.hidden_at IS NOT NULL OR r.hidden_at IS NOT NULL))
-            ORDER BY s.last_played_at_utc DESC, s.track_id DESC
+            UNION ALL
+            SELECT -n.num, count(*), max(coalesce(e.ended_at_utc, e.started_at_utc)) FROM play_event e JOIN network_track n ON n.id = e.network_track_id
+            WHERE e.counted = 1 GROUP BY n.num
+            ORDER BY 3 DESC, 1 DESC
             LIMIT @limit
             """,
             ReadRecord,

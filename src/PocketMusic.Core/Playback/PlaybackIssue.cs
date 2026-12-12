@@ -12,4 +12,7 @@ public enum PlaybackIssue
 
     // The phone lost the network while a stream played.
     NetworkLost,
+
+    // A track outside the collection whose stream cannot be had now (network_unavailable): no network, the source or the setting.
+    NetworkUnavailable,
 }

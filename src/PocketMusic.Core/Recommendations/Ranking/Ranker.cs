@@ -159,7 +159,7 @@ internal static class Ranker
             cancellationToken.ThrowIfCancellationRequested();
             var track = tracks[i];
             var affinity = context.Profile.Track(track.RecordingId, track.ArtistIds).Value;
-            var novelty = track.Heard ? 0 : track.ArtistIds.Any(context.HeardArtists.Contains) ? 0.5 : 1;
+            var novelty = track.Network ? 1 : track.Heard ? track.LittleKnown ? 0.5 : 0 : track.ArtistIds.Any(context.HeardArtists.Contains) ? 0.5 : 1;
             var fit = track.ArtistIds.Count == 0 ? 1 : track.ArtistIds.Max(id => context.ContextFit.GetValueOrDefault(id, 1));
             var parts = new ScoreParts(graph[i], style[i], affinity, novelty, Math.Min(1, track.Fatigue), fit, sound?.Content[i], sound?.Refused[i]);
             var score = (parts.Content is { } content ? ContentWeight * content + GraphBesideSound * parts.Graph + StyleBesideSound * parts.Style

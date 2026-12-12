@@ -35,6 +35,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - «VK · Архив данных» imports saved tracks and playlists offline from the official VK archive and can add missing tracks to «Желаемое».
 - «Итоги» on Home and in «Статистика»: on the first of a month the month before with minutes, top artists, albums and tracks, «Впервые услышал» and a playlist of 25 tracks, and from 1 December «Мой <год>» with ten cards and a playlist of 100 tracks, renewed every day until the new year. Everything is counted on the phone; recaps go only into the encrypted part of a backup.
 - «Поделиться картинкой» draws a card of «Итоги» as a picture and opens the system share sheet, only by a press.
+- Tracks from the network in «Моё радио», in the radios by a track, an artist, an album or a playlist, and in «Миксы». They play by a stream from YouTube Music:
+  - at least half of the new tracks by the slider «Знакомое и новое» come from outside the collection; at 0 % there are none. At night, on Wi-Fi, «Кандидаты „Открытий“» looks for them by the names of artists outside the collection, at most 100 searches a night. Starting a radio sends nothing;
+  - such a track has a cloud, ♥ and «Скачать» in mixes, in the queue and in «Сейчас играет». ♥ keeps it: a track played whole comes into the collection without another download, with its listens and reactions;
+  - without a network the music goes on with the collection, and the rows say «Нужна сеть»;
+  - «Новое из сети» in «Рекомендации» and «Внешние сервисы»: Wi-Fi and mobile, only Wi-Fi or off;
+  - «Кэш треков из сети» from 250 МБ to 2 ГБ, 500 МБ by default, counted in «Кэш» and cleared with it;
+  - Android Auto shows them as «Из сети», and «Что приложение отправляло» lists «Поток трека из сети», one record for each track.
 - Android Auto: «Главная» with «Продолжить», «Моё радио» and the generated lists, «Плейлисты» and «Библиотека», covers, «Играть» and «Перемешать» for a list, and ♥, shuffle and repeat beside the transport. Voice requests and search look only in the collection and send nothing. Other apps still control only the transport. The README tells how to switch on «Неизвестные источники».
 
 ### Fixed
