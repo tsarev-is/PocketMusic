@@ -58,6 +58,8 @@ public sealed partial class LibraryScreen : Grid
     private static readonly StyledProperty<double> FontScaleProperty = AvaloniaProperty.Register<LibraryScreen, double>("FontScale", 1);
     private IReadOnlyList<(string Type, int Count)> artistTypes = [];
     private IDisposable? mode;
+    private TabStack? navigation;
+    private IDisposable? smartWatch;
     private ListTotals totals = new(0, 0);
     private LibraryListSource? main;
     private ListRow? owner;
@@ -164,6 +166,8 @@ public sealed partial class LibraryScreen : Grid
                 rowStack = shell.Tabs.FirstOrDefault(tab => tab.Stack.Top.ViewModel == model)?.Stack;
                 if (rowStack is not null) rowStack.Changed += OnRowStackChanged;
                 shell.PropertyChanged += OnShell;
+                navigation = shell.Tabs.FirstOrDefault(tab => tab.Stack.Top.ViewModel == model)?.Stack;
+                if (navigation != null) navigation.Changed += OnFolderNavigation;
                 shell.ScanStatus.PropertyChanged += OnScanStatus;
             }
             BuildTop();
@@ -174,6 +178,8 @@ public sealed partial class LibraryScreen : Grid
             var anchor = Anchor();
             model.AnchorId = anchor?.Row.Id;
             model.AnchorSpec = anchor?.Spec;
+            smartWatch?.Dispose();
+            smartWatch = null;
             attached = false;
             generation++;
             refreshTimer.Stop();
@@ -192,6 +198,8 @@ public sealed partial class LibraryScreen : Grid
                 shell.PropertyChanged -= OnShell;
                 shell.ScanStatus.PropertyChanged -= OnScanStatus;
             }
+            if (navigation != null) navigation.Changed -= OnFolderNavigation;
+            navigation = null;
             mode?.Dispose();
             mode = null;
         };
@@ -208,8 +216,8 @@ public sealed partial class LibraryScreen : Grid
     }
 
     private void PlaylistChanged() { if (metadataWrites == 0) Schedule(); }
-    private void OnLibrary(object? sender, LibraryChange e) => Schedule();
-    private void OnFavorites(object? sender, EventArgs e) => Schedule();
+    private void OnLibrary(object? sender, LibraryChange e) { if (!model.Smart) Schedule(); }
+    private void OnFavorites(object? sender, EventArgs e) { if (!model.Smart) Schedule(); }
     private PocketMusic.Views.ScanStatusStripView? strip;
 
     private void OnScanStatus(object? sender, PropertyChangedEventArgs e)
@@ -243,6 +251,14 @@ public sealed partial class LibraryScreen : Grid
             if (attached && !refreshTimer.IsEnabled) refreshTimer.Start();
             Interlocked.Decrement(ref scheduled);
         });
+    }
+
+    // While a folder slides into view, Back belongs to the folder, even if the root is still attached.
+    private void OnFolderNavigation(StackChange change)
+    {
+        if (change.From.ViewModel is LibraryScreenModel { Target: PlaylistFolderRef } ||
+            change.To.ViewModel is LibraryScreenModel { Target: PlaylistFolderRef })
+            RegisterMode();
     }
 
     private void RegisterMode()
@@ -324,6 +340,7 @@ public sealed partial class LibraryScreen : Grid
                 AddTracksRef => Strings.LibAddTracks,
                 FavoritesRef => Strings.LibFavorites,
                 GenreRef genre => genre.Genre,
+                PlaylistFolderRef folder => folder.Name,
                 _ => owner?.Title ?? "",
             };
             header.Place(title, 1);
@@ -440,7 +457,7 @@ public sealed partial class LibraryScreen : Grid
         else if (model.Editing) Add(Ui.Button(Strings.LibDone, FinishEdit));
         else
         {
-            if (model.Target == null && spec.Section != Section.Folders)
+            if (model.Target is null or PlaylistFolderRef && spec.Section != Section.Folders)
             {
                 var label = string.Format(Strings.LibCurrentSort, LibraryLabels.Sort(spec.State.Sort));
                 var sort = new ChoiceChip(label, options.ShowSort, "Subhead");
@@ -580,6 +597,17 @@ public sealed partial class LibraryScreen : Grid
             if (generation != version) return;
             if (model.Target is ArtistRef && info == null) total = new(0, 0);
             owner = info;
+            model.Smart = info is { Status: "smart" };
+            if (model.Smart || spec.Section == Section.Playlists)
+                smartWatch ??= actions.Smart.Watch(() => Dispatcher.UIThread.Post(() =>
+                {
+                    if (attached && (model.Smart || model.MakeSpec().Section == Section.Playlists)) RefreshCatalogue();
+                }), includeLibrary: model.Smart);
+            else
+            {
+                smartWatch?.Dispose();
+                smartWatch = null;
+            }
             await LoadReasonsAsync(info);
             if (generation != version) return;
             var items = new PagedItems();
@@ -595,7 +623,7 @@ public sealed partial class LibraryScreen : Grid
             var albumGrid = spec.Section == Section.Albums && spec.State.Grid && !model.Selecting;
             layoutColumns = Columns;
             items.Add(source, spec, total.Count, albumGrid ? Columns : 1);
-            if (total.Count == 0 && !model.Overview && (model.Target is not FolderRef || nestedFolders == 0)) items.Add(Empty(spec));
+            if (total.Count == 0 && !model.Overview && (model.RootSection != Section.Playlists || playlistFolders == 0) && (model.Target is not FolderRef || nestedFolders == 0)) items.Add(Empty(spec));
             if (model.Target is ArtistRef discographyArtist && info is not null && discographyPages is not null && !model.Selecting && !model.Searching)
             {
                 hasArtistDiscography ??= await actions.Catalogue.IsNormalArtistAsync(discographyArtist.ArtistId);

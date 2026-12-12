@@ -11,6 +11,8 @@ Pocket Music plays the music you keep in the phone's own folder `Music/PocketMus
 - Four tabs: «Главная» (Continue, recently added, Favorites; the gear opens the settings), «Поиск», «Библиотека» and «Загрузки». Tap the mini player or swipe up to open «Сейчас играет». Swipe down to collapse it. Swiping sideways on the title switches tracks.
 - «Статистика» on Home shows listening time, counted plays, distinct artists and the top ten artists, albums and tracks. It groups plays by the local day recorded when they started. Previews and imported history are excluded. Hidden tracks still contribute to totals. The «Рекомендации» segment reads weekly counters, the baseline comparison and popularity distributions when the on-device recommendation engine has recorded them. The screen makes no network requests.
 - Library: playlists (Favorites ♥ among them), artists, albums, tracks and folders with artist and album pages, sorting, filters, pinned items, batch selection and editable playlists; tracks hidden or moved to the trash stay recoverable.
+- In «Библиотека», open «Плейлисты» and choose «Создать умный плейлист» to combine rules, preview the count and duration, and optionally limit the result by tracks, minutes or MB. Random selections change at 04:00 local time and when rules change. The queue keeps the tracks selected when playback starts. «Сохранить копией» makes an ordinary editable playlist. Tempo rules report «Нет данных о темпе» until audio analysis supplies BPM.
+- Use «Создать папку» and «В папку…» to group playlists. A folder plays its playlists in display order, keeping repeated tracks. Deleting a folder returns its playlists to the root and offers «Отменить».
 - Search: the collection on the phone, with transliteration, keyboard layout fix, typos, recent queries and on-device voice input, and «Найти и скачать» across YouTube Music, Bandcamp, SoundCloud and Soulseek: one card per recording with the state of every source, other copies and filters, previews, downloads and the wishlist (see "Search").
 - Downloads: tracks, albums, playlists and artist discographies from YouTube Music or a shared link, in the background, with pause, retry, Wi-Fi only and a notification; the bundled yt-dlp updates itself (see "Downloads" and "yt-dlp runtime").
 - To sign in to Soulseek, open «Настройки», then «Источники» and «Soulseek». Search peer folders, choose album copies against a MusicBrainz edition, and resume interrupted transfers in Downloads. Soulseek downloads wait for Wi-Fi by default. Collection sharing is off until confirmed and runs on Wi-Fi while the client is connected.
@@ -617,7 +619,10 @@ broken file under a real name.
 
 `Music/PocketMusic/Playlists/` holds the playlists of the owner as `.m3u8` files (UTF-8, `#EXTM3U`, `#EXTINF`, paths
 relative to the file such as `../Library/Artist/Album/01 - Title.mp3`), so they work after the whole `Music/PocketMusic`
-folder is copied to a PC. The generated mixes (подборки) are not written. The scanner does not read this folder.
+folder is copied to a PC. Playlist folders become subdirectories. The open backup keeps folder assignments and smart
+playlist definitions. Restore evaluates those definitions against the restored collection. M3U8 includes a snapshot of a
+smart playlist only when both the rules and ordering are independent of listening history. Generated mixes (подборки)
+are omitted. The scanner skips this folder.
 
 To keep the backups outside the phone, copy `Music/PocketMusic` (the `.backup` folder is hidden: enable hidden files, or
 `adb pull /sdcard/Music/PocketMusic`). With Syncthing, ignore its temporary files by adding `.*.tmp` to `.stignore`;

@@ -80,6 +80,7 @@ public static class TableClasses
         ["listen_stats"] = TableClass.Private,
 
         // Tables of the features that come later.
+        ["playlist_folder"] = TableClass.Open,
         ["playlist"] = TableClass.Open,
         ["playlist_item"] = TableClass.Open,
         ["transfer_batch"] = TableClass.Open,

@@ -565,7 +565,7 @@ public sealed partial class SearchView : Grid
             SearchArtist a => (a.Name, SearchTexts.ArtistLine(a.Albums, a.Tracks), SearchTexts.SpeakArtist(a.Name), (string?)null, true),
             SearchAlbum a => (a.Title, SearchTexts.AlbumLine(a.Artist, a.Date), SearchTexts.SpeakAlbum(a.Title, a.Artist), a.Cover, false),
             SearchTrack t => (t.Title, t.Artist, SearchTexts.SpeakTrack(t.Title, t.Artist, TimeSpan.FromMilliseconds(t.DurationMs), t.IsMissing ? Strings.FileMissing : null), t.Cover, false),
-            SearchPlaylist p => (p.Name, RuTracks(p.Tracks), SearchTexts.SpeakPlaylist(p.Name, p.Tracks), p.CoverPath, false),
+            SearchPlaylist p => (p.Name, PlaylistCount(p), SearchTexts.SpeakPlaylist(p.Name, p.Tracks), p.CoverPath, false),
             SearchFolder f => (f.Name, RuTracks(f.Tracks), SearchTexts.SpeakFolder(f.Name, f.Tracks), (string?)null, false),
             _ => ("", "", "", null, false),
         };
@@ -578,7 +578,7 @@ public sealed partial class SearchView : Grid
             _ => (PlaceholderArt?)null,
         };
         var art = Picture(title, cover, 72, round ? 36 : 12, fallback);
-        if (best.Item is SearchPlaylist { CoverPath: null } list)
+        if (best.Item is SearchPlaylist { CoverPath: null, Smart: false } list)
         {
             LoadPlaylistArt(art, list.Id, 160);
         }
@@ -590,7 +590,7 @@ public sealed partial class SearchView : Grid
         };
         var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 16, Margin = new Thickness(12), IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
-        face.Place(art, 0);
+        face.Place(best.Item is SearchPlaylist { Smart: true } ? Library.LibraryScreen.SmartIcon(72) : art, 0);
         face.Place(texts, 1);
         var play = Ui.Button(SearchTexts.Play, () => Run(_model.PlayBestAsync), "primary");
         play.Name = "BestPlay";
@@ -614,8 +614,13 @@ public sealed partial class SearchView : Grid
         ObjectRow(album.Title, SearchTexts.AlbumLine(album.Artist, album.Date), SearchTexts.SpeakAlbum(album.Title, album.Artist), album.Cover, false,
             () => Run(() => _model.OpenAsync(SearchKind.Album, album)), fallback: ArtworkPlaceholders.ForRelease(album.Id));
 
-    private Control PlaylistRow(SearchPlaylist playlist) =>
-        ObjectRow(playlist.Name, RuTracks(playlist.Tracks), SearchTexts.SpeakPlaylist(playlist.Name, playlist.Tracks), playlist.CoverPath, false,
+    private static string PlaylistCount(SearchPlaylist playlist) =>
+        (playlist.Smart ? "Умный · " : "") + RuTracks(playlist.Tracks);
+
+    private Control PlaylistRow(SearchPlaylist playlist) => playlist.Smart
+        ? new ItemRow(playlist.Name + ", " + PlaylistCount(playlist), () => Run(() => _model.OpenAsync(SearchKind.Playlist, playlist)),
+            ItemRow.ArtworkAndLabels(Library.LibraryScreen.SmartIcon(48), playlist.Name, PlaylistCount(playlist)))
+        : ObjectRow(playlist.Name, PlaylistCount(playlist), SearchTexts.SpeakPlaylist(playlist.Name, playlist.Tracks), playlist.CoverPath, false,
             () => Run(() => _model.OpenAsync(SearchKind.Playlist, playlist)), fallback: PlaceholderArt.Playlist,
             playlistId: playlist.CoverPath is null ? playlist.Id : null);
 

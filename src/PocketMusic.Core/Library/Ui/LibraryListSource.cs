@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.SmartPlaylists;
 
 namespace PocketMusic.Core.Library.Ui;
 
@@ -33,7 +34,7 @@ public interface ILibraryListSource<T>
 /// <summary>
 /// Reads indexed pages and retains the eight most recently used offsets.
 /// </summary>
-public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec) : ILibraryListSource<ListRow>
+public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec, TimeProvider? clock = null, SmartPlaylistService? smartLists = null) : ILibraryListSource<ListRow>
 {
     /// <summary>
     /// Maximum number of rows fetched by one page query.
@@ -50,6 +51,9 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec) :
     private Task<R> ReadAsync<R>(Func<SqliteConnection, ListQuery, R> read) => database.ReadAsync(c =>
     {
         if (spec.Section == Section.Folders || spec.Folder != null) FolderTree.Register(c);
+        if (spec.Section == Section.Tracks && spec.Playlist is long id &&
+            SmartRuleCompiler.Load(c, id, clock ?? TimeProvider.System) is { } smart)
+            return read(c, new ListQuery(spec, smart));
         return read(c, query);
     });
     private readonly Dictionary<int, Task<IReadOnlyList<ListRow>>> pages = [];
@@ -65,9 +69,9 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec) :
         r.GetInt64OrNull(16) ?? 0, r.GetStringOrNull(17), r.GetInt64OrNull(18), r.GetStringOrNull(19));
 
     /// <inheritdoc />
-    public Task<int> CountAsync() => ReadAsync((c, sql) => c.Scalar<int>("SELECT count(*)" + sql.From, sql.Parameters));
+    public Task<int> CountAsync() => ReadAsync((c, sql) => sql.DirectSelection?.Count(c) ?? c.Scalar<int>("SELECT count(*)" + sql.From, sql.Parameters));
     /// <inheritdoc />
-    public Task<ListTotals> TotalsAsync() => ReadAsync((c, sql) => c.Query(
+    public Task<ListTotals> TotalsAsync() => ReadAsync((c, sql) => sql.DirectSelection?.Totals(c) ?? c.Query(
         "SELECT count(*),coalesce(sum(duration),0)" + sql.From, r => new ListTotals(r.GetInt32(0), r.GetInt64(1)), sql.Parameters)[0]);
 
     /// <inheritdoc />
@@ -87,7 +91,16 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec) :
             return pages[offset] = ReadAsync<IReadOnlyList<ListRow>>((c, sql) =>
             {
                 (string, object?)[] args = [.. sql.Parameters, ("@offset", offset)];
-                if (!plainNames) return c.Query("SELECT " + Fields + sql.From + sql.Order + " LIMIT 200 OFFSET @offset", Read, args);
+                if (!plainNames)
+                {
+                    var rows = c.Query("SELECT " + Fields + sql.From + sql.Order + " LIMIT 200 OFFSET @offset", Read, args);
+                    for (int i = 0; i < rows.Count; i++)
+                    {
+                        if (rows[i] is { Kind: Section.Playlists, Status: "smart" } row)
+                            rows[i] = row with { Tracks = SmartPlaylistService.Count(c, row.Id, clock ?? TimeProvider.System, smartLists) };
+                    }
+                    return rows;
+                }
                 var direction = spec.State.Descending ? " DESC" : "";
                 var ids = c.Query("SELECT t.id" + VisibleNames + $" ORDER BY t.sort_key{direction},t.id LIMIT 200 OFFSET @offset",
                     r => r.GetInt64(0), args);
@@ -124,7 +137,7 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec) :
     /// <summary>
     /// Reads IDs in display order, optionally restricting them to playable tracks.
     /// </summary>
-    public Task<List<long>> IdsAsync(bool playable = false) => ReadAsync((c, sql) => c.Query(
+    public Task<List<long>> IdsAsync(bool playable = false) => ReadAsync((c, sql) => sql.DirectSelection?.Tracks(c) ?? c.Query(
         "SELECT id" + sql.From + (playable ? " WHERE status='visible'" : "") + sql.Order, r => r.GetInt64(0), sql.Parameters));
 
     /// <summary>
@@ -137,8 +150,10 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec) :
 /// <summary>
 /// Creates list sources and queries the metadata used by library screens.
 /// </summary>
-public sealed class LibraryCatalogue(LibraryDatabase database)
+public sealed class LibraryCatalogue(LibraryDatabase database, TimeProvider? time = null, SmartPlaylistService? smartLists = null)
 {
+    internal SmartPlaylistService? SmartLists { get; } = smartLists;
+
     /// <summary>
     /// Checks whether an artist is an individual catalog entry and can have a discography.
     /// </summary>
@@ -148,7 +163,7 @@ public sealed class LibraryCatalogue(LibraryDatabase database)
     /// <summary>
     /// Creates an independent page cache for the given list specification.
     /// </summary>
-    public LibraryListSource List(ListSpec spec) => new(database, spec);
+    public LibraryListSource List(ListSpec spec) => new(database, spec, time, SmartLists);
 
     /// <summary>
     /// Returns credited artists in credit order for a track.

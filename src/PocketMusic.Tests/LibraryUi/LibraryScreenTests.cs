@@ -47,7 +47,7 @@ public sealed partial class LibraryScreenTests
 
     private LibraryActions actions = null!;
     private ServiceProvider services = null!;
-    private ShellHarness Start(int tracks = 24, double width = 360, double scale = 1, Action<ShellHarness>? arrange = null, LibraryDbWriter? readiness = null, double height = 800, bool journal = false,
+    internal ShellHarness Start(int tracks = 24, double width = 360, double scale = 1, Action<ShellHarness>? arrange = null, LibraryDbWriter? readiness = null, double height = 800, bool journal = false,
         bool player = false, ITrackInfoSource? artwork = null, IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null,
         Action<ShellHarness, TabRootRegistry>? configureRoots = null, bool recommendations = false, Action<ShellHarness, IServiceCollection>? register = null,
         Func<ShellHarness, PocketMusic.Editions.RadioActions>? radio = null)
@@ -56,7 +56,9 @@ public sealed partial class LibraryScreenTests
         {
             var lib = h.Library;
             if (tracks > 0) UiCollection.Seed(lib, tracks).GetAwaiter().GetResult();
-            actions = new(new(lib.Database), new(lib.Writer), new(lib.Writer), new(lib.Writer, lib.Time), h.Navigator, lib.Commands, journal ? new PocketMusic.Core.Library.Favorites.FavoritesService(lib.Writer, new(new(lib.Writer), lib.Time), lib.Events) : h.Favorites,
+            var playlists = new PlaylistService(lib.Writer, lib.Time);
+            actions = new(new(lib.Database, lib.Time), new(lib.Writer), new(lib.Writer), playlists,
+                new(lib.Writer, lib.Time, playlists, lib.Events, h.Favorites), h.Navigator, lib.Commands, journal ? new PocketMusic.Core.Library.Favorites.FavoritesService(lib.Writer, new(new(lib.Writer), lib.Time), lib.Events) : h.Favorites,
                 h.Playback, new Continue(), artwork ?? h.TrackInfo, h.Snackbars, lib.Events, lib.Storage, new AppDirectories(lib.Root, lib.Root),
                 new Picker(), h.Playback.Clock, lib.Log.For<LibraryActions>(), h.Haptics, h.Announcer, readiness, files: files, scrollProbe: scrollProbe, recommendations: h.Recommendations, radio: radio?.Invoke(h));
             arrange?.Invoke(h);
@@ -85,13 +87,13 @@ public sealed partial class LibraryScreenTests
     [TearDown]
     public void DisposeServices() => services?.Dispose();
 
-    private static LibraryScreen Screen(ShellHarness h) => (LibraryScreen)h.Shell.SelectedTab.Stack.Top.GetOrCreateView();
-    private static T? Find<T>(Control root, Func<T, bool> match) where T : Control =>
+    internal static LibraryScreen Screen(ShellHarness h) => (LibraryScreen)h.Shell.SelectedTab.Stack.Top.GetOrCreateView();
+    internal static T? Find<T>(Control root, Func<T, bool> match) where T : Control =>
         (root is SheetHost host
             ? host.Children.Skip(1).Where(layer => layer.IsEnabled).SelectMany(layer => layer.GetVisualDescendants())
             : root.GetVisualDescendants()).OfType<T>().FirstOrDefault(c => c.IsEffectivelyVisible && match(c));
     private static string? Label(Button b) => b.Content as string ?? AutomationProperties.GetName(b);
-    private static Button Button(Control root, string label)
+    internal static Button Button(Control root, string label)
     {
         Button? button = null;
         ShellHarness.PumpUntil(() => (button = Find<Button>(root, b => Label(b) == label || AutomationProperties.GetName(b) == label || (b is Chip && AutomationProperties.GetName(b)?.StartsWith(label + ",") == true))) != null);
@@ -99,7 +101,7 @@ public sealed partial class LibraryScreenTests
     }
     private static bool Shown(ShellHarness h, string label) => Find<TextBlock>(Screen(h), t => t.Text == label) != null ||
         Find<ListBox>(Screen(h), _ => true)?.Items.LastOrDefault() is ListSlot { Content: TextBlock footer } && footer.Text == label;
-    private static void Rendered(ShellHarness h, string label)
+    internal static void Rendered(ShellHarness h, string label)
     {
         ShellHarness.PumpUntil(() => Shown(h, label));
         Assert.That(Shown(h, label), Is.True, label);

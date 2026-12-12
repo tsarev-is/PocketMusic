@@ -1,10 +1,67 @@
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.SmartPlaylists;
+using PocketMusic.Core.Library.Ui;
+using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests.DataSafety;
 
 public sealed class M3u8Tests
 {
+    [Test]
+    public async Task RenamingAFolderRemovesOnlyEmptyManagedDirectories()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var lib = fixture.Data.Library;
+        var lists = new PlaylistService(lib.Writer, lib.Time);
+        var folder = await lists.CreateFolderAsync("Old");
+        await lists.SetFolderAsync(1, folder);
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        var old = Path.Combine(fixture.PlaylistsDirectory, "Old");
+        Assert.That(Directory.Exists(old), Is.True);
+        await lists.RenameFolderAsync(folder, "New");
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        Assert.That(Directory.Exists(old), Is.False);
+        var current = Path.Combine(fixture.PlaylistsDirectory, "New");
+        Assert.That(File.Exists(Path.Combine(current, "Дорога.m3u8")), Is.True);
+        var other = Path.Combine(current, "notes.txt");
+        File.WriteAllText(other, "keep");
+        await lists.SetFolderAsync(1, null);
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        Assert.That(Directory.GetFiles(current), Is.EqualTo(new[] { other }));
+    }
+
+    [TestCase("plays")]
+    [TestCase("last_played")]
+    [TestCase("most_played")]
+    [TestCase("least_played")]
+    [TestCase("least_recent_played")]
+    public async Task SmartSnapshotsAreRelativeAndHistoryNeverExports(string dependency)
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var lib = fixture.Data.Library;
+        var lists = new PlaylistService(lib.Writer, lib.Time);
+        var service = new SmartPlaylistService(lib.Writer, lib.Time, lists, lib.Events, new MemoryFavorites());
+        var safe = new SmartRules("all", [SmartRule.Number("playlist", "is", 1)], new());
+        var id = await service.SaveAsync("Safe", safe);
+        await lists.SetFolderAsync(id, await lists.CreateFolderAsync("Work"));
+        var path = Path.Combine(fixture.PlaylistsDirectory, "Work", "Safe.m3u8");
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        var tracks = File.ReadAllLines(path).Where(line => !line.StartsWith('#')).ToList();
+        Assert.That(tracks, Has.Count.EqualTo(2));
+        Assert.That(tracks.All(t => File.Exists(Path.Combine(Path.GetDirectoryName(path)!, t))), Is.True);
+        var history = dependency switch
+        {
+            "plays" => safe with { Rules = [SmartRule.Number("plays", "gte", 0)] },
+            "last_played" => safe with { Rules = [new("last_played", "never")] },
+            _ => safe with { Limit = new(Order: dependency) },
+        };
+        await service.SaveAsync("Safe", history, id);
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        Assert.That(File.Exists(path), Is.False);
+        Assert.That(Directory.GetFiles(fixture.PlaylistsDirectory, "*.m3u8", SearchOption.AllDirectories), Has.Length.EqualTo(1));
+    }
+
     [TestCase("replace-ready")]
     [TestCase("replace-deleted")]
     [TestCase("original-removed")]

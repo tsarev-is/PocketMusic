@@ -20,6 +20,7 @@ public static class LibraryPages
         pages.Register<ArtistRef>(target => new LibraryScreenModel(services.GetRequiredService<LibraryActions>(), target),
             m => new LibraryScreen((LibraryScreenModel)m, services.GetService<PocketMusic.Discography.DiscographyPages>()));
         Page<PlaylistRef>();
+        Page<PlaylistFolderRef>();
         Page<FavoritesRef>();
         Page<FolderRef>();
         Page<RecentlyAddedRef>();

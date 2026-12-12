@@ -1,12 +1,15 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.SmartPlaylists;
+using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Playback.Car;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Core.Text;
 using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests.Car;
 
@@ -15,6 +18,22 @@ namespace PocketMusic.Tests.Car;
 /// </summary>
 public sealed class CarBrowseTreeTests
 {
+    [Test]
+    public async Task SmartPlaylistsUseTheExistingPlaylistNodeAndOrder()
+    {
+        await using var rig = await CarRig.CreateAsync();
+        await rig.AlbumAsync("Альбом", "Группа", 3);
+        var lib = rig.Taste.Library;
+        var lists = new PlaylistService(lib.Writer, lib.Time);
+        var smart = new SmartPlaylistService(lib.Writer, lib.Time, lists, lib.Events, new MemoryFavorites());
+        var id = await smart.SaveAsync("Свежее", new("all", [new("favorite", "is_false")], new("tracks", 2)));
+        Assert.That(await rig.TitlesAsync("playlists"), Is.EqualTo(new[] { "Свежее" }));
+        var rows = await rig.Tree.ChildrenAsync(CarRig.Id("playlist:", id));
+        var expected = await new LibraryCatalogue(lib.Database, lib.Time)
+            .List(new(Section.Tracks, new(ListSort.Position), Playlist: id)).IdsAsync(true);
+        Assert.That(rows!.Skip(2).Select(n => n.Id.TrackId), Is.EqualTo(expected));
+    }
+
     [Test]
     public async Task AnEmptyLibraryHasThreeEmptyTabs()
     {

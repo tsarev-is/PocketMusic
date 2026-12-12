@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- Smart playlists with live rule previews, daily random selections and «Сохранить копией». Playlist folders support playback, shuffle and undo after deletion. Backups keep the rules and folders. M3U8 skips smart playlists that use listening history.
 - Ten-band equalizer with presets and a setting of its own for the speaker, wired headphones and Bluetooth, in «Воспроизведение» and in the menu of «Сейчас играет».
 - Swipe up from the mini player to open «Сейчас играет», with one cover moving between the mini player, the player and full-screen lyrics.
 - «VK · Архив данных» imports saved tracks and playlists offline from the official VK archive and can add missing tracks to «Желаемое».

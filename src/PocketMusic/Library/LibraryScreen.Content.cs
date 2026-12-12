@@ -28,6 +28,7 @@ namespace PocketMusic.Library;
 public sealed partial class LibraryScreen
 {
     private int nestedFolders;
+    private int playlistFolders;
     private string? albumLabel;
     private int metadataWrites;
     private TextBox? nameField, descriptionField;
@@ -39,6 +40,8 @@ public sealed partial class LibraryScreen
         if (model.Target is FavoritesRef) return new EmptyState(Icons.Favorite, Strings.LibNothingYet, Strings.LibEmptyFavoritesHint);
         if (model.Target is ArtistRef && owner == null) return new EmptyState(Icons.Person, Strings.LibEmptyArtist, "",
             Strings.LibGoToLibrary, new RelayCommand(() => { actions.Shell?.SelectTab(TabId.Library); actions.Shell?.SelectedTab.Stack.PopToRoot(); }));
+        if (model.Smart) return new EmptyState(Icons.PlaylistPlay, SmartPlaylistEditor.Empty, "");
+        if (model.Target is PlaylistFolderRef) return new EmptyState(Icons.Folder, Strings.EmptyPlaylists, "Выберите «В папку…» в меню плейлиста");
         if (model.Target is PlaylistRef p) return new EmptyState(Icons.PlaylistPlay, Strings.LibEmptyPlaylist, "",
             Strings.LibAddTracks, new RelayCommand(() => actions.Open(new AddTracksRef(p.PlaylistId, owner?.Title ?? ""))));
         return new EmptyState(Icons.LibraryMusic, spec.Section switch
@@ -59,6 +62,13 @@ public sealed partial class LibraryScreen
             await AddShelf(items, Strings.LibRecentlyAdded, new(Section.Albums, SortCatalog.Default(Section.Albums), Limit: LibraryOverviewViewModel.MaxAlbums), new RecentlyAddedRef());
             await AddShelf(items, Strings.LibSectionHistory, new(Section.History, new(ListSort.LastPlayed, true)), new RecentlyPlayedRef());
         }
+        var folders = await actions.Playlists.FoldersAsync();
+        playlistFolders = 0;
+        foreach (var folder in folders.Where(f => f.Name.Contains(model.Query, StringComparison.CurrentCultureIgnoreCase)))
+        {
+            items.Add(actions.PlaylistSheets.FolderRow(folder));
+            playlistFolders++;
+        }
         var likes = await actions.Catalogue.List(new(Section.Tracks, new(ListSort.Liked, true), Favorites: true)).CountAsync();
         if (!overview || likes > 0 || await actions.Catalogue.List(new(Section.Albums, new(ListSort.Liked, true), Favorites: true)).CountAsync() > 0)
             items.Add(ObjectRow(new(0, Strings.LibFavorites, likes == 0 ? Strings.LibNothingYet : RuPlural.Track.Count(likes), Section.Playlists), false));
@@ -78,6 +88,11 @@ public sealed partial class LibraryScreen
             Children = { new PmIcon { Text = Icons.Add }, Ui.Text(Strings.CreatePlaylist) } };
         AutomationProperties.SetName(create, Strings.CreatePlaylist);
         items.Add(create);
+        if (!overview)
+        {
+            items.Add(Ui.Row("Создать умный плейлист", () => actions.Run(() => SmartPlaylistEditor.OpenAsync(actions))));
+            items.Add(Ui.Row("Создать папку", () => actions.PlaylistSheets.FolderName()));
+        }
         if (overview && !itemsHaveMusic && likes == 0 && actions.Shell?.ImportEntry is { } entry)
             items.Add(new EmptyState(Icons.LibraryMusic, Strings.LibraryEmptyTitle, Strings.LibraryEmptyText, Strings.LibAddFiles, entry.AddFilesCommand));
     }
@@ -289,7 +304,11 @@ public sealed partial class LibraryScreen
                 radio.Name = "ArtistRadio";
                 buttons.Children.Add(radio);
             }
-            if (model.Target is PlaylistRef p && !model.Generated)
+            if (model.Smart)
+            {
+                Action(LibraryLabels.Action(LibraryAction.EditRules), () => SmartPlaylistEditor.OpenAsync(actions, info));
+            }
+            else if (model.Target is PlaylistRef p && !model.Generated)
             {
                 buttons.Children.Add(Ui.Button(Strings.LibActionEdit, BeginEdit));
                 buttons.Children.Add(Ui.Button(Strings.LibAddTracks, () => actions.Open(new AddTracksRef(p.PlaylistId, info.Title))));
@@ -404,9 +423,19 @@ public sealed partial class LibraryScreen
     }
 
     private static string? Year(string? date) => date?.Length >= 4 ? date[..4] : date;
+    internal static Grid SmartIcon(double size)
+    {
+        var art = new Grid { Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center };
+        art.Children.Add(new PmIcon { Text = Icons.PlaylistPlay, FontSize = size * .72 });
+        art.Children.Add(new PmIcon { Text = Icons.Settings, FontSize = size * .36,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom });
+        return art;
+    }
+
     private async Task<Control> Mosaic(ListRow row, double size)
     {
         // The library has no artist photos: an artist shows the round artist picture, not the covers of its albums.
+        if (row.Status == "smart") return SmartIcon(size);
         if (row.Kind == Section.Artists) return Picture(row with { Cover = null }, size, size / 2);
         if (row.Kind == Section.Playlists && row.Cover is { } path && await Task.Run(() => actions.Files.FileExists(path))) return Picture(row, size, 12);
         var covers = await actions.Catalogue.CoversAsync(row.Id, row.Kind);
@@ -527,6 +556,7 @@ public sealed partial class LibraryScreen
             _ when row.Status == "excluded" => RecommendationTexts.NotCounted,
             Section.Artists => $"{RuPlural.Album.Count(row.Albums)} · {RuPlural.Track.Count(row.Tracks)}",
             Section.Folders => RuPlural.Track.Count(row.Tracks),
+            Section.Playlists when row.Status == "smart" => "Умный · " + RuPlural.Track.Count(row.Tracks),
             Section.Playlists when row.Id != 0 => RuPlural.Track.Count(row.Tracks),
             Section.Albums => string.Join(" · ", new[] { row.Subtitle, Year(row.Date) }.Where(s => !string.IsNullOrEmpty(s))),
             _ => row.Subtitle,

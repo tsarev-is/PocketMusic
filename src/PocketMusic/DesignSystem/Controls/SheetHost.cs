@@ -96,7 +96,7 @@ public sealed class SheetHost : Grid
         var inset = keyboard > 0 ? 0 : Math.Max(systemInset, behindBar ? top!.InsetsManager!.SafeAreaPadding.Bottom : 0);
         sheet.Margin = new Thickness(0, 0, 0, keyboard);
         sheet.Padding = new Thickness(16, 8, 16, 8 + inset);
-        sheet.MaxHeight = Math.Max(0, (Bounds.Height - keyboard) * .9);
+        sheet.MaxHeight = Math.Max(0, (Bounds.Height - keyboard) * (sheet.FullHeight ? 1 : .9));
         sheet.Padding = new Thickness(sheet.Padding.Left + safeArea.Left, sheet.Padding.Top, sheet.Padding.Right + safeArea.Right, sheet.Padding.Bottom);
         sheet.MaxHeight = Math.Min(sheet.MaxHeight, Math.Max(0, Bounds.Height - keyboard - safeArea.Top));
     }

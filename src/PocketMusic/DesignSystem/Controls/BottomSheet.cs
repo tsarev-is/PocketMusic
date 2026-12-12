@@ -16,6 +16,7 @@ namespace PocketMusic.DesignSystem.Controls;
 public sealed class BottomSheet : Border
 {
     internal Control Header { get; }
+    internal bool FullHeight { get; init; }
 
     /// <summary>
     /// Gets the scrollable body between the header and optional footer.

@@ -277,7 +277,7 @@ public sealed class SearchHistory
                     r => (Title: r.GetString(0), Artist: r.GetString(1), Cover: r.GetStringOrNull(2), Tracks: r.GetInt32(3)), ("@id", id))
                     .Where(a => a.Tracks > 0).Select(a => new RecentObject(SearchKind.Album, id, null, a.Title, a.Artist, a.Cover)).FirstOrDefault();
             case "playlist" when long.TryParse(key, out var id):
-                return c.Query("SELECT name FROM playlist WHERE id = @id AND kind IN ('manual','imported')", r => r.GetString(0), ("@id", id))
+                return c.Query("SELECT name FROM playlist WHERE id = @id AND kind IN ('manual','imported','smart')", r => r.GetString(0), ("@id", id))
                     .Select(name => new RecentObject(SearchKind.Playlist, id, null, name, "", null)).FirstOrDefault();
             case "folder":
                 var visible = c.Scalar<long>(

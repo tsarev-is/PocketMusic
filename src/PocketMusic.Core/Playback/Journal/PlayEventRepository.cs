@@ -11,6 +11,11 @@ namespace PocketMusic.Core.Playback.Journal;
 /// </summary>
 public sealed class PlayEventRepository
 {
+    /// <summary>
+    /// Raised after a committed change to the counted listening history.
+    /// </summary>
+    public event Action? PlaysChanged;
+
     private const string SelectColumns =
         """
         SELECT id, track_id, recording_id, session_id, started_at_utc, tz_offset_min, ended_at_utc,
@@ -248,7 +253,7 @@ public sealed class PlayEventRepository
         bool reactionSkip = false)
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return await _writer.ExecuteAsync(connection =>
+        var result = await _writer.ExecuteAsync(connection =>
         {
             var row = connection.Query(
                 "SELECT track_id, duration_ms FROM play_event WHERE id = @id AND ended_at_utc IS NULL",
@@ -308,6 +313,8 @@ public sealed class PlayEventRepository
 
             return counted;
         }, cancellationToken).ConfigureAwait(false);
+        if (result) PlaysChanged?.Invoke();
+        return result;
     }
 
     /// <summary>
@@ -324,7 +331,7 @@ public sealed class PlayEventRepository
     public async Task<int> CloseDanglingAsKilledAsync(CancellationToken cancellationToken = default)
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return await _writer.ExecuteAsync(connection =>
+        var result = await _writer.ExecuteAsync(connection =>
         {
             var open = connection.Query(
                 """
@@ -360,6 +367,8 @@ public sealed class PlayEventRepository
 
             return open.Count;
         }, cancellationToken).ConfigureAwait(false);
+        if (result > 0) PlaysChanged?.Invoke();
+        return result;
     }
 
     /// <summary>

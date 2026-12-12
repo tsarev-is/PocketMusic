@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.SmartPlaylists;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Text;
 using PocketMusic.Core.Recommendations;
@@ -123,6 +124,7 @@ public interface IContinuePlaylistSource
 public sealed class DatabaseContinuePlaylistSource : IContinuePlaylistSource
 {
     private readonly LibraryDatabase _database;
+    private readonly TimeProvider _clock;
 
     /// <summary>
     /// Creates the playlist lookup over <paramref name="database"/>.
@@ -130,8 +132,12 @@ public sealed class DatabaseContinuePlaylistSource : IContinuePlaylistSource
     /// <param name="database">
     /// Library database.
     /// </param>
-    public DatabaseContinuePlaylistSource(LibraryDatabase database)
+    /// <param name="clock">
+    /// Phone time for the current smart selection.
+    /// </param>
+    public DatabaseContinuePlaylistSource(LibraryDatabase database, TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _database = database;
     }
 
@@ -162,6 +168,9 @@ public sealed class DatabaseContinuePlaylistSource : IContinuePlaylistSource
             {
                 return null;
             }
+
+            if (SmartRuleCompiler.Load(connection, playlistId, _clock) is { } smart)
+                return new ContinuePlaylistInfo(playlistId, name, smart.Tracks(connection));
 
             var tracks = connection.Query(
                 "SELECT track_id FROM playlist_item WHERE playlist_id = @id AND track_id IS NOT NULL ORDER BY pos",

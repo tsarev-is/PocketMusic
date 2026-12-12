@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.SmartPlaylists;
 using PocketMusic.Core.Lyrics;
 using PocketMusic.Core.Search.Index;
 
@@ -17,6 +18,8 @@ public class SearchService
     private readonly LibraryDatabase _database;
     private readonly ISearchIndexStatus _index;
     private readonly ILogger<SearchService> _logger;
+    private readonly TimeProvider _clock;
+    private readonly SmartPlaylistService? _smartLists;
     private long _sequence;
 
     /// <summary>
@@ -31,9 +34,18 @@ public class SearchService
     /// <param name="logger">
     /// The logger.
     /// </param>
-    public SearchService(LibraryDatabase database, ISearchIndexStatus index, ILogger<SearchService> logger)
+    /// <param name="clock">
+    /// The phone clock for smart playlist counts.
+    /// </param>
+    /// <param name="smartLists">
+    /// The shared provider of counts for smart playlists.
+    /// </param>
+    public SearchService(LibraryDatabase database, ISearchIndexStatus index, ILogger<SearchService> logger, TimeProvider? clock = null,
+        SmartPlaylistService? smartLists = null)
     {
         _database = database;
+        _clock = clock ?? TimeProvider.System;
+        _smartLists = smartLists;
         _index = index;
         _logger = logger;
     }
@@ -244,7 +256,7 @@ public class SearchService
             SearchKind.Track => ("track", TrackVisible, "e.sort_key"),
             SearchKind.Artist => ("artist", SearchVisibility.ArtistHasTracks("e.id"), "e.sort_name"),
             SearchKind.Album => ("release", "e.hidden_at IS NULL AND " + SearchVisibility.AlbumHasTracks("e.id"), "e.sort_key"),
-            SearchKind.Playlist => ("playlist", "e.kind IN ('manual','imported')", "e.sort_key"),
+            SearchKind.Playlist => ("playlist", "e.kind IN ('manual','imported','smart')", "e.sort_key"),
             _ => ("search_folder", "EXISTS (SELECT 1 FROM file f JOIN track_file tf ON tf.file_id = f.id JOIN v_track_visible v ON v.id = tf.track_id WHERE f.path >= e.path || '/' AND f.path < e.path || '0')",
                 "(SELECT n.name FROM search_name n WHERE n.key = e.id * 8 + 4)"),
         };
@@ -525,16 +537,20 @@ public class SearchService
                 r.GetString(6) == "missing", r.GetInt64OrNull(7)), list.Parameters));
     }
 
-    private static List<SearchPlaylist> Playlists(SqliteConnection connection, IReadOnlyList<long> ids)
+    private List<SearchPlaylist> Playlists(SqliteConnection connection, IReadOnlyList<long> ids)
     {
-        return Ordered(connection, ids, p => p.Id, list => connection.Query(
+        var rows = Ordered(connection, ids, p => p.Id, list => connection.Query(
             $"""
             SELECT p.id, p.name,
                 (SELECT count(*) FROM playlist_item pi JOIN v_track_status st ON st.track_id = pi.track_id
-                    WHERE pi.playlist_id = p.id AND st.status IN ('visible', 'missing')), p.cover_path
+                    WHERE pi.playlist_id = p.id AND st.status IN ('visible', 'missing')), p.cover_path,p.kind
             FROM playlist p WHERE p.id IN {list.List}
             """,
-            r => new SearchPlaylist(r.GetInt64(0), r.GetString(1), r.GetInt32(2), r.GetStringOrNull(3)), list.Parameters));
+            r => new SearchPlaylist(r.GetInt64(0), r.GetString(1), r.GetInt32(2), r.GetStringOrNull(3)) { Smart = r.GetString(4) == "smart" }, list.Parameters));
+        for (int i = 0; i < rows.Count; i++)
+            if (rows[i].Smart)
+                rows[i] = rows[i] with { Tracks = SmartPlaylistService.Count(connection, rows[i].Id, _clock, _smartLists) };
+        return rows;
     }
 
     private static List<SearchFolder> Folders(SqliteConnection connection, IReadOnlyList<long> ids)

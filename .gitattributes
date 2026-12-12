@@ -1,0 +1,2 @@
+# Every task adds its own line under [Unreleased]: keep both sides when branches meet.
+CHANGELOG.md merge=union

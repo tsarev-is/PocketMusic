@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Text;
 
@@ -18,7 +19,8 @@ public sealed record ListState(ListSort Sort, bool Descending = false, bool Grid
 }
 public sealed record ListSpec(Section Section, ListState State, string Query = "", long? Album = null,
     long? Artist = null, long? Playlist = null, bool Favorites = false, string? Folder = null,
-    bool Recursive = false, string? ReleaseType = null, long? Track = null, int? Limit = null, string? Genre = null);
+    bool Recursive = false, string? ReleaseType = null, long? Track = null, int? Limit = null, string? Genre = null,
+    long? PlaylistFolder = null, bool EditablePlaylists = false);
 
 public static class SortCatalog
 {
@@ -45,11 +47,13 @@ internal partial class FilterJson : JsonSerializerContext;
 
 public sealed class ListStateStore(LibraryDbWriter writer)
 {
-    public Task<ListState> ReadAsync(string key, ListState fallback) => writer.Database.ReadAsync(c => c.Query(
+    public Task<ListState> ReadAsync(string key, ListState fallback) => writer.Database.ReadAsync(c => Read(c, key, fallback));
+
+    internal static ListState Read(SqliteConnection c, string key, ListState fallback) => c.Query(
         "SELECT sort, descending, view, filters_json FROM ui_list_state WHERE screen_key=@key",
         r => new ListState(Enum.TryParse<ListSort>(r.GetString(0), out var sort) ? sort : fallback.Sort,
             r.GetBoolean(1), r.GetString(2) == "grid", JsonSerializer.Deserialize(r.GetString(3), FilterJson.Default.FilterSet)),
-        ("@key", key)).FirstOrDefault() ?? fallback);
+        ("@key", key)).FirstOrDefault() ?? fallback;
 
     public Task SaveAsync(string key, ListState state) => writer.ExecuteAsync(c => c.Execute(
         "INSERT OR REPLACE INTO ui_list_state VALUES (@key,@sort,@desc,@filters,@view)",

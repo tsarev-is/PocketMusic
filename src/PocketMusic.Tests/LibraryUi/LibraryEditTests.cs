@@ -182,7 +182,7 @@ public sealed class LibraryEditTests
             "«Меньше такого» stands before «Скрыть» and «В корзину»");
         Assert.That(ObjectMenuBuilder.Build(Section.Artists, false, reactions: true)[^1], Is.EqualTo(new[] { LibraryAction.Never }));
         Assert.That(ObjectMenuBuilder.Build(Section.Playlists, false, reactions: true)[1],
-            Is.EqualTo(new[] { LibraryAction.Edit, LibraryAction.Pin, LibraryAction.ExcludeFromRecommendations }));
+            Is.EqualTo(new[] { LibraryAction.Edit, LibraryAction.Pin, LibraryAction.ToFolder, LibraryAction.ExcludeFromRecommendations }));
         Assert.That(ObjectMenuBuilder.Build(Section.Playlists, false, reactions: true, generated: true), Has.Length.EqualTo(1));
         Assert.That(TrackMenuBuilder.Build("visible", false, true, false, false, false, reactions: true)[2], Is.EqualTo(new[] { LibraryAction.Radio, LibraryAction.Lyrics, LibraryAction.Details }),
             "«Радио по треку»");

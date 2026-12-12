@@ -7,7 +7,7 @@ public enum LibraryAction
 {
     Play, Shuffle, Next, Append, Replace, ToPlaylist, Like, Unlike, Artist, Album, Lyrics, Details, Remove,
     Hide, Trash, Find, RemoveMissing, Unhide, Restore, Pin, Unpin, Edit, Delete, Earlier, Later, Up, Down,
-    LessLike, Never, ExcludeFromRecommendations, Radio, SmartShuffle,
+    LessLike, Never, ExcludeFromRecommendations, Radio, SmartShuffle, EditRules, CopyPlaylist, ToFolder,
 }
 
 public static class TrackMenuBuilder
@@ -35,11 +35,11 @@ public static class TrackMenuBuilder
 public static class ObjectMenuBuilder
 {
     public static LibraryAction[][] Build(Section section, bool pinned, bool liked = false, bool favorites = false, bool reactions = false,
-        bool generated = false)
+        bool generated = false, bool smart = false)
     {
         var pin = pinned ? LibraryAction.Unpin : LibraryAction.Pin;
         LibraryAction[] queue = [LibraryAction.Play, LibraryAction.Shuffle, LibraryAction.Next, LibraryAction.Append, LibraryAction.Replace];
-        if (reactions && !favorites && !generated && section is (Section.Albums or Section.Playlists))
+        if (reactions && !favorites && !generated && !smart && section is (Section.Albums or Section.Playlists))
             queue = [LibraryAction.Play, LibraryAction.Shuffle, LibraryAction.SmartShuffle, LibraryAction.Radio, LibraryAction.Next, LibraryAction.Append, LibraryAction.Replace];
         return section switch
         {
@@ -50,8 +50,9 @@ public static class ObjectMenuBuilder
             Section.Playlists when favorites => [queue, [pin]],
             // A list the app made is replaced by its next edition: there is nothing to edit or to delete in it.
             Section.Playlists when generated => [queue],
-            Section.Playlists when reactions => [queue, [LibraryAction.Edit, pin, LibraryAction.ExcludeFromRecommendations], [LibraryAction.Delete]],
-            Section.Playlists => [queue, [LibraryAction.Edit, pin], [LibraryAction.Delete]],
+            Section.Playlists when smart => [queue, [LibraryAction.EditRules, LibraryAction.CopyPlaylist, LibraryAction.ToFolder, pin], [LibraryAction.Delete]],
+            Section.Playlists when reactions => [queue, [LibraryAction.Edit, pin, LibraryAction.ToFolder, LibraryAction.ExcludeFromRecommendations], [LibraryAction.Delete]],
+            Section.Playlists => [queue, [LibraryAction.Edit, pin, LibraryAction.ToFolder], [LibraryAction.Delete]],
             Section.Folders => [[LibraryAction.Play, LibraryAction.Shuffle, LibraryAction.Append, LibraryAction.Replace]],
             _ => [],
         };

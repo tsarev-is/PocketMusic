@@ -1,4 +1,5 @@
 using PocketMusic.Core.Library.Favorites;
+using PocketMusic.Core.Library.SmartPlaylists;
 
 namespace PocketMusic.Core.Library.Ui;
 
@@ -16,13 +17,19 @@ internal sealed class ListQuery
     private string body = "";
     internal (string, object?)[] Parameters => parameters.ToArray();
     internal string From => $" FROM ({body}) rows";
+    // Counts and playback can use the selection directly when the page adds no further filter or sort.
+    internal SmartSelection? DirectSelection { get; }
     internal string Order => " ORDER BY " + order;
 
-    internal ListQuery(ListSpec spec)
+    internal ListQuery(ListSpec spec, SmartSelection? smart = null)
     {
+        if (smart != null && spec.State.Sort == ListSort.Position && spec.State.Active.Count == 0 &&
+            string.IsNullOrWhiteSpace(spec.Query) && spec.Limit == null && spec.Album == null && spec.Artist == null &&
+            spec.Genre == null && spec.Folder == null && !spec.Favorites)
+            DirectSelection = smart;
         switch (spec.Section)
         {
-            case Section.Tracks: Tracks(spec); break;
+            case Section.Tracks: Tracks(spec, smart); break;
             case Section.Albums: Albums(spec); break;
             case Section.Artists: Artists(spec); break;
             case Section.Playlists: Playlists(spec); break;
@@ -42,13 +49,12 @@ internal sealed class ListQuery
     }
 
     // The filter of a list asks the same index as the Search tab (see LibrarySearch).
-    private void Search(ListSpec spec, string idExpression)
+    private bool Search(ListSpec spec, string idExpression)
     {
         var plan = PocketMusic.Core.Search.QueryPlanner.Plan(spec.Query);
-        if (!plan.IsEmpty)
-        {
-            conditions.Add(LibrarySearch.Condition(spec.Section, plan, value => Param(value), idExpression));
-        }
+        if (plan.IsEmpty) return false;
+        conditions.Add(LibrarySearch.Condition(spec.Section, plan, value => Param(value), idExpression));
+        return true;
     }
 
     private string Formats(FilterSet filters) => string.Join(",", filters.Formats!.Select(f => Param(f.ToLowerInvariant())));
@@ -81,11 +87,16 @@ internal sealed class ListQuery
         """;
     private const string TrackLike = "fb.kind='like' AND fb.target_type='recording' AND fb.target_id=t.recording_id";
     private const string AlbumLike = "fb.kind='like' AND fb.target_type='release_group' AND fb.target_id=r.release_group_id";
-    private void Tracks(ListSpec s)
+    private void Tracks(ListSpec s, SmartSelection? smart)
     {
         var status = "CASE WHEN f.publish_state='published' THEN 'visible' ELSE 'missing' END";
         var joins = "";
-        if (s.Playlist is long playlist)
+        if (smart != null)
+        {
+            joins += $" JOIN {smart.Entries} pi ON pi.track_id=t.id";
+            parameters.AddRange(smart.Parameters);
+        }
+        else if (s.Playlist is long playlist)
         {
             joins += " JOIN playlist_item pi ON pi.track_id=t.id AND pi.playlist_id=" + Param(playlist);
             joins += " JOIN v_track_status st ON st.track_id=t.id";
@@ -138,7 +149,7 @@ internal sealed class ListQuery
             LEFT JOIN listen_stats ls ON ls.track_id=t.id {FileJoin}
             LEFT JOIN artwork art ON art.id=coalesce(f.artwork_id,r.artwork_id,f.folder_artwork_id) {joins} {Where}
             """;
-        if (s.Playlist is long missingPlaylist)
+        if (smart is null && s.Playlist is long missingPlaylist)
         {
             var missingId = Param(missingPlaylist);
             body += $"""
@@ -213,12 +224,19 @@ internal sealed class ListQuery
 
     private void Playlists(ListSpec s)
     {
+        var searching = Search(s, "p.id");
         // A generated list never stands among the playlists of the owner; its own page finds it by its ID.
-        conditions.Add(s.Playlist != null ? "p.id=" + Param(s.Playlist) : "p.kind IN ('manual','imported')");
-        Search(s, "p.id");
+        if (s.Playlist != null) conditions.Add("p.id=" + Param(s.Playlist));
+        else if (s.EditablePlaylists) conditions.Add("p.kind IN ('manual','imported')");
+        else
+        {
+            conditions.Add("p.kind IN ('manual','imported','smart')");
+            if (!searching)
+                conditions.Add("p.folder_id IS " + Param(s.PlaylistFolder));
+        }
         body = $"""
             SELECT p.id,p.name title,coalesce(p.description,'') subtitle,'Playlists' kind,0 duration,
-                CASE WHEN p.kind='generated' THEN 'generated' ELSE 'visible' END status,
+                CASE WHEN p.kind IN ('generated','smart') THEN p.kind ELSE 'visible' END status,
                 NULL release_id,NULL album,NULL album_artist,0 disc,0 number,p.cover_path cover,
                 (SELECT count(*) FROM playlist_item pi
                     WHERE pi.playlist_id=p.id AND (
@@ -253,7 +271,7 @@ internal sealed class ListQuery
         body = $"""
             SELECT coalesce(r.id,p.id,a.id) id,coalesce(r.title,p.name,a.name) title,'' subtitle,
                 CASE WHEN r.id IS NOT NULL THEN 'Albums' WHEN p.id IS NOT NULL THEN 'Playlists' ELSE 'Artists' END kind,
-                0 duration,CASE WHEN e.excluded=1 THEN 'excluded' ELSE 'visible' END status,NULL release_id,NULL album,NULL album_artist,
+                0 duration,CASE WHEN p.kind='smart' THEN 'smart' WHEN e.excluded=1 THEN 'excluded' ELSE 'visible' END status,NULL release_id,NULL album,NULL album_artist,
                 0 disc,0 number,art.sha256 cover,
                 CASE
                     WHEN a.id IS NOT NULL THEN (SELECT count(DISTINCT t.id) FROM recording_artist ra JOIN v_track_visible t ON t.recording_id=ra.recording_id

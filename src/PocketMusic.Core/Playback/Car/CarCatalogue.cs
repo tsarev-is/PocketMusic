@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.SmartPlaylists;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Recommendations.Editions;
@@ -156,7 +157,7 @@ public sealed class CarCatalogue
         _editions = editions;
 
         // Its own numbering of requests: a query in the car never makes the results on the phone stale.
-        _search = new SearchService(writer.Database, index, logger);
+        _search = new SearchService(writer.Database, index, logger, clock, lists.SmartLists);
     }
 
     /// <summary>
@@ -210,11 +211,20 @@ public sealed class CarCatalogue
         GROUP BY r.id ORDER BY max(s.added_at) DESC, r.id DESC LIMIT {RecentLimit}
         """, cancellationToken);
 
-    internal Task<IReadOnlyList<CarRow>> PlaylistsAsync(CancellationToken cancellationToken) => RowsAsync(
-        """
-        SELECT p.id, p.name, NULL, count(*), '' FROM playlist p JOIN playlist_item i ON i.playlist_id = p.id JOIN shown s ON s.id = i.track_id
-        WHERE p.kind IN ('manual', 'imported') GROUP BY p.id ORDER BY p.modified_at DESC, p.sort_key, p.id
-        """, cancellationToken);
+    internal Task<IReadOnlyList<CarRow>> PlaylistsAsync(CancellationToken cancellationToken) =>
+        ReadAsync<IReadOnlyList<CarRow>>(c =>
+        {
+            var rows = c.Query(WithShown + """
+                SELECT p.id,p.name,p.kind,count(s.id) FROM playlist p
+                LEFT JOIN playlist_item i ON i.playlist_id=p.id LEFT JOIN shown s ON s.id=i.track_id
+                WHERE p.kind IN ('manual','imported','smart') GROUP BY p.id ORDER BY p.modified_at DESC,p.sort_key,p.id
+                """, r => new CarRow(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetInt32(3), "#"));
+            for (int i = 0; i < rows.Count; i++)
+                if (rows[i].Detail == "smart")
+                    rows[i] = rows[i] with { Tracks = SmartPlaylistService.Count(c, rows[i].Id, _clock, _lists.SmartLists) };
+            rows.RemoveAll(row => row.Tracks == 0);
+            return rows;
+        }, cancellationToken);
 
     /// <summary>
     /// The current editions of the generated lists that have something to play.
@@ -299,7 +309,7 @@ public sealed class CarCatalogue
         {
             CarPlace.Album => "SELECT title FROM release WHERE id = @id",
             CarPlace.Artist => "SELECT name FROM artist WHERE id = @id",
-            CarPlace.Playlist => "SELECT name FROM playlist WHERE id = @id AND kind IN ('manual', 'imported')",
+            CarPlace.Playlist => "SELECT name FROM playlist WHERE id = @id AND kind IN ('manual', 'imported', 'smart')",
             _ => null,
         };
         return table is not null ? await ReadAsync(c => c.Scalar<string>(table, ("@id", folder.Id)), cancellationToken).ConfigureAwait(false) : folder.Place switch

@@ -46,7 +46,9 @@ public sealed class SearchHostTests
         {
             var lib = harness.Library;
             Task.Run(() => UiCollection.Seed(lib, 24)).GetAwaiter().GetResult();
-            actions = new(new(lib.Database), new(lib.Writer), new(lib.Writer), new(lib.Writer, lib.Time), harness.Navigator, lib.Commands, harness.Favorites,
+            var playlists = new PlaylistService(lib.Writer, lib.Time);
+            actions = new(new(lib.Database, lib.Time), new(lib.Writer), new(lib.Writer), playlists,
+                new(lib.Writer, lib.Time, playlists, lib.Events, harness.Favorites), harness.Navigator, lib.Commands, harness.Favorites,
                 harness.Playback, new Continue(), harness.TrackInfo, harness.Snackbars, lib.Events, lib.Storage, new AppDirectories(lib.Root, lib.Root),
                 new Picker(), harness.Playback.Clock, NullLogger<LibraryActions>.Instance, harness.Haptics, harness.Announcer, null);
             Task.Run(async () =>

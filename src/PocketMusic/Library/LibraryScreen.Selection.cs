@@ -136,7 +136,7 @@ public sealed partial class LibraryScreen
             buttons.Children.Add(Ui.Button(Strings.LibMore, () =>
             {
                 var more = new List<LibraryAction> { LibraryAction.Next, LibraryAction.Like };
-                if (spec.Playlist != null) more.Add(LibraryAction.Remove);
+                if (spec.Playlist != null && !model.Smart && !model.Generated) more.Add(LibraryAction.Remove);
                 more.AddRange([LibraryAction.Hide, LibraryAction.Trash]);
                 actions.Menu(Strings.LibMore, "", [more.Select(action => actions.Item(action, () => ApplySelection(action)))]);
             }));

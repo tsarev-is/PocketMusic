@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Favorites;
+using PocketMusic.Core.Library.SmartPlaylists;
 using PocketMusic.Core.Library.State;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Library;
@@ -26,7 +27,7 @@ using static PocketMusic.Core.Library.Ui.LibraryAction;
 
 namespace PocketMusic.Library;
 
-public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore states, PinService pins, PlaylistService playlists,
+public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore states, PinService pins, PlaylistService playlists, SmartPlaylistService smart,
     ShellNavigator navigator, ILibraryCommands commands, IFavoritesService favorites, IPlaybackService playback,
     IContinueProvider resume, ITrackInfoSource artwork, SnackbarQueue messages, LibraryEvents changes,
     IStorageAccess storage, IAppDirectories directories, IImagePicker picker, TimeProvider time, ILogger<LibraryActions> logger,
@@ -57,6 +58,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     internal LibraryCatalogue Catalogue => catalogue;
     internal ListStateStore States => states;
     internal PinService Pins => pins;
+    internal SmartPlaylistService Smart => smart;
     internal PlaylistService Playlists => playlists;
     internal IFavoritesService Favorites => favorites;
     internal IContinueProvider Resume => resume;
@@ -174,7 +176,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         {
             var artists = await catalogue.ArtistsAsync(row.Id);
             var menu = TrackMenuBuilder.Build(row.Status, favorites.IsTrackFavorite(row.Id), await catalogue.HasLyricsAsync(row.Id),
-                model is { Target: PlaylistRef, Generated: false }, model?.Target is AlbumRef || row.ReleaseId == null,
+                model is { Target: PlaylistRef, Generated: false, Smart: false }, model?.Target is AlbumRef || row.ReleaseId == null,
                 artists.Count == 0 || (model?.Target is ArtistRef a && artists.Count == 1 && artists[0].Id == a.ArtistId),
                 recommendations is not null);
             if (model?.Editing == true) menu.Insert(0, [Up, Down]);
@@ -183,7 +185,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         else
         {
             groups = ObjectMenuBuilder.Build(row.Kind, (await pins.ReadAsync()).Any(p => p.Target == PinOf(row)),
-                favorites.IsReleaseFavorite(row.Id), row.Kind == Section.Playlists && row.Id == 0, recommendations is not null, row.Status == "generated");
+                favorites.IsReleaseFavorite(row.Id), row.Kind == Section.Playlists && row.Id == 0, recommendations is not null, row.Status == "generated", row.Status == "smart");
             excluded = row.Kind == Section.Playlists && row.Id != 0 && recommendations is not null && await playlists.IsExcludedAsync(row.Id);
         }
         var items = groups.Select(group => group.Select(action =>
@@ -257,7 +259,9 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         LibraryAction.Album => Icons.Album,
         LibraryAction.Artist => Icons.Person,
         Next or Append or Replace => Icons.QueueMusic,
-        ToPlaylist => Icons.PlaylistAdd,
+        ToFolder => Icons.Folder,
+        EditRules => Icons.Settings,
+        CopyPlaylist or ToPlaylist => Icons.PlaylistAdd,
         Lyrics => Icons.Lyrics,
         LessLike => Icons.Remove,
         Hide or Never or ExcludeFromRecommendations => Icons.Block,
@@ -412,6 +416,15 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             case Unpin:
                 if (await pins.UnpinAsync(PinOf(row)) is { } removed) Notice(Strings.LibUnpinned, new(() => pins.RestoreAsync(removed)));
                 Refresh();
+                return;
+            case EditRules:
+                await SmartPlaylistEditor.OpenAsync(this, row);
+                return;
+            case CopyPlaylist:
+                PlaylistSheets.Copy(row);
+                return;
+            case ToFolder:
+                await PlaylistSheets.MoveAsync(row.Id);
                 return;
             case Edit:
                 if (model?.Target != new PlaylistRef(row.Id)) Open(new PlaylistRef(row.Id));

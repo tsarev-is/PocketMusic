@@ -5,6 +5,10 @@ using PocketMusic.Shell;
 
 namespace PocketMusic.Library;
 
+/// <summary>
+/// Identifies a playlist folder page and its title.
+/// </summary>
+public sealed record PlaylistFolderRef(long Id, string Name) : NavRef;
 public sealed record RecentlyPlayedRef : NavRef;
 public sealed record AddTracksRef(long PlaylistId, string Name) : NavRef;
 public sealed record TrackLyricsRef(long TrackId, int? Line = null) : NavRef;
@@ -21,6 +25,10 @@ public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = 
     /// </summary>
     public bool Generated { get; internal set; }
 
+    /// <summary>
+    /// Indicates that rules determine the contents of the current playlist.
+    /// </summary>
+    public bool Smart { get; internal set; }
     public bool Editing { get; internal set; }
     public bool Searching { get; internal set; }
     public bool Selecting { get; internal set; } = target is AddTracksRef;
@@ -63,11 +71,13 @@ public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = 
         return new(section, state, Query, (Target as AlbumRef)?.ReleaseId, (Target as ArtistRef)?.ArtistId,
             (Target as PlaylistRef)?.PlaylistId, Target is FavoritesRef,
             Target is FolderRef folder ? folder.Path : section == Section.Folders ? actions.LibraryPath : null,
-            ReleaseType: Target is ArtistRef ? ArtistType : null, Genre: (Target as GenreRef)?.Genre);
+            ReleaseType: Target is ArtistRef ? ArtistType : null, Genre: (Target as GenreRef)?.Genre,
+            PlaylistFolder: (Target as PlaylistFolderRef)?.Id);
     }
 
     internal string Key => Target switch
     {
+        PlaylistFolderRef => PlaylistFolder.StateKey,
         PlaylistRef p => "playlist." + p.PlaylistId,
         ArtistRef => "artist.albums",
         FavoritesRef => FavoriteAlbums ? "favorites.albums" : "favorites.tracks",

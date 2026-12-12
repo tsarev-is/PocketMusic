@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.SmartPlaylists;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.DataSafety.Backup;
@@ -21,6 +22,7 @@ public sealed class M3u8Exporter
     private const string NamesKey = "backup.m3u8_names";
     private const int MaxNameLength = 100;
 
+    private readonly TimeProvider _clock;
     private readonly LibraryDatabase _database;
     private readonly AppStateStore _state;
     private readonly IPublishFileSystem _files;
@@ -42,20 +44,27 @@ public sealed class M3u8Exporter
     /// <param name="logger">
     /// Logger.
     /// </param>
-    public M3u8Exporter(LibraryDatabase database, AppStateStore state, IPublishFileSystem files, ILogger<M3u8Exporter> logger)
+    /// <param name="clock">
+    /// The phone clock for relative dates and daily random selections.
+    /// </param>
+    public M3u8Exporter(LibraryDatabase database, AppStateStore state, IPublishFileSystem files, ILogger<M3u8Exporter> logger, TimeProvider? clock = null)
     {
         _database = database;
         _state = state;
         _files = files;
         _logger = logger;
+        _clock = clock ?? TimeProvider.System;
     }
 
     internal async Task RecoverAsync(string root, IReadOnlyList<string> replacements)
     {
         var folder = Path.Combine(root, FolderName);
         if (!_files.DirectoryExists(folder)) return;
-        var retry = replacements.Any(path => Path.GetDirectoryName(path) == folder);
-        foreach (var entry in _files.List(folder))
+        var retry = replacements.Any(path => path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        var entries = _files.List(folder).ToList();
+        foreach (var subfolder in entries.Where(e => e.IsDirectory).ToList())
+            entries.AddRange(_files.List(subfolder.Path));
+        foreach (var entry in entries)
         {
             var name = Path.GetFileName(entry.Path);
             if (!entry.IsDirectory && name.StartsWith('.') && name.EndsWith(".m3u8.tmp", StringComparison.OrdinalIgnoreCase))
@@ -92,8 +101,9 @@ public sealed class M3u8Exporter
     private async Task<int> ExportAsync(string collectionRoot, IReadOnlySet<long>? changedTracks)
     {
         var directory = Path.Combine(collectionRoot, FolderName);
-        var playlists = await _database.ReadAsync(connection => ReadPlaylists(connection, directory, changedTracks)).ConfigureAwait(false);
-        var exported = await ReadNamesAsync().ConfigureAwait(false);
+        var exported = (await ReadNamesAsync().ConfigureAwait(false)).Where(e => ManagedPath(e.File)).ToList();
+        var byId = exported.Where(e => e.Id is not null).ToDictionary(e => e.Id!.Value, e => e.File);
+        var playlists = await _database.ReadAsync(connection => ReadPlaylists(connection, directory, changedTracks, byId)).ConfigureAwait(false);
         var previous = exported.Select(e => e.File).ToList();
         if (previous.Count == 0 && (changedTracks is not null || playlists.Count == 0))
         {
@@ -103,15 +113,15 @@ public sealed class M3u8Exporter
         // A refresh rewrites the file each playlist was exported to, found by its ID: a rename or a new playlist with the same
         // name since the last export does not move the content to another file. Names saved before IDs were kept are matched
         // by the recomputed name, as before.
-        var byId = exported.Where(e => e.Id is not null).ToDictionary(e => e.Id!.Value, e => e.File);
         var legacy = byId.Count == 0;
         _files.CreateDirectory(directory);
-        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var used = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var written = new List<string>();
         var expected = new List<(long Id, string File)>();
         foreach (var playlist in playlists)
         {
-            var filename = UniqueName(playlist.Name, used) + ".m3u8";
+            if (!used.TryGetValue(playlist.Folder, out var names)) used[playlist.Folder] = names = new(StringComparer.OrdinalIgnoreCase);
+            var filename = Path.Combine(playlist.Folder, UniqueName(playlist.Name, names) + ".m3u8");
             if (changedTracks is not null)
             {
                 if (playlist.Content is null) continue;
@@ -121,10 +131,12 @@ public sealed class M3u8Exporter
             expected.Add((playlist.Id, filename));
             var name = filename[..^".m3u8".Length];
             var final = Path.Combine(directory, name + ".m3u8");
-            var temporary = Path.Combine(directory, "." + name + ".m3u8.tmp");
+            var parent = Path.GetDirectoryName(final)!;
+            var temporary = Path.Combine(parent, "." + Path.GetFileName(name) + ".m3u8.tmp");
             var verified = false;
             try
             {
+                if (parent != directory) _files.CreateDirectory(parent);
                 Write(temporary, playlist.Content!);
                 verified = true;
                 _files.Replace(temporary, final);
@@ -150,12 +162,11 @@ public sealed class M3u8Exporter
         // Only files of playlists that no longer exist go: a playlist whose rewrite failed keeps its earlier file.
         foreach (var old in previous.Where(n => !expected.Any(e => string.Equals(e.File, n, StringComparison.OrdinalIgnoreCase))))
         {
-            var path = Path.Combine(directory, old);
-            if (Path.GetFileName(path) == old && old.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
-            {
-                _files.Delete(path);
-            }
+            _files.Delete(Path.Combine(directory, old));
         }
+
+        foreach (var folder in previous.Select(Path.GetDirectoryName).Distinct())
+            if (!string.IsNullOrEmpty(folder)) _files.DeleteDirectoryIfEmpty(Path.Combine(directory, folder));
 
         var present = expected.Where(e => written.Contains(e.File, StringComparer.OrdinalIgnoreCase)
             || previous.Contains(e.File, StringComparer.OrdinalIgnoreCase));
@@ -232,63 +243,77 @@ public sealed class M3u8Exporter
         })];
     }
 
-    private static List<(long Id, string Name, string? Content)> ReadPlaylists(Microsoft.Data.Sqlite.SqliteConnection connection, string directory,
-        IReadOnlySet<long>? changedTracks)
+    private static bool ManagedPath(string name)
+    {
+        var parts = name.Split('/');
+        return parts.Length <= 2 && parts.All(p => p is not ("" or "." or "..") && !p.Contains('\\'))
+            && name.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed record Export(long Id, string Name, string Folder, string? Content);
+
+    private List<Export> ReadPlaylists(Microsoft.Data.Sqlite.SqliteConnection connection, string directory,
+        IReadOnlySet<long>? changedTracks, Dictionary<long, string> previous)
     {
         var tables = TableClasses.ListTables(connection);
-        if (!tables.Contains("playlist") || !tables.Contains("playlist_item"))
-        {
-            return [];
-        }
+        if (!tables.Contains("playlist") || !tables.Contains("playlist_item")) return [];
 
-        var result = new List<(long, string, string?)>();
+        var result = new List<Export>();
         var affected = changedTracks is null ? null : connection.Query("SELECT playlist_id,track_id FROM playlist_item WHERE track_id IS NOT NULL",
             row => (Playlist: row.GetInt64(0), Track: row.GetInt64(1)))
             .Where(item => changedTracks.Contains(item.Track)).Select(item => item.Playlist).ToHashSet();
-        var playlists = connection.Query("SELECT id, name FROM playlist WHERE kind <> 'generated' ORDER BY id", r => (Id: r.GetInt64(0), Name: r.GetString(1)));
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var folders = connection.Query("SELECT id,name FROM playlist_folder ORDER BY id", r => (Id: r.GetInt64(0), Name: r.GetString(1)))
+            .ToDictionary(f => f.Id, f => UniqueName(f.Name, used));
+        var playlists = connection.Query("SELECT id,name,folder_id,kind,rules_json FROM playlist WHERE kind <> 'generated' ORDER BY id",
+            r => (Id: r.GetInt64(0), Name: r.GetString(1), Folder: r.GetInt64OrNull(2), Kind: r.GetString(3), Rules: r.GetStringOrNull(4)));
         foreach (var playlist in playlists)
         {
-            if (affected is not null && !affected.Contains(playlist.Id))
+            var folder = playlist.Folder is long id ? folders[id] : "";
+            var from = "(SELECT track_id,pos FROM playlist_item WHERE playlist_id=@id)";
+            (string, object?)[] args = [("@id", playlist.Id)];
+            if (playlist.Kind == "smart")
             {
-                result.Add((playlist.Id, playlist.Name, null));
+                // Fail closed on unknown versions, invalid fields and any dependency on private data.
+                if (SmartRules.Parse(playlist.Rules) is not { UsesHistory: false } rules) continue;
+                var selection = SmartRuleCompiler.Compile(connection, rules, _clock);
+                from = selection.Entries;
+                args = selection.Parameters;
+            }
+            else if (affected is not null && !affected.Contains(playlist.Id))
+            {
+                result.Add(new(playlist.Id, playlist.Name, folder, null));
                 continue;
             }
 
-            var artists = connection.Query(
-                """
-                SELECT ra.recording_id, a.name
-                FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
-                WHERE ra.role = 'primary' AND ra.recording_id IN (
-                    SELECT t.recording_id FROM playlist_item pi JOIN track t ON t.id = pi.track_id WHERE pi.playlist_id = @id)
-                ORDER BY ra.recording_id, ra.position
-                """,
-                r => (Recording: r.GetInt64(0), Name: r.GetString(1)),
-                ("@id", playlist.Id))
-                .GroupBy(a => a.Recording)
-                .ToDictionary(g => g.Key, g => string.Join(", ", g.Select(a => a.Name)));
+            var parent = Path.Combine(directory, folder);
+            if (changedTracks != null && previous.TryGetValue(playlist.Id, out var old))
+                parent = Path.GetDirectoryName(Path.Combine(directory, old))!;
             var items = connection.Query(
-                """
-                SELECT t.recording_id, f.path, COALESCE(f.duration_ms, r.duration_ms), COALESCE(t.title_override, r.title)
-                FROM playlist_item pi
+                $"""
+                SELECT (SELECT group_concat(name, ', ') FROM (
+                    SELECT a.name FROM recording_artist ra JOIN artist a ON a.id=ra.artist_id
+                    WHERE ra.role='primary' AND ra.recording_id=t.recording_id ORDER BY ra.position)),
+                    f.path, COALESCE(f.duration_ms, r.duration_ms), COALESCE(t.title_override, r.title)
+                FROM {from} pi
                 JOIN track t ON t.id = pi.track_id
                 JOIN recording r ON r.id = t.recording_id
                 JOIN v_track_playable_file pf ON pf.track_id = t.id
                 JOIN file f ON f.id = pf.file_id
-                WHERE pi.playlist_id = @id AND t.state = 'active'
+                WHERE t.state = 'active'
                 ORDER BY pi.pos
                 """,
-                r => (Recording: r.GetInt64(0), Path: r.GetString(1), Duration: r.GetInt64OrNull(2), Title: r.GetString(3)),
-                ("@id", playlist.Id));
+                r => (Artist: r.GetStringOrNull(0), Path: r.GetString(1), Duration: r.GetInt64OrNull(2), Title: r.GetString(3)), args);
             var content = new StringBuilder("#EXTM3U\n");
             foreach (var item in items)
             {
                 var seconds = item.Duration is { } ms ? (long)Math.Round(ms / 1000.0) : -1;
-                var label = artists.TryGetValue(item.Recording, out var artist) ? artist + " - " + item.Title : item.Title;
+                var label = item.Artist is { } artist ? artist + " - " + item.Title : item.Title;
                 content.Append("#EXTINF:").Append(seconds.ToString(CultureInfo.InvariantCulture)).Append(',').Append(OneLine(label)).Append('\n');
-                content.Append(Path.GetRelativePath(directory, item.Path).Replace('\\', '/')).Append('\n');
+                content.Append(Path.GetRelativePath(parent, item.Path).Replace('\\', '/')).Append('\n');
             }
 
-            result.Add((playlist.Id, playlist.Name, content.ToString()));
+            result.Add(new(playlist.Id, playlist.Name, folder, content.ToString()));
         }
 
         return result;

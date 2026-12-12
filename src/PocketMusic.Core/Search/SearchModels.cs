@@ -161,7 +161,13 @@ public sealed record SearchAlbum(long Id, string Title, string Artist, string? C
 /// <param name="CoverPath">
 /// Path of the cover picked by the owner, or <see langword="null"/>.
 /// </param>
-public sealed record SearchPlaylist(long Id, string Name, int Tracks, string? CoverPath);
+public sealed record SearchPlaylist(long Id, string Name, int Tracks, string? CoverPath)
+{
+    /// <summary>
+    /// Indicates that the track count comes from the current smart playlist selection.
+    /// </summary>
+    public bool Smart { get; init; }
+}
 
 /// <summary>
 /// A found folder of the collection.

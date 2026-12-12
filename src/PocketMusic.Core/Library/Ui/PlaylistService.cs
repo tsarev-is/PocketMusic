@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.SmartPlaylists;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Text;
@@ -40,7 +41,7 @@ public sealed class LibraryUndo(Func<Task> undo, Action? discard = null) : IDisp
 /// <summary>
 /// Serializes manual playlist mutations and notifies listeners after commit.
 /// </summary>
-public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, DatabaseContinuePlaylistSource? resume = null) : IPlaylistRepository
+public sealed partial class PlaylistService(LibraryDbWriter writer, TimeProvider time, DatabaseContinuePlaylistSource? resume = null) : IPlaylistRepository
 {
     /// <summary>
     /// Raised after a playlist or its membership changes.
@@ -79,6 +80,8 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
 
     private AddResult Add(SqliteConnection c, long id, IReadOnlyList<long> tracks)
     {
+        if (c.Scalar<string>("SELECT kind FROM playlist WHERE id=@id", ("@id", id)) == "smart")
+            throw new InvalidOperationException("Smart playlists have no editable entries.");
         var pos = c.Scalar<int>("SELECT coalesce(max(pos)+1,0) FROM playlist_item WHERE playlist_id=@id", ("@id", id));
         var added = 0;
         foreach (var track in tracks)
@@ -105,7 +108,10 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
     /// <summary>
     /// Reads members in the saved playback order.
     /// </summary>
-    public Task<List<PlaylistItem>> ItemsAsync(long id) => writer.Database.ReadAsync(c => Items(c, id));
+    public Task<List<PlaylistItem>> ItemsAsync(long id) => writer.Database.ReadAsync(c =>
+        SmartRuleCompiler.Load(c, id, time) is { } smart
+            ? smart.Tracks(c).Select((track, index) => new PlaylistItem(track, index, null)).ToList()
+            : Items(c, id));
 
     /// <summary>
     /// Moves a member to a zero-based playlist position.
@@ -228,13 +234,14 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
             {
                 var info = c.Query("""
                     SELECT name,name_norm,description,cover_path,created_at,modified_at,kind,source,
-                        history_import_id,import_batch,import_origin,source_title,composition_hash,origin_label,exclude_from_recs
-                    FROM playlist WHERE id=@id AND kind IN ('manual','imported')
+                        history_import_id,import_batch,import_origin,source_title,composition_hash,origin_label,exclude_from_recs,rules_json,folder_id
+                    FROM playlist WHERE id=@id AND kind IN ('manual','imported','smart')
                     """,
                     r => (Name: r.GetString(0), Norm: r.GetStringOrNull(1), Description: r.GetStringOrNull(2), Cover: r.GetStringOrNull(3),
                         Created: r.GetInt64OrNull(4), Modified: r.GetInt64(5), Kind: r.GetString(6), Source: r.GetStringOrNull(7),
                         ImportId: r.GetInt64OrNull(8), Batch: r.GetStringOrNull(9), Origin: r.GetStringOrNull(10), SourceTitle: r.GetStringOrNull(11),
-                        Hash: r.GetStringOrNull(12), OriginLabel: r.GetStringOrNull(13), Excluded: r.GetBoolean(14)), ("@id", id)).Single();
+                        Hash: r.GetStringOrNull(12), OriginLabel: r.GetStringOrNull(13), Excluded: r.GetBoolean(14),
+                        Rules: r.GetStringOrNull(15), Folder: r.GetInt64OrNull(16)), ("@id", id)).Single();
                 var tracks = Items(c, id);
                 var pin = PinService.Remove(c, new("playlist", id));
                 original = info.Cover;
@@ -252,13 +259,14 @@ public sealed class PlaylistService(LibraryDbWriter writer, TimeProvider time, D
                 {
                     db.Execute("""
                         INSERT INTO playlist(id,name,name_norm,description,cover_path,created_at,modified_at,kind,source,
-                            history_import_id,import_batch,import_origin,source_title,composition_hash,origin_label,exclude_from_recs)
+                            history_import_id,import_batch,import_origin,source_title,composition_hash,origin_label,exclude_from_recs,rules_json,folder_id)
                         VALUES(@id,@name,@norm,@description,@cover,@created,@modified,@kind,@source,
-                            @import,@batch,@origin,@sourceTitle,@hash,@originLabel,@excluded)
+                            @import,@batch,@origin,@sourceTitle,@hash,@originLabel,@excluded,@rules,(SELECT id FROM playlist_folder WHERE id=@folder))
                         """, ("@id", id), ("@name", info.Name), ("@norm", info.Norm), ("@description", info.Description),
                         ("@cover", info.Cover), ("@created", info.Created), ("@modified", info.Modified), ("@kind", info.Kind), ("@source", info.Source),
                         ("@import", info.ImportId), ("@batch", info.Batch), ("@origin", info.Origin), ("@sourceTitle", info.SourceTitle),
-                        ("@hash", info.Hash), ("@originLabel", info.OriginLabel), ("@excluded", info.Excluded));
+                        ("@hash", info.Hash), ("@originLabel", info.OriginLabel), ("@excluded", info.Excluded),
+                        ("@rules", info.Rules), ("@folder", info.Folder));
                     if (binding is long transfer)
                         db.Execute("UPDATE transfer_playlist SET playlist_id=@id WHERE id=@binding AND playlist_id IS NULL",
                             ("@id", id), ("@binding", transfer));

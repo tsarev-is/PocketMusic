@@ -1,4 +1,5 @@
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.SmartPlaylists;
 
 namespace PocketMusic.Core.Library;
 
@@ -176,7 +177,7 @@ public sealed record TrackPlaylist(long Id, string Name);
 /// <summary>
 /// Reads for the app shell: the home screen and the sheet «О треке».
 /// </summary>
-public sealed class ShellQueries(LibraryDatabase database)
+public sealed class ShellQueries(LibraryDatabase database, TimeProvider? time = null)
 {
     /// <summary>
     /// Counts the tracks the lists show.
@@ -293,13 +294,19 @@ public sealed class ShellQueries(LibraryDatabase database)
     /// </returns>
     public Task<IReadOnlyList<TrackPlaylist>> GetPlaylistsOfTrackAsync(long trackId)
     {
-        return database.ReadAsync<IReadOnlyList<TrackPlaylist>>(c => c.Query(
-            """
-            SELECT p.id, p.name FROM playlist p
-            WHERE p.kind IN ('manual', 'imported') AND EXISTS (SELECT 1 FROM playlist_item pi WHERE pi.playlist_id = p.id AND pi.track_id = @t)
-            ORDER BY p.name COLLATE NOCASE, p.id
-            """,
-            r => new TrackPlaylist(r.GetInt64(0), r.GetString(1)), ("@t", trackId)));
+        return database.ReadAsync<IReadOnlyList<TrackPlaylist>>(c =>
+        {
+            var rows = c.Query("""
+                SELECT p.id,p.name,p.kind FROM playlist p
+                WHERE p.kind='smart' OR p.kind IN ('manual','imported') AND EXISTS (
+                    SELECT 1 FROM playlist_item pi WHERE pi.playlist_id=p.id AND pi.track_id=@t)
+                ORDER BY p.name COLLATE NOCASE,p.id
+                """, r => (List: new TrackPlaylist(r.GetInt64(0), r.GetString(1)), Smart: r.GetString(2) == "smart"), ("@t", trackId));
+            return rows.Where(row => !row.Smart ||
+                    SmartRuleCompiler.Load(c, row.List.Id, time ?? TimeProvider.System, trackId) is { } smart &&
+                    c.Scalar<bool>($"SELECT EXISTS(SELECT 1 FROM ({smart.Sql}) WHERE id=@t)", [.. smart.Parameters, ("@t", trackId)]))
+                .Select(row => row.List).ToArray();
+        });
     }
 
     /// <summary>
