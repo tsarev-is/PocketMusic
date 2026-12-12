@@ -129,7 +129,7 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
     private bool HasFeed(SqliteConnection connection, DateOnly day) =>
         services?.IsOperationEnabled(OutboundOperation.NewReleases) != true || FreshReleases.ArrivedSince(connection, EditionSchedule.ToUtc(day.ToDateTime(TimeOnly.MinValue), clock.LocalTimeZone));
 
-    private static Task<T> QuietlyAsync<T>(Func<T> work)
+    internal static Task<T> QuietlyAsync<T>(Func<T> work)
     {
         var result = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>

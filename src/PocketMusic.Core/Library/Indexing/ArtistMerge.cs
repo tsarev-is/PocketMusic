@@ -256,6 +256,7 @@ internal static class ArtistMerge
             UPDATE search_recent_object SET object_id=CAST(@to AS TEXT)
                 WHERE object_type=@surface AND object_id=CAST(@from AS TEXT);
             """, ("@surface", surface), ("@type", surface == "album" ? "release" : surface), ("@from", from), ("@to", to));
+        Recommendations.Recaps.RecapStore.MoveReferences(c, surface, from, to);
     }
 
     private static void MoveNode(SqliteConnection c, long from, long to, string? mbid)

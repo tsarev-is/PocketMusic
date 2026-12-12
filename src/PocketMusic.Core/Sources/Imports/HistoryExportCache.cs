@@ -11,6 +11,8 @@ public sealed class HistoryExportCache(IAppDirectories directories, IPublishFile
     private readonly object _cleanupLock = new();
     private bool _clearedPreviousCopies;
 
+    internal void ClearPreviousCopies() => PrepareFolder();
+
     private string PrepareFolder()
     {
         var folder = Path.Combine(directories.CacheDirectory, "history-import");

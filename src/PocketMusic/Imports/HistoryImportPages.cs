@@ -40,6 +40,6 @@ public static class HistoryImportPages
 
             return model;
         }, model => new HistoryImportView((HistoryImportViewModel)model,
-            () => services.GetRequiredService<INavigator>().Open(new AccountTransferRef())), availableWithoutCollection: true);
+            () => services.GetRequiredService<INavigator>().Open(new AccountTransferRef(((HistoryImportViewModel)model).IsVkArchive ? "vk" : null))), availableWithoutCollection: true);
     }
 }

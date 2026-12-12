@@ -19,15 +19,29 @@ public sealed class PlaybackPolicyTests
     public void AudioDeviceTypes(int platformType, OutputKind type)
         => Assert.That(AudioOutputPolicy.Classify(platformType), Is.EqualTo(type));
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public void AllControllersCanControlTransportAndOnlyOwnerCanEditQueue(bool owner)
-    {
-        var expected = ControllerCommands.Read | ControllerCommands.Transport | ControllerCommands.ShuffleAndRepeat;
-        if (owner)
-            expected |= ControllerCommands.EditQueue | ControllerCommands.AppCommands;
-        Assert.That(ControllerPolicy.For(owner), Is.EqualTo(expected));
-    }
+    private const ControllerCommands Transport = ControllerCommands.Read | ControllerCommands.Transport | ControllerCommands.ShuffleAndRepeat;
+    private const ControllerCommands Car = Transport | ControllerCommands.Browse | ControllerCommands.PlayItems | ControllerCommands.Favorite;
+
+    [TestCase(ControllerKind.Stranger, Transport)]
+    [TestCase(ControllerKind.AndroidAuto, Car)]
+    [TestCase(ControllerKind.System, Car)]
+    [TestCase(ControllerKind.Notification, Transport | ControllerCommands.PlayItems | ControllerCommands.Favorite)]
+    [TestCase(ControllerKind.OwnApp, Car | ControllerCommands.EditQueue | ControllerCommands.AppCommands)]
+    public void OnlyTheOwnerEditsTheQueueAndStrangersSeeNoCollection(ControllerKind kind, ControllerCommands expected)
+        => Assert.That(ControllerPolicy.For(kind), Is.EqualTo(expected));
+
+    [TestCase(true, false, "com.pocketmusic", true, true, false, ControllerKind.OwnApp)]
+    [TestCase(false, true, "com.pocketmusic", true, true, false, ControllerKind.Notification)]
+    [TestCase(true, true, "com.pocketmusic", true, true, false, ControllerKind.Notification)]
+    [TestCase(false, false, "com.google.android.projection.gearhead", true, false, false, ControllerKind.AndroidAuto)]
+    [TestCase(false, false, "com.google.android.projection.gearhead", false, false, false, ControllerKind.Stranger)]
+    [TestCase(false, false, "com.android.systemui", true, true, true, ControllerKind.System)]
+    [TestCase(false, false, "com.android.systemui", false, true, true, ControllerKind.Stranger)]
+    [TestCase(false, false, "com.example.notification.listener", true, true, false, ControllerKind.Stranger)]
+    [TestCase(false, false, "com.example.player", true, false, false, ControllerKind.Stranger)]
+    [TestCase(false, false, null, false, false, false, ControllerKind.Stranger)]
+    public void ControllersAreToldApart(bool own, bool notification, string? package, bool verified, bool trusted, bool system, ControllerKind expected)
+        => Assert.That(ControllerPolicy.Identify(own, notification, package, verified, trusted, system), Is.EqualTo(expected));
 
     [TestCase(2, true)]
     [TestCase(5, true)]

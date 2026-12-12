@@ -6,6 +6,10 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using PocketMusic.DesignSystem.Controls;
+using SkiaSharp;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using PocketMusic.Core.Platform;
@@ -87,6 +91,38 @@ public sealed class DesignColorTests
             }
         Assert.That(ArtworkScrim.AlbumColor("Kid A").Packed, Is.EqualTo(0x833e2c));
         Assert.That(ArtworkScrim.AlbumColor("Kid A").Packed, Is.EqualTo(ArtworkScrim.AlbumColor("ＫＩＤ A").Packed));
+    }
+
+    [AvaloniaTest]
+    [TestCase(255)]
+    [TestCase(0)]
+    public async Task PlayingCoverProtectsTitleAndTimes(int level)
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+        var backdrop = shell.Get<Image>("NowPlayingBackdrop");
+        var old = backdrop.Source;
+        using var sample = new SKBitmap(128, 128);
+        sample.Erase(new SKColor((byte)level, (byte)level, (byte)level));
+        using var png = sample.Encode(SKEncodedImageFormat.Png, 100);
+        using var cover = new CoverImage(new Bitmap(png.AsStream()));
+        shell.Session.Cover = cover;
+        ShellHarness.RunUntil(() => backdrop.Source != null && backdrop.Source != old);
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(450));
+        using var rendered = SKBitmap.Decode(DesignTestApp.Frame(shell.Window));
+        var title = (TextBlock)shell.Get<Button>("TitleButton").Content!;
+        var times = shell.Get<SeekBar>("NowPlayingSeek").Children[1].GetVisualDescendants().OfType<TextBlock>();
+        foreach (var label in times.Append(title))
+        {
+            var foreground = ((ISolidColorBrush)label.Foreground!).Color;
+            var y = (int)shell.BoundsInWindow(label).Center.Y;
+            var pixel = rendered.GetPixel(2, y);
+            var background = Rgb.FromBytes(pixel.Red, pixel.Green, pixel.Blue);
+            Assert.That(background.Contrast(Rgb.FromBytes(foreground.R, foreground.G, foreground.B)), Is.GreaterThanOrEqualTo(4.5));
+        }
+        if (level == 255) Assert.That(rendered.GetPixel(2, 20).Red, Is.GreaterThan(rendered.GetPixel(2, 770).Red));
+        Assert.That(backdrop.Effect, Is.Null);
     }
 
     [AvaloniaTest]

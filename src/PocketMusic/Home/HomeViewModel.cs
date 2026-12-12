@@ -39,6 +39,7 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     [NotifyPropertyChangedFor(nameof(HasRecent))]
     [NotifyPropertyChangedFor(nameof(HasFavorites))]
     [NotifyPropertyChangedFor(nameof(FavoritesText))]
+    [NotifyPropertyChangedFor(nameof(HasRecaps))]
     private HomeSnapshot _snapshot = HomeSnapshot.Loading;
 
     [ObservableProperty]
@@ -163,6 +164,11 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     public bool HasFavorites => !IsEmpty && Snapshot.FavoritesCount > 0;
 
     /// <summary>
+    /// Gets whether the shelf «Итоги» is shown.
+    /// </summary>
+    public bool HasRecaps => !IsEmpty && Snapshot.Recaps.Count > 0;
+
+    /// <summary>
     /// Gets «Любимое · 124 трека».
     /// </summary>
     public string FavoritesText => ShellTexts.FavoritesCard(Snapshot.FavoritesCount);
@@ -235,6 +241,7 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
                 OnPropertyChanged(nameof(HasContinue));
                 OnPropertyChanged(nameof(HasRecent));
                 OnPropertyChanged(nameof(HasFavorites));
+                OnPropertyChanged(nameof(HasRecaps));
             });
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -311,6 +318,8 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
 
     internal bool HasAlbumMenu => _library is not null;
     internal void ShowAlbumMenu(RecentAlbum album) => _library?.ShowAlbumMenu(album.Id);
+    internal void OpenRecap(Core.Recommendations.Recaps.RecapSummary recap) => _navigator.Open(new Stats.RecapRef(recap.Id, recap.Title));
+    internal void OpenRecaps() => _navigator.Open(new Stats.RecapsRef());
     internal void OpenRecentlyAdded() => _navigator.Open(new RecentlyAddedRef());
 
     /// <summary>

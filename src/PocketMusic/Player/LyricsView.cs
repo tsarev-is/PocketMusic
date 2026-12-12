@@ -66,6 +66,7 @@ public sealed class LyricsView : Grid
     private readonly ContentControl _state = new() { Name = "LyricsState", IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
     private readonly Grid _header;
     private readonly Artwork _cover = new(56, 8) { Name = "LyricsCover" };
+    internal Artwork Cover => _cover;
     private readonly TextBlock _title;
     private readonly TextBlock _artist;
     private readonly Button _menu;

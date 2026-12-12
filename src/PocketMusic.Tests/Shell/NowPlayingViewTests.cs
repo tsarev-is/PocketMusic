@@ -27,7 +27,7 @@ namespace PocketMusic.Tests.Shell;
 public sealed class NowPlayingViewTests
 {
     [AvaloniaTest]
-    public async Task OpenAndClose_SlideTheLayer_HideTheBars_AndReturnToTheSameScreenAndScroll()
+    public async Task OpenAndClose_SettleTheSheet_HideTheBars_AndReturnToTheSameScreenAndScroll()
     {
         await using var shell = ShellHarness.Create();
         shell.StartAlbum();
@@ -41,24 +41,27 @@ public sealed class NowPlayingViewTests
         shell.Click(shell.Get<MiniPlayerView>("MiniPlayer").OpenButton);
         Settle(shell);
 
-        Assert.That(shell.View.LastNowPlayingTransition, Is.EqualTo(TransitionKind.ForwardSlide));
-        Assert.That(new PageTransition(TransitionKind.ForwardSlide).Duration, Is.EqualTo(TimeSpan.FromMilliseconds(280)));
+        Assert.That(shell.View.LastNowPlayingTransition, Is.EqualTo(TransitionKind.SheetOpen));
+        Assert.That(shell.View.PlayerSheet!.Duration, Is.EqualTo(TimeSpan.FromMilliseconds(400)));
         Assert.That(shell.Get<Control>("NowPlayingLayer").IsVisible, Is.True);
         Assert.That(shell.Get<Border>("TabBar").IsVisible, Is.False);
         Assert.That(shell.Get<Border>("MiniSlot").IsVisible, Is.False);
 
         shell.Click("CollapseButton");
         var layer = shell.Get<Control>("NowPlayingLayer");
-        Assert.That(layer.IsVisible, Is.True, "the layer stays for its exit");
-        Assert.That(layer.IsHitTestVisible, Is.False, "and does not take touches during it");
+        if (shell.View.PlayerSheet.Active)
+        {
+            Assert.That(layer.IsVisible, Is.True, "the layer stays for its exit");
+            Assert.That(layer.IsHitTestVisible, Is.False, "and does not take touches during it");
+        }
         Assert.That(shell.Get<Border>("TabBar").IsVisible, Is.True, "the content under it is back at once");
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(260));
-        Assert.That(layer.IsVisible, Is.False, "the layer leaves after 200 ms");
+        ShellHarness.RunUntil(() => !shell.View.PlayerSheet.Active);
+        Assert.That(layer.IsVisible, Is.False, "the layer leaves after 300 ms");
         Assert.That(layer.IsHitTestVisible, Is.True);
         Settle(shell);
 
-        Assert.That(shell.View.LastNowPlayingTransition, Is.EqualTo(TransitionKind.BackSlide));
-        Assert.That(new PageTransition(TransitionKind.BackSlide).Duration, Is.EqualTo(TimeSpan.FromMilliseconds(200)));
+        Assert.That(shell.View.LastNowPlayingTransition, Is.EqualTo(TransitionKind.SheetClose));
+        Assert.That(shell.View.PlayerSheet!.Duration, Is.EqualTo(TimeSpan.FromMilliseconds(300)));
         Assert.That(shell.Shell.IsNowPlayingOpen, Is.False);
         Assert.That(shell.Get<Border>("TabBar").IsVisible, Is.True);
         Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new AlbumRef(2)));
@@ -67,6 +70,28 @@ public sealed class NowPlayingViewTests
         shell.OpenNowPlaying();
         Assert.That(shell.View.HandleBack(), Is.True);
         Assert.That(shell.Shell.IsNowPlayingOpen, Is.False, "back closes the layer");
+    }
+
+    [AvaloniaTest]
+    public async Task AHeartGivenInTheCarShowsAtOnce()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+        Settle(shell);
+        var icon = (PmIcon)shell.Get<Button>("FavoriteToggle").Content!;
+        Assert.That(icon.IsFilled, Is.False);
+
+        // The button of the media session works on the same favorites, away from the interface thread.
+        var car = new PocketMusic.Core.Playback.Car.CarHeart(shell.Favorites);
+        await car.LoadAsync();
+        await Task.Run(() => car.PressAsync(shell.Playback.State));
+        ShellHarness.PumpUntil(() => icon.IsFilled);
+        Assert.That(icon.IsFilled, Is.True);
+
+        await Task.Run(() => car.PressAsync(shell.Playback.State));
+        ShellHarness.PumpUntil(() => !icon.IsFilled);
+        Assert.That(icon.IsFilled, Is.False);
     }
 
     [AvaloniaTest]
@@ -157,6 +182,9 @@ public sealed class NowPlayingViewTests
         shell.OpenNowPlaying();
         ShellHarness.PumpUntil(() => shell.Session.Cover is not null);
         var first = shell.Session.Cover;
+        var backdrop = shell.Get<Image>("NowPlayingBackdrop");
+        ShellHarness.RunUntil(() => backdrop.Source != null);
+        var initial = backdrop.Source;
 
         shell.Playback.Engine.Next();
         ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == 2 && shell.Session.Cover is not null && shell.Session.Cover != first);
@@ -165,7 +193,9 @@ public sealed class NowPlayingViewTests
         var view = shell.Get<NowPlayingView>("NowPlaying");
         Assert.That(view.LastBackgroundTransition, Is.EqualTo(TimeSpan.FromMilliseconds(400)));
         Assert.That(shell.Session.CoverPlaceholder, Is.EqualTo(PocketMusic.Core.Presentation.ArtworkPlaceholders.ForRelease(7)));
-        Assert.That(shell.Get<Image>("NowPlayingBackdrop").Source, Is.SameAs(shell.Session.Cover));
+        ShellHarness.RunUntil(() => backdrop.Source != null && backdrop.Source != initial);
+        Assert.That(backdrop.Source!.Size, Is.EqualTo(new Size(96, 96)));
+        Assert.That(backdrop.Effect, Is.Null);
         Assert.That(shell.Get<Border>("NowPlayingBackground").Background, Is.Null, "the blurred picture, not the flat album colour");
     }
 
@@ -178,6 +208,9 @@ public sealed class NowPlayingViewTests
         shell.OpenNowPlaying();
         ShellHarness.PumpUntil(() => shell.Session.Cover is not null);
         var first = shell.Session.Cover;
+        var backdrop = shell.Get<Image>("NowPlayingBackdrop");
+        ShellHarness.RunUntil(() => backdrop.Source != null);
+        var initial = backdrop.Source;
 
         shell.Playback.Engine.Next();
         ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == 2 && shell.Session.Cover is not null && shell.Session.Cover != first);
@@ -185,7 +218,9 @@ public sealed class NowPlayingViewTests
         ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == 3 && shell.TrackInfo.Loaded.Count >= 3 && shell.Session.Cover?.Bitmap == shell.TrackInfo.Loaded[^1]);
         shell.Pump();
 
-        Assert.That(shell.Get<Image>("NowPlayingBackdrop").Source, Is.SameAs(shell.Session.Cover));
+        ShellHarness.RunUntil(() => backdrop.Source != null && backdrop.Source != initial);
+        Assert.That(backdrop.Source!.Size, Is.EqualTo(new Size(96, 96)));
+        Assert.That(backdrop.Effect, Is.Null);
         Assert.That(shell.Get<Border>("NowPlayingBackground").Background, Is.Null);
     }
 

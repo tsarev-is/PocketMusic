@@ -126,6 +126,12 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec) :
     /// </summary>
     public Task<List<long>> IdsAsync(bool playable = false) => ReadAsync((c, sql) => c.Query(
         "SELECT id" + sql.From + (playable ? " WHERE status='visible'" : "") + sql.Order, r => r.GetInt64(0), sql.Parameters));
+
+    /// <summary>
+    /// Reads the playable tracks of a playlist in display order with the stable IDs of their entries: one track may stand in it twice.
+    /// </summary>
+    internal Task<List<(long Track, long Entry)>> EntriesAsync() => ReadAsync((c, sql) => c.Query(
+        "SELECT id,entry_id" + sql.From + " WHERE status='visible'" + sql.Order, r => (r.GetInt64(0), r.GetInt64(1)), sql.Parameters));
 }
 
 /// <summary>

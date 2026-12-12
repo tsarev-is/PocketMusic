@@ -116,6 +116,9 @@ public sealed class DuplicateMerger(LibraryDbWriter writer, LibraryEvents events
         var merge = c.Insert("INSERT INTO duplicate_merge (kept_track_id, created_at) VALUES (@k, @now)", ("@k", kept), ("@now", now));
         // The kept track's own count before the merge (ref_b NULL: it had none), so that the undo takes back only what the merge added.
         Snapshot(c, merge, kept);
+
+        // First: the recaps write their playlists anew, and the rows moved below are those of the other playlists.
+        Recommendations.Recaps.RecapStore.MergeTracks(c, kept, active, now);
         foreach (var other in active)
         {
             var recording = c.Scalar<long>("SELECT recording_id FROM track WHERE id = @id", ("@id", other));
@@ -206,6 +209,9 @@ public sealed class DuplicateMerger(LibraryDbWriter writer, LibraryEvents events
             DELETE FROM feedback WHERE id IN (SELECT ref_a FROM duplicate_merge_move WHERE merge_id = @m AND kind = 'feedback');
             """,
             ("@m", merge), ("@k", kept));
+
+        Recommendations.Recaps.RecapStore.UndoMergeTracks(c, kept.Value, c.Query("SELECT ref_a FROM duplicate_merge_move WHERE merge_id = @m AND kind = 'trashed'",
+            r => r.GetInt64(0), ("@m", merge)), time.GetUtcNow().ToUnixTimeMilliseconds());
 
         // The kept track gives back exactly what the merge added; its plays after the merge stay.
         var moved = c.Scalar<long>(

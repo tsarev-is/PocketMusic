@@ -3,6 +3,7 @@ using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Favorites;
 using PocketMusic.Core.Playback.Journal;
+using PocketMusic.Core.Recommendations.Recaps;
 
 namespace PocketMusic.Home;
 
@@ -26,6 +27,12 @@ public sealed record HomeSnapshot(long TrackCount, IReadOnlyList<ContinueItem> C
     internal bool HasPlayable { get; init; } = TrackCount > 0;
     internal bool ContinuePending { get; init; }
     internal bool RecentPending { get; init; }
+
+    /// <summary>
+    /// Gets the shelf «Итоги»: the recap of the last month and of the year, while they are shown.
+    /// </summary>
+    public IReadOnlyList<RecapSummary> Recaps { get; init; } = [];
+
     internal static HomeSnapshot Loading { get; } = new(0, [], [], 0) { ContinuePending = true, RecentPending = true };
     /// <summary>
     /// Gets an empty home screen.
@@ -83,6 +90,14 @@ public interface IHomeSource
     /// Path of the thumbnail, or <see langword="null"/>.
     /// </returns>
     Task<string?> GetThumbnailAsync(long artworkId);
+
+    /// <summary>
+    /// Follows the clock while the screen is open: what has had its days raises <see cref="Changed"/>.
+    /// </summary>
+    /// <returns>
+    /// Ends the watch, or <see langword="null"/> when nothing depends on the time.
+    /// </returns>
+    IDisposable? WatchClock() => null;
 }
 
 /// <summary>
@@ -106,6 +121,7 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
     private readonly LibraryEvents _events;
     private readonly IArtworkProvider _artwork;
     private readonly LibraryDbWriter? _writer;
+    private readonly RecapStore? _recaps;
 
     /// <summary>
     /// Creates the source.
@@ -128,8 +144,11 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
     /// <param name="writer">
     /// Readiness of the current library database.
     /// </param>
+    /// <param name="recaps">
+    /// The recaps of months and years.
+    /// </param>
     public LibraryHomeSource(ShellQueries queries, IContinueProvider continueProvider, IFavoritesService favorites, LibraryEvents events,
-        IArtworkProvider artwork, LibraryDbWriter? writer = null)
+        IArtworkProvider artwork, LibraryDbWriter? writer = null, RecapStore? recaps = null)
     {
         _queries = queries;
         _continue = continueProvider;
@@ -137,9 +156,11 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
         _events = events;
         _artwork = artwork;
         _writer = writer;
+        _recaps = recaps;
         _continue.Changed += OnContinueChanged;
         _favorites.Changed += OnChanged;
         _events.Changed += OnLibraryChanged;
+        if (_recaps is not null) _recaps.Changed += OnRecapsChanged;
     }
 
     /// <inheritdoc />
@@ -168,8 +189,9 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
             sectionReady(await SnapshotAsync().ConfigureAwait(false));
         await _favorites.EnsureLoadedAsync().ConfigureAwait(false);
         var favorites = await _favorites.GetFavoriteTracksAsync().ConfigureAwait(false);
+        var recaps = _recaps is null ? [] : await _recaps.ShelfAsync().ConfigureAwait(false);
         return new(await count.ConfigureAwait(false), await resume.ConfigureAwait(false), await recent.ConfigureAwait(false), favorites.Count)
-        { HasPlayable = await playable.ConfigureAwait(false) };
+        { HasPlayable = await playable.ConfigureAwait(false), Recaps = recaps };
 
         async Task<HomeSnapshot> SnapshotAsync() => new(
             count.IsCompletedSuccessfully ? await count.ConfigureAwait(false) : 0,
@@ -188,16 +210,22 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
     public Task<string?> GetThumbnailAsync(long artworkId) => _artwork.GetThumbnailAsync(artworkId, ThumbnailSizes.Small);
 
     /// <inheritdoc />
+    public IDisposable? WatchClock() => _recaps?.WatchShelf();
+
+    /// <inheritdoc />
     public void Dispose()
     {
         _continue.Changed -= OnContinueChanged;
         _favorites.Changed -= OnChanged;
         _events.Changed -= OnLibraryChanged;
+        if (_recaps is not null) _recaps.Changed -= OnRecapsChanged;
     }
 
     private void OnContinueChanged(object? sender, IReadOnlyList<ContinueItem> e) => Changed?.Invoke(this, EventArgs.Empty);
 
     private void OnChanged(object? sender, EventArgs e) => Changed?.Invoke(this, EventArgs.Empty);
+
+    private void OnRecapsChanged() => Changed?.Invoke(this, EventArgs.Empty);
 
     private void OnLibraryChanged(object? sender, LibraryChange e) => Changed?.Invoke(this, EventArgs.Empty);
 }

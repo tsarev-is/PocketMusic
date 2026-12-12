@@ -156,6 +156,32 @@ public sealed class EndlessQueue : IDisposable
     /// </returns>
     public async Task<RecommendationOutcome> PlayAsync(RadioSeed seed, string title, CancellationToken cancellationToken = default)
     {
+        var (outcome, queue) = await ComposeAsync(seed, title, cancellationToken).ConfigureAwait(false);
+        if (queue is not null)
+        {
+            await _playback.PlayContext(queue).ConfigureAwait(false);
+        }
+
+        return outcome;
+    }
+
+    /// <summary>
+    /// Chooses the first tracks of a radio and leaves starting them to the caller. Reads only the phone.
+    /// </summary>
+    /// <param name="seed">
+    /// What it starts from.
+    /// </param>
+    /// <param name="title">
+    /// The name shown in «Играет из».
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up before anything is recorded.
+    /// </param>
+    /// <returns>
+    /// The queue with <see cref="RecommendationOutcome.Ready"/>, otherwise why there is none.
+    /// </returns>
+    public async Task<(RecommendationOutcome Outcome, QueueContext? Queue)> ComposeAsync(RadioSeed seed, string title, CancellationToken cancellationToken = default)
+    {
         // «Радио по треку» begins with the track itself, which the owner chose; every other radio with what the app chooses.
         var own = seed.Kind == RadioSeedKind.Track;
         var result = await AskAsync(new RecommendationRequest(seed.Surface, own ? RadioAhead : RadioAhead + 1)
@@ -166,15 +192,14 @@ public sealed class EndlessQueue : IDisposable
         }, cancellationToken).ConfigureAwait(false);
         if (result.Tracks.Count == 0 && !(own && result.Outcome == RecommendationOutcome.OnlySameArtist))
         {
-            return result.Outcome == RecommendationOutcome.Ready ? RecommendationOutcome.NoCandidates : result.Outcome;
+            return (result.Outcome == RecommendationOutcome.Ready ? RecommendationOutcome.NoCandidates : result.Outcome, null);
         }
 
         Forget(seed.Surface);
         var (list, rows, ids) = await RecordAsync(seed.Surface, result, cancellationToken).ConfigureAwait(false);
         var tracks = result.Tracks.Select(t => t.Track.TrackId);
-        await _playback.PlayContext(new QueueContext(seed.ToSource(title), own ? [seed.Id, .. tracks] : tracks.ToArray(), ExposureIds: own ? [0, .. ids] : ids,
-            ListId: list, ListRows: own ? [-1, .. rows] : rows, Order: own ? QueueOrder.Seeded : QueueOrder.App)).ConfigureAwait(false);
-        return RecommendationOutcome.Ready;
+        return (RecommendationOutcome.Ready, new QueueContext(seed.ToSource(title), own ? [seed.Id, .. tracks] : tracks.ToArray(), ExposureIds: own ? [0, .. ids] : ids,
+            ListId: list, ListRows: own ? [-1, .. rows] : rows, Order: own ? QueueOrder.Seeded : QueueOrder.App));
     }
 
     /// <summary>

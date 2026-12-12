@@ -344,19 +344,53 @@ public sealed class ContinueService : IContinueProvider, IDisposable
     /// <inheritdoc />
     public async Task<bool> ResumeAsync(ContinueObjectRef target, CancellationToken cancellationToken = default)
     {
-        if (!_catalogue.CanReadFiles)
+        if (_catalogue.CanReadFiles &&
+            await _repository.GetAsync(target.ObjectType, target.ObjectId, cancellationToken).ConfigureAwait(false) is { Radio: { } seed, RadioTitle: { } title })
+            return _radio is not null && await _radio.PlayAsync(seed, title, cancellationToken).ConfigureAwait(false) == RecommendationOutcome.Ready;
+
+        if (await ContextAsync(target, cancellationToken: cancellationToken).ConfigureAwait(false) is not { } context)
         {
             return false;
+        }
+
+        await _playback.PlayContext(context).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Builds the queue that resumes <paramref name="target"/> from its saved track and position, without starting it.
+    /// </summary>
+    /// <param name="target">
+    /// Object to resume.
+    /// </param>
+    /// <param name="allowed">
+    /// Narrows the tracks further, or <see langword="null"/>. A track it leaves out counts as unavailable: a saved place in it moves to the
+    /// start of the next allowed track.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the reading.
+    /// </param>
+    /// <returns>
+    /// The queue, or <see langword="null"/> if the object is no longer playable or is a radio: a radio is composed anew only by
+    /// <see cref="ResumeAsync"/>.
+    /// </returns>
+    public async Task<QueueContext?> ContextAsync(ContinueObjectRef target,
+        Func<IReadOnlyList<long>, CancellationToken, Task<IReadOnlyList<long>>>? allowed = null, CancellationToken cancellationToken = default)
+    {
+        if (!_catalogue.CanReadFiles)
+        {
+            return null;
         }
 
         var point = await _repository.GetAsync(target.ObjectType, target.ObjectId, cancellationToken).ConfigureAwait(false);
         if (point is null)
         {
-            return false;
+            return null;
         }
 
-        if (point.Radio is { } seed && point.RadioTitle is { } title)
-            return _radio is not null && await _radio.PlayAsync(seed, title, cancellationToken).ConfigureAwait(false) == RecommendationOutcome.Ready;
+        // Composing a radio records what it offers, so reading a queue must not do it.
+        if (point.Radio is not null && point.RadioTitle is not null)
+            return null;
 
         long? generatedPlaylist = null;
         QueueSource source;
@@ -367,7 +401,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
             case ResumeObjectType.Edition:
             {
                 if (_editions is null || await _editions.OpenAsync(target.ObjectId, cancellationToken).ConfigureAwait(false) is not { } edition)
-                    return false;
+                    return null;
 
                 source = EditionCatalog.Source(edition);
                 generatedPlaylist = edition.PlaylistId;
@@ -381,7 +415,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                 var album = await LoadAlbumCandidatesAsync(target.ObjectId, cancellationToken).ConfigureAwait(false);
                 if (album is null)
                 {
-                    return false;
+                    return null;
                 }
 
                 source = new QueueSource(PlaybackSurfaces.Album, target.ObjectId.ToString(CultureInfo.InvariantCulture), album.Value.Title);
@@ -394,7 +428,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                 var playlist = await _playlists.GetPlaylistAsync(target.ObjectId, cancellationToken).ConfigureAwait(false);
                 if (playlist is null || playlist.TrackIds.Count == 0)
                 {
-                    return false;
+                    return null;
                 }
 
                 source = new QueueSource(PlaybackSurfaces.Playlist, target.ObjectId.ToString(CultureInfo.InvariantCulture), playlist.Title);
@@ -406,7 +440,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
             {
                 if (point.SourceTrackIds is not { Count: > 0 } queueIds)
                 {
-                    return false;
+                    return null;
                 }
 
                 source = new QueueSource(PlaybackSurfaces.Tracks, null, QueueTitle);
@@ -415,7 +449,13 @@ public sealed class ContinueService : IContinueProvider, IDisposable
             }
 
             default:
-                return false;
+                return null;
+        }
+
+        if (allowed is not null)
+        {
+            var kept = (await allowed(allCandidates.Where(c => c.IsPlayable).Select(c => c.TrackId).ToArray(), cancellationToken).ConfigureAwait(false)).ToHashSet();
+            allCandidates = allCandidates.Select(c => c with { IsPlayable = c.IsPlayable && kept.Contains(c.TrackId) }).ToArray();
         }
 
         var playableIds = new List<long>(allCandidates.Count);
@@ -437,7 +477,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
 
         if (playableIds.Count == 0)
         {
-            return false;
+            return null;
         }
 
         var (startIndex, startPositionMs) = SelectStartTarget(point, allCandidates, rawToPlayableIndex);
@@ -454,8 +494,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
             await _exposures.EditionAsync(playlistId, playableIds, cancellationToken).ConfigureAwait(false) is { } places)
             context = context with { ListId = places.ListId, ListRows = places.Rows };
 
-        await _playback.PlayContext(context).ConfigureAwait(false);
-        return true;
+        return context;
     }
 
     /// <inheritdoc />

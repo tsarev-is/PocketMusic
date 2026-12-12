@@ -346,6 +346,9 @@ public sealed class ScopedStorageTests
             "AndroidCoverPicker" => method.Name == "Copy",
             "AndroidThumbnailRenderer" => method.Name == "TryRender" && call.Name == "Create",
             "PlaybackService" => method.Name is "MakePlaceholder" or "PreparePlaceholders" && call.Name == "Create",
+            // Pictures for Android Auto, inside the thumbnail cache of the app.
+            "ArtworkProvider" => method.Name == "Publish" && call.Name is ("Move" or "Delete") || method.Name == "Folder" && call.Name == "CreateDirectory"
+                || method.Name.StartsWith("<Placeholder>") && call.Name == "Create",
             "AndroidSettingsDiagnostics" => site.Contains("<ExportAsync>") && call.Name == "Delete",
             "DataSafetyDebug" => method.Name == "RenameProbe" || site.Contains("<StageAsync>") && call.Name == "CreateDirectory",
             // The debug check of an upgrade works in a folder of its own inside the cache of the app.

@@ -21,9 +21,14 @@ public enum SwipeDirection
     Down,
 
     /// <summary>
-    /// The movement is upward or diagonal.
+    /// The movement is diagonal or in a vertical direction unsupported by this surface.
     /// </summary>
     Other,
+
+    /// <summary>
+    /// An upward drag from the mini player.
+    /// </summary>
+    Up,
 }
 
 /// <summary>
@@ -35,6 +40,18 @@ public static class SwipeDirectionLock
     /// The distance in device-independent units at which the direction is chosen.
     /// </summary>
     public const int Distance = 16;
+    private const int MiniPlayerDistance = 8;
+    private const double MiniPlayerAxisRatio = 1.5;
+
+    /// <summary>
+    /// The mini player gives the first decisive axis the whole gesture.
+    /// </summary>
+    public static SwipeDirection MiniPlayer(double x, double y)
+    {
+        if (Math.Max(Math.Abs(x), Math.Abs(y)) < MiniPlayerDistance) return SwipeDirection.Pending;
+        if (-y > MiniPlayerAxisRatio * Math.Abs(x)) return SwipeDirection.Up;
+        return Math.Abs(x) > MiniPlayerAxisRatio * Math.Abs(y) ? SwipeDirection.Horizontal : SwipeDirection.Other;
+    }
 
     /// <summary>
     /// Classifies the displacement from the starting point.

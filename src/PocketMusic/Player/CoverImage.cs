@@ -18,6 +18,27 @@ namespace PocketMusic.Player;
 public sealed class CoverImage(Bitmap bitmap, bool owned = true) : IImage, IDisposable
 {
     private Bitmap? _bitmap = bitmap;
+    private int _leases;
+    private bool _disposed;
+
+    // A held gesture can outlast the session's delay for releasing the previous track.
+    internal IDisposable Retain()
+    {
+        _leases++;
+        return new Lease(this);
+    }
+
+    private sealed class Lease(CoverImage image) : IDisposable
+    {
+        private bool _returned;
+
+        public void Dispose()
+        {
+            if (_returned) return;
+            _returned = true;
+            if (--image._leases == 0 && image._disposed) image.Dispose();
+        }
+    }
 
     /// <summary>
     /// Gets the decoded cover, or <see langword="null"/> once released.
@@ -46,6 +67,8 @@ public sealed class CoverImage(Bitmap bitmap, bool owned = true) : IImage, IDisp
     /// </summary>
     public void Dispose()
     {
+        _disposed = true;
+        if (_leases != 0) return;
         var current = _bitmap;
         _bitmap = null;
         if (owned)

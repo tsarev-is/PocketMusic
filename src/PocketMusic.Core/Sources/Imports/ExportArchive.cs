@@ -5,7 +5,7 @@ using PocketMusic.Core.Library.Import;
 
 namespace PocketMusic.Core.Sources.Imports;
 
-public enum ExportArchiveKind { Unknown, SpotifyAccount, SpotifyHistory, Takeout }
+public enum ExportArchiveKind { Unknown, SpotifyAccount, SpotifyHistory, Takeout, VkArchive }
 
 public sealed record ExportAlbum(string Artist, string Title, string? SourceId);
 public sealed record ExportArtist(string Name, string? SourceId);
@@ -14,6 +14,7 @@ public sealed record LibraryExport(
     IReadOnlyList<ExportPlaylist> Playlists, IReadOnlyList<ExportTrack> SavedTracks,
     IReadOnlyList<ExportAlbum> Albums, IReadOnlyList<ExportArtist> Artists, int Podcasts = 0)
 {
+    public VkArchiveReport? Skipped { get; init; }
     public bool Empty => Playlists.Count + SavedTracks.Count + Albums.Count + Artists.Count == 0;
 }
 
@@ -40,12 +41,22 @@ public static class ExportArchive
 
     public static ExportArchiveKind Recognize(IEnumerable<string> entryNames)
     {
-        var kinds = entryNames.Select(Classify).ToHashSet();
+        var kinds = new HashSet<FileKind>();
+        var index = false;
+        var section = false;
+        foreach (var name in entryNames)
+        {
+            kinds.Add(Classify(name));
+            index |= name.Equals("index.html", StringComparison.OrdinalIgnoreCase);
+            section |= VkArchive.IsSection(name);
+        }
         if (kinds.Contains(FileKind.SpotifyPlaylist) || kinds.Contains(FileKind.SpotifyLibrary) || kinds.Contains(FileKind.SpotifyHistory))
             return ExportArchiveKind.SpotifyAccount;
         if (kinds.Any(kind => kind >= FileKind.TakeoutHistory))
             return ExportArchiveKind.Takeout;
-        return kinds.Contains(FileKind.ExtendedHistory) ? ExportArchiveKind.SpotifyHistory : ExportArchiveKind.Unknown;
+        if (kinds.Contains(FileKind.ExtendedHistory))
+            return ExportArchiveKind.SpotifyHistory;
+        return index && section ? ExportArchiveKind.VkArchive : ExportArchiveKind.Unknown;
     }
 
     public static ExportArchiveKind Recognize(string path)
@@ -74,12 +85,7 @@ public static class ExportArchive
             kind = Recognize(zip.Entries.Select(entry => entry.FullName));
             if (kind == ExportArchiveKind.Unknown)
                 return Empty(kind, ExportProblem.Unrecognized);
-            var allowedEntries = zip.Entries.Where(entry => Allowed(Classify(entry.FullName), kind)).ToArray();
-            var limits = ZipLimits.Default;
-            if (zip.Entries.Count > limits.MaxEntries || allowedEntries.Any(entry => entry.IsEncrypted ||
-                ZipExtractor.IsUnsafePath(entry.FullName.Replace('\\', '/')) ||
-                entry.Length > 64L * 1024 * 1024 ||
-                ZipExtractor.ExceedsRatio(limits, entry.CompressedLength, entry.Length)))
+            if (Refused(zip, kind))
                 return Empty(kind, ExportProblem.Unsafe);
             file.Position = 0;
             var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, token).ConfigureAwait(false));
@@ -91,19 +97,45 @@ public static class ExportArchive
         }
     }
 
-    internal static Task<LibraryExport> ReadArchiveEntriesAsync(ZipArchive archive, IProgress<ParseProgress>? progress,
-        CancellationToken token)
+    internal static bool Refused(ZipArchive zip, ExportArchiveKind kind)
     {
-        var entries = archive.Entries.Select(entry => (entry.FullName, (Func<Stream>)(() =>
-            new LimitedEntryStream(entry.Open(), entry, ZipLimits.Default))));
-        return ReadEntriesAsync(entries, progress, token);
+        var limits = ZipLimits.Default;
+        var vk = kind == ExportArchiveKind.VkArchive;
+        if (zip.Entries.Count > (vk ? VkArchive.DirectoryLimit : limits.MaxEntries))
+            return true;
+        var pages = 0;
+        long total = 0;
+        foreach (var entry in zip.Entries)
+        {
+            var name = entry.FullName;
+            if (vk && VkArchive.UnsafePath(name))
+                return true;
+            if (vk ? !VkArchive.IsPage(name) : !Allowed(Classify(name), kind))
+                continue;
+            if (++pages > limits.MaxEntries || entry.IsEncrypted || ZipExtractor.IsUnsafePath(name) ||
+                entry.Length > 64L * 1024 * 1024 || (total += entry.Length) > limits.MaxTotalBytes ||
+                ZipExtractor.ExceedsRatio(limits, entry.CompressedLength, entry.Length))
+                return true;
+        }
+        return false;
     }
 
-    internal static async Task<LibraryExport> ReadEntriesAsync(IEnumerable<(string Name, Func<Stream> Open)> entries,
-        IProgress<ParseProgress>? progress, CancellationToken token)
+    internal static Task<LibraryExport> ReadArchiveEntriesAsync(ZipArchive archive, IProgress<ParseProgress>? progress,
+        CancellationToken token) =>
+        ReadEntriesAsync(archive.Entries, entry => entry.FullName,
+            entry => new LimitedEntryStream(entry.Open(), entry, ZipLimits.Default), progress, token);
+
+    internal static Task<LibraryExport> ReadEntriesAsync(IEnumerable<(string Name, Func<Stream> Open)> entries,
+        IProgress<ParseProgress>? progress, CancellationToken token) =>
+        ReadEntriesAsync(entries.ToList(), entry => entry.Name, entry => entry.Open(), progress, token);
+
+    private static async Task<LibraryExport> ReadEntriesAsync<T>(IReadOnlyList<T> entries, Func<T, string> nameOf,
+        Func<T, Stream> open, IProgress<ParseProgress>? progress, CancellationToken token)
     {
-        var files = entries.Select(entry => (entry.Name, entry.Open, Kind: Classify(entry.Name))).ToList();
-        var kind = Recognize(files.Select(entry => entry.Name));
+        var kind = Recognize(entries.Select(nameOf));
+        if (kind == ExportArchiveKind.VkArchive)
+            return await VkArchive.ReadAsync(entries, nameOf, open, progress, token).ConfigureAwait(false);
+        var files = entries.Select(entry => (File: entry, Kind: Classify(nameOf(entry)))).ToList();
         var hasHistory = files.Any(entry => entry.Kind is FileKind.SpotifyHistory or FileKind.ExtendedHistory or FileKind.TakeoutHistory);
         var playlists = new List<ExportPlaylist>();
         var saved = new List<ExportTrack>();
@@ -116,7 +148,7 @@ public static class ExportArchive
         foreach (var entry in allowed)
         {
             token.ThrowIfCancellationRequested();
-            await using var stream = entry.Open();
+            await using var stream = open(entry.File);
             if (entry.Kind is FileKind.SpotifyPlaylist or FileKind.SpotifyLibrary)
             {
                 LibraryExport result;
@@ -162,7 +194,7 @@ public static class ExportArchive
                     if (entry.Kind == FileKind.Playlist)
                     {
                         var tracks = rows.Skip(1).Select(row => ReadVideo(headers, row)).OfType<ExportTrack>().ToArray();
-                        playlists.Add(new(PlaylistTitle(entry.Name), tracks)
+                        playlists.Add(new(PlaylistTitle(nameOf(entry.File)), tracks)
                         {
                             SourceId = rows.Skip(1).Select(row => Cell(headers, row, PlaylistHeaders)).FirstOrDefault(id => id is not null),
                         });

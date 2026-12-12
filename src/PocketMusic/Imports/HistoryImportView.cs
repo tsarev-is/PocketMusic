@@ -169,7 +169,7 @@ public sealed class HistoryImportView : UserControl
     {
         var phase = _model.Phase;
         _interrupted.IsVisible = _model.ShowInterrupted;
-        if (_transfer is not null) _transfer.IsVisible = phase == HistoryImportPhase.Intro;
+        if (_transfer is not null) _transfer.IsVisible = phase == HistoryImportPhase.Intro || phase == HistoryImportPhase.Error && _model.IsVkArchive;
         _supported.IsVisible = phase == HistoryImportPhase.Intro;
         _howTo.IsVisible = phase == HistoryImportPhase.Intro;
         _pick.IsVisible = phase is HistoryImportPhase.Intro or HistoryImportPhase.Error;

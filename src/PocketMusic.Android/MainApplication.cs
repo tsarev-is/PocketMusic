@@ -109,6 +109,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         Services.GetRequiredService<PocketMusic.Core.Recommendations.Endless.EndlessQueue>().Start();
         PocketMusic.Stats.StatisticsView.Register(Services.GetRequiredService<PageRegistry>(),
             () => Services.GetRequiredService<PocketMusic.Stats.StatisticsViewModel>());
+        PocketMusic.Stats.RecapsView.Register(Services.GetRequiredService<PageRegistry>(), Services);
+        PocketMusic.Stats.RecapView.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Editions.EditionPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         SettingsPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Upgrades.UpgradePages.Register(Services.GetRequiredService<PageRegistry>(), Services);
@@ -426,6 +428,12 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Editions.OfferActions>();
         services.AddSingleton<PocketMusic.Editions.RadioActions>();
 
+        // «Итоги» of a month and «Мой год»: made of the listening journal on the phone; a picture only by a press.
+        services.AddSingleton<PocketMusic.Core.Recommendations.Recaps.RecapStore>();
+        services.AddSingleton<PocketMusic.Core.Recommendations.Recaps.RecapService>();
+        services.AddSingleton(sp => new SharedImageFiles(Path.Combine(context.CacheDir!.AbsolutePath, AndroidShareImage.Folder), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<IShareImage, AndroidShareImage>();
+
         // App shell: tabs, mini player, «Сейчас играет», queue, home, lyrics. ShellNavigator replaces NoImportNavigator.
         services.AddSingleton<AndroidAppLifecycle>();
         services.AddSingleton<IAppLifecycle>(sp => sp.GetRequiredService<AndroidAppLifecycle>());
@@ -461,6 +469,15 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<IRestoreParticipant, PocketMusic.Core.Search.Index.SearchRestoreParticipant>();
         services.AddSingleton<PocketMusic.Core.Search.SearchService>();
         services.AddSingleton<PocketMusic.Core.Search.SearchHistory>();
+
+        // Android Auto: the tree, the voice and the covers over the collection only.
+        services.AddSingleton(sp => new PocketMusic.Core.Playback.Car.CarCatalogue(sp.GetRequiredService<LibraryDbWriter>(),
+            sp.GetRequiredService<PocketMusic.Core.Library.Ui.LibraryCatalogue>(), sp.GetRequiredService<PocketMusic.Core.Recommendations.Editions.EditionStore>(),
+            sp.GetRequiredService<PocketMusic.Core.Search.Index.ISearchIndexStatus>(), sp.GetRequiredService<ILogger<PocketMusic.Core.Search.SearchService>>(),
+            sp.GetRequiredService<TimeProvider>(),
+            () => sp.GetRequiredService<IStorageAccess>().AwaitingUpgradeGrant || sp.GetRequiredService<IDatabaseProblemSource>().Problem is not null));
+        services.AddSingleton<PocketMusic.Core.Playback.Car.CarBrowseTree>();
+        services.AddSingleton<PocketMusic.Core.Playback.Car.CarPlayback>();
         services.AddSingleton<PocketMusic.Android.Search.AndroidSpeechInput>();
         services.AddSingleton<ISpeechInput>(sp => sp.GetRequiredService<PocketMusic.Android.Search.AndroidSpeechInput>());
         services.AddSingleton<PocketMusic.Search.ISearchHost, PocketMusic.Search.SearchHost>();
@@ -727,6 +744,15 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         var logger = services.GetRequiredService<ILogger<MainApplication>>();
         try
         {
+            try
+            {
+                services.GetRequiredService<PocketMusic.Core.Sources.Imports.HistoryExportCache>().ClearPreviousCopies();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(exception, "Could not clear previous export copies.");
+            }
+
             // The watcher follows the collection status: it starts once the folders exist, after any grant or retry.
             services.GetRequiredService<CollectionWatcher>();
 
@@ -805,6 +831,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             await services.GetRequiredService<SoulseekSession>().Ready.ConfigureAwait(false);
             RecommendationScheduler.Start(services.GetRequiredService<Context>(), services);
             EditionScheduler.Start(services.GetRequiredService<Context>(), services);
+            RecapScheduler.EnsureScheduled(services.GetRequiredService<Context>(), services);
             StartFollowChecks(services);
 
             // A returned network, a granted access or a freed volume lets waiting jobs go on without a touch.

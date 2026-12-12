@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Recommendations.Recaps;
 using PocketMusic.Core.Recommendations.Stats;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Shell;
@@ -26,7 +27,7 @@ internal sealed record RankedItem(int Rank, string Name, string Count, string Sp
 /// </summary>
 public sealed class StatisticsViewModel(
     IStatistics statistics, IAppSettings settings, INavigator navigator, ShellViewModel shell,
-    IPlaybackService playback, TimeProvider clock, ILogger<StatisticsViewModel> logger) : ObservableObject
+    IPlaybackService playback, TimeProvider clock, ILogger<StatisticsViewModel> logger, RecapStore? recaps = null) : ObservableObject
 {
     private const string SegmentKey = "stats.segment";
     private const string DaysKey = "stats.listening";
@@ -41,6 +42,13 @@ public sealed class StatisticsViewModel(
     internal IReadOnlyList<StatsRow> Rows { get; private set; } = [];
     internal TabViewModel Home { get; } = shell.Tabs.Single(tab => tab.Id == TabId.Home);
     internal RelayCommand Library { get; } = new(() => shell.SelectTab(TabId.Library));
+
+    /// <summary>
+    /// Whether the app makes recaps: then the page has the section «Итоги».
+    /// </summary>
+    internal bool HasRecaps { get; } = recaps is not null;
+
+    internal void OpenRecaps() => navigator.Open(new RecapsRef());
 
     private static T Restore<T>(string? value, T fallback) where T : struct, Enum =>
         Enum.TryParse<T>(value, out var saved) && Enum.IsDefined(saved) ? saved : fallback;

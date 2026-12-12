@@ -68,7 +68,8 @@ public sealed class ShellView : UserControl, IShellSurface
     private FolderStepView? _folders;
     private MiniPlayerView? _mini;
     private NowPlayingView? _nowPlaying;
-    private double _swipeExitOffset;
+    private readonly Canvas _coverLayer = new() { Name = "CoverLayer", IsHitTestVisible = false };
+    internal NowPlayingSheet? PlayerSheet { get; private set; }
     private LyricsView? _lyrics;
     private bool _fullScreen;
     private IDisposable? _lyricsCover;
@@ -77,8 +78,8 @@ public sealed class ShellView : UserControl, IShellSurface
     private TopLevel? _topLevel;
     private CancellationTokenSource? _transition;
     private PageTransition? _running;
-    private DispatcherTimer? _coverTimer;
-    private Action? _coverDone;
+    private SharedElementTransition? _lyricsFlight;
+    private Action? _finishLyrics;
 
     /// <summary>
     /// Creates the shell; the view model comes as the data context.
@@ -214,7 +215,8 @@ public sealed class ShellView : UserControl, IShellSurface
         // The cancelled transition settles its pages at once: settled later, it would hide a page the next one just showed.
         _running?.Finish();
         _running = null;
-        CompleteCoverTimer();
+        PlayerSheet?.Finish();
+        _finishLyrics?.Invoke();
     }
 
     /// <summary>
@@ -277,6 +279,10 @@ public sealed class ShellView : UserControl, IShellSurface
 
     private void Build()
     {
+        PlayerSheet = null;
+        _mini = null;
+        _nowPlaying = null;
+        _miniSlot.Child = null;
         _page.Children.Clear();
         _content.Children.Clear();
         _statusSlot.Children.Clear();
@@ -334,19 +340,17 @@ public sealed class ShellView : UserControl, IShellSurface
         {
             _nowPlaying = new NowPlayingView(nowPlaying) { Snackbars = model.Snackbars, Clock = Clock };
             _nowPlaying.SetGestureExclusion(new GestureZone(this));
-            _nowPlaying.CollapseSwipe.Started += UpdateCovered;
-            _nowPlaying.CollapseSwipe.Returned += UpdateCovered;
-            _nowPlaying.CollapseSwipe.Committed += offset =>
+            if (_mini is not null)
             {
-                _swipeExitOffset = offset;
-                model.CloseNowPlaying();
-            };
+                PlayerSheet = new NowPlayingSheet(model, _nowPlayingLayer, _tabBar, _mini, _nowPlaying, _coverLayer, UpdateCovered);
+            }
             _nowPlayingLayer.Children.Add(new ThemeVariantScope { RequestedThemeVariant = ThemeVariant.Dark, Child = _nowPlaying });
             _lyricsLayer.Children.Add(new ThemeVariantScope { Name = "LyricsScope", RequestedThemeVariant = ThemeVariant.Dark });
         }
 
         Overlay(_nowPlayingLayer);
         Overlay(_lyricsLayer);
+        Overlay(_coverLayer);
 
         // The first-run step «Ваша музыка» covers everything; «Дайте доступ» replaces only the content of the tabs.
         _gate = new AccessGateView { Name = "AccessGate", DataContext = model.AccessGate };
@@ -622,6 +626,7 @@ public sealed class ShellView : UserControl, IShellSurface
             return;
         }
 
+        FinishTransitions();
         if (ReferenceEquals(model.Surface, this))
         {
             model.Surface = null;
@@ -862,103 +867,21 @@ public sealed class ShellView : UserControl, IShellSurface
         }
     }
 
-    /// <summary>
-    /// Opens «Сейчас играет» from below in 280 ms and closes it in 200 ms; without animations a short fade.
-    /// </summary>
     private void ToggleNowPlaying()
     {
-        if (_model is not { } model)
-        {
-            return;
-        }
-
+        if (_model is not { } model) return;
         var open = model.IsNowPlayingOpen;
-        var kind = !Ui.Animations ? TransitionKind.ReducedFade : open ? TransitionKind.ForwardSlide : TransitionKind.BackSlide;
-        LastNowPlayingTransition = kind;
-        var swipeOffset = _swipeExitOffset;
-        _swipeExitOffset = 0;
-        var duration = !open && swipeOffset > 0 && Ui.Animations
-            ? DownwardSwipe.ExitDuration : new PageTransition(kind).Duration;
-        if (open || swipeOffset == 0 || kind != TransitionKind.ReducedFade)
-            _nowPlaying?.CollapseSwipe.Reset();
-        _coverTimer?.Stop();
-        if (open)
+        LastNowPlayingTransition = !Ui.Animations ? TransitionKind.ReducedFade :
+            open ? TransitionKind.SheetOpen : TransitionKind.SheetClose;
+        if (!open)
         {
-            _nowPlayingLayer.IsVisible = true;
-            _nowPlayingLayer.IsHitTestVisible = true;
-            _nowPlaying?.SyncPosition();
-            _nowPlayingLayer.UpdateLayout();
-            if (kind == TransitionKind.ReducedFade)
-            {
-                MotionTimes.Animate(_nowPlayingLayer, "Opacity", duration, 0, 1);
-            }
-            else
-            {
-                MotionTimes.SlideY(_nowPlayingLayer, duration, Bounds.Height, 0);
-            }
-
-            Ui.Service<HostAppearance>()?.ApplyBars(true);
-            StartCoverTimer(duration, UpdateCovered);
-            _nowPlaying?.MenuButton.Focus();
-        }
-        else
-        {
-            // The layer stays visible until its exit is over, out of reach of touch; the content under it is back at once. A
-            // request for the lyrics still reading the file is dropped.
-            _nowPlayingLayer.IsHitTestVisible = false;
             model.NowPlaying?.CloseLyrics();
-            StartCoverTimer(duration, () =>
-            {
-                if (_model?.IsNowPlayingOpen == false)
-                {
-                    _nowPlayingLayer.IsVisible = false;
-                    _nowPlaying?.CollapseSwipe.Reset();
-                    _nowPlayingLayer.IsHitTestVisible = true;
-                }
-            });
-            UpdateCovered();
-            if (kind == TransitionKind.ReducedFade)
-            {
-                MotionTimes.Animate(_nowPlayingLayer, "Opacity", duration, 1, 0);
-            }
-            else
-            {
-                MotionTimes.SlideY(_nowPlayingLayer, duration, swipeOffset, Bounds.Height);
-            }
-
-            Ui.Service<HostAppearance>()?.ApplyBars(_fullScreen || ActualThemeVariant == ThemeVariant.Dark);
-            _mini?.OpenButton.Focus();
+            _finishLyrics?.Invoke();
         }
-    }
-
-    /// <summary>
-    /// The content under «Сейчас играет» is hidden, or the layer itself, once its motion is over.
-    /// </summary>
-    /// <param name="duration">
-    /// The length of the motion.
-    /// </param>
-    /// <param name="done">
-    /// What happens at its end.
-    /// </param>
-    private void StartCoverTimer(TimeSpan duration, Action done)
-    {
-        _coverTimer = new DispatcherTimer { Interval = duration };
-        _coverDone = done;
-        _coverTimer.Tick += (_, _) => CompleteCoverTimer();
-        _coverTimer.Start();
-    }
-
-    private void CompleteCoverTimer()
-    {
-        if (_coverTimer?.IsEnabled != true)
-        {
-            return;
-        }
-
-        _coverTimer.Stop();
-        var done = _coverDone;
-        _coverDone = null;
-        done?.Invoke();
+        PlayerSheet?.Settle();
+        Ui.Service<HostAppearance>()?.ApplyBars(open || _fullScreen || ActualThemeVariant == ThemeVariant.Dark);
+        if (open) _nowPlaying?.MenuButton.Focus();
+        else _mini?.OpenButton.Focus();
     }
 
     /// <summary>
@@ -974,8 +897,8 @@ public sealed class ShellView : UserControl, IShellSurface
 
         var covered = model.IsContentCovered || model.AccessGate.Mode == AccessGateMode.FirstRun;
         var gated = model.IsTabContentGated;
-        var nowPlaying = model.IsNowPlayingOpen && _coverTimer?.IsEnabled != true;
-        var under = nowPlaying && _nowPlaying?.CollapseSwipe.IsMoving != true;
+        var moving = PlayerSheet?.Active == true;
+        var under = model.IsNowPlayingOpen && !moving;
         var full = !covered && !gated && IsFullScreenOnTop;
         _statusSlot.IsVisible = !covered && !gated && !under && !full;
         HostStatus();
@@ -1007,12 +930,8 @@ public sealed class ShellView : UserControl, IShellSurface
                 && model.AccessGate.Mode == AccessGateMode.Gate;
         }
         Grid.SetRowSpan(_gate, model.AccessGate.Mode == AccessGateMode.FirstRun ? 3 : 1);
-        if (!model.IsNowPlayingOpen && _coverTimer?.IsEnabled != true)
-        {
-            _nowPlayingLayer.IsVisible = false;
-        }
-
-        _nowPlayingLayer.IsVisible = _nowPlayingLayer.IsVisible && !covered;
+        _nowPlayingLayer.IsVisible = (model.IsNowPlayingOpen || moving) && !covered;
+        _coverLayer.IsVisible = !covered;
         UpdateSnackbarSlot();
     }
 
@@ -1229,20 +1148,7 @@ public sealed class ShellView : UserControl, IShellSurface
 
         if (!nowPlaying.IsLyricsOpen)
         {
-            _lyricsLayer.IsVisible = false;
-            if (_lyricsLayer.Children.FirstOrDefault() is ThemeVariantScope scope)
-            {
-                scope.Child = null;
-            }
-
-            _lyrics = null;
-            _lyricsCover?.Dispose();
-            _lyricsCover = null;
-            if (_nowPlaying is not null)
-            {
-                _nowPlaying.IsVisible = true;
-                (_nowPlaying.LyricsButton.IsVisible ? _nowPlaying.LyricsButton : _nowPlaying.MenuButton).Focus();
-            }
+            TransitionLyrics(false);
         }
     }
 
@@ -1270,10 +1176,7 @@ public sealed class ShellView : UserControl, IShellSurface
 
             ShowLyrics(lyrics);
 
-            // The plain page transition (no shared cover); with «удалить анимацию» a fade of 120 ms.
-            var transition = new PageTransition(Ui.Animations ? TransitionKind.ForwardSlide : TransitionKind.ReducedFade);
-            _ = transition.Start(null, _lyricsLayer, true, CancellationToken.None);
-            HideUnderLyrics(transition.Duration);
+            TransitionLyrics(true);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -1281,32 +1184,40 @@ public sealed class ShellView : UserControl, IShellSurface
         }
     }
 
-    /// <summary>
-    /// Once the lyrics cover «Сейчас играет», it is hidden under them: out of reach for touch and the screen reader, which would
-    /// otherwise walk its controls behind the page.
-    /// </summary>
-    /// <param name="delay">
-    /// The fade of the lyrics, while «Сейчас играет» still shows through.
-    /// </param>
-    private void HideUnderLyrics(TimeSpan delay)
+    private void TransitionLyrics(bool opening)
     {
-        _lyricsCover?.Dispose();
-        _lyricsCover = null;
-        if (delay <= TimeSpan.Zero)
+        _finishLyrics?.Invoke();
+        if (_nowPlaying is not { } player || _lyrics is not { } lyrics) return;
+        PlayerSheet?.Finish();
+        player.IsVisible = true;
+        _lyricsLayer.IsHitTestVisible = opening;
+        _lyricsLayer.UpdateLayout();
+        var duration = Ui.Animations ? MotionTimes.Medium : MotionTimes.Reduced;
+        if (Ui.Animations && player.Cover.Bounds.Width > 0)
         {
-            Hide();
-            return;
+            var image = _model?.NowPlaying?.Session.Cover;
+            _lyricsFlight = new SharedElementTransition(_coverLayer, lyrics.Cover, player.Cover, player.CoverHost, image, image?.Retain());
+            var spring = new SpringEasing(opening ? 1 : 0, opening ? 0 : 1, 0, duration);
+            _lyricsFlight.Animate(duration, spring.Ease);
         }
+        MotionTimes.Animate(_lyricsLayer, "Opacity", duration, opening ? 0 : 1, opening ? 1 : 0);
+        if (!opening) (player.LyricsButton.IsVisible ? player.LyricsButton : player.MenuButton).Focus();
+        _finishLyrics = Finish;
+        _lyricsCover = DispatcherTimer.RunOnce(Finish, duration);
 
-        _lyricsCover = DispatcherTimer.RunOnce(Hide, delay);
-
-        void Hide()
+        void Finish()
         {
+            _lyricsCover?.Dispose();
             _lyricsCover = null;
-            if (_lyrics is not null && _nowPlaying is not null)
-            {
-                _nowPlaying.IsVisible = false;
-            }
+            _finishLyrics = null;
+            _lyricsFlight?.Dispose();
+            _lyricsFlight = null;
+            MotionTimes.RestoreOpacity(_lyricsLayer);
+            player.IsVisible = !opening;
+            if (opening) return;
+            _lyricsLayer.IsVisible = false;
+            if (_lyricsLayer.Children.FirstOrDefault() is ThemeVariantScope scope) scope.Child = null;
+            _lyrics = null;
         }
     }
 
@@ -1317,6 +1228,7 @@ public sealed class ShellView : UserControl, IShellSurface
             return;
         }
 
+        _finishLyrics?.Invoke();
         _lyrics = new LyricsView(lyrics, nowPlaying.CloseLyrics) { Sheets = _sheets, Snackbars = _model?.Snackbars };
         _lyrics.SetInsets(_insets.SafeArea);
         scope.Child = _lyrics;

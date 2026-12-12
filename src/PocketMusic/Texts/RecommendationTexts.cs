@@ -117,6 +117,7 @@ public static class RecommendationTexts
         (ExplanationKind.NewInStyle, _) => "Новинка в стиле, который вы слушаете",
         (ExplanationKind.InCollection, { } subject) => $"В вашей коллекции много треков {subject} или они добавлены недавно",
         (ExplanationKind.InCollection, _) => "Из вашей коллекции",
+        (ExplanationKind.RecapTop, _) => RecapTexts.Top(reason.Detail),
         _ => "Пробуем новое",
     };
 

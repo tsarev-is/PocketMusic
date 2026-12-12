@@ -40,7 +40,8 @@ public sealed partial class HomeView
                     _sections.Children.Add(_continue);
                     break;
                 case HomeSection.Recent:
-                    _sections.Children.Add(_recent);
+                    // «Итоги» keep their place right after the editions.
+                    _sections.Children.AddRange([_recaps, _recent]);
                     _recentNear = !_model.HasSurfaces;
                     _recent.EffectiveViewportChanged += (_, e) =>
                     {

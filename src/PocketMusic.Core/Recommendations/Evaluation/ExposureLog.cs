@@ -151,6 +151,7 @@ public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, Excl
                 $"""
                 SELECT p.id || ':' || p.modified_at, coalesce(p.source, p.kind), i.pos, i.track_id, i.reason_json, i.score_json
                 FROM playlist_item i JOIN playlist p ON p.id = i.playlist_id WHERE p.id = @id AND p.kind = 'generated' AND i.track_id IN {tracks}
+                    AND coalesce(p.source, '') NOT LIKE '{Recaps.RecapNames.SourcePrefix}%'
                 """,
                 r => (List: r.GetString(0), Surface: r.GetString(1), Position: r.GetInt32(2), Track: r.GetInt64(3), Reason: r.GetStringOrNull(4), Score: r.GetStringOrNull(5)),
                 [("@id", playlistId), .. parameters]))

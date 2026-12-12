@@ -7,6 +7,11 @@ internal static class AccountTransferTexts
 {
     internal const string Transfer = "Перенести библиотеку";
     internal const string History = "Импорт истории";
+    internal const string Vk = "VK · Архив данных";
+    internal const string VkHelp = "На vk.com/data_protection запросите архив данных. Отметьте раздел с музыкой, остальные можно не отмечать. Архив готовится от нескольких часов до нескольких дней, ссылка на скачивание действует недолго. Приложение в VK не входит.";
+    internal const string VkNoHistory = "В архиве VK нет истории прослушиваний";
+    internal const string VkGaps = "Альбомов и исполнителей в архиве VK нет";
+    internal const string Structure = "Отчёт о структуре";
     internal const string Spotify = "Spotify · Данные аккаунта";
     internal const string Takeout = "YouTube Music · Google Takeout";
     internal const string SpotifyHelp = "На spotify.com откройте «Аккаунт», затем «Конфиденциальность» и «Данные аккаунта». Если страница не открывается, напишите на privacy@spotify.com. Архив готовится несколько дней.";
@@ -33,8 +38,13 @@ internal static class AccountTransferTexts
         + "Архив и идентификаторы Spotify и YouTube остаются на телефоне. Автозагрузка выключена.";
     internal const string ImportedArtists = "Из Spotify / YouTube Music";
 
-    internal static string Problem(LibraryExport export) => export.Problem switch
+    internal static string Problem(LibraryExport export, bool vk = false) => export.Problem switch
     {
+        ExportProblem.VkNoMusic => "В архиве нет музыки · Запросите архив заново и отметьте раздел с музыкой",
+        ExportProblem.VkUnknownFormat => "Не удалось разобрать музыку в архиве · Возможно, VK изменил формат",
+        ExportProblem.Unrecognized when vk => "Не похоже на архив данных VK",
+        ExportProblem.Unsafe when export.Kind == ExportArchiveKind.VkArchive => "Архив повреждён или небезопасен",
+        ExportProblem.None when export.Kind == ExportArchiveKind.VkArchive => "В архиве нет музыки для переноса",
         ExportProblem.Corrupt => Damaged,
         ExportProblem.Unsafe => "Не удалось открыть архив · Превышены ограничения или есть защищённые файлы",
         ExportProblem.Unrecognized => Unrecognized,
@@ -60,6 +70,8 @@ internal static class AccountTransferTexts
                 new RuPlural("сохранённая песня", "сохранённые песни", "сохранённых песен").Count(numbers.Saved));
         else
             parts.Add(numbers.Saved == 0 ? "Сохранённых треков в архиве нет" : RuNumber.Format(numbers.Saved) + " сохранённых");
+        if (kind == ExportArchiveKind.VkArchive)
+            return string.Join(" · ", parts);
         parts.Add(numbers.Albums == 0 ? "Альбомов в архиве нет" :
             RuPlural.Album.Count(numbers.Albums) + $" ({RuNumber.Format(numbers.OwnedAlbums)} есть, {RuNumber.Format(numbers.Albums - numbers.OwnedAlbums)} нет)");
         if (takeout)
@@ -70,7 +82,15 @@ internal static class AccountTransferTexts
         return string.Join(" · ", parts);
     }
 
-    internal static string ResultCounts(TransferCounts counts)
+    internal static string Skipped(int pages, int rows)
+    {
+        var parts = new List<string>();
+        if (pages > 0) parts.Add(new RuPlural("страница", "страницы", "страниц").Count(pages));
+        if (rows > 0) parts.Add(new RuPlural("строка", "строки", "строк").Count(rows));
+        return "Пропущено: " + string.Join(", ", parts);
+    }
+
+    internal static string ResultCounts(TransferCounts counts, bool includeSkipped = true)
     {
         var parts = new List<string>();
         if (counts.Playlists > 0) parts.Add(RuPlural.Playlist.Count(counts.Playlists));
@@ -79,6 +99,8 @@ internal static class AccountTransferTexts
         if (counts.Artists > 0) parts.Add(RuPlural.Artist.Count(counts.Artists));
         if (counts.Hearts > 0) parts.Add("В «Любимое» " + RuNumber.Format(counts.Hearts));
         if (counts.Wishes > 0) parts.Add("В «Желаемое» " + RuNumber.Format(counts.Wishes));
+        if (includeSkipped && counts.SkippedPages + counts.SkippedRows > 0)
+            parts.Add(Skipped(counts.SkippedPages, counts.SkippedRows));
         return parts.Count == 0 ? "Выбор сохранён" : string.Join(" · ", parts);
     }
 

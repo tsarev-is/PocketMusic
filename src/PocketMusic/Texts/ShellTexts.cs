@@ -47,6 +47,11 @@ public static class ShellTexts
     public const string Collapse = "Свернуть";
 
     /// <summary>
+    /// Opens the full player from the mini player.
+    /// </summary>
+    public const string Expand = "Развернуть";
+
+    /// <summary>
     /// The «⋮» buttons.
     /// </summary>
     public const string More = "Ещё";

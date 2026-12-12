@@ -480,7 +480,7 @@ public sealed class ZipExtractor
         return table;
     }
 
-    private static uint Crc32Of(uint previous, ReadOnlySpan<byte> data)
+    internal static uint Crc32Of(uint previous, ReadOnlySpan<byte> data)
     {
         var crc = ~previous;
         foreach (var b in data)

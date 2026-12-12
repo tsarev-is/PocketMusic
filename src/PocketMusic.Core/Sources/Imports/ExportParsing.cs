@@ -122,12 +122,12 @@ public static class ExportReader
         {
             using var stream = File.OpenRead(path);
             using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
-            if (ZipExtractor.RefuseArchive(archive, unsafePathIsFatal: true) is not null)
-            {
-                return true;
-            }
-
-            return ExportArchive.Recognize(archive.Entries.Select(entry => entry.FullName)) != ExportArchiveKind.Unknown;
+            var kind = ExportArchive.Recognize(archive.Entries.Select(entry => entry.FullName));
+            // Refused exports also belong to the import screen, which explains the refusal.
+            var refused = kind == ExportArchiveKind.VkArchive
+                ? ExportArchive.Refused(archive, kind)
+                : ZipExtractor.RefuseArchive(archive, unsafePathIsFatal: true) is not null;
+            return refused || kind != ExportArchiveKind.Unknown;
         }
         catch (InvalidDataException)
         {
@@ -149,6 +149,9 @@ public static class ExportReader
 
         using (archive)
         {
+            var kind = ExportArchive.Recognize(archive.Entries.Select(entry => entry.FullName));
+            if (kind == ExportArchiveKind.VkArchive)
+                return new ParsedExport(ExportKind.VkArchive, ExportArchive.Refused(archive, kind) ? ExportProblem.Unsafe : ExportProblem.VkNoHistory);
             var refusal = ZipExtractor.RefuseArchive(archive, unsafePathIsFatal: true);
             if (refusal is not null)
             {
@@ -156,7 +159,7 @@ public static class ExportReader
             }
 
             var builder = new ExportBuilder();
-            var isTakeout = ExportArchive.Recognize(archive.Entries.Select(entry => entry.FullName)) == ExportArchiveKind.Takeout;
+            var isTakeout = kind == ExportArchiveKind.Takeout;
             if (isTakeout)
             {
                 var library = await ExportArchive.ReadArchiveEntriesAsync(archive, null, cancellationToken).ConfigureAwait(false);
@@ -424,6 +427,24 @@ internal sealed class ExportBuilder
 
 internal static class ExportEncoding
 {
+    public static (string Text, string EncodingName) DecodePage(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.StartsWith(Encoding.Unicode.Preamble))
+            return (Encoding.Unicode.GetString(bytes[2..]), "UTF-16LE");
+        if (bytes.StartsWith(Encoding.BigEndianUnicode.Preamble))
+            return (Encoding.BigEndianUnicode.GetString(bytes[2..]), "UTF-16BE");
+        if (bytes.StartsWith(Encoding.UTF8.Preamble))
+            return (Encoding.UTF8.GetString(bytes[3..]), "UTF-8");
+
+        // A declaration breaks ties for ASCII. Non-ASCII bytes take precedence over a stale meta tag.
+        var header = Encoding.ASCII.GetString(bytes[..Math.Min(bytes.Length, 2048)]);
+        var cp = System.Text.RegularExpressions.Regex.IsMatch(header,
+            """(?i)<meta\b[^>]*\bcharset\s*=\s*['"]?\s*(?:windows-|cp)1251\b""");
+        if (System.Text.Unicode.Utf8.IsValid(bytes) && (!cp || !Ascii.IsValid(bytes)))
+            return (Encoding.UTF8.GetString(bytes), "UTF-8");
+        return (ExportReader.Windows1251.GetString(bytes), "windows-1251");
+    }
+
     public static string Decode(byte[] bytes, bool preferCp1251)
     {
         if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
@@ -483,6 +504,9 @@ internal sealed class LimitedEntryStream : Stream
 
     public long ReadBytes => _read;
 
+    internal bool Complete(ReadOnlySpan<byte> bytes) =>
+        bytes.Length == _entry.Length && ZipExtractor.Crc32Of(0, bytes) == _entry.Crc32;
+
     public bool BrokeLimit { get; private set; }
 
     public override bool CanRead => true;
@@ -526,7 +550,7 @@ internal sealed class LimitedEntryStream : Stream
     private void Note(int n)
     {
         _read += n;
-        if (_read > _limits.MaxTotalBytes || ZipExtractor.ExceedsRatio(_limits, _entry.CompressedLength, _read) || (_entry.Length > 0 && _read > _entry.Length))
+        if (_read > _limits.MaxTotalBytes || ZipExtractor.ExceedsRatio(_limits, _entry.CompressedLength, _read) || _read > _entry.Length)
         {
             BrokeLimit = true;
         }

@@ -75,4 +75,9 @@ public enum QueueOrder
     /// The app chose the first track too.
     /// </summary>
     App,
+
+    /// <summary>
+    /// The owner asked for the list as it stands (a touch or a voice query in the car): the shuffle of the queue before does not apply to it.
+    /// </summary>
+    AsListed,
 }

@@ -34,7 +34,8 @@ public sealed class RussianTextTests
             """(?s)//[^\r\n]*|/\*.*?\*/|'(?:\\.|[^'\\])*'|(?<text>\$?(?:"{3,}.*?"{3,}|@"(?:""|[^"])*"|"(?:\\.|[^"\\\r\n])*"))""",
             RegexOptions.CultureInvariant);
         var core = Path.Combine(src, "PocketMusic.Core");
-        var uiProjections = new[] { Path.Combine(core, "Acquisition", "LinkOutput.cs"), Path.Combine(core, "Sources", "Imports", "HistoryMatch.cs") };
+        var uiProjections = new[] { Path.Combine(core, "Acquisition", "LinkOutput.cs"), Path.Combine(core, "Sources", "Imports", "HistoryMatch.cs"),
+            Path.Combine(core, "Playback", "Car", "CarTexts.cs") };
         foreach (var path in Sources(app, "*.cs").Concat(Sources(Path.Combine(src, "PocketMusic.Android"), "*.cs")).Concat(uiProjections))
             foreach (Match token in tokens.Matches(File.ReadAllText(path)))
                 if (token.Groups["text"].Success)

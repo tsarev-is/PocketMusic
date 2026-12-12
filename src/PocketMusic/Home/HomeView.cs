@@ -9,6 +9,7 @@ using Avalonia.VisualTree;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Recommendations.Recaps;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Recommendations;
 using PocketMusic.Shell;
@@ -18,7 +19,7 @@ using PocketMusic.Texts;
 namespace PocketMusic.Home;
 
 /// <summary>
-/// The fixed shelves of «Главная», its scrolling header and the first-run actions.
+/// The fixed shelves of «Главная» with «Итоги» after the editions, its scrolling header and the first-run actions.
 /// </summary>
 public sealed partial class HomeView : Grid
 {
@@ -32,6 +33,7 @@ public sealed partial class HomeView : Grid
     private readonly Shelf _recent = new(ShellTexts.RecentlyAdded, []) { Name = "RecentShelf" };
     private readonly MediaCard _favorites = new(Strings.LibFavorites) { Name = "FavoritesCard" };
     private readonly Skeleton _favoritesSkeleton = new() { Height = 64, Margin = new Thickness(16, 0), IsHitTestVisible = false };
+    private readonly Shelf _recaps = new(RecapTexts.Shelf, []) { Name = "RecapShelf" };
     private readonly SettingsRow _transfer;
     private readonly Control _empty;
     private readonly Button _settings, _more;
@@ -39,6 +41,7 @@ public sealed partial class HomeView : Grid
     private readonly RecentAlbumOrder _recentOrder = new();
     private IReadOnlyList<RecentAlbum> _shownRecent = [];
     private IReadOnlyList<ContinueItem> _shownContinue = [];
+    private IReadOnlyList<RecapSummary> _shownRecaps = [];
     private bool? _recentPending, _continuePending;
     private bool _refreshRecentAfterRelease;
     private double _lastOffset;
@@ -80,6 +83,7 @@ public sealed partial class HomeView : Grid
         _continueTiles.Margin = new Thickness(0, 0, -8, 0);
         this.GetResourceObservable("Font.Scale").Subscribe(new ScaleObserver(this));
         _recent.AllRequested += model.OpenRecentlyAdded;
+        _recaps.AllRequested += model.OpenRecaps;
         _recentInteraction = new(_recent);
         _recentInteraction.Ended += () =>
         {
@@ -122,6 +126,8 @@ public sealed partial class HomeView : Grid
 
         ViewLifetime.Observe(this, model, OnModelChanged);
         ViewLifetime.While(this, () => model.ScrollToTopRequested += ScrollToTop, () => model.ScrollToTopRequested -= ScrollToTop);
+        IDisposable? watch = null;
+        ViewLifetime.While(this, () => watch = model.Source.WatchClock(), () => watch?.Dispose());
         ViewLifetime.While(this, model.StartSurfaces, model.StopSurfaces);
         AttachedToVisualTree += async (_, _) =>
         {
@@ -239,6 +245,7 @@ public sealed partial class HomeView : Grid
             }
 
             UpdateRecent(snapshot);
+            UpdateRecaps(snapshot);
             var text = _model.FavoritesText;
             var label = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(12, 0) };
             label.Place(new PmIcon { Text = Icons.Favorite, IsFilled = true }, 0);
@@ -278,6 +285,22 @@ public sealed partial class HomeView : Grid
         }
         _recent.SetActionEnabled(!snapshot.RecentPending);
         _recent.IsVisible = ShowRecent();
+    }
+
+    private void UpdateRecaps(HomeSnapshot snapshot)
+    {
+        if (!snapshot.Recaps.SequenceEqual(_shownRecaps))
+        {
+            _shownRecaps = snapshot.Recaps;
+            _recaps.SetItems(_shownRecaps.Select(recap =>
+            {
+                var tile = new RecapTile(recap, recap.Title, _shownRecaps.Count == 1);
+                tile.Click += (_, _) => _model.OpenRecap(recap);
+                return tile;
+            }).ToList());
+        }
+
+        _recaps.IsVisible = _model.HasRecaps;
     }
 
     private bool ShowRecent() => _model.Slot(HomeSection.Recent).State switch

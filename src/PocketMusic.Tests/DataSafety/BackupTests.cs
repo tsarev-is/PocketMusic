@@ -8,6 +8,7 @@ using PocketMusic.Core.Platform;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
+using PocketMusic.Core.Recommendations.Recaps;
 
 namespace PocketMusic.Tests.DataSafety;
 
@@ -126,6 +127,30 @@ public sealed class PartBuilderTests
             Assert.That(BackupFixture.Count(closed, "SELECT count(*) FROM fresh_release"), Is.Zero, "read again from the common feed");
             Assert.That(Directory.GetFiles(fixture.PlaylistsDirectory, "Радар*"), Has.Length.EqualTo(1), "M3U8 of the saved one only");
         });
+    }
+
+    [Test]
+    public async Task Recaps_AreOnlyInThePrivatePart()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var library = fixture.Data.Library;
+        await new RecapStore(library.Writer, library.Time).PublishAsync(RecapPeriod.Month(new DateOnly(2026, 2, 1)), new RecapData(1_800_000, 10, 2) { Tracks = [new(1, 10, 1_800_000)] });
+        var work = fixture.Data.Directories.WorkDirectory;
+        Directory.CreateDirectory(work);
+        var (open, closed) = (Path.Combine(work, "open.db"), Path.Combine(work, "private.db"));
+
+        PartBuilder.BuildDatabase(library.Database.Path, TableClass.Open, open);
+        PartBuilder.BuildDatabase(library.Database.Path, TableClass.Private, closed);
+        await fixture.Playlists.ExportAsync(library.CollectionRoot);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(BackupFixture.Count(open, "SELECT count(*) FROM recap"), Is.Zero);
+            Assert.That(BackupFixture.Count(open, "SELECT count(*) FROM playlist WHERE source LIKE 'recap.%'"), Is.Zero);
+            Assert.That(BackupFixture.Count(closed, "SELECT count(*) FROM recap WHERE payload_json <> ''"), Is.EqualTo(1));
+            Assert.That(Directory.GetFiles(fixture.PlaylistsDirectory, "Итоги*"), Is.Empty);
+        });
+        Assert.That(File.ReadAllBytes(open).AsSpan().IndexOf("PlayedMs"u8), Is.EqualTo(-1), "nothing is left in the free pages either");
     }
 
     [Test]

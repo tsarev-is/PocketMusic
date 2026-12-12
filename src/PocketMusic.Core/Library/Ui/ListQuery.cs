@@ -91,6 +91,10 @@ internal sealed class ListQuery
             joins += " JOIN v_track_status st ON st.track_id=t.id";
             conditions.Add(s.State.Active.ShowHidden ? "st.status<>'deleted'" : "st.status NOT IN ('deleted','hidden')");
             status = "st.status";
+
+            // «Итоги» never show a hidden track, also not with «Показать скрытые» and after it went to the trash.
+            conditions.Add("(t.hidden_at IS NULL AND r.hidden_at IS NULL OR NOT EXISTS (SELECT 1 FROM playlist rp WHERE rp.id=pi.playlist_id AND rp.kind='generated' AND rp.source LIKE '"
+                + Recommendations.Recaps.RecapNames.SourcePrefix + "%'))");
         }
         else if (s.Track == null) conditions.Add("t.state='active' AND t.hidden_at IS NULL AND r.hidden_at IS NULL");
         else

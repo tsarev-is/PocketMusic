@@ -91,7 +91,17 @@ public sealed class MiniPlayerView : Border
         content.Place(_cover, 0);
         content.Place(text, 1);
         _open.Content = content;
-        Swipe = new SwipeGesture(_open, text);
+        Swipe = new SwipeGesture(_open, text, miniPlayer: true);
+        ExpandSwipe = new SheetSwipe(this, true, e =>
+        {
+            var point = e.GetPosition(TopLevel.GetTopLevel(this));
+            return !model.IsPreview && Swipe.Exclusion?.Contains(point.X, point.Y) != true;
+        });
+        ExpandSwipe.Started += () =>
+        {
+            Swipe.Cancel();
+            _open.StopHold();
+        };
 
         // One gesture wins a pointer sequence: a swipe that took the pointer ends the long press, a long press that fired ends
         // the swipe.
@@ -155,6 +165,8 @@ public sealed class MiniPlayerView : Border
     /// Gets the swipe over the title.
     /// </summary>
     internal SwipeGesture Swipe { get; }
+    internal SheetSwipe ExpandSwipe { get; }
+    internal Artwork Cover => _cover;
 
     /// <summary>
     /// Mixes <c>surface1</c> with 12 % of the accent; the change runs 400 ms.
@@ -294,6 +306,7 @@ public sealed class MiniPlayerView : Border
 
     private void ShowTrackMenu()
     {
+        ExpandSwipe.Cancel();
         Swipe.Cancel();
         _model.ShowMenu();
     }
@@ -305,6 +318,7 @@ public sealed class MiniPlayerView : Border
         if (_previewShown == preview)
             return;
         _previewShown = preview;
+        ActionMarker.Set(_open, preview ? null : ShellTexts.Expand);
         _open.MenuRequested -= ShowTrackMenu;
         if (_model.HasMenu && !preview) _open.MenuRequested += ShowTrackMenu;
         _badge.IsVisible = preview;

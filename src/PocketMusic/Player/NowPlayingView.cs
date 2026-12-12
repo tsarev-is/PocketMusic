@@ -5,9 +5,11 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem;
@@ -52,8 +54,8 @@ public sealed class NowPlayingView : Grid
     private readonly Image _imagePrevious = BackdropImage(), _imageCurrent = BackdropImage("NowPlayingBackdrop");
     private readonly Border _scrimPrevious = Scrim(), _scrimCurrent = Scrim();
     private readonly Grid _layout = new() { Name = "NowPlayingLayout", RowDefinitions = new("Auto,*,Auto,Auto,Auto,Auto,Auto") };
-    private readonly Artwork _cover = new(ArtworkSize.NowPlaying) { Name = "NowPlayingCover" };
-    private readonly Artwork _coverPrevious = new(ArtworkSize.NowPlaying) { Name = "NowPlayingCoverPrevious", IsVisible = false, IsHitTestVisible = false };
+    private readonly Artwork _cover = new(ArtworkSize.NowPlaying) { Name = "NowPlayingCover", CornerRadius = new(16) };
+    private readonly Artwork _coverPrevious = new(ArtworkSize.NowPlaying) { Name = "NowPlayingCoverPrevious", CornerRadius = new(16), IsVisible = false, IsHitTestVisible = false };
     private readonly PmIcon _heart = new() { Name = "CoverHeart", Text = Icons.Favorite, IsFilled = true, FontSize = 96, IsVisible = false };
     private readonly TextBlock _title = Ui.Text(string.Empty, "Title2", 2);
     private readonly Border _titleTip = new() { Name = "TitleTip", IsVisible = false, Padding = new Thickness(12, 8), CornerRadius = new CornerRadius(8) };
@@ -79,7 +81,7 @@ public sealed class NowPlayingView : Grid
     private readonly Button _format, _timer, _output, _queue, _lyrics;
     private readonly DoubleTapDetector _doubleTap = new(TimeSpan.FromMilliseconds(300));
     private ITimer? _tipTimer, _heartTimer, _coverTimer;
-    private int _coverVersion, _backgroundVersion;
+    private int _coverVersion, _backgroundVersion, _blurRequest;
     private Thickness _insets;
     private IGestureExclusion? _gestureExclusion;
 
@@ -101,6 +103,13 @@ public sealed class NowPlayingView : Grid
         _backgroundPrevious.IsHitTestVisible = _backgroundCurrent.IsHitTestVisible = false;
         AutomationProperties.SetAccessibilityView(_backgroundPrevious, AccessibilityView.Raw);
         AutomationProperties.SetAccessibilityView(_backgroundCurrent, AccessibilityView.Raw);
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _blurRequest++;
+            ClearPreviousBackground();
+            (_imageCurrent.Source as Bitmap)?.Dispose();
+            _imageCurrent.Source = null;
+        };
         Children.Add(_backgroundPrevious);
         Children.Add(_backgroundCurrent);
         Children.Add(_layout);
@@ -108,6 +117,7 @@ public sealed class NowPlayingView : Grid
         // Header: «⌄», «Играет из …», «⋮».
         var collapse = Ui.IconButton(Icons.KeyboardArrowDown, ShellTexts.Collapse, model.Close);
         collapse.Name = "CollapseButton";
+        ActionMarker.Set(collapse, ShellTexts.Collapse);
         var more = Ui.IconButton(Icons.MoreVert, ShellTexts.More, ShowMenu);
         more.Name = "NowPlayingMenuButton";
         MenuButton = more;
@@ -133,7 +143,7 @@ public sealed class NowPlayingView : Grid
         coverHost.VerticalAlignment = VerticalAlignment.Top;
         _layout.Place(coverHost, 0, 1);
         CoverHost = coverHost;
-        CollapseSwipe = new DownwardSwipe(this, e =>
+        CollapseSwipe = new SheetSwipe(this, false, e =>
             e.Source is Visual source && source != _seek && !_seek.IsVisualAncestorOf(source) &&
             _gestureExclusion?.Contains(e.GetPosition(TopLevel.GetTopLevel(this)).X,
                 e.GetPosition(TopLevel.GetTopLevel(this)).Y) != true);
@@ -322,7 +332,11 @@ public sealed class NowPlayingView : Grid
     /// </summary>
     internal SwipeGesture CoverSwipe { get; }
 
-    internal DownwardSwipe CollapseSwipe { get; }
+    internal SheetSwipe CollapseSwipe { get; }
+    internal Artwork Cover => _cover;
+    internal IEnumerable<(Control Row, int Order)> CascadeRows =>
+        _layout.Children.Where(row => row != CoverHost).Select(row =>
+            (row, Grid.GetRow(row) switch { 0 => 0, 2 or 3 => 1, var index => index - 2 }));
 
     /// <summary>
     /// Leaves the system gesture areas to the system: the cover swipe and the seek bar do not start there.
@@ -551,7 +565,7 @@ public sealed class NowPlayingView : Grid
             ShowCover(session.Cover, property is not null);
         }
 
-        if (property is null or nameof(PlaybackSession.Cover) or nameof(PlaybackSession.Current))
+        if (property is null or nameof(PlaybackSession.Cover) || property == nameof(PlaybackSession.Current) && session.Cover is null)
         {
             UpdateBackground(property is not null);
         }
@@ -643,16 +657,38 @@ public sealed class NowPlayingView : Grid
     /// <param name="animate">
     /// Whether the change is animated.
     /// </param>
-    private void UpdateBackground(bool animate)
+    private async void UpdateBackground(bool animate)
     {
+        var request = ++_blurRequest;
+        Bitmap? blurred = null;
+        if (_model.Session.Cover is { Bitmap: { } bitmap } cover)
+        {
+            using var lease = cover.Retain();
+            try
+            {
+                blurred = await Task.Run(() => BackgroundCache.BlurThumbnail(bitmap));
+            }
+            catch (Exception error) when (error is InvalidOperationException or ArgumentException or NotSupportedException)
+            {
+                Ui.Service<ILoggerFactory>()?.CreateLogger<NowPlayingView>().LogWarning(error, "Could not blur the playing cover.");
+            }
+
+            if (request != _blurRequest)
+            {
+                blurred?.Dispose();
+                return;
+            }
+        }
+
+        ClearPreviousBackground();
         // The layers stay in place; only their content moves from the current layer to the previous one.
         _backgroundPrevious.Background = _backgroundCurrent.Background;
         _imagePrevious.Source = _imageCurrent.Source;
         _scrimPrevious.IsVisible = _scrimCurrent.IsVisible;
-        if (_model.Session.Cover is { } cover)
+        if (blurred != null)
         {
             _backgroundCurrent.Background = null;
-            _imageCurrent.Source = cover;
+            _imageCurrent.Source = blurred;
             _scrimCurrent.IsVisible = true;
         }
         else
@@ -686,15 +722,16 @@ public sealed class NowPlayingView : Grid
     private void ClearPreviousBackground()
     {
         _backgroundPrevious.Background = null;
+        (_imagePrevious.Source as Bitmap)?.Dispose();
         _imagePrevious.Source = null;
         _scrimPrevious.IsVisible = false;
     }
 
     private static Image BackdropImage(string? name = null) =>
-        new() { Name = name, Stretch = Stretch.UniformToFill, Effect = new BlurEffect { Radius = 48 } };
+        new() { Name = name, Stretch = Stretch.UniformToFill };
 
     private static Border Scrim() =>
-        new() { IsVisible = false, Background = Gradient(Color.FromArgb(140, 0, 0, 0), Color.FromArgb(230, 0, 0, 0)) };
+        new() { IsVisible = false, Background = Gradient(Color.FromArgb(160, 0, 0, 0), Color.FromArgb(230, 0, 0, 0)) };
 
     private static LinearGradientBrush Gradient(Color top, Color bottom) => new()
     {

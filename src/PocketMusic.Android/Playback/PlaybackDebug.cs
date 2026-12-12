@@ -109,6 +109,14 @@ internal static class PlaybackDebug
                     snapshot.Queue.Repeat, snapshot.Queue.Shuffle, transport.State.Sleep.Choice);
             }
 
+            // Browses the tree as Android Auto does: --es pm.car AndroidAuto|Stranger [--es pm.car-query test]; the answer is under PM_CAR.
+            if (intent.GetStringExtra("pm.car") is { } kind)
+            {
+                using var hints = new global::Android.OS.Bundle();
+                hints.PutString(LibraryCallback.DebugKind, kind);
+                CarProbe.Run(global::Android.App.Application.Context, PlaybackService.JavaName, hints, intent.GetStringExtra("pm.car-query"));
+            }
+
             if (intent.GetStringExtra("debug") is { Length: > 0 } debugCommand)
             {
                 await HandleJournalDebugAsync(services, transport, debugCommand.Trim());

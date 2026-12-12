@@ -88,9 +88,10 @@ public sealed class DesignControlTests
         }
         finally
         {
-            // Release outside so this geometry check doesn't invoke a navigation or destructive action.
-            window.MouseMove(new Point(-1, -1), RawInputModifiers.LeftMouseButton);
-            window.MouseUp(new Point(-1, -1), MouseButton.Left);
+            // Release just outside the item. Moving all the way to the window corner can commit a swipe.
+            var outside = At(item, window, -1, -1);
+            window.MouseMove(outside, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(outside, MouseButton.Left);
         }
     }
 

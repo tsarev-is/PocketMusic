@@ -107,6 +107,11 @@ public enum ExplanationKind
     /// A new release of a style the owner listens to; the detail is the style.
     /// </summary>
     NewInStyle,
+
+    /// <summary>
+    /// A place in the top of a month or a year; the detail is how many times the track was played.
+    /// </summary>
+    RecapTop,
 }
 
 /// <summary>
@@ -168,4 +173,5 @@ public sealed record Explanation(ExplanationKind Kind, string? Subject = null, s
 [JsonSerializable(typeof(long[]))]
 [JsonSerializable(typeof(Sources.RawResult))]
 [JsonSerializable(typeof(Editions.OfferSnapshot))]
+[JsonSerializable(typeof(Recaps.RecapData))]
 internal sealed partial class RecommendationJson : JsonSerializerContext;

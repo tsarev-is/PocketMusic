@@ -82,6 +82,7 @@ public class MainActivity : AvaloniaMainActivity
         // Back in front: queued downloads can be scheduled again (only a visible app may start a user-initiated job).
         _ = Task.Run(() => MainApplication.RecheckDownloadsAsync(MainApplication.Services));
         _ = Task.Run(() => Work.EditionScheduler.CatchUpAsync(ApplicationContext!, MainApplication.Services));
+        _ = Task.Run(() => Work.RecapScheduler.CatchUpAsync(ApplicationContext!, MainApplication.Services));
     }
 
     public override void OnWindowFocusChanged(bool hasFocus)
@@ -153,13 +154,42 @@ public class MainActivity : AvaloniaMainActivity
         HeadingAccessibility.Attach(this);
         ReceiveFiles(Intent);
         OpenDownloads(Intent);
+        CleanSharedImages(recreated: savedInstanceState is not null);
 #if DEBUG
         PlaybackDebug.Handle(Intent);
         DataSafetyDebug.Handle(Intent);
         InsetsDebug.Handle(this, Intent);
         PocketMusic.Android.Work.ThermalDebug.Handle(Intent);
         PocketMusic.Android.Work.UpgradeTrafficDebug.Handle(Intent);
+        PocketMusic.Android.Work.RecapDebug.Handle(Intent);
 #endif
+    }
+
+    private static bool s_opened;
+
+    // The pictures of the recaps live until the app is opened again, also when the process has gone on playing since. An activity the system
+    // only makes anew, after a change of the language for one, is the same opening: the chosen app may still be reading.
+    private static void CleanSharedImages(bool recreated)
+    {
+        if (recreated && s_opened)
+            return;
+
+        s_opened = true;
+        var services = MainApplication.Services;
+        var files = services.GetRequiredService<PocketMusic.Core.Platform.SharedImageFiles>();
+        files.StartLaunch();
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (files.Clean() is > 0 and var left)
+                    services.GetRequiredService<ILogger<MainActivity>>().LogWarning("The shared pictures of {Count} openings could not be deleted.", left);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                services.GetRequiredService<ILogger<MainActivity>>().LogWarning(exception, "The shared pictures could not be deleted.");
+            }
+        });
     }
 
     /// <summary>
@@ -266,10 +296,8 @@ public class MainActivity : AvaloniaMainActivity
         var archive = PocketMusic.Core.Sources.Imports.ExportArchive.Recognize(path);
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            PocketMusic.Shell.NavRef target = archive is PocketMusic.Core.Sources.Imports.ExportArchiveKind.SpotifyAccount
-                or PocketMusic.Core.Sources.Imports.ExportArchiveKind.Takeout
-                ? new PocketMusic.Imports.AccountTransferRef(File: new(described.DisplayName, path, DeleteAfterRead: true), SharedChoice: true)
-                : new PocketMusic.Imports.HistoryImportRef(path, DeleteAfterRead: true, DisplayName: described.DisplayName);
+            var target = PocketMusic.Imports.AccountTransferPages.SharedExport(archive,
+                new(described.DisplayName, path, DeleteAfterRead: true));
             var opened = services.GetRequiredService<PocketMusic.Shell.INavigator>().Open(target);
             if (!opened)
                 services.GetRequiredService<PocketMusic.Core.Platform.IPublishFileSystem>().Delete(path);
@@ -342,6 +370,7 @@ public class MainActivity : AvaloniaMainActivity
         InsetsDebug.Handle(this, intent);
         PocketMusic.Android.Work.ThermalDebug.Handle(intent);
         PocketMusic.Android.Work.UpgradeTrafficDebug.Handle(intent);
+        PocketMusic.Android.Work.RecapDebug.Handle(intent);
         if (intent?.GetStringExtra("pm.screen") is not ("gallery" or "extractor" or "outbound-log" or "external-services" or "privacy-check")) return;
         Intent = intent;
         if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IActivityApplicationLifetime lifetime)

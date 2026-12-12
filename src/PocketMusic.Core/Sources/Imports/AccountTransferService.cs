@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
@@ -10,7 +11,9 @@ using PocketMusic.Core.Text;
 
 namespace PocketMusic.Core.Sources.Imports;
 
-public sealed record TransferCounts(int Playlists = 0, int Tracks = 0, int Hearts = 0, int Wishes = 0, int Albums = 0, int Artists = 0);
+public sealed record TransferCounts(int Playlists = 0, int Tracks = 0, int Hearts = 0, int Wishes = 0, int Albums = 0, int Artists = 0,
+    [property: JsonPropertyName("skipped_pages")] int SkippedPages = 0,
+    [property: JsonPropertyName("skipped_rows")] int SkippedRows = 0);
 public sealed record PastTransfer(string Batch, string Source, long CreatedAt, TransferCounts Counts);
 public sealed record TransferRemoval(int Playlists, int Rows, int KeptPlaylists, int Hearts, int AlbumMarks, int Artists,
     int Wishes, int KeptWishes, int Subscriptions);
@@ -34,8 +37,18 @@ public sealed class AccountTransferService(LibraryDatabase database, LibraryDbWr
     internal Action? BeforeCommit { get; set; }
     public int NetworkCreations => network.Creations;
 
-    public static string Source(ExportArchiveKind kind) => kind == ExportArchiveKind.Takeout ? "youtube_music" : "spotify";
-    public static string SourceName(string source) => source == "youtube_music" ? "YouTube Music" : "Spotify";
+    public static string Source(ExportArchiveKind kind) => kind switch
+    {
+        ExportArchiveKind.Takeout => "youtube_music",
+        ExportArchiveKind.VkArchive => "vk",
+        _ => "spotify",
+    };
+    public static string SourceName(string source) => source switch
+    {
+        "youtube_music" => "YouTube Music",
+        "vk" => "VK",
+        _ => "Spotify",
+    };
 
     public async Task<AccountTransferPlan> PlanAsync(LibraryExport export, CancellationToken token = default)
     {
@@ -46,8 +59,15 @@ public sealed class AccountTransferService(LibraryDatabase database, LibraryDbWr
     private static AccountTransferPlan Plan(SqliteConnection c, LibraryExport export, CancellationToken token)
     {
         var source = Source(export.Kind);
-        var pairs = HistoryMatcher.Match(new ParsedExport(ExportKind.Spotify, ExportProblem.None)
-        { Playlists = export.Playlists, Loved = export.SavedTracks }, c, token).ToDictionary(pair => pair.Key);
+        // VK can give the duration on only one occurrence of the same pair.
+        var input = export.Kind == ExportArchiveKind.VkArchive
+            ? new ParsedExport(ExportKind.VkArchive, ExportProblem.None)
+            {
+                Loved = export.Playlists.SelectMany(list => list.Tracks).Concat(export.SavedTracks)
+                    .OrderByDescending(track => track.DurationMs.HasValue).ToArray(),
+            }
+            : new ParsedExport(ExportKind.Spotify, ExportProblem.None) { Playlists = export.Playlists, Loved = export.SavedTracks };
+        var pairs = HistoryMatcher.Match(input, c, token).ToDictionary(pair => pair.Key);
         var bindings = TransferPlaylists.Load(c, source);
         var bindingNames = bindings.ToDictionary(binding => binding.Id, binding => binding.Aliases
             .Select(alias => AccountTransferPlan.NameKey(alias.Title)).Append(AccountTransferPlan.NameKey(binding.Title)).ToHashSet(StringComparer.Ordinal));
@@ -350,12 +370,13 @@ public sealed class AccountTransferService(LibraryDatabase database, LibraryDbWr
             TransferContributions.Record(c, source, item.Kind, item.Key, local, item.Title, batch, state, item.SourceId, wish);
         }
 
-        return new(playlistCount, tracks, hearts, wishes.Count, albums, artists);
+        return new(playlistCount, tracks, hearts, wishes.Count, albums, artists,
+            plan.Export.Skipped?.Pages ?? 0, plan.Export.Skipped?.Rows ?? 0);
 
         long AddTrackWish(PlannedPair match)
         {
             var wish = WishlistStore.AddTransferredRecording(c, batch, label, match.Artist, match.Title, match.Album,
-                match.DurationMs, match.VideoId, now);
+                source == "vk" ? match.ExportDurationMs : match.DurationMs, match.VideoId, now);
             wishes.Add(wish);
             return wish;
         }

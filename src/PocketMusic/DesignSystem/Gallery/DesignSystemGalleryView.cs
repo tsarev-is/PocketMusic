@@ -36,6 +36,7 @@ public sealed class DesignSystemGalleryView : UserControl
     {
         this.Role(BackgroundProperty, "Bg.Base");
         sections.Children.Add(Ui.Text("Дизайн-система", "Display"));
+        sections.Children.Add(new SheetProbe { Height = 600 });
         var themes = new[] { ("Системная", Appearance.System), ("Тёмная", Appearance.Dark), ("Светлая", Appearance.Light) };
         sections.Children.Add(new ChipStrip(themes.Select(t => Ui.Button(t.Item1, async () => await app.Theme.ApplyAsync(t.Item2), "chip"))));
         var large = new Chip("Крупный шрифт");

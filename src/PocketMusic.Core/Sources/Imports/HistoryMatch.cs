@@ -91,6 +91,7 @@ public sealed class PlannedPair
     public PlannedPair Copy()
     {
         var copy = new PlannedPair(Key, Artist, Title, Album, VideoId, Band, TrackId, RecordingId, DurationMs, Candidate, CollectionAlbum);
+        copy.ExportDurationMs = ExportDurationMs;
         copy.Answer = Answer;
         return copy;
     }
@@ -139,6 +140,11 @@ public sealed class PlannedPair
     /// Gets the candidate duration.
     /// </summary>
     public long? DurationMs { get; }
+
+    /// <summary>
+    /// The duration supplied by the export, even when there is no local match.
+    /// </summary>
+    internal long? ExportDurationMs { get; set; }
 
     /// <summary>
     /// Gets the candidate label.
@@ -290,7 +296,9 @@ public static class HistoryMatcher
                 return;
             }
 
-            pairs.Add(MatchOne(key, artist, title, album, videoId, path, duration, library, byVideo, byPath, byToken, choices));
+            var pair = MatchOne(key, artist, title, album, videoId, path, duration, library, byVideo, byPath, byToken, choices);
+            pair.ExportDurationMs = duration;
+            pairs.Add(pair);
         }
 
         foreach (var playlist in export.Playlists)

@@ -439,6 +439,15 @@ public sealed partial class WishlistStore(LibraryDbWriter writer, TimeProvider t
             Read, ("@import", importId))).ConfigureAwait(false);
     }
 
+    internal async Task<List<WishlistItem>> TransferItemsAsync(string batch)
+    {
+        await writer.Ready.ConfigureAwait(false);
+        return await writer.Database.ReadAsync(c => c.Query($"""
+            SELECT {Columns} FROM external_item WHERE status='wishlist' AND active_download_id IS NULL
+            AND json_extract(import_batches, '$.' || json_quote(@batch)) IS NOT NULL
+            """, Read, ("@batch", batch))).ConfigureAwait(false);
+    }
+
     private static WishlistItem Read(SqliteDataReader r) =>
             new WishlistItem(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetStringOrNull(3), r.GetString(4),
                 r.GetStringOrNull(5), r.GetStringOrNull(6), r.GetInt64OrNull(7), DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(8)))

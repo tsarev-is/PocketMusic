@@ -12,6 +12,7 @@ using PocketMusic.Core.Recommendations.Stats;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Stats;
 
@@ -68,7 +69,11 @@ public sealed class StatisticsView : UserControl
         };
         _listeningPeriods = new ChipStrip(_days.Values) { Margin = new Thickness(16, 4) };
         _recommendationPeriods = new ChipStrip(_weeks.Values) { Margin = new Thickness(16, 4) };
-        var controls = new StackPanel { Children = { segments, _listeningPeriods, _recommendationPeriods } };
+        var recaps = new SettingsRow(RecapTexts.Shelf, null, model.OpenRecaps)
+        {
+            Name = "StatsRecaps", Description = RecapTexts.SectionHint, IsVisible = model.HasRecaps, Margin = new Thickness(16, 0, 16, 8),
+        };
+        var controls = new StackPanel { Children = { recaps, segments, _listeningPeriods, _recommendationPeriods } };
         DockPanel.SetDock(controls, Dock.Top);
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         Content = SettingsLayout.PageWithContent(StatsText.Title, new DockPanel { Children = { controls, _body } });

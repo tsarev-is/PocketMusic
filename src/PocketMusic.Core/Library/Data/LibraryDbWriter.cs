@@ -22,6 +22,7 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     private Task? _consumer;
     private readonly Action<SqliteConnection>[] _afterWrite;
     private long _listeningRevision;
+    private long _generation;
     private bool _artistNames;
     private readonly LibraryEvents? _events;
 
@@ -30,6 +31,12 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     /// checkpoints leave this unchanged until the play closes.
     /// </summary>
     internal long ListeningRevision => Interlocked.Read(ref _listeningRevision);
+
+    /// <summary>
+    /// Counts the database files this writer has stood over: it grows when a restore puts another one in place. A work that reads for long
+    /// and writes later compares it inside its write, which never runs beside the switch.
+    /// </summary>
+    internal long Generation => Interlocked.Read(ref _generation);
 
     public LibraryDbWriter(LibraryDatabase database, ILogger<LibraryDbWriter> logger, IEnumerable<Action<SqliteConnection>>? afterWrite = null,
         LibraryEvents? events = null)
@@ -204,6 +211,7 @@ public sealed class LibraryDbWriter : IAsyncDisposable
                 try
                 {
                     await work().ConfigureAwait(false);
+                    Interlocked.Increment(ref _generation);
                     Interlocked.Increment(ref _listeningRevision);
                     completion.TrySetResult();
                 }

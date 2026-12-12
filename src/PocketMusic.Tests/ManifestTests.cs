@@ -110,6 +110,33 @@ public sealed class ManifestTests
     }
 
     [Test]
+    public void Manifest_OffersTheMusicToAndroidAuto()
+    {
+        var entry = Application().Elements("meta-data").Single(e => e.Attribute(Android + "name")?.Value == "com.google.android.gms.car.application");
+        Assert.That(entry.Attribute(Android + "resource")?.Value, Is.EqualTo("@xml/automotive_app_desc"));
+        var description = XDocument.Load(RepositoryPaths.File("src", "PocketMusic.Android", "Resources", "xml", "automotive_app_desc.xml"));
+        Assert.That(description.Root!.Elements("uses").Select(e => e.Attribute("name")?.Value), Is.EqualTo(new[] { "media" }));
+    }
+
+    [Test]
+    public void ArtworkProvider_GivesNothingWithoutAGrant()
+    {
+        var provider = Application().Elements("provider").Single(e => e.Attribute(Android + "authorities")?.Value == Core.Playback.Car.CarArtwork.Authority);
+        Assert.Multiple(() =>
+        {
+            Assert.That(provider.Attribute(Android + "name")?.Value, Is.EqualTo("com.pocketmusic.playback.ArtworkProvider"));
+            Assert.That(provider.Attribute(Android + "exported")?.Value, Is.EqualTo("false"));
+            Assert.That(provider.Attribute(Android + "grantUriPermissions")?.Value, Is.EqualTo("true"));
+        });
+
+        // The covers are granted in one place, to Android Auto alone, and taken back with the service.
+        var callback = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "Playback", "LibraryCallback.cs"));
+        Assert.That(callback, Does.Contain("kind == ControllerKind.AndroidAuto").And.Contain("grants.Grant(").And.Not.Contain("GrantUriPermission("));
+        Assert.That(File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "Playback", "PlaybackService.cs")),
+            Does.Contain("GrantUriPermission(ControllerPolicy.AndroidAutoPackage").And.Contain("_grants.Close()").And.Contain("RevokeUriPermission("));
+    }
+
+    [Test]
     public void Manifest_KeepsAllowBackupOff()
     {
         Assert.That(Application().Attribute(Android + "allowBackup")?.Value, Is.EqualTo("false"));

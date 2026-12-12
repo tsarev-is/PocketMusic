@@ -202,6 +202,9 @@ public static class TableClasses
         ["wishlist_rejection"] = TableClass.Open,
         ["wishlist_recheck_budget"] = TableClass.Excluded,
         ["wishlist_recheck_run"] = TableClass.Excluded,
+
+        // A digest of the listening history, as private as the history itself.
+        ["recap"] = TableClass.Private,
     };
 
     /// <summary>

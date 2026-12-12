@@ -43,11 +43,16 @@ public sealed class DownwardFling
     /// <summary>
     /// Indicates whether the latest samples describe a downward fling.
     /// </summary>
-    public bool IsFling
+    public bool IsFling => Velocity >= MinVelocity;
+
+    /// <summary>
+    /// Signed velocity in dp per second, positive downward.
+    /// </summary>
+    public double Velocity
     {
         get
         {
-            if (_samples.First is not { } first) return false;
+            if (_samples.First is not { } first) return 0;
             var start = first.Value;
             var cutoff = Cutoff;
             if (start.Time < cutoff)
@@ -57,7 +62,7 @@ public sealed class DownwardFling
                 start = (cutoff, start.Y + fraction * (end.Y - start.Y));
             }
             var milliseconds = _last.Time - start.Time;
-            return milliseconds >= MinimumSampleMs && (_last.Y - start.Y) * 1000 / milliseconds >= MinVelocity;
+            return milliseconds >= MinimumSampleMs ? (_last.Y - start.Y) * 1000 / milliseconds : 0;
         }
     }
 

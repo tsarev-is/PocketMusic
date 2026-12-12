@@ -84,6 +84,26 @@ public sealed class HomeSurfaceTests
     }
 
     [AvaloniaTest]
+    public async Task RecapsKeepTheirPlaceRightAfterTheEditions()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        using var model = Model(library, library.Writer);
+        var view = new HomeView(model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            var sections = (Panel)ShellHarness.Find<Control>(view, "RecentShelf")!.Parent!;
+            int Index(string name) => sections.Children.IndexOf(ShellHarness.Find<Control>(view, name)!);
+            Assert.That(new[] { Index("HomeForgotten"), Index("RecapShelf"), Index("RecentShelf"), Index("FavoritesCard") },
+                Is.EqualTo(new[] { 0, 1, 2, 4 }.Select(i => Index("HomeForgotten") + i)), "«Итоги» stand between the editions and «Недавно добавлено»");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
     public async Task AnUnreadableRadarRetriesInPlaceAndDoesNotBreakOtherShelves()
     {
         await using var library = await TempLibrary.CreateAsync();

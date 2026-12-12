@@ -19,6 +19,8 @@
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:label="Pocket Music" android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon">
+        <!-- Android Auto lists the app among the players and takes its tree from PlaybackService. -->
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <service android:name="com.pocketmusic.playback.PlaybackService" android:exported="true" android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaLibraryService" />
@@ -31,6 +33,11 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </receiver>
+        <!-- Covers for Android Auto. Nobody can read an address until PlaybackService grants it. -->
+        <provider android:name="com.pocketmusic.playback.ArtworkProvider"
+                  android:authorities="com.pocketmusic.artwork"
+                  android:exported="false"
+                  android:grantUriPermissions="true" />
         <provider android:name="androidx.core.content.FileProvider"
                   android:authorities="${applicationId}.diagnostics"
                   android:exported="false"

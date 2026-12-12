@@ -12,10 +12,12 @@ public sealed class PlayerDismissGestureTests
     [AvaloniaTest]
     [TestCase("CoverHost", .40, 350, true)]
     [TestCase("NowPlayingMenuButton", .40, 350, true)]
-    [TestCase("CoverHost", .25, 350, true)]
+    [TestCase("CoverHost", .25, 350, false)]
     [TestCase("CoverHost", .10, 350, false)]
     [TestCase("CoverHost", .08, 12, true)]
-    [TestCase("CoverHost", .08, 26, true)]
+    [TestCase("CoverHost", .075, 20, true)] // 60 dp in 60 ms
+    [TestCase("CoverHost", .08, 26, false)] // 64 dp in 78 ms
+    [TestCase("CoverHost", .20, 350, false)]
     public async Task DownwardDragFollowsTheFingerAndSettlesOnRelease(string surface, double share, int milliseconds, bool closes)
     {
         await using var shell = ShellHarness.Create();
@@ -26,6 +28,8 @@ public sealed class PlayerDismissGestureTests
         view.CollapseSwipe.Timestamp = _ => time;
         var start = shell.BoundsInWindow(shell.Get<Control>(surface)).Center;
         var displacement = view.Bounds.Height * share;
+        var tab = shell.Shell.SelectedTab;
+        var queue = shell.Session.Queue;
 
         using var finger = shell.Window.TouchBegin(start);
         time += (ulong)milliseconds;
@@ -36,6 +40,7 @@ public sealed class PlayerDismissGestureTests
         var end = start + new Vector(0, displacement);
         shell.Window.TouchMove(finger, end);
         Assert.That(view.CollapseSwipe.Offset, Is.EqualTo(displacement).Within(.1));
+        Assert.That(shell.Get<Control>("NowPlayingLayer").IsVisible, Is.True);
         Assert.That(shell.Shell.IsNowPlayingOpen, Is.True);
 
         time += (ulong)milliseconds;
@@ -47,16 +52,42 @@ public sealed class PlayerDismissGestureTests
         Assert.That(shell.View.Sheets.IsOpen, Is.False, "dragging the menu button does not activate it");
         if (closes)
         {
-            Assert.That(shell.Get<Control>("NowPlayingLayer").IsVisible, Is.True);
             Assert.That(shell.Get<Control>("MiniSlot").IsVisible, Is.True);
-            ShellHarness.Wait(TimeSpan.FromMilliseconds(330));
+            ShellHarness.RunUntil(() => !shell.View.PlayerSheet!.Active);
             Assert.That(shell.Get<Control>("NowPlayingLayer").IsVisible, Is.False);
         }
         else
         {
-            ShellHarness.Wait(TimeSpan.FromMilliseconds(310));
+            ShellHarness.RunUntil(() => !shell.View.PlayerSheet!.Active);
             Assert.That(view.CollapseSwipe.Offset, Is.Zero);
+            Assert.That(shell.View.PlayerSheet!.SheetProgress, Is.EqualTo(1));
+            Assert.That(shell.Shell.SelectedTab, Is.SameAs(tab));
+            Assert.That(shell.Session.Queue, Is.SameAs(queue));
+            Assert.That(shell.Playback.Calls, Is.Empty);
         }
+    }
+
+    [AvaloniaTest]
+    public async Task NavigationDuringADragReleasesThePointerWithoutAnotherSettle()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+        var view = shell.Get<NowPlayingView>("NowPlaying");
+        var start = shell.BoundsInWindow(view.CoverHost).Center;
+        using var finger = shell.Window.TouchBegin(start);
+        shell.Window.TouchMove(finger, start + new Vector(0, 120));
+        Assert.That(view.CollapseSwipe.Offset, Is.Positive);
+        shell.Shell.CloseNowPlaying();
+        Assert.That(view.CollapseSwipe.Offset, Is.Zero);
+        var end = start + new Vector(0, 300);
+        shell.Window.TouchMove(finger, end);
+        Assert.That(view.CollapseSwipe.Offset, Is.Zero);
+        Assert.That(shell.Get<Control>("NowPlayingLayer").Opacity, Is.EqualTo(1));
+        shell.Window.TouchEnd(finger, end);
+        ShellHarness.RunUntil(() => !shell.View.PlayerSheet!.Active);
+        Assert.That(shell.Shell.IsNowPlayingOpen, Is.False);
+        Assert.That(shell.View.PlayerSheet!.SheetProgress, Is.Zero);
     }
 
     [AvaloniaTest]
@@ -72,7 +103,7 @@ public sealed class PlayerDismissGestureTests
             shell.Window.TouchMove(finger, start + new Vector(0, view.Bounds.Height * .4));
             Assert.That(view.CollapseSwipe.Offset, Is.Positive);
         }
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(310));
+        ShellHarness.RunUntil(() => !shell.View.PlayerSheet!.Active);
         shell.Pump();
         Assert.That(view.CollapseSwipe.Offset, Is.Zero);
         Assert.That(shell.Shell.IsNowPlayingOpen, Is.True);
@@ -158,7 +189,7 @@ public sealed class PlayerDismissGestureTests
     [AvaloniaTest]
     [TestCase(false)]
     [TestCase(true)]
-    public async Task ReducedMotionFadesFromTheReleasedPosition(bool queueSheet)
+    public async Task ReducedMotionOnlyFollowsThePointerForQueueSheets(bool queueSheet)
     {
         await using var shell = ShellHarness.Create();
         var app = (App)Application.Current!;
@@ -176,13 +207,13 @@ public sealed class PlayerDismissGestureTests
                 ShellHarness.Wait(TimeSpan.FromMilliseconds(150));
             }
 
-            var swipe = sheet?.Swipe ?? view.CollapseSwipe;
+            double Offset() => sheet?.Swipe.Offset ?? view.CollapseSwipe.Offset;
             double? offsetAtClose = null;
             if (sheet is not null)
             {
                 shell.View.Sheets.Closed += closed =>
                 {
-                    if (ReferenceEquals(closed, sheet)) offsetAtClose = swipe.Offset;
+                    if (ReferenceEquals(closed, sheet)) offsetAtClose = Offset();
                 };
             }
             else
@@ -190,7 +221,7 @@ public sealed class PlayerDismissGestureTests
                 shell.Shell.PropertyChanged += (_, change) =>
                 {
                     if (change.PropertyName == nameof(shell.Shell.IsNowPlayingOpen) && !shell.Shell.IsNowPlayingOpen)
-                        offsetAtClose = swipe.Offset;
+                        offsetAtClose = Offset();
                 };
             }
 
@@ -200,8 +231,13 @@ public sealed class PlayerDismissGestureTests
             var end = start + new Vector(0, height * .4);
             using var finger = shell.Window.TouchBegin(start);
             shell.Window.TouchMove(finger, end);
-            var offset = swipe.Offset;
+            var offset = Offset();
             Assert.That(offset, Is.Positive);
+            if (sheet is null)
+            {
+                Assert.That(shell.View.PlayerSheet!.Active, Is.False);
+                Assert.That(shell.Get<Control>("NowPlayingLayer").RenderTransform?.Value ?? Matrix.Identity, Is.EqualTo(Matrix.Identity));
+            }
 
             shell.Window.TouchEnd(finger, end);
 
@@ -210,7 +246,7 @@ public sealed class PlayerDismissGestureTests
             Assert.That(shell.View.Sheets.IsOpen, Is.False);
             Assert.That(shell.Shell.IsNowPlayingOpen, Is.EqualTo(queueSheet));
             ShellHarness.Wait(TimeSpan.FromMilliseconds(160));
-            Assert.That(swipe.Offset, Is.Zero);
+            Assert.That(Offset(), Is.Zero);
         }
         finally
         {

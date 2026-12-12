@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Headless.NUnit;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -92,14 +93,27 @@ public sealed class PlaybackPlaceholderTests
 
         Assert.That(shell.Session.CoverPlaceholder, Is.EqualTo(ArtworkPlaceholders.ForRelease(7)));
         Assert.That(shell.Get<PocketMusic.DesignSystem.Controls.Artwork>("NowPlayingCover").Source, Is.SameAs(shell.Session.Cover));
-        Assert.That(shell.Get<Avalonia.Controls.Image>("NowPlayingBackdrop").Source, Is.SameAs(shell.Session.Cover), "the blurred picture, not the flat gradient");
+        var backdrop = shell.Get<Avalonia.Controls.Image>("NowPlayingBackdrop");
+        ShellHarness.RunUntil(() => backdrop.Source is Bitmap);
+        using var expected = DesignSystem.Controls.BackgroundCache.BlurThumbnail(shell.Session.Cover!.Bitmap!);
+        var actual = (Bitmap)backdrop.Source!;
+        Assert.That(actual.PixelSize, Is.EqualTo(new PixelSize(96, 96)));
+        Assert.That(backdrop.Effect, Is.Null);
+        Assert.That(Encode(actual), Is.EqualTo(Encode(expected)), "the thumbnail comes from this album's picture");
         Assert.That(shell.Get<Avalonia.Controls.Border>("NowPlayingBackground").Background, Is.Null);
         var mini = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(shell.Get<MiniPlayerView>("MiniPlayer"))
             .OfType<PocketMusic.DesignSystem.Controls.Artwork>().Single();
         Assert.That(mini.Source, Is.Null, "the mini player draws the picture at its own size");
         Assert.That(mini.ShownFallback, Is.EqualTo(ArtworkPlaceholders.ForRelease(7)));
         ShellHarness.PumpUntil(() => mini.FallbackSource is not null);
-        Assert.That(((Avalonia.Media.Imaging.Bitmap)mini.FallbackSource!).PixelSize.Width, Is.EqualTo(Core.Library.Artwork.ThumbnailSizes.Small));
+        Assert.That(((Bitmap)mini.FallbackSource!).PixelSize.Width, Is.EqualTo(Core.Library.Artwork.ThumbnailSizes.Small));
+
+        static byte[] Encode(Bitmap image)
+        {
+            using var png = new MemoryStream();
+            image.Save(png, PngBitmapEncoderOptions.Default);
+            return png.ToArray();
+        }
     }
 
     [AvaloniaTest]

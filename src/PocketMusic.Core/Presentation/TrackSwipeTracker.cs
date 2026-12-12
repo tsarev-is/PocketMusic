@@ -25,7 +25,7 @@ public enum TrackSwipe
 
 /// <summary>
 /// Follows a horizontal swipe over the mini player title or the «Сейчас играет» cover: the direction is decided by the first
-/// 16 dp of movement, a vertical gesture never switches the track, a swipe started in a system gesture zone is left to the system.
+/// deliberate movement, a vertical gesture never switches the track, a swipe started in a system gesture zone is left to the system.
 /// </summary>
 /// <param name="threshold">
 /// Share of the width a slow swipe must pass (0.3).
@@ -33,7 +33,10 @@ public enum TrackSwipe
 /// <param name="flingDpPerSecond">
 /// Speed above which a short swipe still counts (a fling); <see langword="null"/> when only the distance counts.
 /// </param>
-public sealed class TrackSwipeTracker(double threshold = 0.3, double? flingDpPerSecond = null)
+/// <param name="miniPlayer">
+/// Whether to use the mini player's shared direction lock.
+/// </param>
+public sealed class TrackSwipeTracker(double threshold = 0.3, double? flingDpPerSecond = null, bool miniPlayer = false)
 {
     private enum Phase
     {
@@ -124,7 +127,7 @@ public sealed class TrackSwipeTracker(double threshold = 0.3, double? flingDpPer
         if (phase == Phase.Pending)
         {
             double dx = x - startX, dy = y - startY;
-            var direction = SwipeDirectionLock.Decide(dx, dy);
+            var direction = miniPlayer ? SwipeDirectionLock.MiniPlayer(dx, dy) : SwipeDirectionLock.Decide(dx, dy);
             if (direction != SwipeDirection.Pending)
             {
                 phase = direction == SwipeDirection.Horizontal ? Phase.Horizontal : Phase.Rejected;

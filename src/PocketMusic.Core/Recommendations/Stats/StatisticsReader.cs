@@ -54,7 +54,7 @@ public sealed class StatisticsReader(LibraryDbWriter writer, TimeProvider clock)
             }
         }, token);
 
-    private const string Audible = "played_ms > 0 AND history_import_id IS NULL AND surface_type NOT IN ('import', 'preview')";
+    internal const string Audible = "played_ms > 0 AND history_import_id IS NULL AND surface_type NOT IN ('import', 'preview')";
 
     private static ListeningReport Listening(SqliteConnection db, DateTime day, ListeningPeriod period)
     {

@@ -4,6 +4,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -583,6 +584,191 @@ public sealed class AccountTransferViewTests
             Assert.That(confirmed, Is.False);
             ShellHarness.Find<Button>(window, "TransferConfirmRemove")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Assert.That(confirmed, Is.True);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task VkShareSkipsModeChoiceAndReportCopyIsLocal()
+    {
+        await using var library = await HistoryLibrary.Create();
+        using var messages = new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout());
+        var path = Zip(library, "shared.zip", ("index.html", ""), ("audio/audio0.htm", "<p>Кино - Группа крови</p><p>broken</p>"),
+            ("audio/mystery.html", "<h1>Unknown</h1>"));
+        var model = Model(Service(library));
+        var target = (AccountTransferRef)AccountTransferPages.SharedExport(ExportArchive.Recognize(path), new("vk.zip", path, true));
+        Assert.That(target.SharedChoice, Is.False);
+        model.Initialize(target);
+        var host = new SheetHost { Page = new AccountTransferView(model, target, new Navigator(), messages) };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            Assert.That(await WaitFor(() => model.Phase == AccountTransferPhase.Preview), Is.True);
+            Assert.That(host.Current, Is.Null);
+            Assert.That(File.Exists(path), Is.False);
+            Assert.That(model.Hearts && model.Wishlist, Is.True);
+            Assert.That(TextPresent(window, AccountTransferTexts.VkGaps), Is.True);
+            Assert.That(FindRow(window, "Мои аудиозаписи"), Is.Not.Null);
+            Assert.That(ShellHarness.Find<TextBlock>(window, "TransferSummary")!.Text, Does.StartWith("Плейлистов в архиве нет"));
+            var skipped = FindRow(window, "Пропущено: 1 страница, 1 строка")!;
+            Assert.That(skipped, Is.TypeOf<ItemSurface>());
+            Click(skipped);
+            Assert.That(host.Current!.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                label.Text?.Contains("audio0.htm · не удалось разобрать строку") == true), Is.True);
+            Click(FindButton(host.Current, AccountTransferTexts.Structure)!);
+            Assert.That(TextPresent(host.Current, model.Report!.Structure), Is.True);
+            var copy = FindButton(host.Current, "Скопировать")!;
+            Assert.That(copy.Focusable, Is.True);
+            Click(copy);
+            Assert.That(await WaitFor(() => messages.Current?.Text == "Скопировано"), Is.True);
+            Assert.That(await window.Clipboard!.TryGetTextAsync(), Is.EqualTo(model.Report.Structure).And.Not.Contain("Кино"));
+            Assert.That(library.Database.Read(c => c.Scalar<long>("SELECT count(*) FROM outbound_log")), Is.Zero);
+            host.TryCloseTop();
+            await model.ApplyAsync();
+            Assert.That(TextPresent(window, "Другие разделы архива не открывались"), Is.True);
+            Assert.That(FindRow(window, "Пропущено: 1 страница, 1 строка"), Is.Not.Null);
+            Assert.That(FindButton(window, "Найти и скачать недостающее (1)"), Is.Not.Null);
+            model.Reset();
+            await model.LoadPastAsync();
+            var past = FindRow(window, "VK · ")!;
+            Assert.That(AutomationProperties.GetName(past), Does.Contain("Пропущено: 1 страница, 1 строка"));
+            Click(past);
+            Assert.That(await WaitFor(() => FindButton(host.Current, "Удалить") != null), Is.True);
+            Assert.That(await library.Wishlist.ListAsync(), Has.Count.EqualTo(1));
+            Click(FindButton(host.Current, "Удалить")!);
+            Assert.That(await WaitFor(() => model.Past.Count == 0), Is.True);
+            Assert.That(await library.Wishlist.ListAsync(), Is.Empty);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task VkSettingsHelpErrorsAndDisabledSelections()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var service = Service(library);
+        var model = Model(service);
+        var navigator = new Navigator();
+        var window = DesignTestApp.Show(new AccountTransferView(model, new(), navigator));
+        try
+        {
+            Click(FindRow(window, AccountTransferTexts.Vk)!);
+            var target = (AccountTransferRef)navigator.Opened!;
+            Assert.That(target.Source, Is.EqualTo("vk"));
+            model = Model(service);
+            model.Initialize(target);
+            window.Content = new AccountTransferView(model, target, navigator);
+            Assert.That(await WaitFor(() => TextPresent(window, AccountTransferTexts.VkHelp)), Is.True);
+            var spotify = Zip(library, "other.zip", ("YourLibrary.json", Fixture("spotify-albums.json")));
+            await model.ReadAsync(new("other.zip", spotify));
+            Assert.That(model.Message, Is.EqualTo("Это выгрузка Spotify"));
+            Assert.That(FindButton(window, "Перенести из Spotify"), Is.Not.Null);
+            await model.SwitchSourceAsync();
+            Assert.That(model.Source, Is.EqualTo("spotify"));
+            model.Cancel();
+            model.Initialize(target);
+            var changed = Zip(library, "changed.zip", ("index.html", ""), ("music/audio.htm", "<p>???</p>"));
+            await model.ReadAsync(new("changed.zip", changed, true));
+            Assert.That(File.Exists(changed), Is.False);
+            Assert.That(FindButton(window, AccountTransferTexts.Structure), Is.Not.Null);
+            Assert.That(ShellHarness.Find<Button>(window, "TransferApply"), Is.Null);
+            var path = Zip(library, "vk.zip", ("index.html", ""), ("music/audio.htm", "<p>Band - Track</p>"));
+            var read = model.ReadAsync(new("vk.zip", path));
+            Assert.That(ShellHarness.Find<ProgressBar>(window, "TransferProgress"), Is.Not.Null);
+            await read;
+            Assert.That(FindRow(window, "Пропущено"), Is.Null);
+            Click(FindRow(window, "Track")!);
+            Assert.That(ShellHarness.Find<Button>(window, "TransferApply")!.IsEnabled, Is.False);
+            Assert.That(TextPresent(window, AccountTransferTexts.SelectItems), Is.True);
+            Click(FindButton(window, "Отмена")!);
+            Assert.That(model.Phase, Is.EqualTo(AccountTransferPhase.Intro));
+            Assert.That(await service.PastAsync(), Is.Empty);
+            Assert.That(File.Exists(path), Is.True);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task VkCancellationAndRestartDeleteOnlyPrivateCopiesAndHistoryOffersTransfer()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var dirs = new AppDirectories(library.Root, library.Root, library.Root);
+        var cache = new HistoryExportCache(dirs, new LocalFileSystem());
+        var path = Zip(library, "vk.zip", ("index.html", ""), ("music/audio.htm", "<p>Band - Track</p>"));
+        using var input = File.OpenRead(path);
+        var copy = await cache.CopyAsync(input, "shared", shared: true);
+        input.Position = 0;
+        var abandoned = await cache.CopyAsync(input, "vk.zip", shared: false);
+        var model = Model(Service(library));
+        model.Initialize(new("vk"));
+        var window = DesignTestApp.Show(new AccountTransferView(model, new("vk"), new Navigator()));
+        try
+        {
+            var reading = model.ReadAsync(new("vk.zip", copy!, true));
+            Click(FindButton(window, "Отменить")!);
+            await reading;
+            Assert.That(model.Phase, Is.EqualTo(AccountTransferPhase.Intro));
+            Assert.That(File.Exists(copy), Is.False);
+            Assert.That(File.Exists(abandoned), Is.True);
+            new HistoryExportCache(dirs, new LocalFileSystem()).ClearPreviousCopies();
+            Assert.That(File.Exists(abandoned), Is.False);
+            Assert.That(File.Exists(path), Is.True);
+            var history = new HistoryImportViewModel(library.Service);
+            var opened = false;
+            window.Content = new HistoryImportView(history, () => opened = true);
+            await history.OpenFileAsync(path);
+            Assert.That(await WaitFor(() => history.Message == "В архиве VK нет истории прослушиваний"), Is.True);
+            Click(FindRow(window, AccountTransferTexts.Transfer)!);
+            Assert.That(opened, Is.True);
+            Assert.That(library.Database.Read(c => c.Scalar<int>("SELECT count(*) FROM transfer_batch")), Is.Zero);
+            Assert.That(library.Database.Read(c => c.Scalar<int>("SELECT count(*) FROM history_import")), Is.Zero);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task VkRepeatQuestionsRemovedGroupsAndInterruption()
+    {
+        await using var library = await HistoryLibrary.Create();
+        await library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO transfer_batch(batch_key,source,file_hash,created_at,state) VALUES('abandoned','vk','synthetic',1,'started')
+            """));
+        var service = Service(library);
+        var model = Model(service);
+        var window = DesignTestApp.Show(new AccountTransferView(model, new("vk"), new Navigator()));
+        try
+        {
+            await model.LoadPastAsync();
+            Assert.That(FindRow(window, AccountTransferTexts.Interrupted), Is.Not.Null);
+            model.DismissInterrupted();
+            var export = await VkArchiveTests.Parse(("music/playlist.htm", "<h1>Дорога</h1><p>One - Two</p>"));
+            model.ShowPlan(await service.PlanAsync(export));
+            await model.ApplyAsync();
+            var batch = model.Result!.Batch;
+            model.ShowPlan(await service.PlanAsync(export));
+            Assert.That(TextPresent(window, "Нового нет"), Is.True);
+            Assert.That(ShellHarness.Find<Button>(window, "TransferApply"), Is.Null);
+            var changed = await VkArchiveTests.Parse(("music/playlist.htm", "<h1>Дорога</h1><p>One - Two</p><p>Three - Four</p>"));
+            model.ShowPlan(await service.PlanAsync(changed));
+            Assert.That(FindRow(window, "Это тот же плейлист «Дорога»?"), Is.Not.Null);
+            Assert.That(ShellHarness.Find<Button>(window, "TransferApply")!.IsEnabled, Is.False);
+            Assert.That(TextPresent(window, "Ответьте на вопросы о плейлистах (1)"), Is.True);
+            await service.RemoveAsync(batch);
+            model.ShowPlan(await service.PlanAsync(export));
+            Assert.That(FindRow(window, AccountTransferTexts.PreviouslyRemoved), Is.Not.Null);
+            Assert.That(model.CanApply, Is.False);
         }
         finally
         {

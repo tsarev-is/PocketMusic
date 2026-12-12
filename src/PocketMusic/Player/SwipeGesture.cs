@@ -8,6 +8,7 @@ using Avalonia.Media;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.DesignSystem.Motion;
 
 namespace PocketMusic.Player;
 
@@ -21,6 +22,7 @@ internal sealed class SwipeGesture
     private readonly TrackSwipeTracker _tracker;
     private readonly TranslateTransform _translate = new();
     private bool _suppressClick;
+    private Point _press;
 
     /// <summary>
     /// Attaches the gesture.
@@ -37,10 +39,13 @@ internal sealed class SwipeGesture
     /// <param name="flingDpPerSecond">
     /// The speed of a fling that switches the track below the threshold, or <see langword="null"/>.
     /// </param>
-    public SwipeGesture(Control surface, Visual moving, double threshold = .3, double? flingDpPerSecond = null)
+    /// <param name="miniPlayer">
+    /// Whether this swipe shares its direction lock with the mini player's upward swipe.
+    /// </param>
+    public SwipeGesture(Control surface, Visual moving, double threshold = .3, double? flingDpPerSecond = null, bool miniPlayer = false)
     {
         _surface = surface;
-        _tracker = new TrackSwipeTracker(threshold, flingDpPerSecond);
+        _tracker = new TrackSwipeTracker(threshold, flingDpPerSecond, miniPlayer);
         moving.RenderTransform = _translate;
         surface.AddHandler(InputElement.PointerPressedEvent, OnPressed, RoutingStrategies.Tunnel);
         surface.AddHandler(InputElement.PointerMovedEvent, OnMoved, RoutingStrategies.Tunnel);
@@ -85,6 +90,7 @@ internal sealed class SwipeGesture
     {
         _suppressClick = false;
         var point = e.GetPosition(_surface);
+        _press = point;
         var top = TopLevel.GetTopLevel(_surface);
         var window = top is null ? point : e.GetPosition(top);
         _translate.Transitions = null;
@@ -101,6 +107,7 @@ internal sealed class SwipeGesture
 
         var point = e.GetPosition(_surface);
         _tracker.Move(point.X, point.Y, Clock());
+        if (!_tracker.Active) _suppressClick = true;
         if (_tracker.Horizontal)
         {
             if (!_suppressClick)
@@ -115,13 +122,17 @@ internal sealed class SwipeGesture
 
     private void OnReleased(object? sender, PointerReleasedEventArgs e)
     {
+        var point = e.GetPosition(_surface);
         if (!_tracker.Active)
         {
+            // A system swipe can end inside the button. Never turn its release into a tap.
+            var delta = point - _press;
+            if (SwipeDirectionLock.MiniPlayer(delta.X, delta.Y) != Core.Presentation.SwipeDirection.Pending)
+                _suppressClick = true;
             return;
         }
 
         var wasHorizontal = _tracker.Horizontal;
-        var point = e.GetPosition(_surface);
         var result = _tracker.Release(point.X, point.Y, Clock());
         if (result == TrackSwipe.None)
         {
@@ -132,7 +143,7 @@ internal sealed class SwipeGesture
             FlyOut(result);
         }
 
-        if (wasHorizontal)
+        if (wasHorizontal || result != TrackSwipe.None)
         {
             _suppressClick = true;
         }
@@ -191,8 +202,14 @@ internal sealed class SwipeGesture
 
     private void SpringBack()
     {
+        var duration = Motion.Medium;
         _translate.Transitions = Ui.Animations
-            ? [new DoubleTransition { Property = TranslateTransform.XProperty, Duration = DesignSystem.Motion.Motion.Short }]
+            ? [new DoubleTransition
+            {
+                Property = TranslateTransform.XProperty,
+                Duration = duration,
+                Easing = new SpringEasing(0, 1, 0, duration),
+            }]
             : null;
         _translate.X = 0;
     }

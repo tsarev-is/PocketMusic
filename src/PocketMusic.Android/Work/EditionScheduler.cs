@@ -30,7 +30,7 @@ internal static class EditionScheduler
     private static readonly TimeSpan StartTimeout = TimeSpan.FromMinutes(2);
 
     // The first seconds after the app comes to the front belong to its screens.
-    private static readonly TimeSpan CatchUpDelay = TimeSpan.FromSeconds(3);
+    internal static readonly TimeSpan CatchUpDelay = TimeSpan.FromSeconds(3);
 
     private static readonly Dictionary<EditionJobKind, (int First, int Second)> Ids = new()
     {
@@ -205,7 +205,19 @@ internal static class EditionScheduler
         return external.IsOperationEnabled(OutboundOperation.DiscoveryCandidates) || external.IsOperationEnabled(OutboundOperation.NewReleases);
     }
 
-    private static async Task<bool> IsReadyAsync(IServiceProvider services, CancellationToken token)
+    /// <summary>
+    /// Waits for the library to open and reads the time zone of the phone anew.
+    /// </summary>
+    /// <param name="services">
+    /// The services.
+    /// </param>
+    /// <param name="token">
+    /// Stops the waiting.
+    /// </param>
+    /// <returns>
+    /// Whether the collection can be read.
+    /// </returns>
+    internal static async Task<bool> IsReadyAsync(IServiceProvider services, CancellationToken token)
     {
         // The runtime remembers the time zone of its start: after a flight the schedule follows the phone.
         TimeZoneInfo.ClearCachedData();
@@ -289,6 +301,9 @@ public sealed class TimeZoneReceiver : BroadcastReceiver
         {
             try
             {
+                // An hour the flight has skipped runs the job of the recaps at once. It needs no library, so it does not wait for one.
+                TimeZoneInfo.ClearCachedData();
+                RecapScheduler.EnsureScheduled(application, MainApplication.Services);
                 await EditionScheduler.FollowZoneAsync(application, MainApplication.Services).ConfigureAwait(false);
             }
             finally

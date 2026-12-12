@@ -12,10 +12,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Artwork;
+using PocketMusic.Core.Library.Favorites;
+using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Playback.Car;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.DesignSystem;
 using PocketMusic.Texts;
 using static AndroidX.Media3.Common.BasePlayer.InterfaceConsts;
@@ -56,6 +60,17 @@ public sealed class PlaybackService : PlaybackLibraryService
     private ThumbnailCache _thumbnails = null!;
     private ListeningJournal _journal = null!;
     private ResumePointStore _resumePoints = null!;
+    private readonly CarRequests _requests = new();
+    private CarPlayback _car = null!;
+    private CarGrants _grants = null!;
+    private CarHeart _heart = null!;
+    private IFavoritesService _favorites = null!;
+    private Core.Recommendations.Control.TasteReactions _reactions = null!;
+    private IContinueProvider _continue = null!;
+    private EditionStore _editions = null!;
+    private PlaylistService _playlists = null!;
+    private CarButtons? _buttons;
+    private bool _treeRefreshScheduled;
     private Java.Lang.Runnable _tick = null!;
     private Java.Lang.Runnable _pauseTimeout = null!;
     private Task<PlaybackSnapshot>? _snapshot;
@@ -131,13 +146,18 @@ public sealed class PlaybackService : PlaybackLibraryService
 
         _commands = new(this);
         _forwarding = new QueueForwardingPlayer(_player, _commands);
-        _callback = new LibraryCallback(this, _log);
+        _car = services.GetRequiredService<CarPlayback>();
+        _favorites = services.GetRequiredService<IFavoritesService>();
+        _heart = new(_favorites);
+        _grants = new(GrantPicture, RevokePictures);
+        _callback = new LibraryCallback(this, services.GetRequiredService<CarBrowseTree>(), _requests, _grants, _log);
         _callbacks = new(_callback);
         using var launch = new Intent(this, typeof(MainActivity)).AddFlags(ActivityFlags.SingleTop);
         using var sessionActivity = PendingIntent.GetActivity(this, 0, launch, PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
         using var sessionBuilder = new MediaLibrarySession.Builder(this, _forwarding, _callbacks);
         _session = sessionBuilder.SetSessionActivity(sessionActivity)!.Build();
         ConfigureNotification();
+        ShowButtons(PlaybackState.Empty);
 
         _tick = new Java.Lang.Runnable(Tick);
         _pauseTimeout = new Java.Lang.Runnable(CheckPauseTimeout);
@@ -153,6 +173,16 @@ public sealed class PlaybackService : PlaybackLibraryService
         _access.Changed += OnAccessChange;
         _thumbnails = thumbnails;
         _thumbnails.Rendered += OnThumbnailRendered;
+        _continue = services.GetRequiredService<IContinueProvider>();
+        _editions = services.GetRequiredService<EditionStore>();
+        _playlists = services.GetRequiredService<PlaylistService>();
+        _reactions = services.GetRequiredService<Core.Recommendations.Control.TasteReactions>();
+        _favorites.Changed += OnFavorites;
+        _continue.Changed += OnContinue;
+        _editions.Changed += OnTreeChanged;
+        _playlists.Changed += OnTreeChanged;
+        _reactions.Changed += OnTreeChanged;
+        _ = LoadFavoritesAsync();
         _output = new(this, _handler, _engine.SetOutput, _log);
         var cache = CacheDir!.AbsolutePath;
         _ = Task.Run(() => PreparePlaceholders(cache, documents));
@@ -163,6 +193,9 @@ public sealed class PlaybackService : PlaybackLibraryService
     public override void OnDestroy()
     {
         _destroyed = true;
+        // Nothing the car still reads may change the queue or grant a picture after this.
+        _requests.Dispose();
+        _grants.Close();
         // The service is gone with its music: «Не учитывать эту сессию» ends here too.
         MainApplication.Services.GetRequiredService<ExcludedSession>().Stopped();
         _measurementLifetime.Cancel();
@@ -173,6 +206,11 @@ public sealed class PlaybackService : PlaybackLibraryService
         _library.AnalysisChanged -= OnAnalysisChanged;
         _access.Changed -= OnAccessChange;
         _thumbnails.Rendered -= OnThumbnailRendered;
+        _favorites.Changed -= OnFavorites;
+        _continue.Changed -= OnContinue;
+        _editions.Changed -= OnTreeChanged;
+        _playlists.Changed -= OnTreeChanged;
+        _reactions.Changed -= OnTreeChanged;
         _output.Close();
         _engine.StateChanged -= Publish;
         _engine.Message -= _stream.Publish;
@@ -245,6 +283,7 @@ public sealed class PlaybackService : PlaybackLibraryService
                 break;
             case PlaybackSessionCommand.PlayContext:
             case PlaybackSessionCommand.ReplaceQueue:
+                _requests.Supersede();
                 var source = new QueueSource(args.GetString("sourceType") ?? "tracks", args.GetString("sourceId"), args.GetString("sourceTitle"));
                 _engine.PlayContext(
                     new(source, tracks, args.GetInt("index"), args.GetBoolean("shuffle"), args.GetLong("positionMs"), args.GetString("originSurface"), args.GetIntArray("sourceIndices"),
@@ -277,6 +316,7 @@ public sealed class PlaybackService : PlaybackLibraryService
                 _engine.SetAutoplay(args.GetBoolean("enabled"));
                 break;
             case PlaybackSessionCommand.Reset:
+                _requests.Supersede();
                 _engine.Reset();
                 await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
                 await _journal.FlushAsync().ConfigureAwait(false);
@@ -286,9 +326,11 @@ public sealed class PlaybackService : PlaybackLibraryService
                 _engine.SkipForReaction(entry);
                 break;
             case PlaybackSessionCommand.JumpTo:
+                _requests.Supersede();
                 _engine.JumpTo(entry);
                 break;
             case PlaybackSessionCommand.StartPreview:
+                _requests.Supersede();
                 _engine.StartPreview(ReadPreview(args));
                 break;
             case PlaybackSessionCommand.ReplacePreview:
@@ -360,6 +402,141 @@ public sealed class PlaybackService : PlaybackLibraryService
 
             return PlaybackMediaItems.Resume(_adapter.Items(window.Items), window.CurrentIndex, _engine.PositionMs)!;
         }, installWindow: false);
+
+    /// <summary>
+    /// The queues of the car.
+    /// </summary>
+    internal CarPlayback Car => _car;
+
+    /// <summary>
+    /// Starts an item of the tree or a voice query of the car. The queue changes only when there is something to play and nothing newer was
+    /// asked for; <paramref name="deliver"/> gets the window in the same turn of the main thread.
+    /// </summary>
+    /// <returns>
+    /// The text of the error, or <see langword="null"/> when the window was delivered.
+    /// </returns>
+    internal async Task<string?> StartAsync(CarTurn turn, string? mediaId, string? query, Action<MediaSession.MediaItemsWithStartPosition> deliver)
+    {
+        var request = string.IsNullOrEmpty(mediaId)
+            ? await _car.ResolveQueryAsync(query, () => WithSnapshot(() => _engine.State.Queue.Current is not null), turn.Token).ConfigureAwait(false)
+            : await _car.ResolveAsync(mediaId, turn.Token).ConfigureAwait(false);
+        if (!request.Resume && request.Queue is null)
+            return request.NoRadio is { } outcome ? EditionTexts.NoRadio(outcome, Core.Recommendations.Endless.RadioSeed.MyRadio) : request.Error ?? CarTexts.Unavailable;
+
+        return await WithSnapshot(() =>
+        {
+            turn.Token.ThrowIfCancellationRequested();
+            PlaybackWindow window;
+            if (request.Queue is { } queue)
+            {
+                _engine.PlayContext(queue, play: false);
+                window = _engine.Window;
+            }
+            else
+            {
+                _engine.EndPreview();
+                window = _engine.Window.Items.IsEmpty ? _engine.PrepareResumption() : _engine.Window;
+            }
+
+            if (window.Items.IsEmpty)
+                return CarTexts.Unavailable;
+            deliver(PlaybackMediaItems.Resume(_adapter.Items(window.Items), window.CurrentIndex, _engine.PositionMs)!);
+            return null;
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Presses one of the <see cref="SessionButtons"/>.
+    /// </summary>
+    internal async Task PressAsync(string action)
+    {
+        var state = await WithSnapshot(() =>
+        {
+            if (action == SessionButtons.Shuffle)
+                _engine.SetShuffle(!_engine.State.Queue.Shuffle);
+            else if (action == SessionButtons.Repeat)
+                _engine.SetRepeat(_engine.State.Queue.NextRepeat());
+            return _engine.State;
+        }).ConfigureAwait(false);
+        if (action == SessionButtons.Favorite)
+            await _heart.PressAsync(state, _requests.Lifetime).ConfigureAwait(false);
+    }
+
+    internal void OnPlayer(Action action) => Post(action);
+
+    private void GrantPicture(string address)
+    {
+        using var uri = global::Android.Net.Uri.Parse(address);
+        GrantUriPermission(ControllerPolicy.AndroidAutoPackage, uri, ActivityFlags.GrantReadUriPermission);
+    }
+
+    private void RevokePictures(string root)
+    {
+        using var uri = global::Android.Net.Uri.Parse(root);
+        RevokeUriPermission(uri, ActivityFlags.GrantReadUriPermission);
+    }
+
+    private async Task LoadFavoritesAsync()
+    {
+        try
+        {
+            await _heart.LoadAsync(_requests.Lifetime).ConfigureAwait(false);
+            Post(() => ShowButtons(_engine.State));
+            // The library is open now: lists that could not be read before are asked for again.
+            OnTreeChanged();
+        }
+        catch (System.OperationCanceledException)
+        {
+            // The service ended.
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _log.LogWarning(exception, "«Любимое» could not be read for the media session.");
+        }
+    }
+
+    private void ShowButtons(PlaybackState state)
+    {
+        var buttons = _heart.Show(state);
+        if (_session is null || _buttons == buttons)
+            return;
+        _buttons = buttons;
+        SessionButtons.Show(_session, buttons.CanLike, buttons.Liked, buttons.Liked ? CarTexts.Unlike : CarTexts.Like,
+            buttons.Shuffle, buttons.Shuffle ? CarTexts.ShuffleOff : CarTexts.ShuffleOn,
+            (int)buttons.Repeat, state.Queue.NextRepeat() switch
+            {
+                RepeatMode.All => CarTexts.RepeatAll,
+                RepeatMode.One => CarTexts.RepeatOne,
+                _ => CarTexts.RepeatOff,
+            });
+    }
+
+    private void OnFavorites(object? sender, EventArgs args)
+    {
+        if (!_heart.IsKnown)
+            _ = LoadFavoritesAsync();
+        Post(() => ShowButtons(_engine.State));
+        OnTreeChanged();
+    }
+
+    private void OnContinue(object? sender, IReadOnlyList<ContinueItem> items) => OnTreeChanged();
+
+    // A scan or a download changes the library many times a second: the car hears of it at most once a second.
+    private void OnTreeChanged() => Post(() =>
+    {
+        if (_treeRefreshScheduled)
+            return;
+        _treeRefreshScheduled = true;
+        _handler.PostDelayed(() =>
+        {
+            _treeRefreshScheduled = false;
+            if (_destroyed)
+                return;
+            // Only a browser that has the list open hears of it. The number of items is not known without reading the list.
+            foreach (var list in _callback.OpenLists)
+                _session?.NotifyChildrenChanged(list, int.MaxValue, null);
+        }, 1000);
+    });
 
     internal Task InsertMediaItemsAsync(IReadOnlyList<long> tracks, bool next) =>
         WithSnapshot(() =>
@@ -454,6 +631,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     private void Publish(object? sender, PlaybackState state)
     {
         _forwarding.UpdateModes(state.Queue.Shuffle, (int)state.Queue.Repeat);
+        ShowButtons(state);
         _stream.Publish(sender, state);
         ScheduleTick();
         SchedulePauseTimeout();
@@ -497,6 +675,7 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     private void OnLibraryChange(object? sender, LibraryChange change) => Post(() =>
     {
+        OnTreeChanged();
         if (_restored)
         {
             _adapter.InvalidateArtwork();

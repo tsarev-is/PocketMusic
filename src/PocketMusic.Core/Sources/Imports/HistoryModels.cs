@@ -34,6 +34,11 @@ public enum ExportKind
     /// Lines of «Исполнитель — Название».
     /// </summary>
     Text,
+
+    /// <summary>
+    /// A library-only VK archive selected on the history screen.
+    /// </summary>
+    VkArchive,
 }
 
 /// <summary>
@@ -60,6 +65,21 @@ public enum ExportProblem
     /// The archive or the JSON does not parse.
     /// </summary>
     Corrupt,
+
+    /// <summary>
+    /// The VK archive has no listening history to import.
+    /// </summary>
+    VkNoHistory,
+
+    /// <summary>
+    /// The VK archive omits the music section.
+    /// </summary>
+    VkNoMusic,
+
+    /// <summary>
+    /// The music section is present but its format was not recognized.
+    /// </summary>
+    VkUnknownFormat,
 }
 
 /// <summary>

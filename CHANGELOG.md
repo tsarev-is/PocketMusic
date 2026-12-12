@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+
+- Swipe up from the mini player to open «Сейчас играет», with one cover moving between the mini player, the player and full-screen lyrics.
+- «VK · Архив данных» imports saved tracks and playlists offline from the official VK archive and can add missing tracks to «Желаемое».
+- «Итоги» on Home and in «Статистика»: on the first of a month the month before with minutes, top artists, albums and tracks, «Впервые услышал» and a playlist of 25 tracks, and from 1 December «Мой <год>» with ten cards and a playlist of 100 tracks, renewed every day until the new year. Everything is counted on the phone; recaps go only into the encrypted part of a backup.
+- «Поделиться картинкой» draws a card of «Итоги» as a picture and opens the system share sheet, only by a press.
+- Android Auto: «Главная» with «Продолжить», «Моё радио» and the generated lists, «Плейлисты» and «Библиотека», covers, «Играть» and «Перемешать» for a list, and ♥, shuffle and repeat beside the transport. Voice requests and search look only in the collection and send nothing. Other apps still control only the transport. The README tells how to switch on «Неизвестные источники».
+
 ## [0.5.0] — 2026-12-12
 
 ### Added

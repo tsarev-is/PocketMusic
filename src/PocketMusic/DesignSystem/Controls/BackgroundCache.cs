@@ -1,4 +1,6 @@
-using Avalonia.Controls;
+using Avalonia;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using PocketMusic.Core.Presentation.Color;
 using SkiaSharp;
 
@@ -45,22 +47,10 @@ public sealed class BackgroundCache : IDisposable
                 using var source = SKBitmap.Decode(codec, new SKImageInfo(scaled.Width, scaled.Height))
                     ?? throw new InvalidDataException("Could not decode artwork.");
                 var size = new SKImageInfo(96, 96);
-                using var resized = new SKBitmap(size);
-                using (var resize = new SKCanvas(resized))
-                {
-                    float edge = Math.Min(source.Width, source.Height);
-                    var crop = SKRect.Create((source.Width - edge) / 2, (source.Height - edge) / 2, edge, edge);
-                    using var original = SKImage.FromBitmap(source);
-                    resize.DrawImage(original, crop, SKRect.Create(96, 96), new SKSamplingOptions(SKFilterMode.Linear));
-                }
                 var blurred = new SKBitmap(size);
                 try
                 {
-                    using var canvas = new SKCanvas(blurred);
-                    using var filter = SKImageFilter.CreateBlur(6, 6, SKShaderTileMode.Clamp);
-                    using var paint = new SKPaint { ImageFilter = filter };
-                    canvas.DrawBitmap(resized, 0, 0, paint);
-                    canvas.Flush();
+                    Blur(source, blurred);
                     token.ThrowIfCancellationRequested();
                     var colors = blurred.Pixels.Select(c => Rgb.FromBytes(c.Red, c.Green, c.Blue)).ToArray();
                     var top = ArtworkScrim.Opacity(colors.Take(colors.Length / 2), .4);
@@ -78,6 +68,37 @@ public sealed class BackgroundCache : IDisposable
                 catch { blurred.Dispose(); throw; }
             }
         }, token);
+
+    // The playing track already has a decoded cover. Downsample it once and run the same filter as
+    // the gallery cache, without another file read or a full-window effect on every frame.
+    internal static Bitmap BlurThumbnail(Bitmap cover)
+    {
+        var size = new PixelSize(96, 96);
+        var pixels = cover.PixelSize;
+        using var source = new SKBitmap(pixels.Width, pixels.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var buffer = new LockedFramebuffer(source.GetPixels(), pixels, source.RowBytes, cover.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul, null);
+        cover.CopyPixels(buffer);
+        using var blurred = new SKBitmap(96, 96, SKColorType.Bgra8888, SKAlphaType.Premul);
+        Blur(source, blurred);
+        return new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, blurred.GetPixels(), size, new Vector(96, 96), blurred.RowBytes);
+    }
+
+    private static void Blur(SKBitmap source, SKBitmap blurred)
+    {
+        using var resized = new SKBitmap(blurred.Info);
+        using (var resize = new SKCanvas(resized))
+        {
+            float edge = Math.Min(source.Width, source.Height);
+            var crop = SKRect.Create((source.Width - edge) / 2, (source.Height - edge) / 2, edge, edge);
+            using var original = SKImage.FromBitmap(source);
+            resize.DrawImage(original, crop, SKRect.Create(96, 96), new SKSamplingOptions(SKFilterMode.Linear));
+        }
+        using var canvas = new SKCanvas(blurred);
+        using var filter = SKImageFilter.CreateBlur(6, 6, SKShaderTileMode.Clamp);
+        using var paint = new SKPaint { ImageFilter = filter };
+        canvas.DrawBitmap(resized, 0, 0, paint);
+        canvas.Flush();
+    }
 
     /// <summary>
     /// Evicts the cached bitmaps so future artwork requests render them again.

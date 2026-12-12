@@ -8,7 +8,7 @@ Requires Android 14 or newer (arm64).
 
 Pocket Music plays the music you keep in the phone's own folder `Music/PocketMusic` (see "Collection"). The interface is in Russian.
 
-- Four tabs: «Главная» (Continue, recently added, Favorites; the gear opens the settings), «Поиск», «Библиотека» and «Загрузки». A mini player opens «Сейчас играет».
+- Four tabs: «Главная» (Continue, recently added, Favorites; the gear opens the settings), «Поиск», «Библиотека» and «Загрузки». Tap the mini player or swipe up to open «Сейчас играет». Swipe down to collapse it. Swiping sideways on the title switches tracks.
 - «Статистика» on Home shows listening time, counted plays, distinct artists and the top ten artists, albums and tracks. It groups plays by the local day recorded when they started. Previews and imported history are excluded. Hidden tracks still contribute to totals. The «Рекомендации» segment reads weekly counters, the baseline comparison and popularity distributions when the on-device recommendation engine has recorded them. The screen makes no network requests.
 - Library: playlists (Favorites ♥ among them), artists, albums, tracks and folders with artist and album pages, sorting, filters, pinned items, batch selection and editable playlists; tracks hidden or moved to the trash stay recoverable.
 - Search: the collection on the phone, with transliteration, keyboard layout fix, typos, recent queries and on-device voice input, and «Найти и скачать» across YouTube Music, Bandcamp, SoundCloud and Soulseek: one card per recording with the state of every source, other copies and filters, previews, downloads and the wishlist (see "Search").
@@ -21,6 +21,8 @@ Pocket Music plays the music you keep in the phone's own folder `Music/PocketMus
 - Lyrics and credits: the text of a track comes from its tags or, for tracks imported after the install, from LRCLIB (never while music plays; the switch is in «Настройки → Приватность → Внешние сервисы»); «Текст» in a track menu opens it for any track; «О треке» shows the credits from MusicBrainz and the playlists of the track; the search finds lyric lines offline («В текстах») and plays from the found line.
 - Recommendations: reactions, reasons («Почему?»), similar artists, and settings for what the app chooses itself, computed on the phone (see "Recommendations").
 - Generated lists («Подборки»), a release radar, «Можно скачать», radios, «Умное перемешивание» and «Автопродолжение», made on the phone (see "Generated lists and radio").
+- «Итоги»: cards and a playlist of every month and of the year, made on the phone, with a picture to share by a press (see "Recaps").
+- Android Auto: the collection, playlists, generated lists, «Моё радио» and voice requests over the collection, without the network (see "Android Auto").
 - Import: «Поделиться», «Добавить файлы», ZIP archives and the search for music elsewhere on the phone (see "Import").
 - Settings: playback, storage (usage, cache, trash, hidden tracks, «Найти музыку на телефоне», «Здоровье библиотеки»), backups, appearance (theme, color from the cover) and about (version, licenses, «Диагностика»: the latest ends of the app and the local log to share).
 - Backups: a daily two-part snapshot, restore after a reinstall, playlists as M3U8 (see "Backups, playlists and restore").
@@ -93,6 +95,12 @@ adb shell am start -n "$(adb shell cmd package resolve-activity --brief com.pock
 ```
 
 The gallery includes appearance and motion controls, sample artwork, track gestures, sheets, snackbars and accessibility states. Release builds open the normal start view.
+
+«Замер шторки» runs 20 opening and closing cycles for each variant of the sheet and displays the 95th percentile of animation frame intervals. To measure headless rendering costs after a Debug build, run the following from `src`.
+
+```bash
+dotnet test PocketMusic.Tests --no-build --filter FullyQualifiedName~SheetProbeTests.CompareHeadlessRenderCosts --logger "console;verbosity=detailed"
+```
 
 ## yt-dlp runtime
 
@@ -170,6 +178,43 @@ and `bash scripts/tests/install-phone.test.sh`.
 The version code is computed from the version `X.Y.Z` as `X*10000 + Y*100 + Z` (the second and third numbers are at most 99).
 The app data is excluded from the Google cloud backup and from the phone-to-phone transfer.
 
+## Android Auto
+
+Android Auto shows apps that did not come from Google Play only after this, once for each phone:
+
+1. On the phone open «Настройки → Подключённые устройства → Android Auto» (the place differs between phones; the search of the settings finds it).
+2. Scroll to «Версия» and touch it, then touch «Версия и информация о разрешениях» ten times and agree to the developer mode.
+3. Open the menu ⋮, then «Настройки для разработчиков», and switch on «Неизвестные источники».
+4. Disconnect the phone from the car and connect it again. Pocket Music appears among the apps; if it does not, open «Настройка панели запуска»
+   in the settings of Android Auto and tick it.
+
+The car shows the tabs «Главная» («Продолжить», «Моё радио» and the generated lists), «Плейлисты» and «Библиотека» («Любимое», «Недавно добавлено»,
+«Исполнители», «Альбомы»). A track plays in the list it was touched in. «Включи Сплин в Pocket Music» plays the best result of the local search:
+an artist shuffled, an album or a playlist in order, a track. An empty request goes on with the last queue. Only the collection is searched.
+Hidden tracks and everything in «Не играть никогда» are left out.
+
+`PocketMusic.Core/Playback/Car` holds the logic. `CarMediaId` is a media ID that says everything needed to play it, also after a restart;
+`CarCatalogue` reads the library, `CarBrowseTree` builds the lists, `CarPlayback` turns an ID or a query into a `QueueContext`.
+Android Auto asks for a list whole, so a list longer than 100 items is answered with folders of 100 («А…Г»), and with folders of folders when
+even those are more than 100; a browser that asks for pages of
+at most 100 gets pages. `LibraryCallback` is the Media3 side. `ControllerPolicy` gives the tree to the app itself, to Android Auto and to the
+parts of the system that hold `MEDIA_CONTENT_CONTROL`; any other app, also one with access to the notifications, gets the transport of the current session only. `ArtworkProvider` serves covers at
+`content://com.pocketmusic.artwork/<kind>/<id>`; it is not exported, and an address can be read only after the service granted it to Android Auto.
+`CarRequests` lets the last wish win when an earlier one is found later, and the files of a list are looked for before the queue is replaced.
+The lists of objects are kept until the next write to the library (`LibraryDbWriter.ListeningRevision`); open lists are announced as changed at
+most once a second.
+The ♥, shuffle and repeat buttons belong to the media session, so the system can show them in the media notification of the phone too.
+
+A Debug build browses its own tree as Android Auto or as a stranger and writes it to logcat:
+
+```bash
+adb shell am start -n "$(adb shell cmd package resolve-activity --brief com.pocketmusic | tail -1)" --es pm.car AndroidAuto --es pm.car-query test
+adb logcat -s PM_CAR
+```
+
+Without a car, the Desktop Head Unit of the Android SDK (`extras/google/auto/desktop-head-unit`) shows the same screens: start the head unit
+server in the menu ⋮ of Android Auto, then `adb forward tcp:5277 tcp:5277` and the program.
+
 ## Collection
 
 The collection lives in the phone's shared storage, in `Music/PocketMusic/`:
@@ -216,6 +261,21 @@ A ZIP archive is unpacked safely: at most 2 000 entries, 8 GB, a compression rat
 encrypted and damaged archives are refused. Without the collection folder grant the received files wait in staging
 («N файлов ждут импорта» on the access screen) and are imported after the grant. A file with the same bytes as one
 already published is not imported twice.
+
+### Music from the VK data archive
+
+Request the official ZIP at `vk.com/data_protection` and select the music section. Share the downloaded ZIP with
+PocketMusic or open «Импорт выгрузок», «Перенести библиотеку», «VK · Архив данных». The app reads music HTML pages
+offline. It opens no other sections, follows no links and never signs in to VK. The reader has been tested with
+synthetic archives. The current VK export format still needs verification on the owner's phone.
+
+Review playlists and «Мои аудиозаписи» before applying. You can turn off hearts or wishlist additions.
+«Пропущено» lists pages and rows the reader could not use. «Отчёт о структуре» shows a redacted description you
+can copy locally. The app deletes its private ZIP copy after reading. The open backup keeps the transfer records.
+A later transfer adds new items. «Удалить импортированное» removes that transfer's contribution.
+
+VK supplies no audio files or listening history. The result offers a separate action to search for missing tracks
+in the existing sources. The usual optional nightly wishlist check also applies.
 
 ### Artists from Spotify and YouTube Music
 
@@ -447,6 +507,30 @@ everything from the queue itself (`RadioSeed.Of(source)`), so it goes on after a
 and on an unmetered network for the feed and the shelf (7015, 7016). Each has two numbers because Android counts a job that is just ending as
 pending: `EditionJobs` arms the next night under the other one. `TimeZoneReceiver` moves the jobs and the editions to another time zone.
 `MainActivity` makes up for a missed night when the app comes to the front, but only for editions whose hour has passed.
+
+### Recaps
+
+`Recommendations/Recaps` makes «Итоги <месяца>» and «Мой <год>» from the listening journal. `RecapSchedule` knows the issues by the clock of
+the phone, all at 06:00: on the first of a month the month before, every day of December the year until yesterday, on 1 January the whole year.
+`RecapBuilder` counts a period in one pass by the rules of «Статистика» (no imports and previews, hidden tracks only in the minutes); a listen
+belongs to the local day it began on. A month below 10 counted listens is one card, a year below 50 has only numbers; neither has a playlist.
+`RecapStore` keeps the numbers and IDs in `recap` (migration `0045_listening_recaps`); names are read when a recap opens, so a track hidden
+since is not shown. The top tracks are a `playlist` with `kind = 'generated'` and the source `recap.month` or `recap.year`; it is no
+recommendation, leaves no exposures, and never shows a hidden track, whatever its filter says. The table goes only into the encrypted part of a
+backup, and `RecapService` makes the playlists again after a restore. A merge of duplicates is kept in the recap itself (`RecapEntry.Moved`), so it
+survives a backup and can be undone. A recap counted while a listen still went on (`RecapData.Unfinished`) is counted again once it ends. What was
+counted before a restore is never written into the restored library (`LibraryDbWriter.Generation`).
+
+`RecapScheduler` arms job 7018 for the next issue, without the network and on a battery that is not low; a recap that could not be made brings the
+job back after a growing pause, and a time zone that skips 06:00 runs it at once. When the app comes to the front it also makes every recap
+missed since the first listen or the first run with music; until then «Главная» shows the one before with «Обновление задержалось».
+
+`RecapView` shows the cards in a `CardPager` on the color of a cover of the main artist (`CardColor`, at least 4.5:1). «Поделиться картинкой» is the
+only way a recap leaves the phone: `RecapCardRenderer` draws the card, `SharedImageFiles` keeps it in a folder of this launch under
+`cacheDir/share` until the app is opened again, and the app chosen in the system sheet may read that one file.
+
+To time the count of this year on a debug build, start the main activity with `--ez pm.recap-measure true` and look for «A recap of a year» in
+the log.
 
 ### Jobs
 

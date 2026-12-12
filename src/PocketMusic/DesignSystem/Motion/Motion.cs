@@ -24,6 +24,26 @@ public static class Motion
     public static PageTransition Create(TransitionKind kind, IMotionPreferences preferences) =>
         new(preferences.AnimationsEnabled ? kind : TransitionKind.ReducedFade);
 
+    // StopAnimation leaves the last frame on the renderer. Force the cached client
+    // value to change so that the next composition batch includes the resting value.
+    internal static void RestoreOpacity(Visual target)
+    {
+        target.Opacity = 1;
+        if (ElementComposition.GetElementVisual(target) is not { } visual) return;
+        visual.StopAnimation("Opacity");
+        visual.Opacity = 0;
+        visual.Opacity = 1;
+    }
+
+    internal static void RestoreOffset(Visual target)
+    {
+        if (ElementComposition.GetElementVisual(target) is not { } visual) return;
+        visual.StopAnimation("Offset");
+        var origin = new Vector3D(target.Bounds.X, target.Bounds.Y, 0);
+        visual.Offset = origin + new Vector3D(0, 1, 0);
+        visual.Offset = origin;
+    }
+
     internal static void AnimateVector(Visual target, string property, TimeSpan duration, Vector3D start, Vector3D end,
         Easing? easing = null, Vector3D? middle = null)
     {
@@ -33,6 +53,21 @@ public static class Motion
         animation.InsertKeyFrame(0, start);
         if (middle.HasValue) animation.InsertKeyFrame(.5f, middle.Value);
         animation.InsertKeyFrame(1, end, easing ?? new LinearEasing());
+        visual.StartAnimation(property, animation);
+    }
+
+    // Sample the trajectory once. The compositor interpolates it without a UI thread callback on each frame.
+    internal static void AnimatePath(Visual target, string property, TimeSpan duration, Func<double, Vector3D> path)
+    {
+        if (ElementComposition.GetElementVisual(target) is not { } visual) return;
+        var animation = visual.Compositor.CreateVector3DKeyFrameAnimation();
+        animation.Duration = duration;
+        const int steps = 32;
+        for (var i = 0; i <= steps; i++)
+        {
+            var t = (float)i / steps;
+            animation.InsertKeyFrame(t, path(t));
+        }
         visual.StartAnimation(property, animation);
     }
 

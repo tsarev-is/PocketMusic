@@ -73,6 +73,23 @@ public interface IShareText
 }
 
 /// <summary>
+/// The system share sheet for a picture (<c>ACTION_SEND</c>, <c>image/png</c>).
+/// </summary>
+public interface IShareImage
+{
+    /// <summary>
+    /// Opens the share sheet. The receiving app may read this one file and nothing else.
+    /// </summary>
+    /// <param name="path">
+    /// The picture in the folder of <see cref="PocketMusic.Core.Platform.SharedImageFiles"/>.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> when the sheet could not open.
+    /// </returns>
+    bool Share(string path);
+}
+
+/// <summary>
 /// Titles, artists, durations and covers of the tracks the player shows.
 /// </summary>
 public interface ITrackInfoSource

@@ -26,7 +26,7 @@ public class MaintenanceJobService : JobService
     public override bool OnStartJob(JobParameters? parameters)
     {
         if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId
-                or UpgradeJobs.JobId or WishlistRecheckJobs.JobId or FollowCheckScheduler.JobId or DownloadJobService.AutomaticJobId)
+                or UpgradeJobs.JobId or WishlistRecheckJobs.JobId or FollowCheckScheduler.JobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId)
             && !RecommendationScheduler.IsJob(parameters.JobId) && !EditionScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
             && parameters.JobId is not (>= AnalysisJobs.Imports and <= AnalysisJobs.Lookup)))
             return false;
@@ -73,8 +73,8 @@ public class MaintenanceJobService : JobService
         {
             // One automatic load of the network at a time: the traffic of an upgrade is counted for the whole app. The upgrades and the recheck
             // of the wishlist take the turn for each of their steps, the batches and the AcoustID lookups for their own requests; the backup,
-            // the decoding, the taste of the recommendations and the generated lists need none.
-            if (parameters.JobId is not (UpgradeJobs.JobId or WishlistRecheckJobs.JobId or BackupScheduler.BackupJobId or DownloadJobService.AutomaticJobId
+            // the decoding, the taste of the recommendations, the generated lists and the recaps need none.
+            if (parameters.JobId is not (UpgradeJobs.JobId or WishlistRecheckJobs.JobId or BackupScheduler.BackupJobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId
                     or >= AnalysisJobs.Imports and <= AnalysisJobs.Lookup
                     or RecommendationScheduler.ProfileJobId or RecommendationScheduler.MetricsJobId)
                 && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
@@ -105,6 +105,12 @@ public class MaintenanceJobService : JobService
             else if (EditionScheduler.IsJob(parameters.JobId))
             {
                 editionsMade = await EditionScheduler.RunAsync(parameters.JobId, services, cancellation.Token).ConfigureAwait(false);
+            }
+            else if (parameters.JobId == RecapScheduler.JobId)
+            {
+                // Whatever goes wrong, the system runs it again, each time after a longer wait: the next issue may be a month away.
+                reschedule = true;
+                reschedule = await RecapScheduler.RunAsync(services, cancellation.Token).ConfigureAwait(false);
             }
             else if (parameters.JobId == FollowCheckScheduler.JobId)
             {
@@ -162,6 +168,7 @@ public class MaintenanceJobService : JobService
                     _jobs.Remove(parameters.JobId);
                     JobFinished(parameters, reschedule);
                     if (EditionScheduler.IsJob(parameters.JobId)) EditionScheduler.Ended(this, services, parameters.JobId, editionsMade);
+                    if (parameters.JobId == RecapScheduler.JobId && !reschedule) RecapScheduler.Ended(this, services);
                     if (analysisDelay is { } delay) services.GetRequiredService<AnalysisJobs>().Refresh(parameters.JobId, delay);
                     if (upgradeDelay is { } next) services.GetRequiredService<UpgradeJobs>().Schedule(next);
                     if (recheckDelay is { } night)

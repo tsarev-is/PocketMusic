@@ -33,6 +33,7 @@ public sealed class MiniPlayerViewTests
         DesignResourceTests.AssertSharedRows(mini);
         Assert.That(mini.OpenButton, Is.TypeOf<ItemSurface>());
         DesignControlTests.AssertItemFeedback(shell.Window, mini.OpenButton, mini.OpenButton);
+        Assert.That(shell.View.PlayerSheet!.Active, Is.False);
         Assert.That(shell.BoundsInWindow(mini).Bottom, Is.EqualTo(shell.BoundsInWindow(shell.Get<Border>("TabBar")).Top).Within(.5));
         Assert.That(AutomationProperties.GetName(mini.OpenButton), Is.EqualTo("Сейчас играет: „Трек 1“, Исполнитель"));
         Assert.That(shell.Get<PlayPauseButton>("MiniPlayPause").Playing, Is.True);
@@ -92,7 +93,8 @@ public sealed class MiniPlayerViewTests
         await using var shell = ShellHarness.Create();
         shell.StartAlbum();
 
-        shell.Click(shell.Get<MiniPlayerView>("MiniPlayer").OpenButton);
+        shell.Tap(shell.Get<MiniPlayerView>("MiniPlayer").OpenButton);
+        Assert.That(shell.View.PlayerSheet!.Duration, Is.EqualTo(TimeSpan.FromMilliseconds(400)));
 
         Assert.That(shell.Shell.IsNowPlayingOpen, Is.True);
     }
@@ -109,6 +111,7 @@ public sealed class MiniPlayerViewTests
         var mini = shell.Get<MiniPlayerView>("MiniPlayer");
         var time = TimeSpan.Zero;
         mini.Swipe.Clock = () => time += TimeSpan.FromMilliseconds(200);
+        mini.ExpandSwipe.Timestamp = _ => (ulong)time.TotalMilliseconds;
         var open = shell.BoundsInWindow(mini.OpenButton);
         var start = new Point(open.X + open.Width / 2, open.Y + open.Height / 2);
         var end = start + new Vector(open.Width * share, up);
@@ -295,7 +298,7 @@ public sealed class MiniPlayerViewTests
         shell.Pump();
 
         Assert.That(enteredFromRight, Is.True, "the new title arrives from the right");
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(300));
+        ShellHarness.RunUntil(() => Math.Abs(mini.Swipe.Offset) < .5);
         Assert.That(mini.Swipe.Offset, Is.Zero.Within(.5));
         Assert.That(shell.Get<TextBlock>("MiniTitle").Text, Is.EqualTo("Трек 3"));
     }

@@ -1,10 +1,12 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Core.Text;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Resources;
@@ -19,6 +21,7 @@ public sealed class AccountTransferView : UserControl
     private readonly AccountTransferViewModel _model;
     private readonly AccountTransferRef _target;
     private readonly INavigator _navigator;
+    private readonly SnackbarQueue? _messages;
     private readonly StackPanel _body = new() { Margin = new Thickness(16, 8, 16, 24), Spacing = 8 };
     private readonly StackPanel _footer = new() { Margin = new Thickness(16, 12, 16, 8), Spacing = 6 };
     private readonly Button _apply;
@@ -26,11 +29,12 @@ public sealed class AccountTransferView : UserControl
     private bool _initialized;
     private bool _sharedChoiceMade;
 
-    public AccountTransferView(AccountTransferViewModel model, AccountTransferRef target, INavigator navigator)
+    public AccountTransferView(AccountTransferViewModel model, AccountTransferRef target, INavigator navigator, SnackbarQueue? messages = null)
     {
         _model = model;
         _target = target;
         _navigator = navigator;
+        _messages = messages;
         DataContext = model;
         _apply = Action("TransferApply", "", () => _ = model.ApplyAsync(), "primary");
         _hint = SettingsLayout.Text("", "Subhead");
@@ -49,7 +53,7 @@ public sealed class AccountTransferView : UserControl
                     progress.Value = model.Progress;
             }
             else if (change.PropertyName is nameof(model.Phase) or nameof(model.Message) or nameof(model.Plan)
-                or nameof(model.Past) or nameof(model.Interrupted))
+                or nameof(model.Past) or nameof(model.Interrupted) or nameof(model.SearchNote))
                 Render();
         };
         AttachedToVisualTree += (_, _) =>
@@ -60,7 +64,9 @@ public sealed class AccountTransferView : UserControl
             if (_initialized)
                 return;
             _initialized = true;
-            if (target.SharedChoice && model.Choice is { } shared)
+            if (!target.SharedChoice && model.Choice is { } file)
+                _ = model.ReadAsync(file);
+            else if (target.SharedChoice && model.Choice is { } shared)
             {
                 Render();
                 if (Sheets is { } host)
@@ -141,6 +147,11 @@ public sealed class AccountTransferView : UserControl
                 break;
             case AccountTransferPhase.Error:
                 _body.Children.Add(SettingsLayout.Text(_model.Message, "Headline"));
+                if (_model.Report is { } report)
+                    _body.Children.Add(ReportButton(report));
+                if (_model.OtherSource is { } source)
+                    _body.Children.Add(Action("TransferOther", "Перенести из " + AccountTransferService.SourceName(source),
+                        () => _ = _model.SwitchSourceAsync()));
                 if (_model.CanUseHistory)
                     _body.Children.Add(Action("TransferOpenHistory", AccountTransferTexts.History, OpenHistory));
                 _body.Children.Add(Action("TransferPickAgain", "Выбрать другой файл", () => _ = _model.PickAsync()));
@@ -171,13 +182,16 @@ public sealed class AccountTransferView : UserControl
                 () => _navigator.Open(new AccountTransferRef("spotify"))));
             _body.Children.Add(new SettingsRow(AccountTransferTexts.Takeout, Strings.SettingsOpen,
                 () => _navigator.Open(new AccountTransferRef("youtube_music"))) { Description = AccountTransferTexts.TakeoutGaps });
+            _body.Children.Add(new SettingsRow(AccountTransferTexts.Vk, Strings.SettingsOpen,
+                () => _navigator.Open(new AccountTransferRef("vk"))));
         }
         else
         {
+            var vk = _target.Source == "vk";
             var spotify = _target.Source == "spotify";
-            _body.Children.Add(SettingsLayout.Heading(spotify ? AccountTransferTexts.Spotify : AccountTransferTexts.Takeout, "Headline", 2));
-            _body.Children.Add(SettingsLayout.Text(spotify ? AccountTransferTexts.SpotifyHelp : AccountTransferTexts.TakeoutHelp));
-            if (!spotify)
+            _body.Children.Add(SettingsLayout.Heading(vk ? AccountTransferTexts.Vk : spotify ? AccountTransferTexts.Spotify : AccountTransferTexts.Takeout, "Headline", 2));
+            _body.Children.Add(SettingsLayout.Text(vk ? AccountTransferTexts.VkHelp : spotify ? AccountTransferTexts.SpotifyHelp : AccountTransferTexts.TakeoutHelp));
+            if (!spotify && !vk)
                 _body.Children.Add(SettingsLayout.Text(AccountTransferTexts.TakeoutGaps, "Subhead"));
             _body.Children.Add(Action("TransferPick", "Выбрать архив", () => _ = _model.PickAsync(), "primary"));
         }
@@ -201,6 +215,11 @@ public sealed class AccountTransferView : UserControl
         var summary = SettingsLayout.Text(AccountTransferTexts.Summary(plan.Numbers(), plan.Export.Kind));
         summary.Name = "TransferSummary";
         _body.Children.Add(summary);
+        if (plan.Export.Kind == ExportArchiveKind.VkArchive)
+        {
+            _body.Children.Add(SettingsLayout.Text(AccountTransferTexts.VkGaps, "Subhead"));
+            AddReport();
+        }
         if (plan.Export.Podcasts > 0)
             _body.Children.Add(SettingsLayout.Text("Пропущено: " + new RuPlural("подкаст", "подкаста", "подкастов").Count(plan.Export.Podcasts)));
         if (plan.Export.Kind == ExportArchiveKind.Takeout)
@@ -220,7 +239,12 @@ public sealed class AccountTransferView : UserControl
         var playlistOptions = activeLists.Where(item => item.List.RequiresAnswer || item.List.HasBindingChange || item.Rows.Any(row => row.State == TransferRowState.New)
             || AccountTransferViewModel.IsEmptyCandidate(item.List) && !item.List.WasRemoved).ToArray();
         AddGroup("Плейлисты", playlistOptions.Select(item => (Func<Control>)(() => PlaylistRow(item.List, item.Rows))).ToArray());
-        ItemGroup("saved_track", plan.Export.Kind == ExportArchiveKind.Takeout ? "Сохранённые песни" : "Сохранённые треки");
+        ItemGroup("saved_track", plan.Export.Kind switch
+        {
+            ExportArchiveKind.Takeout => "Сохранённые песни",
+            ExportArchiveKind.VkArchive => "Мои аудиозаписи",
+            _ => "Сохранённые треки",
+        });
         ItemGroup("album", "Альбомы");
         ItemGroup("artist", plan.Export.Kind == ExportArchiveKind.Takeout ? "Исполнители и каналы" : "Исполнители");
         PreviousGroup(TransferRowState.Skipped, AccountTransferTexts.PreviouslySkipped);
@@ -293,7 +317,7 @@ public sealed class AccountTransferView : UserControl
 
     private Control PlaylistRow(TransferPlaylistPlan playlist, IReadOnlyList<TransferTrackRow> rows)
     {
-        var question = "Это тот же плейлист «" + playlist.Title + "»?";
+        var question = $"Это тот же плейлист «{playlist.Title}»?";
         var panel = new StackPanel();
         if (playlist.RequiresAnswer || playlist.Answer is not null)
             panel.Children.Add(new SettingsRow(question, Strings.SettingsOpen, () => ChoosePlaylist(playlist, question))
@@ -457,11 +481,68 @@ public sealed class AccountTransferView : UserControl
             new StackPanel { Children = { Action("TransferConfirmRemove", "Удалить", remove, "primary"), Action("TransferKeep", "Отмена", cancel) } });
     }
 
+    private void AddReport()
+    {
+        if (_model.Report is not { } report)
+            return;
+        if (report.Details.Count == 0)
+        {
+            _body.Children.Add(ReportButton(report));
+            return;
+        }
+        var label = AccountTransferTexts.Skipped(report.Pages, report.Rows);
+        _body.Children.Add(new SettingsRow(label, Strings.SettingsOpen, () =>
+        {
+            var lines = report.Details.Select(detail => $"{detail.Page} · {detail.Reason} · строк {detail.Rows}");
+            Sheets?.Show(new BottomSheet(PlayerSheets.Header(label), SettingsLayout.Text(string.Join("\n", lines)),
+                ReportButton(report)));
+        }));
+    }
+
+    private Button ReportButton(VkArchiveReport report) => Action("VkReport", AccountTransferTexts.Structure, () =>
+    {
+        var text = SettingsLayout.Text(report.Structure, "Subhead");
+        text.FontFamily = new Avalonia.Media.FontFamily("monospace");
+        Sheets?.Show(new BottomSheet(PlayerSheets.Header(AccountTransferTexts.Structure), text,
+            Action("VkCopy", "Скопировать", () => _ = CopyAsync(report.Structure))));
+    });
+
+    private async Task CopyAsync(string structure)
+    {
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync(structure);
+                _messages?.Show(new SnackbarMessage("Скопировано"));
+                return;
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Clipboard access may be withdrawn when the application loses focus.
+        }
+        _messages?.Show(new SnackbarMessage("Не удалось скопировать"));
+    }
+
     private void Result()
     {
         var counts = _model.Result?.Counts ?? new();
         _body.Children.Add(SettingsLayout.Heading("Перенос завершён", "Headline", 2));
-        _body.Children.Add(SettingsLayout.Text(AccountTransferTexts.ResultCounts(counts)));
+        _body.Children.Add(SettingsLayout.Text(AccountTransferTexts.ResultCounts(counts, includeSkipped: false)));
+        if (_model.Result?.Source == "vk")
+        {
+            _body.Children.Add(SettingsLayout.Text("Другие разделы архива не открывались", "Subhead"));
+            AddReport();
+            if (counts.Wishes > 0)
+            {
+                var find = Action("TransferFind", HistoryImportTexts.FindMissing(counts.Wishes), () => _ = _model.FindMissingAsync());
+                find.IsEnabled = _model.SearchNote != HistoryImportTexts.SearchingCopy;
+                _body.Children.Add(find);
+                if (_model.SearchNote.Length > 0)
+                    _body.Children.Add(SettingsLayout.Text(_model.SearchNote));
+            }
+        }
         if (counts.Artists > 0)
             _body.Children.Add(new SettingsRow($"Исполнители ({RuNumber.Format(counts.Artists)})", Strings.SettingsOpen,
                 () => _navigator.Open(new TransferredArtistsRef())));
@@ -491,7 +572,7 @@ public sealed class AccountTransferView : UserControl
     private void Cancel()
     {
         _model.Cancel();
-        if (_target.SharedChoice)
+        if (_target.File is not null)
             this.FindAncestorOfType<ShellView>()?.HandleBack();
         else if (_model.Phase != AccountTransferPhase.Reading)
         {

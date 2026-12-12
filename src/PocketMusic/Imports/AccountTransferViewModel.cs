@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Shell;
@@ -11,9 +12,10 @@ namespace PocketMusic.Imports;
 public enum AccountTransferPhase { Intro, Reading, Preview, Applying, Result, Error }
 
 public sealed partial class AccountTransferViewModel(AccountTransferService service, IHistoryFilePicker picker,
-    IPublishFileSystem files, ILogger<AccountTransferViewModel> logger) : ObservableObject
+    IPublishFileSystem files, ILogger<AccountTransferViewModel> logger, WishlistDownloads? downloads = null) : ObservableObject
 {
     private CancellationTokenSource? _reading;
+    private string? _initialSource;
     private readonly HashSet<(int Playlist, int Index)> _tracks = [];
     private readonly HashSet<int> _playlists = [];
     private readonly HashSet<(string Kind, string Key)> _items = [];
@@ -30,6 +32,9 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
 
     public AccountTransferPlan? Plan { get; private set; }
     public PastTransfer? Result { get; private set; }
+    internal VkArchiveReport? Report { get; private set; }
+    internal string? OtherSource { get; private set; }
+    [ObservableProperty] private string _searchNote = "";
     public bool CanUseHistory { get; private set; }
     public int SelectionCount => _tracks.Count + _items.Count + _playlists.Count;
     public int Questions => Plan?.Playlists.Count(list => list.RequiresAnswer) ?? 0;
@@ -47,7 +52,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
 
     internal void Initialize(AccountTransferRef target)
     {
-        Source = target.Source;
+        _initialSource = Source = target.Source;
         Choice = target.File;
     }
 
@@ -92,6 +97,9 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         Progress = 0;
         Message = "";
         CanUseHistory = false;
+        OtherSource = null;
+        Report = null;
+        SearchNote = "";
         try
         {
             var progress = new Progress<ParseProgress>(value =>
@@ -100,10 +108,19 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
                     Progress = Math.Clamp((int)(100 * value.Done / value.EstimatedTotal), 0, 100);
             });
             var export = await Task.Run(() => ExportArchive.ReadLibraryAsync(choice.Path, progress, reading.Token), reading.Token);
+            reading.Token.ThrowIfCancellationRequested();
+            Report = export.Skipped;
+            if (Source == "vk" && export.Kind is ExportArchiveKind.SpotifyAccount or ExportArchiveKind.Takeout)
+            {
+                OtherSource = AccountTransferService.Source(export.Kind);
+                Message = "Это выгрузка " + AccountTransferService.SourceName(OtherSource);
+                Phase = AccountTransferPhase.Error;
+                return;
+            }
             if (export.Problem != ExportProblem.None || export.Empty)
             {
                 CanUseHistory = export.HasHistory && export.Problem == ExportProblem.None;
-                Message = AccountTransferTexts.Problem(export);
+                Message = AccountTransferTexts.Problem(export, Source == "vk");
                 Phase = AccountTransferPhase.Error;
                 return;
             }
@@ -125,7 +142,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         finally
         {
             _reading = null;
-            if (!(CanUseHistory || Phase == AccountTransferPhase.Preview && Plan?.Export.HasHistory == true))
+            if (!(OtherSource != null || CanUseHistory || Phase == AccountTransferPhase.Preview && Plan?.Export.HasHistory == true))
                 ReleaseChoice();
         }
     }
@@ -133,6 +150,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
     internal void ShowPlan(AccountTransferPlan plan)
     {
         Plan = plan;
+        Report = plan.Export.Skipped;
         Source = AccountTransferService.Source(plan.Export.Kind);
         _items.Clear();
         _tracks.Clear();
@@ -233,6 +251,33 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         }
     }
 
+    internal Task SwitchSourceAsync()
+    {
+        if (OtherSource is not { } source || Choice is not { } choice)
+            return Task.CompletedTask;
+        Source = source;
+        return ReadAsync(choice);
+    }
+
+    internal async Task FindMissingAsync()
+    {
+        if (downloads == null || Result is not { } result || SearchNote == HistoryImportTexts.SearchingCopy)
+            return;
+        SearchNote = HistoryImportTexts.SearchingCopy;
+        try
+        {
+            await downloads.FindTransferAsync(result.Batch);
+            if (Result == result)
+                SearchNote = HistoryImportTexts.SearchResults;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Could not find transfer wishes.");
+            if (Result == result)
+                SearchNote = HistoryImportTexts.SearchFailed;
+        }
+    }
+
     internal async Task<TransferRemoval?> PreviewRemovalAsync(string batch)
     {
         try
@@ -285,6 +330,10 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
     internal void Reset()
     {
         Plan = null;
+        Source = _initialSource;
+        Result = null;
+        OtherSource = null;
+        Report = null;
         Message = "";
         Phase = AccountTransferPhase.Intro;
     }

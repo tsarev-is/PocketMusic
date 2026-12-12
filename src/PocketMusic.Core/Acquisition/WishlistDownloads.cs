@@ -103,6 +103,16 @@ public sealed class WishlistDownloads(WishlistStore wishlist, YouTubeMusicSearch
             await FindAsync(item).ConfigureAwait(false);
     }
 
+    public async Task FindTransferAsync(string batch)
+    {
+        foreach (var item in await wishlist.TransferItemsAsync(batch).ConfigureAwait(false))
+        {
+            await FindAsync(item).ConfigureAwait(false);
+            if (await wishlist.GetAsync(item.Id).ConfigureAwait(false) is { ActiveDownloadId: null } found && Key(found) == Key(item))
+                await DownloadFoundAsync(found).ConfigureAwait(false);
+        }
+    }
+
     public async Task<WishlistOutcome> FindPlaylistRecordingAsync(string artist, string title, string? videoId)
     {
         var item = await wishlist.PlaylistRecordingAsync(artist, title, videoId).ConfigureAwait(false);

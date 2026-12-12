@@ -187,6 +187,8 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
         InitialPastRefresh = RefreshPastAsync(_initialPastRead);
     }
 
+    internal bool IsVkArchive => _export?.Problem == ExportProblem.VkNoHistory;
+
     internal Task InitialPastRefresh { get; }
 
     /// <summary>
@@ -588,12 +590,12 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
         }
 
         _export = export;
-        if (export.Problem == ExportProblem.Unrecognized)
+        if (export.Problem is ExportProblem.Unrecognized or ExportProblem.VkNoHistory)
         {
             UiThread.Run(() =>
             {
                 Phase = HistoryImportPhase.Error;
-                Message = HistoryImportTexts.Unrecognized;
+                Message = IsVkArchive ? AccountTransferTexts.VkNoHistory : HistoryImportTexts.Unrecognized;
                 OnPropertyChanged(nameof(CanImport));
             });
             return;

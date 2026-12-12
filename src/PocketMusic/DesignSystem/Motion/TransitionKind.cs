@@ -1,6 +1,6 @@
 namespace PocketMusic.DesignSystem.Motion;
 
 /// <summary>
-/// Identifies the slide or fade used between two pages.
+/// Identifies the motion used between pages or player states.
 /// </summary>
-public enum TransitionKind { ForwardSlide, BackSlide, CrossFade, ReducedFade }
+public enum TransitionKind { ForwardSlide, BackSlide, CrossFade, ReducedFade, SheetOpen, SheetClose }

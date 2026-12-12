@@ -310,6 +310,9 @@ public sealed class RestoreBuilder
             if (inCurrent.Contains("app_state"))
             {
                 CopyRows(restore, "cur", "app_state", "INSERT OR REPLACE");
+
+                // Without the history the months since then would come back as months without music.
+                restore.Execute("DELETE FROM main.app_state WHERE key = @key", ("@key", Recommendations.Recaps.RecapStore.SinceKey));
             }
 
             if (inCurrent.Contains("backup_status"))
