@@ -78,7 +78,12 @@ public sealed class NowPlayingView : Grid
     private readonly Ellipse _shuffleDot = Dot("ShuffleDot"), _repeatDot = Dot("RepeatDot");
     private readonly PlayPauseButton _playPause = new() { Name = "NowPlayingPlayPause", Width = PlaySize, Height = PlaySize };
     private readonly WrapPanel _buttons = new() { Name = "RoundButtons", HorizontalAlignment = HorizontalAlignment.Center, LineSpacing = 8 };
-    private readonly Button _format, _timer, _output, _queue, _lyrics;
+    private readonly Button _format, _timer, _output, _queue, _lyrics, _radioWish;
+    private readonly Grid _onAir = new() { Name = "RadioOnAir", ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(24, 4), IsVisible = false };
+    private readonly TextBlock _onAirText = Ui.Text(RadioTexts.OnAir, "Subhead", 1);
+    private readonly Button _radioAction;
+    private readonly StackPanel _shuffleBox, _repeatBox;
+    private readonly Button _previous, _next;
     private readonly DoubleTapDetector _doubleTap = new(TimeSpan.FromMilliseconds(300));
     private ITimer? _tipTimer, _heartTimer, _coverTimer;
     private int _coverVersion, _backgroundVersion, _blurRequest;
@@ -192,6 +197,15 @@ public sealed class NowPlayingView : Grid
         _seek.Margin = new Thickness(24, 4);
         _seek.SeekRequested += seconds => model.SeekTo((long)Math.Round(seconds * 1000));
         _layout.Place(_seek, 0, 4);
+        // A station: «В эфире» or its state instead of the seek bar, with «Повторить» or «Изменить» when the state offers one.
+        _onAirText.Name = "RadioOnAirText";
+        _onAirText.VerticalAlignment = VerticalAlignment.Center;
+        _radioAction = Ui.Button(string.Empty, model.RunRadioAction, "chip");
+        _radioAction.Name = "RadioActionButton";
+        _radioAction.IsVisible = false;
+        _onAir.Place(_onAirText, 0);
+        _onAir.Place(_radioAction, 1);
+        _layout.Place(_onAir, 0, 4);
 
         // Transport.
         _shuffle.Click += (_, _) => model.ToggleShuffle();
@@ -199,18 +213,18 @@ public sealed class NowPlayingView : Grid
         _playPause.Click += (_, _) =>
         {
             model.PlayPause();
-            _playPause.Playing = model.Session.IsPlaying;
+            _playPause.Playing = model.Session.ShowsPause;
         };
-        var previous = Ui.IconButton(Icons.SkipPrevious, ShellTexts.Previous, model.Previous);
+        var previous = _previous = Ui.IconButton(Icons.SkipPrevious, ShellTexts.Previous, model.Previous);
         previous.Name = "PreviousButton";
-        var next = Ui.IconButton(Icons.SkipNext, ShellTexts.Next, model.Next);
+        var next = _next = Ui.IconButton(Icons.SkipNext, ShellTexts.Next, model.Next);
         next.Name = "NextButton";
         // The play circle is translucent white over the backdrop; shuffle and repeat show a dot while on.
         _playPause.Background = new SolidColorBrush(Color.FromArgb(41, 255, 255, 255));
         _playPause.CornerRadius = new CornerRadius(36);
         var transport = new Grid { ColumnDefinitions = new("*,*,Auto,*,*"), Margin = new Thickness(16, 0), RowSpacing = 4 };
-        var shuffle = new StackPanel { Children = { _shuffle, _shuffleDot } };
-        var repeat = new StackPanel { Children = { _repeat, _repeatDot } };
+        var shuffle = _shuffleBox = new StackPanel { Children = { _shuffle, _shuffleDot } };
+        var repeat = _repeatBox = new StackPanel { Children = { _repeat, _repeatDot } };
         foreach (var (control, column) in new (Control, int)[] { (shuffle, 0), (previous, 1), (_playPause, 2), (next, 3), (repeat, 4) })
         {
             control.HorizontalAlignment = HorizontalAlignment.Center;
@@ -250,7 +264,9 @@ public sealed class NowPlayingView : Grid
         _output = Round("OutputButton", Icons.Speaker, ShellTexts.Output, model.ShowOutputSwitcher);
         _queue = Round("QueueButton", Icons.QueueMusic, ShellTexts.Queue, () => model.OpenLayer(NowPlayingLayer.Queue));
         _lyrics = Round("LyricsButton", Icons.Lyrics, ShellTexts.Lyrics, () => LyricsRequested?.Invoke());
-        _buttons.Children.AddRange([_lyrics, _queue, _timer, _output, _format]);
+        _radioWish = Round("RadioWishlistButton", Icons.Add, RadioTexts.ToWishlist, model.AddRadioSong);
+        _radioWish.IsVisible = false;
+        _buttons.Children.AddRange([_radioWish, _lyrics, _queue, _timer, _output, _format]);
         _buttons.Margin = new Thickness(PageMargin, 8, PageMargin, 16);
         _layout.Place(_buttons, 0, 6);
         _layout.SizeChanged += (_, _) => FitRoundButtons();
@@ -481,17 +497,18 @@ public sealed class NowPlayingView : Grid
 
         if (property is null or nameof(NowPlayingViewModel.Why))
         {
-            _why.IsVisible = _model.Why is not null;
+            _why.IsVisible = _model.Why is not null && !_model.IsRadio;
         }
 
         if (property is null or nameof(NowPlayingViewModel.IsSessionExcluded))
         {
-            _excluded.IsVisible = _model.IsSessionExcluded;
+            _excluded.IsVisible = _model.IsSessionExcluded && !_model.IsRadio;
         }
 
-        if (property is null or nameof(NowPlayingViewModel.HasLyrics))
+        if (property is null or nameof(NowPlayingViewModel.HasLyrics) or nameof(NowPlayingViewModel.IsRadio)
+            or nameof(NowPlayingViewModel.RadioAction) or nameof(NowPlayingViewModel.CanAddRadioSong))
         {
-            _lyrics.IsVisible = _model.HasLyrics;
+            UpdateRadio();
             FitRoundButtons();
         }
 
@@ -527,6 +544,37 @@ public sealed class NowPlayingView : Grid
         }
     }
 
+    // A station plays without a seek bar, shuffle, repeat, ♥, lyrics, queue or facts of a file; «В желаемое» takes its song on air.
+    private void UpdateRadio()
+    {
+        var radio = _model.Session.Radio;
+        var on = radio is not null;
+        _seek.IsVisible = !on;
+        _onAir.IsVisible = on;
+        _shuffleBox.IsVisible = _repeatBox.IsVisible = !on;
+        _favorite.IsVisible = !on;
+        _source.IsVisible = !on;
+        _lyrics.IsVisible = !on && _model.HasLyrics;
+        _queue.IsVisible = _format.IsVisible = !on;
+        _radioWish.IsVisible = _model.CanAddRadioSong;
+        if (on)
+            _why.IsVisible = _excluded.IsVisible = false;
+        _previous.IsEnabled = _next.IsEnabled = radio?.CanSkip ?? true;
+        if (radio is null)
+            return;
+
+        var state = RadioTexts.Status(radio.Status);
+        _onAirText.Text = state;
+        _onAirText.IsVisible = state != _model.Session.Artist;
+        var action = _model.RadioAction;
+        _radioAction.IsVisible = action is not null;
+        if (action is not null)
+        {
+            _radioAction.Content = action;
+            AutomationProperties.SetName(_radioAction, action);
+        }
+    }
+
     private void OnSessionChanged(string? property)
     {
         var session = _model.Session;
@@ -546,9 +594,9 @@ public sealed class NowPlayingView : Grid
             {
                 _seek.Duration = duration;
             }
-            if (_playPause.Playing != session.IsPlaying)
+            if (_playPause.Playing != session.ShowsPause)
             {
-                _playPause.Playing = session.IsPlaying;
+                _playPause.Playing = session.ShowsPause;
             }
 
             OnModelChanged(null);
@@ -803,7 +851,13 @@ public sealed class NowPlayingView : Grid
             action();
             return null;
         }, applicable);
-        var actions = new[]
+        // A station has no track: only what does not belong to one (the car, the equalizer).
+        MenuAction[] general =
+        [
+            .. OpenCarMode is { } car ? [Go(CarModeTexts.Title, Icons.Bluetooth, car, true)] : Array.Empty<MenuAction>(),
+            .. model.Equalizer is not null ? [Go(EqualizerTexts.Title, Icons.GraphicEq, ShowEqualizer, true)] : Array.Empty<MenuAction>(),
+        ];
+        var actions = model.IsRadio ? new[] { general } : new[]
         {
             new[]
             {

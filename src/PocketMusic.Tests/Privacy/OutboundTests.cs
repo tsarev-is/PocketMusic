@@ -440,6 +440,94 @@ public sealed class OutboundTests
         Assert.That(bytes, Does.Not.Contain(token).And.Not.Contain(reference));
     }
 
+    [Test]
+    public async Task RadioCatalog_ReachesOnlyTheServersOfItsDnsListAndTheLogosOfTheShownStations()
+    {
+        await _services.InternetRadio.SetAsync(true);
+        _services.RadioAddresses.SetServers(["de1.api.radio-browser.info", "evil.example", "at1.api.radio-browser.info.evil.example"]);
+        var intent = (await _services.InternetRadio.StartAsync(false, default))!;
+
+        foreach (var foreign in new[] { "https://evil.example/json/stations/search", "https://fr1.api.radio-browser.info/json/stations/search",
+            "https://de1.api.radio-browser.info/json/url/96062a7b", "https://de1.api.radio-browser.info/json/vote/96062a7b",
+            "https://cdn.example/logo.png" })
+        {
+            using var request = Radio(intent, foreign);
+            Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(request), foreign);
+        }
+
+        Assert.That(_transport.Calls, Is.Zero, "a foreign host and the click and vote addresses are refused before dispatch");
+        _services.RadioAddresses.AllowLogos(["https://cdn.example/logo.png", "http://cdn.example/plain.png"]);
+        using (var search = Radio(intent, "https://de1.api.radio-browser.info/json/stations/search?tag=jazz"))
+            (await _client.SendAsync(search)).Dispose();
+        using (var logo = Radio(intent, "https://cdn.example/logo.png"))
+            (await _client.SendAsync(logo)).Dispose();
+        using (var plain = Radio(intent, "http://cdn.example/plain.png"))
+            Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(plain), "a logo goes over HTTPS only");
+        Assert.That(_transport.Calls, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task RadioRequestsWithoutTheConsentNeverLeave()
+    {
+        await _services.InternetRadio.SetAsync(true);
+        _services.RadioAddresses.SetServers(["de1.api.radio-browser.info"]);
+        var intent = (await _services.InternetRadio.StartAsync(false, default))!;
+        await _services.InternetRadio.SetAsync(false);
+
+        using var request = Radio(intent, "https://de1.api.radio-browser.info/json/stations/search?name=jazz");
+        Assert.CatchAsync<Exception>(() => _client.SendAsync(request));
+        Assert.That(_transport.Calls, Is.Zero);
+        Assert.That(await _services.InternetRadio.StartAsync(false, default), Is.Null, "a new request has no consent to start with");
+        Assert.That(_services.InternetRadio.Start(OutboundOperation.RadioStream), Is.Null);
+    }
+
+    [Test]
+    public async Task PlainHttpIsRefusedForASourceSearchBeforeDispatch()
+    {
+        using var request = Request(OutboundOperation.SourceSearch, "http://music.youtube.com/youtubei/v1/search", HttpMethod.Post);
+        request.Content = new StringContent("private search text");
+        Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(request));
+        Assert.That(_transport.Calls, Is.Zero);
+        var entry = (await _journal.ReadAsync()).Single();
+        Assert.That((entry.Operation, entry.Blocked, entry.Ok), Is.EqualTo((OutboundOperation.SourceSearch, true, false)), "an error without dispatch");
+        foreach (var operation in Enum.GetValues<OutboundOperation>().Where(o => o != OutboundOperation.RadioStream))
+            Assert.That(OutboundRegistry.HttpProvider(operation, new Uri("http://de1.api.radio-browser.info/json/tags"), HttpMethod.Get, false,
+                PocketMusic.Core.Analysis.Sound.DiscogsEffNet.Spec.Files, _services.RadioAddresses), Is.Null, operation.ToString());
+    }
+
+    [Test]
+    public async Task PlainHttpIsAllowedForTheStreamOfTheChosenStationOnly()
+    {
+        await _services.InternetRadio.SetAsync(true);
+        var intent = _services.InternetRadio.Start(OutboundOperation.RadioStream)!.ForStream("stream.example");
+        using (var early = Radio(intent, "http://stream.example:8000/live"))
+            Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(early), "no station is chosen yet");
+
+        using (_services.RadioAddresses.AllowStream("http://stream.example:8000/live.mp3"))
+        {
+            using (var stream = Radio(intent, "http://stream.example:8000/live"))
+                (await _client.SendAsync(stream)).Dispose();
+            using var other = Radio(intent, "http://other.example:8000/live");
+            Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(other), "another station is not chosen");
+        }
+
+        using (var after = Radio(intent, "http://stream.example:8000/live"))
+            Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(after), "the station stopped");
+        Assert.That(_transport.Calls, Is.EqualTo(1));
+        var entries = await _journal.ReadAsync();
+        Assert.That(entries.Where(e => e.Ok).Select(e => (e.Operation, e.Provider, e.Host)),
+            Is.EqualTo(new[] { (OutboundOperation.RadioStream, OutboundProvider.RadioStation, "stream.example") }));
+        Assert.That(OutboundLogViewModel.Format(entries.First(e => e.Ok), TempLibrary.Start).Detail,
+            Does.StartWith("stream.example · "), "«Поток радиостанции · <хост>»");
+    }
+
+    private static HttpRequestMessage Radio(OutboundIntent intent, string url)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Options.Set(OutboundHttpClientFactory.Operation, intent);
+        return request;
+    }
+
     private static HttpRequestMessage Request(OutboundOperation? operation, string url, HttpMethod? method = null)
     {
         var request = new HttpRequestMessage(method ?? HttpMethod.Get, url);

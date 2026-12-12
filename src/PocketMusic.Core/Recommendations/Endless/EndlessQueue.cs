@@ -301,9 +301,15 @@ public sealed class EndlessQueue : IDisposable
         _skips = state.Skips;
         _entry = entry;
         var late = IsLate(state.Queue);
-        if (skipped || late is not null || Needs(state, false) is not null)
+        bool waiting;
+        lock (_lock)
         {
-            Pump(skipped || late == true);
+            waiting = _rebuild && !_running && state.Radio is null;
+        }
+
+        if (skipped || late is not null || waiting || Needs(state, false) is not null)
+        {
+            Pump(skipped || late == true || waiting);
         }
     }
 
@@ -369,7 +375,16 @@ public sealed class EndlessQueue : IDisposable
 
             try
             {
-                if (Needs(_playback.State, rebuild) is { } need)
+                var state = _playback.State;
+                if (state.Radio is not null && rebuild)
+                {
+                    // A reaction or a setting while a station plays: the queue is chosen anew once it plays again.
+                    lock (_lock)
+                    {
+                        _rebuild = true;
+                    }
+                }
+                else if (Needs(state, rebuild) is { } need)
                 {
                     await FillAsync(need).ConfigureAwait(false);
                 }
@@ -406,7 +421,8 @@ public sealed class EndlessQueue : IDisposable
     private Need? Needs(PlaybackState state, bool rebuild)
     {
         var queue = state.Queue;
-        if (queue.Current is not { } current || queue.StopAfterCurrent || state.Preview is not null || state.QueueFilesMissing || current.EntryId == _exhausted && !rebuild ||
+        // A station plays instead of the saved queue: nothing is recommended for it until the queue plays again.
+        if (queue.Current is not { } current || queue.StopAfterCurrent || state.Preview is not null || state.Radio is not null || state.QueueFilesMissing || current.EntryId == _exhausted && !rebuild ||
             Volatile.Read(ref _starting) > 0)
         {
             return null;
@@ -499,6 +515,12 @@ public sealed class EndlessQueue : IDisposable
             return;
         }
 
+        if (_playback.State.Radio is not null)
+        {
+            // A station started meanwhile: nothing is shown, so nothing is recorded.
+            return;
+        }
+
         if (_playback.State.Queue.Revision != need.Queue.Revision)
         {
             // The queue changed meanwhile: nothing is recorded for tracks that would not be put into it.
@@ -528,7 +550,7 @@ public sealed class EndlessQueue : IDisposable
     {
         _prepared = need.Queue.Revision;
         if (result.Tracks.Count == 0 || result.Tracks[0].Track.TrackId == need.Queue.Upcoming.First(e => e.Part == QueuePart.Source).TrackId ||
-            _playback.State.Queue.Revision != need.Queue.Revision)
+            _playback.State.Queue.Revision != need.Queue.Revision || _playback.State.Radio is not null)
         {
             return;
         }

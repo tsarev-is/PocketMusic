@@ -1,12 +1,18 @@
 package com.pocketmusic.playback;
 
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.Metadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.Timeline;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
+import androidx.media3.extractor.metadata.icy.IcyInfo;
 
 public final class PlaybackObserver implements Player.Listener, AnalyticsListener {
+    // The extra of a radio item: the number of the stream the coordinator gave it.
+    public static final String RADIO_GENERATION = "pocketmusic.radio_generation";
+
     public interface Host {
         void mediaTransition(long repeatedEntryId, int reason);
         void positionDiscontinuity(long fromEntryId, long fromPositionMs, long toEntryId, long toPositionMs, int reason);
@@ -16,6 +22,7 @@ public final class PlaybackObserver implements Player.Listener, AnalyticsListene
         void playerEvents(Player.Events events);
         void playerFailed(PlaybackException error);
         void audioStarted(long startTimeMs);
+        void radioTitle(byte[] block, long generation);
     }
 
     private final ExoPlayer player;
@@ -70,6 +77,25 @@ public final class PlaybackObserver implements Player.Listener, AnalyticsListene
     @Override
     public void onEvents(Player player, Player.Events events) {
         host.playerEvents(events);
+    }
+
+    // The metadata block of a radio stream («StreamTitle='...';»): the bytes as sent, the app decodes them.
+    // The item of the event names the stream that sent it, so a block that arrives after the stream was reopened is told apart.
+    @Override
+    public void onMetadata(EventTime eventTime, Metadata metadata) {
+        long generation = -1;
+        if (!eventTime.timeline.isEmpty() && eventTime.windowIndex < eventTime.timeline.getWindowCount()) {
+            MediaItem item = eventTime.timeline.getWindow(eventTime.windowIndex, new Timeline.Window()).mediaItem;
+            if (item.mediaMetadata.extras != null) {
+                generation = item.mediaMetadata.extras.getLong(RADIO_GENERATION, -1L);
+            }
+        }
+        for (int i = 0; i < metadata.length(); i++) {
+            Metadata.Entry entry = metadata.get(i);
+            if (entry instanceof IcyInfo) {
+                host.radioTitle(((IcyInfo) entry).rawMetadata, generation);
+            }
+        }
     }
 
     @Override

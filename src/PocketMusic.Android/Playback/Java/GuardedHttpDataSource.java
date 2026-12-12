@@ -16,9 +16,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Reads a preview stream (an HLS playlist, its child playlists and segments, or a progressive file) over HTTPS. Redirects are followed
- * by hand: the policy is asked before the first request and before every redirected one, so no request leaves for an address the
- * outbound boundary would refuse, or for a source the owner switched off.
+ * Reads a preview stream (an HLS playlist, its child playlists and segments, or a progressive file) over HTTPS, or the stream of a radio
+ * station over HTTP or HTTPS. Redirects are followed by hand: the policy is asked before the first request and before every redirected
+ * one, so no request leaves for an address the outbound boundary would refuse, or for a source the owner switched off.
  */
 final class GuardedHttpDataSource extends BaseDataSource {
     private static final int MAX_REDIRECTS = 5;
@@ -26,6 +26,7 @@ final class GuardedHttpDataSource extends BaseDataSource {
 
     private final StreamPolicy policy;
     private final Map<String, String> headers;
+    private final boolean radio;
     private DataSpec dataSpec;
     private HttpURLConnection connection;
     private InputStream stream;
@@ -35,13 +36,47 @@ final class GuardedHttpDataSource extends BaseDataSource {
     private boolean opened;
 
     GuardedHttpDataSource(StreamPolicy policy, Map<String, String> headers) {
+        this(policy, headers, false);
+    }
+
+    // A radio source: plain HTTP is allowed (many stations have no HTTPS), and a refused address is the station refusing.
+    GuardedHttpDataSource(StreamPolicy policy, Map<String, String> headers, boolean radio) {
         super(/* isNetwork= */ true);
         this.policy = policy;
         this.headers = headers;
+        this.radio = radio;
     }
 
     @Override
     public long open(DataSpec dataSpec) throws HttpDataSource.HttpDataSourceException {
+        if (!(policy instanceof RadioStreamPolicy)) {
+            return openGuarded(dataSpec, -1);
+        }
+        // A radio stream: the first request is written to the journal before it leaves, and the opening completes the entry.
+        RadioStreamPolicy radioPolicy = (RadioStreamPolicy) policy;
+        String address = dataSpec.uri.toString();
+        long attempt = "https".equals(dataSpec.uri.getScheme()) || "http".equals(dataSpec.uri.getScheme()) ? radioPolicy.begin(address) : -1;
+        if (attempt < 0) {
+            throw refused(dataSpec);
+        }
+        boolean ok = false;
+        try {
+            long length = openGuarded(dataSpec, attempt);
+            ok = true;
+            return length;
+        } finally {
+            radioPolicy.opened(attempt, ok);
+        }
+    }
+
+    private HttpDataSource.HttpDataSourceException refused(DataSpec dataSpec) {
+        return new HttpDataSource.HttpDataSourceException("The address of the stream is not allowed.", dataSpec,
+                radio ? PlaybackException.ERROR_CODE_IO_NO_PERMISSION : PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                HttpDataSource.HttpDataSourceException.TYPE_OPEN);
+    }
+
+    // attempt: the opening a radio policy already allowed for its first request, or -1 when every request is asked of the policy.
+    private long openGuarded(DataSpec dataSpec, long attempt) throws HttpDataSource.HttpDataSourceException {
         this.dataSpec = dataSpec;
         bytesRead = 0;
         bytesToRead = C.LENGTH_UNSET;
@@ -51,9 +86,10 @@ final class GuardedHttpDataSource extends BaseDataSource {
         HttpURLConnection current;
         int code;
         for (int hop = 0; ; hop++) {
-            if (!"https".equals(url.getProtocol()) || !policy.allows(url.toString(), redirect)) {
-                throw new HttpDataSource.HttpDataSourceException("The address of the stream is not allowed.", dataSpec,
-                        PlaybackException.ERROR_CODE_IO_UNSPECIFIED, HttpDataSource.HttpDataSourceException.TYPE_OPEN);
+            String protocol = url.getProtocol();
+            boolean asked = hop == 0 && attempt >= 0;
+            if (!("https".equals(protocol) || radio && "http".equals(protocol)) || !asked && !policy.allows(url.toString(), redirect)) {
+                throw refused(dataSpec);
             }
             try {
                 current = (HttpURLConnection) url.openConnection();
@@ -62,6 +98,12 @@ final class GuardedHttpDataSource extends BaseDataSource {
                 current.setReadTimeout(TIMEOUT_MS);
                 for (Map.Entry<String, String> header : headers.entrySet()) {
                     current.setRequestProperty(header.getKey(), header.getValue());
+                }
+                if (radio) {
+                    // «Icy-MetaData: 1» from the progressive source: the station sends the title of its song between the audio blocks.
+                    for (Map.Entry<String, String> header : dataSpec.httpRequestHeaders.entrySet()) {
+                        current.setRequestProperty(header.getKey(), header.getValue());
+                    }
                 }
                 current.setRequestProperty("Accept-Encoding", "identity");
                 String range = range(dataSpec.position, dataSpec.length);

@@ -20,6 +20,7 @@ public final class QueueForwardingPlayer extends ForwardingSimpleBasePlayer {
     private final QueueCommands commands;
     private boolean shuffle;
     private int repeat;
+    private boolean stationSkips;
 
     public QueueForwardingPlayer(Player player, QueueCommands commands) {
         super(player);
@@ -34,9 +35,26 @@ public final class QueueForwardingPlayer extends ForwardingSimpleBasePlayer {
         }
     }
 
+    // A station is a single live item, for which Media3 offers no next or previous: with favourites to step to, the buttons are given
+    // back so the notification, the lock screen and the car can switch stations.
+    public void updateStationSkips(boolean skips) {
+        if (stationSkips != skips) {
+            stationSkips = skips;
+            invalidateState();
+        }
+    }
+
     @Override
     protected State getState() {
-        return super.getState().buildUpon().setShuffleModeEnabled(shuffle).setRepeatMode(repeat).build();
+        State state = super.getState();
+        State.Builder builder = state.buildUpon().setShuffleModeEnabled(shuffle).setRepeatMode(repeat);
+        if (stationSkips) {
+            builder.setAvailableCommands(state.availableCommands.buildUpon()
+                    .addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_PREVIOUS,
+                            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                    .build());
+        }
+        return builder.build();
     }
 
     @Override

@@ -107,10 +107,14 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.NewReleases or OutboundOperation.ArtistSimilarity => Texts.FollowTexts.PrivacyNewReleases,
             OutboundOperation.DiscoveryCandidates => Texts.EditionTexts.Candidates,
             OutboundOperation.SoundModelDownload => Texts.SoundTexts.Operation,
+            OutboundOperation.RadioCatalog => Texts.RadioTexts.CatalogOperation,
+            OutboundOperation.RadioStream => Texts.RadioTexts.StreamOperation,
             _ => entry.OperationKey ?? Strings.PrivacyUnknownOperation,
         };
-        var provider = entry.ProviderName ?? entry.Provider switch
+        var provider = entry.Host ?? entry.ProviderName ?? entry.Provider switch
         {
+            OutboundProvider.RadioBrowser => "Radio Browser",
+            OutboundProvider.RadioStation => Texts.RadioTexts.StationServer,
             OutboundProvider.YouTubeMusic => "YouTube Music",
             OutboundProvider.AppleMusic => "Apple Music",
             OutboundProvider.YandexMusic => "Яндекс Музыка",

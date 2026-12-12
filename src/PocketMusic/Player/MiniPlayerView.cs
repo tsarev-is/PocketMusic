@@ -123,7 +123,7 @@ public sealed class MiniPlayerView : Border
         _playPause.Click += (_, _) =>
         {
             _model.PlayPause();
-            _playPause.Playing = _model.Session.IsPlaying;
+            _playPause.Playing = _model.Session.ShowsPause;
         };
         var next = Ui.IconButton(Icons.SkipNext, ShellTexts.Next, _model.Next);
         next.Name = "MiniNext";
@@ -279,9 +279,9 @@ public sealed class MiniPlayerView : Border
             _artist.Text = _model.RadioLabel ?? session.Artist;
             _artist.IsVisible = !string.IsNullOrEmpty(_artist.Text);
             ShowPreview(session.IsPreview);
-            if (_playPause.Playing != session.IsPlaying)
+            if (_playPause.Playing != session.ShowsPause)
             {
-                _playPause.Playing = session.IsPlaying;
+                _playPause.Playing = session.ShowsPause;
             }
 
             AutomationProperties.SetName(OpenButton, _model.AccessibleName);

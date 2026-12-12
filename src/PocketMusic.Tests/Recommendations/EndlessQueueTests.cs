@@ -195,6 +195,29 @@ public sealed class EndlessQueueTests
     }
 
     [Test]
+    public async Task AStationInThePlayer_GetsNoRecommendationsAndRecordsNoExposures()
+    {
+        await using var rig = await Rig.CreateAsync();
+        await rig.Endless.PlayAsync(RadioSeed.MyRadio, "Моё радио");
+        await rig.SettleAsync();
+        var upcoming = rig.Queue.Upcoming.Select(e => e.TrackId).ToArray();
+        var exposures = rig.Count("SELECT count(*) FROM exposure");
+
+        await rig.Playback.StartRadio(new Core.Radio.RadioStation(Core.Radio.RadioSource.Url, null, "Станция", "http://s.example:8000/live"));
+        // A reaction while the station plays would choose the saved queue anew.
+        await rig.Taste.Reactions.NeverAsync(new(FeedbackTargetType.Recording, rig.Taste.Recording(upcoming[0]), "Песня"), RecommendationSurfaces.MyRadio);
+        await rig.SettleAsync();
+        Assert.That(rig.Playback.State.Radio, Is.Not.Null);
+        Assert.That(rig.Queue.Upcoming.Select(e => e.TrackId), Is.EqualTo(upcoming), "the saved queue is not touched while a station plays");
+        Assert.That(rig.Count("SELECT count(*) FROM exposure"), Is.EqualTo(exposures), "nothing was shown, nothing is recorded");
+
+        await rig.Playback.EndRadio();
+        await rig.SettleAsync();
+        Assert.That(rig.Queue.Upcoming.Select(e => e.TrackId), Has.Exactly(3).Items.And.None.EqualTo(upcoming[0]),
+            "the reaction counts once the queue plays again");
+    }
+
+    [Test]
     public async Task ASmallCollectionComesRoundWhenItsTracksHaveRested()
     {
         await using var rig = await Rig.CreateAsync(rock: 20, opera: 0);

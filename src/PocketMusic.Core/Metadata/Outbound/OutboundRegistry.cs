@@ -23,11 +23,27 @@ internal static class OutboundRegistry
     /// <param name="models">
     /// The files of the sound models this app pins; without them the download of a model has no address at all.
     /// </param>
+    /// <param name="radio">
+    /// The addresses «Интернет-радио» may reach now; without them no radio request has an address at all.
+    /// </param>
     internal static OutboundProvider? HttpProvider(OutboundOperation? operation, Uri uri, HttpMethod method, bool redirect,
-        IReadOnlyList<Analysis.Sound.SoundModelFile>? models = null)
+        IReadOnlyList<Analysis.Sound.SoundModelFile>? models = null, RadioAllowlist? radio = null)
     {
+        // «Поток радиостанции» is the only operation that may use plain HTTP: many stations broadcast without TLS. It reaches only the
+        // server of the station the owner chose.
+        if (operation == OutboundOperation.RadioStream)
+            return method == HttpMethod.Get && radio?.IsStream(uri, redirect) == true ? OutboundProvider.RadioStation : null;
+
         if (uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length != 0)
             return null;
+
+        // «Каталог радиостанций»: the search, the genres and the countries on a server of the DNS list of Radio Browser, and the logos of
+        // the shown stations. The catalog never hears which station plays: its click and vote addresses are never reached.
+        if (operation == OutboundOperation.RadioCatalog)
+            return method == HttpMethod.Get && !redirect && radio is not null &&
+                (radio.IsServer(uri) && uri.AbsolutePath is "/json/stations/search" or "/json/tags" or "/json/countries" || radio.IsLogo(uri))
+                ? OutboundProvider.RadioBrowser : null;
+
 
         var path = uri.AbsolutePath;
         // «Скачать модель»: the pinned addresses and nothing else; Hugging Face hands its files over to its own storage.

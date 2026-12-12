@@ -20,7 +20,7 @@ public sealed class SoundStoreTests
     public async Task ALibraryOfTheVersionBeforeKeepsItsAnalysisAndItsTracksWaitForAModel()
     {
         await using var library = TempLibrary.CreateUnmigrated();
-        var before = MigrationRunner.LoadEmbedded().Where(m => m.Name != "audio_embeddings").ToArray();
+        var before = MigrationRunner.LoadEmbedded().TakeWhile(m => m.Name != "audio_embeddings").ToArray();
         await library.Writer.MigrateAsync(new MigrationRunner(before));
         await UiCollection.Seed(library, 4, 4);
         await library.Writer.ExecuteAsync(c => c.Execute("UPDATE file_analysis SET state='done', loudness_lufs=-9"));

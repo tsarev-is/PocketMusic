@@ -252,6 +252,20 @@ public sealed class ManifestTests
         Assert.That(Application().Attribute(Android + "allowBackup")?.Value, Is.EqualTo("false"));
     }
 
+    [Test]
+    public void PlainHttp_IsAllowedBySystemForTheStationsAndTheConfigIsReferenced()
+    {
+        var config = XDocument.Load(RepositoryPaths.File("src", "PocketMusic.Android", "Resources", "xml", "network_security_config.xml"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Application().Attribute(Android + "networkSecurityConfig")?.Value, Is.EqualTo("@xml/network_security_config"));
+            Assert.That(config.Root!.Element("base-config")?.Attribute("cleartextTrafficPermitted")?.Value, Is.EqualTo("true"));
+            Assert.That(config.Root.Elements().Select(e => e.Name.LocalName), Is.EqualTo(new[] { "base-config" }),
+                "no domain gets rules of its own: the outbound boundary decides which request may use http");
+        });
+    }
+
     private static XElement UsesSdk()
     {
         return Manifest().Root!.Element("uses-sdk") ?? throw new AssertionException("AndroidManifest.xml has no <uses-sdk>.");

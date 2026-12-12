@@ -107,7 +107,7 @@ public sealed partial class PlaybackCoordinator
     /// <summary>
     /// Gets the live position when the native and logical entries match.
     /// </summary>
-    public long PositionMs => _preview is not null ? Math.Max(0, _player.PositionMs)
+    public long PositionMs => _radio is not null ? 0 : _preview is not null ? Math.Max(0, _player.PositionMs)
         : CurrentPlayerItem()?.Entry.EntryId == _queue.Current?.EntryId && _window.CurrentIndex >= 0
         ? Math.Max(0, _player.PositionMs) : _position;
     /// <summary>
@@ -118,7 +118,7 @@ public sealed partial class PlaybackCoordinator
     /// Indicates whether playback, an active timer, or a queue write needs periodic attention.
     /// </summary>
     public bool NeedsTick => _player.WantsPlayback || _timer.Choice != SleepChoice.Off ||
-        _queueWrite is { IsCompleted: false } || RetryQueueWrite;
+        _queueWrite is { IsCompleted: false } || RetryQueueWrite || _radio?.RetryFrom is not null;
 
     private bool RetryQueueWrite => _queueWrite is { IsCompletedSuccessfully: true, Result: false };
     private bool NativeRepeatOne => !_queue.StopAfterCurrent &&
@@ -183,7 +183,8 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public PlaybackWindow PrepareResumption()
     {
-        if (_queue.Current is null || !_catalogue.CanReadFiles)
+        // A station is opened only by the owner: resumption by the system does not start its stream.
+        if (_radio is not null || _queue.Current is null || !_catalogue.CanReadFiles)
             return PlaybackWindow.Empty;
 
         var old = _queue.Current;
@@ -344,7 +345,7 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void Refill(QueueRefill refill)
     {
-        if (_preview is not null)
+        if (_preview is not null || _radio is not null)
             return;
         if (refill.OnSkip)
         {
@@ -480,6 +481,12 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void Next()
     {
+        if (_radio is not null)
+        {
+            SkipStation(1);
+            return;
+        }
+
         if (_preview is not null)
             return;
         OnMediaTransition();
@@ -494,7 +501,7 @@ public sealed partial class PlaybackCoordinator
     /// </param>
     public void SkipForReaction(long entryId)
     {
-        if (_preview is not null || _queue.Current?.EntryId != entryId)
+        if (_preview is not null || _radio is not null || _queue.Current?.EntryId != entryId)
             return;
         OnMediaTransition();
         if (_queue.Current?.EntryId == entryId)
@@ -520,6 +527,12 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void Previous()
     {
+        if (_radio is not null)
+        {
+            SkipStation(-1);
+            return;
+        }
+
         if (_preview is not null)
             return;
         OnMediaTransition();
@@ -548,6 +561,10 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void SeekTo(long positionMs)
     {
+        // A live stream has nothing to seek to.
+        if (_radio is not null)
+            return;
+
         if (_preview is not null)
         {
             SeekPreview(positionMs);
@@ -579,6 +596,12 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void Play()
     {
+        if (_radio is not null)
+        {
+            PlayRadioState();
+            return;
+        }
+
         if (_preview is not null)
         {
             PlayPreviewState(true);
@@ -621,6 +644,12 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void Pause()
     {
+        if (_radio is not null)
+        {
+            PauseRadio();
+            return;
+        }
+
         if (_preview is not null)
         {
             PlayPreviewState(false);
@@ -642,6 +671,12 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void Stop()
     {
+        if (_radio is not null)
+        {
+            PauseRadio();
+            return;
+        }
+
         if (_preview is not null)
         {
             EndPreview(restore: true);
@@ -747,7 +782,7 @@ public sealed partial class PlaybackCoordinator
     public void SetTimer(SleepChoice choice)
     {
         OnMediaTransition();
-        if (choice == SleepChoice.EndOfTrack && _queue.Current is null)
+        if (choice == SleepChoice.EndOfTrack && (_queue.Current is null || _radio is not null))
             return;
         _timer.Set(choice);
         _player.SetPauseAtEnd(choice == SleepChoice.EndOfTrack);
@@ -793,6 +828,15 @@ public sealed partial class PlaybackCoordinator
         if (_focus.MustPause && _player.WantsPlayback)
             _player.Pause();
         _focus.Observe(_player.WantsPlayback, transientFocusLoss);
+        if (_radio is not null)
+        {
+            ObserveRadio();
+            _wasPlaying = _player.IsPlaying;
+            _wantedPlayback = _player.WantsPlayback;
+            UpdateTimer();
+            Publish();
+            return;
+        }
 
         var measured = PositionMs;
         var stoppedPlaying = (_wasPlaying && !_player.IsPlaying) || (_wantedPlayback && !_player.WantsPlayback);
@@ -912,6 +956,13 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void OnEnded()
     {
+        // A live stream that ends broke off.
+        if (_radio is not null)
+        {
+            OnRadioError(PlaybackIssue.DecodeFailed);
+            return;
+        }
+
         if (_preview is not null)
         {
             EndPreview(restore: true);
@@ -959,6 +1010,12 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void OnPlayerError(PlaybackIssue issue, long? entryId = null, bool play = true)
     {
+        if (_radio is not null)
+        {
+            OnRadioError(issue);
+            return;
+        }
+
         if (_preview is not null)
         {
             OnPreviewError(issue);
@@ -1126,12 +1183,12 @@ public sealed partial class PlaybackCoordinator
             : _issues.Clear();
         _reported.Clear();
         _allMissing = false;
-        if (_pausedForAccess)
+        if (_pausedForAccess && _radio is null)
         {
             _pausedForAccess = false;
             StartCurrent(_position, play: false);
         }
-        else if (!_player.IsPlaying && _window.Items.IsEmpty)
+        else if (!_player.IsPlaying && _window.Items.IsEmpty && _radio is null)
         {
             PrimeWindow();
             Install(PlaybackWindow.Create(_queue, Resolve), _position, reset: true);
@@ -1152,7 +1209,8 @@ public sealed partial class PlaybackCoordinator
         if (_focus.MustPause && _player.WantsPlayback)
             Pause();
 
-        if (_player.IsPlaying && _preview is null)
+        TickRadio();
+        if (_player.IsPlaying && _preview is null && _radio is null)
         {
             if (_lastJournalTick == 0 || _clock.GetElapsedTime(_lastJournalTick) >= TimeSpan.FromMilliseconds(900))
             {
@@ -1160,7 +1218,7 @@ public sealed partial class PlaybackCoordinator
                 _journal?.Tick(PositionMs, _player.DurationMs);
             }
         }
-        else if (_preview is null)
+        else if (_preview is null && _radio is null)
         {
             _journal?.CheckPauseTimeout();
         }
@@ -1383,7 +1441,7 @@ public sealed partial class PlaybackCoordinator
 
     private void RefreshWindow(string? replacedPath = null, bool keepNext = false)
     {
-        if (_preview is not null || !_catalogue.CanReadFiles || _queue.Current is null)
+        if (_preview is not null || _radio is not null || !_catalogue.CanReadFiles || _queue.Current is null)
             return;
         PrimeWindow();
         // Keep the exact current MediaItem so a catalogue change cannot replace the playing stream; what the library learnt about it
@@ -1501,7 +1559,7 @@ public sealed partial class PlaybackCoordinator
     {
         if (_fileLeases is null || _installingWindow) return;
         if (_fadingPath is not null && !_player.IsCrossfading) _fadingPath = null;
-        if (_preview is not null) _fileLeases.Clear();
+        if (_preview is not null || _radio is not null) _fileLeases.Clear();
         else _fileLeases.Update(CurrentPlayerItem()?.Track.Path, NextPlayerItem()?.Track.Path, _fadingPath);
     }
 
@@ -1604,12 +1662,14 @@ public sealed partial class PlaybackCoordinator
 
     private void UpdateTimer(bool trackEnded = false)
     {
-        var update = _timer.Update(_queue.Current?.EntryId, PositionMs, _player.DurationMs, _player.IsPlaying, trackEnded);
+        var update = _timer.Update(_radio is null ? _queue.Current?.EntryId : null, PositionMs, _radio is null ? _player.DurationMs : null,
+            _player.IsPlaying, trackEnded);
         _sleep = update.State;
         if (update.Expired)
         {
             _journal?.Stopped(StopReason.SleepTimer, PositionMs);
-            if (_player.WantsPlayback)
+            // A station that waits for its network or a reconnection is paused too: nothing starts after the timer.
+            if (_player.WantsPlayback || _radio is { Wanted: true })
                 Pause();
             _player.SetPauseAtEnd(false);
         }
@@ -1623,8 +1683,8 @@ public sealed partial class PlaybackCoordinator
     private void Save(bool writeQueue = false, bool skipResumePoint = false)
     {
         _lastWrite = _clock.GetTimestamp();
-        if (_preview is not null)
-            return; // the saved queue is the one before the preview
+        if (_preview is not null || _radio is not null)
+            return; // the saved queue is the one before the preview or the station
         var snapshot = new PlaybackSnapshot(_queue, PositionMs, _ended);
         if (_queueHasSounded && !skipResumePoint && !_ended)
             _resumePoints?.OnSnapshotSaved(snapshot);
@@ -1662,8 +1722,9 @@ public sealed partial class PlaybackCoordinator
             _issues, _sleep, _loudnessMode, info, _output, _undo?.Token)
         {
             Preview = _preview?.Info,
+            Radio = RadioState,
             Skips = _skips,
-            LyricsOffsetMs = _preview is null
+            LyricsOffsetMs = _preview is null && _radio is null
                 ? _player.CurrentLyricsOffsetMs ?? CurrentPlayerItem()?.Track.LyricsOffsetMs ?? 0 : 0,
         };
         if (State != state)

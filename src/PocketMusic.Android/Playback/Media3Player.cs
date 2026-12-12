@@ -6,12 +6,15 @@ using AndroidX.Media3.ExoPlayer.Source;
 using Com.Pocketmusic.Playback;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Radio;
+using PocketMusic.Texts;
 using Uri = Android.Net.Uri;
 
 namespace PocketMusic.Android.Playback;
 
 internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGainAudioProcessor> processors, MediaSessionArtwork artwork, Uri placeholder,
-    Func<PlaceholderArt, Uri> placeholderUri, Func<string, Uri> mediaUri, IStreamPolicy previews) : IPlaybackPlayer, IPreviewPlayer
+    Func<PlaceholderArt, Uri> placeholderUri, Func<string, Uri> mediaUri, IStreamPolicy previews, Func<IRadioStreamPolicy> radio)
+    : IPlaybackPlayer, IPreviewPlayer, IRadioPlayer
 {
     private readonly Crossfader _crossfader = new(decks.Deck);
 
@@ -42,6 +45,7 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
     private float _volume = 1;
     private float _transition = 1;
     private float _soft = 1;
+    private long _radioGeneration;
 
     public long? CurrentLyricsOffsetMs
     {
@@ -209,6 +213,76 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
         Lead.Prepare();
         if (play)
             Lead.Play();
+    }
+
+    public void PlayRadio(RadioStation station, long generation)
+    {
+        InvalidateLyricsOffset();
+        _radioGeneration = generation;
+        using var mediaItem = RadioItem(station, null);
+        // The stream of the chosen station only, never cached; every request and redirect is asked of this stream's ticket first.
+        var factory = RadioSources.Create(radio())!;
+        // A failed load is not retried by Media3: the coordinator reconnects through the guard.
+        var errors = RadioSources.Errors()!;
+        Lead.RepeatMode = BasePlayer.InterfaceConsts.RepeatModeOff;
+        Lead.PauseAtEndOfMediaItems = false;
+        if (station.Hls)
+        {
+            using var hls = new AndroidX.Media3.ExoPlayer.Hls.HlsMediaSource.Factory(factory);
+            hls.SetLoadErrorHandlingPolicy(errors);
+            Lead.SetMediaSource(hls.CreateMediaSource(mediaItem)!);
+        }
+        else
+        {
+            using var sourceFactory = new ProgressiveMediaSource.Factory(factory);
+            sourceFactory.SetLoadErrorHandlingPolicy(errors);
+            Lead.SetMediaSource(sourceFactory.CreateMediaSource(mediaItem)!);
+        }
+
+        // A stream keeps the Wi-Fi awake while the screen is off.
+        Lead.SetWakeMode(C.WakeModeNetwork);
+        Lead.Prepare();
+        Lead.Play();
+    }
+
+    public void StopRadio()
+    {
+        Lead.Stop();
+        Lead.ClearMediaItems();
+        Lead.SetWakeMode(C.WakeModeLocal);
+    }
+
+    // The same media ID and URI: the session shows the song of the stream, the stream itself goes on.
+    public void ShowRadioTitle(RadioStation station, IcyTitle? title)
+    {
+        if (Lead.MediaItemCount == 0)
+            return;
+        using var item = RadioItem(station, title);
+        Lead.ReplaceMediaItem(0, item);
+    }
+
+    // The lock screen and the notification: the station, and under it the song of the stream or «В эфире».
+    private MediaItem RadioItem(RadioStation station, IcyTitle? title)
+    {
+        // The number of the stream travels with the item: a song announced by an older stream is told apart.
+        using var extras = new Bundle();
+        extras.PutLong(PlaybackObserver.RadioGeneration, _radioGeneration);
+        using var metadata = new MediaMetadata.Builder()
+            .SetTitle(station.Name)!
+            .SetArtist(title?.Display ?? RadioTexts.OnAir)!
+            .SetStation(station.Name)!
+            .SetExtras(extras)!
+            .SetArtworkUri(placeholder)!
+            .SetIsPlayable(Java.Lang.Boolean.True)!
+            .SetIsBrowsable(Java.Lang.Boolean.False)!
+            .Build()!;
+        using var live = new MediaItem.LiveConfiguration.Builder().Build()!;
+        return new MediaItem.Builder()
+            .SetMediaId(station.MediaId)!
+            .SetUri(station.StreamUrl)!
+            .SetLiveConfiguration(live)!
+            .SetMediaMetadata(metadata)!
+            .Build()!;
     }
 
     public MediaItem[] Items(IEnumerable<WindowItem> items) => items.Select(Item).ToArray();

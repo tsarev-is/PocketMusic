@@ -10,7 +10,7 @@ using MediaController = AndroidX.Media3.Session.MediaController;
 
 namespace PocketMusic.Android.Playback;
 
-internal sealed class MediaControllerPlaybackService : IPlaybackService, IPreviewPlayback, PocketMusic.Core.DataSafety.Restore.IPlaybackReset
+internal sealed class MediaControllerPlaybackService : IPlaybackService, IPreviewPlayback, IRadioPlayback, PocketMusic.Core.DataSafety.Restore.IPlaybackReset
 {
     internal const string CommandAction = "com.pocketmusic.playback.QUEUE_COMMAND";
     private readonly Context _context;
@@ -108,9 +108,11 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
     /// </summary>
     public Task StopAndClearQueueAsync() => Send(PlaybackSessionCommand.Reset);
     public Task JumpTo(long entryId) => Entry(PlaybackSessionCommand.JumpTo, entryId);
-    public Task Next() => _host.InvokeAsync(controller => controller.SeekToNext());
+    public Task Next() => State.Radio is not null ? Send(PlaybackSessionCommand.RadioNext) : _host.InvokeAsync(controller => controller.SeekToNext());
     public Task SkipForReaction(long entryId) => Entry(PlaybackSessionCommand.SkipForReaction, entryId);
-    public Task Previous() => _host.InvokeAsync(controller => controller.SeekToPrevious());
+    public Task Previous() => State.Radio is not null
+        ? Send(PlaybackSessionCommand.RadioPrevious)
+        : _host.InvokeAsync(controller => controller.SeekToPrevious());
     public Task SeekTo(long positionMs) => _host.InvokeAsync(controller => controller.SeekTo(positionMs));
     public Task Play()
     {
@@ -131,6 +133,24 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
     public Task StartPreview(PreviewItem item) => Send(PlaybackSessionCommand.StartPreview, args => PutPreview(args, item));
     public Task ReplacePreviewStream(PreviewItem item) => Send(PlaybackSessionCommand.ReplacePreview, args => PutPreview(args, item));
     public Task EndPreview(bool restore = true) => Send(PlaybackSessionCommand.EndPreview, args => args.PutBoolean("restore", restore));
+
+    public Task StartRadio(PocketMusic.Core.Radio.RadioStation station) => Send(PlaybackSessionCommand.StartRadio, args =>
+    {
+        args.PutString("source", station.Source.ToString());
+        args.PutString("sourceId", station.SourceId);
+        args.PutString("name", station.Name);
+        args.PutString("url", station.StreamUrl);
+        args.PutString("homepage", station.Homepage);
+        args.PutString("favicon", station.FaviconUrl);
+        args.PutString("tags", station.Tags);
+        args.PutString("country", station.CountryCode);
+        args.PutString("codec", station.Codec);
+        if (station.Bitrate is { } bitrate)
+            args.PutInt("bitrate", bitrate);
+        args.PutBoolean("hls", station.Hls);
+    });
+
+    public Task EndRadio() => Send(PlaybackSessionCommand.EndRadio);
 
     private static void PutPreview(Bundle args, PreviewItem item)
     {

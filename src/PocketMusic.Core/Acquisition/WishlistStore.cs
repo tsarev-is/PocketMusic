@@ -174,6 +174,24 @@ public sealed partial class WishlistStore(LibraryDbWriter writer, TimeProvider t
         return await InsertAsync(item with { CreatedAt = time.GetUtcNow() }, restoring: false).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Adds a song heard elsewhere (the song on air of a station) by its artist and title; nothing is looked up.
+    /// </summary>
+    /// <param name="artist">
+    /// The artist, when the station named one.
+    /// </param>
+    /// <param name="title">
+    /// The title.
+    /// </param>
+    /// <param name="origin">
+    /// Where it was heard: <c>radio</c>.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when it was added, <see langword="false"/> when it was already there.
+    /// </returns>
+    public Task<bool> AddHeardAsync(string? artist, string title, string origin) =>
+        AddAsync(new WishlistItem(0, "Wishlist", RecordingKey(artist, title), null, title, artist, null, null, time.GetUtcNow()) { Origin = origin });
+
     public Task<bool> RestoreAsync(WishlistItem item) => InsertAsync(item, restoring: true);
 
     private async Task<bool> InsertAsync(WishlistItem item, bool restoring)

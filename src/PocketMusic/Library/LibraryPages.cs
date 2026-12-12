@@ -27,6 +27,8 @@ public static class LibraryPages
         Page<RecentlyPlayedRef>();
         Page<AddTracksRef>();
         Page<GenreRef>();
+        pages.Register<Radio.RadioRef>(_ => services.GetRequiredService<Radio.RadioViewModel>(), m => new Radio.RadioView((Radio.RadioViewModel)m,
+            () => services.GetService<INavigator>()?.Open(new Settings.SettingsExternalServicesRef())));
         pages.Register<TrackLyricsRef>(r => r, m => LyricsPage(services, (TrackLyricsRef)m));
         return pages;
     }

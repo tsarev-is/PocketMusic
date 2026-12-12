@@ -405,6 +405,11 @@ internal sealed class ShellHarness : IAsyncDisposable
     /// </param>
     public void Click(string name) => Click(Get<Button>(name));
 
+    /// <summary>
+    /// Gets what the player does with a station.
+    /// </summary>
+    public PocketMusic.Radio.RadioActions Radio { get; private set; } = null!;
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
@@ -437,8 +442,9 @@ internal sealed class ShellHarness : IAsyncDisposable
         Finder = new FakeLyricsFinder(Facts);
         if (_withEqualizer)
             Equalizer = new PocketMusic.Settings.EqualizerViewModel(EqualizerStore, EqualizerState, Announcer);
+        Radio = new PocketMusic.Radio.RadioActions(Playback, new PocketMusic.Core.Acquisition.WishlistStore(Library.Writer, Library.Time), Snackbars);
         NowPlaying = new NowPlayingViewModel(Session, favorite, Navigator, Queue, Facts, Haptics, Menu, Announcer, lyricsFinder: Finder, credits: Credits,
-            clock: Playback.Clock, recommendations: Recommendations, equalizer: Equalizer);
+            clock: Playback.Clock, recommendations: Recommendations, equalizer: Equalizer, radio: Radio);
         var messages = new PlaybackMessagePresenter(Session, Snackbars, Mini, NowPlaying);
         Home = new HomeViewModel(HomeSource, Navigator, recommendations: Recommendations);
         var overview = new LibraryOverviewViewModel(Library.Queries, Library.Events, Library.Progress, Library.Thumbnails,

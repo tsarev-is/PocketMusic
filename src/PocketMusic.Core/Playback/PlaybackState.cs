@@ -20,6 +20,11 @@ public sealed record PlaybackState(
     public PreviewInfo? Preview { get; init; }
 
     /// <summary>
+    /// Gets the station that plays instead of the queue, or <see langword="null"/>.
+    /// </summary>
+    public RadioInfo? Radio { get; init; }
+
+    /// <summary>
     /// How many tracks the owner has left by hand since the start of the process: a radio builds what follows again after each.
     /// </summary>
     public long Skips { get; init; }

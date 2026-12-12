@@ -14,10 +14,12 @@ public sealed class OperationGrant
     private readonly SemaphoreSlim _changes = new(1, 1);
     private CancellationTokenSource _lifetime = new();
     private volatile bool _enabled;
+    private long _epoch;
 
-    internal OperationGrant(OutboundOperation operation, LibraryDbWriter? writer)
+    internal OperationGrant(OutboundOperation operation, LibraryDbWriter? writer, string? name = null)
     {
         Operation = operation;
+        _name = name;
         _writer = writer;
         Ready = writer is null ? Task.CompletedTask : LoadAsync(writer);
     }
@@ -45,7 +47,9 @@ public sealed class OperationGrant
     /// <summary>
     /// The name of the operation in the database and in the replacement journal.
     /// </summary>
-    internal string Name => Operation.ToString();
+    internal string Name => _name ?? Operation.ToString();
+
+    private readonly string? _name;
 
     /// <summary>
     /// Saves the consent or its withdrawal under the next number, then cancels the requests and processes of the previous one.
@@ -64,14 +68,16 @@ public sealed class OperationGrant
         await _changes.WaitAsync().ConfigureAwait(false);
         try
         {
-            var changed = await _writer.ExecuteAsync(c => c.Execute(
+            var (changed, stored) = await _writer.ExecuteAsync(c => (c.Execute(
                 """
                 INSERT INTO operation_grant (operation, grant_epoch, enabled) VALUES (@op, 1, @enabled)
                 ON CONFLICT (operation) DO UPDATE SET enabled = excluded.enabled, grant_epoch = operation_grant.grant_epoch + 1
                 WHERE operation_grant.enabled <> excluded.enabled
-                """, ("@op", Name), ("@enabled", enabled))).ConfigureAwait(false);
+                """, ("@op", Name), ("@enabled", enabled)), Read(c))).ConfigureAwait(false);
             if (changed == 0 && _enabled == enabled)
                 return;
+            // The number first, then the switch: a start that sees the switch on takes this number or a later one.
+            Volatile.Write(ref _epoch, stored.Epoch);
             _enabled = enabled;
             if (!enabled)
             {
@@ -104,10 +110,14 @@ public sealed class OperationGrant
     /// <param name="run">
     /// The entry of the journal the requests belong to, for work that goes on after a stop; a new one when it is <see langword="null"/>.
     /// </param>
+    /// <param name="operation">
+    /// The operation the requests are labelled with, when the consent covers more than one; <see cref="Operation"/> otherwise.
+    /// </param>
     /// <returns>
     /// The label of the requests, cancelled by a withdrawal; <see langword="null"/> without the consent.
     /// </returns>
-    internal async Task<OutboundIntent?> StartAsync(bool wifiOnly, CancellationToken token, bool tariffFree = false, Guid? run = null)
+    internal async Task<OutboundIntent?> StartAsync(bool wifiOnly, CancellationToken token, bool tariffFree = false, Guid? run = null,
+        OutboundOperation? operation = null)
     {
         if (_writer is null)
             return null;
@@ -116,7 +126,7 @@ public sealed class OperationGrant
         try
         {
             var grant = await _writer.Database.ReadAsync(Read, token).ConfigureAwait(false);
-            return grant.Enabled ? new OutboundIntent(Operation, wifiOnly)
+            return grant.Enabled ? new OutboundIntent(operation ?? Operation, wifiOnly)
             {
                 GrantEpoch = grant.Epoch, OwnerCancellation = _lifetime.Token, TariffFreeOnly = tariffFree, RunId = run ?? Guid.NewGuid(),
             } : null;
@@ -125,6 +135,25 @@ public sealed class OperationGrant
         {
             _changes.Release();
         }
+    }
+
+    /// <summary>
+    /// Starts work under the permission known in memory, without a wait or a read of the database: the player opens a stream on the main
+    /// thread. A number that is no longer the stored one is refused by <see cref="IsCurrent(OutboundIntent)"/> before every request.
+    /// </summary>
+    /// <param name="operation">
+    /// The operation the requests are labelled with.
+    /// </param>
+    /// <returns>
+    /// The label of the requests, cancelled by a withdrawal; <see langword="null"/> without the consent or before it is read.
+    /// </returns>
+    internal OutboundIntent? Start(OutboundOperation operation)
+    {
+        if (!Ready.IsCompletedSuccessfully || !_enabled)
+            return null;
+        var token = _lifetime.Token;
+        var epoch = Volatile.Read(ref _epoch);
+        return _enabled ? new OutboundIntent(operation) { GrantEpoch = epoch, OwnerCancellation = token } : null;
     }
 
     /// <summary>
@@ -145,7 +174,9 @@ public sealed class OperationGrant
     private async Task LoadAsync(LibraryDbWriter writer)
     {
         await writer.Ready.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-        _enabled = (await writer.Database.ReadAsync(Read).ConfigureAwait(false)).Enabled;
+        var stored = await writer.Database.ReadAsync(Read).ConfigureAwait(false);
+        Volatile.Write(ref _epoch, stored.Epoch);
+        _enabled = stored.Enabled;
         if (_enabled)
             Changed?.Invoke(this, EventArgs.Empty);
     }

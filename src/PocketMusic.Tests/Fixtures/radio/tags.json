@@ -1,0 +1,38 @@
+[
+ {
+  "name": "pop",
+  "stationcount": 5221
+ },
+ {
+  "name": "music",
+  "stationcount": 4688
+ },
+ {
+  "name": "rock",
+  "stationcount": 3851
+ },
+ {
+  "name": "news",
+  "stationcount": 3011
+ },
+ {
+  "name": "jazz",
+  "stationcount": 1702
+ },
+ {
+  "name": "classical",
+  "stationcount": 1488
+ },
+ {
+  "name": "dance",
+  "stationcount": 1301
+ },
+ {
+  "name": "",
+  "stationcount": 9
+ },
+ {
+  "name": "a very long tag name that nobody would ever want as a chip",
+  "stationcount": 3
+ }
+]

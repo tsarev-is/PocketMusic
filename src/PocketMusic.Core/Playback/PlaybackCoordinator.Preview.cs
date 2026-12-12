@@ -41,6 +41,9 @@ public sealed partial class PlaybackCoordinator
             return;
         }
 
+        // A preview of a found copy ends a station; the queue of tracks is what it gives back.
+        LeaveRadio(restore: true);
+
         OnMediaTransition();
         if (_preview is null)
         {
@@ -117,9 +120,18 @@ public sealed partial class PlaybackCoordinator
         Publish();
     }
 
-    private void LeavePreview() => EndPreview(restore: true);
+    // A command for the queue of tracks ends a preview or a station first.
+    private void LeavePreview()
+    {
+        EndPreview(restore: true);
+        LeaveRadio(restore: true);
+    }
 
-    private void DropPreview() => EndPreview(restore: false);
+    private void DropPreview()
+    {
+        EndPreview(restore: false);
+        LeaveRadio(restore: false);
+    }
 
     private void PlayPreviewState(bool play)
     {

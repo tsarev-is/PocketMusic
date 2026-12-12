@@ -136,6 +136,68 @@ public sealed class PrivacyScreenTests
         }
     }
 
+    [Test]
+    public void JournalNamesTheRadioCatalogAndTheServerOfTheStation()
+    {
+        var catalog = OutboundLogViewModel.Format(new OutboundEntry(OutboundOperation.RadioCatalog, OutboundProvider.RadioBrowser, DateTimeOffset.UnixEpoch, true, false),
+            DateTimeOffset.UnixEpoch);
+        var stream = OutboundLogViewModel.Format(new OutboundEntry(OutboundOperation.RadioStream, OutboundProvider.RadioStation, DateTimeOffset.UnixEpoch, true, false,
+            Host: "nashe1.hostingradio.ru"), DateTimeOffset.UnixEpoch);
+
+        Assert.That((catalog.Text, catalog.Detail), Is.EqualTo(("Каталог радиостанций", "Radio Browser · 00:00 · успешно")));
+        Assert.That((stream.Text, stream.Detail), Is.EqualTo(("Поток радиостанции", "nashe1.hostingradio.ru · 00:00 · успешно")));
+    }
+
+    [AvaloniaTest]
+    public async Task InternetRadioIsOffUntilTheSheetAndTurnsOffAtOnce()
+    {
+        var settings = new MemorySettings();
+        await using var library = await TempLibrary.CreateAsync();
+        var services = new ExternalServices(settings, library.Writer);
+        await services.InternetRadio.Ready;
+        var bundled = new ExtractorVersion("bundled", "1", true);
+        var runtime = new ExtractorSettingsViewTests.FakeRuntime(new ExtractorStatus(bundled, null, ExtractorChannel.Stable,
+            true, false, null, null, bundled.Id));
+        using var consent = new PocketMusic.Radio.RadioConsentViewModel(services, settings);
+        var host = new SheetHost { Page = new ExternalServicesView(new ExternalServicesViewModel(services, runtime, radio: consent)) };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            SettingsRow Row(string name) => window.GetVisualDescendants().OfType<SettingsRow>().Single(row => row.Name == name);
+            void Press(Button button)
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+
+            var radio = Row("InternetRadioSwitch");
+            var wifi = Row("RadioWifiOnlySwitch");
+            Assert.That((radio.Label, radio.Description, radio.IsOn), Is.EqualTo(("Интернет-радио", Texts.RadioTexts.ServiceHint, false)),
+                "off by default");
+            Assert.That(AutomationProperties.GetName(radio.FocusTarget), Does.StartWith("Интернет-радио").And.Contain("выключен"));
+            Assert.That((wifi.Label, wifi.IsOn), Is.EqualTo(("Радио только по Wi-Fi", false)));
+
+            Press((Button)radio.FocusTarget);
+            Assert.That(host.IsOpen, Is.True, "switching it on opens «Что уходит наружу»");
+            Assert.That(services.InternetRadio.Enabled, Is.False);
+            Press(window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RadioConsentAccept"));
+            Shell.ShellHarness.PumpUntil(() => radio.IsOn);
+            Assert.That(services.InternetRadio.Enabled, Is.True);
+
+            Press((Button)radio.FocusTarget);
+            Shell.ShellHarness.PumpUntil(() => !radio.IsOn);
+            Assert.That((services.InternetRadio.Enabled, host.IsOpen), Is.EqualTo((false, false)), "off needs no sheet");
+
+            Press((Button)wifi.FocusTarget);
+            Assert.That((wifi.IsOn, settings.Get(Core.Radio.RadioStreamGuard.WifiOnlyKey)), Is.EqualTo((true, "on")));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [AvaloniaTest]
     public async Task SwitchesExplainOutgoingDataAndWriteThroughToTheirOwners()
     {

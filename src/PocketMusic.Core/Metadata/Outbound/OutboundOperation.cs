@@ -115,4 +115,16 @@ public enum OutboundOperation
     /// «Скачать модель»: the pinned files of the sound models, by a press of the owner. Nothing about the owner or the music goes out.
     /// </summary>
     SoundModelDownload,
+
+    /// <summary>
+    /// «Каталог радиостанций»: the text of a station search, the chosen genre and country, to Radio Browser, and the logos of the shown
+    /// stations from their own addresses; under the consent «Интернет-радио».
+    /// </summary>
+    RadioCatalog,
+
+    /// <summary>
+    /// «Поток радиостанции»: the stream of the chosen station, from its own server and only while it plays; under the consent
+    /// «Интернет-радио».
+    /// </summary>
+    RadioStream,
 }

@@ -114,8 +114,8 @@ internal sealed class CarModeView : Grid
         _title.Text = session.HasCurrent ? session.Title : CarModeTexts.Title;
         _artist.Text = session.Artist;
         _previous.IsEnabled = _next.IsEnabled = _play.IsEnabled = session.HasCurrent;
-        ((PmIcon)_play.Content!).Text = session.IsPlaying ? Icons.Pause : Icons.PlayArrow;
-        AutomationProperties.SetName(_play, session.IsPlaying ? Strings.Pause : Strings.Play);
+        ((PmIcon)_play.Content!).Text = session.ShowsPause ? Icons.Pause : Icons.PlayArrow;
+        AutomationProperties.SetName(_play, session.ShowsPause ? Strings.Pause : Strings.Play);
         _heart.IsEnabled = player.Favorite.HasTrack;
         ((PmIcon)_heart.Content!).IsFilled = player.Favorite.IsFavorite;
         AutomationProperties.SetName(_heart, player.Favorite.AccessibleName);

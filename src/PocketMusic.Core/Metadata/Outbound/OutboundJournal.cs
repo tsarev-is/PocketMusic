@@ -21,15 +21,28 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
             {
                 var key = r.GetString(0);
                 var service = r.GetString(1);
+                string? host = null;
+                if (service.StartsWith(StationPrefix, StringComparison.Ordinal))
+                {
+                    host = service[StationPrefix.Length..];
+                    service = nameof(OutboundProvider.RadioStation);
+                }
                 var operation = ReadOperation(key);
                 var provider = Parse<OutboundProvider>(service);
                 return new OutboundEntry(operation, provider, DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2)),
                     r.GetBoolean(3), r.GetBoolean(4), r.GetBoolean(5),
                     operation is null && key != "Unknown" ? key : null,
-                    (operation is null || provider is null) && service != "Unknown" ? service : null);
+                    (operation is null || provider is null) && service != "Unknown" ? service : null, host);
             }, ("@cutoff", Cutoff)), token)
             .ConfigureAwait(false);
     }
+
+    // «Поток радиостанции · <хост>»: the row of a station stream keeps the name of its server.
+    private const string StationPrefix = "RadioStation:";
+
+    private static string ProviderName(OutboundIntent? intent, OutboundProvider? provider) =>
+        provider == OutboundProvider.RadioStation && intent?.StreamHost is { Length: > 0 } host ? StationPrefix + host
+        : provider is { } p && Enum.IsDefined(p) ? p.ToString() : "Unknown";
 
     private static T? Parse<T>(string text) where T : struct, Enum =>
         Enum.TryParse<T>(text, out var value) && Enum.IsDefined(value) ? value : null;
@@ -71,7 +84,7 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
             """,
             ("@id", Guid.NewGuid()), ("@run", intent?.RunId ?? Guid.NewGuid()),
             ("@op", OperationName(intent?.Operation)),
-            ("@provider", provider is { } p && Enum.IsDefined(p) ? p.ToString() : "Unknown"),
+            ("@provider", ProviderName(intent, provider)),
             ("@at", clock.GetUtcNow().ToUnixTimeMilliseconds()), ("@blocked", blocked), ("@essential", optional ? 0 : 1))!, token).ConfigureAwait(false);
     }
 

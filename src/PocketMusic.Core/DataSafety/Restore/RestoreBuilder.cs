@@ -326,6 +326,17 @@ public sealed class RestoreBuilder
                 restore.Execute("UPDATE operation_grant SET grant_epoch=grant_epoch+1");
             }
 
+            // «Интернет-радио» is asked again after any restore, also of a copy of this phone: the favourite stations come back, the consent
+            // does not. The next number keeps a stream or a search of the old consent from going on.
+            if (restore.Scalar<long>("SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name='operation_grant'") != 0)
+            {
+                restore.Execute(
+                    """
+                    INSERT INTO operation_grant (operation, grant_epoch, enabled) VALUES (@op, 1, 0)
+                    ON CONFLICT (operation) DO UPDATE SET enabled = 0, grant_epoch = operation_grant.grant_epoch + 1
+                    """, ("@op", Metadata.Outbound.ExternalServices.InternetRadioGrant));
+            }
+
             // The journal belongs to this phone. A snapshot never supplies journal rows.
             restore.Execute("DELETE FROM main.outbound_log");
             if (inCurrent.Contains("outbound_log"))

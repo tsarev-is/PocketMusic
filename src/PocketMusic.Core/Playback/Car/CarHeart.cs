@@ -60,7 +60,8 @@ public sealed class CarHeart(IFavoritesService favorites)
     /// </returns>
     public CarButtons Show(PlaybackState state)
     {
-        var track = _known && state.Preview is null ? state.Queue.Current?.TrackId : null;
+        // A preview or a station is not the track of the queue it covers: that one is not liked from here.
+        var track = _known && state.Preview is null && state.Radio is null ? state.Queue.Current?.TrackId : null;
         return new CarButtons(track is not null, track is { } id && favorites.IsTrackFavorite(id), state.Queue.Shuffle, state.Queue.Repeat);
     }
 

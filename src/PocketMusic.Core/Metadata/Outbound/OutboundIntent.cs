@@ -100,6 +100,30 @@ public sealed class OutboundIntent
 
     internal Guid RunId { get; init; } = Guid.NewGuid();
 
+    /// <summary>
+    /// The name of the station server a request of «Поток радиостанции» goes to, which its row of the journal shows.
+    /// </summary>
+    internal string? StreamHost { get; init; }
+
+    /// <summary>
+    /// The same consent and the same row of the journal for the stream of one station.
+    /// </summary>
+    /// <param name="host">
+    /// The name of the station server.
+    /// </param>
+    /// <returns>
+    /// The label of the requests of the stream.
+    /// </returns>
+    internal OutboundIntent ForStream(string host) => new(OutboundOperation.RadioStream, WifiOnly)
+    {
+        GrantEpoch = GrantEpoch,
+        TariffFreeOnly = TariffFreeOnly,
+        OwnerCancellation = OwnerCancellation,
+        MayDispatch = MayDispatch,
+        RunId = RunId,
+        StreamHost = host,
+    };
+
     internal OutboundIntent ForCoverAlbum() => new(Operation, WifiOnly)
     {
         GrantEpoch = GrantEpoch,

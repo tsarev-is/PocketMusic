@@ -16,7 +16,7 @@ namespace PocketMusic.Tests.Shell;
 /// <summary>
 /// <see cref="IPlaybackService"/> over the real queue logic of the playback service, with a fake player; records commands.
 /// </summary>
-internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback
+internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, IRadioPlayback
 {
     public CoordinatorPlayback(int trackCount = 0, PocketMusic.Core.Playback.Journal.ListeningJournal? journal = null)
     {
@@ -130,6 +130,10 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback
 
     public Task EndPreview(bool restore = true) => Do("EndPreview", () => Engine.EndPreview(restore));
 
+    public Task StartRadio(PocketMusic.Core.Radio.RadioStation station) => Do("StartRadio(" + station.Name + ")", () => Engine.StartRadio(station));
+
+    public Task EndRadio() => Do("EndRadio", Engine.EndRadio);
+
     public Task Pause() => Do("Pause", Engine.Pause);
 
     public Task SetShuffle(bool enabled) => Do($"SetShuffle({enabled})", () => Engine.SetShuffle(enabled));
@@ -195,9 +199,31 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback
         public Task RescanAsync() => Task.CompletedTask;
     }
 
-    internal sealed class FakePlayer : IPlaybackPlayer, IPreviewPlayer
+    internal sealed class FakePlayer : IPlaybackPlayer, IPreviewPlayer, IRadioPlayer
     {
         public PreviewItem? Preview { get; private set; }
+
+        public PocketMusic.Core.Radio.RadioStation? Station { get; private set; }
+
+        public PocketMusic.Core.Radio.IcyTitle? StationTitle { get; private set; }
+
+        public void PlayRadio(PocketMusic.Core.Radio.RadioStation station, long generation)
+        {
+            Station = station;
+            Items = [];
+            CurrentIndex = -1;
+            PositionMs = 0;
+            WantsPlayback = true;
+            IsPlaying = false;
+        }
+
+        public void StopRadio()
+        {
+            Station = null;
+            IsPlaying = WantsPlayback = false;
+        }
+
+        public void ShowRadioTitle(PocketMusic.Core.Radio.RadioStation station, PocketMusic.Core.Radio.IcyTitle? title) => StationTitle = title;
 
         public void PlayPreview(PreviewItem item, long positionMs, bool play)
         {

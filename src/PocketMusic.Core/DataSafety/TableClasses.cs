@@ -210,6 +210,12 @@ public static class TableClasses
         // How the owner's music sounds; the vectors and the basis they are packed in go together.
         ["track_vec"] = TableClass.Private,
         ["sound_basis"] = TableClass.Private,
+
+        // The favourite stations go with the library; the recent ones tell what was listened to, like the history; the
+        // station the player holds belongs to this phone.
+        ["radio_station"] = TableClass.Open,
+        ["radio_recent"] = TableClass.Private,
+        ["radio_session"] = TableClass.Excluded,
     };
 
     /// <summary>
@@ -233,6 +239,7 @@ public static class TableClasses
         new("style", "id IN (SELECT target_id FROM feedback WHERE target_type = 'style')"),
         new("release_language", "mbid IN (SELECT mbid FROM release WHERE mbid IS NOT NULL)"),
         new("transfer_batch", "state = 'applied'"),
+        new("radio_station", "favorite_pos IS NOT NULL"),
     ];
 
     /// <summary>

@@ -43,6 +43,7 @@ public static class PlaybackTexts
         PlaybackMessageKind.Moved => Strings.PlaybackMoved,
         PlaybackMessageKind.Cleared => Strings.PlaybackCleared,
         PlaybackMessageKind.Replaced => Strings.PlaybackReplaced,
+        PlaybackMessageKind.RadioConsentRequired => RadioTexts.ConsentRequired,
         _ => throw new ArgumentOutOfRangeException(nameof(message))
     };
 

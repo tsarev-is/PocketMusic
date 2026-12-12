@@ -10,6 +10,11 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
 {
     internal CancellationToken ServiceLifetime(OutboundProvider provider) => services.ServiceLifetime(provider);
 
+    /// <summary>
+    /// The addresses the operations of «Интернет-радио» may reach now.
+    /// </summary>
+    internal RadioAllowlist Radio => services.RadioAddresses;
+
     internal CancellationToken AutomaticUpdatesLifetime => services.AutomaticUpdatesLifetime;
 
     internal void SetAutomaticUpdates(bool enabled) => services.SetAutomaticUpdates(enabled);

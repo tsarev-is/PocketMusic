@@ -219,6 +219,7 @@ public sealed class DownloadsView : Grid
             "import" => "",
             "playlist" => "из плейлиста",
             "subscription" => Texts.FollowTexts.WishlistOrigin,
+            "radio" => Texts.RadioTexts.WishlistOrigin,
             _ => "из поиска",
         };
         return string.Join(" · ", new[] { item.Kind == WishlistKind.Release ? "Альбом" : null, item.Artist, origin, item.ImportLabels }.Where(p => !string.IsNullOrEmpty(p)));

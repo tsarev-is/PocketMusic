@@ -28,7 +28,23 @@ public sealed class ExternalServices
         QualityUpgrades = new OperationGrant(OutboundOperation.QualityUpgrade, writer);
         SoulseekWishlist = new OperationGrant(OutboundOperation.SoulseekWishlist, writer);
         WishlistRecheck = new OperationGrant(OutboundOperation.WishlistRecheck, writer);
+        InternetRadio = new OperationGrant(OutboundOperation.RadioCatalog, writer, InternetRadioGrant);
     }
+
+    /// <summary>
+    /// The name of the consent «Интернет-радио» in the database: one consent for the catalog and the streams.
+    /// </summary>
+    internal const string InternetRadioGrant = "InternetRadio";
+
+    /// <summary>
+    /// The consent «Интернет-радио» (off by default): the catalog of Radio Browser and the streams of the stations.
+    /// </summary>
+    public OperationGrant InternetRadio { get; }
+
+    /// <summary>
+    /// The addresses the operations of «Интернет-радио» may reach now.
+    /// </summary>
+    public RadioAllowlist RadioAddresses { get; } = new();
 
     /// <summary>
     /// The consent to «Улучшение копий».
@@ -54,6 +70,7 @@ public sealed class ExternalServices
         OutboundOperation.QualityUpgrade => QualityUpgrades.IsCurrent(intent),
         OutboundOperation.SoulseekWishlist => SoulseekWishlist.IsCurrent(intent),
         OutboundOperation.WishlistRecheck => WishlistRecheck.IsCurrent(intent),
+        OutboundOperation.RadioCatalog or OutboundOperation.RadioStream => InternetRadio.IsCurrent(intent),
         _ => true,
     };
 

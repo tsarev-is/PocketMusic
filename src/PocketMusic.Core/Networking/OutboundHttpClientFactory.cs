@@ -115,7 +115,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
             OutboundProvider? origin = null;
             for (var hop = 0; ; hop++)
             {
-                var provider = OutboundRegistry.HttpProvider(intent?.Operation, uri, request.Method, hop != 0, models);
+                var provider = OutboundRegistry.HttpProvider(intent?.Operation, uri, request.Method, hop != 0, models, boundary.Radio);
                 if (intent is null || provider is null || request.Headers.Host is not null || request.Method == HttpMethod.Get && request.Content is not null ||
                     intent.Operation == OutboundOperation.MusicLinkResolve && request.Headers.Any(h => h.Key != "User-Agent") ||
                     origin is not null && origin != provider ||
@@ -152,7 +152,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
                 var response = await boundary.SendAsync(intent, provider.Value,
                     () => SendHopAsync(dispatch, request, intent, token), r => r.IsSuccessStatusCode || IsRedirect(r) ||
                         provider is OutboundProvider.CoverArtArchive or OutboundProvider.Lrclib && r.StatusCode == HttpStatusCode.NotFound, token, ownerCancellation,
-                    optional: bandcampSearch && !primarySearch, completesRun: primarySearch)
+                    optional: bandcampSearch && !primarySearch || RadioLogo(intent, uri), completesRun: primarySearch || RadioAnswer(intent, uri))
                     .ConfigureAwait(false);
                 if (response.StatusCode == HttpStatusCode.TooManyRequests)
                     intent.Limited?.Invoke(provider.Value,
@@ -199,6 +199,12 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
 
             return response;
         }
+
+        // The logos of the stations a search showed are attempts of that search's row; one that fails does not make the search fail.
+        private bool RadioLogo(OutboundIntent intent, Uri uri) => intent.Operation == OutboundOperation.RadioCatalog && !boundary.Radio.IsServer(uri);
+
+        // The answer of one server of the catalog completes the search, even after another server failed.
+        private bool RadioAnswer(OutboundIntent intent, Uri uri) => intent.Operation == OutboundOperation.RadioCatalog && boundary.Radio.IsServer(uri);
 
         private static bool IsRedirect(HttpResponseMessage response) => response.Headers.Location is not null &&
             response.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther

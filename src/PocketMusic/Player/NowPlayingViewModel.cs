@@ -73,6 +73,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     private long _lyricsRequest;
     private TimeProvider? _lyricsClock;
     private IShareText? _lyricsShare;
+    private readonly Radio.RadioActions? _radio;
 
     [ObservableProperty]
     private string _formatText = string.Empty;
@@ -140,8 +141,10 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         Core.Analysis.AnalysisStore? analysis = null,
         RecommendationActions? recommendations = null,
         Settings.EqualizerViewModel? equalizer = null,
+        Radio.RadioActions? radio = null,
         ITrackSoundSource? sound = null)
     {
+        _radio = radio;
         _sound = sound;
         Recommendations = recommendations;
         Equalizer = equalizer;
@@ -230,17 +233,61 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// <summary>
     /// Gets whether «К альбому» can open.
     /// </summary>
-    public bool CanOpenAlbum => Session.Current?.ReleaseId is { } id && _navigator.CanOpen(new AlbumRef(id));
+    public bool CanOpenAlbum => !IsRadio && Session.Current?.ReleaseId is { } id && _navigator.CanOpen(new AlbumRef(id));
 
     /// <summary>
     /// Gets whether «К исполнителю» can open.
     /// </summary>
-    public bool CanOpenArtist => ArtistId is { } id && _navigator.CanOpen(new ArtistRef(id));
+    public bool CanOpenArtist => !IsRadio && ArtistId is { } id && _navigator.CanOpen(new ArtistRef(id));
 
     /// <summary>
     /// Gets whether «В плейлист…» can open.
     /// </summary>
-    public bool CanAddToPlaylist => _menu is not null;
+    public bool CanAddToPlaylist => !IsRadio && _menu is not null;
+
+    /// <summary>
+    /// <see langword="true"/> while a station plays: «В эфире» replaces the seek bar, the controls of a queue are hidden.
+    /// </summary>
+    public bool IsRadio => Session.IsRadio;
+
+    /// <summary>
+    /// Gets the action the state of the station offers: «Повторить», «Изменить», or <see langword="null"/>.
+    /// </summary>
+    public string? RadioAction => Session.Radio is { } radio ? RadioTexts.Action(radio.Status) : null;
+
+    /// <summary>
+    /// Gets whether «В желаемое» can take the song on air.
+    /// </summary>
+    public bool CanAddRadioSong => _radio is not null && Session.Radio is { Status: RadioStatus.OnAir, NowPlaying: not null };
+
+    /// <summary>
+    /// «Повторить» opens the station again; «Изменить» opens «Внешние сервисы» with «Радио только по Wi-Fi».
+    /// </summary>
+    public void RunRadioAction()
+    {
+        switch (Session.Radio?.Status)
+        {
+            case RadioStatus.Unavailable:
+                _ = Session.Playback.Play();
+                break;
+            case RadioStatus.WifiOnly:
+                Close();
+                _navigator.Open(new Settings.SettingsExternalServicesRef());
+                break;
+        }
+    }
+
+    /// <summary>
+    /// «В желаемое»: the song on air goes into «Желаемое» with «из радио».
+    /// </summary>
+    public void AddRadioSong()
+    {
+        if (_radio is not null && Session.Radio?.NowPlaying is { } song)
+        {
+            _haptics?.Perform(Haptic.Confirm);
+            _ = _radio.AddSongAsync(song);
+        }
+    }
 
     /// <summary>
     /// Gets whether shuffle is on.
@@ -296,7 +343,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// </summary>
     public void PlayPause()
     {
-        _ = Session.IsPlaying ? Session.Playback.Pause() : Session.Playback.Play();
+        _ = Session.ShowsPause ? Session.Playback.Pause() : Session.Playback.Play();
     }
 
     /// <summary>
@@ -344,6 +391,9 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// </returns>
     public Task DoubleTapCoverAsync()
     {
+        // A station is no track: the saved track of the queue behind it is not touched.
+        if (IsRadio)
+            return Task.CompletedTask;
         HeartRequested?.Invoke();
         return Favorite.AddFromDoubleTapAsync();
     }
@@ -406,7 +456,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// </summary>
     public void OpenArtist()
     {
-        if (ArtistId is { } id)
+        if (CanOpenArtist && ArtistId is { } id)
         {
             _navigator.Open(new ArtistRef(id));
         }
@@ -417,7 +467,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// </summary>
     public void OpenAlbum()
     {
-        if (Session.Current?.ReleaseId is { } id)
+        if (!IsRadio && Session.Current?.ReleaseId is { } id)
         {
             _navigator.Open(new AlbumRef(id));
         }
@@ -439,7 +489,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// </summary>
     public void AddToPlaylist()
     {
-        if (Session.Queue.Current is { } current)
+        if (!IsRadio && Session.Queue.Current is { } current)
         {
             _menu?.Show(current.TrackId, TrackMenuContext.NowPlaying);
         }
@@ -720,6 +770,9 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         switch (e.PropertyName)
         {
             case nameof(PlaybackSession.State):
+                OnPropertyChanged(nameof(IsRadio));
+                OnPropertyChanged(nameof(RadioAction));
+                OnPropertyChanged(nameof(CanAddRadioSong));
                 OnPropertyChanged(nameof(PlayingFrom));
                 OnPropertyChanged(nameof(SourceTarget));
                 OnPropertyChanged(nameof(Shuffle));

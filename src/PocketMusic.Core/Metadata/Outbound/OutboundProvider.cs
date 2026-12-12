@@ -98,4 +98,14 @@ public enum OutboundProvider
     /// Hugging Face, for the tempo model.
     /// </summary>
     HuggingFace,
+
+    /// <summary>
+    /// Radio Browser, the public catalog of radio stations, and the logos of its stations.
+    /// </summary>
+    RadioBrowser,
+
+    /// <summary>
+    /// The server of a radio station that streams it.
+    /// </summary>
+    RadioStation,
 }

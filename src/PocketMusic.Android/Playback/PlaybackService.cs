@@ -19,6 +19,9 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Car;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Radio;
+using PocketMusic.Core.Metadata.Outbound;
+using AndroidX.Media3.DataSource;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.DesignSystem;
 using PocketMusic.Texts;
@@ -59,6 +62,12 @@ public sealed class PlaybackService : PlaybackLibraryService
     private IStorageAccess _access = null!;
     private IPlaybackSnapshotStore _store = null!;
     private IPreviewMarker? _previewMarker;
+    private RadioStreamGuard _radioGuard = null!;
+    private RadioStations _radioStations = null!;
+    private ExternalServices _external = null!;
+    private INetworkStatus _network = null!;
+    private Task<(RadioStation? Station, IReadOnlyList<RadioStation> Favorites)>? _radioSession;
+    private int _radioFavoritesTurn;
     private ILogger _log = null!;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<PlaceholderArt, global::Android.Net.Uri> _placeholderUris = new();
     private global::Android.Net.Uri _notePlaceholder = null!;
@@ -115,7 +124,12 @@ public sealed class PlaybackService : PlaybackLibraryService
         _resumePoints = services.GetRequiredService<ResumePointStore>();
         _store = services.GetRequiredService<IPlaybackSnapshotStore>();
         _previewMarker = services.GetService<IPreviewMarker>();
+        _radioGuard = services.GetRequiredService<RadioStreamGuard>();
+        _radioStations = services.GetRequiredService<RadioStations>();
+        _external = services.GetRequiredService<ExternalServices>();
+        _network = services.GetRequiredService<INetworkStatus>();
         _ = EnsureSnapshotAsync();
+        _radioSession = ReadRadioSessionAsync();
 
         var documents = services.GetRequiredService<Storage.AndroidPublishFileSystem>();
         // One audio session for the life of the service: the equalizer is an effect of this session, on both players.
@@ -161,7 +175,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             TimeProvider.System);
         _notePlaceholder = MakePlaceholder();
         _adapter = new(_decks, _gains, artwork, _notePlaceholder, PlaceholderUri, documents.MediaUri,
-            new PreviewRequests(services.GetRequiredService<PocketMusic.Core.Preview.PreviewStreamGuard>()));
+            new PreviewRequests(services.GetRequiredService<PocketMusic.Core.Preview.PreviewStreamGuard>()), () => new RadioRequests(_radioGuard.Ticket));
         var settings = services.GetRequiredService<ISettingsStore>();
         _settings = settings;
         var mode = settings.Get(SettingsKeys.LoudnessMode);
@@ -173,7 +187,13 @@ public sealed class PlaybackService : PlaybackLibraryService
         {
             PreviewAddressPolicy = address => PreviewStreamPolicy.IsAllowed(address) || PreviewStreamPolicy.IsBandcamp(address)
                 || PreviewStreamPolicy.IsStagedCopy(address, services.GetRequiredService<IAppDirectories>().StagingDirectory),
+            RadioHost = _radioGuard,
         };
+        _engine.OnNetworkChanged(_network.IsConnected, _network.IsUnmetered);
+        _network.Changed += OnNetworkChanged;
+        _external.InternetRadio.Changed += OnRadioConsent;
+        _radioStations.Changed += OnRadioStations;
+        _ = RefreshRadioFavoritesAsync();
 
         _engine.SetCrossfade(settings.Get(SettingsKeys.Crossfade));
         _fader = new(AndroidElapsedClock.Instance, () => Lead.IsPlaying, () => Lead.PlayWhenReady, _adapter.SetSoftGain, () => _decks.Deck.LeadEntryId)
@@ -363,6 +383,10 @@ public sealed class PlaybackService : PlaybackLibraryService
         _editions.Changed -= OnTreeChanged;
         _playlists.Changed -= OnTreeChanged;
         _reactions.Changed -= OnTreeChanged;
+        _network.Changed -= OnNetworkChanged;
+        _external.InternetRadio.Changed -= OnRadioConsent;
+        _radioStations.Changed -= OnRadioStations;
+        _radioGuard.Close();
         _output.OutputChanged -= OnOutput;
         _equalizer.Dispose();
         _equalizerEffect.Dispose();
@@ -432,6 +456,19 @@ public sealed class PlaybackService : PlaybackLibraryService
             Hls = args.GetBoolean("hls"),
         };
     }
+
+    private static RadioStation ReadStation(Bundle args) =>
+        new(args.GetString("source") == nameof(RadioSource.Url) ? RadioSource.Url : RadioSource.RadioBrowser, args.GetString("sourceId"),
+            args.GetString("name") ?? "", args.GetString("url") ?? "")
+        {
+            Homepage = args.GetString("homepage"),
+            FaviconUrl = args.GetString("favicon"),
+            Tags = args.GetString("tags") ?? "",
+            CountryCode = args.GetString("country"),
+            Codec = args.GetString("codec"),
+            Bitrate = args.ContainsKey("bitrate") ? args.GetInt("bitrate") : null,
+            Hls = args.GetBoolean("hls"),
+        };
 
     private static QueueRefill ReadRefill(Bundle args, long entry, long[] tracks)
     {
@@ -523,6 +560,18 @@ public sealed class PlaybackService : PlaybackLibraryService
                 break;
             case PlaybackSessionCommand.EndPreview:
                 _engine.EndPreview(args.GetBoolean("restore"));
+                break;
+            case PlaybackSessionCommand.StartRadio:
+                _engine.StartRadio(ReadStation(args));
+                break;
+            case PlaybackSessionCommand.EndRadio:
+                _engine.EndRadio();
+                break;
+            case PlaybackSessionCommand.RadioNext:
+            case PlaybackSessionCommand.RadioPrevious:
+                // The next or the previous favourite station: a live item has no seek command for the controller to send.
+                if (_engine.IsRadio)
+                    Fade(SoftFadeKind.Skip, command == PlaybackSessionCommand.RadioNext ? engine => engine.Next() : engine => engine.Previous());
                 break;
             case PlaybackSessionCommand.Loudness:
                 var mode = (LoudnessMode)args.GetInt("mode");
@@ -761,12 +810,16 @@ public sealed class PlaybackService : PlaybackLibraryService
     private async Task<T> WithSnapshot<T>(Func<T> operation, bool installWindow = true)
     {
         var snapshot = await EnsureSnapshotAsync().ConfigureAwait(false);
+        var radio = _restored || _radioSession is null ? default : await _radioSession.ConfigureAwait(false);
         return await OnMain(() =>
         {
             if (!_restored)
             {
                 _restored = true;
                 _engine.Restore(snapshot, installWindow);
+                // A process that ended while a station played: the station comes back paused, its stream is not opened by itself.
+                if (radio.Station is { } station)
+                    _engine.RestoreRadio(station, radio.Favorites);
             }
             else if (installWindow && Lead.MediaItemCount == 0 && !_engine.Window.Items.IsEmpty)
             {
@@ -831,7 +884,10 @@ public sealed class PlaybackService : PlaybackLibraryService
     private void Publish(object? sender, PlaybackState state)
     {
         foreach (var forwarding in _forwarding)
+        {
             forwarding.UpdateModes(state.Queue.Shuffle, (int)state.Queue.Repeat);
+            forwarding.UpdateStationSkips(state.Radio is { CanSkip: true });
+        }
         ShowButtons(state);
         _stream.Publish(sender, state);
         ScheduleTick();
@@ -966,6 +1022,59 @@ public sealed class PlaybackService : PlaybackLibraryService
 
         _journal.CheckPauseTimeout();
         SchedulePauseTimeout();
+    }
+
+    private async Task<(RadioStation? Station, IReadOnlyList<RadioStation> Favorites)> ReadRadioSessionAsync()
+    {
+        try
+        {
+            await _external.InternetRadio.Ready.ConfigureAwait(false);
+            if (!_external.InternetRadio.Enabled || await _radioStations.SessionAsync().ConfigureAwait(false) is not { } station)
+                return (null, []);
+            return (station, await _radioStations.FavoritesAsync().ConfigureAwait(false));
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _log.LogWarning("Could not read the station of the player ({ErrorType}).", exception.GetType().Name);
+            return (null, []);
+        }
+    }
+
+    private void OnNetworkChanged(object? sender, EventArgs e) =>
+        Post(() => _engine.OnNetworkChanged(_network.IsConnected, _network.IsUnmetered));
+
+    // «Интернет-радио» switched off: the station stops at once, without the soft fade of a pause (its guard already refuses the next request).
+    private void OnRadioConsent(object? sender, EventArgs e)
+    {
+        if (!_external.InternetRadio.Enabled)
+            Post(() =>
+            {
+                if (!_engine.IsRadio)
+                    return;
+                _fader.Drop();
+                _engine.EndRadio();
+            });
+    }
+
+    private void OnRadioStations() => _ = RefreshRadioFavoritesAsync();
+
+    // «Следующий» and «предыдущий» step through the favourites as they are now; a newer read wins.
+    private async Task RefreshRadioFavoritesAsync()
+    {
+        var turn = Interlocked.Increment(ref _radioFavoritesTurn);
+        try
+        {
+            var favorites = await _radioStations.FavoritesAsync().ConfigureAwait(false);
+            Post(() =>
+            {
+                if (turn == Volatile.Read(ref _radioFavoritesTurn))
+                    _engine.SetRadioFavorites(favorites);
+            });
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _log.LogWarning("Could not read the favourite stations ({ErrorType}).", exception.GetType().Name);
+        }
     }
 
     private Task<PlaybackSnapshot> EnsureSnapshotAsync()
@@ -1281,6 +1390,7 @@ public sealed class PlaybackService : PlaybackLibraryService
                 _ when error.ErrorCode == PlaybackException.ErrorCodeIoBadHttpStatus => PlaybackIssue.StreamExpired,
                 _ => issue,
             };
+            var radioIssue = RadioIssue(error, issue);
             var id = EntryForError(error);
             var play = service.Lead.PlayWhenReady;
             service._log.LogWarning("Media3 playback error {Code}, entry {Entry}", error.ErrorCode, id);
@@ -1288,7 +1398,30 @@ public sealed class PlaybackService : PlaybackLibraryService
             {
                 // The address of a preview stream that expired answers with a bad HTTP status (403): it may be resolved once more.
                 if (error.Equals(service.Lead.PlayerError))
-                    service._engine.OnPlayerError(service._engine.IsPreviewing ? previewIssue : issue, id, play);
+                    service._engine.OnPlayerError(service._engine.IsRadio ? radioIssue : service._engine.IsPreviewing ? previewIssue : issue, id, play);
+            });
+        }
+
+        // A station: a 4xx answer or a refused address is the station refusing (no reconnection), a lost network waits for it.
+        private PlaybackIssue RadioIssue(PlaybackException error, PlaybackIssue issue)
+        {
+            if (error.Cause is HttpDataSourceInvalidResponseCodeException { ResponseCode: >= 400 and < 500 }
+                || error.ErrorCode == PlaybackException.ErrorCodeIoNoPermission)
+                return PlaybackIssue.StationRefused;
+            if (!service._network.IsConnected && error.ErrorCode is PlaybackException.ErrorCodeIoNetworkConnectionFailed
+                or PlaybackException.ErrorCodeIoNetworkConnectionTimeout)
+                return PlaybackIssue.NetworkLost;
+            return issue == PlaybackIssue.FileMissing ? PlaybackIssue.DecodeFailed : issue;
+        }
+
+        public void RadioTitle(byte[]? block, long generation)
+        {
+            if (block is null || generation < 0)
+                return;
+            service.Post(() =>
+            {
+                if (service._engine.State.Radio is { } radio)
+                    service._engine.OnRadioTitle(IcyTitle.FromBlock(block, radio.Station.Name), generation);
             });
         }
 

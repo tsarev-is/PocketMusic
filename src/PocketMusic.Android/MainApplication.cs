@@ -618,6 +618,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Preview.IPreviewStreamResolver, PocketMusic.Core.Sources.Bandcamp.SourcePreviewResolver>();
         services.AddSingleton<PocketMusic.Core.Playback.IPreviewMarker, PocketMusic.Core.Playback.PreviewMarkerStore>();
         services.AddSingleton<PocketMusic.Core.Playback.IPreviewPlayback>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
+        services.AddSingleton<PocketMusic.Core.Playback.IRadioPlayback>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
         services.AddSingleton<PocketMusic.Core.Preview.PreviewController>();
         services.AddSingleton<PocketMusic.Downloads.ICandidatePreview, PocketMusic.Downloads.CandidatePreview>();
         services.AddSingleton<PocketMusic.Downloads.IStagedCopyPreview, PocketMusic.Downloads.StagedCopyPreview>();
@@ -644,6 +645,23 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Preview.ISourcePreviewResolver, PocketMusic.Core.Sources.SoundCloud.SoundCloudStreamResolver>();
         services.AddSingleton<PocketMusic.Core.Sources.IArtistAliases, PocketMusic.Core.Sources.LibraryArtistAliases>();
         services.AddSingleton<PocketMusic.Core.Preview.PreviewStreamGuard>();
+
+        // Internet radio: the catalog of Radio Browser and the streams of the stations, under «Интернет-радио».
+        services.AddSingleton(sp => new PocketMusic.Core.Radio.RadioStations(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new PocketMusic.Core.Radio.RadioBrowserClient(
+            sp.GetRequiredService<PocketMusic.Core.Networking.OutboundHttpClientFactory>().CreateClient(),
+            sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Radio.RadioBrowserClient>>()));
+        services.AddSingleton(sp => new PocketMusic.Core.Radio.RadioStreamGuard(sp.GetRequiredService<ExternalServices>(),
+            sp.GetRequiredService<OutboundJournal>(), sp.GetRequiredService<ILogger<PocketMusic.Core.Radio.RadioStreamGuard>>(),
+            sp.GetRequiredService<PocketMusic.Core.Radio.RadioStations>(), sp.GetRequiredService<IAppSettings>()));
+        services.AddSingleton<PocketMusic.Radio.RadioConsentViewModel>();
+        services.AddSingleton<PocketMusic.Radio.RadioActions>();
+        services.AddSingleton<PocketMusic.Radio.RadioViewModel>();
+        services.AddSingleton(sp => new PocketMusic.Core.Radio.RadioLinkCheck(
+            sp.GetRequiredService<PocketMusic.Core.Networking.OutboundHttpClientFactory>().CreateClient(),
+            sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<PocketMusic.Core.Radio.RadioStations>(),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Radio.RadioLinkCheck>>(), sp.GetRequiredService<IAppSettings>()));
 
         // Metadata enrichment: MusicBrainz and Cover Art Archive through the outbound boundary, identification of imported tracks and tag writes.
         services.AddSingleton(PocketMusic.Core.Metadata.MetadataTuning.Default);

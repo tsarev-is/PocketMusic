@@ -78,14 +78,14 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
 
     internal IHaptics? Haptics => _haptics;
 
-    internal string? RadioLabel => !Session.IsPreview && Core.Recommendations.Endless.RadioSeed.Of(Session.Queue.Source) is not null
+    internal string? RadioLabel => !Session.IsPreview && !Session.IsRadio && Core.Recommendations.Endless.RadioSeed.Of(Session.Queue.Source) is not null
         ? ShellTexts.PlayingFrom(Session.Queue.Source) : null;
 
     /// <summary>
     /// Gets the name TalkBack reads for the mini player.
     /// </summary>
     public string AccessibleName => (Session.IsPreview ? PreviewLabel.ToLowerInvariant() + ": " : "")
-        + ShellTexts.MiniPlayerName(Session.Title, Session.Artist, Session.IsPlaying) + (RadioLabel is { } label ? ", " + label : "");
+        + ShellTexts.MiniPlayerName(Session.Title, Session.Artist, Session.ShowsPause) + (RadioLabel is { } label ? ", " + label : "");
 
     /// <summary>
     /// Gets the badge of a preview: «ПРЕВЬЮ», or «ПРЕВЬЮ · YouTube Music» when the fragment is of another copy of the card than the one
@@ -119,7 +119,7 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// </summary>
     public void PlayPause()
     {
-        _ = Session.IsPlaying ? Session.Playback.Pause() : Session.Playback.Play();
+        _ = Session.ShowsPause ? Session.Playback.Pause() : Session.Playback.Play();
     }
 
     /// <summary>
@@ -173,7 +173,7 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// </summary>
     public void ShowMenu()
     {
-        if (_menu is not null && !Session.IsPreview && Session.Queue.Current is { } current)
+        if (_menu is not null && !Session.IsPreview && !Session.IsRadio && Session.Queue.Current is { } current)
         {
             _menu.Show(current.TrackId, TrackMenuContext.NowPlaying);
         }

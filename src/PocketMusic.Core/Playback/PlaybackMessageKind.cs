@@ -12,5 +12,7 @@ public enum PlaybackMessageKind
     // The preview cannot play: the queue before it is restored.
     PreviewFailed,
     // The source denied the selected preview.
-    PreviewRestricted
+    PreviewRestricted,
+    // A station cannot play without the consent «Интернет-радио».
+    RadioConsentRequired,
 }
