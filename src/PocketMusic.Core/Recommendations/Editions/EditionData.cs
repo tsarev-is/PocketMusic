@@ -279,27 +279,31 @@ internal sealed class EditionData
         .ToHashSet();
 
     /// <summary>
-    /// The artists of the mixes of the last day, by the number of the mix; a mix that had nothing new that day keeps its number.
+    /// The artists of the last mix of each number in the days before a day while its editions are shown (<see cref="EditionStore.KeptSlotDays"/>); a mix
+    /// that had no edition on the last day keeps its number.
     /// </summary>
     internal static Dictionary<int, HashSet<long>> LastMixes(SqliteConnection connection, DateOnly day) => connection.Query(
         """
-        SELECT slot, artists_json FROM generated_issue WHERE generator = @list AND slot > 0 AND issue_date =
-            (SELECT max(issue_date) FROM generated_issue WHERE generator = @list AND slot > 0 AND issue_date < @day)
+        SELECT slot, artists_json FROM generated_issue i WHERE generator = @list AND slot > 0 AND issue_date >= @since AND issue_date =
+            (SELECT max(issue_date) FROM generated_issue WHERE generator = @list AND slot = i.slot AND issue_date < @day)
         """,
-        r => (Slot: r.GetInt32(0), Artists: r.GetStringOrNull(1)), ("@list", RecommendationSurfaces.Mix), ("@day", EditionSchedule.Format(day)))
+        r => (Slot: r.GetInt32(0), Artists: r.GetStringOrNull(1)), ("@list", RecommendationSurfaces.Mix), ("@day", EditionSchedule.Format(day)),
+        ("@since", EditionSchedule.Format(day.AddDays(-EditionStore.KeptSlotDays))))
         .ToDictionary(r => r.Slot, r => (System.Text.Json.JsonSerializer.Deserialize(r.Artists ?? "[]", Explanations.RecommendationJson.Default.Int64Array) ?? []).ToHashSet());
 
     /// <summary>
-    /// The middles of the facets the mixes of the last day were made of, by the number of the mix; none when they were made by the rules of v1 or
-    /// cannot be compared with the vectors of today.
+    /// The middle of the facet of the last mix of each number in the days before a day while its editions are shown (<see cref="EditionStore.KeptSlotDays"/>);
+    /// none for a number whose last mix was made by the rules of v1 or cannot be compared with the vectors of today. A mix that had no edition on the last
+    /// day keeps its number.
     /// </summary>
     internal static Dictionary<int, float[]> LastFacets(SqliteConnection connection, DateOnly day, Facets.SoundSpace space) => connection.Query(
         """
-        SELECT slot, facet_model, facet_f16 FROM generated_issue WHERE generator = @list AND slot > 0 AND facet_f16 IS NOT NULL AND issue_date =
-            (SELECT max(issue_date) FROM generated_issue WHERE generator = @list AND slot > 0 AND issue_date < @day)
+        SELECT slot, facet_model, facet_f16 FROM generated_issue i WHERE generator = @list AND slot > 0 AND facet_f16 IS NOT NULL AND issue_date >= @since AND issue_date =
+            (SELECT max(issue_date) FROM generated_issue WHERE generator = @list AND slot = i.slot AND issue_date < @day)
         """,
         r => (Slot: r.GetInt32(0), Center: space.Adopt(r.GetStringOrNull(1), Analysis.Sound.SoundMath.Unpack((byte[])r[2]))),
-        ("@list", RecommendationSurfaces.Mix), ("@day", EditionSchedule.Format(day))).Where(r => r.Center is not null).ToDictionary(r => r.Slot, r => r.Center!);
+        ("@list", RecommendationSurfaces.Mix), ("@day", EditionSchedule.Format(day)), ("@since", EditionSchedule.Format(day.AddDays(-EditionStore.KeptSlotDays))))
+        .Where(r => r.Center is not null).ToDictionary(r => r.Slot, r => r.Center!);
 
     // Heard is heard, also in a session that is not counted: what the owner knows is no discovery. How often it sounded is learned only
     // from what the recommendations may know.

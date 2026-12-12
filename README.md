@@ -525,10 +525,14 @@ affinity from the local taste profile. With no history, the radio artwork comes 
 `Recommendations/Editions` makes the generated lists. `EditionSchedule` knows the day and hour of each list by the clock of the phone;
 `EditionService.RunDueAsync` makes what is missing on a thread of the lowest priority; `EditionGenerators` choose and `EditionComposer`
 applies the common rules (at most 30 % of the previous edition, 50 % from a small pool, no edition when nothing is new, quotas, seven
-familiar tracks to three less played in a mix, no artist twice in a row).
-A mix belongs to one facet of the taste when there are facets, otherwise to a cluster of the graph of at least 30 tracks. Facets with 30 tracks go
-first; a smaller one, from ten, makes a shorter mix. The first mixes with tracks set `facet_mixes_at` in `taste_state`, so the line about the change is shown once. `generated_issue` keeps the middle of the
-facet, so the one nearest to it the next day (a cosine of at least 0.8) keeps the number.
+familiar tracks to three less played in a mix, an artist on at most half of the places while others have tracks, no artist twice in a row;
+when the pool allows no other order, the tracks of one artist stand in runs as short as they can be and none is dropped).
+A mix belongs to one facet of the taste when there are facets, otherwise to a cluster of the graph. A cluster makes a mix of its own with at
+least 3 artists and 30 tracks within the quota of 10 per artist (a collaboration counts for each of its artists), a facet with 3 artists and 15 tracks; a smaller cluster joins the suitable one
+it shares most graph edges and styles with (or makes no mix without one), up to six suitable facets
+are chosen, those with 30 tracks first, and every other facet joins the chosen one whose middle is nearest. A mix shorter than 15 tracks does not come out: its number keeps showing its last edition of at least 15 tracks for
+14 days, on Home and in the list; an edition shorter than that is never shown. The first mixes with tracks set `facet_mixes_at` in `taste_state`, so the line about the change is shown once. `generated_issue` keeps the middle of the
+facet, so the one nearest to the last middle of a number within 14 days (a cosine of at least 0.8) keeps the number.
 `EditionStore` writes an edition whole in one transaction and never changes it. `generated_issue` and `generated_issue_item` keep every
 edition for 120 days; only the last three of a list have a `playlist`. The night jobs make an edition from 03:00 (`RunDueAsync(ahead: true)`),
 and it is shown from its hour by the clock of the phone. After a flight `FollowZoneAsync` keeps what was out and moves what was not, so a

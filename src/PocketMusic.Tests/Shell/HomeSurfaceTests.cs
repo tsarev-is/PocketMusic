@@ -23,12 +23,30 @@ public sealed class HomeSurfaceTests
     private static async Task SeedAsync(TempLibrary library)
     {
         await UiCollection.Seed(library);
-        await library.Writer.ExecuteAsync(c => c.Execute("""
+        await library.Writer.ExecuteAsync(c => c.Execute($"""
             INSERT INTO generated_issue(generator, slot, issue_date, visible_from, visible_utc, state, created_at)
             VALUES ('mix', 1, '2026-03-01', '2026-03-01T04:00', 0, 'ready', 0),
                 ('release_radar', 0, '2026-02-27', '2026-02-27T06:00', 0, 'ready', 0);
-            INSERT INTO generated_issue_item(issue_id,pos,track_id) VALUES (1,0,1),(1,1,2),(1,2,4),(2,0,2);
+            INSERT INTO generated_issue_item(issue_id,pos,track_id) VALUES {MixItems("1", [1, 2, 4])},(2,0,2);
             """));
+    }
+
+    /// <summary>
+    /// Items of a mix edition long enough to be shown: the given tracks first, then other tracks of the collection.
+    /// </summary>
+    /// <param name="issue">
+    /// SQL expression of the edition ID.
+    /// </param>
+    /// <param name="first">
+    /// The tracks the edition opens with.
+    /// </param>
+    /// <returns>
+    /// The VALUES rows of generated_issue_item.
+    /// </returns>
+    private static string MixItems(string issue, int[] first)
+    {
+        var tracks = first.Concat(Enumerable.Range(1, 24).Except(first)).Take(EditionGenerators.MixMinimum);
+        return string.Join(",", tracks.Select((track, pos) => $"({issue},{pos},{track})"));
     }
 
     private static HomeViewModel Model(TempLibrary library, LibraryDbWriter writer, FakeHomeSource? source = null) =>
@@ -170,6 +188,9 @@ public sealed class HomeSurfaceTests
         await library.Writer.ExecuteAsync(c => c.Execute("""
             INSERT INTO generated_issue(generator,slot,issue_date,visible_from,visible_utc,state,created_at)
             VALUES ('mix',2,'2026-03-06','2026-03-06T04:00',0,'ready',0)
+            """));
+        await library.Writer.ExecuteAsync(c => c.Execute($"""
+            INSERT INTO generated_issue_item(issue_id,pos,track_id) VALUES {MixItems("(SELECT max(id) FROM generated_issue WHERE generator = 'mix' AND slot = 2)", [])}
             """));
         var mixes = await store.HomeAsync(EditionCatalog.Mix);
         Assert.That(mixes.Select(m => m.Slot), Is.EqualTo(new[] { 1, 2 }));

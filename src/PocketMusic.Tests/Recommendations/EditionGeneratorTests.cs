@@ -4,6 +4,7 @@ using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Graph;
+using PocketMusic.Core.Recommendations.Ranking;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Core.Sources.Imports;
 
@@ -501,6 +502,181 @@ public sealed class EditionGeneratorTests
         }
 
         static bool IsFamiliar(EditionRow row) => int.Parse(row.Artist.Split(' ')[1]) < 8;
+    }
+
+    // Five artists of rap, ten tracks each.
+    private static async Task RapAsync(EditionRig rig)
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            await rig.ArtistAsync("Рэпер " + i, 10, style: "рэп");
+        }
+    }
+
+    private static async Task<EditionState[]> MixesAsync(EditionRig rig) =>
+        (await rig.Store.StatesAsync()).Where(s => s.List == EditionCatalog.Mix && s.IssueId is not null).ToArray();
+
+    private static async Task<List<long>> SchokkAsync(EditionRig rig, int tracks, int ofRap)
+    {
+        var result = new List<long>();
+        for (var i = 0; i < tracks; i++)
+        {
+            result.Add(await rig.Taste.TrackAsync("SCHOKK " + i, "SCHOKK", [i < ofRap ? "рэп" : "баттл-рэп"]));
+        }
+
+        return result;
+    }
+
+    [Test]
+    public async Task AnArtistWithoutConnectionsMakesNoMixAndTheOthersComeOutAsUsual()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        await RapAsync(rig);
+        var schokk = await SchokkAsync(rig, 40, ofRap: 0);
+
+        await rig.Service.RunDueAsync(ahead: true);
+        var mixes = await MixesAsync(rig);
+
+        Assert.That(mixes.Select(s => s.Title), Is.EqualTo(new[] { "Микс 1" }));
+        Assert.That(mixes[0].Subtitle, Does.StartWith("Рэп · ").And.Not.Contains("SCHOKK"));
+        Assert.That(EditionRig.Tracks(await rig.Store.OpenAsync(mixes[0].IssueId!.Value)), Is.Not.Empty.And.None.Matches<long>(schokk.Contains));
+    }
+
+    [Test]
+    public async Task AnArtistWithAStyleOfAClusterJoinsItsMixAndItsTracksStandApart()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        await RapAsync(rig);
+        var schokk = await SchokkAsync(rig, 40, ofRap: 1);
+
+        await rig.Service.RunDueAsync(ahead: true);
+        var mixes = await MixesAsync(rig);
+
+        Assert.That(mixes, Has.Length.EqualTo(1), "no mix of one artist");
+        Assert.That(mixes[0].Subtitle, Does.Match("^Рэп · SCHOKK, Рэпер \\d и Рэпер \\d$"), "the three main artists of the joined cluster");
+        var mix = (await rig.Store.OpenAsync(mixes[0].IssueId!.Value))!;
+        Assert.That(mix.Rows, Has.Count.GreaterThanOrEqualTo(EditionGenerators.MixMinimum));
+        Assert.That(EditionRig.Tracks(mix), Has.Some.Matches<long>(schokk.Contains));
+        Assert.That(mix.Rows.Zip(mix.Rows.Skip(1)), Has.None.Matches<(EditionRow A, EditionRow B)>(p => p.A.Artist == "SCHOKK" && p.B.Artist == "SCHOKK"));
+    }
+
+    [Test]
+    public void ASmallClusterJoinsTheMostConnectedSuitableOneOrIsLeftOut()
+    {
+        static ClusterArtist Artist(long id, string style, double weight = 1) => new(id, "artist:" + id, weight, new Dictionary<string, double> { [style] = 1 });
+        IReadOnlyList<ClusterArtist> rap = [Artist(1, "рэп"), Artist(2, "рэп"), Artist(3, "рэп")];
+        IReadOnlyList<ClusterArtist> rock = [Artist(11, "рок"), Artist(12, "рок"), Artist(13, "рок")];
+        IReadOnlyList<ClusterArtist> lonely = [Artist(20, "баттл-рэп", 40)];
+        IReadOnlyList<ClusterArtist> linked = [Artist(30, "шансон")];
+        IReadOnlyList<ClusterArtist> bridged = [Artist(40, "фолк")];
+        var graph = new ArtistGraph([new ArtistEdge("artist:30", "artist:12", ArtistEdgeKind.Similar, 0.8), new ArtistEdge("artist:40", "artist:30", ArtistEdgeKind.Similar, 0.8)]);
+
+        var groups = TasteClusters.Gather([lonely, rap, rock, linked, bridged], g => g.Count >= 3, graph);
+
+        Assert.That(groups.Select(g => g.Select(a => a.Id).Order()), Is.EqualTo(new[] { new long[] { 11, 12, 13, 30, 40 }, [1, 2, 3] }),
+            "the one of the graph joins rock, the next one joins it through the first; the one without a connection is left out");
+        var again = TasteClusters.Gather([lonely, rap, rock, linked, bridged], g => g.Count >= 3, graph);
+        Assert.That(again.Select(g => g.Select(a => a.Id)), Is.EqualTo(groups.Select(g => g.Select(a => a.Id))), "the same data, the same groups");
+
+        var withStyle = TasteClusters.Gather([[Artist(20, "рэп", 40)], rap, rock], g => g.Count >= 3, graph);
+        Assert.That(withStyle[0].Select(a => a.Id), Is.EqualTo(new long[] { 20, 1, 2, 3 }), "a shared style is a connection; the heaviest artist comes first");
+    }
+
+    [Test]
+    public void ACollaboratorCountsAgainstTheQuotaOfAClusterAsInTheMix()
+    {
+        static TrackCandidate[] Tracks(int from, params long[] artists) => [.. Enumerable.Range(from, 10).Select(i => new TrackCandidate(i, i, artists))];
+
+        // Thirty tracks of A, B and C by the first artist, but X sings on twenty of them and the mix takes ten of X.
+        TrackCandidate[] cluster = [.. Tracks(100, 1, 9), .. Tracks(200, 2, 9), .. Tracks(300, 3)];
+
+        Assert.That(EditionGenerators.FillsMix(cluster, EditionGenerators.MinClusterTracks), Is.False);
+        Assert.That(EditionGenerators.FillsMix(cluster, 20), Is.True);
+        Assert.That(EditionGenerators.FillsMix([.. Tracks(100, 1), .. Tracks(200, 2), .. Tracks(300, 3)], EditionGenerators.MinClusterTracks), Is.True);
+    }
+
+    [Test]
+    public void AnArtistThatCarriesMoreOfTheTasteHoldsASmallClusterMoreStrongly()
+    {
+        static ClusterArtist Artist(long id, double weight) => new(id, "artist:" + id, weight, new Dictionary<string, double> { ["стиль " + id] = 1 });
+        IReadOnlyList<ClusterArtist> loved = [Artist(1, 10), Artist(2, 1), Artist(3, 1)];
+        IReadOnlyList<ClusterArtist> unloved = [Artist(11, 0), Artist(12, 0), Artist(13, 0)];
+
+        // A weaker link to the loved artist and a stronger one to the unloved: weighed as the clusters are found, the loved one is nearer.
+        var graph = new ArtistGraph([new ArtistEdge("artist:20", "artist:1", ArtistEdgeKind.Similar, 0.5), new ArtistEdge("artist:20", "artist:11", ArtistEdgeKind.Similar, 0.6)]);
+
+        var groups = TasteClusters.Gather([loved, unloved, [Artist(20, 1)]], g => g.Count >= 3, graph);
+
+        Assert.That(groups[0].Select(a => a.Id).Order(), Is.EqualTo(new long[] { 1, 2, 3, 20 }));
+    }
+
+    [TestCase(0)]
+    [TestCase(4)]
+    public async Task TheShortMixesOfTheFirstWeeksDoNotComeOut(int others)
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        await rig.ArtistAsync("SCHOKK", 40 - others, style: "баттл-рэп");
+        for (var i = 0; i < others; i++)
+        {
+            await rig.ArtistAsync("Другой " + i, 1, style: "баттл-рэп");
+        }
+
+        for (var day = 1; day <= 2; day++)
+        {
+            rig.At(3, day + 1, 12);
+            await rig.Service.RunDueAsync(ahead: true);
+            Assert.That(await MixesAsync(rig), Is.Empty, $"day {day}: before, one track and then none");
+            Assert.That((await rig.Store.StateAsync(EditionCatalog.Mix, 0)).Hint, Is.EqualTo(EditionHint.SmallCollection));
+        }
+    }
+
+    [Test]
+    public async Task AnArtistThatPrevailsLeavesAMixOfFifteenAndMoreWithItsTracksApart()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        await rig.ArtistAsync("SCHOKK", 36, style: "рэп");
+        for (var i = 0; i < 4; i++)
+        {
+            await rig.ArtistAsync("Рэпер " + i, 5, style: "рэп");
+        }
+
+        for (var day = 2; day <= 3; day++)
+        {
+            rig.At(3, day, 12);
+            var mix = (await rig.MakeAsync(EditionCatalog.Mix, 1))!;
+            Assert.That(mix.Rows, Has.Count.GreaterThanOrEqualTo(EditionGenerators.MixMinimum));
+            Assert.That(mix.Rows[0].Artist, Is.EqualTo("SCHOKK"), "the artist the collection has most of ranks first");
+            Assert.That(mix.Rows.Zip(mix.Rows.Skip(1)), Has.None.Matches<(EditionRow A, EditionRow B)>(p => p.A.Artist == p.B.Artist));
+        }
+    }
+
+    [Test]
+    public async Task TheSameDataGiveTheSameMixes()
+    {
+        var made = new List<(string?, long[])[]>();
+        for (var run = 0; run < 2; run++)
+        {
+            await using var rig = await EditionRig.CreateAsync();
+            await RapAsync(rig);
+            await SchokkAsync(rig, 40, ofRap: 1);
+            for (var i = 0; i < 4; i++)
+            {
+                await rig.ArtistAsync("Рокер " + i, 12, style: "рок");
+            }
+
+            await rig.Service.RunDueAsync(ahead: true);
+            var mixes = new List<(string?, long[])>();
+            foreach (var state in await MixesAsync(rig))
+            {
+                mixes.Add((state.Subtitle, EditionRig.Tracks(await rig.Store.OpenAsync(state.IssueId!.Value))));
+            }
+
+            made.Add([.. mixes]);
+        }
+
+        Assert.That(made[0], Has.Length.EqualTo(2));
+        Assert.That(made[1].Select(m => m.Item1), Is.EqualTo(made[0].Select(m => m.Item1)));
+        Assert.That(made[1].Select(m => m.Item2), Is.EqualTo(made[0].Select(m => m.Item2)));
     }
 
     private static async Task ImportAsync(EditionRig rig, string json)

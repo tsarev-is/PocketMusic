@@ -248,6 +248,94 @@ public sealed class EditionStoreTests
         }
     }
 
+    // The mixes of a day as they come from the generator: a number and so many rows each; none makes the empty edition of a run without mixes.
+    private static async Task<Func<int, (int Slot, int Rows)[], Task<Dictionary<int, long>>>> MixesAsync(EditionRig rig)
+    {
+        var tracks = new List<(long Track, long Recording)>();
+        for (var i = 0; i < 40; i++)
+        {
+            var track = await rig.Taste.TrackAsync("Трек " + i, "Исполнитель " + i % 8);
+            tracks.Add((track, rig.Count("SELECT recording_id FROM track WHERE id = @id", ("@id", track))));
+        }
+
+        return async (day, mixes) =>
+        {
+            var date = new DateOnly(2026, 3, day);
+            EditionDraft[] drafts = mixes.Length == 0 ? [new EditionDraft(EditionCatalog.Mix, 0, date, []) { Hint = EditionHint.SmallCollection }]
+                : [.. mixes.Select(m => new EditionDraft(EditionCatalog.Mix, m.Slot, date,
+                    tracks.Take(m.Rows).Select(t => new DraftRow(new ExposureEntry("library", 1, null, null, t.Track), t.Recording)).ToArray()) { Subtitle = "Рэп · " + m.Slot })];
+            Assert.That(await rig.Store.PublishAsync(drafts), Is.True);
+            return mixes.ToDictionary(m => m.Slot, m => rig.Count("SELECT max(id) FROM generated_issue WHERE generator = 'mix' AND slot = @slot", ("@slot", m.Slot)));
+        };
+    }
+
+    private static async Task<Dictionary<int, long?>> ShownMixesAsync(EditionRig rig, bool home) =>
+        (home ? await rig.Store.HomeAsync(EditionCatalog.Mix) : (await rig.Store.StatesAsync()).Where(s => s.List == EditionCatalog.Mix).ToArray())
+            .Where(s => !home || s.IssueId is not null).ToDictionary(s => s.Slot, s => s.IssueId);
+
+    [Test]
+    public async Task AMixWithoutAnEditionTodayShowsTheOneOfYesterdayAndAShortOneIsNoEdition()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        var publish = await MixesAsync(rig);
+        var yesterday = await publish(1, [(1, 30), (2, 30), (3, 1)]);
+
+        // Today the second mix gathered too few tracks and has no edition; the third one was written before the rule, with one row.
+        rig.At(3, 2, 12);
+        var today = (await publish(2, [(1, 30)]))[1];
+        var shown = new Dictionary<int, long?> { [1] = today, [2] = yesterday[2] };
+        foreach (var home in new[] { true, false })
+        {
+            Assert.That(await ShownMixesAsync(rig, home), Is.EqualTo(shown), home ? "home" : "the list");
+        }
+
+        Assert.That((await rig.Store.StateAsync(EditionCatalog.Mix, 2)).IssueId, Is.EqualTo(yesterday[2]));
+        var third = await rig.Store.StateAsync(EditionCatalog.Mix, 3);
+        Assert.That((third.IssueId, third.LastIssueId), Is.EqualTo(((long?)null, (long?)null)), "a mix of one row is no past edition either");
+        Assert.That((await rig.Store.OpenAsync(today))!.PreviousId, Is.EqualTo(yesterday[1]));
+
+        // A night that made no mix at all: the mixes of the days before stay, without the line of the empty run.
+        rig.At(3, 3, 12);
+        await publish(3, []);
+        Assert.That(await ShownMixesAsync(rig, home: false), Is.EqualTo(shown));
+
+        // Two weeks later the last edition of a number is no longer shown.
+        rig.At(3, 16, 12);
+        await publish(16, [(1, 30)]);
+        foreach (var home in new[] { true, false })
+        {
+            Assert.That((await ShownMixesAsync(rig, home)).Keys, Is.EqualTo(new[] { 1 }), home ? "home" : "the list");
+        }
+    }
+
+    [Test]
+    public async Task AfterTheUpdateAShortOrAnEmptyMixOfTheLatestRunGivesWayToItsLastFullEdition()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        var publish = await MixesAsync(rig);
+        var full = await publish(1, [(1, 30), (2, 30)]);
+
+        // Made before the update: one row in the first mix, nothing new in the second, one row in a third that never had more.
+        rig.At(3, 2, 12);
+        var track = rig.Count("SELECT min(id) FROM track");
+        var row = new DraftRow(new ExposureEntry("library", 1, null, null, track), rig.Count("SELECT recording_id FROM track WHERE id = @id", ("@id", track)));
+        var drafts = new EditionDraft[]
+        {
+            new(EditionCatalog.Mix, 1, new DateOnly(2026, 3, 2), [row]),
+            new(EditionCatalog.Mix, 2, new DateOnly(2026, 3, 2), []) { Hint = EditionHint.NothingNew },
+            new(EditionCatalog.Mix, 3, new DateOnly(2026, 3, 2), [row]),
+        };
+        Assert.That(await rig.Store.PublishAsync(drafts), Is.True);
+
+        foreach (var home in new[] { true, false })
+        {
+            Assert.That(await ShownMixesAsync(rig, home), Is.EqualTo(new Dictionary<int, long?> { [1] = full[1], [2] = full[2] }), home ? "home" : "the list");
+        }
+
+        Assert.That((await rig.Store.StateAsync(EditionCatalog.Mix, 1)).IssueId, Is.EqualTo(full[1]));
+        Assert.That((await rig.Store.StateAsync(EditionCatalog.Mix, 3)).IssueId, Is.Null);
+    }
+
     private static TimeZoneInfo Zone(int hours) => TimeZoneInfo.CreateCustomTimeZone("zone" + hours, TimeSpan.FromHours(hours), "zone", "zone");
 
     private static async Task ManyUnheardAsync(EditionRig rig)

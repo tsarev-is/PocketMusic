@@ -21,7 +21,11 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     // The current edition, the previous one, and one that waits for its hour since the night.
     private const int KeptPlaylists = 3;
     private const int KeptDays = 120;
-    private const int KeptSlotDays = 14;
+
+    /// <summary>
+    /// How long editions of «Сейчас подходит» are kept, and how long a mix without an edition in the last run shows its last one.
+    /// </summary>
+    internal const int KeptSlotDays = 14;
 
     private readonly Lock _zoneLock = new();
     private (TimeZoneInfo Zone, Task Done)? _followed;
@@ -524,10 +528,15 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     }
 
     private static long? Previous(SqliteConnection connection, long issueId) => connection.Scalar<long?>(
-        """
+        $"""
         SELECT p.id FROM generated_issue i JOIN generated_issue p ON p.generator = i.generator AND p.slot = i.slot AND p.issue_date < i.issue_date AND p.state = 'ready'
+            AND {Counts("p")}
         WHERE i.id = @id ORDER BY p.issue_date DESC LIMIT 1
         """, ("@id", issueId));
+
+    // A mix shorter than the shortest one, made before the rule, is no edition of its number.
+    private static string Counts(string issue) =>
+        $"({issue}.generator <> '{RecommendationSurfaces.Mix}' OR {issue}.state <> 'ready' OR (SELECT count(*) FROM generated_issue_item m WHERE m.issue_id = {issue}.id) >= {EditionGenerators.MixMinimum})";
 
     // «Out» is by the clock on the wall; an edition that was out before a flight to the west stays out.
     private const string Visible = "(released = 1 OR visible_from <= @local)";
@@ -535,7 +544,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     private (string, object?) Moment() => ("@local", EditionSchedule.Format(Local));
 
     private long? LastReady(SqliteConnection connection, EditionList list, int slot) => connection.Scalar<long?>(
-        $"SELECT id FROM generated_issue WHERE generator = @list AND slot = @slot AND state = 'ready' AND {Visible} ORDER BY issue_date DESC LIMIT 1",
+        $"SELECT id FROM generated_issue i WHERE generator = @list AND slot = @slot AND state = 'ready' AND {Visible} AND {Counts("i")} ORDER BY issue_date DESC LIMIT 1",
         [("@list", list.Generator), ("@slot", slot), Moment()]);
 
     private IReadOnlyList<EditionState> States(SqliteConnection connection, EditionList list, bool home = false)
@@ -544,22 +553,37 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         // An empty run or a run with fewer mixes still arrived on time. Home keeps the last
         // playable card of each slot, while the list page shows the actual result of the latest run.
         // A week without an analyzed listen has no mood: the one of an earlier week is behind «Прошлый выпуск».
-        var latest = home ? "slot_rank = 1" : "issue_date = last_run";
+        // A mix shows the same on both: its last edition of at least the shortest length, of the latest run or while it is kept.
+        var kept = EditionSchedule.Key(list, local.AddDays(-KeptSlotDays));
+        var latest = $"slot = 0 AND {(home ? "slot_rank = 1" : "issue_date = last_run")} OR slot > 0 AND slot_rank = 1 AND eligible AND state = 'ready' AND " +
+            $"(issue_date = last_run OR issue_date >= '{kept}')";
         var rows = connection.Query(
             $"""
-            WITH visible_issues AS (
-                SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, first_by_sound,
-                    max(issue_date) OVER () AS last_run,
-                    max(issue_date) OVER (PARTITION BY slot) AS slot_run,
-                    row_number() OVER (PARTITION BY slot ORDER BY (state = 'ready' OR hint IS '{nameof(EditionHint.NoSoundOfWeek)}') DESC, issue_date DESC) AS slot_rank
-                FROM generated_issue WHERE generator = @list AND {Visible}
+            WITH issues AS (
+                SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, first_by_sound, {Counts("i")} AS counts, max(issue_date) OVER () AS last_run
+                FROM generated_issue i WHERE generator = @list AND {Visible}
+            ),
+            visible_issues AS (
+                SELECT *, state = 'ready' AND counts OR hint IS '{nameof(EditionHint.NoSoundOfWeek)}' AS eligible,
+                    max(issue_date) OVER (PARTITION BY slot) AS slot_run
+                FROM issues
+            ),
+            ranked_issues AS (
+                SELECT *, row_number() OVER (PARTITION BY slot ORDER BY eligible DESC, issue_date DESC) AS slot_rank FROM visible_issues
             )
             SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, last_run, slot_run = last_run, first_by_sound
-            FROM visible_issues WHERE {latest} ORDER BY slot
+            FROM ranked_issues WHERE {latest} ORDER BY slot
             """,
             r => (Id: r.GetInt64(0), Slot: r.GetInt32(1), At: EditionSchedule.ParseKey(list, r.GetString(2)), Ready: r.GetString(3) == "ready", Hint: r.GetStringOrNull(4),
                 Subtitle: r.GetStringOrNull(5), Cold: r.GetBoolean(6), Unseen: r.IsDBNull(7),
                 LastRun: EditionSchedule.ParseKey(list, r.GetString(8)), InLastRun: r.GetBoolean(9), First: r.GetBoolean(10)), [("@list", list.Generator), Moment()]);
+
+        // The line of a run without mixes stands for the mixes only while none of them is shown.
+        if (rows.Any(r => r.Slot > 0))
+        {
+            rows = rows.Where(r => r.Slot > 0).ToList();
+        }
+
         var next = EditionSchedule.NextAt(list, local);
         var nextHour = list.Every is null ? (int?)null : next.Hour;
         if (rows.Count == 0)

@@ -53,7 +53,7 @@ internal static class TasteClusters
         var nodes = artists.DistinctBy(a => a.Node).OrderBy(a => a.Node, StringComparer.Ordinal).ToList();
         var index = nodes.Select((a, i) => (a.Node, i)).ToDictionary(p => p.Node, p => p.i, StringComparer.Ordinal);
         var heaviest = Math.Max(nodes.Max(a => a.Weight), double.Epsilon);
-        double Loved(int i) => 0.5 + 0.5 * nodes[i].Weight / heaviest;
+        double Loved(int i) => Preference(nodes[i].Weight, heaviest);
         var edges = nodes.Select(_ => new Dictionary<int, double>()).ToList();
         void Connect(int a, int b, double weight)
         {
@@ -67,7 +67,7 @@ internal static class TasteClusters
             {
                 if (index.TryGetValue(neighbour.Node, out var other) && other > i)
                 {
-                    Connect(i, other, neighbour.Strength * Math.Sqrt(Loved(i) * Loved(other)));
+                    Connect(i, other, GraphEdge(neighbour.Strength, Loved(i), Loved(other)));
                 }
             }
         }
@@ -81,7 +81,7 @@ internal static class TasteClusters
             {
                 if (nodes[i].Styles.TryGetValue(style, out var share))
                 {
-                    Connect(i, node, StyleWeight * share * Loved(i));
+                    Connect(i, node, StyleEdge(share, Loved(i)));
                 }
             }
         }
@@ -102,6 +102,97 @@ internal static class TasteClusters
         return groups.Values.Select(g => (IReadOnlyList<ClusterArtist>)g.OrderByDescending(a => a.Weight).ThenBy(a => a.Id).ToArray())
             .OrderByDescending(g => g.Sum(a => a.Weight)).ThenBy(g => g[0].Id).ToList();
     }
+
+    /// <summary>
+    /// Joins every group that cannot make a mix of its own to the suitable group it is most connected with, by the same connections the groups were
+    /// found by: the graph and the shared styles, weighed by how much of the taste the artists carry. A joined group may connect the one it joined to more groups, so the search goes on until nothing
+    /// joins any more; a group with no connection to a suitable one is left out.
+    /// </summary>
+    /// <param name="groups">
+    /// The groups of <see cref="Find"/>.
+    /// </param>
+    /// <param name="suitable">
+    /// Whether a group can make a mix of its own; one that took in another stays suitable.
+    /// </param>
+    /// <param name="graph">
+    /// The connections between the artists.
+    /// </param>
+    /// <returns>
+    /// The suitable groups, the one with most of the taste first, each with its artists the heaviest first.
+    /// </returns>
+    internal static List<IReadOnlyList<ClusterArtist>> Gather(IReadOnlyList<IReadOnlyList<ClusterArtist>> groups, Func<IReadOnlyList<ClusterArtist>, bool> suitable, ArtistGraph graph)
+    {
+        var kept = groups.Where(suitable).Select(g => g.ToList()).ToList();
+        var waiting = groups.Where(g => g.Count > 0 && !suitable(g)).OrderByDescending(g => g.Sum(a => a.Weight)).ThenBy(g => g.Min(a => a.Id)).ToList();
+        var heaviest = Math.Max(groups.SelectMany(g => g).Select(a => a.Weight).DefaultIfEmpty(0).Max(), double.Epsilon);
+        var homes = new Dictionary<string, (int Group, double Loved)>(StringComparer.Ordinal);
+        var styles = kept.Select(_ => new Dictionary<string, double>(StringComparer.Ordinal)).ToList();
+        for (var i = 0; i < kept.Count; i++)
+        {
+            Settle(i, kept[i]);
+        }
+
+        for (var joined = true; joined && kept.Count > 0;)
+        {
+            joined = false;
+            foreach (var group in waiting.ToArray())
+            {
+                var links = new double[kept.Count];
+                foreach (var artist in group)
+                {
+                    var loved = Preference(artist.Weight, heaviest);
+                    foreach (var neighbour in graph.Neighbours(artist.Node))
+                    {
+                        if (homes.TryGetValue(neighbour.Node, out var home))
+                        {
+                            links[home.Group] += GraphEdge(neighbour.Strength, loved, home.Loved);
+                        }
+                    }
+
+                    // Two artists meet in a style as far as both hang on it.
+                    for (var i = 0; i < kept.Count; i++)
+                    {
+                        links[i] += artist.Styles.Sum(s => StyleEdge(s.Value, loved) * styles[i].GetValueOrDefault(s.Key));
+                    }
+                }
+
+                // The first of the most connected: the heavier one at a tie.
+                var best = Array.IndexOf(links, links.Max());
+                if (links[best] <= 0)
+                {
+                    continue;
+                }
+
+                kept[best].AddRange(group);
+                Settle(best, group);
+                waiting.Remove(group);
+                joined = true;
+            }
+        }
+
+        return kept.Select(g => (IReadOnlyList<ClusterArtist>)g.OrderByDescending(a => a.Weight).ThenBy(a => a.Id).ToArray())
+            .OrderByDescending(g => g.Sum(a => a.Weight)).ThenBy(g => g[0].Id).ToList();
+
+        void Settle(int index, IEnumerable<ClusterArtist> artists)
+        {
+            foreach (var artist in artists)
+            {
+                var loved = Preference(artist.Weight, heaviest);
+                homes.TryAdd(artist.Node, (index, loved));
+                foreach (var (style, share) in artist.Styles)
+                {
+                    styles[index][style] = styles[index].GetValueOrDefault(style) + share * loved;
+                }
+            }
+        }
+    }
+
+    // The connections of the groups, the same in the search and in the joining: an artist that carries more of the taste holds on more strongly.
+    private static double Preference(double weight, double heaviest) => 0.5 + 0.5 * weight / heaviest;
+
+    private static double GraphEdge(double strength, double one, double other) => strength * Math.Sqrt(one * other);
+
+    private static double StyleEdge(double share, double preference) => StyleWeight * share * preference;
 
     private static int[] Louvain(List<Dictionary<int, double>> edges, CancellationToken cancellationToken)
     {

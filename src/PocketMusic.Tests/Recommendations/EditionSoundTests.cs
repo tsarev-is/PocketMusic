@@ -70,8 +70,9 @@ public sealed class EditionSoundTests
         AssertApart(rows, picks);
     }
 
-    [Test]
-    public void AnOrderThatKeepsEveryTrackIsFoundWheneverThereIsOne()
+    [TestCase(true)]
+    [TestCase(false)]
+    public void AnOrderThatKeepsEveryTrackIsFoundWheneverThereIsOne(bool withSound)
     {
         var random = new Random(11);
         for (var round = 0; round < 300; round++)
@@ -79,17 +80,18 @@ public sealed class EditionSoundTests
             var count = random.Next(3, 8);
             var sound = Enumerable.Range(1, count).Where(_ => random.Next(4) > 0).ToDictionary(i => (long)i, _ => Traits(1 + 8 * random.NextDouble(), 70 + 100 * random.NextDouble()));
             var picks = Enumerable.Range(1, count).Select(i => Pick(i, [.. Enumerable.Range(0, random.Next(1, 3)).Select(_ => (long)random.Next(1, 5)).Distinct()])).ToArray();
-            if (sound.Count == 0)
+            if (withSound && sound.Count == 0)
             {
                 continue;
             }
 
-            var rows = EditionComposer.Compose(picks, new EditionRules(count) { LimitRepeats = false }, sound: sound);
+            var rows = EditionComposer.Compose(picks, new EditionRules(count) { LimitRepeats = false }, sound: withSound ? sound : null);
 
-            AssertApart(rows, picks);
+            // No track is left out; they stand apart whenever some order lets them.
+            Assert.That(rows.Select(r => r.RecordingId), Is.EquivalentTo(picks.Select(p => p.Row.RecordingId)), string.Join(" | ", picks.Select(p => string.Join('+', p.Artists))));
             if (CanStandApart(picks, []))
             {
-                Assert.That(rows, Has.Count.EqualTo(count), string.Join(" | ", picks.Select(p => string.Join('+', p.Artists))));
+                AssertApart(rows, picks);
             }
         }
 

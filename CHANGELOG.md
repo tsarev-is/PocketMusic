@@ -37,6 +37,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- «Миксы» no longer come out with one or two tracks: a mix holds at least 15, and an artist without connections joins the nearest mix instead of getting one of its own.
 - Audio analysis of FLAC takes the sound the system has decoded already as it is, without sending every packet through a codec again.
 - «Анализ звучания» of a track that was measured before decodes only the parts the models hear, not the whole file.
 

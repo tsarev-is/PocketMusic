@@ -63,12 +63,14 @@ internal sealed record EditionRules(int Count)
 
 /// <summary>
 /// The rules of every edition: how much of the previous one may return, how a small pool makes the edition shorter, the quotas, the
-/// shares of a mix, and never two tracks of one artist in a row.
+/// shares of a mix, and no two tracks of one artist in a row while the pool has tracks of others; when it has not, they stand as far apart as they can.
 /// </summary>
 internal static class EditionComposer
 {
     internal const double RepeatShare = 0.3;
     internal const double SmallPoolRepeatShare = 0.5;
+
+    private static readonly Dictionary<long, SoundTraits> NoSound = [];
 
     // So many times the size of an edition are needed to change 70 % of it every time.
     private const double EnoughPool = 2 - RepeatShare;
@@ -97,14 +99,17 @@ internal static class EditionComposer
         var (size, repeats) = (rules.Count, rules.Count);
         if (rules.LimitRepeats)
         {
-            var allowed = Choose(ranked, rules with { LessPlayedShare = null }, int.MaxValue, int.MaxValue);
-            (size, repeats) = Plan(allowed.Count(p => !p.Repeated), allowed.Count(p => p.Repeated), rules);
+            // What is new counts by itself: a repeat that ranks first must not use up the quota of an artist that new tracks can fill.
+            var plain = rules with { LessPlayedShare = null };
+            var all = Fill(ranked, plain, int.MaxValue, int.MaxValue, false).Rows.Count;
+            var fresh = Fill([.. ranked.Where(p => !p.Repeated)], plain, int.MaxValue, int.MaxValue, false).Rows.Count;
+            (size, repeats) = Plan(fresh, Math.Max(0, all - fresh), rules);
         }
 
         var chosen = Choose(ranked, rules, size, repeats);
         var rows = Order(order is null ? chosen : [.. order(chosen)]);
 
-        // Tracks of one artist that could not be kept apart were left out: the shorter edition may repeat less.
+        // An order may still have changed the rows; the share of repeats holds for what came out.
         while (rules.LimitRepeats && rows.Count(r => r.Repeated) is > 0 and var repeated && repeated > Math.Floor((rows.Count >= rules.Count ? RepeatShare : SmallPoolRepeatShare) * rows.Count))
         {
             rows.RemoveAt(LastRepeated(rows, rules));
@@ -117,13 +122,15 @@ internal static class EditionComposer
         {
             if (sound is not { Count: > 0 })
             {
-                return Spread(picks);
+                // The order of the candidates may leave no place for a collaboration where another order has one.
+                var spread = Spread(picks);
+                return spread.Apart ? spread.Rows : EditionFlow.ArrangeAll(picks, NoSound) ?? spread.Rows;
             }
 
             var smooth = Spread([.. EditionFlow.Arrange(picks, sound)]);
-            if (smooth.Count == picks.Count)
+            if (smooth.Apart)
             {
-                return smooth;
+                return smooth.Rows;
             }
 
             if (EditionFlow.ArrangeAll(picks, sound) is { } all)
@@ -132,7 +139,7 @@ internal static class EditionComposer
             }
 
             var plain = Spread(picks);
-            return plain.Count > smooth.Count ? plain : smooth;
+            return plain.Apart ? plain.Rows : smooth.Rows;
         }
     }
 
@@ -156,43 +163,83 @@ internal static class EditionComposer
         return (0, 0);
     }
 
-    // Takes the best that the quotas let in. With shares the rows come from two lines, the familiar and the less played, by the pattern of
-    // the shares; each line has its part of the repeats, and one that has run out gives its place to the other.
+    // Two ways to fill the places: in the order of the candidates, and with everything new before the repeats, so that a repeat that ranks
+    // first does not take the place of an artist or the last allowed repeat that new tracks need. The one that fills more places wins, then
+    // the one that kept every artist within half of them, then the order of the candidates.
     private static List<EditionPick> Choose(IReadOnlyList<EditionPick> ranked, EditionRules rules, int count, int repeats)
+    {
+        var inOrder = Fill(ranked, rules, count, repeats, false);
+        if (inOrder.Rows.Count >= count && inOrder.Apart || !ranked.Any(p => p.Repeated))
+        {
+            return inOrder.Rows;
+        }
+
+        var freshFirst = Fill(ranked, rules, count, repeats, true);
+        return (freshFirst.Rows.Count, freshFirst.Apart).CompareTo((inOrder.Rows.Count, inOrder.Apart)) > 0 ? freshFirst.Rows : inOrder.Rows;
+    }
+
+    // Takes the best that the quotas let in. An artist takes at most half of the places while the tracks of others can have the rest, so that its
+    // tracks can stand apart; the ones it had to leave come back when the others run out, and Apart tells that none had to. With shares the rows
+    // come from two lines, the familiar and the less played, by the pattern of the shares; each line has its part of the repeats, and one that has
+    // run out gives its place to the other.
+    private static (List<EditionPick> Rows, bool Apart) Fill(IReadOnlyList<EditionPick> ranked, EditionRules rules, int count, int repeats, bool freshFirst)
     {
         var artists = new Dictionary<long, int>();
         var albums = new Dictionary<long, int>();
         var result = new List<EditionPick>();
+        var half = Math.Min(rules.PerArtist, count / 2 + count % 2);
+        var apart = true;
+        var kept = 0;
+        var order = Enumerable.Range(0, ranked.Count).OrderBy(i => freshFirst && ranked[i].Repeated).ToArray();
         if (rules.LessPlayedShare is not { } share)
         {
             var left = repeats;
-            foreach (var pick in ranked.Where(p => result.Count < count && (!p.Repeated || left > 0) && Fits(p)))
+            var taken = new bool[ranked.Count];
+            foreach (var pass in (bool[])[true, false])
             {
-                Take(pick);
-                left -= pick.Repeated ? 1 : 0;
+                apart = pass;
+                for (var n = 0; n < order.Length && result.Count < count; n++)
+                {
+                    var (i, pick) = (order[n], ranked[order[n]]);
+                    if ((!pick.Repeated || left > 0) && !taken[i] && Fits(pick))
+                    {
+                        Take(pick);
+                        taken[i] = true;
+                        left -= pick.Repeated ? 1 : 0;
+                    }
+                }
+
+                kept = pass ? result.Count : kept;
             }
 
-            return result;
+            // In the order of the candidates, also the ones that came back.
+            return (ranked.Where((_, i) => taken[i]).ToList(), kept == result.Count);
         }
 
-        var lines = new[] { ranked.Where(p => !p.LessPlayed).ToList(), ranked.Where(p => p.LessPlayed).ToList() };
+        var lines = new[] { order.Select(i => ranked[i]).Where(p => !p.LessPlayed).ToList(), order.Select(i => ranked[i]).Where(p => p.LessPlayed).ToList() };
         var own = new[] { repeats - (int)(repeats * share), (int)(repeats * share) };
-        while (result.Count < count)
+        foreach (var pass in (bool[])[true, false])
         {
-            // The place belongs to the less played when their share of the rows so far is behind.
-            var wanted = Math.Round((result.Count + 1) * share) > result.Count(p => p.LessPlayed) ? 1 : 0;
-            if (!TakeFrom(wanted, own[wanted]) && !TakeFrom(wanted, own[0] + own[1]) && !TakeFrom(1 - wanted, own[0] + own[1]))
+            apart = pass;
+            while (result.Count < count)
             {
-                break;
+                // The place belongs to the less played when their share of the rows so far is behind.
+                var wanted = Math.Round((result.Count + 1) * share) > result.Count(p => p.LessPlayed) ? 1 : 0;
+                if (!TakeFrom(wanted, own[wanted]) && !TakeFrom(wanted, own[0] + own[1]) && !TakeFrom(1 - wanted, own[0] + own[1]))
+                {
+                    break;
+                }
             }
+
+            kept = pass ? result.Count : kept;
         }
 
-        return result;
+        return (result, kept == result.Count);
 
         bool TakeFrom(int line, int allowed)
         {
-            lines[line].RemoveAll(p => !Fits(p));
-            var index = lines[line].FindIndex(p => !p.Repeated || allowed > 0);
+            lines[line].RemoveAll(p => !Fits(p, rules.PerArtist));
+            var index = lines[line].FindIndex(p => (!p.Repeated || allowed > 0) && Fits(p));
             if (index < 0)
             {
                 return false;
@@ -209,7 +256,7 @@ internal static class EditionComposer
             return true;
         }
 
-        bool Fits(EditionPick pick) => !pick.Artists.Any(id => artists.GetValueOrDefault(id) >= rules.PerArtist) &&
+        bool Fits(EditionPick pick, int? perArtist = null) => !pick.Artists.Any(id => artists.GetValueOrDefault(id) >= (perArtist ?? (apart ? half : rules.PerArtist))) &&
             !(pick.Album is { } album && albums.GetValueOrDefault(album) >= rules.PerAlbum);
 
         void Take(EditionPick pick)
@@ -244,8 +291,8 @@ internal static class EditionComposer
     }
 
     // Keeps the order as far as it can, but takes the artist that has most of what is left in time, so that its tracks do not pile up at
-    // the end.
-    private static List<EditionPick> Spread(List<EditionPick> picks)
+    // the end. Apart is false when no such order keeps every two tracks of one artist apart; then no track is left out either.
+    private static (List<EditionPick> Rows, bool Apart) Spread(List<EditionPick> picks)
     {
         var left = new List<EditionPick>(picks);
         var result = new List<EditionPick>(picks.Count);
@@ -262,12 +309,34 @@ internal static class EditionComposer
 
             if (next < 0)
             {
-                break;
+                return (Even(picks), false);
             }
 
             previous = left[next].Artists;
             result.Add(left[next]);
             left.RemoveAt(next);
+        }
+
+        return (result, true);
+    }
+
+    // The artist with most of the rows stands in runs as short and as even as they can be; the rows of the others, spread in their turn, stand
+    // between the runs.
+    private static List<EditionPick> Even(List<EditionPick> picks)
+    {
+        var most = picks.SelectMany(p => p.Artists.Distinct()).CountBy(id => id).MaxBy(c => c.Value).Key;
+        var own = picks.Where(p => p.Artists.Contains(most)).ToList();
+        var others = Spread(picks.Where(p => !p.Artists.Contains(most)).ToList()).Rows;
+        var runs = others.Count + 1;
+        var result = new List<EditionPick>(picks.Count);
+        for (var i = 0; i < runs; i++)
+        {
+            var (from, to) = (i * own.Count / runs, (i + 1) * own.Count / runs);
+            result.AddRange(own.GetRange(from, to - from));
+            if (i < others.Count)
+            {
+                result.Add(others[i]);
+            }
         }
 
         return result;

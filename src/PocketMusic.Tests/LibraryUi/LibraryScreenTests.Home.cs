@@ -60,7 +60,9 @@ public sealed partial class LibraryScreenTests
     {
         await using var h = StartEditions(home: true);
         h.Library.Time.Advance(TimeSpan.FromHours(20));
-        await offers.Store.PublishAsync(Enumerable.Range(1, 6).Select(n => new EditionDraft(EditionCatalog.Mix, n, Day(2), [Row(n)])).ToArray());
+
+        // Mixes of fifteen tracks: a shorter one would not stand for its number once a later run has no edition of it.
+        await offers.Store.PublishAsync(Enumerable.Range(1, 6).Select(n => new EditionDraft(EditionCatalog.Mix, n, Day(2), [.. Enumerable.Range(n, 15).Select(t => Row(t))])).ToArray());
         await PublishAsync(EditionCatalog.OnRepeat, Day(2), 1, 2);
         await PublishAsync(EditionCatalog.FavoritesMix, Day(25, 2), 3);
         await PublishAsync(EditionCatalog.Discoveries, Day(23, 2), 4);
@@ -88,7 +90,7 @@ public sealed partial class LibraryScreenTests
         Assert.That(h.Find<Shelf>("ArtistsShelf"), Is.Null);
         Assert.That(h.Home.Slot(HomeSection.Discoveries).Editions.Single().Delayed, Is.True);
         h.Library.Time.Advance(TimeSpan.FromDays(4));
-        await PublishAsync(EditionCatalog.Mix, Day(6), 4, [Row(10)]);
+        await PublishAsync(EditionCatalog.Mix, Day(6), 4, MixRows(10));
         await PublishAsync(EditionCatalog.ReleaseRadar, Day(6), 5, 6);
         ShellHarness.PumpUntil(() => h.Home.Slot(HomeSection.Radar).State == SlotState.Data &&
             h.Home.Slot(HomeSection.ForYou).Editions.Any(s => s.Day == Day(6)));
@@ -114,7 +116,7 @@ public sealed partial class LibraryScreenTests
     {
         await using var h = StartEditions(home: true);
         h.Library.Time.Advance(TimeSpan.FromHours(20));
-        await offers.Store.PublishAsync(Enumerable.Range(1, 6).Select(n => new EditionDraft(EditionCatalog.Mix, n, Day(2), [Row(n)])).ToArray());
+        await offers.Store.PublishAsync(Enumerable.Range(1, 6).Select(n => new EditionDraft(EditionCatalog.Mix, n, Day(2), MixRows(n))).ToArray());
         await PublishAsync(EditionCatalog.OnRepeat, Day(2), 1, 2);
         await PublishAsync(EditionCatalog.FavoritesMix, Day(25, 2), 3);
         await PublishAsync(EditionCatalog.WeeklyMood, Day(2), 0, [], hint: EditionHint.NoSoundOfWeek);
@@ -190,7 +192,7 @@ public sealed partial class LibraryScreenTests
     public async Task HomeOpensThatMixAndMarksOnlyThatIssueAsSeen()
     {
         await using var h = StartEditions(home: true);
-        await offers.Store.PublishAsync([new(EditionCatalog.Mix, 1, Day(1), [Row(1)]), new(EditionCatalog.Mix, 2, Day(1), [Row(2)])]);
+        await offers.Store.PublishAsync([new(EditionCatalog.Mix, 1, Day(1), MixRows(1)), new(EditionCatalog.Mix, 2, Day(1), MixRows(2))]);
         ShowHome(h);
         ShellHarness.PumpUntil(() => Cards(h).Length == 2);
         h.Tap(Cards(h)[1]);
@@ -214,7 +216,7 @@ public sealed partial class LibraryScreenTests
     public async Task HomeHoldSavesWithoutReadingThenStartsAndMarksTheIssue()
     {
         await using var h = StartEditions(home: true);
-        await PublishAsync(EditionCatalog.Mix, Day(1), 2, [Row(1), Row(2)]);
+        await PublishAsync(EditionCatalog.Mix, Day(1), 2, MixRows(1, 2));
         ShowHome(h);
         ShellHarness.PumpUntil(() => Cards(h).Length == 1);
         HoldHomeCard(h, Cards(h).Single());
@@ -226,7 +228,7 @@ public sealed partial class LibraryScreenTests
         HoldHomeCard(h, Cards(h).Single());
         h.Click(Button(h.View.Sheets, "Играть"));
         ShellHarness.PumpUntil(() => !h.Home.Slot(HomeSection.ForYou).Editions.Single().IsNew);
-        Assert.That(h.Playback.LastContext!.TrackIds, Is.EqualTo(new long[] { 1, 2 }));
+        Assert.That(h.Playback.LastContext!.TrackIds, Is.EqualTo(Enumerable.Range(1, 15).Select(i => (long)i)));
         Assert.That(Texts(Cards(h).Single()), Does.Not.Contain("Новый выпуск"));
         HoldHomeCard(h, Cards(h).Single());
         h.Click(Button(h.View.Sheets, "Перемешать"));
@@ -288,7 +290,7 @@ public sealed partial class LibraryScreenTests
     public async Task HomeAllOpensEachShelfsOwnDestination()
     {
         await using var h = StartEditions(home: true);
-        await PublishAsync(EditionCatalog.Mix, Day(1), 1, [Row(1)]);
+        await PublishAsync(EditionCatalog.Mix, Day(1), 1, MixRows(1));
         await PublishAsync(EditionCatalog.ReleaseRadar, Day(27, 2), 2);
         await PublishAsync(EditionCatalog.Discoveries, Day(23, 2), 3);
         await PublishAsync(EditionCatalog.ForgottenFavorites, Day(23, 2), 4);
@@ -432,7 +434,7 @@ public sealed partial class LibraryScreenTests
     {
         await using var h = StartEditions(home: true, scale: 2);
         await offers.Store.PublishAsync(Enumerable.Range(1, 3).Select(n =>
-            new EditionDraft(EditionCatalog.Mix, n, Day(1), [Row(n)]) { Subtitle = "Земфира и другие исполнители" }).ToArray());
+            new EditionDraft(EditionCatalog.Mix, n, Day(1), MixRows(n)) { Subtitle = "Земфира и другие исполнители" }).ToArray());
         h.HomeSource.Snapshot = new(24, [FakeHomeSource.Item(1, "Длинное название для двух строк"), FakeHomeSource.Item(2, "Второй")], [], 0);
         await h.Home.RefreshAsync();
         ShowHome(h);

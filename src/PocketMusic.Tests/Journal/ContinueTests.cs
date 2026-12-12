@@ -636,7 +636,7 @@ public sealed class ContinueTests
     public async Task ContinueKeepsTheExactMixTrackAndPositionAfterItsPlaylistHasBeenCompacted()
     {
         using var rig = await CreateRigAsync();
-        var (release, tracks) = await CreateAlbumAsync("Рок", 6);
+        var (release, tracks) = await CreateAlbumAsync("Рок", 18);
         await _library.Writer.ExecuteAsync(c => c.Execute("""
             INSERT INTO artwork(id,sha256,source_kind,source_path,mime)
             VALUES (101,'one','folder','a','image/png'),(102,'two','folder','b','image/png');
@@ -647,7 +647,7 @@ public sealed class ContinueTests
         var day = DateOnly.FromDateTime(_library.Time.GetLocalNow().DateTime);
         async Task Publish(int n)
         {
-            var rows = tracks.Skip(n).Take(3).Select(id => new DraftRow(new ExposureEntry("library", 1, null, null, id), id)).ToArray();
+            var rows = tracks.Skip(n).Take(EditionGenerators.MixMinimum).Select(id => new DraftRow(new ExposureEntry("library", 1, null, null, id), id)).ToArray();
             await store.PublishAsync([new EditionDraft(EditionCatalog.Mix, 1, day.AddDays(n), rows)]);
         }
 

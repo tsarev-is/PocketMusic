@@ -1,6 +1,7 @@
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Facets;
+using PocketMusic.Core.Recommendations.Ranking;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Texts;
 
@@ -168,6 +169,148 @@ public sealed class FacetMixTests
         Assert.That(bySound.Select(r => r.Reason!.Subject), Is.All.StartsWith("Туман "));
     }
 
+    private static TrackCandidate[] Candidates(int from, int count, Func<int, long[]> artists) =>
+        Enumerable.Range(from, count).Select(i => new TrackCandidate(i, i, artists(i))).ToArray();
+
+    private static float[] Direction(params (int Axis, float Value)[] parts)
+    {
+        var vector = new float[10];
+        foreach (var (axis, value) in parts)
+        {
+            vector[axis] = value;
+        }
+
+        return vector;
+    }
+
+    [Test]
+    public void AFacetTooSmallForAMixGivesItsTracksToTheNearestOne()
+    {
+        float[][] centers = [Direction((0, 1)), Direction((1, 1)), Direction((0, 0.6f), (2, 0.8f)), Direction((1, 0.6f), (3, 0.8f)), Direction((1, 0.6f), (4, 0.8f))];
+        var fog = Candidates(100, 30, i => [i % 5]);
+        var beat = Candidates(200, 30, i => [10 + i % 5]);
+        var solo = Candidates(300, 12, _ => [99]);
+        var few = Candidates(400, 14, i => [20 + i % 3]);
+
+        // Twenty tracks of three artists by the first one, but X sings on sixteen of them: the quota of X leaves fourteen.
+        var duets = Candidates(500, 20, i => i < 508 ? [30, 33] : i < 516 ? [31, 33] : [32]);
+
+        var groups = EditionGenerators.GatherFacets([(0, fog), (1, beat), (2, solo), (3, few), (4, duets)], centers, [1, 1, 1, 1, 1]);
+
+        Assert.That(groups.Select(g => g.Facet), Is.EqualTo(new[] { 0, 1 }), "neither twelve tracks of one artist, nor fourteen of three, nor fourteen within the quotas make a mix");
+        Assert.That(groups[0].Tracks, Is.EquivalentTo(fog.Concat(solo)), "the single artist sounds nearest to the first facet");
+        Assert.That(groups[1].Tracks, Is.EquivalentTo(beat.Concat(few).Concat(duets)));
+        Assert.That(EditionGenerators.GatherFacets([(2, solo), (3, few), (4, duets)], centers, [1, 1, 1, 1, 1]), Is.Empty, "without a facet that makes a mix there is none");
+    }
+
+    [Test]
+    public void ASmallFacetGoesToTheNearestOfTheSixMixesAndNotToOneThatMakesNone()
+    {
+        // Six facets fill a mix; a seventh could make a short one, but six is the most; the single artist sounds nearest to the seventh.
+        var centers = Enumerable.Range(0, 7).Select(i => Direction((i, 1))).Append(Direction((6, 0.9f), (2, 0.44f))).ToArray();
+        var groups = Enumerable.Range(0, 6).Select(f => (Facet: f, Tracks: Candidates(100 * (f + 1), 30, i => [10 * f + i % 5]))).ToList();
+        groups.Add((6, Candidates(700, 15, i => [70 + i % 3])));
+        var solo = Candidates(800, 12, _ => [99]);
+        groups.Add((7, solo));
+
+        var mixes = EditionGenerators.GatherFacets(groups, centers, [6, 5, 4, 3, 2, 1, 7, 1]);
+
+        Assert.That(mixes.Select(m => m.Facet), Is.EqualTo(new[] { 0, 1, 2, 3, 4, 5 }), "the ones that fill a mix come before the heavier short one");
+        Assert.That(mixes.Single(m => m.Tracks.Contains(solo[0])).Facet, Is.EqualTo(2), "the nearest of the six");
+        Assert.That(mixes.SelectMany(m => m.Tracks), Is.SupersetOf(solo).And.SupersetOf(groups[6].Tracks), "no track of the collection is lost");
+    }
+
+    [Test]
+    public async Task AMixThatHadNoEditionKeepsItsNumberWhenItsFacetReturns()
+    {
+        var (rig, _) = await CreateAsync();
+        await using var _1 = rig;
+        float[][] centers = [TasteRig.Near(0, 0), TasteRig.Near(3, 0), TasteRig.Near(6, 0)];
+        Task PublishAsync(int day, params int[] slots) => rig.Store.PublishAsync([.. slots.Select(slot =>
+            new EditionDraft(EditionCatalog.Mix, slot, new DateOnly(2026, 3, day), []) { Facet = ("test", centers[slot - 1]) })]);
+        await PublishAsync(1, 1, 2, 3);
+
+        // The second and the third facet made no mix on the next day; the day after they are back, in the other order.
+        rig.At(3, 2, 12);
+        await PublishAsync(2, 1);
+        var last = rig.Taste.Library.Read(c => EditionData.LastFacets(c, new DateOnly(2026, 3, 3), SoundSpace.Read(c)));
+
+        Assert.That(last.Keys, Is.EquivalentTo(new[] { 1, 2, 3 }));
+        Assert.That(EditionGenerators.FacetSlots([centers[2], centers[0], centers[1]], last), Is.EqualTo(new[] { 3, 1, 2 }));
+    }
+
+    // Tracks of one artist in a direction of their own; with listens they are liked, and twelve of them give the facet «Bop».
+    private static async Task<List<long>> BopAsync(EditionRig rig, string artist, int from, int count, int listens)
+    {
+        var result = new List<long>();
+        for (var i = from; i < from + count; i++)
+        {
+            var track = await rig.Taste.TrackAsync($"{artist} {i}", artist);
+            await rig.Taste.SoundAsync(track, TasteRig.Near(6, i), "Jazz---Bop");
+            for (var j = 0; j < listens; j++)
+            {
+                await rig.Taste.ListenAsync(track, ago: TimeSpan.FromDays(10 + j));
+            }
+
+            result.Add(track);
+        }
+
+        return result;
+    }
+
+    [Test]
+    public async Task AFacetOfOneArtistGoesIntoTheMixOfTheNearestFacetUnderItsLabel()
+    {
+        var (rig, _) = await CreateAsync();
+        await using var _1 = rig;
+        var solo = await BopAsync(rig, "Соло", 0, 12, listens: 2);
+
+        await rig.Service.RunDueAsync(ahead: true);
+        var facets = rig.Taste.Library.Read(c => FacetStore.Load(c, SoundSpace.Read(c)));
+        var own = facets.Single(f => f.Label == "Bop");
+        var nearest = facets.Where(f => f != own).MaxBy(f => PocketMusic.Core.Analysis.Sound.SoundMath.Dot(f.Center, own.Center))!.Label;
+        var mixes = await MixesAsync(rig);
+
+        Assert.That(mixes.Select(s => s.Subtitle), Has.None.StartsWith("Bop"), "no mix of one artist");
+        var receiving = new List<(EditionState State, long[] Tracks)>();
+        foreach (var state in mixes)
+        {
+            var tracks = EditionRig.Tracks(await rig.Store.OpenAsync(state.IssueId!.Value));
+            if (tracks.Intersect(solo).Any())
+            {
+                receiving.Add((state, tracks));
+            }
+        }
+
+        Assert.That(receiving, Has.Count.EqualTo(1));
+        Assert.That(receiving[0].State.Subtitle, Does.StartWith(nearest + " · "), "the label of the facet that took the tracks in");
+        Assert.That(receiving[0].Tracks, Has.Length.GreaterThanOrEqualTo(EditionGenerators.MixMinimum));
+    }
+
+    [Test]
+    public async Task AMixOfAFacetOfFewArtistsComesOutAgainTheNextDay()
+    {
+        var (rig, _) = await CreateAsync();
+        await using var _1 = rig;
+
+        // Twenty tracks of A, twelve of them liked, and five each of B and C: the quota leaves twenty, the first mix takes fifteen.
+        await BopAsync(rig, "Соло", 0, 12, listens: 2);
+        await BopAsync(rig, "Соло", 12, 8, listens: 0);
+        await BopAsync(rig, "Бас", 20, 5, listens: 0);
+        await BopAsync(rig, "Ветер", 25, 5, listens: 0);
+
+        await rig.Service.RunDueAsync(ahead: true);
+        var first = (await MixesAsync(rig)).Single(s => s.Subtitle!.StartsWith("Bop", StringComparison.Ordinal));
+        Assert.That(EditionRig.Tracks(await rig.Store.OpenAsync(first.IssueId!.Value)), Has.Length.GreaterThanOrEqualTo(EditionGenerators.MixMinimum));
+
+        rig.At(3, 2, 12);
+        await rig.Service.RunDueAsync(ahead: true);
+        var next = await rig.Store.StateAsync(EditionCatalog.Mix, first.Slot);
+        Assert.That(next.IssueId, Is.Not.Null.And.Not.EqualTo(first.IssueId), "before, the plan saw five new tracks and the mix did not come out");
+        Assert.That(next.Day, Is.EqualTo(new DateOnly(2026, 3, 2)));
+        Assert.That(EditionRig.Tracks(await rig.Store.OpenAsync(next.IssueId!.Value)), Has.Length.GreaterThanOrEqualTo(EditionGenerators.MixMinimum));
+    }
+
     // Four tastes of twenty tracks that the tags and the graph would put into one mix.
     private static async Task<(EditionRig Rig, Dictionary<string, List<long>> Tastes)> CreateSmallAsync()
     {
@@ -211,7 +354,7 @@ public sealed class FacetMixTests
         foreach (var state in states)
         {
             var tracks = EditionRig.Tracks(await rig.Store.OpenAsync(state.IssueId!.Value));
-            Assert.That(tracks, Has.Length.InRange(5, 20).And.SubsetOf(tastes[state.Subtitle!.Split(" · ")[0]]));
+            Assert.That(tracks, Has.Length.InRange(EditionGenerators.MixMinimum, 20).And.SubsetOf(tastes[state.Subtitle!.Split(" · ")[0]]));
             Assert.That(state.FirstBySound, Is.True);
         }
     }

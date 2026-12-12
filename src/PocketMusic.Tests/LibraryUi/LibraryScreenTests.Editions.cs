@@ -88,6 +88,10 @@ public sealed partial class LibraryScreenTests
 
     private static DraftRow Row(long track) => new(new ExposureEntry("library", 1, null, Why, track), track);
 
+    // A mix shorter than EditionGenerators.MixMinimum is not shown, so the given tracks are followed by others.
+    private static DraftRow[] MixRows(params long[] first) =>
+        [.. first.Concat(Enumerable.Range(1, 24).Select(t => (long)t).Except(first)).Take(EditionGenerators.MixMinimum).Select(Row)];
+
     private Task PublishAsync(EditionList list, DateOnly day, params long[] tracks) => PublishAsync(list, day, 0, [.. tracks.Select(Row)]);
 
     private async Task PublishAsync(EditionList list, DateOnly day, int slot, IReadOnlyList<DraftRow> rows, string? subtitle = null, EditionHint? hint = null, bool cold = false) =>
@@ -115,7 +119,7 @@ public sealed partial class LibraryScreenTests
     public async Task AnEditionShowsItsTracksWithReasonsTheNextDayAndItsButtons()
     {
         await using var h = StartEditions();
-        await PublishAsync(EditionCatalog.Mix, Day(1), 2, [.. Enumerable.Range(1, 12).Select(i => Row(i))], "Рок · Pearl Jam и Земфира");
+        await PublishAsync(EditionCatalog.Mix, Day(1), 2, MixRows(), "Рок · Pearl Jam и Земфира");
 
         var page = Open(h, new EditionRef(EditionCatalog.Mix.Generator, 2));
 
@@ -128,8 +132,8 @@ public sealed partial class LibraryScreenTests
 
         h.Click(Button(page, "Играть"));
         ShellHarness.PumpUntil(() => h.Playback.State.Queue.Current is not null);
-        Assert.That(h.Playback.LastContext!.TrackIds, Is.EqualTo(Enumerable.Range(1, 12).Select(i => (long)i)));
-        Assert.That(h.Playback.LastContext.ListRows, Is.EqualTo(Enumerable.Range(0, 12)));
+        Assert.That(h.Playback.LastContext!.TrackIds, Is.EqualTo(Enumerable.Range(1, 15).Select(i => (long)i)));
+        Assert.That(h.Playback.LastContext.ListRows, Is.EqualTo(Enumerable.Range(0, 15)));
         Assert.That(h.Playback.LastContext.Source, Is.EqualTo(new QueueSource("mix", "issue:1", "Микс 2")));
         ShellHarness.PumpUntil(() => h.NowPlaying.SourceTarget is not null);
         Assert.That(h.NowPlaying.PlayingFrom, Is.EqualTo("Играет из подборки „Микс 2“"));
@@ -199,7 +203,7 @@ public sealed partial class LibraryScreenTests
     public async Task TheFirstMixesByTheSoundSayItOnTheirPageAndCard()
     {
         await using var h = StartEditions();
-        Assert.That(await offers.Store.PublishAsync([new EditionDraft(EditionCatalog.Mix, 1, Day(1), [Row(1)])
+        Assert.That(await offers.Store.PublishAsync([new EditionDraft(EditionCatalog.Mix, 1, Day(1), MixRows(1))
         {
             Subtitle = "Shoegaze · Dream Pop · Pearl Jam", Facet = ("test", [1, 0]), FirstBySound = true,
         }]), Is.True);
@@ -343,7 +347,7 @@ public sealed partial class LibraryScreenTests
         await PublishAsync(EditionCatalog.ReleaseRadar, Day(27, 2), 5);
         h.Library.Time.Advance(new DateTimeOffset(2026, 3, 6, 3, 30, 0, TimeSpan.Zero) - h.Library.Time.GetUtcNow());
         await PublishAsync(EditionCatalog.ReleaseRadar, Day(6), 6);
-        await PublishAsync(EditionCatalog.Mix, Day(6), 1, [Row(1)], "Рок · Земфира");
+        await PublishAsync(EditionCatalog.Mix, Day(6), 1, MixRows(1), "Рок · Земфира");
         var view = new EditionsView(offers.Store, h.Navigator, h.Library.Time, NullLogger<EditionsView>.Instance);
         var window = DesignTestApp.Show(view);
         try
@@ -405,7 +409,7 @@ public sealed partial class LibraryScreenTests
     public async Task TheListOfTheListsStandsInTheLibraryAndStartsMyRadio()
     {
         await using var h = StartEditions();
-        await PublishAsync(EditionCatalog.Mix, Day(1), 1, [Row(1)], "Рок · Pearl Jam", cold: true);
+        await PublishAsync(EditionCatalog.Mix, Day(1), 1, MixRows(1), "Рок · Pearl Jam", cold: true);
         var original = App.Services;
         App.Services = services;
         try
